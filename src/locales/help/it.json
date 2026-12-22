@@ -840,7 +840,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser Studio — Da Illustrator (.ai) a file pronti per il laser (AILASER)",
-      "summary": "Prepara automaticamente file Adobe Illustrator (.ai), SVG, PDF o disegni CAD aperti per il taglio laser senza perdita di dettagli: mappatura layer/operazioni (CUT / SCORE / ENGRAVE), chiusura micro-aperture, unione sovrapposizioni, ponticelli stencil automatici sulle isole flottanti, adattamento archi tangenti fluidi ed esportazione DXF/SVG in 1 clic.",
+      "summary": "Prepara automaticamente file Adobe Illustrator (.ai), SVG, PDF complessi o disegni CAD aperti per il taglio laser senza perdita di dettagli: un piano d’azione Laser-Heal basato sulla larghezza di taglio (polvere, aperture, micro-fori, doppi tagli, angoli acuti, curve, fessure sottili, ponticelli stencil) con anteprima Prima/Dopo dal vivo, assegnazione layer/operazioni (CUT / SCORE / ENGRAVE) e Applica o esportazione DXF/SVG con 1 clic.",
       "keywords": [
         "ai",
         "illustrator",
@@ -864,22 +864,33 @@
         "modifiche",
         "differenze",
         "diff",
-        "confronta"
+        "confronta",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "larghezza taglio",
+        "polvere",
+        "micro-foro",
+        "intaglio",
+        "fessura",
+        "piano"
       ],
       "steps": [
         "Apri Strumenti → AI → Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .ai/.svg/.pdf.",
+        "Leggi il piano d’azione Laser-Heal sotto l’elenco dei file. Imposta la larghezza di taglio (kerf, di solito 0,1–0,3 mm): ogni regola ne ricava un valore consigliato. Ogni regola mostra quanti punti ha rilevato, il valore consigliato e Il tuo valore: togli la spunta per saltare una regola o inserisci un valore tuo. Il disegno non cambia ancora.",
         "Confronta Prima e Dopo affiancati o con lo slider a tendina. Mostra modifiche (attivo per impostazione predefinita) attenua in grigio tutto ciò che è rimasto invariato in Dopo ed evidenzia solo ciò che è cambiato — tagli doppi rimossi (tratteggiato, ✕), aperture chiuse e segmenti uniti (○), percorsi spostati su SCORE/ENGRAVE (◇), contorni riparati o fusi (□), ponticelli aggiunti (■) e punti che richiedono ancora attenzione (▲) — ciascuno con colore, tipo di linea e simbolo dedicati. Anche i percorsi levigati (curve riadattate ad archi, punteggiato) hanno una categoria propria. Fai clic su un chip della legenda per nascondere o mostrare una categoria; disattiva Mostra modifiche per vedere i normali colori CUT/SCORE/ENGRAVE. In Prima, la legenda spiega anche i marcatori di anomalia rilevati nell'originale: isole flottanti (viola tratteggiato), estremità aperte (punti rossi) e incroci (anelli arancioni).",
         "Fai clic su qualsiasi riga del riepilogo modifiche (ad esempio \"Rimosso 1 duplicato…\") per eseguire lo zoom su Prima e Dopo nel punto esatto dell'intervento; fai clic di nuovo per passare al punto successivo (1/3, 2/3 …). Premi Esc o Adatta tutto per rimuovere l'evidenziazione e tornare alla vista completa.",
         "Controlla il riepilogo metriche (Tagli aperti, Incroci, Isole, Archi adattati, Nodi, Dimensioni in mm) e sovrascrivi direttamente il ruolo di qualsiasi layer Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignora).",
-        "Scegli una preimpostazione (Auto Cut + Score, Solo Cut o Mantieni curve esatte), regola larghezza ponticelli, tolleranza aperture, tolleranza curve (predefinita 0.03 mm) o la larghezza target opzionale in mm.",
-        "Fai clic su Applica al disegno per sostituire l'area grafica attiva con layer CUT/SCORE/ENGRAVE puliti in un solo passaggio di Annulla (Ctrl+Z), oppure fai clic su Salva per esportare DXF R12, DXF R2000 o SVG 1:1 mm pronti per il laser (file singolo o archivio ZIP batch + report CSV/JSON)."
+        "Scegli un preset (Taglio + Incisione auto, Solo taglio o Mantieni curve esatte), il formato di uscita e una larghezza target facoltativa in mm. Il preset imposta anche le spunte Laser-Heal corrispondenti; i valori di aperture, curve e ponticelli si modificano nel piano.",
+        "Fai clic su Applica piano (o Applica al disegno) per sostituire l’area di disegno attiva con layer CUT/SCORE/ENGRAVE puliti in un solo passo di annullamento (Ctrl+Z) — la vista si adatta al risultato — oppure su Salva per esportare DXF R12, DXF R2000 o SVG 1:1 mm pronti per il laser (singolo file o ZIP batch + report CSV/JSON)."
       ],
       "tips": [
         "I tratti aperti interni alle forme chiuse (dettagli decorativi, nervature, linee di piega) vengono instradati automaticamente su SCORE, così non si perde alcun dettaglio fine mentre CUT rimane chiuso al 100%.",
         "Le isole interne flottanti (profondità ≥ 2 dentro un foro ritagliato) vengono ancorate automaticamente con ponticelli stencil opposti e nitidi affinché nessun pezzo cada durante il taglio.",
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",
-        "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file."
+        "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file.",
+        "Regole Laser-Heal: elimina micro-tratti e polvere, chiudi piccole aperture, rimuovi micro-fori non tagliabili, rimuovi doppi tagli e sovrapposizioni, smussa angoli ultra acuti (< 20°) e micro-intagli su contorni a lati dritti, leviga curve troppo dettagliate, trasforma le fessure dritte sottili in una linea SCORE e aggiungi ponticelli stencil alle isole interne libere. Fai clic su un numero in Rilevati per andare ai punti."
       ]
     },
     "dxf-laser-cleanup": {

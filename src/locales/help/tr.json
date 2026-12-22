@@ -838,7 +838,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Lazer stüdyosu — Illustrator (.ai) dosyalarından lazere hazır dosyalar (AILASER)",
-      "summary": "Karmaşık Adobe Illustrator (.ai), SVG, PDF veya açık CAD çizimlerini hiçbir ayrıntı kaybı olmadan lazer kesime otomatik olarak hazırlayın: katman/işlem eşleme (CUT / SCORE / ENGRAVE), mikro boşluk kapatma, çakışma birleştirme, serbest adalarda otomatik şablon köprüleri, düzgün teğet yay uydurma ve tek tıkla DXF/SVG dışa aktarma.",
+      "summary": "Karmaşık Adobe Illustrator (.ai), SVG, PDF dosyalarını veya açık CAD çizimlerini ayrıntı kaybı olmadan lazer kesime otomatik hazırlar: kesim aralığına dayalı bir Laser-Heal eylem planı (toz, boşluklar, mikro delikler, çift kesimler, sivri köşeler, eğriler, ince yarıklar, şablon köprüleri), canlı Önce/Sonra önizleme, katman/işlem eşleme (CUT / SCORE / ENGRAVE) ve tek tıkla Uygula veya DXF/SVG dışa aktarma.",
       "keywords": [
         "ai",
         "illustrator",
@@ -862,22 +862,33 @@
         "değişiklikler",
         "fark",
         "diff",
-        "karşılaştır"
+        "karşılaştır",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "kesim aralığı",
+        "toz",
+        "mikro delik",
+        "çentik",
+        "yarık",
+        "plan"
       ],
       "steps": [
         "Araçlar → AI → Lazer öğesini açın (veya AILASER / AILASERSTUDIO yazın). Bir çizim açıkken veya nesneler seçiliyken hemen yüklenir; boş bir çizimde + Dosya ekle'ye tıklayın veya bir ya da daha fazla .ai/.svg/.pdf dosyasını sürükleyip bırakın.",
+        "Dosya listesinin altındaki Laser-Heal eylem planını okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir; bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez.",
         "Önce ve Sonra görünümlerini yan yana veya kaydırma çubuğuyla karşılaştırın. Değişiklikleri göster (varsayılan olarak açık), Sonra görünümünde aynı kalan her şeyi griye çevirir ve yalnızca değişenleri vurgular — kaldırılan çift kesimler (kesikli, ✕), kapatılan boşluklar ve birleştirilen parçalar (○), SCORE/ENGRAVE'e taşınan yollar (◇), onarılan veya birleştirilen konturlar (□), eklenen köprü tutucuları (■) ve hâlâ ilgi gerektiren noktalar (▲) — her biri kendi rengi, çizgi stili ve simgesiyle. Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler, noktalı) da bir kategoridir. Bir kategoriyi gizlemek veya göstermek için gösterge etiketine tıklayın; normal CUT/SCORE/ENGRAVE renkleri için Değişiklikleri göster'i kapatın. Önce görünümünde gösterge, orijinalde bulunan sorun işaretlerini de açıklar: serbest adalar (kesikli mor), açık uçlar (kırmızı noktalar) ve kesişmeler (turuncu halkalar).",
         "Önce ve Sonra görünümlerini tam olarak gerçekleştiği yere yakınlaştırmak için değişiklik özetindeki herhangi bir satıra (örneğin \"1 yinelenen kaldırıldı…\") tıklayın; sonraki noktaya geçmek için tekrar tıklayın (1/3, 2/3 …). Vurgulanan noktayı temizlemek ve uzaklaştırmak için Esc'ye basın veya Tam sığdır'a tıklayın.",
         "Puan tablosunu inceleyin (Açık kesimler, Kesişmeler, Adalar, Uydurulan yaylar, Düğümler, mm cinsinden boyut) ve herhangi bir Illustrator katman rolünü doğrudan geçersiz kılın (Otomatik / CUT / SCORE / ENGRAVE / Yoksay).",
-        "Bir ön ayar seçin (Otomatik kesim + çizik, Yalnızca kesim veya Tam eğrileri koru); köprü genişliğini, boşluk toleransını, eğri toleransını (varsayılan 0.03 mm) veya isteğe bağlı hedef genişliği mm cinsinden ayarlayın.",
-        "Etkin çizim alanını tek Geri al adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Çizime uygula'ya tıklayın veya lazere hazır DXF R12, DXF R2000 ya da 1:1 mm SVG (tek dosya veya toplu ZIP + CSV/JSON raporu) dışa aktarmak için Kaydet'e tıklayın."
+        "Bir ön ayar (Otomatik Kesim + Çizik, Yalnızca kesim veya Tam eğrileri koru), çıktı biçimi ve isteğe bağlı mm cinsinden hedef genişlik seçin. Ön ayar, ilgili Laser-Heal işaretlerini de ayarlar; boşluk, eğri ve köprü değerleri planda düzenlenir.",
+        "Etkin çizim alanını tek geri alma adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Planı uygula (veya Çizime uygula) düğmesine tıklayın — görünüm sonuca yakınlaşır — ya da lazere hazır DXF R12, DXF R2000 veya 1:1 mm SVG dışa aktarmak için Kaydet’e tıklayın (tek dosya veya toplu ZIP + CSV/JSON raporu)."
       ],
       "tips": [
         "Kapalı şekillerin içindeki açık iç çizgiler (dekoratif ayrıntılar, damarlar, katlama çizgileri) otomatik olarak SCORE'a yönlendirilir; böylece hiçbir ince ayrıntı kaybolmaz ve CUT %100 kapalı kalır.",
         "Serbest iç adalar (bir kesim deliği içinde derinlik ≥ 2), kesim sırasında hiçbir şeyin düşmemesi için karşılıklı net şablon köprüleriyle (tutucular) otomatik olarak sabitlenir.",
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
-        "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar."
+        "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar.",
+        "Laser-Heal kuralları: mikro çizgileri ve tozu sil, küçük boşlukları kapat, kesilemeyen mikro delikleri kaldır, çift kesimleri ve çakışmaları kaldır, düz kenarlı konturlardaki çok sivri köşeleri (< 20°) ve mikro çentikleri körelt, aşırı ayrıntılı eğrileri yumuşat, ince düz yarıkları tek bir SCORE çizgisine taşı ve serbest iç adalara şablon köprüleri ekle. Yerlere yakınlaşmak için Bulunan sütunundaki bir sayıya tıklayın."
       ]
     },
     "dxf-laser-cleanup": {

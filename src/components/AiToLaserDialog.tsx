@@ -36,9 +36,30 @@ import {
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import {
+  applyLaserHealPlan,
+  createLaserHealPlan,
+  isLaserHealAllOn,
+  laserHealFindings,
+  laserHealRecommended,
+  LASER_HEAL_KERF_MAX_MM,
+  LASER_HEAL_KERF_MIN_MM,
+  LASER_HEAL_RANGES,
+  LASER_HEAL_RULE_IDS,
+  LASER_HEAL_RULE_SPOTS,
+  resetLaserHealValues,
+  setLaserHealKerf,
+  setLaserHealRuleOn,
+  setLaserHealValue,
+  syncLaserHealPlanToOptions,
+  type LaserHealPlan,
+  type LaserHealRuleId,
+} from '../libs/laser/laserHeal';
 
 interface AiLaserItemResult {
   res: AiLaserResult;
+  /** Laser-Heal analysis: findings per rule with every rule on at "Your value" (independent of the ticks). */
+  findings: Record<LaserHealRuleId, number>;
 }
 
 interface DrawingSourceData {
@@ -169,7 +190,9 @@ function ChangeGlyph({ kind }: { kind: AiLaserChangeKind | 'unchanged' }): React
 interface ChangeGroups {
   byKind: Record<AiLaserChangeKind, AiLaserChange[]>;
   byNote: AiLaserChange[][];
-  /** Per summary key (`warn`, `n<i>`): more spots exist than were kept (shown as "n+"). */
+  /** Laser-Heal plan rows: the spots each rule changed in this result. */
+  byHeal: Record<LaserHealRuleId, AiLaserChange[]>;
+  /** Per summary key (`warn`, `n<i>`, `h:<rule>`): more spots exist than were kept (shown as "n+"). */
   capped: Set<string>;
 }
 const changeGroupCache = new WeakMap<AiLaserResult, ChangeGroups>();
@@ -185,7 +208,14 @@ function getChangeGroups(r: AiLaserResult): ChangeGroups {
   r.noteLinks.forEach((link, i) => {
     if (link && link.subs.some((sub) => cappedKeys.has(`${link.kind}:${sub}`))) capped.add(`n${i}`);
   });
-  const groups = { byKind, byNote, capped };
+  const byHeal = Object.fromEntries(
+    LASER_HEAL_RULE_IDS.map((id) => {
+      const spots = LASER_HEAL_RULE_SPOTS[id];
+      if (spots.some((sp) => sp.subs.some((sub) => cappedKeys.has(`${sp.kind}:${sub}`)))) capped.add(`h:${id}`);
+      return [id, spots.flatMap((sp) => byKind[sp.kind].filter((c) => sp.subs.includes(c.sub)))];
+    }),
+  ) as Record<LaserHealRuleId, AiLaserChange[]>;
+  const groups = { byKind, byNote, byHeal, capped };
   changeGroupCache.set(r, groups);
   return groups;
 }
@@ -479,6 +509,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const da = uiLang === 'da';
 
   const [options, setOptions] = useState<AiLaserOptions>(() => getAiLaserPreset('auto'));
+  // Laser-Heal plan (F-002): owns the clean-up rules; `options` keeps everything else.
+  const [plan, setPlan] = useState<LaserHealPlan>(() => createLaserHealPlan());
+  const planOptions = useMemo(() => applyLaserHealPlan(options, plan), [options, plan]);
   const [fit, setFitState] = useState<PreviewFit>('full');
   // Bumped on every Fit click so "Fit full" also resets zoom when it is already the active mode.
   const [fitNonce, setFitNonce] = useState(0);
@@ -597,7 +630,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
   const patchOptions = (patch: Partial<AiLaserOptions>) => setOptions((prev) => ({ ...prev, ...patch }));
   const selectPreset = (id: AiLaserPresetId) => {
-    setOptions(getAiLaserPreset(id));
+    const preset = getAiLaserPreset(id);
+    setOptions(preset);
+    setPlan((p) => syncLaserHealPlanToOptions(p, preset));
   };
 
   // Load current drawing (or current selection when noun-first) as Row 1 when non-empty
@@ -614,6 +649,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
 
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  const planRef = useRef(plan);
+  planRef.current = plan;
   const uiLangRef = useRef(uiLang);
   uiLangRef.current = uiLang;
 
@@ -639,7 +676,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     }
     if ('error' in parsed) return { error: parsed.error };
 
-    const cur = optionsRef.current;
+    const curPlan = planRef.current;
+    const cur = applyLaserHealPlan(optionsRef.current, curPlan);
     const ov = item.overrides;
     const effectiveOpts: AiLaserOptions = {
       ...cur,
@@ -665,8 +703,27 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     };
 
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
-    const res = prepareAiForLaser(parsed.doc, effectiveOpts, scopeIds ? new Set(scopeIds) : null, uiLangRef.current);
-    return { result: { res }, warnings: [...parsed.warnings, ...res.warnings] };
+    const scope = scopeIds ? new Set(scopeIds) : null;
+    const res = prepareAiForLaser(parsed.doc, effectiveOpts, scope, uiLangRef.current);
+    // Laser-Heal analysis = every rule on at "Your value". When the plan is already all on (and no per-file
+    // exception turns a rule off) that is this very result; otherwise one extra run counts the skipped rules.
+    const fileRuleOff = [RULE_MERGE_OVERLAPS, RULE_BRIDGE_ISLANDS, RULE_FIT_ARCS].some((id) => ov[id] === false);
+    const findings =
+      isLaserHealAllOn(curPlan) && !fileRuleOff
+        ? laserHealFindings(res)
+        : laserHealFindings(
+            prepareAiForLaser(
+              parsed.doc,
+              {
+                ...applyLaserHealPlan(optionsRef.current, curPlan, true),
+                layerRoles: effectiveOpts.layerRoles,
+                ignoreHiddenLayers: effectiveOpts.ignoreHiddenLayers,
+              },
+              scope,
+              uiLangRef.current,
+            ),
+          );
+    return { result: { res, findings }, warnings: [...parsed.warnings, ...res.warnings] };
   }, []);
 
   const columns = useMemo<BatchColumn<AiLaserItemResult>[]>(() => {
@@ -729,7 +786,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   }, [da]);
 
   // Include outputFormat unconditionally so per-file `bfs-override-fitArcs` (exact) overrides also revalidate on format switch
-  const configKey = JSON.stringify({ ...options, uiLang });
+  const configKey = JSON.stringify({ ...options, plan: { k: plan.kerfMm, on: plan.on, v: plan.values }, uiLang });
   const outputKey = options.outputFormat;
 
   const renderDetails = useCallback(
@@ -747,7 +804,11 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       const warnList = groups.byKind.warning;
       const focusHere = focusOn(r);
       const focusList = (key: string): readonly AiLaserChange[] =>
-        key === 'warn' ? warnList : (groups.byNote[Number(key.slice(1))] ?? []);
+        key === 'warn'
+          ? warnList
+          : key.startsWith('h:')
+            ? (groups.byHeal[key.slice(2) as LaserHealRuleId] ?? [])
+            : (groups.byNote[Number(key.slice(1))] ?? []);
       const noteButton = (key: string, kind: AiLaserChangeKind, text: string, list: readonly AiLaserChange[]) => {
         const active = focusHere?.key === key;
         return (
@@ -1004,6 +1065,239 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     [da, fit, options.layerRoles, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
+  const fmtMm = (v: number) => (da ? String(v).replace('.', ',') : String(v));
+  /** Plan rows in the order of the F-002 brief. `label` ends where "Your value" continues the sentence. */
+  const healText = (id: LaserHealRuleId): { label: string; title: string } => {
+    switch (id) {
+      case 'dust':
+        return {
+          label: tr("Delete micro-strokes and dust smaller than"),
+          title: tr("Deletes isolated CUT / SCORE paths (or connected groups of them) whose whole size is below the value. A short piece of a longer outline is never deleted."),
+        };
+      case 'gaps':
+        return {
+          label: tr("Close small gaps up to"),
+          title: tr("Closes an almost closed CUT contour when the gap between its own ends is at most the value."),
+        };
+      case 'microHoles':
+        return {
+          label: tr("Remove micro-holes that cannot be cut, smaller than"),
+          title: tr("Deletes holes inside a part that are smaller than the value: the beam would burn them out instead of cutting them."),
+        };
+      case 'duplicates':
+        return {
+          label: tr("Remove double cuts and overlaps"),
+          title: tr("Deletes paths that lie on top of each other and joins overlapping CUT contours, so the laser never cuts the same line twice."),
+        };
+      case 'corners':
+        return {
+          label: tr("Blunt ultra-sharp corners (< 20°) and remove micro-notches up to"),
+          title: tr("Straight-edged CUT contours only: a tiny notch on a straight edge is straightened, and a tip sharper than 20° gets a flat as wide as the kerf so it does not burn away."),
+        };
+      case 'smooth':
+        return {
+          label: tr("Smooth over-detailed curves, max. deviation"),
+          title: tr("Refits dense curves as smooth circular arcs that stay within the value of the original shape."),
+        };
+      case 'slits':
+        return {
+          label: tr("Move thin slits to SCORE, narrower than"),
+          title: tr("A straight closed slit narrower than the value is replaced by one centre line on SCORE: the beam width makes the slit."),
+        };
+      case 'bridges':
+      default:
+        return {
+          label: tr("Add stencil bridges to loose inner islands, width"),
+          title: tr("Holds a loose inner island (a part inside a hole) in place with bridges of this width, so it does not fall out."),
+        };
+    }
+  };
+  const renderHealPanel = useCallback(
+    (item: BatchItem<AiLaserItemResult> | null, api: BatchItemApi | null) => {
+      const rec = laserHealRecommended(plan.kerfMm);
+      const res = item?.result?.res ?? null;
+      const findings = item?.result?.findings ?? null;
+      const busy = item !== null && (item.status === 'queued' || item.status === 'processing');
+      const groups = res ? getChangeGroups(res) : null;
+      const focusHere = res ? focusOn(res) : null;
+      const total = findings ? LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + findings[id], 0) : 0;
+      const willFix = findings ? LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + (plan.on[id] ? findings[id] : 0), 0) : 0;
+      const rulesWithFindings = findings ? LASER_HEAL_RULE_IDS.filter((id) => findings[id] > 0).length : 0;
+      const anyEdited = Object.keys(plan.edited).length > 0;
+      let status: React.ReactNode;
+      let statusKind: 'busy' | 'ok' | 'info' | 'err' = 'info';
+      if (!item) status = tr("Select a file in the list to see its plan.");
+      else if (busy) {
+        statusKind = 'busy';
+        status = tr("Analysing…");
+      } else if (item.status === 'error' || !findings) {
+        statusKind = 'err';
+        status = tr("This file could not be analysed — see the error in the list.");
+      } else if (total === 0) {
+        statusKind = 'ok';
+        status = tr("No problems found for this kerf — the file is already clean. “Apply plan” still sorts the paths onto CUT / SCORE / ENGRAVE.");
+      } else if (willFix === 0) {
+        status = trFmt("Findings: {v0} — but every rule with findings is ticked off, so nothing will be repaired.", { v0: total }, uiLang);
+      } else {
+        status = trFmt("Findings: {v0} in {v1} of 8 rules · to repair: {v2}. The drawing changes only when you press “Apply plan”.", { v0: total, v1: rulesWithFindings, v2: willFix }, uiLang);
+      }
+      const applyDisabled = !api?.apply || !api.canApply;
+      return (
+        <section className="ailaser-heal" aria-labelledby="ailaser-heal-title" data-testid="ailaser-heal">
+          <div className="ailaser-heal-head">
+            <h3 id="ailaser-heal-title" className="ailaser-heal-title">
+              {tr("Laser-Heal — action plan")}
+            </h3>
+            <label className="ailaser-heal-kerf" title={tr("Width of the laser cut (kerf). Typical 0.1–0.3 mm. The recommended values follow it.")}>
+              {tr("Kerf (cut width)")}{' '}
+              <input
+                type="number"
+                className="laser-short ailaser-num"
+                min={LASER_HEAL_KERF_MIN_MM}
+                max={LASER_HEAL_KERF_MAX_MM}
+                step={0.01}
+                data-testid="ailaser-heal-kerf"
+                aria-label={tr("Kerf (laser cut width) in mm")}
+                defaultValue={plan.kerfMm}
+                key={`kerf-${plan.kerfMm}`}
+                onKeyDown={blurOnEnter}
+                onBlur={(e) => {
+                  const v = Number(e.target.value);
+                  if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= LASER_HEAL_KERF_MIN_MM && v <= LASER_HEAL_KERF_MAX_MM) {
+                    if (v !== plan.kerfMm) setPlan((p) => setLaserHealKerf(p, v));
+                  } else e.target.value = String(plan.kerfMm);
+                }}
+              />{' '}
+              mm
+            </label>
+            <button
+              type="button"
+              className="mini-btn"
+              data-testid="ailaser-heal-reset"
+              disabled={!anyEdited}
+              title={tr("Set every value back to the recommendation for this kerf")}
+              onClick={() => setPlan((p) => resetLaserHealValues(p))}
+            >
+              {tr("Use recommended")}
+            </button>
+          </div>
+          <table className="ailaser-heal-table" data-testid="ailaser-heal-table">
+            <thead>
+              <tr>
+                <th scope="col" className="ailaser-heal-on">
+                  <span className="ailaser-sr-only">{tr("On")}</span>
+                </th>
+                <th scope="col">{tr("Rule")}</th>
+                <th scope="col" className="num">{tr("Found")}</th>
+                <th scope="col" className="num">{tr("Recommended")}</th>
+                <th scope="col" className="num">{tr("Your value")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {LASER_HEAL_RULE_IDS.map((id) => {
+                const text = healText(id);
+                const range = LASER_HEAL_RANGES[id];
+                const n = findings ? findings[id] : null;
+                const spots = groups?.byHeal[id] ?? [];
+                const key = `h:${id}`;
+                const active = focusHere?.key === key;
+                const labelId = `ailaser-heal-${id}-label`;
+                return (
+                  <tr key={id} data-testid={`ailaser-heal-row-${id}`} data-on={plan.on[id] ? '1' : '0'} className={plan.on[id] ? '' : 'off'}>
+                    <td className="ailaser-heal-on">
+                      <input
+                        type="checkbox"
+                        checked={plan.on[id]}
+                        aria-labelledby={labelId}
+                        data-testid={`ailaser-heal-on-${id}`}
+                        onChange={(e) => setPlan((p) => setLaserHealRuleOn(p, id, e.target.checked))}
+                      />
+                    </td>
+                    <td className="ailaser-heal-rule" id={labelId} title={text.title}>
+                      {text.label}
+                    </td>
+                    <td className="num" data-testid={`ailaser-heal-found-${id}`} data-count={n ?? ''}>
+                      {n === null ? (
+                        <span className="bfs-dim">…</span>
+                      ) : n > 0 && plan.on[id] && res && api && spots.length > 0 ? (
+                        <button
+                          type="button"
+                          className={`ailaser-heal-zoom ${active ? 'active' : ''}`}
+                          data-testid={`ailaser-heal-zoom-${id}`}
+                          title={tr("Zoom to the spot in the preview (click again for the next one)")}
+                          onClick={() => goToChange(res, key, spots, api)}
+                        >
+                          {active && focusHere ? `${focusHere.idx + 1}/${spots.length}${groups?.capped.has(key) ? '+' : ''}` : n} ›
+                        </button>
+                      ) : n > 0 && !plan.on[id] ? (
+                        <span className="ailaser-heal-skipped" title={tr("Found, but this rule is ticked off — it will not be repaired.")}>
+                          {n} <span className="bfs-dim">{tr("skipped")}</span>
+                        </span>
+                      ) : (
+                        <span className={n === 0 ? 'bfs-dim' : ''}>{n}</span>
+                      )}
+                    </td>
+                    <td className="num bfs-dim">{range ? `${fmtMm(rec[id])} mm` : '—'}</td>
+                    <td className="num">
+                      {range ? (
+                        <span className="ailaser-heal-value">
+                          <input
+                            type="number"
+                            className={`laser-short ailaser-num ${plan.edited[id] ? 'edited' : ''}`}
+                            min={range.min}
+                            max={range.max}
+                            step={range.step}
+                            data-testid={`ailaser-heal-value-${id}`}
+                            aria-label={`${tr("Your value")}: ${text.label} (mm)`}
+                            defaultValue={plan.values[id]}
+                            key={`v-${id}-${plan.values[id]}`}
+                            onKeyDown={blurOnEnter}
+                            onBlur={(e) => {
+                              const v = Number(e.target.value);
+                              if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= range.min && v <= range.max) {
+                                if (v !== plan.values[id]) setPlan((p) => setLaserHealValue(p, id, v));
+                              } else e.target.value = String(plan.values[id]);
+                            }}
+                          />{' '}
+                          mm
+                        </span>
+                      ) : (
+                        <span className="bfs-dim">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="ailaser-heal-foot">
+            <span className={`ailaser-heal-status ${statusKind}`} role="status" aria-live="polite" data-testid="ailaser-heal-status">
+              {status}
+            </span>
+            <button
+              type="button"
+              className="mini-btn accent ailaser-heal-apply"
+              data-testid="ailaser-heal-apply"
+              disabled={applyDisabled}
+              title={
+                applyDisabled
+                  ? busy
+                    ? tr("Wait until the analysis is finished.")
+                    : tr("Nothing to apply for this file right now.")
+                  : tr("Apply the plan to the drawing (one Undo step) and show the result")
+              }
+              onClick={() => api?.apply?.()}
+            >
+              {tr("Apply plan")}
+            </button>
+          </div>
+        </section>
+      );
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [plan, da, focus, uiLang],
+  );
+
   const operation = useMemo<BatchOperation<AiLaserItemResult>>(
     () => ({
       id: 'ai-to-laser',
@@ -1053,19 +1347,19 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           id: RULE_MERGE_OVERLAPS,
           label: tr("Merge overlapping cuts (Boolean Union)"),
           description: tr("Fuses crossing closed CUT contours so the laser never slices through the part."),
-          defaultOn: options.mergeOverlappingCuts !== 'off',
+          defaultOn: planOptions.mergeOverlappingCuts !== 'off',
         },
         {
           id: RULE_BRIDGE_ISLANDS,
           label: tr("Auto stencil bridges on floating islands"),
           description: tr("Connects floating inner islands (depth >= 2) to the surrounding body with clean tabs so nothing drops out."),
-          defaultOn: options.floatingIslands !== 'warn',
+          defaultOn: planOptions.floatingIslands !== 'warn',
         },
         {
           id: RULE_FIT_ARCS,
           label: tr("Fit smooth laser arcs (R12-ready)"),
           description: tr("Converts heavy splines to smooth tangent circular arcs within tolerance (0.03 mm) for smooth laser motion."),
-          defaultOn: options.curveMode === 'fit-arcs',
+          defaultOn: planOptions.curveMode === 'fit-arcs',
         },
       ],
       process,
@@ -1087,6 +1381,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           />
         ) : null,
       renderDetails,
+      renderSidePanel: renderHealPanel,
       buildOutput: (item) => {
         if (!item.result || item.result.res.allEntities.length === 0) return null;
         const baseName = item.fileName.replace(/\.[^.]+$/, '') || 'laser_ready';
@@ -1125,9 +1420,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const scopeIds =
             item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
           const append = item.source.kind !== 'custom';
-          const summary = da
+          const healed = laserHealFindings(r);
+          const healedCount = LASER_HEAL_RULE_IDS.reduce((acc, id) => acc + (plan.on[id] ? healed[id] : 0), 0);
+          const healNote = healedCount > 0 ? (da ? ` Laser-Heal: ${healedCount} rettet.` : ` Laser-Heal: ${healedCount} repaired.`) : '';
+          const summary0 = da
             ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
             : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
+          const summary = summary0 + healNote;
           onApplyDoc(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
@@ -1189,56 +1488,17 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               />{' '}
               mm
             </label>
-            <label title={tr("Auto-close near-closed contours with start/end gap <= value (mm)")}>
-              {tr("Close gaps ≤")}{' '}
-              <input
-                type="number"
-                className="laser-short ailaser-num"
-                min={0}
-                max={5}
-                step={0.05}
-                data-testid="ailaser-close-gap"
-                defaultValue={options.closeMicroGapMm}
-                key={`gap-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0 && v <= 5) patchOptions({ closeMicroGapMm: v });
-                  else e.target.value = String(options.closeMicroGapMm);
-                }}
-              />{' '}
-              mm
-            </label>
             <label>
               {tr("Curves")}{' '}
               <select
                 data-testid="ailaser-curve-mode"
-                value={options.curveMode}
-                onChange={(e) => patchOptions({ curveMode: e.target.value as AiLaserCurveMode })}
+                value={plan.on.smooth ? 'fit-arcs' : 'exact'}
+                title={tr("Same as the Laser-Heal rule \"Smooth over-detailed curves\"")}
+                onChange={(e) => setPlan((p) => setLaserHealRuleOn(p, 'smooth', (e.target.value as AiLaserCurveMode) === 'fit-arcs'))}
               >
                 <option value="fit-arcs">{tr("Fit smooth laser arcs")}</option>
                 <option value="exact">{tr("Keep exact splines")}</option>
               </select>
-            </label>
-            <label title={tr("Max chordal error in mm (default 0.03 mm = zero visible detail loss)")}>
-              {tr("Tol")}{' '}
-              <input
-                type="number"
-                className="laser-short ailaser-num"
-                min={0.005}
-                max={0.25}
-                step={0.005}
-                data-testid="ailaser-curve-tol"
-                defaultValue={options.curveToleranceMm}
-                key={`ct-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
-                  else e.target.value = String(options.curveToleranceMm);
-                }}
-              />{' '}
-              mm
             </label>
           </div>
 
@@ -1261,8 +1521,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {tr("Overlaps")}{' '}
               <select
                 data-testid="ailaser-merge-overlaps"
-                value={options.mergeOverlappingCuts}
-                onChange={(e) => patchOptions({ mergeOverlappingCuts: e.target.value as AiLaserMergeMode })}
+                value={planOptions.mergeOverlappingCuts}
+                title={tr("Same as the Laser-Heal rule \"Remove double cuts and overlaps\"")}
+                onChange={(e) => {
+                  const v = e.target.value as AiLaserMergeMode;
+                  if (v !== 'off') patchOptions({ mergeOverlappingCuts: v });
+                  setPlan((p) => setLaserHealRuleOn(p, 'duplicates', v !== 'off'));
+                }}
               >
                 <option value="all-cut">{tr("Merge all CUT layers (Union)")}</option>
                 <option value="same-layer">{tr("Same layer only")}</option>
@@ -1273,8 +1538,13 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               {tr("Islands")}{' '}
               <select
                 data-testid="ailaser-islands"
-                value={options.floatingIslands}
-                onChange={(e) => patchOptions({ floatingIslands: e.target.value as AiLaserIslandMode })}
+                value={planOptions.floatingIslands}
+                title={tr("\"Auto stencil bridges\" is the Laser-Heal rule \"Add stencil bridges to loose inner islands\"")}
+                onChange={(e) => {
+                  const v = e.target.value as AiLaserIslandMode;
+                  if (v !== 'bridge') patchOptions({ floatingIslands: v });
+                  setPlan((p) => setLaserHealRuleOn(p, 'bridges', v === 'bridge'));
+                }}
               >
                 <option value="bridge">{tr("Auto stencil bridges (tabs)")}</option>
                 <option value="to-score">{tr("Move islands to SCORE")}</option>
@@ -1282,30 +1552,10 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                 <option value="warn">{tr("Warn only")}</option>
               </select>
             </label>
-            {options.floatingIslands === 'bridge' && (
+            {planOptions.floatingIslands === 'bridge' && (
               <>
                 <label>
-                  {tr("Bridge")}{' '}
-                  <input
-                    type="number"
-                    className="laser-short ailaser-num"
-                    min={0.5}
-                    max={15}
-                    step={0.25}
-                    data-testid="ailaser-bridge-width"
-                    defaultValue={options.bridgeWidthMm}
-                    key={`bw-${options.preset}`}
-                    onKeyDown={blurOnEnter}
-                    onBlur={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
-                      else e.target.value = String(options.bridgeWidthMm);
-                    }}
-                  />{' '}
-                  mm
-                </label>
-                <label>
-                  {tr("Count")}{' '}
+                  {tr("Bridges per island")}{' '}
                   <select
                     data-testid="ailaser-bridge-count"
                     value={String(options.bridgeCount)}
@@ -1330,15 +1580,6 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             <label className="laser-rule">
               <input
                 type="checkbox"
-                data-testid="ailaser-remove-dups"
-                checked={options.removeDuplicates}
-                onChange={(e) => patchOptions({ removeDuplicates: e.target.checked })}
-              />
-              <span>{tr("Remove duplicates")}</span>
-            </label>
-            <label className="laser-rule">
-              <input
-                type="checkbox"
                 data-testid="ailaser-repair-self"
                 checked={options.repairSelfIntersections}
                 onChange={(e) => patchOptions({ repairSelfIntersections: e.target.checked })}
@@ -1359,7 +1600,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [configKey, outputKey, columns, process, renderDetails, options, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus],
+    [configKey, outputKey, columns, process, renderDetails, renderHealPanel, options, planOptions, plan, fit, fitNonce, da, showChanges, hiddenKinds, smoothedTouched, focus],
   );
 
   return (

@@ -66,6 +66,14 @@ export interface BatchItemApi {
   focusPreview?: (region: { cx: number; cy: number; w: number; h: number }) => void;
   /** Reset the synchronized preview to 100 % (requires `previewZoomPan`). */
   resetPreview?: () => void;
+  /**
+   * Run the operation's `applyToDrawing` for this item, exactly like its footer button (same checks, one Undo
+   * step, the studio closes when nothing else is open). Only set for the selected item of an operation with
+   * `applyToDrawing`.
+   */
+  apply?: () => void;
+  /** Whether `apply` would do something right now (the footer button's enabled state). */
+  canApply?: boolean;
 }
 
 export interface BatchRuleToggle<R> {
@@ -155,6 +163,11 @@ export interface BatchOperation<R> {
   ) => React.ReactNode;
   /** Extra per-item details under the preview (e.g. removed objects per category). */
   renderDetails?: (item: BatchItem<R>, api: BatchItemApi) => React.ReactNode;
+  /**
+   * Optional panel under the file list for the selected item (e.g. an action plan with its own Apply button).
+   * Called with `null` when no file is selected.
+   */
+  renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
   renderListTools?: (items: readonly BatchItem<R>[]) => React.ReactNode;
   /** Visually highlight related rows without selecting them or changing filters. */
@@ -1091,6 +1104,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     itemCount: items.length,
     focusPreview: zoomPanEnabled ? focusPreview : undefined,
     resetPreview: zoomPanEnabled ? resetPreviewZoom : undefined,
+    // Declared further down; only called from event handlers after render.
+    apply: operation.applyToDrawing && id === selectedId ? () => applySelected() : undefined,
+    canApply: operation.applyToDrawing && id === selectedId ? canApplySelected : undefined,
   });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
@@ -2113,6 +2129,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     )}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {operation.renderSidePanel && items.length > 0 && (
+              <div className="bfs-side-panel" data-testid="bfs-side-panel">
+                {operation.renderSidePanel(selected ?? null, selected ? itemApi(selected.id) : null)}
               </div>
             )}
             <div className="bfs-list-hint bfs-dim">

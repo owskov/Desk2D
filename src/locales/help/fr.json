@@ -929,7 +929,7 @@
     },
     "ai-to-laser-studio": {
       "title": "Studio AI → Laser — Fichiers Illustrator (.ai) prêts pour le laser (AILASER)",
-      "summary": "Préparez automatiquement des fichiers Adobe Illustrator (.ai), SVG, PDF ou des dessins CAD ouverts pour la découpe laser sans perte de détail : mappage calque/opération (CUT / SCORE / ENGRAVE), fermeture des micro-espaces, union des chevauchements, ponts de pochoir automatiques sur les îlots flottants, lissage en arcs tangents et export DXF/SVG en 1 clic.",
+      "summary": "Prépare automatiquement des fichiers Adobe Illustrator (.ai), SVG, PDF complexes ou des dessins CAO ouverts pour la découpe laser sans perte de détail : un plan d’action Laser-Heal basé sur le trait de coupe (poussières, écarts, micro-trous, doubles coupes, angles aigus, courbes, fentes fines, ponts de pochoir) avec aperçu Avant/Après en direct, affectation calques/opérations (CUT / SCORE / ENGRAVE) et Appliquer ou export DXF/SVG en 1 clic.",
       "keywords": [
         "ai",
         "illustrator",
@@ -956,22 +956,33 @@
         "modifications",
         "différence",
         "diff",
-        "comparer"
+        "comparer",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "trait de coupe",
+        "poussière",
+        "micro-trou",
+        "encoche",
+        "fente",
+        "plan"
       ],
       "steps": [
         "Ouvrez Outils → AI → Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .ai/.svg/.pdf.",
+        "Lisez le plan d’action Laser-Heal sous la liste des fichiers. Indiquez le trait de coupe (kerf, en général 0,1–0,3 mm) : chaque règle en tire une valeur recommandée. Chaque règle affiche le nombre de constats, la recommandation et Votre valeur — décochez une règle pour l’ignorer ou saisissez votre propre valeur. Le dessin ne change pas encore.",
         "Comparez Avant et Après côte à côte ou avec le curseur de balayage. Afficher les modifications (activé par défaut) grise tout ce qui n'a pas changé dans Après et ne surligne que ce qui a changé — doubles coupes supprimées (pointillés, ✕), espaces fermés et segments joints (○), tracés déplacés vers SCORE/ENGRAVE (◇), contours réparés ou fusionnés (□), ponts d'attache ajoutés (■) et zones nécessitant encore votre attention (▲) — chacun avec sa propre couleur, son style de ligne et son symbole. Les tracés lissés (courbes converties en arcs, pointillés fins) forment aussi une catégorie. Cliquez sur une pastille de légende pour masquer ou afficher une catégorie ; désactivez Afficher les modifications pour retrouver les couleurs normales CUT/SCORE/ENGRAVE. Dans Avant, la légende explique aussi les anomalies détectées dans l'original : îlots flottants (violet pointillé), extrémités ouvertes (points rouges) et croisements (anneaux orange).",
         "Cliquez sur n'importe quelle ligne du résumé des modifications (par exemple « 1 doublon supprimé… ») pour zoomer Avant et Après exactement sur l'endroit concerné ; cliquez de nouveau pour passer à l'occurrence suivante (1/3, 2/3…). Appuyez sur Esc ou Ajuster tout pour effacer la mise en évidence et dézoomer.",
         "Consultez le tableau de bord (Coupes ouvertes, Croisements, Îlots, Arcs ajustés, Nœuds, Taille en mm) et remplacez directement le rôle de n'importe quel calque Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorer).",
-        "Choisissez un préréglage (Auto Découpe + Traçage, Découpe seule ou Conserver les courbes exactes), ajustez la largeur des ponts, la tolérance d'espace, la tolérance de courbe (0,03 mm par défaut) ou une largeur cible optionnelle en mm.",
-        "Cliquez sur Appliquer au dessin pour remplacer le canevas actif par des calques CUT/SCORE/ENGRAVE propres en une seule étape d'annulation (Ctrl+Z), ou cliquez sur Enregistrer pour exporter un DXF R12, DXF R2000 ou SVG 1:1 mm prêt pour le laser (fichier unique ou archive ZIP de lot + rapport CSV/JSON)."
+        "Choisissez un préréglage (Découpe + Rainage auto, Découpe seule ou Courbes exactes), le format de sortie et une largeur cible facultative en mm. Le préréglage coche aussi les règles Laser-Heal correspondantes ; les valeurs d’écart, de courbe et de pont se modifient dans le plan.",
+        "Cliquez sur Appliquer le plan (ou Appliquer au dessin) pour remplacer le canevas actif par des calques CUT/SCORE/ENGRAVE propres en une seule annulation (Ctrl+Z) — la vue zoome sur le résultat — ou sur Enregistrer pour exporter un DXF R12, DXF R2000 ou SVG 1:1 mm prêt pour le laser (fichier unique ou ZIP par lot + rapport CSV/JSON)."
       ],
       "tips": [
         "Les traits ouverts internes situés dans des formes fermées (détails décoratifs, nervures, lignes de pliage) sont automatiquement dirigés vers SCORE afin qu'aucun détail fin ne soit perdu tandis que CUT reste fermé à 100 %.",
         "Les îlots internes flottants (profondeur ≥ 2 dans une découpe) sont automatiquement ancrés par des ponts de pochoir (attaches) opposés et nets afin que rien ne tombe pendant la découpe.",
         "Le lissage en arcs tangents remplace les splines lourdes et les micro-segments denses par de vrais arcs circulaires (erreur de corde <= 0,03 mm), garantissant une découpe laser G02/G03 rapide et sans brûlure en DXF R12 comme en SVG.",
         "Les tracés lissés (courbes converties en arcs) concernent généralement presque tous les tracés ; cette catégorie est donc masquée au départ dans Afficher les modifications — sauf si le lissage est la seule modification géométrique de ce fichier. Cliquez sur sa pastille pour voir quelles courbes ont été réajustées.",
-        "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers."
+        "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers.",
+        "Règles Laser-Heal : supprimer micro-traits et poussières, fermer les petits écarts, supprimer les micro-trous impossibles à découper, supprimer doubles coupes et chevauchements, émousser les angles ultra-aigus (< 20°) et micro-encoches des contours à bords droits, lisser les courbes trop détaillées, remplacer les fentes droites fines par une ligne SCORE et ajouter des ponts de pochoir aux îlots intérieurs libres. Cliquez sur un nombre de Constats pour zoomer sur ses emplacements."
       ]
     },
     "dxf-laser-cleanup": {

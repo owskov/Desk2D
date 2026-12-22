@@ -897,7 +897,7 @@
     },
     "ai-to-laser-studio": {
       "title": "AI → Laser Studio — Illustrator (.ai) zu laserfertigen Dateien (AILASER)",
-      "summary": "Bereiten Sie komplexe Adobe-Illustrator- (.ai), SVG-, PDF- oder geöffnete CAD-Zeichnungen ohne Detailverlust automatisch fürs Laserschneiden auf: Layer-/Bearbeitungszuordnung (CUT / SCORE / ENGRAVE), Schließen von Mikrolücken, Vereinigen überlappender Schnitte, automatische Schablonenstege für schwebende Inseln, tangentiale Bogenanpassung und 1-Klick-DXF/SVG-Export.",
+      "summary": "Bereitet komplexe Adobe-Illustrator- (.ai), SVG-, PDF- oder offene CAD-Zeichnungen ohne Detailverlust für das Laserschneiden vor: ein Laser-Heal-Maßnahmenplan nach Schnittspalt (Staub, Lücken, Mikrolöcher, Doppelschnitte, spitze Ecken, Kurven, dünne Schlitze, Schablonenstege) mit Live-Vorher/Nachher-Ansicht, Layer-/Operationszuordnung (CUT / SCORE / ENGRAVE) und Ausführen oder DXF/SVG-Export mit 1 Klick.",
       "keywords": [
         "ai",
         "illustrator",
@@ -921,22 +921,33 @@
         "änderungen",
         "unterschied",
         "diff",
-        "vergleichen"
+        "vergleichen",
+        "heal",
+        "laser-heal",
+        "schnittspalt",
+        "kerf",
+        "staub",
+        "mikroloch",
+        "kerbe",
+        "schlitz",
+        "plan"
       ],
       "steps": [
         "Öffnen Sie Werkzeuge → AI → Laser (oder geben Sie AILASER / AILASERSTUDIO ein). Bei geöffneter Zeichnung oder ausgewählten Objekten wird sofort geladen; bei leerer Zeichnung klicken Sie auf + Dateien hinzufügen oder ziehen eine oder mehrere .ai-/.svg-/.pdf-Dateien hinein.",
+        "Lesen Sie den Laser-Heal-Maßnahmenplan unter der Dateiliste. Geben Sie den Schnittspalt an (Kerf, typisch 0,1–0,3 mm): Jede Regel erhält daraus einen empfohlenen Wert. Jede Regel zeigt die Anzahl der Funde, die Empfehlung und Ihren Wert — entfernen Sie das Häkchen, um eine Regel zu überspringen, oder geben Sie einen eigenen Wert ein. Die Zeichnung ändert sich noch nicht.",
         "Vergleichen Sie Vorher und Nachher nebeneinander oder mit dem Schieberegler. „Änderungen anzeigen“ (standardmäßig aktiv) graut alles Unveränderte in „Nachher“ aus und hebt nur die Änderungen hervor — entfernte Doppelschnitte (gestrichelt, ✕), geschlossene Lücken und verbundene Segmente (○), nach SCORE/ENGRAVE verschobene Pfade (◇), reparierte oder vereinigte Konturen (□), hinzugefügte Schablonenstege (■) sowie Stellen, die noch Aufmerksamkeit erfordern (▲) — jeweils mit eigener Farbe, eigenem Linienstil und Symbol. Geglättete Pfade (als Bögen neu eingepasste Kurven, gepunktet) bilden ebenfalls eine eigene Kategorie. Klicken Sie einen Legenden-Chip an, um eine Kategorie ein- oder auszublenden; schalten Sie „Änderungen anzeigen“ aus, um die normalen CUT/SCORE/ENGRAVE-Farben zu sehen. In „Vorher“ erklärt die Legende zusätzlich die gefundenen Problemstellen im Original: schwebende Inseln (violett gestrichelt), offene Enden (rote Punkte) und Kreuzungen (orange Ringe).",
         "Klicken Sie eine beliebige Zeile in der Änderungszusammenfassung an (z. B. „1 Duplikat entfernt…“), um Vorher und Nachher genau auf diese Stelle zu zoomen; ein weiterer Klick springt zur nächsten Stelle (1/3, 2/3 …). Drücken Sie Esc oder „Alles einpassen“, um die Hervorhebung aufzuheben und herauszuzoomen.",
         "Prüfen Sie die Übersichtskennzahlen (Offene Schnitte, Kreuzungen, Inseln, Eingepasste Bögen, Knoten, Größe in mm) und überschreiben Sie bei Bedarf jede Illustrator-Ebenenrolle direkt (Auto / CUT / SCORE / ENGRAVE / Ignorieren).",
-        "Wählen Sie ein Profil (Auto Cut + Score, Nur Cut oder Exakte Kurven beibehalten) und passen Sie Stegbreite, Lückentoleranz, Kurventoleranz (Standard 0,03 mm) oder eine optionale Zielbreite in mm an.",
-        "Klicken Sie auf „Auf Zeichnung anwenden“, um die aktive Zeichenfläche in einem Rückgängig-Schritt (Ctrl+Z) durch saubere CUT-/SCORE-/ENGRAVE-Layer zu ersetzen, oder klicken Sie auf „Speichern“, um laserfertige DXF R12, DXF R2000 oder 1:1-mm-SVG zu exportieren (Einzeldatei oder Stapel-ZIP + CSV-/JSON-Bericht)."
+        "Wählen Sie eine Voreinstellung (Auto Schneiden + Ritzen, Nur Schneiden oder Exakte Kurven erhalten), das Ausgabeformat und optional eine Zielbreite in mm. Die Voreinstellung setzt auch die passenden Laser-Heal-Häkchen; Lücken-, Kurven- und Stegwerte werden im Plan bearbeitet.",
+        "Klicken Sie auf Plan ausführen (oder Auf Zeichnung anwenden), um die aktive Zeichenfläche in einem Rückgängig-Schritt (Strg+Z) durch saubere CUT/SCORE/ENGRAVE-Layer zu ersetzen — die Ansicht zoomt auf das Ergebnis — oder auf Speichern, um laserfertige DXF R12, DXF R2000 oder 1:1-mm-SVG zu exportieren (Einzeldatei oder Batch-ZIP + CSV/JSON-Bericht)."
       ],
       "tips": [
         "Offene Innenlinien innerhalb geschlossener Formen (Zierdetails, Adern, Falzlinien) werden automatisch auf SCORE geleitet, sodass kein feines Detail verloren geht, während CUT zu 100 % geschlossen bleibt.",
         "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt.",
         "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
         "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
-        "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste."
+        "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste.",
+        "Laser-Heal-Regeln: Mikrostriche und Staub löschen, kleine Lücken schließen, nicht schneidbare Mikrolöcher entfernen, Doppelschnitte und Überlappungen entfernen, ultraspitze Ecken (< 20°) und Mikrokerben an geradkantigen Konturen abstumpfen, überdetaillierte Kurven glätten, dünne gerade Schlitze als eine SCORE-Linie übernehmen und Schablonenstege an losen inneren Inseln setzen. Klicken Sie auf eine Zahl unter Funde, um zu den Stellen zu zoomen."
       ]
     },
     "dxf-laser-cleanup": {
