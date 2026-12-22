@@ -1818,6 +1818,7 @@
   "Enter a value": "Ange ett värde",
   "Enter a value or formula": "Ange ett värde eller en formel",
   "Enter coordinate, M2P, FROM, distance, or option...": "Ange koordinat, M2P, FROM, avstånd eller alternativ...",
+  "Type the radius and press Enter, e.g. 25 or 12.5...": "Skriv radien och tryck på Enter, t.ex. 25 eller 12,5...",
   "Enter model ID…": "Ange modell-ID…",
   "Entities": "Objekt",
   "entities)": "objekt)",

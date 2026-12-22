@@ -1138,8 +1138,10 @@ html, body, #root {
   border-color: transparent;
   box-shadow: none;
 }
+/* Under the cursor the instruction dims instead of vanishing, so the banner never shows ✕ alone. */
 .drafting-prompt.clear-target:not(:hover):not(:focus-within) > :not(button) {
-  opacity: 0;
+  opacity: 0.5;
+  text-shadow: 0 0 3px var(--bg-canvas);
 }
 .drafting-prompt.clear-target > .cmd-cancel-x {
   background: var(--bg-banner);

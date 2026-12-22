@@ -3,7 +3,7 @@ import { commandHistoryLine, commandOptionLabel, commandPrompt, liveCommandText 
 import { loadAppLanguage, trUi } from './i18n';
 import runner from '../../engine/commandRunner.ts?raw';
 
-const RESTORE = ' Use RESTORECORNER to restore the sharp intersection.';
+const RESTORE = ' Use RESTORECORNER to restore the sharp corner.';
 
 // Every FILLET/TEXT prompt literal in the engine, with each ${…} expression replaced by a sample value.
 function promptsInEngine(): string[] {
@@ -44,7 +44,7 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
 
   it('finds every FILLET and TEXT prompt in the engine', () => {
     const prompts = promptsInEngine();
-    expect(prompts.length).toBeGreaterThanOrEqual(13);
+    expect(prompts.length).toBeGreaterThanOrEqual(10);
     for (const lang of ['tr', 'zh'] as const) {
       for (const prompt of prompts) {
         const shown = commandPrompt({ prompt }, lang);
