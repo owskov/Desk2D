@@ -226,6 +226,9 @@ export default {
         await expectMark('MarkJ.f2d', true, 'a download alone must not clear the mark');
         const btn = await verified.boundingBox();
         assert(btn && btn.height < 30, `The confirm button wraps (${JSON.stringify(btn)})`);
+        const clipped = await page.locator('[data-testid="file-notice"] .sw-update-banner__text')
+          .evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+        assert(!clipped, 'The download question is cut off');
         // The question stays until the user answers it.
         await page.waitForTimeout(7600);
         assert(await verified.isVisible(), 'The download question disappeared before the user answered it');
@@ -245,6 +248,10 @@ export default {
         // The confirmed download is now the file: Undo of the later change returns to it.
         await undo();
         await expectMark('MarkJ.f2d', false, 'Undo back to the confirmed download must clear the mark');
+        await page.waitForFunction(() => !/changed after this download/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''),
+          null, { timeout: 4000 }).catch(() => undefined);
+        assert(!/changed after this download/.test(await page.locator('[data-testid="file-notice"]').innerText().catch(() => '')),
+          '"Save again" stayed although the drawing is the downloaded file again');
         await redo();
         await expectMark('MarkJ.f2d', true, 'Redo of the later change must set the mark again');
         await closeAsks('MarkJ.f2d');
