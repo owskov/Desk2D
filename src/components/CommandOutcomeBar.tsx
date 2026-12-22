@@ -3,6 +3,7 @@ import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { commandHistoryLine } from '@core/commandDisplay';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -59,7 +60,9 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
   onUndo,
   onDismiss,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang: contextLang } = useUiI18n();
+  // The summary comes from the command engine in English. Show it in the UI language.
+  const lang = uiLang !== 'en' ? uiLang : contextLang;
   const [paused, setPaused] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
 
@@ -98,8 +101,8 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
           {icon}
         </span>
         <span className="command-outcome-cmd">{outcome.cmd}</span>
-        {outcome.scopeLabel && <span className="command-outcome-scope">{outcome.scopeLabel}</span>}
-        <span className="command-outcome-summary">{outcome.summary}</span>
+        {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
+        <span className="command-outcome-summary">{commandHistoryLine(outcome.summary, lang)}</span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
             <button
@@ -110,7 +113,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
             >
               {showDetails
                 ? tr("Hide")
-                : trFmt("Details ({v0})", { v0: outcome.details.length }, uiLang)}
+                : trFmt("Details ({v0})", { v0: outcome.details.length }, lang)}
             </button>
           )}
           {outcome.bounds && onZoom && (

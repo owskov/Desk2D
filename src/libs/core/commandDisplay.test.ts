@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { suggestGuideCommands } from './aliasOps';
 import { resolveCommandName, resolveGuideCommand, searchCommands } from './commands';
-import { commandPrompt, danishHistoryLine, drawingCounts } from './commandDisplay';
+import { commandHistoryLine, commandPrompt, danishHistoryLine, drawingCounts, overkillScope, overkillSummary } from './commandDisplay';
 
 describe('command display during guided drafting', () => {
   it('recognizes localized dimension prompts without expanding executable aliases', () => {
@@ -74,6 +74,40 @@ describe('command display during guided drafting', () => {
     expect(commandPrompt({ prompt }, 'da')).toContain(expected);
     expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
     expect(commandPrompt({ prompt, promptDa: 'Original' }, 'da')).toBe('Original');
+  });
+
+  it('reports OVERKILL results in plain words with correct singular and plural', () => {
+    expect(overkillSummary(1, 0, 3)).toBe('Removed 1 duplicate.');
+    expect(overkillSummary(2, 1, 5)).toBe('Removed 2 duplicates and merged 1 overlapping line.');
+    expect(overkillSummary(0, 3, 5)).toBe('Merged 3 overlapping lines.');
+    expect(overkillSummary(0, 0, 1)).toBe('No duplicates or overlaps found (1 object checked).');
+    expect(overkillSummary(0, 0, 2)).toBe('No duplicates or overlaps found (2 objects checked).');
+    expect(overkillSummary(1, 0, 3, 'da')).toBe('Fjernede 1 dublet.');
+    expect(overkillSummary(2, 2, 3, 'da')).toBe('Fjernede 2 dubletter og samlede 2 overlappende linjer.');
+    expect(overkillSummary(0, 0, 1, 'da')).toBe('Ingen dubletter eller overlap fundet (1 objekt kontrolleret).');
+    for (const [removed, merged, checked] of [[1, 0, 3], [2, 1, 4], [0, 1, 2], [0, 0, 1], [0, 0, 7]]) {
+      const en = overkillSummary(removed, merged, checked);
+      expect(en).not.toMatch(/\(s\)|collinear/);
+      expect(commandHistoryLine(en, 'en')).toBe(en);
+      if (removed || merged) expect(commandHistoryLine(en, 'da')).toBe(overkillSummary(removed, merged, 0, 'da'));
+      else expect(commandHistoryLine(en, 'da')).toBe(overkillSummary(0, 0, checked, 'da'));
+    }
+    expect(overkillScope(null)).toBe('whole drawing');
+    expect(overkillScope(1)).toBe('selection, 1 object');
+    expect(danishHistoryLine(`OVERKILL (${overkillScope(3)}): ${overkillSummary(1, 0, 3)}`)).toBe('OVERKILL (markering, 3 objekter): Fjernede 1 dublet.');
+    expect(danishHistoryLine(`OVERKILL (${overkillScope(null)}): ${overkillSummary(0, 0, 1)}`))
+      .toBe('OVERKILL (hele tegningen): Ingen dubletter eller overlap fundet (1 objekt kontrolleret).');
+  });
+
+  it('shows save and download receipts in Danish without changing file names', () => {
+    expect(danishHistoryLine('Save cancelled ("Beslag 1.f2d").')).toBe('Gemning annulleret ("Beslag 1.f2d").');
+    expect(danishHistoryLine('SAVEAS cancelled ("bracket.f2d").')).toBe('SAVEAS annulleret ("bracket.f2d").');
+    expect(danishHistoryLine('Download started for “bracket.f2d”.')).toBe('Download startet for “bracket.f2d”.');
+    expect(danishHistoryLine('SAVEAS: Download started for "bracket.f2d" (6147 bytes).')).toBe('SAVEAS: Download startet for "bracket.f2d" (6147 byte).');
+    expect(danishHistoryLine('SAVEAS: Saved "bracket.f2d" (6147 bytes).')).toBe('SAVEAS: Gemt "bracket.f2d" (6147 byte).');
+    expect(danishHistoryLine('Invalid input "E" for OSNAP (use ON or OFF).')).toBe('Ugyldigt input "E" til OSNAP (brug ON eller OFF).');
+    expect(commandHistoryLine('Save cancelled ("Removed 1 duplicate.f2d").', 'en')).toBe('Save cancelled ("Removed 1 duplicate.f2d").');
+    expect(danishHistoryLine('Save cancelled ("Removed 1 duplicate.f2d").')).toBe('Gemning annulleret ("Removed 1 duplicate.f2d").');
   });
 
   it('distinguishes messages from typed commands and preserves filenames', () => {

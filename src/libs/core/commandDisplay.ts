@@ -101,9 +101,56 @@ export function drawingCounts(entities: number, layers: number): string {
   return `${entities} ${entities === 1 ? 'entity' : 'entities'}, ${layers} ${layers === 1 ? 'layer' : 'layers'}`;
 }
 
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Plain-language OVERKILL result with correct singular/plural in English and Danish. */
+export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en'): string {
+  const da = lang === 'da';
+  if (removed === 0 && merged === 0) {
+    return da
+      ? `Ingen dubletter eller overlap fundet (${count(checked, 'objekt', 'objekter')} kontrolleret).`
+      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`;
+  }
+  const parts: string[] = [];
+  if (removed > 0) parts.push(da ? `fjernede ${count(removed, 'dublet', 'dubletter')}` : `removed ${count(removed, 'duplicate', 'duplicates')}`);
+  if (merged > 0) parts.push(da ? `samlede ${count(merged, 'overlappende linje', 'overlappende linjer')}` : `merged ${count(merged, 'overlapping line', 'overlapping lines')}`);
+  const text = parts.join(da ? ' og ' : ' and ');
+  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+}
+
+/** Scope shown in the OVERKILL log line, e.g. "selection, 3 objects" or "whole drawing". */
+export function overkillScope(selected: number | null, lang: AppLanguage = 'en'): string {
+  if (selected === null) return lang === 'da' ? 'hele tegningen' : 'whole drawing';
+  return lang === 'da' ? `markering, ${count(selected, 'objekt', 'objekter')}` : `selection, ${count(selected, 'object', 'objects')}`;
+}
+
+/** Translate an English overkillSummary() sentence. Returns null for any other text. */
+function danishOverkillSummary(text: string): string | null {
+  const none = /^No duplicates or overlaps found \((\d+) objects? checked\)\.$/.exec(text);
+  if (none) return overkillSummary(0, 0, Number(none[1]), 'da');
+  const done = /^(?:Removed (\d+) duplicates?)?(?: and )?(?:[Mm]erged (\d+) overlapping lines?)?\.$/.exec(text);
+  if (done && (done[1] || done[2])) return overkillSummary(Number(done[1] ?? 0), Number(done[2] ?? 0), 0, 'da');
+  return null;
+}
+
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  const overkill = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/.exec(line);
+  if (overkill) {
+    const text = danishOverkillSummary(overkill[3]);
+    if (text) return `OVERKILL (${overkillScope(overkill[2] === undefined ? null : Number(overkill[2]), 'da')}): ${text}`;
+  }
+  const summary = danishOverkillSummary(line);
+  if (summary) return summary;
+  const save = /^(Save|SAVEAS) cancelled (\(".*"\))\.$/.exec(line);
+  if (save) return `${save[1] === 'SAVEAS' ? 'SAVEAS' : 'Gemning'} annulleret ${save[2]}.`;
+  if (line.startsWith('Download started for “')) return line.replace(/^Download started for (“.*”)\.$/, 'Download startet for $1.');
+  if (line.startsWith('SAVEAS: ')) return line
+    .replace(/^SAVEAS: Download started for (".*") \((\d+) bytes\)\.$/, 'SAVEAS: Download startet for $1 ($2 byte).')
+    .replace(/^SAVEAS: Saved (".*") \((\d+) bytes\)\.$/, 'SAVEAS: Gemt $1 ($2 byte).');
+  if (line.startsWith('Invalid input "')) return line.replace(/^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/,
+    'Ugyldigt input $1 til $2 (brug ON eller OFF).');
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/,

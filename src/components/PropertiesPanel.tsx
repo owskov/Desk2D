@@ -433,7 +433,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <>
             <div className="prop-selection-header">
               <strong>
-                {single ? single.type.toUpperCase() : `Selection (${selected.length})`}
+                {single ? single.type.toUpperCase() : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
               </strong>
               {selected.length > 1 && (
                 <select
