@@ -177,6 +177,7 @@ import {
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
+import { BOLTHOLES_CMD, startBoltHoles } from './boltHoles';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -1358,6 +1359,7 @@ export function startCommand(
   if (powerStart) return powerStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
+  if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
   const v5Start = tryStartV5Command(name, doc, selectedIds);
@@ -5909,6 +5911,11 @@ function handleCommandInputInner(
           nextState: { ...state, prompt: LIST_PICK_PROMPT },
           logs: ['LIST: Select at least one object. Esc cancels.'],
         };
+      }
+      if (state.name === BOLTHOLES_CMD && chosen.size === 0) {
+        const prompt = 'BOLTHOLES: Click the holes or drag a box around them, then press Enter (Esc cancels):';
+        const promptDa = 'BOLTHOLES: Klik på hullerne, eller træk en ramme om dem, og tryk Enter (Esc annullerer):';
+        return { nextState: { ...state, prompt, promptDa }, logs: ['BOLTHOLES: Select at least one circle.'] };
       }
       if (state.name === 'GROUP' && chosen.size < 2) {
         const prompt = 'GROUP Select at least two objects, then press Enter:';

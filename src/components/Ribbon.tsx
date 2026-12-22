@@ -1212,8 +1212,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="CENTERMARK" label="CtrMark" icon="POINT" />
                   <ToolBtn cmd="CENTERLINE" label="CtrLine" icon="LINE" />
-                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
+                  <ToolBtn cmd="BOLTHOLES" label="Bolt Holes" icon="CIRCLE" />
                 </div>
+                {feat('advanced_annotate_gdt') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
+                  </div>
+                )}
               </div>
               <div className="ribbon-group-title">{tr("Dimensions & Centerlines")}</div>
             </div>
