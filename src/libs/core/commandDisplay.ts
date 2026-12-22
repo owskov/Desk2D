@@ -29,11 +29,12 @@ const instructions = new Map([
   ['Specify dimension line location:', 'Angiv mållinjens placering:'],
 ]);
 
-// Turkish and Simplified Chinese show FILLET and TEXT instructions with their live values (#217).
+// Danish, Turkish and Simplified Chinese show FILLET, RESTORECORNER and TEXT instructions with their
+// live values (#217). Danish TEXT has no templates yet and keeps the fixed Danish phrases below.
 // Numbers outside [options] become {v0}, {v1}… in the locale key. Command names, option keywords
 // and user text are copied unchanged into the translated template.
-const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['tr', 'zh']);
-const LIVE_NUMBER = /-?\d+(?:\.\d+)?/g;
+const LIVE_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage>(['da', 'tr', 'zh']);
+const LIVE_NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
 
 function lookupLive(key: string, lang: AppLanguage, ctx: 'prompt' | 'log'): string | null {
   const hit = trUi(key, lang, ctx);
@@ -51,7 +52,7 @@ export function liveCommandText(text: string, lang: AppLanguage, ctx: 'prompt' |
     const template = lookupLive('Invalid input {input} for {cmd}.', lang, ctx);
     return template && fillLive(template, { input: invalid[1], cmd: invalid[2] });
   }
-  if (!/^(?:FILLET|TEXT)\b/.test(text)) return null;
+  if (!/^(?:FILLET|RESTORECORNER|TEXT)\b/.test(text)) return null;
   const exact = lookupLive(text, lang, ctx);
   if (exact) return exact;
   const created = ctx === 'log' ? /^TEXT created: (".*")( \[.*\])?\.$/s.exec(text) : null;

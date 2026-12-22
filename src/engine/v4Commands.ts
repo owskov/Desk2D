@@ -195,7 +195,7 @@ export function tryStartV4Command(
           selection: check.restored ? new Set() : undefined,
           logs: [
             check.restored
-              ? 'RESTORECORNER: Fillet/chamfer removed and original corner restored.'
+              ? 'RESTORECORNER: Fillet or chamfer removed and sharp corner restored.'
               : 'RESTORECORNER: Both original lines must still exist to restore the corner.',
           ],
         };
@@ -204,7 +204,7 @@ export function tryStartV4Command(
         nextState: {
           name: 'RESTORECORNER',
           step: 0,
-          prompt: 'RESTORECORNER: Pick a fillet arc or chamfer line to restore its original corner:',
+          prompt: 'RESTORECORNER: Pick a fillet arc or chamfer line to restore its sharp corner:',
           options: [],
           points: [],
         },
@@ -711,7 +711,7 @@ export function tryHandleV4CommandPoint(
 
     case 'RESTORECORNER': {
       const ent = pickBestEntity(doc, worldPt, pickTol, (e) => (e.type === 'arc' || e.type === 'line') && Boolean(e.filletMemory));
-      if (!ent) return { nextState: state, logs: ['RESTORECORNER: No smart fillet/chamfer picked.'] };
+      if (!ent) return { nextState: state, logs: ['RESTORECORNER: Pick a fillet arc or chamfer line that can be restored.'] };
       const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
       const check = restoreFilletOrChamferCorner(doc, ent.id, resolvePairFast);
@@ -734,7 +734,7 @@ export function tryHandleV4CommandPoint(
         nextState: null,
         docPatch: check.restored ? (d) => restoreFilletOrChamferCorner(d, ent.id, resolvePairFast).doc : undefined,
         pushUndo: check.restored,
-        logs: [check.restored ? 'RESTORECORNER: Restored original intersecting corner.' : 'RESTORECORNER: Original source lines missing.'],
+        logs: [check.restored ? 'RESTORECORNER: Sharp corner restored.' : 'RESTORECORNER: Original source lines missing.'],
       };
     }
 

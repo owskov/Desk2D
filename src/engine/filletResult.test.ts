@@ -28,7 +28,7 @@ it.each([
   const suffix = removed ? ` (removed ${removed} invalidated constraint(s))` : '';
   if (radius === 25) {
     expect(arc?.filletMemory?.corner).toEqual({ x: 630, y: 150 });
-    expect(result.logs).toEqual([`FILLET: Applied radius 25${suffix}. Use RESTORECORNER to restore the sharp intersection.`]);
+    expect(result.logs).toEqual([`FILLET: Applied radius 25${suffix}. Use RESTORECORNER to restore the sharp corner.`]);
   } else {
     expect(arc).toBeUndefined();
     expect(result.logs).toEqual([`FILLET: Sharp corner created${suffix}.`]);

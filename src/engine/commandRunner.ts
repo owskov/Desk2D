@@ -1159,6 +1159,36 @@ const offsetLayerOptions = [
   { label: 'Current layer', labelDa: 'Aktivt lag', keyword: 'Current' },
 ];
 
+/** FILLET waits for its first pick with the same instruction and options at the start, after a radius change and after every corner. */
+function filletFirstPick(state: ActiveCommandState, radius: number): ActiveCommandState {
+  return {
+    ...state,
+    step: 0,
+    mode: undefined,
+    entityIds: [],
+    clickPoints: [],
+    prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline/R=0]:`,
+    options: [
+      { label: 'Radius', keyword: 'R' },
+      { label: 'Polyline', keyword: 'P' },
+      { label: 'R=0 (Sharp)', keyword: 'ZERO' },
+    ],
+  };
+}
+
+const FILLET_RADIUS_HINT = 'FILLET: Enter a radius of 0 or more, e.g. 25.';
+
+/**
+ * A typed FILLET radius of 0 or more, or null. A decimal comma counts (25,5 = 25.5) unless the text
+ * could also be a thousands separator (1,000).
+ */
+function filletRadiusValue(text: string, parsed: ReturnType<typeof parseCadInput>): number | null {
+  if (parsed.kind === 'number') return Number.isFinite(parsed.value) && parsed.value >= 0 ? parsed.value : null;
+  const comma = /^\+?(\d+),(\d+)$/.exec(text);
+  if (!comma || /^[1-9]\d{0,2},\d{3}$/.test(text.replace(/^\+/, ''))) return null;
+  return Number(`${comma[1]}.${comma[2]}`);
+}
+
 function pickEntityAt(
   doc: CadDocument,
   pt: Point2D,
@@ -2349,20 +2379,10 @@ export function startCommand(
 
     case 'FILLET':
       return {
-        nextState: {
-          name: 'FILLET',
-          step: 0,
-          numbers: [doc.settings.filletRadius],
-          prompt: `FILLET (Radius=${doc.settings.filletRadius}) Select first line or [Radius/Polyline/R=0]:`,
-          options: [
-            { label: 'Radius', keyword: 'R' },
-            { label: 'Polyline', keyword: 'P' },
-            { label: 'R=0 (Sharp)', keyword: 'ZERO' },
-          ],
-          points: [],
-          entityIds: [],
-          clickPoints: [],
-        },
+        nextState: filletFirstPick(
+          { name: 'FILLET', step: 0, numbers: [doc.settings.filletRadius], prompt: '', options: [], points: [] },
+          doc.settings.filletRadius,
+        ),
       };
 
     case 'CHAMFER':
@@ -4384,14 +4404,14 @@ export function handleCommandPoint(
       if (first.type === 'line' && hit.type === 'line') {
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
           };
         }
         const res = smartFilletTwoLines(first, hit, radius, state.clickPoints![0], worldPt, doc);
         if (!res) {
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: filletFirstPick(state, radius),
             logs: [`FILLET: Cannot apply radius ${radius} (radius too large for segments or lines are parallel).`],
           };
         }
@@ -4419,7 +4439,7 @@ export function handleCommandPoint(
         const previewFilletBase = applyFilletBase(doc);
         if (curveEditPreflightFails(doc, previewFilletBase, [first.id, hit.id])) {
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
           };
         }
@@ -4429,26 +4449,20 @@ export function handleCommandPoint(
             ? applyFilletBase(d)
             : inferCornerTransitionConstraints(applyFilletBase(d), res.line1, res.line2, res.arc, true);
         return {
-          nextState: {
-            ...state,
-            step: 0,
-            entityIds: [],
-            clickPoints: [],
-            prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline]:`,
-          },
+          nextState: filletFirstPick(state, radius),
           docPatch: applyFillet,
           pushUndo: true,
           logs: [
             (res.arc ? `FILLET: Applied radius ${radius}` : 'FILLET: Sharp corner created') +
               (removedCons > 0 ? ` (removed ${removedCons} invalidated constraint(s)).` : '.') +
-              (res.arc?.filletMemory ? ' Use RESTORECORNER to restore the sharp intersection.' : ''),
+              (res.arc?.filletMemory ? ' Use RESTORECORNER to restore the sharp corner.' : ''),
           ],
         };
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored object.'],
           };
         }
@@ -4459,7 +4473,7 @@ export function handleCommandPoint(
         const res = filletLineAndArc(lineEnt as LineEntity, arcEnt as Extract<CadEntity, { type: 'arc' }>, radius, clickLine, clickArc);
         if (!res) {
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: filletFirstPick(state, radius),
             logs: [`FILLET: Cannot apply radius ${radius} between selected line and arc.`],
           };
         }
@@ -4489,7 +4503,7 @@ export function handleCommandPoint(
         const previewFilletLABase = applyFilletLineArcBase(doc);
         if (curveEditPreflightFails(doc, previewFilletLABase, [lineEnt.id, arcEnt.id])) {
           return {
-            nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+            nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
           };
         }
@@ -4499,13 +4513,7 @@ export function handleCommandPoint(
             ? applyFilletLineArcBase(d)
             : inferCornerTransitionConstraints(applyFilletLineArcBase(d), res.updatedLine, res.updatedArc, res.filletArc, true);
         return {
-          nextState: {
-            ...state,
-            step: 0,
-            entityIds: [],
-            clickPoints: [],
-            prompt: `FILLET (R=${radius}) Select first line or arc [Radius/Polyline]:`,
-          },
+          nextState: filletFirstPick(state, radius),
           docPatch: applyFilletLA,
           pushUndo: true,
           logs: [
@@ -4516,7 +4524,7 @@ export function handleCommandPoint(
         };
       }
       return {
-        nextState: { ...state, step: 0, entityIds: [], clickPoints: [] },
+        nextState: filletFirstPick(state, radius),
         logs: ['FILLET: Select two lines, a line and an arc, or choose Polyline option.'],
       };
     }
@@ -6102,15 +6110,7 @@ function handleCommandInputInner(
     }
     if (state.name === 'FILLET' && state.mode === 'R') {
       const curR = state.numbers?.[0] ?? doc.settings.filletRadius;
-      return {
-        nextState: {
-          ...state,
-          mode: undefined,
-          numbers: [curR],
-          prompt: `FILLET (R=${curR}) Select first line:`,
-          options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', keyword: 'P' }, { label: 'R=0 (Sharp)', keyword: 'ZERO' }],
-        },
-      };
+      return { nextState: filletFirstPick({ ...state, numbers: [curR] }, curR) };
     }
     if (state.name === 'CHAMFER' && state.mode === 'D1') {
       const curD1 = state.numbers?.[0] ?? doc.settings.chamferDist1;
@@ -7060,27 +7060,25 @@ function handleCommandInputInner(
   // FILLET radius / polyline
   if (state.name === 'FILLET') {
     if (upper === 'R' || upper === 'RADIUS') {
-      return { nextState: { ...state, mode: 'R', prompt: 'FILLET Enter fillet radius:', options: [] } };
+      const curR = state.numbers?.[0] ?? doc.settings.filletRadius;
+      return { nextState: { ...state, mode: 'R', prompt: `FILLET Enter fillet radius (0 or more) <${curR}>:`, options: [] } };
     }
     if (upper === 'P' || upper === 'POLYLINE') {
       return { nextState: { ...state, mode: 'P', prompt: `FILLET (Polyline R=${state.numbers?.[0] ?? doc.settings.filletRadius}) Select polyline to round all corners:`, options: [] } };
     }
     if (upper === 'ZERO') {
       return {
-        nextState: { ...state, mode: undefined, numbers: [0], prompt: 'FILLET (R=0 Sharp Corner) Select first line:', options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', keyword: 'P' }] },
+        nextState: filletFirstPick({ ...state, numbers: [0] }, 0),
         docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: 0 } }),
       };
     }
-    if (state.mode === 'R' && parsed.kind === 'number' && parsed.value >= 0) {
+    if (state.mode === 'R') {
+      // The radius prompt takes only a radius: a typed point or word must not pick geometry or fall through.
+      const value = filletRadiusValue(trimmed, parsed);
+      if (value === null) return { nextState: state, logs: [FILLET_RADIUS_HINT] };
       return {
-        nextState: {
-          ...state,
-          mode: undefined,
-          numbers: [parsed.value],
-          prompt: `FILLET (R=${parsed.value}) Select first line:`,
-          options: [{ label: 'Radius', keyword: 'R' }, { label: 'Polyline', keyword: 'P' }, { label: 'R=0 (Sharp)', keyword: 'ZERO' }],
-        },
-        docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: parsed.value } }),
+        nextState: filletFirstPick({ ...state, numbers: [value] }, value),
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, filletRadius: value } }),
       };
     }
   }

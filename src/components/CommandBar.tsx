@@ -562,7 +562,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                 ? undefined
                 : isCommandTextStep(activeCommand)
                   ? tr("Type text and press Enter...")
-                  : tr("Enter coordinate, M2P, FROM, distance, or option...")
+                  : activeCommand.name === 'FILLET' && activeCommand.mode === 'R'
+                    ? tr("Type the radius and press Enter, e.g. 25 or 12.5...")
+                    : tr("Enter coordinate, M2P, FROM, distance, or option...")
               : uiLang !== 'en'
                 ? tUi('cli.placeholder', uiLang)
                 : scriptingVisible

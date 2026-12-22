@@ -36,7 +36,7 @@ function extractPlaceholders(str) {
 
 const enUi = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, 'ui', 'en.json'), 'utf8'));
 const enUiKeys = Object.keys(enUi);
-const LIVE_TEMPLATE_LANGS = ['tr', 'zh'];
+const LIVE_TEMPLATE_LANGS = ['da', 'tr', 'zh'];
 
 for (const lang of NON_EN) {
   const filePath = path.join(LOCALES_DIR, 'ui', `${lang}.json`);
@@ -91,7 +91,7 @@ for (const lang of NON_EN) {
       warnings.push(`[${lang}] Long statusbar label (${val.length} chars) for ${key}: ${JSON.stringify(val)}`);
     }
   }
-  // Turkish and Simplified Chinese carry extra FILLET/TEXT templates whose key is the English source (#217).
+  // Danish, Turkish and Simplified Chinese carry extra FILLET/RESTORECORNER/TEXT templates whose key is the English source (#217).
   for (const key of Object.keys(dict)) {
     if (Object.prototype.hasOwnProperty.call(enUi, key)) continue;
     const live = /^(prompt|log|option(?::[A-Z]+)?)::(.+)$/s.exec(key);
