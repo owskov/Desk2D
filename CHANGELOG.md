@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-beta.35] - 2026-12-22
+
+### Changed
+
+- Extended usage statistics (active minutes, return visits and milestones, with no user or device IDs) are on by default together with the basic usage counts. One click in Quick setup or Settings turns both off and clears local counters and unsent reports, and a saved refusal is kept. Optional purpose and industry answers are sent only when you save them.
+
+### Fixed
+
+- DWG save notices name the layers and objects whose colors change, with their colors before and after, also when Save All writes several DWG files, and a long notice grows instead of scrolling.
+- FILLET asks for each pick in the same words, explains a valid radius, accepts a decimal comma and shows its prompts, options and RESTORECORNER texts in Danish. A typed command ends the repeating FILLET.
+- The tab is marked unsaved when grid or snap spacing, units or other drawing settings change, and the mark clears when Undo or Redo return to the saved drawing or a browser download is confirmed.
+- Remaining English help steps, LINE and ZOOM prompts and panel texts are translated, and translated texts no longer show raw HTML entities.
+- The status bar stays on one line at 1280 px in every language.
+- A horizontal mouse wheel or touchpad swipe no longer navigates the app back and reloads it.
+
 ## [1.0.0-beta.34] - 2026-12-22
 
 ### Fixed
