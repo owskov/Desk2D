@@ -4356,5 +4356,15 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurva vid den punkten — klicka på en linje, polylinje, båge, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markera källobjekt och en giltig bankurva.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finns inte längre.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt).",
+  "Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.": "Desk2D kan inte klistra in det som kopierades i ett annat program. Spara det som DXF där och öppna filen här.",
+  "Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Inget att klistra in. Markera objekt och tryck först Ctrl+C. Från ett annat program: spara som DXF där och öppna filen här.",
+  "Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Inget kopierat i Desk2D. Markera objekt och tryck först Ctrl+C. Från ett annat program: spara som DXF där och öppna filen här.",
+  "Pasted 1 object from {format} text on the clipboard.": "Klistrade in 1 objekt från {format}-text i urklipp.",
+  "Pasted {count} objects from {format} text on the clipboard.": "Klistrade in {count} objekt från {format}-text i urklipp.",
+  "The copied drawing uses other units. Check the size.": "Den kopierade ritningen använder andra enheter. Kontrollera storleken.",
+  "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "DXF-texten i urklipp har inga objekt som Desk2D kan klistra in. Spara den som .dxf-fil och öppna filen här.",
+  "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "SVG-texten i urklipp har inga former som Desk2D kan klistra in. Spara den som .svg-fil och importera filen här.",
+  "Could not paste here. See the command history.": "Kunde inte klistra in här. Se kommandohistoriken.",
+  "Open file…": "Öppna fil…"
 }

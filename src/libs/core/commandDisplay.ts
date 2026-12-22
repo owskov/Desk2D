@@ -222,6 +222,13 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
+  // Paste with nothing in Desk2D's own clipboard (externalPaste.ts).
+  'Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.',
+  'Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.',
+  'Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.',
+  'The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.',
+  'The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.',
+  'Could not paste here. See the command history.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']

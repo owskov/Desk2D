@@ -1,0 +1,129 @@
+// Ctrl+V after copying in another program. Desk2D's own Copy/Paste keeps objects in the app, so the system clipboard
+// is only read when that is empty: plain DXF or SVG text is pasted, anything else gets a visible message in the UI
+// language with a 1-click "Open file…". Desk2D's own Copy/Paste must work exactly as before.
+const DXF = [
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LINE', '8', 'SITE', '10', '512000', '20', '6200000', '30', '0', '11', '512100', '21', '6200000', '31', '0',
+  '0', 'CIRCLE', '8', 'SITE', '10', '512050', '20', '6200040', '30', '0', '40', '25',
+  '0', 'ENDSEC', '0', 'EOF', '',
+].join('\r\n');
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect x="5" y="5" width="60" height="20"/><circle cx="20" cy="15" r="8"/></svg>';
+
+export default {
+  id: 'external_paste',
+  title: 'Paste from another program: visible message with Open file, DXF/SVG text pasted, own Copy/Paste unchanged',
+  commands: ['PASTECLIP', 'COPYCLIP'],
+  async run(ctx) {
+    const { assert, submitCli, recordStep, worldToPagePoint } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
+    try {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ctx.baseUrl });
+      const count = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount ?? -1);
+      const notice = page.getByTestId('file-notice');
+      const openBtn = page.getByTestId('paste-open-file');
+      const setSystemClipboard = (text) => page.evaluate((t) => navigator.clipboard.writeText(t), text);
+      const pressPaste = async () => {
+        // A user clicks into the drawing and presses Ctrl+V.
+        const viewport = page.locator('[data-testid="cad-viewport"]');
+        const box = await viewport.boundingBox();
+        await page.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+V');
+      };
+      const expectNotice = async (re, why) => {
+        await notice.waitFor({ state: 'visible', timeout: 4000 }).catch(() => undefined);
+        const text = (await notice.isVisible()) ? await notice.innerText() : '';
+        assert(re.test(text), `${why}: expected a visible message matching ${re}, got "${text}"`);
+        return text;
+      };
+      const closeNotice = async () => {
+        if (await notice.isVisible()) await notice.getByRole('button', { name: 'OK' }).click();
+        await notice.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => undefined);
+      };
+
+      await ctx.startBlankViaRibbon(page);
+
+      await recordStep('Paste from another program', 'Ctrl+V on the canvas', 'Foreign content on the system clipboard', async () => {
+        await setSystemClipboard('Object copied in another CAD program');
+        await pressPaste();
+        const text = await expectNotice(/another program.*DXF.*open the file/i, 'Foreign clipboard content');
+        assert(await count() === 0, 'Nothing may be added to the drawing');
+        const cli = await page.getByTestId('cli-input').inputValue();
+        assert(cli === '', `The clipboard text must not land in the command line, got "${cli}"`);
+        assert(await openBtn.isVisible(), 'The message must offer Open file…');
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 4000 }), openBtn.click()]);
+        assert(Boolean(chooser), 'Open file… must open the file picker');
+        await page.keyboard.press('Escape');
+        return `"${text.split('\n')[0]}" with Open file…, which opens the file picker; drawing unchanged`;
+      });
+
+      await recordStep('Paste with nothing copied', 'Ctrl+V and right-click > Paste', 'Empty system clipboard', async () => {
+        await closeNotice();
+        await setSystemClipboard('');
+        await pressPaste();
+        await expectNotice(/Nothing to paste.*Ctrl\+C/i, 'Empty clipboard via Ctrl+V');
+        await closeNotice();
+        const viewport = page.locator('[data-testid="cad-viewport"]');
+        const box = await viewport.boundingBox();
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+        await page.locator('.cad-context-menu button, [class*="context-menu"] button', { hasText: /^Paste/ }).first().click();
+        await expectNotice(/Nothing copied in Desk2D.*Ctrl\+C/i, 'Right-click Paste with nothing copied');
+        assert(await openBtn.isVisible(), 'The message must offer Open file…');
+        assert(await count() === 0, 'Nothing may be added to the drawing');
+        await closeNotice();
+        return 'Both paths show a visible next step with Open file…';
+      });
+
+      await recordStep('Paste DXF text', 'Ctrl+V', 'Plain DXF text far from the origin', async () => {
+        await setSystemClipboard(DXF);
+        await pressPaste();
+        await expectNotice(/Pasted 2 objects from DXF text/i, 'DXF text');
+        assert(await count() === 2, `Expected 2 pasted objects, got ${await count()}`);
+        const doc = await ctx.getActiveDoc(page);
+        const circle = doc.entities.find((e) => e.type === 'circle');
+        assert(circle && circle.center.x === 512050 && circle.center.y === 6200040 && circle.radius === 25,
+          `The circle must keep its coordinates, got ${JSON.stringify(circle)}`);
+        const pt = await worldToPagePoint(page, 512050, 6200040);
+        const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        assert(pt.x > box.x && pt.x < box.x + box.width && pt.y > box.y && pt.y < box.y + box.height,
+          'The view must move to the pasted objects');
+        await page.getByTestId('ribbon-undo').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 4000 });
+        await closeNotice();
+        return 'Line and circle pasted at their own coordinates, shown in the view, and removed with one Undo';
+      });
+
+      await recordStep('Paste SVG text', 'Ctrl+V', 'Plain SVG source text', async () => {
+        await setSystemClipboard(SVG);
+        await pressPaste();
+        await expectNotice(/Pasted \d+ objects? from SVG text/i, 'SVG text');
+        assert(await count() >= 2, `Expected the SVG shapes, got ${await count()}`);
+        await page.getByTestId('ribbon-undo').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 4000 });
+        await closeNotice();
+        return 'Rectangle and circle pasted; one Undo removes them';
+      });
+
+      await recordStep('Own Copy/Paste unchanged', 'Ctrl+C, Ctrl+V', 'Desk2D clipboard wins over the system clipboard', async () => {
+        await submitCli(page, 'LINE');
+        await submitCli(page, '0,0');
+        await submitCli(page, '50,0');
+        await submitCli(page, '');
+        await page.getByTestId('cli-input').press('Control+A');
+        await page.getByTestId('cli-input').press('Control+C');
+        await setSystemClipboard(DXF);
+        await page.getByTestId('cli-input').press('Control+V');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
+        const lines = (await ctx.getActiveDoc(page)).entities.filter((e) => e.type === 'line');
+        assert(lines.length === 2 && lines.some((l) => l.p1.x > 0 && l.p1.y > 0), 'The copy must be the Desk2D line, offset as before');
+        assert(!(await notice.isVisible()) || !/clipboard/i.test(await notice.innerText()), 'No external-paste message for an own paste');
+        return 'Ctrl+V pasted the Desk2D copy (offset as before), not the DXF text on the system clipboard';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
+    } finally {
+      await context.close();
+    }
+  },
+};

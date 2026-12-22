@@ -4402,5 +4402,15 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH：该点处没有曲线——请单击直线、多段线、圆弧、圆或样条曲线。",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH：请选择源对象和有效的路径曲线。",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT：该阵列已不存在。",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。"
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。",
+  "Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.": "Desk2D 无法粘贴在其他程序中复制的内容。请在该程序中另存为 DXF，然后在此处打开该文件。",
+  "Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "没有可粘贴的内容。请先选择对象并按 Ctrl+C。来自其他程序：请在该程序中另存为 DXF，然后在此处打开该文件。",
+  "Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Desk2D 中未复制任何内容。请先选择对象并按 Ctrl+C。来自其他程序：请在该程序中另存为 DXF，然后在此处打开该文件。",
+  "Pasted 1 object from {format} text on the clipboard.": "已从剪贴板中的 {format} 文本粘贴 1 个对象。",
+  "Pasted {count} objects from {format} text on the clipboard.": "已从剪贴板中的 {format} 文本粘贴 {count} 个对象。",
+  "The copied drawing uses other units. Check the size.": "复制的图形使用其他单位。请检查尺寸。",
+  "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "剪贴板中的 DXF 文本没有 Desk2D 可粘贴的对象。请将其另存为 .dxf 文件，然后在此处打开该文件。",
+  "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "剪贴板中的 SVG 文本没有 Desk2D 可粘贴的图形。请将其另存为 .svg 文件，然后在此处导入该文件。",
+  "Could not paste here. See the command history.": "无法在此处粘贴。请查看命令历史记录。",
+  "Open file…": "打开文件…"
 }

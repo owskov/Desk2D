@@ -4356,5 +4356,15 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: W tym miejscu nie ma krzywej — kliknij linię, polilinię, łuk, okrąg lub splajn.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Zaznacz obiekty źródłowe i prawidłową krzywą ścieżki.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Szyk już nie istnieje.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count})."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count}).",
+  "Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.": "Desk2D nie może wkleić tego, co skopiowano w innym programie. Zapisz to tam jako DXF, a następnie otwórz plik tutaj.",
+  "Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Brak danych do wklejenia. Zaznacz obiekty i najpierw naciśnij Ctrl+C. Z innego programu: zapisz tam jako DXF, a następnie otwórz plik tutaj.",
+  "Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Nic nie skopiowano w Desk2D. Zaznacz obiekty i najpierw naciśnij Ctrl+C. Z innego programu: zapisz tam jako DXF, a następnie otwórz plik tutaj.",
+  "Pasted 1 object from {format} text on the clipboard.": "Wklejono 1 obiekt z tekstu {format} w schowku.",
+  "Pasted {count} objects from {format} text on the clipboard.": "Wklejono obiekty z tekstu {format} w schowku: {count}.",
+  "The copied drawing uses other units. Check the size.": "Skopiowany rysunek używa innych jednostek. Sprawdź rozmiar.",
+  "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "Tekst DXF w schowku nie zawiera obiektów, które Desk2D może wkleić. Zapisz go jako plik .dxf, a następnie otwórz plik tutaj.",
+  "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "Tekst SVG w schowku nie zawiera kształtów, które Desk2D może wkleić. Zapisz go jako plik .svg, a następnie zaimportuj plik tutaj.",
+  "Could not paste here. See the command history.": "Nie można tu wkleić. Zobacz historię poleceń.",
+  "Open file…": "Otwórz plik…"
 }

@@ -4356,5 +4356,15 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nessuna curva in quel punto — fai clic su una linea, polilinea, arco, cerchio o spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Seleziona gli oggetti di origine e una curva percorso valida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: La serie non esiste più.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Serie aggiornata ({count} elementi)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Serie aggiornata ({count} elementi).",
+  "Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.": "Desk2D non può incollare ciò che è stato copiato in un altro programma. Salvalo lì come DXF, poi apri il file qui.",
+  "Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Niente da incollare. Seleziona gli oggetti e premi prima Ctrl+C. Da un altro programma: salva lì come DXF, poi apri il file qui.",
+  "Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Niente copiato in Desk2D. Seleziona gli oggetti e premi prima Ctrl+C. Da un altro programma: salva lì come DXF, poi apri il file qui.",
+  "Pasted 1 object from {format} text on the clipboard.": "Incollato 1 oggetto dal testo {format} negli appunti.",
+  "Pasted {count} objects from {format} text on the clipboard.": "Incollati {count} oggetti dal testo {format} negli appunti.",
+  "The copied drawing uses other units. Check the size.": "Il disegno copiato usa altre unità. Controlla le dimensioni.",
+  "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "Il testo DXF negli appunti non contiene oggetti che Desk2D possa incollare. Salvalo come file .dxf, poi apri il file qui.",
+  "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "Il testo SVG negli appunti non contiene forme che Desk2D possa incollare. Salvalo come file .svg, poi importa il file qui.",
+  "Could not paste here. See the command history.": "Impossibile incollare qui. Vedi la cronologia comandi.",
+  "Open file…": "Apri file…"
 }

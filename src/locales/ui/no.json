@@ -4356,5 +4356,15 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punktet — klikk på en linje, polylinje, bue, sirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Velg kildeobjekt(er) og en gyldig banekurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finnes ikke lenger.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
+  "Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.": "Desk2D kan ikke lime inn det som ble kopiert i et annet program. Lagre det som DXF der, og åpne filen her.",
+  "Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Ingenting å lime inn. Merk objekter, og trykk først Ctrl+C. Fra et annet program: lagre som DXF der, og åpne filen her.",
+  "Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.": "Ingenting kopiert i Desk2D. Merk objekter, og trykk først Ctrl+C. Fra et annet program: lagre som DXF der, og åpne filen her.",
+  "Pasted 1 object from {format} text on the clipboard.": "Limte inn 1 objekt fra {format}-tekst på utklippstavlen.",
+  "Pasted {count} objects from {format} text on the clipboard.": "Limte inn {count} objekter fra {format}-tekst på utklippstavlen.",
+  "The copied drawing uses other units. Check the size.": "Den kopierte tegningen bruker andre enheter. Kontroller størrelsen.",
+  "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "DXF-teksten på utklippstavlen har ingen objekter Desk2D kan lime inn. Lagre den som .dxf-fil, og åpne filen her.",
+  "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "SVG-teksten på utklippstavlen har ingen former Desk2D kan lime inn. Lagre den som .svg-fil, og importer filen her.",
+  "Could not paste here. See the command history.": "Kunne ikke lime inn her. Se kommandohistorikken.",
+  "Open file…": "Åpne fil…"
 }
