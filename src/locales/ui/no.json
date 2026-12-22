@@ -4203,5 +4203,11 @@
   "{cmd} created.": "{cmd} opprettet.",
   "{cmd} created (associative).": "{cmd} opprettet (assosiativt).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antall handlinger som skal angres [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Juster verdiene for å forhåndsvise kopier på tegningen"
+  "Adjust values to preview copies on canvas": "Juster verdiene for å forhåndsvise kopier på tegningen",
+  "Polar Array ({count} items)": "Polar matrise ({count} elementer)",
+  "Edit Array ({count} items)": "Rediger matrise ({count} elementer)",
+  "Rectangular Array ({rows}×{cols})": "Rektangulær matrise ({rows}×{cols})",
+  "Path Array ({count} copies)": "Banematrise ({count} kopier)",
+  "Path Array (1 copy)": "Banematrise (1 kopi)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rader × kolonner må gi minst 2 elementer (1×1 lager ingen kopier)."
 }

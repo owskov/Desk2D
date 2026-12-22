@@ -4203,5 +4203,11 @@
   "{cmd} created.": "{cmd} criada.",
   "{cmd} created (associative).": "{cmd} criada (associativa).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operações a desfazer [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Ajuste os valores para pré-visualizar as cópias no desenho"
+  "Adjust values to preview copies on canvas": "Ajuste os valores para pré-visualizar as cópias no desenho",
+  "Polar Array ({count} items)": "Matriz polar ({count} itens)",
+  "Edit Array ({count} items)": "Editar matriz ({count} itens)",
+  "Rectangular Array ({rows}×{cols})": "Matriz retangular ({rows}×{cols})",
+  "Path Array ({count} copies)": "Matriz de caminho ({count} cópias)",
+  "Path Array (1 copy)": "Matriz de caminho (1 cópia)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Linhas × colunas deve dar pelo menos 2 itens (1×1 não cria cópias)."
 }

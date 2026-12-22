@@ -4203,5 +4203,11 @@
   "{cmd} created.": "{cmd} gemaakt.",
   "{cmd} created (associative).": "{cmd} gemaakt (associatief).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Pas waarden aan om kopieën op de tekening vooraf te bekijken"
+  "Adjust values to preview copies on canvas": "Pas waarden aan om kopieën op de tekening vooraf te bekijken",
+  "Polar Array ({count} items)": "Polaire reeks ({count} items)",
+  "Edit Array ({count} items)": "Reeks bewerken ({count} items)",
+  "Rectangular Array ({rows}×{cols})": "Rechthoekige reeks ({rows}×{cols})",
+  "Path Array ({count} copies)": "Padreeks ({count} kopieën)",
+  "Path Array (1 copy)": "Padreeks (1 kopie)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rijen × kolommen moet minstens 2 items opleveren (1×1 maakt geen kopieën)."
 }

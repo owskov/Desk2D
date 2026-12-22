@@ -4203,5 +4203,11 @@
   "{cmd} created.": "{cmd} oprettet.",
   "{cmd} created (associative).": "{cmd} oprettet (associativt).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Angiv antal handlinger, der skal fortrydes [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Justér værdierne for at se forhåndsvisning på tegningen"
+  "Adjust values to preview copies on canvas": "Justér værdierne for at se forhåndsvisning på tegningen",
+  "Polar Array ({count} items)": "Polært mønster ({count} elementer)",
+  "Edit Array ({count} items)": "Redigér mønster ({count} elementer)",
+  "Rectangular Array ({rows}×{cols})": "Rektangulært mønster ({rows}×{cols})",
+  "Path Array ({count} copies)": "Stimønster ({count} kopier)",
+  "Path Array (1 copy)": "Stimønster (1 kopi)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Rækker × kolonner skal give mindst 2 elementer (1×1 giver ingen kopier)."
 }

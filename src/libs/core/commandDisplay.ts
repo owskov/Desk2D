@@ -123,11 +123,27 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
+  const undoArray = arrayUndoHistoryLine(line, lang);
+  if (undoArray) return undoArray;
   if (lang === 'da') return danishHistoryLine(line);
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
   return line;
+}
+
+// "UNDO: <label>" for the Array undo labels set in App.tsx. The command word stays; the label is translated.
+function arrayUndoHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (!line.startsWith('UNDO: ')) return null;
+  const label = line.slice('UNDO: '.length);
+  let m: RegExpExecArray | null;
+  let text: string | null = null;
+  if ((m = /^Polar Array \((\d+) items\)$/.exec(label))) text = trFmt('Polar Array ({count} items)', { count: m[1] }, lang);
+  else if ((m = /^Edit Array \((\d+) items\)$/.exec(label))) text = trFmt('Edit Array ({count} items)', { count: m[1] }, lang);
+  else if ((m = /^Rectangular Array \((\d+)×(\d+)\)$/.exec(label))) text = trFmt('Rectangular Array ({rows}×{cols})', { rows: m[1], cols: m[2] }, lang);
+  else if (label === 'Path Array (1 copy)') text = trUi('Path Array (1 copy)', lang);
+  else if ((m = /^Path Array \((\d+) copies\)$/.exec(label))) text = trFmt('Path Array ({count} copies)', { count: m[1] }, lang);
+  return text === null ? null : 'UNDO: ' + text;
 }
 
 function danishMviewLine(line: string): string {

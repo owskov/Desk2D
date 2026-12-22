@@ -9990,7 +9990,7 @@ export const App: React.FC = () => {
                   ],
                 }),
                 true,
-                { undoLabel: `Path Array (${created.length} copies)` },
+                { undoLabel: created.length === 1 ? 'Path Array (1 copy)' : `Path Array (${created.length} copies)` },
               );
               appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
             }}

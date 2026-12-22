@@ -1043,16 +1043,19 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   const isPolarFillOk = (n: number) => n !== 0;
   const isPathValOk = (n: number) => (editing ? (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2) : n > 0);
 
+  const rectFieldsOk = draftOk('rows', isRectDimOk) && draftOk('cols', isRectDimOk) && draftOk('rowSp') && draftOk('colSp');
+  // 1×1 is a valid pair of numbers but makes no copies: block it like Total Items = 1.
+  const rectTooFew = mode === 'rect' && rectFieldsOk && Math.round(rows) * Math.round(cols) < 2;
   const activeFieldsValid =
     mode === 'rect'
-      ? draftOk('rows', isRectDimOk) && draftOk('cols', isRectDimOk) && draftOk('rowSp') && draftOk('colSp')
+      ? rectFieldsOk && !rectTooFew
       : mode === 'polar'
         ? centerOk(cxText) && centerOk(cyText) && draftOk('count', isPolarCountOk) && draftOk('fill', isPolarFillOk)
         : draftOk('pathVal', isPathValOk);
 
-  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true) => {
+  const numField = (key: string, value: number, set: (n: number) => void, ok: (n: number) => boolean = () => true, flag = false) => {
     const raw = drafts[key];
-    const valid = draftOk(key, ok);
+    const valid = draftOk(key, ok) && !flag;
     return {
       value: raw ?? String(value),
       'aria-invalid': valid ? undefined : true,
@@ -1062,6 +1065,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
         const n = Number(v);
         if (v.trim() !== '' && Number.isFinite(n) && ok(n)) set(n);
       },
+      // Empty or unfinished text ("", "-", "12,") is invalid at once: button off, preview cleared, message shown.
+      onDraftChange: (v: string) => setDrafts((d) => ({ ...d, [key]: v })),
     };
   };
 
@@ -1089,7 +1094,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
   // Push live PASS 2 ghost preview + polar center marker / path curve highlight to canvas
   useEffect(() => {
     const markers: UxInspectMarker[] = [];
-    if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy)) {
+    if (mode === 'polar' && Number.isFinite(cx) && Number.isFinite(cy) && (previewCenter || (centerOk(cxText) && centerOk(cyText)))) {
       markers.push({ point: { x: previewX, y: previewY }, kind: 'match', label: tr("Center", "snap"), stackWithSnap: true });
     }
     const highlightIds =
@@ -1105,7 +1110,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       markers: markers.length > 0 ? markers : undefined,
       highlightIds,
     });
-  }, [preview.ghosts, mode, previewX, previewY, pathId, editing, editMeta, uiLang, tr, onUxOverlayChange]);
+  }, [preview.ghosts, mode, previewX, previewY, previewCenter, cxText, cyText, pathId, editing, editMeta, uiLang, tr, onUxOverlayChange]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1192,8 +1197,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
 
         {mode === 'rect' ? (
           <div className="grid-2">
-            <label>{tr("Rows")}<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
-            <label>{tr("Columns")}<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100)} /></label>
+            <label>{tr("Rows")}<NumberInput min={1} max={100} {...numField('rows', rows, setRows, (n) => Number.isInteger(n) && n >= 1 && n <= 100, rectTooFew)} /></label>
+            <label>{tr("Columns")}<NumberInput min={1} max={100} {...numField('cols', cols, setCols, (n) => Number.isInteger(n) && n >= 1 && n <= 100, rectTooFew)} /></label>
             <label>{tr("Row Spacing (ΔY)")}<NumberInput step="any" {...numField('rowSp', rowSp, setRowSp)} /></label>
             <label>{tr("Column Spacing (ΔX)")}<NumberInput step="any" {...numField('colSp', colSp, setColSp)} /></label>
           </div>
@@ -1214,8 +1219,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
                 ? tr("Click the center on the canvas (Esc to cancel)")
                 : tr("Pick center on canvas")}</span>
             </button>
-            <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} /></label>
-            <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} /></label>
+            <label>{tr("Center X")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cxText) ? undefined : true} value={cxText} onChange={(e) => { setCxText(e.target.value); setCx(Number(e.target.value)); }} onDraftChange={setCxText} /></label>
+            <label>{tr("Center Y")}<NumberInput step="any" onFocus={onStopPick} aria-invalid={centerOk(cyText) ? undefined : true} value={cyText} onChange={(e) => { setCyText(e.target.value); setCy(Number(e.target.value)); }} onDraftChange={setCyText} /></label>
             <label>{tr("Total Items")}<NumberInput min={2} max={360} {...numField('count', count, setCount, (n) => Number.isInteger(n) && n >= 2 && n <= 360)} /></label>
             <label>{tr("Fill Angle (°)")}<NumberInput step="any" {...numField('fill', fillDeg, setFillDeg, (n) => n !== 0)} /></label>
             <label className="check-inline span-2">
@@ -1279,8 +1284,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
         )}
 
         {!activeFieldsValid && (
-          <p role="alert" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
-            {tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
+          <p role="alert" data-testid="array-invalid-msg" style={{ color: 'var(--danger, #f87171)', margin: 0, fontSize: 11 }}>
+            {rectTooFew ? tr("Rows × Columns must give at least 2 items (1×1 makes no copies).") : tr("Enter a valid number in every field: Rows/Columns a whole number 1–100, Total Items a whole number 2–360, items per object a whole number of at least 2, spacing above 0, Center X/Y a number, Fill Angle not 0.")}
           </p>
         )}
       </div>

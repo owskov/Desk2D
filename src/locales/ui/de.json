@@ -4203,5 +4203,11 @@
   "{cmd} created.": "{cmd} erstellt.",
   "{cmd} created (associative).": "{cmd} erstellt (assoziativ).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Anzahl der rückgängig zu machenden Schritte [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Werte anpassen, um Kopien auf der Zeichnung anzuzeigen"
+  "Adjust values to preview copies on canvas": "Werte anpassen, um Kopien auf der Zeichnung anzuzeigen",
+  "Polar Array ({count} items)": "Polare Reihe ({count} Elemente)",
+  "Edit Array ({count} items)": "Reihe bearbeiten ({count} Elemente)",
+  "Rectangular Array ({rows}×{cols})": "Rechteckige Reihe ({rows}×{cols})",
+  "Path Array ({count} copies)": "Pfadreihe ({count} Kopien)",
+  "Path Array (1 copy)": "Pfadreihe (1 Kopie)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Zeilen × Spalten müssen mindestens 2 Elemente ergeben (1×1 erzeugt keine Kopien)."
 }

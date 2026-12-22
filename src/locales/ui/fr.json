@@ -4203,5 +4203,11 @@
   "{cmd} created.": "{cmd} créée.",
   "{cmd} created (associative).": "{cmd} créée (associative).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Nombre d’opérations à annuler [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Ajustez les valeurs pour prévisualiser les copies sur le dessin"
+  "Adjust values to preview copies on canvas": "Ajustez les valeurs pour prévisualiser les copies sur le dessin",
+  "Polar Array ({count} items)": "Réseau polaire ({count} éléments)",
+  "Edit Array ({count} items)": "Modifier le réseau ({count} éléments)",
+  "Rectangular Array ({rows}×{cols})": "Réseau rectangulaire ({rows}×{cols})",
+  "Path Array ({count} copies)": "Réseau le long d'une trajectoire ({count} copies)",
+  "Path Array (1 copy)": "Réseau le long d'une trajectoire (1 copie)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Lignes × colonnes doit donner au moins 2 éléments (1×1 ne crée aucune copie)."
 }

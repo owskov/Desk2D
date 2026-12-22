@@ -4203,5 +4203,11 @@
   "{cmd} created.": "Utworzono {cmd}.",
   "{cmd} created (associative).": "Utworzono {cmd} (wymiar zespolony).",
   "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Liczba operacji do cofnięcia [Auto/Control/BEgin/End/Mark/Back] <1>:",
-  "Adjust values to preview copies on canvas": "Dostosuj wartości, aby zobaczyć podgląd kopii na rysunku"
+  "Adjust values to preview copies on canvas": "Dostosuj wartości, aby zobaczyć podgląd kopii na rysunku",
+  "Polar Array ({count} items)": "Szyk biegunowy (elementy: {count})",
+  "Edit Array ({count} items)": "Edycja szyku (elementy: {count})",
+  "Rectangular Array ({rows}×{cols})": "Szyk prostokątny ({rows}×{cols})",
+  "Path Array ({count} copies)": "Szyk wg ścieżki (kopie: {count})",
+  "Path Array (1 copy)": "Szyk wg ścieżki (1 kopia)",
+  "Rows × Columns must give at least 2 items (1×1 makes no copies).": "Wiersze × kolumny muszą dać co najmniej 2 elementy (1×1 nie tworzy kopii)."
 }
