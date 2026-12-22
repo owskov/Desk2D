@@ -378,6 +378,7 @@
       ],
       "steps": [
         "Transformieren Sie ausgewählte Objekte mit MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) und STRETCH (S).",
+        "Begrenzen Sie in TRIM mit Schnittkante wählen den nächsten Schnitt auf eine Kontur. Das hilft, wenn das Original und eine versetzte Kopie denselben Kreis schneiden.",
         "Bereinigen Sie Schnittpunkte und Ecken mit TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) und JOIN (J).",
         "Verwenden Sie BREAKATPOINT, um ein Objekt an einem einzelnen gewählten Punkt aufzutrennen.",
         "Erstellen Sie parallele Geometrie mit OFFSET (O) oder gemusterte Kopien mit ARRAY (Rechteckig, Polar oder Pfad).",

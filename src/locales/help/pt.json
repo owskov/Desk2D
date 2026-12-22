@@ -355,6 +355,7 @@
       ],
       "steps": [
         "Transforme objetos selecionados com MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
+        "No TRIM, use Escolher aresta de corte para limitar o próximo corte a um só contorno. Isso ajuda quando o original e uma cópia deslocada cruzam o mesmo círculo.",
         "Limpe interseções com TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
         "Use BREAKATPOINT para dividir um objeto em um único ponto clicado.",
         "Crie geometria paralela com OFFSET (O) ou cópias padronizadas com ARRAY (Retangular, Polar ou por Caminho).",

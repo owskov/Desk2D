@@ -337,6 +337,7 @@
       ],
       "steps": [
         "Trasforma gli oggetti selezionati con MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) e STRETCH (S).",
+        "In TRIM, usa Scegli bordo di taglio per limitare il taglio successivo a un solo contorno. È utile quando l'originale e una copia sfalsata attraversano lo stesso cerchio.",
         "Ripulisci le intersezioni con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) e JOIN (J).",
         "Usa BREAKATPOINT per spezzare un oggetto in un singolo punto indicato.",
         "Crea geometrie parallele con OFFSET (O) o copie in serie con ARRAY (Rettangolare, Polare o Traiettoria).",

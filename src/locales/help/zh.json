@@ -340,6 +340,7 @@
       ],
       "steps": [
         "使用 MOVE (M)、COPY (CO)、ROTATE (RO)、MIRROR (MI)、SCALE (SC)、ALIGN (AL) 和 STRETCH (S) 变换选定对象。",
+        "在 TRIM 中，使用“选择剪切边”将下一次剪切限制在一条轮廓上。当原对象和偏移副本都与同一个圆相交时，这很有用。",
         "使用 TRIM (TR)、EXTEND (EX)、FILLET (F)、CHAMFER (CHA)、BREAK (BR) 和 JOIN (J) 整理相交处。",
         "使用 BREAKATPOINT 在单个拾取点处将对象打断。",
         "使用 OFFSET (O) 创建平行图形，或使用 ARRAY（矩形、环形或路径）创建规律排列的副本。",

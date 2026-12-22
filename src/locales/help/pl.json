@@ -343,6 +343,7 @@
       ],
       "steps": [
         "Przekształcaj zaznaczone obiekty poleceniami MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) i STRETCH (S).",
+        "W TRIM użyj Wybierz krawędź tnącą, aby ograniczyć następne cięcie do jednego konturu. Pomaga to, gdy oryginał i kopia odsunięta przecinają ten sam okrąg.",
         "Porządkuj przecięcia poleceniami TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) i JOIN (J).",
         "Użyj BREAKATPOINT, aby rozdzielić obiekt w jednym wskazanym punkcie.",
         "Twórz równoległą geometrię poleceniem OFFSET (O) lub powtarzalne kopie poleceniem ARRAY (Prostokątny, Kołowy lub Ścieżkowy).",

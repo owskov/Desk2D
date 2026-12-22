@@ -384,6 +384,7 @@
       ],
       "steps": [
         "Transformez les objets sélectionnés avec MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) et STRETCH (S).",
+        "Dans TRIM, utilisez Choisir l'arête de coupe pour limiter la coupe suivante à un seul contour. C'est utile lorsque l'original et une copie décalée coupent le même cercle.",
         "Nettoyez les intersections avec TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) et JOIN (J).",
         "Utilisez BREAKATPOINT pour couper un objet en un seul point désigné.",
         "Créez des géométries parallèles avec OFFSET (O) ou des répétitions avec ARRAY (Réseau rectangulaire, polaire ou le long d'une trajectoire).",

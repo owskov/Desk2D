@@ -251,12 +251,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     [doc, single, showCutListMeta],
   );
 
-  const numField = (label: string, val: number, onChange: (n: number) => void, step = 1, title?: string) => (
-    <div className="prop-row" key={label} title={title}>
-      <label>{label}</label>
-      <DraftNumberInput value={val} step={step} label={label} disabled={singleLocked} onCommit={onChange} />
-    </div>
-  );
+  const numField = (label: string, val: number, onChange: (n: number) => void, step = 1, title?: string) => {
+    const shown = tr(label, 'prop');
+    return (
+      <div className="prop-row" key={label} title={title}>
+        <label>{shown}</label>
+        <DraftNumberInput value={val} step={step} label={shown} disabled={singleLocked} onCommit={onChange} />
+      </div>
+    );
+  };
 
   const textGeometryFields = (text: Extract<CadEntity, { type: 'text' | 'mtext' }>, minimumHeight = 0.2) => (
     <>

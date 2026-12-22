@@ -1159,9 +1159,8 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
       id="array"
       title={
         editing
-          ? trBi(`Edit Array (${editMembers.length} items)`, `Redigér mønster (${editMembers.length} elementer)`, uiLang)
-          : trBi(`Array (${selectedCount} selected object${selectedCount === 1 ? '' : 's'})`,
-              `Mønster (${selectedCount} ${selectedCount === 1 ? 'valgt objekt' : 'valgte objekter'})`, uiLang)
+          ? trFmt('Edit Array ({count} items)', { count: editMembers.length }, uiLang)
+          : trFmt(selectedCount === 1 ? 'Array ({count} selected object)' : 'Array ({count} selected objects)', { count: selectedCount }, uiLang)
       }
       commandBadge={editing ? 'ARRAYEDIT' : 'ARRAY'}
       subtitle={trBi('Live preview on canvas before committing', 'Se resultatet på tegningen, før du bekræfter', uiLang)}
@@ -1193,7 +1192,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               onClose();
             }}
           >
-            {editing ? trBi('Update Array', 'Opdatér mønster', uiLang) : trBi('Generate Array', 'Opret mønster', uiLang)}
+            {editing ? tr("Update Array") : tr("Generate Array")}
           </button>
         </div>
       }
@@ -1215,9 +1214,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
           {preview.totalCopies > 0
             ? preview.truncated
               ? trFmt("Live preview: showing {v0} of {v1} copies", { v0: ARRAY_PREVIEW_CAP, v1: preview.totalCopies }, uiLang)
-              : uiLang === 'da'
-                ? `Forhåndsvisning: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'kopi' : 'kopier'}`
-                : `Live preview: ${preview.totalCopies} ${preview.totalCopies === 1 ? 'copy' : 'copies'}`
+              : trFmt(preview.totalCopies === 1 ? 'Live preview: {count} copy' : 'Live preview: {count} copies', { count: preview.totalCopies }, uiLang)
             : tr("Adjust values to preview copies on canvas")}
         </div>
         {!editing && selectedCount === 0 && onPickObjects && (
@@ -1272,7 +1269,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               </p>
             )}
             <label className="span-2">
-              {editByDistance ? 'Spacing distance' : 'Items per object (incl. the original)'}
+              {editByDistance ? tr("Spacing distance") : tr("Items per object (incl. the original)")}
               <NumberInput min={editByDistance ? undefined : 2} step={editByDistance ? 'any' : 1} {...numField('pathVal', pathVal, setPathVal, (n) => (editByDistance ? n > 0 : Number.isInteger(n) && n >= 2))} />
             </label>
             <label className="check-inline span-2">
@@ -1309,7 +1306,7 @@ export const ArrayPanel: React.FC<ArrayPanelProps> = ({
               </select>
             </label>
             <label>
-              {pathMode === 'count' ? 'Item Count' : 'Spacing Distance'}
+              {pathMode === 'count' ? tr("Item Count") : tr("Spacing Distance")}
               <NumberInput min={pathMode === 'count' ? 1 : 0.001} step="any" {...numField('pathVal', pathVal, setPathVal, (n) => n > 0)} />
             </label>
             <label className="check-inline span-2">

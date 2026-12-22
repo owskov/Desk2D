@@ -211,7 +211,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
         {(doc.layers.length > 6 || layerFilter) && (
           <input type="search" className="layer-filter" value={layerFilter}
-            aria-label={da ? 'Filtrér lag' : 'Filter layers'} placeholder={da ? 'Filtrér lag…' : 'Filter layers…'}
+            aria-label={tr("Filter layers")} placeholder={tr("Filter layers…")}
             onChange={(e) => setLayerFilter(e.currentTarget.value)} />
         )}
         <div className="layer-list">

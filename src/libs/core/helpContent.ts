@@ -1,5 +1,10 @@
 import { getTauriInvoke } from './appPreferences';
-import { POWER_EDIT_RIBBON_GROUPS, POWER_EDIT_TOOLS } from './powerEditCatalog';
+import {
+  getLocalizedPowerEditGroupTitle,
+  getLocalizedPowerEditLabel,
+  POWER_EDIT_RIBBON_GROUPS,
+  POWER_EDIT_TOOLS,
+} from './powerEditCatalog';
 import { localizeCommandMeta, type CommandMeta } from './commands';
 import {
   getVisibleRibbonTabs,
@@ -94,6 +99,28 @@ export const HELP_QUICK_TOPICS: readonly string[] = [
   'Autosave',
   'File Associations',
 ];
+
+
+/**
+ * The Power Edit guide lists every Ribbon tool as "Group › Label (CMD): when to use it". The steps are built
+ * from the Ribbon catalog, so each language reuses the Ribbon's own translated group titles, labels and tooltips
+ * instead of a second copy in the Help bundles (#217 B1).
+ */
+export const POWER_EDIT_HELP_ARTICLE_ID = 'power-edit-tools';
+export function powerEditHelpSteps(lang: AppLanguage = 'en'): string[] {
+  return POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) =>
+    `${getLocalizedPowerEditGroupTitle(g, lang)} › ${getLocalizedPowerEditLabel(t, lang)} (${t.cmd}): ${trUi(t.when, lang, 'powerEditWhen')}`));
+}
+
+/** Help articles whose steps are derived from a UI catalog rather than listed in the Help bundles. */
+function derivedHelpSteps(art: HelpArticle, lang: AppLanguage): readonly string[] | null {
+  if (art.id !== POWER_EDIT_HELP_ARTICLE_ID) return null;
+  const en = powerEditHelpSteps('en');
+  const local = powerEditHelpSteps(lang);
+  // Map by text, so a step list filtered for hidden features keeps its order and length.
+  const byEnglish = new Map(en.map((step, i) => [step, local[i]] as const));
+  return art.steps.map((step) => byEnglish.get(step) ?? step);
+}
 
 export const HELP_ARTICLES: readonly HelpArticle[] = [
   {
@@ -710,7 +737,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     summary: 'Power Edit tab › Power Select, Power Modify, Power Draw, Text, Blocks & Links and Cleanup & Scale — what each tool does and when it helps.',
     keywords: ['power edit', 'lasso', 'fence', 'similar', 'duplicates', 'zero', 'reverse', 'direction', 'oops', 'unerase', 'slot', 'calibrate', 'scale pdf', 'simplify', 'flatten', 'z', 'iso', 'projection', 'ncopy', 'nested', 'burst', 'hyperlink', 'url', 'spline', 'fit', 'cv', 'array edit', 'fillet radius'],
     requiresFeatures: ['power_edit_tools'],
-    steps: POWER_EDIT_RIBBON_GROUPS.flatMap((g) => g.columns.flat().map((t) => `${g.title} › ${t.label} (${t.cmd}): ${t.when}`)),
+    steps: powerEditHelpSteps('en'),
     tips: [
       'Every tool works both ways: select objects first and click the button, or click the button first and pick the objects on the canvas when asked.',
       'Calibrate Scale never scales the whole drawing silently: choose objects (or Whole drawing explicitly) and confirm the previewed result with Apply.',
@@ -1384,7 +1411,9 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.articles?.[art.id];
   const catLabel = bundle?.categoryLabels?.[art.category] ?? tr?.categoryLabel ?? art.categoryLabel;
+  const derivedSteps = derivedHelpSteps(art, lang);
   if (!tr) {
+    if (derivedSteps) return { ...art, categoryLabel: catLabel, steps: derivedSteps };
     return catLabel !== art.categoryLabel ? { ...art, categoryLabel: catLabel } : art;
   }
   const title = !showPreviewFeatures && tr.coreTitle ? tr.coreTitle : (tr.title ?? art.title);
@@ -1399,7 +1428,7 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
     title,
     summary,
     keywords: mergedKeywords,
-    steps: tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps),
+    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
     tips: tr.tips && art.tips && tr.tips.length === art.tips.length ? tr.tips : (tr.tips && showPreviewFeatures ? tr.tips : art.tips),
   };
 }

@@ -1,4 +1,4 @@
-import { trFmt, trUi, type AppLanguage } from './i18n';
+import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -208,11 +208,64 @@ const messages = new Map([
   ['Settings: Preview / Experimental Features DISABLED.', 'Indstillinger: Eksperimentelle funktioner er slået fra.'],
 ]);
 
+// History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
+// user input, layer names and file names are copied unchanged into the {placeholders}.
+const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  'Zoomed to window.',
+  'Zoomed All.',
+  'Zoomed to drawing extents.',
+  'ZOOM WINDOW: Specify first corner of window.',
+  'ZOOM: The window is too small — pick the opposite corner further away (or press F3 if OSNAP pulled both corners to the same point).',
+  'LINE: Zero-length segment ignored — specify a distinct next point.',
+  'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
+  'ARRAYPATH: Select source object(s) and a valid path curve.',
+  'ARRAYEDIT: The array no longer exists.',
+  'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
+  'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
+]);
+
+const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
+  [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
+  [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
+  [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
+  [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
+  [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
+    'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
+  [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
+    'ARRAY (Polar): Created {count} associative copies ({items} total items over {angle}°). Edit live with ARRAYEDIT (AE).', ['count', 'items', 'angle']],
+  [/^ARRAYPATH: Created (\d+) associative copies along ([A-Z]+)\.$/, 'ARRAYPATH: Created {count} associative copies along {type}.', ['count', 'type']],
+  [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
+  [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
+  [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+];
+
+function inCatalog(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
+}
+
+/** Catalog translation of a known history line, or null when the line is not one of them. */
+export function catalogHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (lang === 'en') return null;
+  if (CATALOG_HISTORY_LINES.has(line)) return trUi(line, lang, 'log');
+  for (const [re, template, names] of CATALOG_HISTORY_TEMPLATES) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const key = typeof template === 'string' ? template : template(m);
+    if (!inCatalog(key)) return null;
+    const vars: Record<string, string> = {};
+    names.forEach((name, i) => { vars[name] = m[i + 1]; });
+    return trFmt(key, vars, lang, 'log');
+  }
+  return null;
+}
+
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
+  const catalog = catalogHistoryLine(line, lang);
+  if (catalog !== null) return catalog;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
