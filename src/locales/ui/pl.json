@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Utworzono warstwę \"{name}\".",
   "{cmd} created.": "Utworzono {cmd}.",
   "{cmd} created (associative).": "Utworzono {cmd} (wymiar zespolony).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Liczba operacji do cofnięcia [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Liczba operacji do cofnięcia [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "przewody",
+  "Polyline": "Polilinia",
+  "Wire": "Przewód",
+  "Pin": "Zacisk",
+  "Signal": "Sygnał",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Najedź na wiersz, aby wyróżnić przewód. Kliknij wiersz, aby zastąpić zaznaczenie."
 }

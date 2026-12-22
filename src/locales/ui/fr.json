@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Calque \"{name}\" créé.",
   "{cmd} created.": "{cmd} créée.",
   "{cmd} created (associative).": "{cmd} créée (associative).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Nombre d’opérations à annuler [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Nombre d’opérations à annuler [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "fils",
+  "Polyline": "Polyligne",
+  "Wire": "Fil",
+  "Pin": "Borne",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Survolez une ligne pour mettre le fil en évidence. Cliquez sur une ligne pour remplacer la sélection."
 }

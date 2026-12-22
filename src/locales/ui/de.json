@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Layer \"{name}\" erstellt.",
   "{cmd} created.": "{cmd} erstellt.",
   "{cmd} created (associative).": "{cmd} erstellt (assoziativ).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Anzahl der rückgängig zu machenden Schritte [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Anzahl der rückgängig zu machenden Schritte [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "Leiter",
+  "Polyline": "Polylinie",
+  "Wire": "Leiter",
+  "Pin": "Klemme",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Zeigen Sie auf eine Zeile, um den Leiter hervorzuheben. Klicken Sie auf eine Zeile, um die Auswahl zu ersetzen."
 }

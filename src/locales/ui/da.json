@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Oprettede laget \"{name}\".",
   "{cmd} created.": "{cmd} oprettet.",
   "{cmd} created (associative).": "{cmd} oprettet (associativt).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Angiv antal handlinger, der skal fortrydes [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Angiv antal handlinger, der skal fortrydes [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "ledninger",
+  "Polyline": "Polylinje",
+  "Wire": "Ledning",
+  "Pin": "Klemme",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Hold musen over en række for at fremhæve ledningen. Klik på en række for at erstatte valget."
 }

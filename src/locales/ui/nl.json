@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Laag \"{name}\" gemaakt.",
   "{cmd} created.": "{cmd} gemaakt.",
   "{cmd} created (associative).": "{cmd} gemaakt (associatief).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Aantal bewerkingen om ongedaan te maken [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "draden",
+  "Polyline": "Polylijn",
+  "Wire": "Draad",
+  "Pin": "Klem",
+  "Signal": "Signaal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Wijs een rij aan om de draad te markeren. Klik op een rij om de selectie te vervangen."
 }

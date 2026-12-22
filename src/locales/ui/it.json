@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Layer \"{name}\" creato.",
   "{cmd} created.": "{cmd} creata.",
   "{cmd} created (associative).": "{cmd} creata (associativa).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Numero di operazioni da annullare [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Numero di operazioni da annullare [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "fili",
+  "Polyline": "Polilinea",
+  "Wire": "Filo",
+  "Pin": "Morsetto",
+  "Signal": "Segnale",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Passa il mouse su una riga per evidenziare il filo. Fai clic su una riga per sostituire la selezione."
 }

@@ -187,7 +187,7 @@ export const WireReportDialog: React.FC<WireReportDialogProps> = ({
                   <tr style={{ position: 'sticky', top: 0, background: 'var(--bg-chrome)' }}>
                     {['Wire', 'From', 'Pin', 'To', 'Pin', 'Signal'].map((h, i) => (
                       <th key={`${h}-${i}`} scope="col" style={{ textAlign: 'left', padding: '4px 8px', borderBottom: '1px solid var(--border)' }}>
-                        {h}
+                        {__tr(h)}
                       </th>
                     ))}
                   </tr>

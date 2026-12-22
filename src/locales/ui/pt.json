@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Camada \"{name}\" criada.",
   "{cmd} created.": "{cmd} criada.",
   "{cmd} created (associative).": "{cmd} criada (associativa).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operações a desfazer [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Número de operações a desfazer [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "fios",
+  "Polyline": "Polilinha",
+  "Wire": "Fio",
+  "Pin": "Borne",
+  "Signal": "Sinal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Passe o rato sobre uma linha para realçar o fio. Clique numa linha para substituir a seleção."
 }

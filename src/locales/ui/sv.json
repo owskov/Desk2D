@@ -4200,5 +4200,11 @@
   "Created layer \"{name}\".": "Lagret \"{name}\" skapades.",
   "{cmd} created.": "{cmd} skapades.",
   "{cmd} created (associative).": "{cmd} skapades (associativt).",
-  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antal åtgärder att ångra [Auto/Control/BEgin/End/Mark/Back] <1>:"
+  "Enter number of operations to undo or [Auto/Control/BEgin/End/Mark/Back] <1>:": "Antal åtgärder att ångra [Auto/Control/BEgin/End/Mark/Back] <1>:",
+  "wires": "ledningar",
+  "Polyline": "Polylinje",
+  "Wire": "Ledning",
+  "Pin": "Plint",
+  "Signal": "Signal",
+  "Hover to highlight a wire. Click a row to replace the selection.": "Håll muspekaren över en rad för att markera ledningen. Klicka på en rad för att ersätta markeringen."
 }
