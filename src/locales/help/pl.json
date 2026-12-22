@@ -1026,17 +1026,18 @@
         "zerwij połączenie"
       ],
       "steps": [
-        "Włącz Ustawienia -> Pokaż funkcje podglądu / eksperymentalne, otwórz kartę Szybka edycja i kliknij Połączony widok izo (lub wpisz ISOLINK).",
+        "Włącz Ustawienia -> Pokaż funkcje podglądu / eksperymentalne, otwórz kartę Szybka edycja i kliknij Połączony widok izo w grupie Rysowanie Power, pod Rzut izometryczny (albo wpisz ISOLINK).",
         "Najpierw zaznacz oryginały albo najpierw kliknij przycisk, kliknij oryginały na rysunku i naciśnij Enter.",
         "Wybierz rzutowanie (Izo góra, Izo lewo, Izo prawo, Dimetryczne, Gabinetowe, Kawalerskie lub Walec). Widok podąża za myszą: kliknij, aby go umieścić, lub naciśnij Enter, aby położyć go obok oryginałów.",
-        "Edytuj oryginały jak zwykle: widok aktualizuje się w tym samym kroku cofania. Fragmenty z Przytnij, Przerwij lub Zaokrąglij automatycznie stają się oryginałami. Przesuwaj cały widok swobodnie; pozostaje połączony.",
-        "Zaznacz widok (lub kliknij go po uruchomieniu Połączony widok izo), aby zmienić rzutowanie, dodać oryginały (np. nowy otwór), usunąć oryginały, zaznaczyć oryginały lub zerwać połączenie.",
+        "Edytuj oryginały jak zwykle: widok aktualizuje się w tym samym kroku cofania. Części powstałe przez Utnij, Przerwij lub Zaokrąglenie automatycznie stają się oryginałami. Aby przesunąć cały widok, wybierz Zaznacz widok (następny krok), a potem Przesuń; pozostaje połączony.",
+        "Kliknij dowolną linię widoku, a potem Połączony widok izo (albo uruchom Połączony widok izo i kliknij widok), aby wybrać Zmień rzut, Dodaj oryginały (na przykład nowy otwór), Usuń oryginały, Zaznacz oryginały, Zaznacz widok lub Zerwij połączenie.",
         "Edycja tylko części połączonego widoku jest cofana z komunikatem i pojawiają się te same opcje. Zerwij połączenie zamienia widok w zwykłą geometrię."
       ],
       "tips": [
         "Początek rzutowania jest stały, więc nowy lub przesunięty otwór nigdy nie powoduje przeskoku reszty widoku. Przesunięcie wszystkich oryginałów razem zostawia widok na miejscu.",
         "Bloki mogą być oryginałami: zapisanie zmiany w edytorze bloków aktualizuje połączone widoki.",
-        "Eksport DXF, DWG i PDF zawiera tylko zwykłą geometrię 2D; samo połączenie jest zapisywane tylko w rysunkach .f2d."
+        "Eksport DXF, DWG i PDF zawiera tylko zwykłą geometrię 2D; samo połączenie jest zapisywane tylko w rysunkach .f2d.",
+        "Wymiar na widoku mierzy narysowaną (rzutowaną) długość, a nie rzeczywistą długość oryginału. Podąża za widokiem, gdy zmieniają się oryginały."
       ]
     },
     "split-parts-to-files": {

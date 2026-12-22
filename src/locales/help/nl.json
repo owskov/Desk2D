@@ -1095,17 +1095,18 @@
         "koppeling verbreken"
       ],
       "steps": [
-        "Schakel Instellingen -> Voorvertoning / Experimentele functies tonen in, open het tabblad Power Edit en klik op Gekoppelde iso-weergave (of typ ISOLINK).",
+        "Zet Instellingen -> Preview- / experimentele functies tonen aan, open het tabblad Power Edit en klik in de groep Power Tekenen onder Iso-projectie op Gekoppelde iso-weergave (of typ ISOLINK).",
         "Selecteer eerst de originelen, of klik eerst op de knop, klik de originelen aan op het tekenvlak en druk op Enter.",
         "Kies een projectie (Iso boven, Iso links, Iso rechts, Dimetrisch, Kabinet, Cavalier of Cilinder). De weergave volgt de muis: klik om hem te plaatsen, of druk op Enter om hem naast de originelen te zetten.",
-        "Bewerk de originelen zoals gewoonlijk: de weergave wordt in dezelfde ongedaan-maken-stap bijgewerkt. Stukken uit Trim, Breken of Afronden worden automatisch originelen. Verplaats de hele weergave vrij; hij blijft gekoppeld.",
-        "Selecteer de weergave (of klik erop na het starten van Gekoppelde iso-weergave) om de projectie te wisselen, originelen toe te voegen (bijvoorbeeld een nieuw gat), originelen te verwijderen, de originelen te selecteren of de koppeling te verbreken.",
+        "Bewerk de originelen zoals gewoonlijk: de weergave wordt bijgewerkt in dezelfde ongedaan-maken-stap. Stukken uit Trim, Breken of Afronden worden automatisch originelen. Om de hele weergave te verplaatsen kies je Weergave selecteren (volgende stap) en daarna Verplaatsen; ze blijft gekoppeld.",
+        "Klik op een willekeurige lijn van de weergave en daarna op Gekoppelde iso-weergave (of start Gekoppelde iso-weergave en klik op de weergave) om Projectie wisselen, Originelen toevoegen (bijvoorbeeld een nieuw gat), Originelen verwijderen, Originelen selecteren, Weergave selecteren of Koppeling verbreken te kiezen.",
         "Bewerk je maar een deel van een gekoppelde weergave, dan wordt dat met een melding ongedaan gemaakt en verschijnen dezelfde keuzes. Koppeling verbreken maakt van de weergave gewone geometrie."
       ],
       "tips": [
         "De oorsprong van de projectie ligt vast, dus een nieuw of verplaatst gat laat de rest van de weergave nooit verspringen. Verplaats je alle originelen samen, dan blijft de weergave staan.",
         "Blokken kunnen originelen zijn: een wijziging opslaan in de blokeditor werkt de gekoppelde weergaven bij.",
-        "DXF-, DWG- en PDF-exports bevatten alleen gewone 2D-geometrie; de koppeling zelf wordt alleen in .f2d-tekeningen opgeslagen."
+        "DXF-, DWG- en PDF-exports bevatten alleen gewone 2D-geometrie; de koppeling zelf wordt alleen in .f2d-tekeningen opgeslagen.",
+        "Een maat op de weergave meet de getekende (geprojecteerde) lengte, niet de echte lengte van het origineel. Ze volgt de weergave wanneer de originelen veranderen."
       ]
     },
     "split-parts-to-files": {

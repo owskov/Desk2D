@@ -1032,17 +1032,18 @@
         "romper vínculo"
       ],
       "steps": [
-        "Activa Ajustes -> Mostrar funciones preliminares / experimentales, abre la pestaña Edición Pro y haz clic en Vista iso vinculada (o escribe ISOLINK).",
+        "Activa Ajustes -> Mostrar funciones de vista previa / experimentales, abre la pestaña Edición Pro y haz clic en Vista iso vinculada en el grupo Dibujo avanzado, bajo Proyección iso (o escribe ISOLINK).",
         "Selecciona primero los originales, o haz clic primero en el botón, haz clic en los originales en el lienzo y pulsa Intro.",
         "Elige una proyección (Iso superior, Iso izquierda, Iso derecha, Dimétrica, Gabinete, Caballera o Cilindro). La vista sigue al ratón: haz clic para colocarla, o pulsa Intro para ponerla junto a los originales.",
-        "Edita los originales como siempre: la vista se actualiza en el mismo paso de deshacer. Las piezas creadas con Recortar, Partir o Empalme pasan a ser originales automáticamente. Mueve la vista entera libremente; sigue vinculada.",
-        "Selecciona la vista (o haz clic en ella tras iniciar Vista iso vinculada) para cambiar la proyección, añadir originales (por ejemplo, un agujero nuevo), quitar originales, seleccionar los originales o romper el vínculo.",
+        "Edita los originales como siempre: la vista se actualiza en el mismo paso de deshacer. Las piezas creadas con Recortar, Partir o Empalme pasan a ser originales automáticamente. Para mover toda la vista, elige Seleccionar vista (paso siguiente) y luego Mover; sigue vinculada.",
+        "Haz clic en cualquier línea de la vista y luego en Vista iso vinculada (o inicia Vista iso vinculada y haz clic en la vista) para Cambiar proyección, Añadir originales (por ejemplo un agujero nuevo), Quitar originales, Seleccionar originales, Seleccionar vista o Romper vínculo.",
         "Si editas solo una parte de una vista vinculada, el cambio se deshace con un mensaje y aparecen las mismas opciones. Romper vínculo convierte la vista en geometría normal."
       ],
       "tips": [
         "El origen de la proyección es fijo, así que un agujero nuevo o movido nunca hace saltar el resto de la vista. Si mueves todos los originales juntos, la vista se queda donde está.",
         "Los bloques pueden ser originales: guardar un cambio en el Editor de bloques actualiza las vistas vinculadas.",
-        "Las exportaciones DXF, DWG y PDF solo contienen geometría 2D normal; el vínculo solo se guarda en dibujos .f2d."
+        "Las exportaciones DXF, DWG y PDF solo contienen geometría 2D normal; el vínculo solo se guarda en dibujos .f2d.",
+        "Una cota en la vista mide la longitud dibujada (proyectada), no la longitud real del original. Sigue a la vista cuando cambian los originales."
       ]
     },
     "split-parts-to-files": {

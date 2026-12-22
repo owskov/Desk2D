@@ -98,7 +98,7 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
   // ISOLINK (Preview): originals for a linked iso view, or a click on a linked view to manage it.
-  ISOLINK: { noun: 'objects to project (or click a linked iso view)', filter: (e, d) => isEntityVisible(e, d) },
+  ISOLINK: { noun: 'objects to project or a linked iso view', filter: (e, d) => isEntityVisible(e, d) },
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
     filter: (e, d) => e.type === 'polyline' && unlocked(e, d),

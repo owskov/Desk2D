@@ -7,6 +7,7 @@ import {
   isCommandInPreview,
   isCommandVisibleInUi,
   isIsoLinkMember,
+  isoLinkDisplayText,
   isoLinkMemberIds,
   makeBaseProps,
   RIBBON_COMMAND_LOCATIONS,
@@ -14,6 +15,7 @@ import {
   type CadDocument,
   type CadEntity,
 } from '@core/index';
+import { commandHistoryLine } from '@core/commandDisplay';
 import {
   computeCommandPreview,
   handleCommandInput,
@@ -124,12 +126,12 @@ describe('ISOLINK — verb-first and noun-first creation with a ghost', () => {
 });
 
 describe('ISOLINK — 1-click actions on a linked view', () => {
-  it('noun-first: a selected linked view opens Switch / Add / Remove / Select / Break / Done', () => {
+  it('noun-first: a selected linked view opens Switch / Add / Remove / Select originals / Select view / Break / Done', () => {
     const doc = placeLinked(plate());
     const ids = isoLinkMemberIds(doc, doc.isoLinks![0].id);
     const res = startCommand('ISOLINK', doc, new Set([ids[0]]));
     expect(res.nextState?.mode).toBe('MANAGE');
-    expect(res.nextState?.options.map((o) => o.keyword)).toEqual(['SWITCH', 'ADD', 'REMOVE', 'ORIGINALS', 'BREAK', 'DONE']);
+    expect(res.nextState?.options.map((o) => o.keyword)).toEqual(['SWITCH', 'ADD', 'REMOVE', 'ORIGINALS', 'VIEW', 'BREAK', 'DONE']);
     expectNoDeadEnd(res.nextState);
   });
 
@@ -192,5 +194,76 @@ describe('ISOLINK — 1-click actions on a linked view', () => {
     const res = input(startCommand('ISOLINK', doc, new Set([isoLinkMemberIds(doc, doc.isoLinks![0].id)[0]])).nextState!, '', doc);
     expect(res.nextState).toBeNull();
     expect(res.docPatch).toBeUndefined();
+  });
+});
+
+describe('ISOLINK — Select view and translated texts', () => {
+  it('Select view selects the whole view in one click so it can be moved with Move', () => {
+    const doc = placeLinked(plate());
+    const linkId = doc.isoLinks![0].id;
+    const members = isoLinkMemberIds(doc, linkId);
+    const res = input(startCommand('ISOLINK', doc, new Set([members[0]])).nextState!, 'VIEW', doc);
+    expect(res.nextState).toBeNull();
+    expect(res.docPatch).toBeUndefined();
+    expect([...res.selection!].sort()).toEqual([...members].sort());
+    expect(res.logs?.join(' ')).toMatch(/Use Move to put the view elsewhere/);
+  });
+
+  it('every prompt and message of a full session has a Danish (and German) translation', () => {
+    const lines: string[] = [];
+    const rec = (r: CommandActionResult) => {
+      if (r.nextState?.prompt) lines.push(r.nextState.prompt);
+      for (const l of r.logs ?? []) lines.push(l);
+      return r;
+    };
+    let doc = plate();
+    let r = rec(startCommand('ISOLINK', doc, new Set()));
+    r = rec(handleCommandPoint(r.nextState!, pt(50, 0), doc, 1));
+    r = rec(input(r.nextState!, 'SIDEWAYS', doc));
+    r = rec(input(r.nextState!, '', doc));
+    r = rec(input(r.nextState!, 'NOWHERE', doc));
+    r = rec(input(r.nextState!, 'CYLINDER', doc));
+    r = rec(input(r.nextState!, '-3', doc));
+    r = rec(input(r.nextState!, '', doc));
+    doc = apply(doc, rec(input(r.nextState!, '', doc)));
+    const linkId = doc.isoLinks![0].id;
+    const manage = () => rec(startCommand('ISOLINK', doc, new Set([isoLinkMemberIds(doc, linkId)[0], 'h1'])));
+    r = rec(handleCommandPoint(manage().nextState!, pt(0, 0), doc, 1));
+    r = rec(input(r.nextState!, 'WHAT', doc));
+    r = rec(input(r.nextState!, 'SWITCH', doc));
+    doc = apply(doc, rec(input(r.nextState!, 'RIGHT', doc)));
+    r = rec(input(manage().nextState!, 'ADD', doc));
+    r = rec(handleCommandPoint(r.nextState!, pt(500, 500), doc, 1));
+    r = rec(input(r.nextState!, 'FOO', doc));
+    r = rec(handleCommandPoint(r.nextState!, pt(30, 25), doc, 1));
+    doc = apply(doc, rec(input(r.nextState!, '', doc)));
+    r = rec(input(manage().nextState!, 'ADD', doc));
+    r = rec(input(r.nextState!, '', doc));
+    r = rec(input(manage().nextState!, 'REMOVE', doc));
+    r = rec(handleCommandPoint(r.nextState!, pt(500, 500), doc, 1));
+    r = rec(handleCommandPoint(r.nextState!, pt(50, 0), doc, 1));
+    doc = apply(doc, rec(input(r.nextState!, '', doc)));
+    r = rec(input(manage().nextState!, 'REMOVE', doc));
+    r = rec(handleCommandPoint(r.nextState!, pt(30, 25), doc, 1));
+    r = rec(input(r.nextState!, '', doc));
+    expect(r.logs?.join(' ')).toMatch(/at least one original/);
+    r = rec(input(manage().nextState!, 'ORIGINALS', doc));
+    r = rec(input(manage().nextState!, 'VIEW', doc));
+    r = rec(input(manage().nextState!, 'DONE', doc));
+    const broken = apply(doc, rec(input(manage().nextState!, 'BREAK', doc)));
+    expect(broken.isoLinks).toBeUndefined();
+    // Sync messages: partial edit of the view, deleting the view, deleting every original.
+    const member = isoLinkMemberIds(doc, linkId)[0];
+    const moved = { ...doc, entities: doc.entities.map((e) => (e.id === member && e.type === 'line' ? { ...e, p1: pt(e.p1.x + 5, e.p1.y) } : e)) };
+    lines.push(...syncIsoLinks(doc, moved).warnings);
+    lines.push(...syncIsoLinks(doc, { ...doc, entities: doc.entities.filter((e) => !isIsoLinkMember(e)) }).warnings);
+    lines.push(...syncIsoLinks(doc, { ...doc, entities: doc.entities.filter((e) => !getIsoLink(doc, linkId)!.sourceIds.includes(e.id)) }).warnings);
+
+    const isoLines = [...new Set(lines.filter((l) => l.startsWith('ISOLINK')))];
+    expect(isoLines.length).toBeGreaterThan(25);
+    for (const line of isoLines) {
+      expect(isoLinkDisplayText(line, 'da'), line).not.toBeNull();
+      expect(commandHistoryLine(line, 'da'), line).not.toBe(line);
+    }
   });
 });

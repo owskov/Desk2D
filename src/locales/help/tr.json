@@ -1026,17 +1026,18 @@
         "bağı kopar"
       ],
       "steps": [
-        "Ayarlar -> Önizleme / Deneysel özellikleri göster seçeneğini açın, Power Edit sekmesini açın ve Bağlı izometrik görünüm düğmesine tıklayın (veya ISOLINK yazın).",
+        "Ayarlar -> Önizleme / Deneysel Özellikleri Göster’i açın, Power Edit sekmesini açın ve Power çizim grubunda İzo projeksiyon’un altındaki Bağlı izometrik görünüm’e tıklayın (veya ISOLINK yazın).",
         "Önce orijinalleri seçin ya da önce düğmeye tıklayın, çizim alanında orijinallere tıklayın ve Enter tuşuna basın.",
         "Bir projeksiyon seçin (Iso üst, Iso sol, Iso sağ, Dimetrik, Kabinet, Kavalyer veya Silindir). Görünüm fareyi izler: yerleştirmek için tıklayın ya da orijinallerin yanına koymak için Enter tuşuna basın.",
-        "Orijinalleri her zamanki gibi düzenleyin: görünüm aynı geri alma adımında güncellenir. Kırp, Böl veya Yuvarlat ile oluşan parçalar otomatik olarak orijinal olur. Görünümün tamamını serbestçe taşıyın; bağlı kalır.",
-        "Projeksiyonu değiştirmek, orijinal eklemek (ör. yeni bir delik), orijinal çıkarmak, orijinalleri seçmek veya bağı koparmak için görünümü seçin (ya da Bağlı izometrik görünümü başlattıktan sonra ona tıklayın).",
+        "Orijinalleri her zamanki gibi düzenleyin: görünüm aynı geri alma adımında güncellenir. Kırp, Böl veya Pah/Yuvarlatma ile oluşan parçalar otomatik olarak orijinal olur. Tüm görünümü taşımak için Görünümü seç’i (sonraki adım) ve ardından Taşı’yı seçin; bağlı kalır.",
+        "Görünümün herhangi bir çizgisine ve ardından Bağlı izometrik görünüm’e tıklayın (veya Bağlı izometrik görünüm’ü başlatıp görünüme tıklayın); böylece Projeksiyonu değiştir, Orijinal ekle (örneğin yeni bir delik), Orijinal çıkar, Orijinalleri seç, Görünümü seç veya Bağı kopar’ı seçebilirsiniz.",
         "Bağlı bir görünümün yalnızca bir kısmını düzenlerseniz değişiklik bir mesajla geri alınır ve aynı seçenekler görünür. Bağı kopar, görünümü sıradan geometriye dönüştürür."
       ],
       "tips": [
         "Projeksiyon orijini sabittir; yeni veya taşınmış bir delik görünümün geri kalanını asla zıplatmaz. Tüm orijinalleri birlikte taşırsanız görünüm yerinde kalır.",
         "Bloklar orijinal olabilir: Blok düzenleyicide bir değişikliği kaydetmek bağlı görünümleri günceller.",
-        "DXF, DWG ve PDF dışa aktarımları yalnızca sıradan 2B geometri içerir; bağın kendisi yalnızca .f2d çizimlerinde kaydedilir."
+        "DXF, DWG ve PDF dışa aktarımları yalnızca sıradan 2B geometri içerir; bağın kendisi yalnızca .f2d çizimlerinde kaydedilir.",
+        "Görünüm üzerindeki bir ölçü, orijinalin gerçek uzunluğunu değil çizilen (yansıtılan) uzunluğu ölçer. Orijinaller değiştiğinde görünümü izler."
       ]
     },
     "split-parts-to-files": {

@@ -1070,17 +1070,18 @@
         "bryd link"
       ],
       "steps": [
-        "Slå Indstillinger -> Vis Preview / Eksperimentelle funktioner til, åbn fanen Udvidet, og klik på Linket iso-visning (eller skriv ISOLINK).",
+        "Slå Indstillinger -> Vis Preview / Eksperimentelle funktioner til, åbn fanen Udvidet, og klik på Linket iso-visning i gruppen Avanceret tegning under Iso-projektion (eller skriv ISOLINK).",
         "Markér originalerne først, eller klik først på knappen, klik på originalerne på tegnefladen, og tryk Enter.",
         "Vælg en projektion (Iso top, Iso venstre, Iso højre, Dimetrisk, Kabinet, Kavaler eller Cylinder). Visningen følger musen: klik for at placere den, eller tryk Enter for at lægge den ved siden af originalerne.",
-        "Ret originalerne som normalt: visningen opdateres i samme fortryd-trin. Stykker fra Trim, Bryd eller Afrunding bliver automatisk originaler. Flyt hele visningen frit; den forbliver linket.",
-        "Markér visningen (eller klik på den efter start af Linket iso-visning) for at Skifte projektion, Tilføje originaler (fx et nyt hul), Fjerne originaler, Markere originaler eller Bryde link.",
+        "Ret originalerne som normalt: visningen opdateres i samme fortryd-trin. Stykker fra Trim, Bryd eller Afrunding bliver automatisk originaler. Vil du flytte hele visningen, så vælg Vælg visning (næste trin) og derefter Flyt; den forbliver linket.",
+        "Klik på en vilkårlig linje i visningen og derefter på Linket iso-visning (eller start Linket iso-visning og klik på visningen) for at vælge Skift projektion, Tilføj originaler (fx et nyt hul), Fjern originaler, Vælg originaler, Vælg visning eller Bryd link.",
         "Retter du kun en del af en linket visning, fortrydes det med en besked, og de samme valg vises. Bryd link gør visningen til almindelig geometri."
       ],
       "tips": [
         "Projektionens origo ligger fast, så et nyt eller flyttet hul får aldrig resten af visningen til at hoppe. Flytter du alle originaler samlet, bliver visningen, hvor den er.",
         "Blokke kan være originaler: gemmer du en ændring i Blok-editoren, opdateres de linkede visninger.",
-        "DXF-, DWG- og PDF-eksport indeholder kun almindelig 2D-geometri; selve linket gemmes kun i .f2d-tegninger."
+        "DXF-, DWG- og PDF-eksport indeholder kun almindelig 2D-geometri; selve linket gemmes kun i .f2d-tegninger.",
+        "Et mål på visningen måler den tegnede (projicerede) længde, ikke originalens sande længde. Det følger visningen, når originalerne ændres."
       ]
     },
     "split-parts-to-files": {

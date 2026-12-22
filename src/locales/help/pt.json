@@ -1058,17 +1058,18 @@
         "quebrar ligação"
       ],
       "steps": [
-        "Ative Configurações -> Mostrar recursos de prévia / experimentais, abra o separador Edição avançada e clique em Vista iso ligada (ou escreva ISOLINK).",
+        "Ative Definições -> Mostrar funcionalidades de pré-visualização / experimentais, abra o separador Edição avançada e clique em Vista iso ligada no grupo Desenho avançado, por baixo de Projeção isométrica (ou escreva ISOLINK).",
         "Selecione primeiro os originais, ou clique primeiro no botão, clique nos originais na área de desenho e prima Enter.",
         "Escolha uma projeção (Iso topo, Iso esquerda, Iso direita, Dimétrica, Gabinete, Cavaleira ou Cilindro). A vista segue o rato: clique para a colocar, ou prima Enter para a pôr ao lado dos originais.",
-        "Edite os originais como de costume: a vista é atualizada no mesmo passo de desfazer. As peças criadas por Aparar, Quebrar ou Concordância passam a ser originais automaticamente. Mova a vista inteira à vontade; continua ligada.",
-        "Selecione a vista (ou clique nela depois de iniciar Vista iso ligada) para mudar a projeção, adicionar originais (por exemplo, um furo novo), remover originais, selecionar os originais ou quebrar a ligação.",
+        "Edite os originais como habitualmente: a vista é atualizada no mesmo passo de desfazer. As peças criadas por Aparar, Quebrar ou Concordância passam automaticamente a originais. Para mover a vista inteira, escolha Selecionar vista (passo seguinte) e depois Mover; continua ligada.",
+        "Clique em qualquer linha da vista e depois em Vista iso ligada (ou inicie Vista iso ligada e clique na vista) para Trocar projeção, Adicionar originais (por exemplo um furo novo), Remover originais, Selecionar originais, Selecionar vista ou Quebrar ligação.",
         "Se editar só uma parte de uma vista ligada, a edição é desfeita com uma mensagem e aparecem as mesmas opções. Quebrar ligação transforma a vista em geometria normal."
       ],
       "tips": [
         "A origem da projeção é fixa, por isso um furo novo ou movido nunca faz saltar o resto da vista. Se mover todos os originais juntos, a vista fica onde está.",
         "Os blocos podem ser originais: guardar uma alteração no Editor de blocos atualiza as vistas ligadas.",
-        "As exportações DXF, DWG e PDF contêm apenas geometria 2D normal; a ligação só é guardada em desenhos .f2d."
+        "As exportações DXF, DWG e PDF contêm apenas geometria 2D normal; a ligação só é guardada em desenhos .f2d.",
+        "Uma cota na vista mede o comprimento desenhado (projetado), não o comprimento real do original. Acompanha a vista quando os originais mudam."
       ]
     },
     "split-parts-to-files": {

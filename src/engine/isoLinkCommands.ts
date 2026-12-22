@@ -1,10 +1,11 @@
 /**
- * ISOLINK — Linked Iso View (F-014, Preview group `linked_iso_views`). AGENTS.md §7 interaction layer.
+ * ISOLINK — Linked Iso View (Preview group `linked_iso_views`). AGENTS.md §7 interaction layer.
  *
  * - Verb-first: with nothing selected the command asks for objects on the canvas (or a click on a linked view).
  * - Noun-first: selected originals go straight to the projection chips; a selected linked view opens its actions.
  * - Canvas-first placement: the linked view follows the mouse as a ghost (OSNAP on); Enter puts it beside the originals.
- * - A linked view offers 1-click Switch projection, Add originals, Remove originals, Select originals and Break link.
+ * - A linked view offers 1-click Switch projection, Add originals, Remove originals, Select originals, Select view and Break link.
+ * - Every text comes from the ISOLINK_TEXT catalog (`@core/isoLinkText`), so the command line shows it in the UI language.
  *
  * Called from powerEditCommands (start / point / input / preview); the link data itself lives in `@core/isoLink`.
  */
@@ -17,6 +18,7 @@ import {
   getIsoLink,
   isoLinkMemberIds,
   isoLinkOfEntity,
+  isoLinkText,
   parseCadInput,
   parseNumberExpr,
   pickBestEntity,
@@ -56,11 +58,11 @@ const MANAGE_CHIPS: CommandOptionChip[] = [
   { label: 'Add originals', keyword: 'ADD' },
   { label: 'Remove originals', keyword: 'REMOVE' },
   { label: 'Select originals', keyword: 'ORIGINALS' },
+  { label: 'Select view', keyword: 'VIEW' },
   { label: 'Break link', keyword: 'BREAK' },
   { label: 'Done', keyword: 'DONE' },
 ];
 
-const UNKNOWN_MODE = 'Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER or CYLINDER.';
 
 function bboxOf(entities: readonly CadEntity[], doc: CadDocument): BBox {
   let bb = emptyBBox();
@@ -71,13 +73,6 @@ function bboxOf(entities: readonly CadEntity[], doc: CadDocument): BBox {
   return bb;
 }
 
-function plural(n: number, word: string): string {
-  return `${n} ${word}${n === 1 ? '' : 's'}`;
-}
-
-function linkLabel(link: IsoLinkDef): string {
-  return `linked ${ISOLINK_MODE_LABEL[link.mode]} view, ${plural(link.sourceIds.length, 'original')}`;
-}
 
 function defaultCylinderRadius(doc: CadDocument, ids: readonly string[]): number {
   const set = new Set(ids);
@@ -95,7 +90,7 @@ export function isoLinkManageState(doc: CadDocument, link: IsoLinkDef): ActiveCo
     step: 0,
     mode: 'MANAGE',
     pendingText: link.id,
-    prompt: `ISOLINK (${linkLabel(link)}): Choose what to do with the view:`,
+    prompt: isoLinkText('managePrompt', { mode: ISOLINK_MODE_LABEL[link.mode], n: link.sourceIds.length }),
     options: MANAGE_CHIPS,
     points: [],
     entityIds: isoLinkMemberIds(doc, link.id),
@@ -109,7 +104,7 @@ function manageResult(doc: CadDocument, link: IsoLinkDef, logs: string[] = []): 
     selection: new Set(state.entityIds),
     logs: [
       ...logs,
-      `ISOLINK: This ${linkLabel(link)} follows its originals. Switch projection, add or remove originals, select them, or break the link (Esc = keep as is).`,
+      isoLinkText('manageInfo', { mode: ISOLINK_MODE_LABEL[link.mode], n: link.sourceIds.length }),
     ],
   };
 }
@@ -119,7 +114,7 @@ function modeState(ids: string[]): ActiveCommandState {
     name: 'ISOLINK',
     step: 0,
     mode: 'MODE',
-    prompt: `ISOLINK (${plural(ids.length, 'original')}): Choose projection for the linked view (Enter = Iso Top):`,
+    prompt: isoLinkText('modePrompt', { n: ids.length }),
     options: MODE_CHIPS,
     points: [],
     entityIds: ids,
@@ -132,7 +127,7 @@ function placeState(state: ActiveCommandState, doc: CadDocument, mode: Projectio
   if (prep.members.length === 0) {
     return {
       nextState: null,
-      logs: [`ISOLINK: The selected objects cannot be projected${prep.skippedTypes.length ? ` (unsupported: ${prep.skippedTypes.join(', ')})` : ''}. Pick lines, arcs, circles, polylines, splines, text or blocks.`],
+      logs: [prep.skippedTypes.length ? isoLinkText('cannotProjectTypes', { types: prep.skippedTypes.join(', ') }) : isoLinkText('cannotProject')],
     };
   }
   const gb = bboxOf(prep.members, doc);
@@ -147,21 +142,23 @@ function placeState(state: ActiveCommandState, doc: CadDocument, mode: Projectio
       basePoint: isBBoxValid(gb) ? bboxCenter(gb) : { x: 0, y: 0 },
       pendingText: mode,
       numbers: radius ? [radius] : [],
-      prompt: `ISOLINK (${label}): Click where to place the linked view (Enter = beside the originals):`,
+      prompt: isoLinkText('placePrompt', { mode: label }),
       options: [{ label: 'Beside originals', keyword: 'BESIDE' }],
     },
     logs: [
-      `ISOLINK (${label}): The linked view of ${plural(prep.link.sourceIds.length, 'original')} follows the mouse${prep.skippedTypes.length ? ` (skipped: ${prep.skippedTypes.join(', ')})` : ''}. Click to place it. Later edits of the originals update it automatically.`,
+      prep.skippedTypes.length
+        ? isoLinkText('ghostSkipped', { mode: label, n: prep.link.sourceIds.length, types: prep.skippedTypes.join(', ') })
+        : isoLinkText('ghost', { mode: label, n: prep.link.sourceIds.length }),
     ],
   };
 }
 
-function commitPlace(state: ActiveCommandState, doc: CadDocument, offset: Point2D, how: string): CommandActionResult {
+function commitPlace(state: ActiveCommandState, doc: CadDocument, offset: Point2D): CommandActionResult {
   const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
   const radius = mode === 'cylinder' ? state.numbers?.[0] : undefined;
   const prep = previewIsoLink(doc, state.entityIds ?? [], mode, radius);
   const made = commitIsoLink(doc, prep.link, offset);
-  if (!made.link) return { nextState: null, logs: ['ISOLINK: The originals no longer exist — nothing was placed.'] };
+  if (!made.link) return { nextState: null, logs: [isoLinkText('originalsGone')] };
   return {
     nextState: null,
     docPatch: (d) => (d === doc ? made.doc : commitIsoLink(d, prep.link, offset).doc),
@@ -169,7 +166,7 @@ function commitPlace(state: ActiveCommandState, doc: CadDocument, offset: Point2
     undoLabel: 'Linked iso view',
     selection: new Set(made.memberIds),
     logs: [
-      `ISOLINK (${ISOLINK_MODE_LABEL[mode]}): Placed a linked view of ${plural(made.link.sourceIds.length, 'original')} ${how}. Edit the originals and the view follows (same Ctrl+Z step); move the whole view freely.`,
+      isoLinkText('placed', { mode: ISOLINK_MODE_LABEL[mode], n: made.link.sourceIds.length }),
     ],
   };
 }
@@ -184,12 +181,12 @@ export function startIsoLink(doc: CadDocument, ids: string[]): CommandActionResu
     const link = isoLinkOfEntity(doc, byId.get(id));
     if (link) {
       const others = ids.filter((x) => byId.get(x)?.isoLinkId !== link.id).length;
-      return manageResult(doc, link, others ? [`ISOLINK: ${plural(others, 'other selected object')} ignored — use Add originals to link them.`] : []);
+      return manageResult(doc, link, others ? [isoLinkText('othersIgnored', { n: others })] : []);
     }
   }
   return {
     nextState: modeState(ids),
-    logs: [`ISOLINK: ${plural(ids.length, 'original')} selected. Choose a projection — the view stays linked to them.`],
+    logs: [isoLinkText('selected', { n: ids.length })],
   };
 }
 
@@ -208,11 +205,11 @@ export function isoLinkSelectPoint(state: ActiveCommandState, worldPt: Point2D, 
 export function handleIsoLinkPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument, pickTol: number): CommandActionResult | null {
   if (state.mode === 'PLACE') {
     const base = state.basePoint ?? worldPt;
-    return commitPlace(state, doc, { x: worldPt.x - base.x, y: worldPt.y - base.y }, 'where you clicked');
+    return commitPlace(state, doc, { x: worldPt.x - base.x, y: worldPt.y - base.y });
   }
   if (state.mode === 'ADD' || state.mode === 'REMOVE') {
     const link = getIsoLink(doc, state.pendingText ?? '');
-    if (!link) return { nextState: null, logs: ['ISOLINK: The linked view no longer exists.'] };
+    if (!link) return { nextState: null, logs: [isoLinkText('viewGone')] };
     const sources = new Set(link.sourceIds);
     const hit = pickBestEntity(doc, worldPt, pickTol, (e) =>
       state.mode === 'REMOVE' ? sources.has(e.id) : e.isoLinkId !== link.id && !sources.has(e.id),
@@ -221,21 +218,20 @@ export function handleIsoLinkPoint(state: ActiveCommandState, worldPt: Point2D, 
       return {
         nextState: state,
         logs: [state.mode === 'REMOVE'
-          ? 'ISOLINK: No original of this view there — click an original (highlighted after Select originals), or press Enter.'
-          : 'ISOLINK: No new object there — click an object that is not yet an original, or press Enter.'],
+          ? isoLinkText('noOriginalThere')
+          : isoLinkText('noNewThere')],
       };
     }
     const chosen = new Set(state.entityIds ?? []);
     if (chosen.has(hit.id)) chosen.delete(hit.id);
     else chosen.add(hit.id);
-    const verb = state.mode === 'REMOVE' ? 'remove' : 'add';
     return {
-      nextState: { ...state, entityIds: [...chosen], prompt: `ISOLINK (${chosen.size} to ${verb}): Click more objects, or press Enter to ${verb} them:` },
+      nextState: { ...state, entityIds: [...chosen], prompt: isoLinkText(state.mode === 'REMOVE' ? 'removeMorePrompt' : 'addMorePrompt', { n: chosen.size }) },
       selection: chosen,
     };
   }
   if (state.mode === 'MANAGE' || state.mode === 'SWITCH' || state.mode === 'MODE') {
-    return { nextState: state, logs: ['ISOLINK: Choose one of the options (chips), or press Esc.'] };
+    return { nextState: state, logs: [isoLinkText('chooseChip')] };
   }
   return null;
 }
@@ -255,16 +251,16 @@ export function handleIsoLinkInput(
 
   if (state.mode === 'MODE') {
     const mode: Projection2DMode | undefined = up === '' ? 'iso-top' : MODES[up];
-    if (!mode) return { nextState: state, logs: [`ISOLINK: Unknown projection "${trimmed}". ${UNKNOWN_MODE}`] };
+    if (!mode) return { nextState: state, logs: [isoLinkText('unknownMode', { input: trimmed })] };
     if (mode === 'cylinder') {
       const def = defaultCylinderRadius(doc, state.entityIds ?? []);
-      return { nextState: { ...state, mode: 'CYLR', numbers: [def], options: [], prompt: `ISOLINK (Cylinder): Cylinder radius <${def}>:` }, expectText: true };
+      return { nextState: { ...state, mode: 'CYLR', numbers: [def], options: [], prompt: isoLinkText('cylinderPrompt', { r: def }) }, expectText: true };
     }
     return placeState(state, doc, mode, undefined);
   }
   if (state.mode === 'CYLR') {
     const r = trimmed ? parseNumberExpr(trimmed) : state.numbers?.[0] ?? 100;
-    if (r === null || !(r > 0)) return { nextState: state, logs: ['ISOLINK: Type a positive radius.'] };
+    if (r === null || !(r > 0)) return { nextState: state, logs: [isoLinkText('positiveRadius')] };
     return placeState(state, doc, 'cylinder', r);
   }
   if (state.mode === 'PLACE') {
@@ -272,44 +268,44 @@ export function handleIsoLinkInput(
       const set = new Set(state.entityIds ?? []);
       const src = bboxOf(doc.entities.filter((e) => set.has(e.id)), doc);
       const gb = bboxOf(state.ghostEntities ?? [], doc);
-      if (!isBBoxValid(src) || !isBBoxValid(gb)) return { nextState: null, logs: ['ISOLINK: Nothing to place.'] };
+      if (!isBBoxValid(src) || !isBBoxValid(gb)) return { nextState: null, logs: [isoLinkText('nothingToPlace')] };
       const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
-      return commitPlace(state, doc, { x: src.maxX + gap - gb.minX, y: bboxCenter(src).y - bboxCenter(gb).y }, 'beside the originals');
+      return commitPlace(state, doc, { x: src.maxX + gap - gb.minX, y: bboxCenter(src).y - bboxCenter(gb).y });
     }
     if (trimmed) {
       const p = parseCadInput(trimmed, state.basePoint ?? null, cursorWorld, doc.ucs);
       if (p && p.kind === 'point') {
         const base = state.basePoint ?? p.point;
-        return commitPlace(state, doc, { x: p.point.x - base.x, y: p.point.y - base.y }, 'at the typed point');
+        return commitPlace(state, doc, { x: p.point.x - base.x, y: p.point.y - base.y });
       }
     }
-    return { nextState: state, logs: ['ISOLINK: Click to place the linked view, or press Enter to put it beside the originals.'] };
+    return { nextState: state, logs: [isoLinkText('clickToPlace')] };
   }
 
   const link = state.pendingText ? getIsoLink(doc, state.pendingText) : undefined;
   if (state.mode === 'MANAGE' || state.mode === 'SWITCH' || state.mode === 'SWCYLR' || state.mode === 'ADD' || state.mode === 'REMOVE') {
-    if (!link) return { nextState: null, logs: ['ISOLINK: The linked view no longer exists.'] };
+    if (!link) return { nextState: null, logs: [isoLinkText('viewGone')] };
   }
   if (!link) return null;
 
   if (state.mode === 'MANAGE') {
-    if (!up || up === 'DONE' || up === 'D') return { nextState: null, logs: ['ISOLINK: The view stays linked.'] };
+    if (!up || up === 'DONE' || up === 'D') return { nextState: null, logs: [isoLinkText('staysLinked')] };
     if (up === 'SWITCH' || up === 'S') {
       return {
-        nextState: { ...state, mode: 'SWITCH', options: MODE_CHIPS, prompt: `ISOLINK (now ${ISOLINK_MODE_LABEL[link.mode]}): Choose the new projection:` },
+        nextState: { ...state, mode: 'SWITCH', options: MODE_CHIPS, prompt: isoLinkText('switchPrompt', { mode: ISOLINK_MODE_LABEL[link.mode] }) },
       };
     }
     if (up === 'ADD' || up === 'A') {
       return {
-        nextState: { ...state, mode: 'ADD', entityIds: [], options: [{ label: 'Apply', keyword: 'APPLY' }], prompt: 'ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:' },
+        nextState: { ...state, mode: 'ADD', entityIds: [], options: [{ label: 'Apply', keyword: 'APPLY' }], prompt: isoLinkText('addPrompt') },
         selection: new Set(),
       };
     }
     if (up === 'REMOVE' || up === 'R') {
       return {
-        nextState: { ...state, mode: 'REMOVE', entityIds: [], options: [{ label: 'Apply', keyword: 'APPLY' }], prompt: 'ISOLINK: Click originals to remove from the view, then press Enter:' },
+        nextState: { ...state, mode: 'REMOVE', entityIds: [], options: [{ label: 'Apply', keyword: 'APPLY' }], prompt: isoLinkText('removePrompt') },
         selection: new Set(link.sourceIds),
-        logs: [`ISOLINK: The ${plural(link.sourceIds.length, 'original')} of the view are highlighted. Click the ones to remove.`],
+        logs: [isoLinkText('removeHighlighted', { n: link.sourceIds.length })],
       };
     }
     if (up === 'ORIGINALS' || up === 'O') {
@@ -317,8 +313,12 @@ export function handleIsoLinkInput(
       return {
         nextState: null,
         selection: new Set(link.sourceIds.filter((id) => existing.has(id))),
-        logs: [`ISOLINK: Selected the ${plural(link.sourceIds.length, 'original')} of the view.`],
+        logs: [isoLinkText('selectedOriginals', { n: link.sourceIds.length })],
       };
+    }
+    if (up === 'VIEW' || up === 'V') {
+      const members = isoLinkMemberIds(doc, link.id);
+      return { nextState: null, selection: new Set(members), logs: [isoLinkText('selectedView', { n: members.length })] };
     }
     if (up === 'BREAK' || up === 'B') {
       const members = isoLinkMemberIds(doc, link.id);
@@ -328,45 +328,44 @@ export function handleIsoLinkInput(
         pushUndo: true,
         undoLabel: 'Break iso link',
         selection: new Set(members),
-        logs: [`ISOLINK: Link broken — the ${plural(members.length, 'object')} of the view are now ordinary geometry you can edit freely (Ctrl+Z links them again).`],
+        logs: [isoLinkText('broken', { n: members.length })],
       };
     }
-    return { nextState: state, logs: ['ISOLINK: Choose Switch projection, Add originals, Remove originals, Select originals, Break link or Done.'] };
+    return { nextState: state, logs: [isoLinkText('chooseManage')] };
   }
 
   if (state.mode === 'SWITCH') {
     const mode = MODES[up];
-    if (!mode) return { nextState: state, logs: [`ISOLINK: Unknown projection "${trimmed}". ${UNKNOWN_MODE}`] };
+    if (!mode) return { nextState: state, logs: [isoLinkText('unknownMode', { input: trimmed })] };
     if (mode === 'cylinder') {
       const def = link.cylinderRadius ?? defaultCylinderRadius(doc, link.sourceIds);
-      return { nextState: { ...state, mode: 'SWCYLR', numbers: [def], options: [], prompt: `ISOLINK (Cylinder): Cylinder radius <${def}>:` }, expectText: true };
+      return { nextState: { ...state, mode: 'SWCYLR', numbers: [def], options: [], prompt: isoLinkText('cylinderPrompt', { r: def }) }, expectText: true };
     }
     return switchResult(doc, link, mode, undefined);
   }
   if (state.mode === 'SWCYLR') {
     const r = trimmed ? parseNumberExpr(trimmed) : state.numbers?.[0] ?? 100;
-    if (r === null || !(r > 0)) return { nextState: state, logs: ['ISOLINK: Type a positive radius.'] };
+    if (r === null || !(r > 0)) return { nextState: state, logs: [isoLinkText('positiveRadius')] };
     return switchResult(doc, link, 'cylinder', r);
   }
 
   if (state.mode === 'ADD' || state.mode === 'REMOVE') {
     if (up && up !== 'APPLY' && up !== 'DONE') {
-      return { nextState: state, logs: ['ISOLINK: Click objects on the canvas, then press Enter (or Apply).'] };
+      return { nextState: state, logs: [isoLinkText('clickOnCanvas')] };
     }
     const ids = state.entityIds ?? [];
-    if (ids.length === 0) return manageResult(doc, link, ['ISOLINK: Nothing chosen — the originals are unchanged.']);
+    if (ids.length === 0) return manageResult(doc, link, [isoLinkText('nothingChosen')]);
     const res = state.mode === 'ADD' ? addIsoLinkSources(doc, link.id, ids) : removeIsoLinkSources(doc, link.id, ids);
-    const refusedLog = res.refused.length ? [`ISOLINK: Not ${state.mode === 'ADD' ? 'added' : 'removed'}: ${res.refused.join('; ')}.`] : [];
-    if (res.changed === 0) return manageResult(doc, link, refusedLog.length ? refusedLog : ['ISOLINK: Nothing changed.']);
+    const refusedLog = res.refused;
+    if (res.changed === 0) return manageResult(doc, link, refusedLog.length ? refusedLog : [isoLinkText('nothingChanged')]);
     const next = getIsoLink(res.doc, link.id)!;
-    const verb = state.mode === 'ADD' ? 'Added' : 'Removed';
     return {
       nextState: null,
       docPatch: (d) => (d === doc ? res.doc : (state.mode === 'ADD' ? addIsoLinkSources(d, link.id, ids) : removeIsoLinkSources(d, link.id, ids)).doc),
       pushUndo: true,
       undoLabel: state.mode === 'ADD' ? 'Add iso originals' : 'Remove iso originals',
       selection: new Set(isoLinkMemberIds(res.doc, link.id)),
-      logs: [...refusedLog, `ISOLINK: ${verb} ${plural(res.changed, 'original')} — the view now follows ${plural(next.sourceIds.length, 'original')}.`],
+      logs: [...refusedLog, isoLinkText(state.mode === 'ADD' ? 'added' : 'removed', { n: res.changed, total: next.sourceIds.length })],
     };
   }
   return null;
@@ -380,7 +379,7 @@ function switchResult(doc: CadDocument, link: IsoLinkDef, mode: Projection2DMode
     pushUndo: true,
     undoLabel: 'Switch iso projection',
     selection: new Set(isoLinkMemberIds(nextDoc, link.id)),
-    logs: [`ISOLINK: The linked view is now ${ISOLINK_MODE_LABEL[mode]} — it stays linked and in place.`],
+    logs: [isoLinkText('switched', { mode: ISOLINK_MODE_LABEL[mode] })],
   };
 }
 

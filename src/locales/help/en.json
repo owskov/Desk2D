@@ -1026,17 +1026,18 @@
         "break link"
       ],
       "steps": [
-        "Turn on Settings -> Show Preview / Experimental Features, open the Power Edit tab and click Linked Iso View (or type ISOLINK).",
+        "Turn on Settings -> Show Preview / Experimental Features, open the Power Edit tab and click Linked Iso View in the Power Draw group, under Iso Projection (or type ISOLINK).",
         "Select the originals first, or click the button first, click the originals on the canvas and press Enter.",
         "Choose a projection (Iso Top, Iso Left, Iso Right, Dimetric, Cabinet, Cavalier or Cylinder). The view follows the mouse: click to place it, or press Enter to put it beside the originals.",
-        "Edit the originals as usual: the view updates in the same undo step. Pieces made by Trim, Break or Fillet become originals automatically. Move the whole view freely; it stays linked.",
-        "Select the view (or click it after starting Linked Iso View) to Switch projection, Add originals (for example a new hole), Remove originals, Select originals or Break link.",
+        "Edit the originals as usual: the view updates in the same undo step. Pieces made by Trim, Break or Fillet become originals automatically. To move the whole view, choose Select view (next step) and then Move; it stays linked.",
+        "Click any line of the view and then Linked Iso View (or start Linked Iso View and click the view) to Switch projection, Add originals (for example a new hole), Remove originals, Select originals, Select view or Break link.",
         "Editing only part of a linked view is undone with a message and the same choices appear. Break link turns the view into ordinary geometry."
       ],
       "tips": [
         "The projection origin is fixed, so a new or moved hole never makes the rest of the view jump. Moving all originals together leaves the view where it is.",
         "Blocks can be originals: saving a change in the Block Editor updates the linked views.",
-        "DXF, DWG and PDF exports contain plain 2D geometry only; the link itself is saved in .f2d drawings."
+        "DXF, DWG and PDF exports contain plain 2D geometry only; the link itself is saved in .f2d drawings.",
+        "A dimension on the view measures the drawn (projected) length, not the true length of the original. It follows the view when the originals change."
       ]
     },
     "split-parts-to-files": {

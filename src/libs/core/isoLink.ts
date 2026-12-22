@@ -19,18 +19,18 @@ import { type Point2D, type Projection2DMode, bboxCenter, bboxUnion, emptyBBox, 
 import type { CadDocument, CadEntity, IsoLinkDef } from './types';
 import { createId, entityBBox, entityDistanceToPoint, resolveInsertEntities, translateEntity } from './entityOps';
 import { projectEntityToPieces2D } from './v5Ops';
+import { ISOLINK_TEXT, isoLinkText } from './isoLinkText';
 
 export const ISO_LINK_MODES: readonly Projection2DMode[] = [
   'iso-top', 'iso-left', 'iso-right', 'dimetric', 'cabinet', 'cavalier', 'cylinder',
 ];
 
-/** Messages shared by the sync and the ISOLINK command (and asserted by tests). */
+/** Messages shared by the sync and the ISOLINK command (and asserted by tests); translated via `isoLinkText`. */
 export const ISOLINK_MSG = {
-  blocked:
-    'ISOLINK: This iso view is linked to its originals, so the edit of the view was undone. Edit the originals instead, or choose Switch projection, Add/remove originals or Break link (Linked Iso View on the Power Edit tab).',
-  sourcesDeleted: 'ISOLINK: All originals of a linked iso view were deleted, so the view was removed too (Ctrl+Z restores both).',
-  viewDeleted: 'ISOLINK: Linked iso view deleted. Its originals are unchanged.',
-  cycle: 'ISOLINK: Two linked iso views use each other as originals, so they are not updated. Break one of the links.',
+  blocked: ISOLINK_TEXT.blocked,
+  sourcesDeleted: ISOLINK_TEXT.sourcesDeleted,
+  viewDeleted: ISOLINK_TEXT.viewDeleted,
+  cycle: ISOLINK_TEXT.cycle,
 } as const;
 
 const PROVENANCE_KEYS = [
@@ -559,13 +559,13 @@ export function setIsoLinkProjection(doc: CadDocument, linkId: string, mode: Pro
 export interface IsoLinkSourceChange {
   doc: CadDocument;
   changed: number;
-  /** Plain-language reasons for objects that were not added / removed. */
+  /** Plain-language ISOLINK log lines for objects that were not added / removed. */
   refused: string[];
 }
 
 export function addIsoLinkSources(doc: CadDocument, linkId: string, ids: readonly string[]): IsoLinkSourceChange {
   const link = getIsoLink(doc, linkId);
-  if (!link) return { doc, changed: 0, refused: ['The linked view no longer exists.'] };
+  if (!link) return { doc, changed: 0, refused: [isoLinkText('viewGone')] };
   const have = new Set(link.sourceIds);
   const byId = new Map(doc.entities.map((e) => [e.id, e]));
   const add: string[] = [];
@@ -592,22 +592,22 @@ export function addIsoLinkSources(doc: CadDocument, linkId: string, ids: readonl
     have.add(id);
   }
   const refused: string[] = [];
-  if (own) refused.push(`${own} object(s) belong to this view itself`);
-  if (cycle) refused.push(`${cycle} object(s) belong to a view made from this one (that would be a loop)`);
-  if (unprojectable) refused.push(`${unprojectable} object(s) cannot be projected`);
+  if (own) refused.push(isoLinkText('refusedOwn', { n: own }));
+  if (cycle) refused.push(isoLinkText('refusedLoop', { n: cycle }));
+  if (unprojectable) refused.push(isoLinkText('refusedUnprojectable', { n: unprojectable }));
   if (add.length === 0) return { doc, changed: 0, refused };
   return { doc: withLink(doc, { ...link, sourceIds: [...link.sourceIds, ...add] }), changed: add.length, refused };
 }
 
 export function removeIsoLinkSources(doc: CadDocument, linkId: string, ids: readonly string[]): IsoLinkSourceChange {
   const link = getIsoLink(doc, linkId);
-  if (!link) return { doc, changed: 0, refused: ['The linked view no longer exists.'] };
+  if (!link) return { doc, changed: 0, refused: [isoLinkText('viewGone')] };
   const drop = new Set(ids);
   const keep = link.sourceIds.filter((id) => !drop.has(id));
   const changed = link.sourceIds.length - keep.length;
-  if (changed === 0) return { doc, changed: 0, refused: ['None of those objects is an original of this view.'] };
+  if (changed === 0) return { doc, changed: 0, refused: [isoLinkText('refusedNotOriginal')] };
   if (keep.length === 0) {
-    return { doc, changed: 0, refused: ['A linked view needs at least one original. Choose Break link, or delete the view.'] };
+    return { doc, changed: 0, refused: [isoLinkText('refusedLastOriginal')] };
   }
   return { doc: withLink(doc, { ...link, sourceIds: keep }), changed, refused: [] };
 }

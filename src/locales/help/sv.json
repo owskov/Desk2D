@@ -1069,17 +1069,18 @@
         "bryt länk"
       ],
       "steps": [
-        "Slå på Inställningar -> Visa förhands- / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy (eller skriv ISOLINK).",
+        "Slå på Inställningar -> Visa förhandsversion / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy i gruppen Kraftritning under Iso-projektion (eller skriv ISOLINK).",
         "Markera originalen först, eller klicka först på knappen, klicka på originalen på ritytan och tryck Enter.",
         "Välj en projektion (Iso topp, Iso vänster, Iso höger, Dimetrisk, Kabinett, Kavaljer eller Cylinder). Vyn följer musen: klicka för att placera den, eller tryck Enter för att lägga den bredvid originalen.",
-        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Delar från Trimma, Bryt eller Avrundning blir automatiskt original. Flytta hela vyn fritt; den förblir länkad.",
-        "Markera vyn (eller klicka på den efter att du startat Länkad iso-vy) för att byta projektion, lägga till original (till exempel ett nytt hål), ta bort original, markera originalen eller bryta länken.",
+        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Bitar från Trimma, Bryt eller Avrunda blir automatiskt original. För att flytta hela vyn väljer du Markera vy (nästa steg) och sedan Flytta; den förblir länkad.",
+        "Klicka på valfri linje i vyn och sedan på Länkad iso-vy (eller starta Länkad iso-vy och klicka på vyn) för att välja Byt projektion, Lägg till original (till exempel ett nytt hål), Ta bort original, Markera original, Markera vy eller Bryt länk.",
         "Redigerar du bara en del av en länkad vy ångras det med ett meddelande och samma val visas. Bryt länk gör vyn till vanlig geometri."
       ],
       "tips": [
         "Projektionens origo ligger fast, så ett nytt eller flyttat hål får aldrig resten av vyn att hoppa. Flyttar du alla original tillsammans stannar vyn där den är.",
         "Block kan vara original: sparar du en ändring i blockredigeraren uppdateras de länkade vyerna.",
-        "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar."
+        "DXF-, DWG- och PDF-export innehåller bara vanlig 2D-geometri; själva länken sparas bara i .f2d-ritningar.",
+        "Ett mått på vyn mäter den ritade (projicerade) längden, inte originalets verkliga längd. Det följer vyn när originalen ändras."
       ]
     },
     "split-parts-to-files": {

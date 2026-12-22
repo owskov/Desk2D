@@ -34,6 +34,10 @@ export default {
       };
       const tool = async () => {
         const btn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="ISOLINK"]').first();
+        // Lives in the Power Draw group (beside Iso Projection) and is on screen without scrolling the ribbon.
+        assert((await page.locator('.cad-ribbon-strip [data-ribbon-group="pe-draw"] [data-ribbon-cmd="ISOLINK"]').count()) === 1, 'Linked Iso View sits in the Power Draw group');
+        const box = await btn.boundingBox();
+        assert(box && box.x >= 0 && box.x + box.width <= viewport.width, `Linked Iso View is fully on screen at ${viewport.width}px (x=${box?.x}, w=${box?.width})`);
         await btn.scrollIntoViewIfNeeded();
         await btn.click();
         await waitRaf(page);
