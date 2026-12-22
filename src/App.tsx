@@ -4,6 +4,7 @@ import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
+import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -1091,6 +1092,7 @@ export const App: React.FC = () => {
   }, [startupReady]);
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
+  const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -6958,6 +6960,8 @@ export const App: React.FC = () => {
       setSymbolPaletteOpen(false);
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
+    } else {
+      setDrawingFailures(failures => failures.length ? [] : failures);
     }
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
@@ -7531,6 +7535,15 @@ export const App: React.FC = () => {
                 ? 'import_failed_pdf'
                 : 'import_failed_other';
         recordUsageFriction(failKey);
+        if (/\.(f2d|json|f2dt|dwt)$/i.test(failLower)) {
+          const failure = drawingFailure(file.name, err);
+          setDrawingFailures(prev => [...prev, failure]);
+          setFailedOpenFile(openedSource);
+          recordDiagnosticError('import', technicalDetail(failure, false), undefined, { handled: true });
+          const prefix = uiLang === 'da' ? 'Kunne ikke åbne' : 'Could not open';
+          appendLogs([`${prefix} "${file.name}" — ${technicalDetail(failure, uiLang === 'da')}`]);
+          return;
+        }
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
         setFailedOpenFile(openedSource);
         appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
@@ -7569,6 +7582,7 @@ export const App: React.FC = () => {
               rescanNeeded = false;
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
+                if (items.length) setDrawingFailures([]);
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
                   if (item.error === 'too-large' && typeof item.size === 'number') {
@@ -9034,6 +9048,7 @@ export const App: React.FC = () => {
           ]);
         }
         if (files.length > 0) {
+          setDrawingFailures([]);
           void (async () => {
             for (const file of files) {
               markDirectFile(file);
@@ -9089,6 +9104,7 @@ export const App: React.FC = () => {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
+            setDrawingFailures([]);
             void (async () => {
               for (const f of files) {
                 await loadImportedFile(f);
@@ -9274,6 +9290,7 @@ export const App: React.FC = () => {
               const file = /\.dxf$/i.test(name) ? source : new File([
                 await readDxfFile(source, new AbortController().signal, () => {})
               ], name);
+              setDrawingFailures([]);
               await loadImportedFile(file, {protectExisting: true});
             } finally {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
@@ -9388,6 +9405,7 @@ export const App: React.FC = () => {
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
                 title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
                 onClick={() => {
+                  if (i !== safeIdx) setDrawingFailures([]);
                   setActiveTabIdx(i);
                   clearAllCommands();
                 }}
@@ -9411,6 +9429,9 @@ export const App: React.FC = () => {
                   {tabFileName}{dirtyMark}
                   {beditSuffix}
                 </span>
+                {/\.(dwt|f2dt)$/i.test(tabFileName) && (
+                  <span className="doc-tab-template">{trBi("From template", "Fra skabelon", uiLang)}</span>
+                )}
                 <button
                   type="button"
                   className="doc-tab-close"
@@ -10212,8 +10233,18 @@ export const App: React.FC = () => {
         aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
-        notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
+        notice={(importProgress || fileNotice || drawingFailures.length > 0 || (errorReportOffer && dialog !== 'feedback')) && (
           <>
+            {drawingFailures.length > 0 && !dialog && (
+              <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
+                report={() => {
+                  const da = uiLang === 'da';
+                  const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
+                  setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
+                    : buildErrorReportDescription({ source: 'import', message: details }));
+                  openModal('feedback', 'bug');
+                }} />
+            )}
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
               <div className={fileNotice && !importProgress && (!errorReportOffer || dialog === 'feedback')

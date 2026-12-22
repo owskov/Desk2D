@@ -658,7 +658,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       <div className="modal-header" ref={headerRef} inert={showDiscardConfirm || undefined}>
         <h3 id="feedback-dialog-title">{context
           ? `${da ? 'Feedback om' : 'Feedback on'} ${toolName}`
-          : da ? 'Send fejlrapport eller funktionsønske (FEEDBACK)' : 'Send Bug Report or Feature Request (FEEDBACK)'}</h3>
+          : da ? 'Send fejlrapport eller funktionsønske (FEEDBACK)' : __tr('Send Bug Report or Feature Request (FEEDBACK)')}</h3>
         <button type="button" onClick={requestDismiss} aria-label={__tr("Close")}>✕</button>
       </div>
 
@@ -751,7 +751,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                     className={`feedback-chip ${category === c.id ? 'active' : ''}`}
                     onClick={() => setCategory(c.id)}
                   >
-                    {da ? categoryDa[c.id] : c.label}
+                    {da ? categoryDa[c.id] : __tr(c.label)}
                   </button>
                 ))}
               </div>
@@ -762,7 +762,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               <span className="feedback-label">
                 {da
                   ? kind === 'bug' ? 'Hvad skete der? (1–2 sætninger er nok)' : 'Hvad skal Desk2D kunne?'
-                  : kind === 'bug' ? 'What happened? (1–2 sentences is plenty)' : 'What would you like Desk2D to do?'}
+                  : kind === 'bug' ? __tr('What happened? (1–2 sentences is plenty)') : __tr('What would you like Desk2D to do?')}
               </span>
               <textarea
                 data-testid="feedback-description"
@@ -776,8 +776,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                       ? 'Eksempel: Jeg åbnede en DWG-plantegning fra 2024. Skraveringerne forsvandt, da jeg zoomede til hele tegningen.'
                       : 'Eksempel: Eksportér alle layout til hver sin DXF-fil med ét klik.'
                     : kind === 'bug'
-                    ? 'Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.'
-                    : 'Example: Add batch export of all layouts to separate DXF files in one click.'
+                    ? __tr('Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.')
+                    : __tr('Example: Add batch export of all layouts to separate DXF files in one click.')
                 }
               />
             </label>
@@ -1086,7 +1086,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               >
                 {da
                   ? submitting ? 'Sender…' : kind === 'bug' ? 'Send fejlrapport' : 'Send funktionsønske'
-                  : submitting ? 'Sending…' : kind === 'bug' ? 'Send Bug Report' : 'Send Feature Request'}
+                  : submitting ? __tr('Sending…') : kind === 'bug' ? __tr('Send Bug Report') : __tr('Send Feature Request')}
               </button>
             </div>
           </div>

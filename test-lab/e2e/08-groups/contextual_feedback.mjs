@@ -76,6 +76,17 @@ export default {
         return card.contains(hit) && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
       });
       assert(onTop, `${toolLabel}: feedback dialog must be on top of the tool and fit the window`);
+      for (const id of ['feedback-attach-file', 'feedback-paste-screenshot']) {
+        const fits = await overlay.getByTestId(id).evaluate((button) => {
+          const label = document.createRange();
+          label.selectNodeContents(button);
+          const text = label.getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return text.height > 0 && text.top >= box.top + 2 && text.bottom <= box.bottom - 2 &&
+            text.left >= box.left && text.right <= box.right;
+        });
+        assert(fits, `${toolLabel}: ${id} must fit its label inside the button`);
+      }
       return btn;
     };
 
