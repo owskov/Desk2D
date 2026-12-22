@@ -19,6 +19,7 @@ import {
   type CadEntity,
   type CircleEntity,
 } from '@core/index';
+import { danishBoltHolesText } from '@core/boltHolesDisplay';
 import type { Point2D } from '@geom/index';
 import { createVerbFirstPickState } from './annotatePlacement';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
@@ -128,11 +129,15 @@ function finish(holes: HoleCenter[], fit: NonNullable<ReturnType<typeof evaluate
   };
 }
 
+// One English sentence per reason; the Danish comes from the same table the history uses.
+function noPitch(reason: string): PitchCircleResult {
+  return { ok: false, reason, reasonDa: danishBoltHolesText(reason) ?? reason };
+}
+
 /** Find the pitch circle through the hole centres, or say exactly why there is none. */
 export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResult {
   if (centers.length < 3) {
-    return { ok: false, reason: `A pitch circle needs at least 3 holes (${centers.length} selected).`,
-      reasonDa: `En delecirkel kræver mindst 3 huller (${centers.length} valgt).` };
+    return noPitch(`A pitch circle needs at least 3 holes (${centers.length} selected).`);
   }
   const all = evaluateFit(centers);
   if (all && all.deviation <= all.tolerance && trustworthy(centers)) return finish([...centers], all);
@@ -149,25 +154,17 @@ export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResu
   }
   if (middles.length === 1) return finish(middles[0].holes, middles[0].fit, middles[0].middle);
   if (middles.length > 1) {
-    return { ok: false, reason: 'The holes fit more than one pitch circle. Select only the holes of one pattern.',
-      reasonDa: 'Hullerne passer til mere end én delecirkel. Vælg kun hullerne i ét mønster.' };
+    return noPitch('The holes fit more than one pitch circle. Select only the holes of one pattern.');
   }
   if (!all) {
-    return { ok: false, reason: 'The hole centers lie on a straight line, so there is no pitch circle.',
-      reasonDa: 'Hullernes centre ligger på en ret linje, så der er ingen delecirkel.' };
+    return noPitch('The hole centers lie on a straight line, so there is no pitch circle.');
   }
   if (all.deviation <= all.tolerance) {
-    return { ok: false, reason: 'Three holes of different sizes do not define a bolt circle. Select at least 4 holes, or 3 of the same size.',
-      reasonDa: 'Tre huller i forskellig størrelse giver ingen sikker delecirkel. Vælg mindst 4 huller eller 3 af samme størrelse.' };
+    return noPitch('Three holes of different sizes do not define a bolt circle. Select at least 4 holes, or 3 of the same size.');
   }
   const off = all.worstHole.center;
-  return {
-    ok: false,
-    reason: `The holes are not on one circle: the hole at (${fmt(off.x)}, ${fmt(off.y)}) is ${fmt(all.deviation)} off ` +
-      `(tolerance ${fmt(all.tolerance)}). Click it to leave it out, or choose Center marks.`,
-    reasonDa: `Hullerne ligger ikke på én cirkel: hullet ved (${fmt(off.x)}; ${fmt(off.y)}) afviger ${fmt(all.deviation)} ` +
-      `(tolerance ${fmt(all.tolerance)}). Klik på det for at tage det ud, eller vælg Centermærker.`,
-  };
+  return noPitch(`The holes are not on one circle: the hole at (${fmt(off.x)}, ${fmt(off.y)}) is ${fmt(all.deviation)} off ` +
+    `(tolerance ${fmt(all.tolerance)}). Click it to leave it out, or choose Center marks.`);
 }
 
 /** Circles in the given ids: plain circles plus the circles inside selected blocks, in world coordinates. */
@@ -288,8 +285,8 @@ function holesWord(n: number, da = false) {
 function pickHoles(ids: readonly string[] = [], note?: string): CommandActionResult {
   const res = createVerbFirstPickState(BOLTHOLES_CMD, 'the holes', note, ids);
   if (res.nextState) {
-    res.nextState.prompt = 'BOLTHOLES: Click the holes or drag a box around them, then press Enter:';
-    res.nextState.promptDa = 'BOLTHOLES: Klik på hullerne, eller træk en ramme om dem, og tryk Enter:';
+    res.nextState.prompt = 'BOLTHOLES: Click the edge of each hole or drag a box around the holes, then press Enter:';
+    res.nextState.promptDa = 'BOLTHOLES: Klik på kanten af hvert hul, eller træk en ramme om hullerne, og tryk Enter:';
   }
   return res;
 }
@@ -314,13 +311,14 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   };
   const notes: string[] = [];
   const notesDa: string[] = [];
-  if (mode !== 'marks' && !pitch.ok) {
+  // Also when it fell back to center marks by itself, so the reason is not only in the history.
+  if (!pitch.ok && (mode !== 'marks' || !requested)) {
     notes.push(`No pitch circle: ${pitch.reason}`);
     notesDa.push(`Ingen delecirkel: ${pitch.reasonDa}`);
   }
   if (pitch.ok && pitch.fit.middle && mode !== 'marks') {
-    notes.push('the center in the middle is left out of the pitch circle');
-    notesDa.push('centrum i midten er ikke med i delecirklen');
+    notes.push('the center bore is left out of the pitch circle');
+    notesDa.push('centerboringen er ikke med i delecirklen');
   }
   if (ignored) {
     notes.push(`${ignored} object${ignored === 1 ? '' : 's'} that ${ignored === 1 ? 'is' : 'are'} not a circle ignored`);
@@ -329,7 +327,7 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   const layerProblem = centerLayerProblem(doc);
   if (layerProblem) {
     notes.push(layerProblem);
-    notesDa.push('Laget CENTER er låst, skjult, frosset eller udskrives ikke. Ret det i lagpanelet først.');
+    notesDa.push(danishBoltHolesText(layerProblem) ?? layerProblem);
   }
   const head = `BOLTHOLES Preview · ${holesWord(centers.length)} · ${what(false)}`;
   const headDa = `BOLTHOLES Forhåndsvisning · ${holesWord(centers.length, true)} · ${what(true)}`;
@@ -338,7 +336,6 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   const idList = [...ids];
   return {
     selection: new Set(idList),
-    logs: !requested && !pitch.ok && mode === 'marks' && centers.length >= 1 ? [`BOLTHOLES: No pitch circle: ${pitch.reason}`] : undefined,
     nextState: {
       name: BOLTHOLES_CMD,
       step: 0,
@@ -361,6 +358,12 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   };
 }
 
+const ALREADY: Record<BoltHoleMode, string> = {
+  both: 'These center marks and the pitch circle are already in the drawing.',
+  marks: 'These center marks are already in the drawing.',
+  circle: 'This pitch circle is already in the drawing.',
+};
+
 function currentMode(state: ActiveCommandState): BoltHoleMode {
   return state.pendingText === 'marks' || state.pendingText === 'circle' ? state.pendingText : 'both';
 }
@@ -379,7 +382,7 @@ function apply(state: ActiveCommandState, doc: CadDocument): CommandActionResult
   const plan = planBoltHoles(doc, centers, mode, pitch);
   lastMode = mode;
   if (!plan.entities.length) {
-    return { nextState: null, selection: new Set(), logs: ['BOLTHOLES: Nothing added. These center marks and the pitch circle are already in the drawing.'] };
+    return { nextState: null, selection: new Set(), logs: [`BOLTHOLES: Nothing added. ${ALREADY[mode]}`] };
   }
   const added = plan.entities;
   const layers = plan.layers;

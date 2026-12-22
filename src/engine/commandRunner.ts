@@ -5913,8 +5913,8 @@ function handleCommandInputInner(
         };
       }
       if (state.name === BOLTHOLES_CMD && chosen.size === 0) {
-        const prompt = 'BOLTHOLES: Click the holes or drag a box around them, then press Enter (Esc cancels):';
-        const promptDa = 'BOLTHOLES: Klik på hullerne, eller træk en ramme om dem, og tryk Enter (Esc annullerer):';
+        const prompt = 'BOLTHOLES: Click the edge of each hole or drag a box around the holes, then press Enter (Esc cancels):';
+        const promptDa = 'BOLTHOLES: Klik på kanten af hvert hul, eller træk en ramme om hullerne, og tryk Enter (Esc annullerer):';
         return { nextState: { ...state, prompt, promptDa }, logs: ['BOLTHOLES: Select at least one circle.'] };
       }
       if (state.name === 'GROUP' && chosen.size < 2) {

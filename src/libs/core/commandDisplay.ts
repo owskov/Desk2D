@@ -1,3 +1,4 @@
+import { danishBoltHolesLine } from './boltHolesDisplay';
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 
 /** First line of every LIST report in the command history. */
@@ -430,6 +431,8 @@ function danishOverkillSummary(text: string): string | null {
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  const boltHoles = danishBoltHolesLine(line);
+  if (boltHoles) return boltHoles;
   const overkill = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/.exec(line);
   if (overkill) {
     const text = danishOverkillSummary(overkill[3]);

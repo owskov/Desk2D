@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity, type CircleEntity, type LineEntity } from '@core/index';
+import { commandHistoryLine } from '@core/commandDisplay';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { computeCommandPreview, handleCommandInput, handleCommandPoint, startCommand, type CommandActionResult } from './commandRunner';
 import { findPitchCircle, holeCenters, resetBoltHolesMode } from './boltHoles';
@@ -88,10 +89,10 @@ describe('BOLTHOLES command', () => {
     expect(state.step).toBe(0);
     expect(state.prompt).toContain('9 holes');
     expect(state.prompt).toContain('9 holes · Center marks + pitch circle Ø150 through 8 holes (8 × 45°)');
-    expect(state.prompt).toContain('the center in the middle is left out of the pitch circle');
+    expect(state.prompt).toContain('the center bore is left out of the pitch circle');
     expect(state.options.find((o) => o.keyword === 'BOTH')?.pressed).toBe(true);
     expect(state.promptDa).toBe('BOLTHOLES Forhåndsvisning · 9 huller · Centermærker + delecirkel Ø150 gennem 8 huller (8 × 45°) · ' +
-      'centrum i midten er ikke med i delecirklen · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
+      'centerboringen er ikke med i delecirklen · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
     // Live preview: 9 crosses (2 lines each) + the pitch circle, shown without a cursor.
     const preview = computeCommandPreview(state, null, doc);
     expect(preview.entities).toHaveLength(19);
@@ -123,7 +124,7 @@ describe('BOLTHOLES command', () => {
     const start = startCommand('BOLTHOLES', doc, new Set());
     let state = start.nextState!;
     expect(state.mode).toBe('SELECT');
-    expect(state.prompt).toBe('BOLTHOLES: Click the holes or drag a box around them, then press Enter:');
+    expect(state.prompt).toBe('BOLTHOLES: Click the edge of each hole or drag a box around the holes, then press Enter:');
     const empty = handleCommandInput(state, '', doc, null, 1);
     expect(empty.nextState?.name).toBe('BOLTHOLES');
     expect(empty.nextState?.mode).toBe('SELECT');
@@ -178,7 +179,9 @@ describe('BOLTHOLES command', () => {
     h1.center = { x: h1.center.x + 2, y: h1.center.y };
     const start = startCommand('BOLTHOLES', doc, new Set(holeIds(doc)));
     expect(start.nextState?.options.find((o) => o.keyword === 'MARKS')?.pressed).toBe(true);
-    expect(start.logs?.[0]).toMatch(/^BOLTHOLES: No pitch circle: The holes are not on one circle: the hole at/);
+    // The reason is in the preview itself, not only in the history (User Test r1).
+    expect(start.nextState?.prompt).toContain('Center marks · No pitch circle: The holes are not on one circle: the hole at');
+    expect(start.nextState?.promptDa).toContain('Centermærker · Ingen delecirkel: Hullerne ligger ikke på én cirkel');
     const both = handleCommandInput(start.nextState!, 'BOTH', doc, null, 1).nextState!;
     expect(both.prompt).toContain('No pitch circle: The holes are not on one circle');
     const blocked = handleCommandInput(both, '', doc, null, 1);
@@ -247,5 +250,64 @@ describe('BOLTHOLES remembers the last choice in the session', () => {
     handleCommandInput(marks, '', doc, null, 1);
     const next = startCommand('BOLTHOLES', doc, new Set(holeIds(doc))).nextState!;
     expect(next.options.find((o) => o.keyword === 'MARKS')?.pressed).toBe(true);
+  });
+});
+
+describe('BOLTHOLES messages in Danish (User Test r1)', () => {
+  // Every line BOLTHOLES writes to the command history, collected from real runs.
+  function allLogs(): string[] {
+    const logs: string[] = [];
+    const take = (res: CommandActionResult) => { logs.push(...(res.logs ?? [])); return res; };
+    const doc = flange();
+    const ids = new Set(holeIds(doc));
+    const preview = (mode: string) => take(handleCommandInput(startCommand('BOLTHOLES', doc, ids).nextState!, mode, doc, null, 1)).nextState!;
+    let after = doc;
+    for (const mode of ['BOTH', 'MARKS', 'CIRCLE']) {
+      const state = take(handleCommandInput(startCommand('BOLTHOLES', after, ids).nextState!, mode, after, null, 1)).nextState!;
+      after = apply(after, take(handleCommandInput(state, '', after, null, 1)));
+    }
+    for (const mode of ['BOTH', 'MARKS', 'CIRCLE']) {
+      const state = handleCommandInput(startCommand('BOLTHOLES', after, ids).nextState!, mode, after, null, 1).nextState!;
+      take(handleCommandInput(state, '', after, null, 1));
+    }
+    take(handleCommandInput(preview('BOTH'), 'CANCEL', doc, null, 1));
+    take(handleCommandInput(preview('BOTH'), 'XYZ', doc, null, 1));
+    take(handleCommandPoint(preview('BOTH'), { x: 500, y: 500 }, doc, 0.5));
+    const one = startCommand('BOLTHOLES', doc, new Set(['h0'])).nextState!;
+    take(handleCommandPoint(one, { x: 75 * Math.cos(Math.PI / 8) + 7, y: 75 * Math.sin(Math.PI / 8) }, doc, 0.5));
+    take(handleCommandInput(handleCommandInput(startCommand('BOLTHOLES', doc, new Set(['h0', 'h1'])).nextState!, 'CIRCLE', doc, null, 1).nextState!, '', doc, null, 1));
+    const off = flange();
+    (off.entities.find((e) => e.id === 'h1') as CircleEntity).center.x += 2;
+    take(handleCommandInput(handleCommandInput(startCommand('BOLTHOLES', off, ids).nextState!, 'BOTH', off, null, 1).nextState!, '', off, null, 1));
+    const locked = flange();
+    locked.layers = locked.layers.map((l) => (l.name === 'CENTER' ? { ...l, locked: true } : l));
+    take(handleCommandInput(startCommand('BOLTHOLES', locked, ids).nextState!, '', locked, null, 1));
+    take(handleCommandInput(startCommand('BOLTHOLES', doc, new Set()).nextState!, '', doc, null, 1));
+    const lines = doc.entities.concat([{ ...base, id: 'l1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1, y: 1 } } as LineEntity]);
+    take(startCommand('BOLTHOLES', { ...doc, entities: lines }, new Set(['l1'])));
+    return logs.filter((l) => l.startsWith('BOLTHOLES'));
+  }
+
+  it('shows the result and every other BOLTHOLES message in Danish', () => {
+    const logs = allLogs();
+    expect(logs).toContain('BOLTHOLES: Added center marks on 8 holes and pitch circle Ø150 through 8 holes (8 × 45°) on the CENTER layer. Ctrl+Z undoes.');
+    expect(new Set(logs).size).toBeGreaterThanOrEqual(12);
+    for (const line of logs) {
+      const da = commandHistoryLine(line, 'da');
+      expect(da, line).not.toBe(line);
+      expect(da, line).not.toMatch(/\b(holes?|Added|Nothing|pitch|circle|Click|press|layer)\b/);
+    }
+    expect(commandHistoryLine('BOLTHOLES: Added center marks on 9 holes and pitch circle Ø150 through 8 holes (8 × 45°) on the CENTER layer. Ctrl+Z undoes.', 'da'))
+      .toBe('BOLTHOLES: Tilføjede centermærker på 9 huller og delecirkel Ø150 gennem 8 huller (8 × 45°) på laget CENTER. Ctrl+Z fortryder.');
+    expect(commandHistoryLine('BOLTHOLES: Added pitch circle Ø102.956 through 4 holes (4 × 90°) on the CENTER layer. Ctrl+Z undoes.', 'da'))
+      .toBe('BOLTHOLES: Tilføjede delecirkel Ø102,956 gennem 4 huller (4 × 90°) på laget CENTER. Ctrl+Z fortryder.');
+    expect(commandHistoryLine('BOLTHOLES: Added center marks on 1 hole on the CENTER layer. Ctrl+Z undoes.', 'da'))
+      .toBe('BOLTHOLES: Tilføjede centermærker på 1 hul på laget CENTER. Ctrl+Z fortryder.');
+  });
+
+  it('says what is already there for the chosen mode', () => {
+    const logs = allLogs();
+    expect(logs).toContain('BOLTHOLES: Nothing added. These center marks are already in the drawing.');
+    expect(logs).toContain('BOLTHOLES: Nothing added. This pitch circle is already in the drawing.');
   });
 });

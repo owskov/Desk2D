@@ -96,7 +96,7 @@ export default {
           await openRibbonTool();
           let s = await summary();
           assert(s.activeCommand.mode === 'SELECT', 'Verb-first must ask for the holes on the canvas');
-          assert(/Click the holes or drag a box/.test(await prompt()), 'Missing pick instruction: ' + await prompt());
+          assert(/Click the edge of each hole or drag a box/.test(await prompt()), 'Missing pick instruction: ' + await prompt());
           await page.keyboard.press('Enter');
           await waitRaf(page);
           s = await summary();
@@ -108,7 +108,7 @@ export default {
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 3000 });
           const p = await prompt();
           assert(p.includes('9 holes') && p.includes('pitch circle Ø150 through 8 holes (8 × 45°)') &&
-            p.includes('the center in the middle is left out'), 'Preview prompt: ' + p);
+            p.includes('the center bore is left out'), 'Preview prompt: ' + p);
           assert(await chip('Both').getAttribute('aria-pressed') === 'true', 'Both must be the default');
           assert((await pitchInk()) >= 7, 'Live preview must draw the pitch circle');
           assert((await summary()).entityCount === 10, 'The preview must not change the drawing');
