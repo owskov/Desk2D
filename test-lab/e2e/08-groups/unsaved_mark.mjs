@@ -207,6 +207,42 @@ export default {
         assert(!guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
         return 'Leaving warned while a change existed, not after Undo back to the file, and again after Redo';
       });
+
+      await recordStep('Save as a browser download', 'Ctrl+S + Download verified', 'Only a confirmed download clears the mark', async () => {
+        // Without a file picker, Save is a browser download. The download event is no proof the file arrived.
+        await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
+        const filePath = path.join(tmp, 'MarkJ.f2d');
+        fs.copyFileSync(path.join(tmp, 'MarkE3.f2d'), filePath);
+        await page.setInputFiles('[data-testid="file-open-input"]', filePath);
+        await expectMark('MarkJ.f2d', false, 'an opened file is clean');
+        const verified = page.getByTestId('file-notice-download-verified');
+        const save = async () => {
+          const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByTestId('cli-input').press('Control+s')]);
+          assert(download.suggestedFilename() === 'MarkJ.f2d', `Save downloaded ${download.suggestedFilename()}`);
+          await verified.waitFor({ timeout: 4000 });
+        };
+        await draw();
+        await save();
+        await expectMark('MarkJ.f2d', true, 'a download alone must not clear the mark');
+        // The question stays until the user answers it.
+        await page.waitForTimeout(7600);
+        assert(await verified.isVisible(), 'The download question disappeared before the user answered it');
+        await verified.click();
+        await expectMark('MarkJ.f2d', false, 'a confirmed download is the saved drawing');
+        await undo();
+        await expectMark('MarkJ.f2d', true, 'Undo after a confirmed download differs from the file');
+        await redo();
+        await expectMark('MarkJ.f2d', false, 'Redo returns to the downloaded file');
+        // A change after the download is not in the file: confirming the download must keep the mark.
+        await draw(40);
+        await save();
+        await draw(80);
+        await verified.click();
+        await expectMark('MarkJ.f2d', true, 'a change made after the download must keep the mark');
+        assert(/changed after this download/.test(await page.getByTestId('file-notice').innerText()), 'No hint to save again');
+        await closeAsks('MarkJ.f2d');
+        return 'A plain Save download kept the mark until confirmed, the question stayed, and later changes kept the mark';
+      });
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
       await context.close();
