@@ -3907,13 +3907,17 @@ export const App: React.FC = () => {
   }, []);
 
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
-  const checkDownload = useCallback((name: string, closing: boolean, rename = false) => {
+  // A plain Save asks in a notice that stays until the user answers; `onVerified` settles the save then.
+  const [downloadToVerify, setDownloadToVerify] = useState<{ notice: string; verify: () => void } | null>(null);
+  const checkDownload = useCallback((name: string, closing: boolean, rename = false, onVerified?: () => void) => {
     const da = uiLang === 'da';
     const message = da
       ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
       : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
     if (!closing && !rename) {
-      setFileNotice(message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
+      const notice = message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang));
+      setDownloadToVerify(onVerified ? { notice, verify: onVerified } : null);
+      setFileNotice(notice);
       return Promise.resolve(false);
     }
     return new Promise<boolean>(resolve => setDownloadQuestion({
@@ -3925,6 +3929,9 @@ export const App: React.FC = () => {
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
   }, [uiLang]);
+
+  const downloadOutdatedNotice = useCallback(() => trBi("The drawing changed after this download. Save again.",
+    "Tegningen er ændret efter denne download. Gem igen.", uiLang), [uiLang]);
 
   const settleDrawingSaves = useCallback((receipts: DrawingSave[]) => {
     const byId = new Map(receipts.map(r => [r.snapshot.tabId, r]));
@@ -4161,7 +4168,11 @@ export const App: React.FC = () => {
         saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
       }
 
-      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing));
+      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, () => {
+        if (settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed: true, lossless }])) {
+          if (target.dirty) progress(target.example ? 'exercise' : 'result');
+        } else setFileNotice(downloadOutdatedNotice());
+      }));
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
       if (saveRes.via !== 'browser') {
@@ -4179,7 +4190,7 @@ export const App: React.FC = () => {
       }
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, downloadOutdatedNotice, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave],
   );
 
   const askHiddenDwgExport = useCallback(
@@ -4678,7 +4689,14 @@ export const App: React.FC = () => {
         recordUsageFileExport(output.fileName);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
         confirmed = result.via !== 'browser' ||
-          (complete && await checkDownload(destination, Boolean(options?.closing)));
+          (complete && await checkDownload(destination, Boolean(options?.closing), false, options?.preserveRecovery ? undefined : () => {
+            const saves = artifacts.map(a => {
+              const snapshot = snapshots[a.tabIndex];
+              return { snapshot, fileName: snapshot.sourceFileName ?? a.fileName, confirmed: true, lossless: !a.notices.length };
+            });
+            const pending = saves.filter(r => r.snapshot.dirty);
+            if (!settleDrawingSaves(saves) && pending.length) setFileNotice(downloadOutdatedNotice());
+          }));
       }
       notifyDesktopNudgeSaveOrExport();
       progress(confirmed?'export_ok':'download_start');
@@ -4706,7 +4724,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, stopHiddenDwgSave]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, downloadOutdatedNotice, confirmArrayCopy, stopHiddenDwgSave]);
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
@@ -4874,8 +4892,10 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
-  useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice ? clearNoticeAfter(setFileNotice, 7000) : undefined),
-    [fileNotice, pauseUpdateNotice, checkingSave]);
+  // A download that waits for the user's answer keeps its notice until the user answers it.
+  const verifyingDownload = !!downloadToVerify && fileNotice === downloadToVerify.notice;
+  useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice && !verifyingDownload ? clearNoticeAfter(setFileNotice, 7000) : undefined),
+    [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
 
   const handleExportWBlock = useCallback((req?: WBlockRequest) => {
     const snapshotTab = currentTab;
@@ -10243,8 +10263,17 @@ export const App: React.FC = () => {
                         {trBi("What’s new", "Se nyheder", uiLang)}
                       </button>
                     )}
+                    {verifyingDownload && (
+                      <button type="button" className="sw-update-banner__btn" data-testid="file-notice-download-verified"
+                        onClick={() => {
+                          const pending = downloadToVerify;
+                          setDownloadToVerify(null);
+                          setFileNotice(null);
+                          pending?.verify();
+                        }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
+                    )}
                     <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
-                      OK
+                      {verifyingDownload ? trBi("Not verified", "Ikke bekræftet", uiLang) : 'OK'}
                     </button>
                   </div>
                 )}
