@@ -4261,7 +4261,7 @@
   "log::{cmd}: Finished — starting {next}.": "{cmd}: Afsluttet — starter {next}.",
   "prompt::RESTORECORNER: Pick a fillet arc or chamfer line to restore its original corner:": "RESTORECORNER: Vælg en afrunding eller affasning for at genskabe den skarpe skæring:",
   "log::RESTORECORNER: Restored original intersecting corner.": "RESTORECORNER: Den skarpe skæring er genskabt.",
-  "log::RESTORECORNER: No smart fillet/chamfer picked.": "RESTORECORNER: Vælg en afrunding eller affasning med gemt hjørne.",
+  "log::RESTORECORNER: No smart fillet/chamfer picked.": "RESTORECORNER: Ingen afrunding eller affasning, der kan genskabes, er valgt.",
   "log::RESTORECORNER: Original source lines missing.": "RESTORECORNER: De oprindelige linjer findes ikke længere.",
   "option::Polyline": "Polylinje",
   "option::R=0 (Sharp)": "R=0 (skarpt)"

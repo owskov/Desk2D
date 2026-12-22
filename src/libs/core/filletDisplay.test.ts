@@ -193,4 +193,7 @@ it('lets a typed RESTORECORNER end the repeating FILLET, and says so in the chos
   expect(commandHistoryLine(notice, 'en')).toBe(notice);
   expect(commandHistoryLine(notice, 'da')).toBe('FILLET: Afsluttet — starter RESTORECORNER.');
   expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Finished — starting LINE.');
+  const missed = 'RESTORECORNER: No smart fillet/chamfer picked.';
+  expect(commandHistoryLine(missed, 'en')).toBe(missed);
+  expect(commandHistoryLine(missed, 'da')).toBe('RESTORECORNER: Ingen afrunding eller affasning, der kan genskabes, er valgt.');
 });
