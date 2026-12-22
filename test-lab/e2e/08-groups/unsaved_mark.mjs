@@ -191,7 +191,14 @@ export default {
         await undo();
         await expectMark('MarkK.f2d', true, 'Undo of a later edit must not hide the units change');
         await closeAsks('MarkK.f2d');
-        return 'Units marked the drawing and kept the close warning after Undo; the grid did not mark it';
+        // The grid spacing is saved with the drawing as well.
+        await newSaved('MarkL.f2d');
+        await submitCli(page, 'UNITS');
+        await page.getByLabel('Grid Spacing', { exact: true }).fill('25');
+        await page.getByRole('button', { name: 'Save Settings' }).click();
+        await expectMark('MarkL.f2d', true, 'changing the grid spacing changes the saved drawing');
+        await closeAsks('MarkL.f2d');
+        return 'Units and grid spacing marked the drawing and kept the close warning after Undo; the grid toggle did not mark it';
       });
 
       await recordStep('Leave the page', 'Browser close', 'beforeunload follows the mark', async () => {
