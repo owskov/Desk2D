@@ -2,6 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   AppLanguage,
   buildResultFeedbackMeta,
+  disableResultFeedback,
   collectResultFeedbackTechnical,
   RESULT_FEEDBACK_MAX_COMMENT,
   RESULT_FEEDBACK_WORK_AREAS,
@@ -28,11 +29,14 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
   const id = useId();
   const rootRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+  /** Focus was inside when the content changed (Send / Don't ask again): keep it from falling to the page. */
+  const focusInsideRef = useRef(false);
   const [rating, setRating] = useState<ResultFeedbackRating | null>(null);
   const [comment, setComment] = useState('');
   const [withTech, setWithTech] = useState(false);
   const [workArea, setWorkArea] = useState<ResultFeedbackWorkArea>('unknown');
-  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error' | 'never'>('idle');
   const [announce, setAnnounce] = useState('');
 
   // Polite announcement for screen readers; the toast itself never moves focus.
@@ -41,22 +45,46 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
     return () => window.clearTimeout(timer);
   }, [uiLang]);
 
-  const close = (reason: ResultFeedbackCloseReason) => {
+  const focusIsInside = () => {
     const root = rootRef.current;
-    const hadFocus = !!root && root.contains(document.activeElement);
-    onClose(reason);
-    if (!hadFocus) return;
+    const active = document.activeElement;
+    return !!root && (root.contains(active) || (focusInsideRef.current && (!active || active === document.body)));
+  };
+
+  /** Back to where focus came from; otherwise to the command line, the app's keyboard home. */
+  const restoreFocus = () => {
+    const root = rootRef.current;
     const back = returnFocusRef.current;
-    if (back && back.isConnected && !root?.contains(back)) back.focus();
-    else document.querySelector<HTMLElement>('canvas')?.focus();
+    if (back && back.isConnected && back !== document.body && !root?.contains(back)) {
+      back.focus();
+      if (document.activeElement === back) return;
+    }
+    document.querySelector<HTMLElement>('[data-testid="cli-input"]')?.focus();
+  };
+
+  const close = (reason: ResultFeedbackCloseReason) => {
+    const hadFocus = focusIsInside();
+    focusInsideRef.current = false;
+    onClose(reason);
+    if (hadFocus) restoreFocus();
   };
 
   useEffect(() => {
-    if (status !== 'sent') return;
-    const timer = window.setTimeout(() => close('sent'), 4000);
+    if (status === 'sent' && focusInsideRef.current) closeBtnRef.current?.focus();
+    if (status !== 'sent' && status !== 'never') return;
+    const timer = window.setTimeout(() => close(status === 'sent' ? 'sent' : 'never'), status === 'sent' ? 4000 : 3000);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
+
+  const neverAgain = () => {
+    const hadFocus = focusIsInside();
+    disableResultFeedback();
+    setStatus('never');
+    setAnnounce(t('neverDone'));
+    // The user is done with the question: give focus back now, the confirmation closes by itself.
+    if (hadFocus) restoreFocus();
+  };
 
   const technical = withTech ? collectResultFeedbackTechnical(workArea) : null;
   const platformLabel = (() => {
@@ -68,6 +96,7 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
 
   const send = async () => {
     if (!rating || status === 'sending' || status === 'sent') return;
+    focusInsideRef.current = focusIsInside();
     setStatus('sending');
     const res = await submitFeedbackMultipart({
       meta: buildResultFeedbackMeta({ rating, comment, technical }),
@@ -112,27 +141,32 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
         if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          close(status === 'sent' ? 'sent' : 'closed');
+          close(status === 'sent' ? 'sent' : status === 'never' ? 'never' : 'closed');
         }
       }}
     >
       <span className="result-feedback-toast__sr" role="status" aria-live="polite">{announce}</span>
       <div className="result-feedback-toast__head">
-        <h2 className="result-feedback-toast__title" id={`${id}-q`}>{t('question')}</h2>
+        <h2
+          className="result-feedback-toast__title"
+          id={`${id}-q`}
+          data-testid={status === 'sent' ? 'result-feedback-thanks' : status === 'never' ? 'result-feedback-never-done' : undefined}
+        >
+          {status === 'sent' ? t('thanks') : status === 'never' ? t('neverDone') : t('question')}
+        </h2>
         <button
+          ref={closeBtnRef}
           type="button"
           className="result-feedback-toast__close"
           aria-label={t('closeAria')}
           title={t('closeAria')}
           data-testid="result-feedback-close"
-          onClick={() => close(status === 'sent' ? 'sent' : 'closed')}
+          onClick={() => close(status === 'sent' ? 'sent' : status === 'never' ? 'never' : 'closed')}
         >
           ×
         </button>
       </div>
-      {status === 'sent' ? (
-        <p className="result-feedback-toast__done" data-testid="result-feedback-thanks">{t('thanks')}</p>
-      ) : (
+      {status === 'sent' || status === 'never' ? null : (
         <>
           <p className="result-feedback-toast__context">{t('context')}</p>
           <div className="result-feedback-toast__rates" role="group" aria-labelledby={`${id}-q`}>
@@ -200,7 +234,7 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
                   type="button"
                   className="result-feedback-toast__send"
                   data-testid="result-feedback-send"
-                  disabled={status === 'sending'}
+                  aria-disabled={status === 'sending'}
                   onClick={() => void send()}
                 >
                   {status === 'sending' ? t('sending') : t('send')}
@@ -212,7 +246,7 @@ export const ResultFeedbackPrompt: React.FC<ResultFeedbackPromptProps> = ({ uiLa
             type="button"
             className="result-feedback-toast__never"
             data-testid="result-feedback-never"
-            onClick={() => close('never')}
+            onClick={neverAgain}
           >
             {t('dontAsk')}
           </button>

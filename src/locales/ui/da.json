@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Tak! Dit svar er sendt.",
   "resultFeedback.error": "Kunne ikke sendes. Tjek forbindelsen, og prøv igen.",
   "resultFeedback.dontAsk": "Vis ikke igen",
+  "resultFeedback.neverDone": "Forstået. Du bliver ikke spurgt igen.",
   "resultFeedback.closeAria": "Luk spørgsmålet",
   "resultFeedback.area.unknown": "Ikke angivet",
   "resultFeedback.area.building": "Bygge og anlæg",

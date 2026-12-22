@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Bedankt! Je antwoord is verzonden.",
   "resultFeedback.error": "Verzenden mislukt. Controleer de verbinding en probeer het opnieuw.",
   "resultFeedback.dontAsk": "Niet meer vragen",
+  "resultFeedback.neverDone": "Begrepen. We vragen het je niet meer.",
   "resultFeedback.closeAria": "Vraag sluiten",
   "resultFeedback.area.unknown": "Niet opgegeven",
   "resultFeedback.area.building": "Bouw",

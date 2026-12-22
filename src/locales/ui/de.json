@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Danke! Ihre Antwort wurde gesendet.",
   "resultFeedback.error": "Senden nicht möglich. Prüfen Sie die Verbindung und versuchen Sie es erneut.",
   "resultFeedback.dontAsk": "Nicht mehr fragen",
+  "resultFeedback.neverDone": "Verstanden. Sie werden nicht mehr gefragt.",
   "resultFeedback.closeAria": "Frage schließen",
   "resultFeedback.area.unknown": "Keine Angabe",
   "resultFeedback.area.building": "Bauwesen",

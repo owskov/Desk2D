@@ -6937,7 +6937,7 @@ body {
 }
 .result-feedback-toast__send:hover:not(:disabled),
 .result-feedback-toast__send:focus-visible { filter: brightness(1.08); }
-.result-feedback-toast__send:disabled { opacity: 0.7; cursor: progress; }
+.result-feedback-toast__send[aria-disabled="true"] { opacity: 0.7; cursor: progress; }
 .result-feedback-toast__never {
   align-self: flex-start; padding: 2px 0; border: 0; background: transparent; color: var(--accent);
   font-size: 12.5px; text-decoration: underline; cursor: pointer;

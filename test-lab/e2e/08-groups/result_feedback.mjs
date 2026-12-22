@@ -116,6 +116,10 @@ export default {
           assert(/Version/.test(preview) && /Platform/.test(preview) && /Metal and machinery/.test(preview), `Preview: ${preview}`);
           await p.getByTestId('result-feedback-send').click();
           await p.getByTestId('result-feedback-thanks').waitFor({ timeout: 4000 });
+          const thanks = await p.locator('h2').innerText();
+          assert(/Thank you/.test(thanks) && !/Did you get/.test(thanks), `Thanks card should replace the question heading: ${thanks}`);
+          assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'result-feedback-close'),
+            'After Send, focus must stay in the card (close button), not fall to the page');
           assert(sent.length === 1, `Expected exactly one request, got ${sent.length}`);
           const { headers, body } = sent[0];
           assert(!headers.cookie, `Request must carry no cookie, got: ${headers.cookie}`);
@@ -127,6 +131,8 @@ export default {
           assert(!/name="diagnostics"|name="bundle"|name="file"|name="contactEmail"/.test(body), 'Report must contain no diagnostics, attachments or contact');
           assert(!/\.pdf|\.dxf|\.dwg|\.f2d|Untitled|D2D-[A-Z0-9]{6}/i.test(body.replace(/D2D-TEST/g, '')), 'Report must contain no file name or id');
           await prompt(page).waitFor({ state: 'detached', timeout: 6000 });
+          const focusAfter = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') || document.activeElement?.tagName);
+          assert(focusAfter === 'cli-input', `Focus should return to the command line after the thanks card closed, got ${focusAfter}`);
           return 'Rating + comment + reviewed details sent once, without cookie, diagnostics or file names; thanks shown, then closed';
         });
 
@@ -159,8 +165,8 @@ export default {
           await prompt(page).getByTestId('result-feedback-up').focus();
           await page.keyboard.press('Escape');
           await prompt(page).waitFor({ state: 'detached', timeout: 2000 });
-          const back = await page.evaluate(() => document.activeElement && document.activeElement !== document.body);
-          assert(back, 'Focus should return to where it came from after Escape');
+          const back = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          assert(back === 'cli-input', `Focus should return to where it came from (command line) after Escape, got ${back}`);
           assert(sent.length === 0, 'Escape must send nothing');
           return 'Escape closed the question without sending; focus went back';
         });
@@ -191,8 +197,13 @@ export default {
           });
           await exportPdfViaPlot(ctx, page);
           assert(await promptAppears(page), 'Question should appear before choosing Don’t ask again');
-          await prompt(page).getByTestId('result-feedback-never').click();
-          await prompt(page).waitFor({ state: 'detached', timeout: 2000 });
+          await prompt(page).getByTestId('result-feedback-never').focus();
+          await page.keyboard.press('Enter');
+          const done = await prompt(page).getByTestId('result-feedback-never-done').innerText();
+          assert(/won.t be asked again/.test(done), `Don't ask again needs a visible confirmation: ${done}`);
+          const focusNow = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          assert(focusNow === 'cli-input', `Focus should go back at once after Don't ask again, got ${focusNow}`);
+          await prompt(page).waitFor({ state: 'detached', timeout: 5000 });
           // A new app window in the same browser profile (the open drawing is unsaved, so no reload).
           const again = await context.newPage();
           await again.route('**/api/feedback**', (route) => {

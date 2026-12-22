@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Merci ! Votre réponse a été envoyée.",
   "resultFeedback.error": "Envoi impossible. Vérifiez la connexion et réessayez.",
   "resultFeedback.dontAsk": "Ne plus demander",
+  "resultFeedback.neverDone": "C’est noté. Cette question ne vous sera plus posée.",
   "resultFeedback.closeAria": "Fermer la question",
   "resultFeedback.area.unknown": "Non précisé",
   "resultFeedback.area.building": "Construction",

@@ -1595,6 +1595,7 @@
   "resultFeedback.thanks": "谢谢！您的回答已发送。",
   "resultFeedback.error": "无法发送。请检查网络连接后重试。",
   "resultFeedback.dontAsk": "不再询问",
+  "resultFeedback.neverDone": "好的，以后不会再询问您。",
   "resultFeedback.closeAria": "关闭问题",
   "resultFeedback.area.unknown": "未说明",
   "resultFeedback.area.building": "建筑施工",

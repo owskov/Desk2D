@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Thank you! Your answer was sent.",
   "resultFeedback.error": "Could not send. Check your connection and try again.",
   "resultFeedback.dontAsk": "Don’t ask again",
+  "resultFeedback.neverDone": "Got it. You won’t be asked again.",
   "resultFeedback.closeAria": "Close question",
   "resultFeedback.area.unknown": "Not stated",
   "resultFeedback.area.building": "Construction",

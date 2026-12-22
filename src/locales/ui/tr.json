@@ -1595,6 +1595,7 @@
   "resultFeedback.thanks": "Teşekkürler! Yanıtınız gönderildi.",
   "resultFeedback.error": "Gönderilemedi. Bağlantınızı kontrol edip yeniden deneyin.",
   "resultFeedback.dontAsk": "Bir daha sorma",
+  "resultFeedback.neverDone": "Anlaşıldı. Bu soru bir daha sorulmayacak.",
   "resultFeedback.closeAria": "Soruyu kapat",
   "resultFeedback.area.unknown": "Belirtilmedi",
   "resultFeedback.area.building": "İnşaat",

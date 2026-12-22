@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Takk! Svaret ditt er sendt.",
   "resultFeedback.error": "Kunne ikke sendes. Sjekk tilkoblingen, og prøv igjen.",
   "resultFeedback.dontAsk": "Ikke spør igjen",
+  "resultFeedback.neverDone": "Forstått. Du blir ikke spurt igjen.",
   "resultFeedback.closeAria": "Lukk spørsmålet",
   "resultFeedback.area.unknown": "Ikke oppgitt",
   "resultFeedback.area.building": "Bygg og anlegg",

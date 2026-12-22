@@ -1599,6 +1599,7 @@
   "resultFeedback.thanks": "Tack! Ditt svar har skickats.",
   "resultFeedback.error": "Kunde inte skickas. Kontrollera anslutningen och försök igen.",
   "resultFeedback.dontAsk": "Fråga inte igen",
+  "resultFeedback.neverDone": "Uppfattat. Du får inte frågan igen.",
   "resultFeedback.closeAria": "Stäng frågan",
   "resultFeedback.area.unknown": "Ej angivet",
   "resultFeedback.area.building": "Bygg och anläggning",
