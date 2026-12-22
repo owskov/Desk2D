@@ -64,7 +64,13 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       if (outside(e) && !(e.target instanceof Element && e.target.closest('[aria-controls="quick-setup"]'))) onDismiss('outside');
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { if (!outside(e)) e.stopImmediatePropagation(); onDismiss('cancel'); }
+      if (e.key === 'Escape') {
+        if (!outside(e)) {
+          e.stopImmediatePropagation();
+          if (manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
+        }
+        onDismiss('cancel');
+      }
       else if (outside(e) && e.key !== 'Tab') onDismiss('outside');
     };
     window.addEventListener('pointerdown', click, true);
@@ -73,7 +79,7 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       window.removeEventListener('pointerdown', click, true);
       window.removeEventListener('keydown', key, true);
     };
-  }, [onDismiss]);
+  }, [manual, onDismiss]);
   return <div id="quick-setup" className="quick-setup" role="dialog" aria-labelledby="quick-title" ref={box} onKeyDown={e => e.stopPropagation()}>
     <div className="quick-setup-body">
       <h3 id="quick-title">{tr('Quick setup')}</h3>

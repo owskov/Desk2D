@@ -11549,8 +11549,26 @@ div.ribbon-smart-wide {
   .cli-place-block .cli-prompt { flex: 0 1 auto; }
   .cli-place-block .cli-options, .cli-place-block .cli-history-toggle { flex-shrink: 0; }
 }
-@media (min-width: 1000px) and (max-width: 1120px) {
-  .status-toggles { gap: 2px; }
+/* Below the 1261 px status bar rules: two-row coordinates at their full width, and only
+   the layout tabs scroll when a drawing has more layouts than fit, so the toggles stay in view. */
+@media (min-width: 1000px) and (max-width: 1260px) {
+  .cad-statusbar { gap: 4px; padding-inline: 5px; }
+  .cad-statusbar .status-coords {
+    display: grid;
+    grid-template-rows: repeat(2, 12px);
+    grid-auto-flow: column;
+    gap: 0 5px;
+    min-width: max-content;
+    white-space: nowrap;
+    font-size: 10px;
+    line-height: 12px;
+  }
+  .status-sel-badge { grid-row: span 2; }
+  .space-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .space-tab { flex: none; padding-inline: 3px; white-space: nowrap; }
+  .cad-app .space-tab:focus-visible { outline-offset: -2px; }
+  .status-toggles { flex: none; gap: 2px; }
+  .status-toggles .st-btn { padding-inline: 3px; white-space: nowrap; }
   .status-toggles > .st-btn:last-child {
     flex: none;
     min-width: 44px;
