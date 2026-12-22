@@ -641,7 +641,17 @@ html, body, #root {
 }
 .home-scroll[aria-disabled='true'] { color: var(--text-muted); background: transparent; cursor: default; }
 .home-scroll[aria-disabled='false']:hover { border-color: var(--accent); }
-.home-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+/* Keep the focus ring inside the window and above the native scrollbar. */
+.cad-app .home-scroll:focus-visible { outline-offset: -3px; }
+/* Home tools can sit just one pixel apart. Keep the ring clear of the
+   scroll edge and paint it above adjacent hover backgrounds. */
+.ribbon-row:has(.ribbon-welcome) .ribbon-group-body button:focus-visible {
+  outline-offset: -1px;
+  z-index: 1;
+}
+.cad-app .ribbon-row:has(.ribbon-welcome) .ribbon-group-expander:focus-visible {
+  outline-offset: -1px;
+}
 /* Leave room for a native scrollbar without changing the canvas height. */
 .ribbon-row:has(.home-scroll) .ribbon-group-expander {
   min-height: 16px;
@@ -700,6 +710,27 @@ html, body, #root {
   color: var(--text-muted);
   margin-top: 3px;
   letter-spacing: 0.2px;
+}
+
+/* Preserve button dimensions and reserve the focus outline at both scroll edges. */
+.cad-header:has([data-ribbon-tab="insert"].active, [data-ribbon-tab="poweredit"].active) .cad-ribbon-strip .cad-tool-btn {
+  scroll-margin-inline: 3px;
+  &:focus-visible { outline-offset: -1px; z-index: 1; }
+}
+
+/* Above the narrow ribbon breakpoint, use the gaps until the full strip fits. */
+@media (min-width: 1261px) and (max-width: 1337px) {
+  .cad-header:has([data-ribbon-tab="insert"].active) .ribbon-row:lang(en) {
+    & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { column-gap: 0; }
+  }
+}
+@media (min-width: 1261px) and (max-width: 1301px) {
+  .cad-header:has([data-ribbon-tab="poweredit"].active) .ribbon-row:lang(en) {
+    & .cad-ribbon-strip { gap: 3px; }
+    & .ribbon-group { padding-inline: 2px; }
+  }
 }
 
 .ribbon-group-expander {
@@ -1633,8 +1664,7 @@ html, body, #root {
   bottom: 100%;
   left: 0;
   right: 0;
-  height: min(46vh, 380px);
-  min-height: 180px;
+  height: var(--drawer-height);
   display: flex;
   flex-direction: column;
   background: var(--bg-panel);
@@ -6427,49 +6457,171 @@ html, body, #root {
 }
 .drawing-open-notice ul { margin: 0; padding-left: 18px; }
 .drawing-open-notice .sw-update-banner__actions { flex-wrap: wrap; }
-.drawing-open-notice ~ .cli-history-drawer {
-  height: min(32vh, 300px);
-  bottom: calc(100% + 4px);
-}
 
-/* Keep the drawing visible and the viewport stable while opening a file. */
-.cli-import-overlay {
-  position: fixed;
-  top: min(178px, 35vh);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 40;
-  width: min(500px, 90vw);
-  max-width: calc(100% - 20px);
+/* In the shared tools area the drawing error takes its share like the other notices. */
+.cli-tools .drawing-open-notice {
+  width: auto;
+  margin: 0;
+  max-height: none;
 }
+.cad-cli[data-expanded="false"] .cli-tools .drawing-open-notice { max-height: 100%; }
 
-/* Keep standalone file notices beside the history when switching between paper and Model. */
-.cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) {
+/* File operations share the existing history footprint, never the canvas.
+   Keep the input row full width and reserve space in the same React commit. */
+.cad-cli {
+  --drawer-height: max(180px, min(46vh, 380px));
+  --tools-width: min(43rem, 52vw);
+}
+.cli-log-line { overflow-wrap: anywhere; }
+.cli-list-peek {
   position: absolute;
-  inset: 0 0 auto auto;
-  transform: none;
-  width: min(500px, 48%);
+  bottom: 100%;
+  left: 0;
+  width: max-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-main);
+  background: var(--bg-panel);
+  border-top: 2px solid var(--accent);
+  border-right: 1px solid var(--border-bright);
+  box-shadow: 0 -6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  z-index: 34;
 }
-.cad-cli > .cli-import-overlay > [data-testid="file-notice"] {
+.cli-list-peek .cli-log-line { white-space: pre-wrap; }
+.cli-list-peek-more { color: var(--text-dim); }
+.cli-tools .cli-notices, .cli-tools .cli-import-overlay { display: contents; }
+.cli-tools .sw-update-banner {
+  max-width: none;
+  min-width: 0;
+  gap: 8px;
+  padding: 6px 8px;
+}
+.cli-tools .sw-update-banner__btn { flex: none; }
+.cli-tools .import-filename { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.cli-tools .error-report-banner { flex-wrap: wrap; }
+.cli-tools .sw-update-banner__actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+
+.cad-cli[data-expanded="true"][data-tools="true"] .cli-history-drawer {
+  right: var(--tools-width);
+}
+.cad-cli[data-expanded="true"][data-tools="true"] .cli-tools {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  width: var(--tools-width);
+  height: var(--drawer-height);
+  background: var(--bg-panel);
+  border-top: 2px solid var(--accent);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+  z-index: 35;
+}
+.cli-tools > *, .cli-tools .sw-update-banner { flex: none; }
+.cad-cli[data-expanded="true"] .cli-autocomplete {
+  position: static;
+  width: 100%;
+  max-width: none;
+  box-shadow: none;
+}
+.cad-cli[data-expanded="false"][data-tools="true"] {
+  --compact-width: min(64rem, 74vw);
+}
+.cad-cli[data-expanded="false"][data-tools="true"][data-multiple="true"] {
+  --compact-width: min(112rem, max(74vw, 100% - 10rem));
+}
+.cad-cli[data-expanded="false"][data-tools="true"] .cli-history {
+  margin-right: calc(var(--compact-width) + 8px);
+}
+.cad-cli[data-expanded="false"][data-tools="true"] .cli-tools {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: var(--compact-width);
   height: 54px;
-  padding: 4px 8px;
-  font-size: 12px;
-}
-.cad-cli > .cli-import-overlay > [data-testid="file-notice"] .sw-update-banner__text {
-  max-height: 100%;
+  display: flex;
+  gap: 6px;
   overflow: auto;
 }
-.cad-cli > .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
-  margin-right: min(500px, 48%);
+.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner {
+  flex: 1 1 auto;
+  padding: 2px 6px;
+  line-height: 1.2;
+  height: 100%;
+  align-self: flex-start;
 }
-/* With a drawing error above it, the file notice follows the error in the command area so neither covers the other. */
-.cad-cli > .drawing-open-notice ~ .cli-import-overlay:has(> [data-testid="file-notice"]) {
-  position: static;
-  width: min(760px, 96%);
-  margin: 0 auto 4px;
+/* Keep actions accessible even when an unusually long name needs scrolling. */
+.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__text,
+.cad-cli[data-expanded="false"] .cli-tools .import-progress-banner__body {
+  max-height: 100%;
+  overflow: auto;
+  line-height: 1.2;
 }
-.cad-cli > .drawing-open-notice ~ .cli-import-overlay:has(> [data-testid="file-notice"]) ~ .cli-history {
-  margin-right: 0;
+.cad-cli[data-expanded="false"] .cli-tools .import-progress-banner { flex: 0 0 25rem; }
+.cad-cli[data-expanded="false"]:not([data-multiple="true"]) .cli-tools .import-progress-banner { flex-grow: 1; }
+.cad-cli[data-expanded="false"] .import-progress-banner__body { gap: 1px; }
+.cad-cli[data-expanded="false"] .import-progress-banner__body > * { flex: none; }
+/* Share the compact row in proportion to the two messages. Leave room
+   for actions on either side even when one filename dominates. */
+.cad-cli[data-expanded="false"][data-multiple="true"] .cli-tools:has(.import-progress-banner):not(:has(.error-report-banner)) {
+  gap: 4px;
+  & .sw-update-banner {
+    padding-inline: 3px;
+    column-gap: 4px;
+    min-width: min(30rem, 50% - 2px);
+  }
+  & .sw-update-banner__text, & .import-progress-banner__body {
+    letter-spacing: -.02em;
+  }
+  & .import-progress-banner {
+    flex: 0 1 max-content;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    grid-template-rows: 1fr auto;
+    padding: 0 2px;
+    row-gap: 0;
+    width: auto;
+    min-width: min(22rem, 50% - 2px);
+  }
+  & .import-progress-banner__body {
+    grid-area: 1 / 1 / 3 / 2;
+    display: block;
+  }
+  & .import-spinner {
+    grid-column: 2;
+    justify-self: center;
+    width: 16px;
+    height: 16px;
+  }
+  /* Three lines at 13px × 1.2 leave 5px inside the border for progress. */
+  & .import-filename { word-break: break-all; }
+  & .import-details { display: inline; }
+  & .import-details::before, & .import-time::before { content: " "; }
+  & .update-progress-track { height: 5px; }
+}
+.cad-cli[data-expanded="false"] .cli-tools .error-report-banner {
+  flex: 1 0 56%;
+  flex-wrap: nowrap;
+  height: 100%;
+  padding-block: 0;
+}
+.cad-cli[data-expanded="false"] .error-report-banner .sw-update-banner__actions {
+  display: grid;
+  grid-template-columns: max-content max-content;
+  gap: 0 5px;
+  grid-template-rows: 26px 26px;
+}
+.cad-cli[data-expanded="false"] .error-report-banner .sw-update-banner__btn:last-child {
+  grid-column: span 2;
+}
+.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__btn:focus-visible {
+  outline-offset: -3px;
 }
 
 .dxf-open-dialog.modal-card { margin: auto; padding: 0; color: var(--text-main); overflow-wrap: anywhere; }
@@ -7595,6 +7747,10 @@ html, body, #root {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  white-space: nowrap;
+}
+.batch-select-actions .mini-btn {
+  min-width: max-content;
 }
 .batch-select-actions .mini-btn {
   flex: 0 0 auto;
@@ -7652,6 +7808,10 @@ html, body, #root {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.batch-tab-name:has(strong) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .batch-tab-meta {
   font-family: var(--font-mono);
@@ -9859,6 +10019,194 @@ div.ribbon-smart-wide {
   display: flex;
   gap: 2px;
 }
+/* Four text tools need two short columns above the Annotate caption. */
+.ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"]) {
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+}
+.cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
+  overflow-wrap: anywhere;
+}
+/* The strip clips outside outlines at its edges. Keep the full two-pixel
+   stroke inside the hit box, including in the Rooms menu. */
+.cad-header:has([data-ribbon-tab="annotate"].active) .cad-ribbon-strip .cad-tool-btn:focus-visible {
+  outline-offset: -2px;
+  border-radius: 0;
+}
+
+/* Keep compound names intact for text lookup and assistive technology.
+   The empty marker paints a hyphen and line break only where needed. */
+[data-annotate-word] { overflow-wrap: normal; }
+[data-annotate-word] > span::before {
+  content: var(--annotate-break-mark, none);
+  white-space: pre;
+}
+@media (max-width: 1260px) {
+  [data-annotate-word="TEXT"], [data-annotate-word="DIMALIGNED"] { --annotate-break-mark: "-\A"; }
+}
+
+/* Preserve the hit box when the longest word no longer sizes the column. */
+@media (min-width: 1261px) {
+  .cad-tool-btn:has(> :is([data-annotate-word="DATALINK"], [data-annotate-word="SPELL"])) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column, 100px);
+  }
+}
+@media (min-width: 1261px) and (max-width: 1640px) {
+  .cad-tool-btn:has(> [data-annotate-word="WORKINGDRAWING"]) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column, 100px);
+  }
+}
+@media (min-width: 1400px) {
+  .cad-tool-btn:has(> :is([data-annotate-word="LEADER"], [data-annotate-word="WALLOPENING"], [data-annotate-word="ROOMTAG"])) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column);
+  }
+}
+@media (min-width: 1400px) and (max-width: 1640px) {
+  .cad-tool-btn:has(> :is([data-annotate-word="DIMDIAMETER"], [data-annotate-word="DIMSTYLE"])) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column);
+  }
+}
+@media (width > 1640px) {
+  .cad-tool-btn:has(> [data-annotate-word="DIMBREAK"]) {
+    --annotate-break-mark: "-\A";
+    width: var(--annotate-column);
+  }
+}
+
+.cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) .cad-tool-btn > span {
+  text-wrap: balance;
+}
+@media (max-width: 1260px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) [data-ribbon-cmd="TEXT"],
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) [data-ribbon-cmd="DIMALIGNED"] {
+    width: 54px;
+    padding-inline: 1px;
+  }
+}
+
+/* Preserve the five direct Rooms & Wiring actions on desktop. */
+@media (min-width: 1261px) and (max-width: 1640px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .cad-ribbon-strip {
+    gap: 1px;
+    padding-inline: 3px;
+  }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-group { padding-inline: 1px; }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-group-body { gap: 0; }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.compact {
+    min-width: 40px;
+    padding-inline: 1px;
+    gap: 1px;
+  }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .cad-tool-btn.large {
+    min-width: 30px;
+    padding-inline: 1px;
+  }
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:not(:lang(en)) .ribbon-col .cad-tool-btn.compact {
+    max-width: 100px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    line-height: 1;
+    font-size: 9.5px;
+  }
+}
+
+/* Use the space above the captions for translated labels. Keep the ribbon
+   height fixed, including when a scrollbar is needed on smaller screens. */
+@media (min-width: 1261px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:is(:lang(da), :lang(de)) {
+    & .cad-ribbon-strip { padding: 0 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { gap: 0; }
+    & .ribbon-group-title { margin-top: 0; line-height: 11px; }
+    & .ribbon-col { gap: 0 1px; }
+    & .ribbon-col .cad-tool-btn.compact {
+      /* With the scrollbar: two wrapped rows (25px each), one 21px
+         row and the 11px caption fill the available 82px. */
+      padding: 2px 1px;
+      gap: 1px;
+      height: auto;
+      min-height: 21px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      text-align: left;
+      line-height: 1;
+    }
+    @media (max-width: 1640px) {
+      & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) .cad-tool-btn.compact { max-width: 110px; }
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) .cad-tool-btn.compact { max-width: 108px; }
+    }
+    @media (min-width: 1400px) {
+      & .ribbon-col .cad-tool-btn.compact { min-height: 24px; }
+    }
+  }
+}
+
+/* Two-row columns can trade more width for height than three-row columns.
+   Allow for the larger desktop font above 1640px. */
+@media (min-width: 1400px) {
+  .cad-header:has([data-ribbon-tab="annotate"].active) .ribbon-row:lang(de) {
+    --annotate-column: 81px;
+    --annotate-pair: 64px;
+    --annotate-leader: 73px;
+    --annotate-data: 85px;
+    --annotate-dimension: 82px;
+    --annotate-break: 108px;
+    --annotate-align: 110px;
+    --annotate-wire: 90px;
+    @media (width > 1640px) {
+      --annotate-column: 98px;
+      --annotate-pair: 70px;
+      --annotate-leader: 78px;
+      --annotate-data: 94px;
+      --annotate-dimension: 131px;
+      --annotate-break: 102px;
+      --annotate-align: 138px;
+      --annotate-wire: 105px;
+      & .cad-tool-btn.large[data-ribbon-cmd="DIMALIGNED"] { max-width: 76px; }
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMSTYLE"]) { --annotate-column: 104px; }
+      /* Core has a shorter strip and enough width for single-line wires. */
+      &:not(:has([data-ribbon-cmd="DIMBREAK"])) .ribbon-smart-wide .ribbon-col .cad-tool-btn.compact {
+        max-width: none;
+      }
+    }
+    @media (max-width: 1640px) {
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMDIAMETER"]) { --annotate-column: 74px; }
+      & .ribbon-col:has(> [data-ribbon-cmd="DIMSTYLE"]) { --annotate-column: 84px; }
+    }
+    & .ribbon-col:has(> [data-ribbon-cmd="SMARTDIM"]) { --annotate-column: var(--annotate-dimension); }
+    & .ribbon-col:has(> [data-ribbon-cmd="DIMBREAK"]) { --annotate-column: var(--annotate-break); }
+    & .ribbon-col:has(> [data-ribbon-cmd="MLEADERALIGN"]) { --annotate-column: var(--annotate-align); }
+    & .ribbon-col:has(> [data-ribbon-cmd="WIRECONNECT"]) { --annotate-column: var(--annotate-wire); }
+    & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"], > [data-ribbon-cmd="ROOMTAG"]) {
+      --annotate-column: var(--annotate-pair);
+      & .cad-tool-btn.compact { min-height: 35px; }
+    }
+    & .ribbon-col:has(> [data-ribbon-cmd="ARCTEXT"]) {
+      --annotate-column: var(--annotate-data);
+      & .cad-tool-btn:is([data-ribbon-cmd="LEADER"], [data-ribbon-cmd="FIELD"]) {
+        --annotate-column: var(--annotate-leader);
+      }
+    }
+    & .ribbon-col .cad-tool-btn.compact { max-width: var(--annotate-column); }
+  }
+}
+
+/* Keep the last group's menu inside the viewport after horizontal scrolling. */
+.ribbon-rooms .ribbon-slideout-trigger { anchor-name: --rooms-trigger; }
+@supports (left: anchor(center)) {
+  .ribbon-rooms .ribbon-slideout {
+    position-anchor: --rooms-trigger;
+    width: 150px;
+    left: clamp(4px, calc(anchor(center) - 75px), calc(100vw - 154px)) !important;
+    top: calc(anchor(bottom) + 4px) !important;
+  }
+}
 .cad-tool-btn.large.ribbon-slideout-trigger {
   max-width: 46px;
   min-width: 30px;
@@ -10744,6 +11092,21 @@ div.ribbon-smart-wide {
   .ribbon-row:has(.ribbon-welcome) .cad-tool-btn.large { min-width: 36px; padding-inline: 3px; }
   .ribbon-row:has(.ribbon-welcome) .ribbon-group { padding-inline: 2px; }
 }
+/* Use the space between Home columns before reserving room for scroll buttons.
+   Keep the full-height rows when everything fits. */
+@media (min-width: 1280px) and (max-width: 1530px) {
+  .ribbon-row:lang(en):has(.ribbon-welcome) {
+    & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
+    & .ribbon-group { padding-inline: 1px; }
+    & .ribbon-group-body { gap: 1px; }
+    & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 2px; gap: 2px; }
+    @media (max-width: 1410px) {
+      & .ribbon-group-body { gap: 0; }
+      & .ribbon-group-body:has(> [data-ribbon-cmd="LINE"]) { column-gap: 1px; }
+      & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 1px; gap: 1px; }
+    }
+  }
+}
 /* Leave room for translated labels without reducing the click height. */
 @media (min-width: 1261px) and (max-width: 1599px) {
   .ribbon-row:not(:lang(en)) .ribbon-group { padding-inline: 2px; }
@@ -10763,6 +11126,75 @@ div.ribbon-smart-wide {
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.compact svg { width: 13px; }
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .cad-tool-btn.large { padding-inline: 1px; }
   .ribbon-row:not(:lang(en), :lang(da)):has(.ribbon-welcome) .ribbon-group { padding-inline: 1px; }
+}
+/* Reserve the actual width of the translated block actions, even when
+   their labels need more room than the layer picker. */
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .ribbon-row:not(:lang(en)):has(.ribbon-welcome) .layer-quick-col {
+    min-width: 114px;
+  }
+}
+
+/* Translated Home: use more of the existing 92px strip height in exchange
+   for horizontal space. Keep menus outside the transformed tool rows. */
+@supports (width: calc-size(max-content, size * .88)) {
+  @media (min-width: 1024px) and (max-width: 1889px) {
+    .ribbon-row:not(:lang(en)):has(.ribbon-welcome) {
+      --home-width: .88;
+      --home-large: 66px;
+      --home-small: 22px;
+      --home-more: 26px;
+      & .cad-ribbon-strip { padding: 0 2px; gap: 1px; }
+      & .ribbon-group {
+        padding-inline: 1px;
+        min-width: 0;
+        width: calc-size(max-content, size * var(--home-width));
+      }
+      /* Align right edges so unscaled boxes cannot extend the scroll
+         range past the last visible tool. */
+      & .ribbon-group-body {
+        width: max-content;
+        align-self: flex-end;
+        transform-origin: right center;
+        transform: scaleX(var(--home-width));
+      }
+      & .ribbon-col { gap: 0; }
+      & .ribbon-group-body .cad-tool-btn.large { min-height: var(--home-large); }
+      & .ribbon-group-body .cad-tool-btn.compact { height: var(--home-small); }
+      & .ribbon-group-title { margin-top: 0; line-height: 12px; }
+      & .ribbon-group-expander { min-height: var(--home-more); padding-block: 0; }
+      & .layer-quick-col { gap: 1px; }
+      & .layer-dropdown { height: 27px; }
+      & .mini-btn { height: 23px; }
+      & .ribbon-welcome {
+        margin-inline: 1px;
+        padding-inline: 3px;
+        height: 78px;
+        align-content: center;
+      }
+      & .ribbon-group-body :is(button, select):focus-visible {
+        z-index: 1;
+        outline-offset: -2px;
+        box-shadow: inset 0 0 0 2px var(--focus);
+      }
+      & .ribbon-group-expander:focus-visible, & .ribbon-welcome:focus-visible {
+        outline-offset: -3px;
+      }
+      @media (max-width: 1260px) {
+        /* Reserve 10px for the native scrollbar. */
+        --home-width: .912;
+        --home-large: 64px;
+        --home-small: 20px;
+        --home-more: 18px;
+        & .cad-ribbon-strip { padding-inline: 1px; }
+        & .ribbon-welcome { padding-inline: 2px; }
+        & .layer-dropdown { height: 26px; }
+      }
+      @media (min-width: 1450px) and (max-width: 1599px), (min-width: 1720px) {
+        --home-width: .93;
+      }
+    }
+  }
 }
 .ribbon-welcome:is(:hover, :focus-visible), .ribbon-welcome[data-pending="true"] { border-color: var(--accent); }
 @media (prefers-reduced-motion: no-preference) {
@@ -10852,9 +11284,8 @@ div.ribbon-smart-wide {
   .cad-topbar .qat-btn, .cad-topbar .ribbon-tab-btn { padding-inline: 2px; }
   .cad-topbar:has([data-ribbon-tab='poweredit']) .qat-btn,
   .cad-topbar:has([data-ribbon-tab='poweredit']) .ribbon-tab-btn { padding-inline: 2px; }
-  /* Longer labels (Danish and others) overflowed here: show only the icons of Theme, Settings, Help and Feedback
-     and the logo without its name. The words stay in the accessible name and the tooltip. */
-  .cad-topbar .cad-topbar-right .qat-label,
+  /* Longer labels (Danish and others) overflowed here: show the logo without its name.
+     The topbar labels are condensed below (TopbarLabel). */
   .cad-topbar .cad-brand-name {
     position: absolute;
     width: 1px;
@@ -10866,6 +11297,90 @@ div.ribbon-smart-wide {
   .cad-statusbar .status-toggles { gap: 1px; }
   .cad-statusbar .st-btn, .cad-statusbar .space-tab { padding-inline: 4px; }
   .cad-statusbar .status-coords { min-width: 0; }
+}
+/* Keep focus inside the bar, including the bottom edge of the active tab. */
+.cad-topbar .topbar-label { pointer-events: none; }
+.cad-app .cad-topbar :is(button, select):focus-visible {
+  outline-offset: -2px;
+}
+
+/* Preserve the entire translated placeholder before spending space on branding. */
+@media (min-width: 1024px) and (max-width: 1719px) {
+  .cad-topbar .cad-license-pill { display: none; }
+  .cad-topbar .cad-topbar-right { flex: none; }
+  .cad-topbar .cad-topbar-right .sample-select {
+    flex: none;
+    min-width: 76px;
+    max-width: none;
+  }
+}
+@media (min-width: 1024px) and (max-width: 1599px) {
+  .cad-topbar { gap: 3px; padding-inline: 3px; }
+  .cad-topbar :is(.cad-qat, .cad-ribbon-tabs, .cad-topbar-right) { gap: 0; margin-left: 0; }
+  .cad-topbar .cad-ribbon-tabs { flex-grow: 1; justify-content: space-evenly; }
+  .cad-topbar .qat-sep { margin: 0; }
+  .cad-topbar :is(.qat-btn, .ribbon-tab-btn, .ribbon-tabs-customize-btn, .sample-select) {
+    height: 33px;
+    justify-content: center;
+  }
+  .cad-topbar .ribbon-tabs-customize-btn { margin-left: 0; min-width: 24px; }
+  .cad-topbar .cad-qat .qat-btn, .cad-topbar .cad-topbar-right .qat-btn {
+    padding-inline: 3px;
+    min-width: 24px;
+    gap: 2px;
+  }
+  .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 5px; }
+}
+@media (min-width: 1024px) and (max-width: 1380px) {
+  .cad-topbar .cad-brand strong { display: none; }
+  .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 3px; }
+}
+@media (min-width: 1024px) and (max-width: 1320px) {
+  .cad-topbar .cad-brand { display: none; }
+  .cad-topbar .cad-qat .qat-btn, .cad-topbar .cad-topbar-right .qat-btn { padding-inline: 2px; }
+}
+@media (min-width: 1024px) and (max-width: 1260px) {
+  .cad-topbar {
+    --label-width: 1;
+    --icon-space: 24px;
+    gap: 2px;
+    padding-inline: 2px;
+  }
+  .cad-topbar .qat-sep,
+  .cad-topbar .qat-btn:has(.topbar-label) > svg { display: none; }
+  .cad-topbar .topbar-symbol {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .cad-topbar .cad-ribbon-tabs .ribbon-tab-btn { padding-inline: 2px; }
+  .cad-topbar .ribbon-tab-btn { display: inline-flex; align-items: center; }
+  .cad-topbar .topbar-label {
+    flex: none;
+    min-width: 0;
+    text-align: left;
+    transform-origin: left center;
+  }
+  /* The 33px-high button retains at least 24/33 of its former width,
+     including the icon and padding. Only the label is condensed. */
+  @supports (width: calc-size(max-content, size * .86)) {
+    .cad-topbar .topbar-label {
+      width: calc-size(max-content, size * var(--label-width));
+      transform: scaleX(var(--label-width));
+    }
+    .cad-topbar :is(.qat-btn:has(svg), .qat-btn:has(.topbar-symbol)) .topbar-label {
+      width: calc-size(max-content, max(size * var(--label-width), (size + var(--icon-space)) * .73 - 6px));
+    }
+  }
+}
+@media (min-width: 1121px) and (max-width: 1159px) {
+  .cad-topbar { --label-width: .94; }
+}
+@media (min-width: 1024px) and (max-width: 1120px) {
+  .cad-topbar { --label-width: .86; --icon-space: 22px; }
+  .cad-topbar .qat-btn:has(.topbar-symbol) { --icon-space: 20px; }
+  .cad-topbar [data-testid="ribbon-help"]:has(.topbar-symbol) { --icon-space: 16px; }
 }
 @media (min-width: 1200px) and (max-width: 1450px) {
   .cli-place-block { gap: 4px; padding-inline: 6px; }

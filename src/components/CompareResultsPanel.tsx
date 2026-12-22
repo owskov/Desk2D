@@ -14,6 +14,7 @@ import { CompareFilterKind, compareResultToCsv, filterCompareResult } from '@exp
 import { computeTiledViewportRects } from '@renderer/index';
 import { fitWindowAroundPanels, type ScreenRect } from '../libs/ui/fitAroundPanels';
 import { useUiI18n } from './UiLanguageContext';
+import { trBi } from '@core/i18n';
 
 /** A finished DWG Compare run, kept on the tab so the result panel survives closing the Compare dialog. */
 export interface CompareSession {
@@ -75,6 +76,8 @@ export function compareChangeWindow(res: DwgCompareResult, current: CadDocument,
 
 interface CompareResultsPanelProps {
   session: CompareSession;
+  currentTabNumber?: number;
+  comparedTabNumber?: number;
   doc: CadDocument;
   hasActiveCommand: boolean;
   parametricDockOpen: boolean;
@@ -100,6 +103,8 @@ const FILTERS: Array<{ key: CompareFilterKind; label: string }> = [
  */
 export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   session,
+  currentTabNumber,
+  comparedTabNumber,
   doc,
   hasActiveCommand,
   parametricDockOpen,
@@ -111,7 +116,9 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   onDownloadBlob,
   onReopenCompare,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
+  const objects = (n: number) => `${n} ${n === 1 ? trBi('object', 'objekt', lang) : trBi('objects', 'objekter', lang)}`;
+  const thisDrawing = ` ${trBi('(this drawing)', '(denne tegning)', lang)}`;
   const shown = filterCompareResult(session.raw, session.filter);
   const moved = shown.moved ?? [];
   // The confirmation is bound to the exact list it was computed for; any change (filter, run, drawing) resets it.
@@ -254,8 +261,10 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
   const formatLocation = ({ x, y }: { x: number; y: number }) => `(${Number(x.toPrecision(10))}, ${Number(y.toPrecision(10))})`;
   const totalChanges = shown.onlyInA.length + shown.onlyInB.length + moved.length;
   const newer = Boolean(session.currentIsNewer);
-  const olderName = newer ? session.comparedName : session.currentName;
-  const newerName = newer ? session.currentName : session.comparedName;
+  const currentLabel = currentTabNumber ? `#${currentTabNumber} ${session.currentName}` : session.currentName;
+  const comparedLabel = comparedTabNumber ? `#${comparedTabNumber} ${session.comparedName}` : session.comparedName;
+  const olderName = newer ? comparedLabel : currentLabel;
+  const newerName = newer ? currentLabel : comparedLabel;
   const removedCount = newer ? shown.onlyInB.length : shown.onlyInA.length;
   const addedCount = newer ? shown.onlyInA.length : shown.onlyInB.length;
 
@@ -300,17 +309,17 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
         <button type="button" className="cmd-cancel-x" aria-label={tr("Clear compare result")} title={tr("Clear overlay")} onClick={() => { onChangeSession(null); onLog(['DWGCOMPARE: Cleared comparison overlay.']); }}>✕</button>
       </div>
       <div className="compare-results-names">
-        <span title={olderName}>{tr("Older:")} <strong>{olderName}</strong>{newer ? '' : ' (this drawing)'}</span>
-        <span title={newerName}>{tr("Newer:")} <strong>{newerName}</strong>{newer ? ' (this drawing)' : ''}</span>
+        <span title={olderName}>{tr("Older:")} <strong>{olderName}</strong>{newer ? '' : thisDrawing}</span>
+        <span title={newerName}>{tr("Newer:")} <strong>{newerName}</strong>{newer ? thisDrawing : ''}</span>
       </div>
       <ul className="compare-legend">
         <li><span className="swatch" style={{ background: '#ef4444' }} />{tr("Removed — only in the older drawing:")} <strong data-testid="compare-count-removed">{removedCount}</strong></li>
         <li><span className="swatch" style={{ background: '#22c55e' }} />{tr("Added — only in the newer drawing:")} <strong data-testid="compare-count-added">{addedCount}</strong></li>
         <li><span className="swatch" style={{ background: '#3b82f6' }} />{tr("Moved (faded = old place, arrow = new place):")} <strong data-testid="compare-count-moved">{moved.length}</strong></li>
-        <li className="muted">{tr("Unchanged:")} {shown.unchanged.length}{session.raw.skippedHidden ? ` · Ignored on hidden layers: ${session.raw.skippedHidden}` : ''}</li>
+        <li className="muted">{tr("Unchanged:")} {shown.unchanged.length}{session.raw.skippedHidden ? ` · ${trBi('Ignored on hidden layers:', 'Ignoreret på skjulte lag:', lang)} ${session.raw.skippedHidden}` : ''}</li>
       </ul>
       {incompleteMessage && <p className="warning-box" data-testid="compare-moves-incomplete">{incompleteMessage}</p>}
-      {totalChanges === 0 && <p className="prop-hint">{tr("No differences found")}{session.filter !== 'all' ? ' for this filter' : ''}.</p>}
+      {totalChanges === 0 && <p className="prop-hint">{tr("No differences found")}{session.filter !== 'all' ? ` ${trBi('for this filter', 'for dette filter', lang)}` : ''}.</p>}
       {(needsIdentityChoice || session.dxfIdentity) && (
         <div className={needsIdentityChoice ? 'warning-box' : undefined} data-testid="compare-dxf-identity-choice">
           {needsIdentityChoice && <p>
@@ -324,7 +333,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
               <button type="button" className={session.dxfIdentity === 'handles' ? 'mini-btn accent' : 'mini-btn'} aria-pressed={session.dxfIdentity === 'handles'} onClick={() => chooseIdentity('handles')}>{tr("Use preserved handles")}</button>
             </div>
           )}
-          {!comparedDoc && session.dxfIdentity && <p>{tr("Matched by")} {session.dxfIdentity === 'positions' ? 'drawing position' : 'DXF handle'}.</p>}
+          {!comparedDoc && session.dxfIdentity && <p>{tr("Matched by")} {session.dxfIdentity === 'positions' ? trBi('drawing position', 'placering i tegningen', lang) : trBi('DXF handle', 'DXF-handle', lang)}.</p>}
         </div>
       )}
       {saveMatchCount > 0 && (comparedDoc || needsSaveChoice) && (
@@ -360,7 +369,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
             aria-pressed={session.filter === f.key}
             onClick={() => onChangeSession({ ...session, filter: f.key })}
           >
-            {f.label}
+            {tr(f.label)}
           </button>
         ))}
       </div>
@@ -394,8 +403,10 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.ignoredLayers), basis: previewBasis })}
         >
           {newer
-            ? `Copy ${shown.onlyInB.length} removed ${shown.onlyInB.length === 1 ? 'object' : 'objects'} back into this drawing…`
-            : `Copy ${shown.onlyInB.length} added ${shown.onlyInB.length === 1 ? 'object' : 'objects'} into this drawing…`}
+            ? trBi(`Copy ${shown.onlyInB.length} removed ${shown.onlyInB.length === 1 ? 'object' : 'objects'} back into this drawing…`,
+              `Kopiér ${objects(shown.onlyInB.length)}, der er fjernet, tilbage til denne tegning…`, lang)
+            : trBi(`Copy ${shown.onlyInB.length} added ${shown.onlyInB.length === 1 ? 'object' : 'objects'} into this drawing…`,
+              `Kopiér ${objects(shown.onlyInB.length)}, der er tilføjet, ind i denne tegning…`, lang)}
         </button>
       )}
       {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && !incompleteMessage &&
@@ -405,7 +416,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
       {importPreview && (
         <div className="compare-import-confirm" role="alertdialog" aria-label={tr("Confirm import")}>
           <p>
-            {tr("Copy")} <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? 'object' : 'objects'} {tr("from")} <strong>{session.comparedName}</strong> {tr("into")} <strong>{session.currentName}</strong>?
+            {tr("Copy")} <strong>{importPreview.res.imported}</strong> {importPreview.res.imported === 1 ? trBi('object', 'objekt', lang) : trBi('objects', 'objekter', lang)} {tr("from")} <strong>{comparedLabel}</strong> {tr("into")} <strong>{currentLabel}</strong>?
             {(importPreview.res.skippedDuplicates > 0 || importPreview.res.skippedEmpty > 0) && (
               <> {tr("Skipped:")} {importPreview.res.skippedDuplicates > 0 && `${importPreview.res.skippedDuplicates} ${importPreview.res.skippedDuplicates === 1 ? 'duplicate' : 'duplicates'}`}{importPreview.res.skippedDuplicates > 0 && importPreview.res.skippedEmpty > 0 && ', '}{importPreview.res.skippedEmpty > 0 && `${importPreview.res.skippedEmpty} zero-length ${importPreview.res.skippedEmpty === 1 ? 'object' : 'objects'}`}.</>
             )}
@@ -444,7 +455,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
                 setImportPreview(null);
               }}
             >
-              {tr("Copy")} {importPreview.res.imported} {importPreview.res.imported === 1 ? 'object' : 'objects'}
+              {tr("Copy")} {objects(importPreview.res.imported)}
             </button>
             <button type="button" className="btn-secondary" autoFocus onClick={cancelCopy}>{tr("Cancel")}</button>
           </div>

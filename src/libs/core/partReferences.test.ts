@@ -273,6 +273,45 @@ describe('Smart Dimension references and preservation', () => {
     expect(full.entities).toContain(manual);
     expect(dims(full).find(d=>d.dimType==='diameter')?.textOverride).toBe('4x <>');
   });
+  it('keeps the outer dimensions visible when the partial selection warning wraps', () => {
+    const doc = raw([outline, ...four]);
+    const ids = new Set(doc.entities.slice(0, 3).map(e => e.id));
+    const preview = startSmartDim(doc, ids);
+    expect(preview.nextState?.prompt).toMatch(/partly selected/i);
+    const fit = preview.zoomAction;
+    if (!fit || typeof fit === 'string' || !('window' in fit)) throw Error('Expected a fit window');
+    const [min, max] = fit.window;
+    // At 1280 x 720 the dock gains a row after fitting. The canvas keeps its top anchor.
+    const height = 452;
+    const zoom = Math.min(956 / (max.x - min.x), height / (max.y - min.y)) * 0.92;
+    const screenY = (y: number) => height / 2 + ((min.y + max.y) / 2 - y) * zoom;
+    expect(screenY(-37)).toBeLessThanOrEqual(height - 26);
+    expect(screenY(90)).toBeGreaterThanOrEqual(44);
+  });
+  it('fits a partial ISO-25 plate from a blank drawing after Done wraps the input', () => {
+    const doc = createBlankDocument('Plate', 'mm');
+    doc.entities.push({
+      ...makeBaseProps(doc), type: 'polyline', closed: true,
+      vertices: [[0, 0], [160, 0], [160, 80], [0, 80]].map(([x, y]) => ({ x, y, bulge: 0 })),
+    });
+    for (const [x, y] of [[20, 20], [140, 20], [20, 60], [140, 60]]) {
+      doc.entities.push({ ...makeBaseProps(doc), type: 'circle', center: { x, y }, radius: 5 });
+    }
+    expect(doc.dimStyle).toMatchObject({ name: 'ISO-25', textHeight: 10, arrowSize: 6 });
+    const ids = new Set([0, 1, 3].map(i => doc.entities[i].id));
+    const preview = startSmartDim(doc, ids);
+    expect(preview.nextState?.prompt).toMatch(/partly selected/i);
+    expect(preview.nextState?.previewDimStyles?.dimStyle.textHeight).toBe(3.5);
+    const fit = preview.zoomAction;
+    if (!fit || typeof fit === 'string' || !('window' in fit)) throw Error('Expected a fit window');
+    const [min, max] = fit.window;
+    // The camera fits before the command input moves to a second row, keeping the top fixed.
+    const zoom = Math.min(956 / (max.x - min.x), 452 / (max.y - min.y)) * 0.92;
+    const screenY = (y: number) => 452 / 2 + ((min.y + max.y) / 2 - y) * zoom;
+    expect(956 / 2 + (-39 - (min.x + max.x) / 2) * zoom).toBeGreaterThanOrEqual(0);
+    expect(screenY(90)).toBeGreaterThanOrEqual(44);
+    expect(screenY(-37)).toBeLessThanOrEqual(426.359375);
+  });
   it.each(['preview','apply'])('frames existing dimensions on the reopened part during %s without fitting a remote part', phase => {
     const doc = raw([outline,...four]);
     const partial = applySelection(doc,doc.entities.slice(0,3).map(e=>e.id));

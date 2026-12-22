@@ -128,6 +128,7 @@ interface CadCanvasProps {
   /** Non-blocking floating panels rendered over the viewport (e.g. the DWG Compare result card). */
   overlayPanels?: React.ReactNode;
   cancelToken?: number;
+  gripCancelToken?: number;
   zoomSignal?: {
     id: number;
     kind: 'extents' | 'window';
@@ -208,6 +209,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   activeTraceName,
   overlayPanels,
   cancelToken,
+  gripCancelToken,
   zoomSignal,
   onActiveZoomChange,
   onSaveBedit,
@@ -306,6 +308,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const touchPanRef = useRef<{ lastMidX: number; lastMidY: number; lastDist: number } | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredGrip, setHoveredGrip] = useState<ActiveGripState | null>(null);
+  const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
   const blockGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
@@ -480,16 +483,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   }, [drawingTabId, doc.id, doc.activeSpace, modalOpen, zoomSignal, activeCommand?.name, activeCommand?.mode]);
 
   useLayoutEffect(() => {
+    const cancelled = lastGripCancel.current !== gripCancelToken;
+    lastGripCancel.current = gripCancelToken;
     if (!activeGrip) return;
     const { entityId } = activeGrip;
     // A repeated command owns the next click even when the grip owner stays selected.
-    if (!activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
+    if (!cancelled && !activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
     blockGripPress.current = null;
     setActiveGrip(null);
     setHoveredGrip(null);
     setSnap(null);
     trackedPoints.current = [];
-  }, [activeCommand, activeGrip, doc.entities, selectedIds]);
+  }, [activeCommand, activeGrip, doc.entities, selectedIds, gripCancelToken]);
 
   // Track Ctrl key state for temporary live constraint inference suspension while drawing,
   // and handle capture-phase Delete/Escape on active constraint badges before App's global keydown runs!

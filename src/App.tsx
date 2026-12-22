@@ -406,6 +406,7 @@ import {
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
 import { CommandBar, type CommandBarActions } from './components/CommandBar';
+import { appendHistory } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
@@ -1107,8 +1108,11 @@ export const App: React.FC = () => {
   }, []);
   const prevSelectionByTabRef = useRef<Map<string, Set<string>>>(new Map());
   const [lastCommandName, setLastCommandName] = useState<string>('LINE');
-  const [logs, setLogs] = useState<string[]>(() =>
-    ENABLE_AI && readShowPreviewFeatures()
+  const [logSource] = useState(() => {
+    // Allocate once per occurrence, outside React's replayable state updates.
+    let serial = 0;
+    const group = (lines: string[]) => lines.map(raw => ({ id: ++serial, raw }));
+    const initial = group(ENABLE_AI && readShowPreviewFeatures()
       ? [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/PDF/AI Import, Parametric Constraints, CAD LISP/.SCR, Dynamic Blocks, XREFs, Multi-Viewport Publish, AI/Voice Assistant & 155+ Commands.`,
           'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.',
@@ -1116,8 +1120,13 @@ export const App: React.FC = () => {
       : [
           `Desk2D v${APP_VERSION} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.`,
           'Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.',
-        ],
-  );
+        ]);
+    return { initial, group };
+  });
+  const [entries, setEntries] = useState(logSource.initial);
+  const [logReset, setLogReset] = useState(0);
+  const logs = useMemo(() => entries.map(entry => entry.raw), [entries]);
+  const logIds = useMemo(() => entries.map(entry => entry.id), [entries]);
   const [cliHistoryExpanded, setCliHistoryExpanded] = useState(false);
   const theme = setup?.theme ?? defaults.theme;
   const [defaultDrawingFormat, setDefaultDrawingFormat] = useState<DefaultDrawingFormat>(() => readDefaultDrawingFormat());
@@ -1496,6 +1505,7 @@ export const App: React.FC = () => {
   const [clipboard, setClipboard] = useState<ClipboardPayload | null>(null);
   const [quickMeasureActive, setQuickMeasureActive] = useState(false);
   const [cancelToken, setCancelToken] = useState(0);
+  const [gripCancelToken, setGripCancelToken] = useState(0);
   const [zoomSignal, setZoomSignal] = useState<{
     id: number;
     kind: 'extents' | 'window';
@@ -1708,10 +1718,14 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const writeLogs = useCallback((lines: string[], opening: boolean) => {
+    const batch = logSource.group(lines);
+    setEntries(prev => appendHistory(prev, batch, opening));
+  }, [logSource]);
   const appendLogs = useCallback((lines?: string[]) => {
     if (!lines || lines.length === 0) return;
-    setLogs((prev) => [...prev.slice(-500), ...lines]);
-  }, []);
+    writeLogs(lines, false);
+  }, [writeLogs]);
   // Turning Scripts & Macros on mid-session loads the startup LISP files into the open drawings
   // (makeFreshTab only does it for drawings opened while the group was already on).
   const prevScriptingEnabled = useRef(scriptingEnabled);
@@ -1758,7 +1772,8 @@ export const App: React.FC = () => {
   }, [scriptConsole.open, closeScriptConsole, appendLogs]);
 
   const clearLogs = useCallback(() => {
-    setLogs([]);
+    setEntries([]);
+    setLogReset(n => n + 1);
   }, []);
 
   const handleApplyAgentDocument = useCallback(
@@ -6477,6 +6492,9 @@ export const App: React.FC = () => {
       const replacesPlacement = !isTransparent && activeCommand?.name === 'PLACEBLOCK';
       if (replacesPlacement && selectedIds.size > 0) setSelectedIds(new Set());
       const res = startCommand(resolved, doc, replacesPlacement ? new Set<string>() : (selectionOverride ?? selectedIds));
+      // LIST finishes synchronously. There is no active command for the
+      // canvas to observe, and the reported objects must stay selected.
+      if (resolved === 'LIST' && res.executed) setGripCancelToken(n => n + 1);
       const rejectedAtStart = isCommandStartRejected(res);
       if (isTransparent && res.nextState !== null) {
         // Multi-step transparent command ('ZOOM, 'ZW, 'PAN, '-LAYER): push onto suspendedStack & resume automatically when done!
@@ -7312,11 +7330,10 @@ export const App: React.FC = () => {
           setFailedOpenFile(null);
           clearAllCommands();
           recordUsageFileOpen('svg');
-          setLogs((prev) => [
-            ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
+          writeLogs([
             `Opened "${file.name}" (${res.entityCount} entities, ${res.doc.layers.length} layers) [Vector SVG].`,
             ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
-          ]);
+          ], true);
           return;
         }
         let opened: CadDocument;
@@ -7500,11 +7517,10 @@ export const App: React.FC = () => {
         setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
-        setLogs((prev) => [
-          ...prev.filter((line) => !line.startsWith('Loaded sample "')).slice(-500),
+        writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${opened.entities.length} entities, ${sourceLayerCount ?? opened.layers.length} layers)${extraMsg}.`,
-        ]);
+        ], true);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -7557,7 +7573,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
+    [appendLogs, writeLogs, checkDxf, clearAllCommands, handleAttachImageFile, handleImportPdfFile, handleImportAiFile, uiLang],
   );
 
   // Desktop / RDS file-association boot & macOS Finder open-while-running hook:
@@ -9586,6 +9602,8 @@ export const App: React.FC = () => {
               {currentTab.compareSession ? (
                 <CompareResultsPanel
                   session={currentTab.compareSession}
+                  currentTabNumber={safeIdx + 1}
+                  comparedTabNumber={tabs.findIndex(t => t.tabId === currentTab.compareSession?.comparedTabId) + 1}
                   doc={doc}
                   hasActiveCommand={Boolean(activeCommand)}
                   parametricDockOpen={dialog === 'parameters' || dialog === 'constraints'}
@@ -9594,6 +9612,8 @@ export const App: React.FC = () => {
                     const s = currentTab.compareSession;
                     const byTab = s?.comparedTabId ? tabs.find((t) => t.tabId === s.comparedTabId && t !== currentTab) : undefined;
                     if (byTab) return byTab.beditSession ? byTab.beditSession.savedDoc : byTab.doc;
+                    // Closing the chosen tab must not silently substitute a copy with the same document id.
+                    if (s?.comparedTabId) return null;
                     const docs = tabs.filter((t) => t !== currentTab).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc)).filter((d) => d.id === s?.comparedDocId);
                     return docs.find((d) => d.name === s?.comparedName) ?? docs[0] ?? null;
                   })()}
@@ -9660,6 +9680,7 @@ export const App: React.FC = () => {
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
           activeTraceName={activeTrace?.name ?? null}
           cancelToken={cancelToken}
+          gripCancelToken={gripCancelToken}
           zoomSignal={zoomSignal}
           onActiveZoomChange={setActivePaneZoom}
           onSaveBedit={handleSaveBedit}
@@ -10225,6 +10246,8 @@ export const App: React.FC = () => {
         actionsRef={cliActions}
         onRotationDraft={setRotationDraft}
         logs={logs}
+        logIds={logIds}
+        logReset={logReset}
         activeCommand={activeCommand}
         customAliases={effectiveAliases}
         lispCommands={currentTab.lispCommands}
@@ -10234,6 +10257,8 @@ export const App: React.FC = () => {
         aiEnabled={aiEnabled}
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
+        multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice)
+          || (drawingFailures.length > 0 && !dialog && !!(importProgress || fileNotice)))}
         notice={(importProgress || fileNotice || drawingFailures.length > 0 || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {drawingFailures.length > 0 && !dialog && (
@@ -10248,9 +10273,7 @@ export const App: React.FC = () => {
             )}
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
             {(fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
-              <div className={fileNotice && !importProgress && (!errorReportOffer || dialog === 'feedback')
-                ? (currentTab.beditSession ? 'cli-import-overlay bedit-file-notice' : 'cli-import-overlay')
-                : 'cli-notices'}>
+              <div className="cli-notices">
                 {errorReportOffer && dialog !== 'feedback' && (
                   <div
                     className="sw-update-banner error-report-banner"
@@ -10259,8 +10282,8 @@ export const App: React.FC = () => {
                   >
                     <span className="sw-update-banner__text">
                       {uiLang === 'da'
-                        ? `Desk2D stødte på en fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Vil du sende en fejlrapport, så den kan blive rettet? Du ser præcis, hvad der sendes, før du sender.`
-                        : `Desk2D hit an error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report so it can be fixed? You will see exactly what is sent before sending.`}
+                        ? `Fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Send en fejlrapport? Du kan gennemgå den, før du sender.`
+                        : `Error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report? You can review it before sending.`}
                     </span>
                     <div className="sw-update-banner__actions">
                       <button
@@ -10387,6 +10410,7 @@ export const App: React.FC = () => {
         onSaveStartup={confirmWelcome}
         doc={doc}
         otherDocs={tabs.filter((_, i) => i !== safeIdx).map((t) => (t.beditSession ? t.beditSession.savedDoc : t.doc))}
+        currentTabIndex={safeIdx}
         otherTabIds={tabs.filter((_, i) => i !== safeIdx).map((t) => t.tabId)}
         previousCompare={dialog === 'compare' && dialogTab === 'retry' ? currentTab.compareSession ?? undefined : undefined}
         selectedIds={selectedIds}
