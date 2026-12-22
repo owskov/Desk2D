@@ -4366,5 +4366,8 @@
   "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "De DXF-tekst op het klembord bevat geen objecten die Desk2D kan plakken. Sla deze op als .dxf-bestand en open het bestand hier.",
   "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "De SVG-tekst op het klembord bevat geen vormen die Desk2D kan plakken. Sla deze op als .svg-bestand en importeer het bestand hier.",
   "Could not paste here. See the command history.": "Plakken is hier niet mogelijk. Zie de opdrachtgeschiedenis.",
-  "Open file…": "Bestand openen…"
+  "Open file…": "Bestand openen…",
+  "Pasted {count} object(s).": "{count} object(en) geplakt.",
+  "Pasted {count} object(s) into active Trace.": "{count} object(en) geplakt in de actieve Trace.",
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-objecten ({count}). Plak ze in Desk2D met Ctrl+V."
 }

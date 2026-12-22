@@ -4366,5 +4366,8 @@
   "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "DXF-texten i urklipp har inga objekt som Desk2D kan klistra in. Spara den som .dxf-fil och öppna filen här.",
   "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "SVG-texten i urklipp har inga former som Desk2D kan klistra in. Spara den som .svg-fil och importera filen här.",
   "Could not paste here. See the command history.": "Kunde inte klistra in här. Se kommandohistoriken.",
-  "Open file…": "Öppna fil…"
+  "Open file…": "Öppna fil…",
+  "Pasted {count} object(s).": "Klistrade in {count} objekt.",
+  "Pasted {count} object(s) into active Trace.": "Klistrade in {count} objekt i den aktiva Trace.",
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-objekt ({count}). Klistra in dem i Desk2D med Ctrl+V."
 }

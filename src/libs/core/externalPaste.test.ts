@@ -4,6 +4,8 @@ import {
   externalPasteDoneMessage,
   externalPasteFailedMessage,
   externalPasteMessage,
+  isOwnCopyOnClipboard,
+  ownCopyClipboardText,
   payloadFromDocument,
   readPasteEventData,
 } from './externalPaste';
@@ -124,5 +126,39 @@ describe('external paste (system clipboard when Desk2D’s own clipboard is empt
     expect(externalPasteMessage('foreign', 'da')).toBe(
       'Desk2D kan ikke indsætte det, der er kopieret i et andet program. Gem det som DXF dér, og åbn filen her.',
     );
+  });
+  it('recognises its own copy on the system clipboard, and anything newer as another program’s', () => {
+    const own = ownCopyClipboardText(3, 'en');
+    expect(own).toBe('Desk2D objects (3). Paste them in Desk2D with Ctrl+V.');
+    expect(isOwnCopyOnClipboard(dataTransfer({ 'text/plain': own }), own)).toBe(true);
+    // Windows may hand the text back with other line endings or spaces around it.
+    expect(isOwnCopyOnClipboard(dataTransfer({ 'text/plain': `  ${own}\r\n` }), own)).toBe(true);
+    expect(isOwnCopyOnClipboard(dataTransfer({ 'text/plain': ownCopyClipboardText(4, 'en') }), own)).toBe(false);
+    expect(isOwnCopyOnClipboard(dataTransfer({ 'text/plain': 'Object copied in another CAD program' }), own)).toBe(false);
+    expect(isOwnCopyOnClipboard(dataTransfer({ 'text/plain': DXF }), own)).toBe(false);
+    expect(isOwnCopyOnClipboard(dataTransfer({ 'image/png': 'x' }), own)).toBe(false);
+    expect(isOwnCopyOnClipboard(null, own)).toBe(false);
+  });
+
+  it('writes its own copy text and the paste history line in every UI language', async () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      await loadAppLanguage(lang);
+      const own = ownCopyClipboardText(7, lang);
+      expect(own).toContain('Desk2D');
+      expect(own).toContain('7');
+      expect(own).toContain('V');
+      expect(own).not.toContain('{count}');
+      const pasted = commandHistoryLine('Pasted 7 object(s).', lang);
+      const traced = commandHistoryLine('Pasted 7 object(s) into active Trace.', lang);
+      expect(pasted).toContain('7');
+      expect(traced).toContain('7');
+      if (lang !== 'en') {
+        expect(own).not.toBe(ownCopyClipboardText(7, 'en'));
+        expect(pasted).not.toBe('Pasted 7 object(s).');
+        expect(traced).not.toBe('Pasted 7 object(s) into active Trace.');
+      }
+    }
+    expect(commandHistoryLine('Pasted 3 object(s).', 'da')).toBe('Indsatte 3 objekt(er).');
+    expect(commandHistoryLine('Pasted 3 object(s).', 'de')).toBe('3 Objekt(e) eingefügt.');
   });
 });

@@ -1433,7 +1433,13 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const weights: number[] = [];
       let curFit: Point2D | null = null;
       let curCtrl: Point2D | null = null;
+      // Start (12, 22) and end (13, 23) tangents of a fit-point spline, when the file gives them.
+      const tan = { sx: NaN, sy: NaN, ex: NaN, ey: NaN };
       for (const p of pairs) {
+        if (p.code === 12) tan.sx = parseFloat(p.value);
+        else if (p.code === 22) tan.sy = parseFloat(p.value);
+        else if (p.code === 13) tan.ex = parseFloat(p.value);
+        else if (p.code === 23) tan.ey = parseFloat(p.value);
         if (p.code === 40) {
           const kv = parseFloat(p.value);
           if (Number.isFinite(kv)) knots.push(kv);
@@ -1473,6 +1479,11 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         };
       }
       if (fitPts.length >= 2) {
+        if (!closed && fitLoopCloses(fitPts, tan)) {
+          // The last fit point repeats the first and the ends run on smoothly (or no end tangents are given):
+          // a closed loop. Kept open, it would show a corner where the ends meet.
+          return { ...base, type: 'spline', points: fitPts.slice(0, -1), closed: true, mode: 'fit', degree };
+        }
         return { ...base, type: 'spline', points: fitPts, closed, mode: 'fit', degree };
       }
       return null;
@@ -4055,4 +4066,29 @@ export async function parseDxfBytesAsync(
       throw err;
     }
   }
+}
+
+/**
+ * Whether an open fit-point spline is really a closed loop: at least 4 distinct fit points, the last one on the
+ * first (relative to the loop size), and either no end tangents or start and end tangents pointing the same way.
+ */
+function fitLoopCloses(pts: readonly Point2D[], tan: { sx: number; sy: number; ex: number; ey: number }): boolean {
+  if (pts.length < 5) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const size = Math.max(maxX - minX, maxY - minY);
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  if (!(size > 0) || Math.hypot(a.x - b.x, a.y - b.y) > size * 1e-9) return false;
+  const hasStart = Number.isFinite(tan.sx) && Number.isFinite(tan.sy) && Math.hypot(tan.sx, tan.sy) > 0;
+  const hasEnd = Number.isFinite(tan.ex) && Number.isFinite(tan.ey) && Math.hypot(tan.ex, tan.ey) > 0;
+  if (!hasStart && !hasEnd) return true;
+  if (!hasStart || !hasEnd) return false;
+  const cos = (tan.sx * tan.ex + tan.sy * tan.ey) / (Math.hypot(tan.sx, tan.sy) * Math.hypot(tan.ex, tan.ey));
+  return cos > 0.9999;
 }

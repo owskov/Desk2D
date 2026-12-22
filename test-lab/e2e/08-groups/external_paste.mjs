@@ -1,6 +1,6 @@
-// Ctrl+V after copying in another program. Desk2D's own Copy/Paste keeps objects in the app, so the system clipboard
-// is only read when that is empty: plain DXF or SVG text is pasted, anything else gets a visible message in the UI
-// language with a 1-click "Open file…". Desk2D's own Copy/Paste must work exactly as before.
+// Ctrl+V after copying in another program. Desk2D's own Copy/Paste keeps objects in the app and marks the system
+// clipboard; Ctrl+V pastes them while that mark is still there. Content copied later in another program wins: plain
+// DXF or SVG text is pasted, anything else gets a visible message in the UI language with a 1-click "Open file…".
 const DXF = [
   '0', 'SECTION', '2', 'ENTITIES',
   '0', 'LINE', '8', 'SITE', '10', '512000', '20', '6200000', '30', '0', '11', '512100', '21', '6200000', '31', '0',
@@ -104,20 +104,39 @@ export default {
         return 'Rectangle and circle pasted; one Undo removes them';
       });
 
-      await recordStep('Own Copy/Paste unchanged', 'Ctrl+C, Ctrl+V', 'Desk2D clipboard wins over the system clipboard', async () => {
+      await recordStep('Own Copy/Paste unchanged', 'Ctrl+C, Ctrl+V', 'Desk2D copy, nothing newer copied elsewhere', async () => {
         await submitCli(page, 'LINE');
         await submitCli(page, '0,0');
         await submitCli(page, '50,0');
         await submitCli(page, '');
         await page.getByTestId('cli-input').press('Control+A');
         await page.getByTestId('cli-input').press('Control+C');
-        await setSystemClipboard(DXF);
+        // Desk2D also marks the system clipboard with its copy (text that says what it is when pasted elsewhere).
+        await page.waitForFunction(async () => /Desk2D objects \(1\)/.test(await navigator.clipboard.readText()), null, { timeout: 4000 });
         await page.getByTestId('cli-input').press('Control+V');
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
         const lines = (await ctx.getActiveDoc(page)).entities.filter((e) => e.type === 'line');
         assert(lines.length === 2 && lines.some((l) => l.p1.x > 0 && l.p1.y > 0), 'The copy must be the Desk2D line, offset as before');
         assert(!(await notice.isVisible()) || !/clipboard/i.test(await notice.innerText()), 'No external-paste message for an own paste');
-        return 'Ctrl+V pasted the Desk2D copy (offset as before), not the DXF text on the system clipboard';
+        const cli = await page.getByTestId('cli-input').inputValue();
+        assert(cli === '', `The clipboard text must not land in the command line, got "${cli}"`);
+        return 'Ctrl+V pasted the Desk2D copy, offset as before';
+      });
+
+      await recordStep('Newer copy in another program wins', 'Ctrl+C in Desk2D, copy elsewhere, Ctrl+V', 'DXF text, then other content', async () => {
+        await setSystemClipboard(DXF);
+        await pressPaste();
+        await expectNotice(/Pasted 2 objects from DXF text/i, 'DXF text copied after the Desk2D copy');
+        assert(await count() === 4, `Expected the 2 DXF objects next to the 2 lines, got ${await count()}`);
+        await page.getByTestId('ribbon-undo').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
+        await closeNotice();
+        await setSystemClipboard('Object copied in another CAD program');
+        await pressPaste();
+        await expectNotice(/another program.*DXF.*open the file/i, 'Other content copied after the Desk2D copy');
+        assert(await count() === 2, 'The old Desk2D copy must not be pasted instead');
+        await closeNotice();
+        return 'DXF text copied later was pasted (one Undo removes it); later foreign content got the message, not the old Desk2D objects';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

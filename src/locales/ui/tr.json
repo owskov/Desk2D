@@ -4411,5 +4411,8 @@
   "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "Panodaki DXF metninde Desk2D’nin yapıştırabileceği nesne yok. Metni .dxf dosyası olarak kaydedin, ardından dosyayı burada açın.",
   "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "Panodaki SVG metninde Desk2D’nin yapıştırabileceği şekil yok. Metni .svg dosyası olarak kaydedin, ardından dosyayı burada içe aktarın.",
   "Could not paste here. See the command history.": "Buraya yapıştırılamadı. Komut geçmişine bakın.",
-  "Open file…": "Dosya aç…"
+  "Open file…": "Dosya aç…",
+  "Pasted {count} object(s).": "{count} nesne yapıştırıldı.",
+  "Pasted {count} object(s) into active Trace.": "{count} nesne etkin Trace içine yapıştırıldı.",
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D nesneleri ({count}). Bunları Desk2D içinde Ctrl+V ile yapıştırın."
 }

@@ -4366,5 +4366,8 @@
   "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "O texto DXF na área de transferência não tem objetos que o Desk2D possa colar. Salve-o como arquivo .dxf e abra o arquivo aqui.",
   "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "O texto SVG na área de transferência não tem formas que o Desk2D possa colar. Salve-o como arquivo .svg e importe o arquivo aqui.",
   "Could not paste here. See the command history.": "Não foi possível colar aqui. Veja o histórico de comandos.",
-  "Open file…": "Abrir arquivo…"
+  "Open file…": "Abrir arquivo…",
+  "Pasted {count} object(s).": "{count} objeto(s) colado(s).",
+  "Pasted {count} object(s) into active Trace.": "{count} objeto(s) colado(s) no Trace ativo.",
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Objetos do Desk2D ({count}). Cole-os no Desk2D com Ctrl+V."
 }

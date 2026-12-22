@@ -60,6 +60,27 @@ export function readPasteEventData(
   return { kind: text.trim().length > 0 || types.length > 0 || hasFiles ? 'foreign' : 'empty' };
 }
 
+/**
+ * Text Desk2D also puts on the system clipboard when it copies objects. A later Ctrl+V compares the system
+ * clipboard with it: the same text means nothing newer was copied elsewhere, so Desk2D pastes its own objects;
+ * anything else is newer content from another program and wins. Pasted into another program it says what it is.
+ */
+export function ownCopyClipboardText(count: number, lang: AppLanguage): string {
+  return formatUi(trBi('Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.', 'Desk2D-objekter ({count}). Indsæt dem i Desk2D med Ctrl+V.', lang), { count });
+}
+
+/** Whether a paste event still holds the text of Desk2D's own last copy (line endings and outer spaces ignored). */
+export function isOwnCopyOnClipboard(data: DataTransferLike | null | undefined, ownText: string): boolean {
+  if (!data) return false;
+  let text = '';
+  try {
+    text = data.getData('text/plain') ?? '';
+  } catch {
+    return false;
+  }
+  return text.replace(/\r\n/g, '\n').trim() === ownText.replace(/\r\n/g, '\n').trim();
+}
+
 /** Visible guidance when nothing could be pasted. Every message names the next step. */
 export function externalPasteMessage(content: ExternalPasteContent, lang: AppLanguage): string {
   if (content === 'foreign') {

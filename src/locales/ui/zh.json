@@ -4412,5 +4412,8 @@
   "The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.": "剪贴板中的 DXF 文本没有 Desk2D 可粘贴的对象。请将其另存为 .dxf 文件，然后在此处打开该文件。",
   "The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.": "剪贴板中的 SVG 文本没有 Desk2D 可粘贴的图形。请将其另存为 .svg 文件，然后在此处导入该文件。",
   "Could not paste here. See the command history.": "无法在此处粘贴。请查看命令历史记录。",
-  "Open file…": "打开文件…"
+  "Open file…": "打开文件…",
+  "Pasted {count} object(s).": "已粘贴 {count} 个对象。",
+  "Pasted {count} object(s) into active Trace.": "已将 {count} 个对象粘贴到活动 Trace 中。",
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D 对象（{count} 个）。请在 Desk2D 中按 Ctrl+V 粘贴。"
 }
