@@ -4318,5 +4318,7 @@
   "Found, but this rule is turned off for this file (Exceptions for this file) — it will not be repaired.": "Znaleziono, ale ta reguła jest wyłączona dla tego pliku (Wyjątki dla tego pliku) — nie zostanie naprawione.",
   "Redone — the result is in the drawing again (Ctrl+Z undoes it).": "Ponowiono — wynik jest znowu w rysunku (Ctrl+Z cofa).",
   "The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open AI → Laser again to prepare the drawing as it is now.": "Rysunek zmienił się od czasu, gdy studio go odczytało (zastosowano inny plik lub go edytowano). Zamknij studio i otwórz ponownie AI → Laser, aby przygotować rysunek w obecnym stanie.",
-  "AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "AI → Laser: zastosowano w rysunku — czerwony = CUT, niebieski = SCORE, zielony = ENGRAVE. Ctrl+Z cofa."
+  "AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "AI → Laser: zastosowano w rysunku — czerwony = CUT, niebieski = SCORE, zielony = ENGRAVE. Ctrl+Z cofa.",
+  "Removes double cuts and fuses crossing closed CUT contours (Boolean union) so the laser never cuts twice or slices through the part.": "Usuwa podwójne cięcia i scala przecinające się zamknięte kontury CUT (suma logiczna), aby laser nigdy nie ciął dwa razy ani nie przecinał części.",
+  "The drawing the AI → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "Rysunek, na którym otwarto studio AI → Laser, został zamknięty — Zastosuj dodaje teraz do rysunku, który jest teraz otwarty. Ctrl+Z cofa."
 }

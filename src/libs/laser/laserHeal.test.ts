@@ -14,7 +14,7 @@ import {
   setLaserHealValue,
   syncLaserHealPlanToOptions,
 } from './laserHeal';
-import { detectStraightSlit, findDustItems, healPolygonNotchesAndCorners } from './laserHealGeometry';
+import { closedDustRings, detectStraightSlit, findDustItems, healPolygonNotchesAndCorners, insideByParity } from './laserHealGeometry';
 
 // Synthetic fixtures only (no customer artwork).
 const base = { color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.1, ltscale: 1, visible: true } as const;
@@ -253,6 +253,52 @@ describe('Laser-Heal in prepareAiForLaser (deterministic, one rule at a time)', 
     expect(both.stats.dustRemoved).toBe(0);
     expect(both.stats.microHolesRemoved).toBe(1);
     expect(both.stats.cutCount).toBe(1);
+  });
+
+  it('dust treats a tiny hole the same whether the plate is one entity or four LINEs (council R2)', () => {
+    const arc = (cx: number, cy: number, r: number, a0: number, a1: number): CadEntity =>
+      ({ id: createId(), type: 'arc', layer: 'Art', ...base, center: { x: cx, y: cy }, radius: r, startAngle: a0, endAngle: a1 }) as CadEntity;
+    const linePlate = [line(0, 0, 100, 0), line(100, 0, 100, 60), line(100, 60, 0, 60), line(0, 60, 0, 0)];
+    for (const hole of [[circle(70, 30, 0.1)], [arc(70, 30, 0.1, 0, Math.PI), arc(70, 30, 0.1, Math.PI, 2 * Math.PI)]]) {
+      for (const plateParts of [[plate()], linePlate]) {
+        const doc = docWith([...plateParts, ...hole]);
+        // Dust on, micro-holes off (keep tiny holes): the hole stays.
+        const keep = prepareAiForLaser(doc, opts({ healDustMm: 0.3 }));
+        expect(keep.stats.dustRemoved).toBe(0);
+        expect(keep.stats.cutCount).toBe(2);
+        // Both on: it is counted once, as a micro-hole.
+        const both = prepareAiForLaser(doc, opts({ healDustMm: 0.3, healMicroHoleMm: 0.45 }));
+        expect(both.stats.dustRemoved).toBe(0);
+        expect(both.stats.microHolesRemoved).toBe(1);
+        expect(both.stats.cutCount).toBe(1);
+      }
+    }
+    // A doubled micro-stroke inside the plate meets itself at both ends but encloses nothing: still dust.
+    const doubled = prepareAiForLaser(docWith([...linePlate, line(50, 30, 50.1, 30.05), line(50.1, 30.05, 50, 30)]), opts({ healDustMm: 0.3 }));
+    expect(doubled.stats.dustRemoved).toBe(2);
+    // A speck beside one loose line, or outside the plate, is still dust.
+    const beside = prepareAiForLaser(docWith([line(0, 0, 0, 60), circle(-5, 30, 0.1)]), opts({ healDustMm: 0.3 }));
+    expect(beside.stats.dustRemoved).toBe(1);
+    const outside = prepareAiForLaser(docWith([...linePlate, circle(150, 30, 0.1)]), opts({ healDustMm: 0.3 }));
+    expect(outside.stats.dustRemoved).toBe(1);
+  });
+
+  it('insideByParity needs an odd crossing count in all four directions', () => {
+    const square = [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }, { x: 0, y: 0 }]];
+    expect(insideByParity({ x: 5, y: 5 }, square)).toBe(true);
+    expect(insideByParity({ x: 15, y: 5 }, square)).toBe(false);
+    expect(insideByParity({ x: -5, y: 5 }, [[{ x: 0, y: 0 }, { x: 0, y: 10 }]])).toBe(false);
+    const rings = closedDustRings(
+      [
+        { bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 }, ends: { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } } },
+        { bbox: { minX: 0, minY: 0, maxX: 1, maxY: 1 }, ends: { start: { x: 1, y: 1 }, end: { x: 0, y: 0 } } },
+        { bbox: { minX: 5, minY: 5, maxX: 6, maxY: 6 }, ends: { start: { x: 5, y: 5 }, end: { x: 6, y: 6 } } },
+        { bbox: { minX: 8, minY: 8, maxX: 9, maxY: 9 }, ends: null },
+      ],
+      [0, 1, 2, 3],
+      0.01,
+    );
+    expect(rings).toEqual([[0, 1], [3]]);
   });
 
   it('micro-holes and slits drawn as separate lines/arcs, or with a micro-gap, are found like one entity (council R1)', () => {

@@ -744,6 +744,8 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ...cur,
       layerRoles: extractLayerOverrides(cur.layerRoles, item.fields),
       ignoreHiddenLayers: typeof ov[RULE_SKIP_HIDDEN] === 'boolean' ? ov[RULE_SKIP_HIDDEN] : cur.ignoreHiddenLayers,
+      // The file exception governs the whole "double cuts and overlaps" rule, like the plan tick (council R2).
+      removeDuplicates: typeof ov[RULE_MERGE_OVERLAPS] === 'boolean' ? ov[RULE_MERGE_OVERLAPS] : cur.removeDuplicates,
       mergeOverlappingCuts:
         typeof ov[RULE_MERGE_OVERLAPS] === 'boolean'
           ? ov[RULE_MERGE_OVERLAPS]
@@ -766,8 +768,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
     const scope = scopeIds ? new Set(scopeIds) : null;
     const res = prepareAiForLaser(parsed.doc, effectiveOpts, scope, uiLangRef.current);
-    // Effective rule state for this file: per-file exceptions can turn bridges / arc fitting on or off.
+    // Effective rule state for this file: per-file exceptions can turn double cuts / bridges / arc fitting on or off.
     const on = { ...curPlan.on } as Record<LaserHealRuleId, boolean>;
+    on.duplicates = effectiveOpts.removeDuplicates && effectiveOpts.mergeOverlappingCuts !== 'off';
     on.bridges = effectiveOpts.floatingIslands === 'bridge';
     on.smooth = effectiveOpts.curveMode === 'fit-arcs';
     const actual = laserHealFindings(res);
@@ -1485,9 +1488,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         },
         {
           id: RULE_MERGE_OVERLAPS,
-          label: tr("Merge overlapping cuts (Boolean Union)"),
-          description: tr("Fuses crossing closed CUT contours so the laser never slices through the part."),
-          defaultOn: planOptions.mergeOverlappingCuts !== 'off',
+          label: tr("Remove double cuts and overlaps"),
+          description: tr("Removes double cuts and fuses crossing closed CUT contours (Boolean union) so the laser never cuts twice or slices through the part."),
+          defaultOn: planOptions.removeDuplicates && planOptions.mergeOverlappingCuts !== 'off',
         },
         {
           id: RULE_BRIDGE_ISLANDS,

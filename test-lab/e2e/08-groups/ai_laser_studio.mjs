@@ -1389,6 +1389,25 @@ export default {
           await page.waitForFunction(() => /No Laser-Heal problems/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 })
             .catch(async () => { throw new Error(`Open-detail status: ${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}`); });
           assert(!/already clean/.test(await page.locator('[data-testid="ailaser-heal-status"]').innerText()), 'A file with other repairs must not be called "already clean"');
+          // Per-file exception for "Remove double cuts and overlaps": the plan's Found cell must follow it, never
+          // claim "already clean" while two overlapping CUT contours stay (council R2).
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'overlap.svg', mimeType: 'image/svg+xml',
+            buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="70mm" viewBox="0 0 100 70"><g fill="none" stroke="#000"><rect x="5" y="5" width="50" height="40"/><rect x="35" y="20" width="50" height="40"/></g></svg>', 'utf8'),
+          });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'overlap' }).first().click();
+          const dupCell = page.locator('[data-testid="ailaser-heal-found-duplicates"]');
+          await page.waitForFunction(() => document.querySelector('[data-testid="ailaser-heal-found-duplicates"]')?.getAttribute('data-count') === '1', null, { timeout: 8000 })
+            .catch(async () => { throw new Error(`Overlap Found cell: ${await dupCell.getAttribute('data-count')}`); });
+          await page.locator('.bfs-overrides > summary').click();
+          await page.locator('[data-testid="bfs-override-mergeOverlaps"]').uncheck();
+          await page.waitForFunction(() => /skipped/.test(document.querySelector('[data-testid="ailaser-heal-found-duplicates"]')?.textContent || ''), null, { timeout: 8000 })
+            .catch(async () => { throw new Error(`Exception off — Found cell: "${await dupCell.textContent()}", status: "${await page.locator('[data-testid="ailaser-heal-status"]').textContent()}"`); });
+          assert(!/already clean/.test(await page.locator('[data-testid="ailaser-heal-status"]').innerText()), 'Overlaps left in place must not be called "already clean"');
+          await page.locator('[data-testid="bfs-override-mergeOverlaps"]').check();
+          await page.waitForFunction(() => !/skipped/.test(document.querySelector('[data-testid="ailaser-heal-found-duplicates"]')?.textContent || ''), null, { timeout: 8000 });
+          await page.locator('[data-testid="bfs-row"]', { hasText: 'open-detail' }).first().click();
+          await page.waitForFunction(() => /No Laser-Heal problems/.test(document.querySelector('[data-testid="ailaser-heal-status"]')?.textContent || ''), null, { timeout: 8000 });
           await page.locator('[data-testid="ailaser-heal-apply"]').click();
           await page.locator('[data-testid="bfs-peek-bar"]').waitFor({ state: 'visible', timeout: 4000 });
           const peekText = await page.locator('[data-testid="bfs-peek-text"]').innerText();
@@ -1401,7 +1420,7 @@ export default {
           await studio2.waitFor({ state: 'detached', timeout: 4000 });
           await page.keyboard.press('Control+z');
           await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, doc2.entities.length, { timeout: 5000 });
-          return `Selection of 4 → plan ${JSON.stringify(c)}; Apply plan → ${doc1.entities.length} entities, dust outside selection kept, slit on SCORE, holes gone; 1 Ctrl+Z restores all 5; an added file lands right of the drawing; stale "Current drawing" row blocked; studio Ctrl+Z/Ctrl+Y with Undone/Redone banners; Apply A → undo → Apply B says Applied`;
+          return `Selection of 4 → plan ${JSON.stringify(c)}; Apply plan → ${doc1.entities.length} entities, dust outside selection kept, slit on SCORE, holes gone; 1 Ctrl+Z restores all 5; an added file lands right of the drawing; stale "Current drawing" row blocked; studio Ctrl+Z/Ctrl+Y with Undone/Redone banners; Apply A → undo → Apply B says Applied; overlap exception off → "1 skipped", never "already clean"`;
         },
       );
 

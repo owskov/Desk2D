@@ -131,6 +131,89 @@ export function findDustItems(items: readonly HealDustItem[], maxMm: number, joi
   return out;
 }
 
+/**
+ * Splits dust items (indexes into `items`) into connected groups and returns only the groups that form a closed
+ * ring: a closed contour, or open pieces where every endpoint meets another endpoint of the group within
+ * `joinTolMm` (e.g. a tiny circle drawn as two ARCs). Such a ring may be a hole in a part, not a speck.
+ * Groups and members are sorted ascending (deterministic).
+ */
+export function closedDustRings(items: readonly HealDustItem[], dustIdx: readonly number[], joinTolMm: number): number[][] {
+  const tol = Math.max(joinTolMm, 1e-6);
+  const m = dustIdx.length;
+  const parent = new Int32Array(m);
+  for (let i = 0; i < m; i++) parent[i] = i;
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const near = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y) <= tol;
+  // matched[k*2 + 0/1]: start/end of open member k meets another endpoint.
+  const matched = new Uint8Array(m * 2);
+  for (let a = 0; a < m; a++) {
+    const ea = items[dustIdx[a]].ends;
+    if (!ea) continue;
+    // Closes on itself (a nearly full circle): the gap must be small next to the piece — a micro-stroke whose two
+    // ends are within the join tolerance only because it is tiny is a speck, not a ring.
+    const bb = items[dustIdx[a]].bbox;
+    const gap = Math.hypot(ea.start.x - ea.end.x, ea.start.y - ea.end.y);
+    if (bb && gap <= tol && gap < 0.25 * bboxDiag(bb)) matched[a * 2] = matched[a * 2 + 1] = 1;
+    for (let b = a + 1; b < m; b++) {
+      const eb = items[dustIdx[b]].ends;
+      if (!eb) continue;
+      const ends = [ea.start, ea.end];
+      const other = [eb.start, eb.end];
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 2; j++) {
+          if (!near(ends[i], other[j])) continue;
+          matched[a * 2 + i] = 1;
+          matched[b * 2 + j] = 1;
+          const ra = find(a);
+          const rb = find(b);
+          if (ra !== rb) parent[Math.max(ra, rb)] = Math.min(ra, rb);
+        }
+      }
+    }
+  }
+  const groups = new Map<number, number[]>();
+  const open = new Set<number>();
+  for (let k = 0; k < m; k++) {
+    const r = find(k);
+    const g = groups.get(r);
+    if (g) g.push(dustIdx[k]);
+    else groups.set(r, [dustIdx[k]]);
+    if (items[dustIdx[k]].ends && !(matched[k * 2] && matched[k * 2 + 1])) open.add(r);
+  }
+  const out: number[][] = [];
+  for (const [r, g] of groups) if (!open.has(r)) out.push(g.sort((x, y) => x - y));
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
+/**
+ * Even-odd test: is `pt` enclosed by `paths` (closed or open polylines; open ones are not closed up)? Rays in all
+ * four axis directions must cross an odd number of edges, so a point inside a plate drawn as four separate LINEs
+ * is inside, while a point beside one loose line is not (one ray crosses it, the opposite one does not).
+ */
+export function insideByParity(pt: Point2D, paths: readonly (readonly Point2D[])[]): boolean {
+  let right = 0, left = 0, up = 0, down = 0;
+  for (const path of paths) {
+    for (let k = 0; k + 1 < path.length; k++) {
+      const a = path[k];
+      const b = path[k + 1];
+      if (a.y > pt.y !== b.y > pt.y) {
+        const x = a.x + ((pt.y - a.y) * (b.x - a.x)) / (b.y - a.y);
+        if (x > pt.x) right++;
+        else left++;
+      }
+      if (a.x > pt.x !== b.x > pt.x) {
+        const y = a.y + ((pt.x - a.x) * (b.y - a.y)) / (b.x - a.x);
+        if (y > pt.y) up++;
+        else down++;
+      }
+    }
+  }
+  return (right & 1) === 1 && (left & 1) === 1 && (up & 1) === 1 && (down & 1) === 1;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Rule: micro-notches and ultra-sharp corners (straight-edged closed contours)
 // ---------------------------------------------------------------------------------------------

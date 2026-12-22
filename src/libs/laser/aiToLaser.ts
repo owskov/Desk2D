@@ -53,6 +53,8 @@ import {
   healPolygonNotchesAndCorners,
   LASER_HEAL_SHARP_CORNER_DEG,
   type HealDustItem,
+  closedDustRings,
+  insideByParity,
 } from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
 
@@ -6441,7 +6443,43 @@ function prepareAiForLaserPass(
     });
     cutOpen.forEach((it, i) => addDust(it.entity, 'open', i));
     // SCORE paths form their own groups (a SCORE tick never keeps a CUT speck alive, and vice versa).
-    const cutDust = findDustItems(dustIn, healDustMm, options.joinToleranceMm);
+    let cutDust = findDustItems(dustIn, healDustMm, options.joinToleranceMm);
+    // A tiny closed ring (one closed entity, or pieces such as two ARCs) lying inside other CUT geometry is a hole
+    // in a part even when that part is not one closed entity yet (a plate drawn as four LINEs): it is the
+    // micro-hole rule's call after joining, like a hole inside a closed plate (council R2).
+    const rings = cutDust.length > 0 ? closedDustRings(dustIn, cutDust, options.joinToleranceMm) : [];
+    if (rings.length > 0) {
+      const dustEntity = (i: number): CadEntity => {
+        const src = dustSrc[i];
+        return src.list === 'closed' ? cutClosed[src.idx].entity : cutOpen[src.idx].entity;
+      };
+      const pathOf = (e: CadEntity): Point2D[] | null => {
+        const sm = sampleEntityPoints(e, sampleTol);
+        if (sm.pts.length < 2) return null;
+        return sm.closed ? [...sm.pts, sm.pts[0]] : sm.pts;
+      };
+      const dustEnts = new Set<CadEntity>(cutDust.map(dustEntity));
+      const paths: Point2D[][] = [];
+      for (const it of [...cutClosed, ...cutOpen]) {
+        if (dustEnts.has(it.entity)) continue;
+        const p = pathOf(it.entity);
+        if (p) paths.push(p);
+      }
+      const keep = new Set<number>();
+      for (const ring of rings) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const i of ring) {
+          const b = dustIn[i].bbox!;
+          minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+          maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+        }
+        const c = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+        // A real ring encloses its own centre (a doubled micro-stroke does not), and lies inside a part.
+        const own = ring.map((i) => pathOf(dustEntity(i))).filter((p): p is Point2D[] => p !== null);
+        if (insideByParity(c, own) && insideByParity(c, paths)) for (const i of ring) keep.add(i);
+      }
+      if (keep.size > 0) cutDust = cutDust.filter((i) => !keep.has(i));
+    }
     const scoreStart = dustIn.length;
     scoreItems.forEach((e, i) => addDust(e, 'score', i));
     const scoreDust = findDustItems(dustIn.slice(scoreStart), healDustMm, options.joinToleranceMm).map((i) => i + scoreStart);

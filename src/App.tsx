@@ -1498,16 +1498,24 @@ export const App: React.FC = () => {
     if (aiLaserParked && dialog === 'aiToLaser') {
       setAiLaserParked(false);
       // …on the drawing it was opened on (council R1: Apply must never write into another tab).
-      if (aiLaserTabId !== null && aiLaserTabId !== currentTabIdRef.current) {
-        const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
-        if (index >= 0) setActiveTabIdx(index);
-      }
+      returnToAiLaserTab();
     }
   }, [aiLaserParked, dialog]); // eslint-disable-line react-hooks/exhaustive-deps
   // Drawing tab the ENGRAVETEXT studio was opened on: its "open drawing" row only acts on that tab.
   const [engraveTabId, setEngraveTabId] = useState<string | null>(null);
   // Drawing tab the AI → Laser studio was opened on: "Back to the studio" returns to it.
   const [aiLaserTabId, setAiLaserTabId] = useState<string | null>(null);
+  const returnToAiLaserTab = () => {
+    if (aiLaserTabId === null || aiLaserTabId === currentTabIdRef.current) return;
+    const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
+    if (index >= 0) {
+      setActiveTabIdx(index);
+      return;
+    }
+    // Its drawing was closed meanwhile: the studio now works on the open drawing — say so (council R2).
+    setAiLaserTabId(currentTabIdRef.current);
+    setFileNotice(trUi('The drawing the AI → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.', uiLang));
+  };
   const [dialogTab, setDialogTab] = useState<string | undefined>(undefined);
   useEffect(() => {
     notifyActiveCommandChanged(activeCommand?.name ?? null);
@@ -11411,10 +11419,7 @@ export const App: React.FC = () => {
           onPeekChange={(peeking) => {
             // Back to the studio after switching drawing tab while it stepped aside: return to the drawing it
             // was opened on, so Apply never writes into another tab (council R1).
-            if (!peeking && aiLaserTabId !== null && aiLaserTabId !== currentTabIdRef.current) {
-              const index = tabsRef.current.findIndex((t) => t.tabId === aiLaserTabId);
-              if (index >= 0) setActiveTabIdx(index);
-            }
+            if (!peeking) returnToAiLaserTab();
             setAiLaserParked(peeking);
             setDialog(peeking ? null : 'aiToLaser');
           }}

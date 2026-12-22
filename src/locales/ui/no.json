@@ -4318,5 +4318,7 @@
   "Found, but this rule is turned off for this file (Exceptions for this file) — it will not be repaired.": "Funnet, men regelen er slått av for denne filen (Unntak for denne filen) — det blir ikke reparert.",
   "Redone — the result is in the drawing again (Ctrl+Z undoes it).": "Gjentatt — resultatet er i tegningen igjen (Ctrl+Z angrer).",
   "The drawing has changed since the studio read it (another file was applied, or it was edited). Close the studio and open AI → Laser again to prepare the drawing as it is now.": "Tegningen er endret siden studioet leste den (en annen fil er utført, eller den er redigert). Lukk studioet, og åpne AI → Laser igjen for å klargjøre tegningen slik den er nå.",
-  "AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "AI → Laser: utført på tegningen — rød = CUT, blå = SCORE, grønn = ENGRAVE. Ctrl+Z angrer."
+  "AI → Laser: applied to the drawing — red = CUT, blue = SCORE, green = ENGRAVE. Ctrl+Z undoes it.": "AI → Laser: utført på tegningen — rød = CUT, blå = SCORE, grønn = ENGRAVE. Ctrl+Z angrer.",
+  "Removes double cuts and fuses crossing closed CUT contours (Boolean union) so the laser never cuts twice or slices through the part.": "Fjerner doble kutt og slår sammen kryssende lukkede CUT-konturer (boolsk union), slik at laseren aldri skjærer to ganger eller gjennom delen.",
+  "The drawing the AI → Laser studio was opened on has been closed — Apply now adds to the drawing that is open now. Ctrl+Z undoes it.": "Tegningen AI → Laser-studioet ble åpnet på, er lukket — Utfør legger nå til i tegningen som er åpen nå. Ctrl+Z angrer."
 }
