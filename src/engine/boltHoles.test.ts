@@ -92,7 +92,7 @@ describe('BOLTHOLES command', () => {
     expect(state.prompt).toContain('the center bore is left out of the pitch circle');
     expect(state.options.find((o) => o.keyword === 'BOTH')?.pressed).toBe(true);
     expect(state.promptDa).toBe('BOLTHOLES Forhåndsvisning · 9 huller · Centermærker + delecirkel Ø150 gennem 8 huller (8 × 45°) · ' +
-      'centerboringen er ikke med i delecirklen · 1 cirkel har samme centrum som et andet hul og tælles med det · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
+      'centerboringen er ikke med i delecirklen · 1 cirkel har samme centrum som et andet hul og får samme centermærke · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
     // Live preview: 9 crosses (2 lines each) + the pitch circle, shown without a cursor.
     const preview = computeCommandPreview(state, null, doc);
     expect(preview.entities).toHaveLength(19);
@@ -337,7 +337,36 @@ describe('BOLTHOLES names the right hole and explains shared centers (User Test 
     const doc = flange();
     const state = startCommand('BOLTHOLES', doc, new Set(doc.entities.map((e) => e.id))).nextState!;
     expect(state.prompt).toContain('· 9 holes ·');
-    expect(state.prompt).toContain('1 circle has the same center as another hole and is counted with it');
-    expect(state.promptDa).toContain('1 cirkel har samme centrum som et andet hul og tælles med det');
+    expect(state.prompt).toContain('1 circle shares its center with another hole and gets the same center mark');
+    expect(state.promptDa).toContain('1 cirkel har samme centrum som et andet hul og får samme centermærke');
+  });
+});
+
+describe('BOLTHOLES keeps the choice through Pick holes (User Test r3)', () => {
+  it('Pitch circle stays chosen after Pick holes, a 4th hole and Enter', () => {
+    const doc = flange();
+    const start = startCommand('BOLTHOLES', doc, new Set(['h0', 'h2', 'h4'])).nextState!;
+    const pitchOnly = handleCommandInput(start, 'CIRCLE', doc, null, 1).nextState!;
+    let pick = handleCommandInput(pitchOnly, 'PICK', doc, null, 1).nextState!;
+    expect(pick.mode).toBe('SELECT');
+    const h6 = doc.entities.find((e) => e.id === 'h6') as CircleEntity;
+    pick = handleCommandPoint(pick, { x: h6.center.x + h6.radius, y: h6.center.y }, doc, 0.5).nextState!;
+    const preview = handleCommandInput(pick, '', doc, null, 1).nextState!;
+    expect(preview.entityIds).toHaveLength(4);
+    expect(preview.options.find((o) => o.keyword === 'CIRCLE')?.pressed).toBe(true);
+    expect(preview.prompt).toContain('· Pitch circle Ø150 through 4 holes');
+    const res = handleCommandInput(preview, '', doc, null, 1);
+    const out = added(doc, apply(doc, res));
+    expect(out).toHaveLength(1);
+    expect(out[0].type).toBe('circle');
+  });
+
+  it('says in the preview when everything is already in the drawing', () => {
+    const doc = flange();
+    const ids = new Set(holeIds(doc));
+    const once = apply(doc, handleCommandInput(startCommand('BOLTHOLES', doc, ids).nextState!, '', doc, null, 1));
+    const again = startCommand('BOLTHOLES', once, ids).nextState!;
+    expect(again.prompt).toContain('Nothing to add: These center marks and the pitch circle are already in the drawing.');
+    expect(again.promptDa).toContain('Intet at tilføje: Disse centermærker og delecirklen findes allerede i tegningen.');
   });
 });

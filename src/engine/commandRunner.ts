@@ -177,7 +177,7 @@ import {
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
-import { BOLTHOLES_CMD, startBoltHoles } from './boltHoles';
+import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -5917,6 +5917,7 @@ function handleCommandInputInner(
         const promptDa = 'BOLTHOLES: Klik på kanten af hvert hul, eller træk en ramme om hullerne, og tryk Enter (Esc annullerer):';
         return { nextState: { ...state, prompt, promptDa }, logs: ['BOLTHOLES: Select at least one circle.'] };
       }
+      if (state.name === BOLTHOLES_CMD) return boltHolesPicked(state, doc, chosen);
       if (state.name === 'GROUP' && chosen.size < 2) {
         const prompt = 'GROUP Select at least two objects, then press Enter:';
         return { nextState: { ...state, prompt }, logs: [prompt] };

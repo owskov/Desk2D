@@ -307,9 +307,11 @@ function holesWord(n: number, da = false) {
   return `${n} hole${n === 1 ? '' : 's'}`;
 }
 
-function pickHoles(ids: readonly string[] = [], note?: string): CommandActionResult {
+function pickHoles(ids: readonly string[] = [], note?: string, mode?: BoltHoleMode): CommandActionResult {
   const res = createVerbFirstPickState(BOLTHOLES_CMD, 'the holes', note, ids);
   if (res.nextState) {
+    // Pick holes keeps the chosen Both / Center marks / Pitch circle, like clicking a hole in the preview (User Test r3).
+    if (mode) res.nextState.pendingText = mode;
     res.nextState.prompt = 'BOLTHOLES: Click the edge of each hole or drag a box around the holes, then press Enter:';
     res.nextState.promptDa = 'BOLTHOLES: Klik på kanten af hvert hul, eller træk en ramme om hullerne, og tryk Enter:';
   }
@@ -348,12 +350,16 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   // Circles with the same center (a bore and the outline around it) count as one hole; say so (User Test r2).
   const shared = circles.filter((c) => c.radius > 0).length - centers.length;
   if (shared) {
-    notes.push(`${shared} ${shared === 1 ? 'circle has' : 'circles have'} the same center as another hole and ${shared === 1 ? 'is' : 'are'} counted with it`);
-    notesDa.push(`${shared} ${shared === 1 ? 'cirkel har' : 'cirkler har'} samme centrum som et andet hul og tælles med det`);
+    notes.push(`${shared} ${shared === 1 ? 'circle shares its' : 'circles share their'} center with another hole and ${shared === 1 ? 'gets' : 'get'} the same center mark`);
+    notesDa.push(`${shared} ${shared === 1 ? 'cirkel har' : 'cirkler har'} samme centrum som et andet hul og får samme centermærke`);
   }
   if (ignored) {
     notes.push(`${ignored} object${ignored === 1 ? '' : 's'} that ${ignored === 1 ? 'is' : 'are'} not a circle ignored`);
     notesDa.push(`${ignored} ${ignored === 1 ? 'objekt, der ikke er en cirkel, er' : 'objekter, der ikke er cirkler, er'} sprunget over`);
+  }
+  if (!plan.entities.length && (mode === 'marks' || pitch.ok)) {
+    notes.push(`Nothing to add: ${ALREADY[mode]}`);
+    notesDa.push(`Intet at tilføje: ${danishBoltHolesText(ALREADY[mode]) ?? ALREADY[mode]}`);
   }
   const layerProblem = centerLayerProblem(doc);
   if (layerProblem) {
@@ -395,6 +401,12 @@ const ALREADY: Record<BoltHoleMode, string> = {
   circle: 'This pitch circle is already in the drawing.',
 };
 
+/** Enter in the pick step: the preview for the picked holes, with the mode chosen before Pick holes. */
+export function boltHolesPicked(state: ActiveCommandState, doc: CadDocument, ids: ReadonlySet<string>): CommandActionResult {
+  const kept = state.pendingText === 'marks' || state.pendingText === 'circle' || state.pendingText === 'both' ? state.pendingText : undefined;
+  return startBoltHoles(doc, ids, kept);
+}
+
 function currentMode(state: ActiveCommandState): BoltHoleMode {
   return state.pendingText === 'marks' || state.pendingText === 'circle' ? state.pendingText : 'both';
 }
@@ -434,7 +446,7 @@ export function boltHolesInput(state: ActiveCommandState, input: string, doc: Ca
   const k = input.trim().toUpperCase();
   const ids = new Set(state.entityIds ?? []);
   if (k === 'CANCEL') return { nextState: null, selection: new Set(), logs: ['BOLTHOLES: Cancelled. Nothing added.'] };
-  if (k === 'PICK') return pickHoles(state.entityIds);
+  if (k === 'PICK') return pickHoles(state.entityIds, undefined, currentMode(state));
   if (k === 'BOTH' || k === 'B') return startBoltHoles(doc, ids, 'both');
   if (k === 'MARKS' || k === 'M') return startBoltHoles(doc, ids, 'marks');
   if (k === 'CIRCLE' || k === 'C') return startBoltHoles(doc, ids, 'circle');
@@ -451,7 +463,7 @@ export function boltHolesPoint(state: ActiveCommandState, worldPt: Point2D, doc:
   if (ids.has(hit.id)) ids.delete(hit.id);
   else ids.add(hit.id);
   if (!collectHoleCircles(doc, ids).circles.length) {
-    return pickHoles([], 'BOLTHOLES: No holes left. Click the holes, then press Enter.');
+    return pickHoles([], 'BOLTHOLES: No holes left. Click the holes, then press Enter.', mode);
   }
   return startBoltHoles(doc, ids, mode);
 }
