@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument, type CadEntity } from './index';
-import { matchesSavedCopy, noteFileWrite, sameDrawingContent, withSavedCopies, type SavedDrawingCopy } from './savedDrawing';
+import { fileWriteSeq, matchesSavedCopy, noteFileWrite, sameDrawingContent, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from './savedDrawing';
 
 interface Tab {
   tabId: string;
@@ -106,6 +106,55 @@ describe('unsaved mark after Undo and Redo', () => {
     const [restored] = withSavedCopies([{ ...opened('i.f2d')[0], savedCopy: undefined, dirty: true }]);
     expect(restored.savedCopy).toBeUndefined();
     expect(matchesSavedCopy(restored)).toBe(false);
+  });
+});
+
+describe('a download confirmed after later edits', () => {
+  // Save downloads the drawing; the user undoes, confirms the download, then redoes back to what was downloaded.
+  it('makes the downloaded drawing the reference, so Redo back to it clears the mark', () => {
+    let tabs = opened('d1.f2d');
+    tabs = apply(tabs, 'd1.f2d', edit);
+    const downloaded = tab(tabs, 'd1.f2d').doc;
+    noteFileWrite('d1.f2d');
+    const seq = fileWriteSeq();
+    tabs = apply(tabs, 'd1.f2d', undo);
+    expect(tab(tabs, 'd1.f2d').dirty).toBe(true);
+    tabs = apply(tabs, 'd1.f2d', t => withConfirmedCopy(t, downloaded, 'd1.f2d', seq));
+    expect(tab(tabs, 'd1.f2d').dirty).toBe(true);
+    tabs = apply(tabs, 'd1.f2d', redo);
+    expect(tab(tabs, 'd1.f2d').dirty).toBe(false);
+    tabs = apply(tabs, 'd1.f2d', undo);
+    expect(tab(tabs, 'd1.f2d').dirty).toBe(true);
+  });
+
+  it('clears the mark at once when the drawing is already back at the download', () => {
+    let tabs = opened('d2.f2d');
+    tabs = apply(tabs, 'd2.f2d', edit);
+    const downloaded = tab(tabs, 'd2.f2d').doc;
+    noteFileWrite('d2.f2d');
+    const seq = fileWriteSeq();
+    tabs = apply(tabs, 'd2.f2d', undo);
+    tabs = apply(tabs, 'd2.f2d', redo);
+    expect(tab(tabs, 'd2.f2d').dirty).toBe(true);
+    tabs = apply(tabs, 'd2.f2d', t => withConfirmedCopy(t, downloaded, 'd2.f2d', seq));
+    expect(tab(tabs, 'd2.f2d').dirty).toBe(false);
+  });
+
+  it('is not trusted after a later write to the same file, another file name or an open block editor', () => {
+    let tabs = opened('d3.f2d');
+    tabs = apply(tabs, 'd3.f2d', edit);
+    const downloaded = tab(tabs, 'd3.f2d').doc;
+    noteFileWrite('d3.f2d');
+    const seq = fileWriteSeq();
+    noteFileWrite('D3.F2D');
+    tabs = apply(tabs, 'd3.f2d', undo);
+    tabs = apply(tabs, 'd3.f2d', t => withConfirmedCopy(t, downloaded, 'd3.f2d', seq));
+    tabs = apply(tabs, 'd3.f2d', redo);
+    expect(tab(tabs, 'd3.f2d').dirty).toBe(true);
+    const t = tab(tabs, 'd3.f2d');
+    expect(withConfirmedCopy(t, t.doc, 'other.f2d', fileWriteSeq())).toBe(t);
+    const bedit = { ...t, beditSession: { dirty: false } };
+    expect(withConfirmedCopy(bedit, t.doc, 'd3.f2d', fileWriteSeq())).toBe(bedit);
   });
 });
 

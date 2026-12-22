@@ -6459,6 +6459,8 @@ html, body, #root {
 }
 
 .sw-update-banner__btn {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 5px 10px;
   border-radius: 5px;
   border: 1px solid var(--border-bright);

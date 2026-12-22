@@ -260,7 +260,7 @@ import {
 } from '@core/memoryGuard';
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import { autosaveRevisionsOf, recordAutosavedRevisions, applyDrawingSave, canCloseSavedTabs, type DrawingSave } from '@core/tabSaveState';
-import { matchesSavedCopy, noteFileWrite, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
+import { fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -428,6 +428,33 @@ import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import { trBi } from '@core/i18n';
+
+/**
+ * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
+ * callback would keep its whole render, and with it drawings closed meanwhile, in memory.
+ */
+interface PendingDownload {
+  notice: string;
+  saves: DrawingSave[];
+  /** The drawing each save wrote, by tab id: a confirmation still counts when later edits are undone. */
+  docs: Map<string, CadDocument>;
+  /** File-write counter right after the download. */
+  writeSeq: number;
+  progress?: Parameters<typeof progress>[0];
+}
+interface DownloadToVerify {
+  saves: DrawingSave[];
+  docs: Array<[string, CadDocument]>;
+  progress?: Parameters<typeof progress>[0];
+  /** Replaces the standard question, e.g. when some drawings of the download were copied with conversions. */
+  notice?: string;
+}
+
+/** The save keys without the drawing itself. */
+function lightDrawingSave(save: DrawingSave): DrawingSave {
+  const { tabId, dirty, editRevision, sourceFileName, beditSession } = save.snapshot;
+  return { ...save, snapshot: { tabId, dirty, editRevision, sourceFileName, beditSession: beditSession?.dirty ? { dirty: true } : null } };
+}
 
 /** A DXF import shows its progress banner (with Cancel) only once it has run this long. */
 const IMPORT_BANNER_DELAY_MS = 300;
@@ -3907,16 +3934,21 @@ export const App: React.FC = () => {
   }, []);
 
   // The download event is not a disk-write receipt. Only the user can verify a plain browser download.
-  // A plain Save asks in a notice that stays until the user answers; `onVerified` settles the save then.
-  const [downloadToVerify, setDownloadToVerify] = useState<{ notice: string; verify: () => void } | null>(null);
-  const checkDownload = useCallback((name: string, closing: boolean, rename = false, onVerified?: () => void) => {
+  // A plain Save asks in a notice that stays until the user answers; `verify` is settled if the user confirms.
+  const [downloadToVerify, setDownloadToVerify] = useState<PendingDownload | null>(null);
+  const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
     const da = uiLang === 'da';
     const message = da
       ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
       : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
     if (!closing && !rename) {
-      const notice = message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang));
-      setDownloadToVerify(onVerified ? { notice, verify: onVerified } : null);
+      const notice = verify?.notice ?? (verify
+        ? (da ? 'Er “' + name + '” hentet til din mappe? Stjernen * forsvinder, når du bekræfter.'
+          : 'Did “' + name + '” finish downloading to your folder? The * mark clears when you confirm.')
+        : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
+      setDownloadToVerify(verify ? {
+        notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
+      } : null);
       setFileNotice(notice);
       return Promise.resolve(false);
     }
@@ -3929,9 +3961,6 @@ export const App: React.FC = () => {
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
   }, [uiLang]);
-
-  const downloadOutdatedNotice = useCallback(() => trBi("The drawing changed after this download. Save again.",
-    "Tegningen er ændret efter denne download. Gem igen.", uiLang), [uiLang]);
 
   const settleDrawingSaves = useCallback((receipts: DrawingSave[]) => {
     const byId = new Map(receipts.map(r => [r.snapshot.tabId, r]));
@@ -3949,6 +3978,31 @@ export const App: React.FC = () => {
     }
     return settled === receipts.length && settled > 0;
   }, [reconcileInstanceAutosaveForTabs]);
+
+  // The user confirmed a plain download. Tabs unchanged since are saved; a tab edited since keeps its mark, but the
+  // download becomes its saved copy, so Undo or Redo back to the downloaded drawing clears the mark.
+  const confirmDownload = useCallback((pending: PendingDownload) => {
+    const byId = new Map(pending.saves.map(r => [r.snapshot.tabId, r]));
+    let settled = false;
+    let changed = false;
+    const updated = tabsRef.current.map(t => {
+      const r = byId.get(t.tabId);
+      if (!r || !r.lossless) return t;
+      if (t.editRevision === r.snapshot.editRevision) {
+        const next = applyDrawingSave(t, r);
+        if (next !== t) settled = true;
+        return next;
+      }
+      const doc = pending.docs.get(t.tabId);
+      const next = doc && t.sourceFileName === r.snapshot.sourceFileName ? withConfirmedCopy(t, doc, r.fileName, pending.writeSeq) : t;
+      if (next.dirty) changed = true;
+      return next;
+    });
+    flushSync(() => setTabs(updated));
+    reconcileInstanceAutosaveForTabs(updated);
+    if (settled && pending.progress) progress(pending.progress);
+    if (changed) setFileNotice(trBi("The drawing changed after this download. Save again.", "Tegningen er ændret efter denne download. Gem igen.", uiLang));
+  }, [reconcileInstanceAutosaveForTabs, uiLang]);
 
   // Serializing an old revision may take longer than serializing a newer one. Do not let an old
   // save overtake a new one, or let a second close request replace a pending download question.
@@ -4168,10 +4222,10 @@ export const App: React.FC = () => {
         saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
       }
 
-      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, () => {
-        if (settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed: true, lossless }])) {
-          if (target.dirty) progress(target.example ? 'exercise' : 'result');
-        } else setFileNotice(downloadOutdatedNotice());
+      const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
+        saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless }],
+        docs: [[target.tabId, targetDoc]],
+        progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
       }));
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
@@ -4181,16 +4235,16 @@ export const App: React.FC = () => {
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       appendLogs(saveLogs);
       if (!lossless && saveFormat === 'dwg' && !snapshotBedit?.dirty) {
-        setFileNotice(trBi("DWG copy created with conversions. See command history for details. Save as .f2d to keep all drawing data.",
-          "DWG-kopien er konverteret. Se detaljer i kommandohistorikken. Gem som .f2d for at bevare alle tegningsdata.", uiLang));
-      } else if (!lossless) setFileNotice(trBi("The copy omits changes. Finish any block edits and save as .f2d.", "Kopien indeholder ikke alle ændringer. Afslut evt. blokredigering og gem som .f2d.", uiLang));
+        setFileNotice(trBi("DWG copy created with conversions (see command history). The tab stays marked * until you save as .f2d.",
+          "DWG-kopien er konverteret (se kommandohistorikken). Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang));
+      } else if (!lossless) setFileNotice(trBi("The copy omits changes, so the tab stays marked *. Finish any block edits and save as .f2d.", "Kopien indeholder ikke alle ændringer, så fanen forbliver markeret *. Afslut evt. blokredigering og gem som .f2d.", uiLang));
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
         setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
       }
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, downloadOutdatedNotice, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave],
   );
 
   const askHiddenDwgExport = useCallback(
@@ -4668,6 +4722,7 @@ export const App: React.FC = () => {
       if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
       const complete = artifacts.every(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
       let confirmed = false;
+      let partialVerify = false;
       let destination: string;
       if (options?.folder && supportsSaveToDirectoryPicker()) {
         const picker = (window as unknown as {
@@ -4688,15 +4743,24 @@ export const App: React.FC = () => {
         if (!result.saved) throw new Error(result.error ?? 'Could not write file.');
         recordUsageFileExport(output.fileName);
         destination = result.path ? basenameFromPath(result.path) : output.fileName;
+        // Drawings copied in full can be confirmed after a plain download; converted ones stay marked.
+        const verifiable = artifacts.filter(a => !a.notices.length && !snapshots[a.tabIndex].beditSession?.dirty);
+        const verify = (list: typeof artifacts, notice?: string): DownloadToVerify | undefined => options?.preserveRecovery ? undefined : {
+          saves: list.map(a => {
+            const snapshot = snapshots[a.tabIndex];
+            return { snapshot, fileName: snapshot.sourceFileName ?? a.fileName, confirmed: true, lossless: true };
+          }),
+          docs: list.map(a => [snapshots[a.tabIndex].tabId, sources[a.tabIndex].doc]),
+          notice,
+        };
         confirmed = result.via !== 'browser' ||
-          (complete && await checkDownload(destination, Boolean(options?.closing), false, options?.preserveRecovery ? undefined : () => {
-            const saves = artifacts.map(a => {
-              const snapshot = snapshots[a.tabIndex];
-              return { snapshot, fileName: snapshot.sourceFileName ?? a.fileName, confirmed: true, lossless: !a.notices.length };
-            });
-            const pending = saves.filter(r => r.snapshot.dirty);
-            if (!settleDrawingSaves(saves) && pending.length) setFileNotice(downloadOutdatedNotice());
-          }));
+          (complete && await checkDownload(destination, Boolean(options?.closing), false, verify(artifacts)));
+        if (result.via === 'browser' && !complete && !options?.closing && !arrayNotice && verifiable.length && !options?.preserveRecovery) {
+          partialVerify = true;
+          void checkDownload(destination, false, false, verify(verifiable, uiLang === 'da'
+            ? 'Er “' + destination + '” hentet? Bekræft for de fuldt kopierede tegninger. Konverterede forbliver markeret *.'
+            : 'Did “' + destination + '” finish downloading? Confirm for the drawings copied in full. Converted ones stay marked *.'));
+        }
       }
       notifyDesktopNudgeSaveOrExport();
       progress(confirmed?'export_ok':'download_start');
@@ -4704,7 +4768,7 @@ export const App: React.FC = () => {
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => a.notices.map(n => a.fileName + ': ' + n)).slice(0, 3)]);
       if (arrayNotice) setFileNotice(arrayNotice);
-      else if (!complete) setFileNotice(artifacts.some(a => snapshots[a.tabIndex].beditSession?.dirty)
+      else if (!complete && !partialVerify) setFileNotice(artifacts.some(a => snapshots[a.tabIndex].beditSession?.dirty)
         ? trBi("The copy omits changes. Finish block edits and save as .f2d.", "Nogle ændringer mangler i kopien. Afslut blokredigering og gem som .f2d.", uiLang)
         : trBi("Some drawing data was converted or omitted. Save as .f2d to keep it.", "Nogle tegningsdata blev konverteret eller udeladt. Gem som .f2d for at bevare dem.", uiLang));
       if (options?.preserveRecovery) return confirmed && complete;
@@ -4724,7 +4788,7 @@ export const App: React.FC = () => {
       appendLogs([message]);
       return false;
     }
-  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, downloadOutdatedNotice, confirmArrayCopy, stopHiddenDwgSave]);
+  }), [runSave, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, confirmArrayCopy, stopHiddenDwgSave]);
 
   const handleSaveAllToFolder = useCallback(() => handleSaveAll({ folder: true }), [handleSaveAll]);
 
@@ -4892,8 +4956,13 @@ export const App: React.FC = () => {
   const showingWelcome = welcome && !dialog && (welcome.manual || (startupReady && !activeCommand &&
     tabs.length === 1 && currentTab.tabId === initialTabId && !currentTab.dirty));
   const pauseUpdateNotice = fileNotice === updatedNotice && (!startupReady || showingWelcome || !!dialog);
-  // A download that waits for the user's answer keeps its notice until the user answers it.
+  // A download that waits for the user's answer keeps its notice until the user answers it. The question goes
+  // away with its notice or when all its drawings are closed, so it never keeps a closed drawing in memory.
   const verifyingDownload = !!downloadToVerify && fileNotice === downloadToVerify.notice;
+  useEffect(() => {
+    if (downloadToVerify && (fileNotice !== downloadToVerify.notice ||
+        !downloadToVerify.saves.some(r => tabs.some(t => t.tabId === r.snapshot.tabId)))) setDownloadToVerify(null);
+  }, [downloadToVerify, fileNotice, tabs]);
   useEffect(() => (fileNotice && !checkingSave && !pauseUpdateNotice && !verifyingDownload ? clearNoticeAfter(setFileNotice, 7000) : undefined),
     [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
 
@@ -10269,10 +10338,10 @@ export const App: React.FC = () => {
                           const pending = downloadToVerify;
                           setDownloadToVerify(null);
                           setFileNotice(null);
-                          pending?.verify();
+                          if (pending) confirmDownload(pending);
                         }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
                     )}
-                    <button type="button" className="sw-update-banner__btn" onClick={() => setFileNotice(null)}>
+                    <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); setDownloadToVerify(null); }}>
                       {verifyingDownload ? trBi("Not verified", "Ikke bekræftet", uiLang) : 'OK'}
                     </button>
                   </div>

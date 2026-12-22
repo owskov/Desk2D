@@ -37,6 +37,11 @@ export function noteFileWrite(...names: ReadonlyArray<string | null | undefined>
   for (const name of names) if (name) lastWriteByName.set(fileKey(name), writeSeq);
 }
 
+/** The file-write counter now: a later write to the same file name makes a copy taken now untrusted. */
+export function fileWriteSeq(): number {
+  return writeSeq;
+}
+
 function writtenSince(name: string | undefined, seq: number): boolean {
   return Boolean(name) && (lastWriteByName.get(fileKey(name!)) ?? 0) > seq;
 }
@@ -121,4 +126,15 @@ export function matchesSavedCopy(tab: SavedCopyTab): boolean {
   if (!copy || tab.beditSession || copy.fileName !== tab.sourceFileName) return false;
   if (writtenSince(copy.fileName, copy.writeSeq)) return false;
   return sameDrawingContent(copy.doc, tab.doc);
+}
+
+/**
+ * The user confirmed that the file `fileName` holds `doc` (a download they checked after editing on). That file
+ * becomes the tab's saved copy, so Undo or Redo back to `doc` clears the mark. `seq` is the write counter right
+ * after that file was written; any later write to the same name makes the copy untrusted again.
+ */
+export function withConfirmedCopy<T extends SavedCopyTab>(tab: T, doc: CadDocument, fileName: string, seq: number): T {
+  if (tab.beditSession || tab.sourceFileName !== fileName) return tab;
+  const next: T = { ...tab, savedCopy: { doc, fileName, writeSeq: seq } };
+  return tab.dirty && matchesSavedCopy(next) ? { ...next, dirty: false } : next;
 }
