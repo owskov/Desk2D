@@ -46,7 +46,9 @@
     "cookies": "Cookie Policy",
     "tryOnline": "Launch App",
     "download": "Download",
-    "preReleaseCta": "Release status"
+    "preReleaseCta": "Release status",
+    "langSelf": "English",
+    "moreLanguages": "More languages"
   },
   "meta": {
     "homeTitle": "Desk2D — Free 2D CAD in Browser & Desktop (DWG & DXF)",
@@ -945,6 +947,7 @@
     "priceVal": "Free",
     "sheet": "Sheet",
     "backTop": "Back to top ↑",
+    "languages": "Languages",
     "sourceCode": "Source repository",
     "browserSourceCode": "Browser source (GPL-3.0)",
     "winSourceCode": "Desktop source (GPL-3.0)",

@@ -133,6 +133,25 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download', 'lang_switch'
   assert.equal(rec.lang, 'zh');
   assert.equal(rec.event, event);
 }
+// German, Spanish and Brazilian Portuguese introduction pages store their primary language.
+for (const [pagePath, lang] of [['/de/', 'de'], ['/es/', 'es'], ['/pt-br/', 'pt']]) {
+  const track = pagePath.slice(1, -1);
+  for (const [event, label] of [['pageview', ''], ['cta_launch_app', `${track}-browser`], ['cta_download', `${track}-windows`], ['lang_switch', 'tr']]) {
+    const bucket = makeMockBucket();
+    const request = new Request('https://desk2d.com/api/track', {
+      method: 'POST',
+      headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event, path: `${pagePath}?private=1`, lang, label }),
+    });
+    const res = await onRequestPost({ request, env: { FEEDBACK_BUCKET: bucket } });
+    assert.equal(res.status, 202);
+    const [rec] = bucket.items.values();
+    assert.equal(rec.path, pagePath);
+    assert.equal(rec.lang, lang);
+    assert.equal(rec.event, event);
+    if (label) assert.equal(rec.label, label);
+  }
+}
 // The page's own language tag is not a stored language value.
 {
   const bucket = makeMockBucket();
@@ -670,9 +689,10 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download', 'lang_switch'
     'utf8',
   );
 
-  const runAnalytics = ({ search = '', hash = '', webdriver = false, cookieMap = new Map([['d2d_consent', 'analytics:1']]) } = {}) => {
+  const runAnalytics = ({ search = '', hash = '', webdriver = false, cookieMap = new Map([['d2d_consent', 'analytics:1']]), lang = 'en' } = {}) => {
     let beaconCalls = 0;
     let fetchCalls = 0;
+    const payloads = [];
     const doc = {
       get cookie() {
         return [...cookieMap.entries()].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('; ');
@@ -687,7 +707,7 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download', 'lang_switch'
         else cookieMap.set(k, v);
       },
       referrer: '',
-      documentElement: { lang: 'en' },
+      documentElement: { lang },
       head: { appendChild: () => {} },
       querySelector: () => null,
       querySelectorAll: () => [],
@@ -704,20 +724,31 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download', 'lang_switch'
       },
       navigator: {
         webdriver,
-        sendBeacon: () => {
+        sendBeacon: (url, data) => {
           beaconCalls += 1;
+          payloads.push(data);
           return true;
         },
       },
       document: doc,
-      fetch: () => {
+      fetch: (url, init) => {
         fetchCalls += 1;
+        payloads.push(init?.body);
         return Promise.resolve({ ok: true });
       },
     };
     vm.runInNewContext(scriptSrc, sandbox);
-    return { beaconCalls, fetchCalls, cookieMap };
+    return { beaconCalls, fetchCalls, cookieMap, payloads };
   };
+
+  // The pageview carries the page's primary language subtag (the endpoint keeps only known values).
+  for (const [docLang, expected] of [['en', 'en'], ['da', 'da'], ['tr', 'tr'], ['zh-Hans', 'zh'], ['de', 'de'], ['es', 'es'], ['pt-BR', 'pt'], ['', 'en']]) {
+    const run = runAnalytics({ lang: docLang });
+    assert.equal(run.payloads.length, 1, `one pageview for lang="${docLang}"`);
+    const body = run.payloads[0];
+    const text = typeof body === 'string' ? body : await body.text();
+    assert.equal(JSON.parse(text).lang, expected, `lang="${docLang}" is sent as ${expected}`);
+  }
 
   // Normal consented visitor sends 1 pageview beacon
   const normal = runAnalytics();
@@ -760,4 +791,4 @@ for (const event of ['pageview', 'cta_launch_app', 'cta_download', 'lang_switch'
   assert.deepEqual(Object.keys([...bucket.items.values()][0]).sort(),['channel','country','counts','day','event','schema']);
   assert.equal((await post({purpose:'work',sector:'metal',counts:{answer:1}})).status,202);
 }
-console.log('✔ /api/track function tests passed (including Turkish and Simplified Chinese landing events)');
+console.log('✔ /api/track function tests passed (including the introduction pages: TR, ZH, DE, ES, PT-BR)');

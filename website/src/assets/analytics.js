@@ -16,8 +16,8 @@
   const statusEl = document.querySelector('[data-cookie-status]');
   const endpoint = banner?.dataset.trackEndpoint || '/api/track';
   const cfToken = (banner?.dataset.cfToken || '').trim();
-  const docLang = document.documentElement.lang;
-  const pageLang = docLang === 'zh-Hans' ? 'zh' : ['da', 'tr'].includes(docLang) ? docLang : 'en';
+  // The primary language subtag of the page (en, da, tr, zh-Hans → zh, pt-BR → pt). The endpoint keeps only known values.
+  const pageLang = String(document.documentElement.lang || 'en').toLowerCase().split('-')[0] || 'en';
 
   const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
 

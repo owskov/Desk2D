@@ -1716,6 +1716,13 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .tr-bar nav:first-of-type { gap: 24px; }
 .tr-bar nav:first-of-type a { display: inline-flex; align-items: center; min-height: 36px; }
 .tr-start { margin-top: 24px; }
+.tr-langs { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
+.tr-langs__heading { margin: 0; font-size: .75rem; letter-spacing: .06rem; text-transform: uppercase; color: var(--nds-text-muted); font-weight: 500; }
+.tr-langs ul { display: flex; flex-wrap: wrap; gap: 0 18px; list-style: none; margin: 0; padding: 0; }
+.tr-langs a, .tr-langs__current { display: inline-flex; align-items: center; min-height: 36px; }
+.tr-langs a { color: var(--nds-text-secondary); text-decoration: none; }
+.tr-langs a:hover { text-decoration: underline; }
+.tr-langs__current { color: var(--nds-text-primary); font-weight: 600; }
 .tr-bar nav:first-of-type a { text-decoration: none; color: var(--nds-text-secondary); }
 .tr-bar nav:first-of-type a:hover { text-decoration: underline; }
 .tr-hero, .tr-section, .tr-page footer { border-top: 1px solid var(--nds-border-default); }
@@ -1785,13 +1792,14 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .topbar__lang--zh, .zh-page { font-family: "Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif; }
 .zh-page .tr-hero h1, .zh-page .tr-section h2 { letter-spacing: 0; line-height: 1.25; }
 .zh-page .tr-intro, .zh-page .tr-section p { line-height: 1.75; }
-/* Room for the fourth language link in the top bar. The links stay in the menu and footer. */
+/* Room for the language links in the top bar. The links stay in the menu and footer. */
 @media (max-width: 480px) {
   .topbar .brand-lockup__name { display: none; }
 }
-@media (max-width: 374px) {
-  .topbar__actions .topbar__lang[hreflang="tr"], .topbar__actions .topbar__lang--zh { display: none; }
-}
+/* EN/DA top bar: one globe link to the footer list of all languages, so more introduction pages fit. */
+.topbar__lang--more { padding-inline: 9px; }
+.topbar__lang--more svg { width: 17px; height: 17px; }
+.site-footer__current { display: inline-flex; align-items: center; min-height: 32px; padding: 3px 2px; font-size: 0.90625rem; color: var(--nds-text-primary); font-weight: 600; }
 @media (min-width: 1261px) {
   .topbar__lang .lang-name { display: none; }
   .topbar__lang .lang-code { display: inline; }
@@ -1807,3 +1815,10 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .zh-page .tr-hero h1 { word-break: keep-all; }
 .zh-page p, .zh-page h2 { text-wrap: pretty; }
 .zh-page .cookie-dialog__policy { font-family: inherit; }
+/* Introduction pages: the language bar lists every page. On phones the chips are narrower and the brand shows only
+   its mark, so the bar keeps the same height as with four languages. */
+@media (max-width: 560px) {
+  .tr-bar nav:last-of-type { gap: 4px; }
+  .tr-bar nav:last-of-type .topbar__lang { padding-inline: 6px; }
+  .tr-page header.tr-bar .brand-lockup__name { display: none; }
+}

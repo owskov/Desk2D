@@ -1,6 +1,7 @@
 // Zero-dependency HTML page renderer for desk2d.com (EN at /, DA at /da/).
 // Scandinavian editorial architecture (NDS v2.0): responsive sticky/rope topbar,
 // 12-column editorial hero, sticky side-index bands, bento captures, multi-column footer.
+import { INTRO_LANGUAGES } from './intro-languages.mjs';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -170,6 +171,7 @@ const STORE_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true
 const PLATFORM_DL_ICON = `<svg class="platform-link__icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="11" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 6.8v4.4L12.3 9z" fill="currentColor"/><path d="M6.5 17h7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const GLOBE_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 10h14.5M10 2.75c2 2 3 4.4 3 7.25s-1 5.25-3 7.25c-2-2-3-4.4-3-7.25s1-5.25 3-7.25z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
 const KEYCAPS = [
   ['L', 'LINE'], ['PL', 'PLINE'], ['C', 'CIRCLE'], ['A', 'ARC'],
@@ -196,8 +198,8 @@ function pageUrl(lang, slug) {
   return slug ? `${p}/${slug}/` : `${p || ''}/`;
 }
 
-function renderHead({ t, lang, slug, title, description, config, preloadHero, jsonLdTag }) {
-  const canonical = `${config.siteUrl}${pageUrl(lang, slug)}`;
+function renderHead({ t, lang, slug, title, description, config, preloadHero, jsonLdTag, canonicalPath }) {
+  const canonical = `${config.siteUrl}${canonicalPath || pageUrl(lang, slug)}`;
   const enUrl = `${config.siteUrl}${pageUrl('en', slug)}`;
   const daUrl = `${config.siteUrl}${pageUrl('da', slug)}`;
   const heroPreload = preloadHero
@@ -212,7 +214,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${esc(canonical)}">
   <link rel="alternate" hreflang="en" href="${esc(enUrl)}">
-  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? `\n  <link rel="alternate" hreflang="tr" href="${esc(config.siteUrl)}/tr/">\n  <link rel="alternate" hreflang="zh-Hans" href="${esc(config.siteUrl)}/zh/">` : ''}
+  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? INTRO_LANGUAGES.map((l) => `\n  <link rel="alternate" hreflang="${esc(l.hreflang)}" href="${esc(config.siteUrl)}/${esc(l.path)}/">`).join('') : ''}
   <link rel="alternate" hreflang="x-default" href="${esc(enUrl)}">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
@@ -287,8 +289,7 @@ function renderHeader({ t, lang, slug, config }) {
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
-        <a class="topbar__lang mono" aria-label="Türkçe" href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">TR</a>
-        <a class="topbar__lang topbar__lang--zh" aria-label="简体中文" href="/zh/" hreflang="zh-Hans" lang="zh-Hans" data-track-event="lang_switch" data-track-label="zh">中文</a>
+        <a class="topbar__lang topbar__lang--more" href="#languages" aria-label="${esc(t.nav.moreLanguages)}" title="${esc(INTRO_LANGUAGES.map((l) => l.nativeName).join(' · '))}">${GLOBE_ICON}</a>
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -304,8 +305,7 @@ function renderHeader({ t, lang, slug, config }) {
           <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
-          <a href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">Türkçe</a>
-          <a href="/zh/" hreflang="zh-Hans" lang="zh-Hans" data-track-event="lang_switch" data-track-label="zh">简体中文</a>
+          ${INTRO_LANGUAGES.map((l) => `<a href="/${esc(l.path)}/" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a>`).join('\n          ')}
           <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
@@ -403,12 +403,12 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
             ${issueLink}
           </ul>
         </nav>
-        <nav class="site-footer__col" aria-label="${esc(t.otherLabel)}">
-          <h2 class="site-footer__heading mono">${esc(t.otherLabel)}</h2>
+        <nav class="site-footer__col" id="languages" aria-label="${esc(t.footer.languages)}">
+          <h2 class="site-footer__heading mono">${esc(t.footer.languages)}</h2>
           <ul class="site-footer__list">
+            <li><span class="site-footer__current" aria-current="page" lang="${esc(lang)}">${esc(t.nav.langSelf)}</span></li>
             <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
-            <li><a href="/tr/" hreflang="tr" lang="tr" data-track-event="lang_switch" data-track-label="tr">Türkçe</a></li>
-            <li><a href="/zh/" hreflang="zh-Hans" lang="zh-Hans" data-track-event="lang_switch" data-track-label="zh">简体中文</a></li>
+            ${INTRO_LANGUAGES.map((l) => `<li><a href="/${esc(l.path)}/" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`).join('\n            ')}
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>
