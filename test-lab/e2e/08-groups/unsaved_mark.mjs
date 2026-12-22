@@ -194,7 +194,7 @@ export default {
         // The grid spacing is saved with the drawing as well.
         await newSaved('MarkL.f2d');
         await submitCli(page, 'UNITS');
-        await page.getByLabel('Grid Spacing', { exact: true }).fill('25');
+        await page.getByLabel(/^Grid Spacing \(\w+\)$/).fill('25');  // the label names the drawing unit since UNITS (AF-027)
         await page.getByRole('button', { name: 'Save Settings' }).click();
         await expectMark('MarkL.f2d', true, 'changing the grid spacing changes the saved drawing');
         await closeAsks('MarkL.f2d');
