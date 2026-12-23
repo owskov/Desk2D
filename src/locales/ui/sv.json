@@ -4795,8 +4795,7 @@
   "An error occurred while saving/exporting: {v0}": "Ett fel uppstod vid sparande/export: {v0}",
   "An error occurred unexpectedly: {v0}": "Ett oväntat fel uppstod: {v0}",
   "What I was doing:": "Det här gjorde jag:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "Öppnade {file} (objekt: {count}, lager: {layers}){details}."
-,
+  "Opened {file} ({count} entities, {layers} layers){details}.": "Öppnade {file} (objekt: {count}, lager: {layers}){details}.",
   "{cmd}: 1 object selected.": "{cmd}: 1 objekt valt.",
   "{cmd}: {count} objects selected.": "{cmd}: {count} objekt valda.",
   "{cmd}: No object at click point. Click object or press Enter when done.": "{cmd}: Inget objekt vid klickpunkten. Klicka på ett objekt eller tryck på Enter för att avsluta.",

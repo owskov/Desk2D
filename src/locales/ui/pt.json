@@ -4795,8 +4795,7 @@
   "An error occurred while saving/exporting: {v0}": "Ocorreu um erro ao salvar/exportar: {v0}",
   "An error occurred unexpectedly: {v0}": "Ocorreu um erro inesperado: {v0}",
   "What I was doing:": "O que eu estava fazendo:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} aberto (objetos: {count}, camadas: {layers}){details}."
-,
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} aberto (objetos: {count}, camadas: {layers}){details}.",
   "{cmd}: 1 object selected.": "{cmd}: 1 objeto selecionado.",
   "{cmd}: {count} objects selected.": "{cmd}: {count} objetos selecionados.",
   "{cmd}: No object at click point. Click object or press Enter when done.": "{cmd}: Nenhum objeto no ponto clicado. Clique em um objeto ou pressione Enter para terminar.",

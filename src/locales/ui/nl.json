@@ -4795,8 +4795,7 @@
   "An error occurred while saving/exporting: {v0}": "Er is een fout opgetreden bij het opslaan/exporteren: {v0}",
   "An error occurred unexpectedly: {v0}": "Er is een onverwachte fout opgetreden: {v0}",
   "What I was doing:": "Wat ik aan het doen was:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geopend (objecten: {count}, lagen: {layers}){details}."
-,
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geopend (objecten: {count}, lagen: {layers}){details}.",
   "{cmd}: 1 object selected.": "{cmd}: 1 object geselecteerd.",
   "{cmd}: {count} objects selected.": "{cmd}: {count} objecten geselecteerd.",
   "{cmd}: No object at click point. Click object or press Enter when done.": "{cmd}: Geen object op het klikpunt. Klik op een object of druk op Enter om te voltooien.",
