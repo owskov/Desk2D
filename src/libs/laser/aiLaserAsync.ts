@@ -1,0 +1,37 @@
+/**
+ * F-031: run `prepareAiForLaser` off the UI thread.
+ *
+ * In the browser and the desktop app the job runs in its own CAD worker, reports progress while it runs, and stops
+ * at once when `signal` aborts (the worker is terminated). Where there are no workers (Node, tests) it runs
+ * directly. The result is the same either way.
+ */
+import { dispatchWorkerOrFallback, type CadDocument } from '@core/index';
+import { uiCatalogsFor, type AppLanguage } from '@core/i18n';
+import { prepareAiForLaser, type AiLaserOptions, type AiLaserProgress, type AiLaserResult } from './aiToLaser';
+
+export interface PrepareAiForLaserAsyncOptions {
+  /** Abort to stop the job (rejects with a `WorkerAbortError` whose reason is 'cancelled'). */
+  signal?: AbortSignal;
+  onProgress?: (p: AiLaserProgress) => void;
+}
+
+export async function prepareAiForLaserAsync(
+  doc: CadDocument,
+  options: AiLaserOptions,
+  scopeIds: readonly string[] | null,
+  lang: AppLanguage,
+  opts: PrepareAiForLaserAsyncOptions = {},
+): Promise<AiLaserResult> {
+  const { result } = await dispatchWorkerOrFallback<AiLaserResult>(
+    { kind: 'aiLaser', doc, options, scopeIds: scopeIds ? [...scopeIds] : null, lang, catalogs: uiCatalogsFor(lang) },
+    () => prepareAiForLaser(doc, options, scopeIds ? new Set(scopeIds) : null, lang, opts.onProgress),
+    {
+      // Large drawings can take a while; the user stops a job with the signal, never a timer.
+      timeoutMs: 0,
+      signal: opts.signal,
+      dedicatedWorker: true,
+      onProgress: opts.onProgress ? (p) => opts.onProgress?.(p as AiLaserProgress) : undefined,
+    },
+  );
+  return result;
+}

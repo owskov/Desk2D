@@ -7,6 +7,21 @@
  */
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ContextFeedbackButton } from '../ContextFeedback';
+import {
+  BATCH_SAVE_TEXT,
+  batchText,
+  folderSavedText,
+  inPlaceText,
+  nothingToSaveBlockedText,
+  overwritePromptText,
+  saveClosedText,
+  saveFailedText,
+  saveStoppedText,
+  unsavedCloseText,
+  writeFilesTitle,
+  zipSavedText,
+  type BatchItemVerb,
+} from './batchStudioText';
 import type { AppLanguage } from '@core/index';
 import { createZipArchive } from '@export/index';
 import {
@@ -28,7 +43,7 @@ import {
   type BatchStatusFilter,
 } from '../../libs/batch/batchModel';
 import { useUiI18n } from '../UiLanguageContext';
-import { trFmt } from '@core/i18n';
+import { trFmt, trUi, type AppLanguage as StudioLanguage } from '@core/i18n';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface BatchColumn<R> {
@@ -82,6 +97,23 @@ export interface BatchProcessResult<R> {
   result?: R;
   warnings?: string[];
   error?: string;
+}
+
+/** Progress of the item being processed, shown under "Processing…" (both parts optional). */
+export interface BatchProgress {
+  /** 0 … 1 for the progress bar. */
+  fraction?: number;
+  /** Short localized status, e.g. "Step 8 of 12 · Stencil bridges". */
+  text?: string;
+}
+
+export interface BatchProcessContext {
+  /**
+   * Aborted when the result is no longer wanted: the user pressed Stop, the settings or the item changed, the item
+   * was removed or the studio closed. A process that honours it should stop and reject (the outcome is discarded).
+   */
+  signal: AbortSignal;
+  reportProgress: (p: BatchProgress) => void;
 }
 
 export interface BatchSaveFile {
@@ -146,7 +178,9 @@ export interface BatchOperation<R> {
    * the batch is unsaved again) and a Save in progress / an open overwrite question is cancelled.
    */
   outputKey?: string;
-  process: (item: BatchItem<R>) => Promise<BatchProcessResult<R>>;
+  process: (item: BatchItem<R>, ctx: BatchProcessContext) => Promise<BatchProcessResult<R>>;
+  /** Show a Stop button while an item is processing (only for a `process` that honours `ctx.signal`). */
+  stoppable?: boolean;
   columns: readonly BatchColumn<R>[];
   renderPreview: (
     item: BatchItem<R>,
@@ -181,8 +215,8 @@ export interface BatchOperation<R> {
   reprocessOnNoteChange?: boolean;
   /** Called when items leave the list (removed) so the operation can drop per-item caches. */
   onRemoveItems?: (ids: readonly string[]) => void;
-  /** Past participle used in messages, e.g. "cleaned" → "3 cleaned file(s) are not saved yet". Default "processed". */
-  itemVerb?: string;
+  /** What the studio does to a file, used in "3 cleaned files are not saved yet" and the Save tooltip. Default "processed". */
+  itemVerb?: BatchItemVerb;
   reportFields?: (item: BatchItem<R>) => Record<string, string | number>;
   /** Extra metadata in the JSON report (profile, output settings…). */
   reportMeta?: () => Record<string, unknown>;
@@ -211,7 +245,7 @@ export interface BatchOperation<R> {
 export interface BatchFileStudioProps<R> {
   operation: BatchOperation<R>;
   initialSources?: readonly BatchSource[];
-  /** UI language for shared studio chrome ('en' default, 'da' for Danish). */
+  /** UI language for the studio's own texts (default: the app's UI language). */
   uiLang?: AppLanguage;
   onClose: () => void;
   onDownload: (blob: Blob, fileName: string) => void;
@@ -255,10 +289,6 @@ interface BrowserDirHandle {
 type SaveTarget = 'zip' | 'folder';
 type ViewMode = 'side' | 'slider';
 
-function countLabel(count: number, label: string, pluralLabel?: string): string {
-  return `${count} ${count === 1 ? label : (pluralLabel ?? `${label}s`)}`;
-}
-
 const STATUS_LABEL_EN: Record<string, string> = {
   queued: 'Queued',
   processing: 'Working…',
@@ -274,6 +304,13 @@ const STATUS_LABEL_DA: Record<string, string> = {
   warning: 'Tjek',
   error: 'Fejl',
 };
+
+/** Status pill text: Danish keeps its own table, every other language takes the batch:: catalog keys. */
+function statusLabels(lang: StudioLanguage | undefined): Record<string, string> {
+  if (lang === 'da') return STATUS_LABEL_DA;
+  if (!lang || lang === 'en') return STATUS_LABEL_EN;
+  return Object.fromEntries(Object.entries(STATUS_LABEL_EN).map(([k, v]) => [k, trUi(v, lang, 'batch')]));
+}
 
 /** Recursively read dropped directories (Chromium/Edge/Firefox `webkitGetAsEntry`). */
 async function collectDroppedSources(dt: DataTransfer): Promise<BatchSource[]> {
@@ -332,15 +369,17 @@ function effectiveCanSave<R>(op: BatchOperation<R>): (item: BatchItem<R>) => boo
 }
 
 export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, lang: contextLang } = useUiI18n();
   const { operation, onClose, onDownload, onLog } = props;
   const operationRef = useRef(operation);
   operationRef.current = operation;
-  const da = props.uiLang === 'da';
+  // Studios that do not pass uiLang (Engrave) still follow the UI language.
+  const lang = props.uiLang ?? contextLang;
   const titleId = useId();
-  const STATUS_LABEL = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
-  const countFiles = (n: number) => (da ? countLabel(n, 'fil', 'filer') : countLabel(n, 'file', 'files'));
-  const countErrors = (n: number) => (da ? countLabel(n, 'fejl', 'fejl') : countLabel(n, 'error', 'errors'));
+  const STATUS_LABEL = statusLabels(lang);
+  // "1 file" / "3 files" in the UI language (batch:: keys, one wording for 1 and one for more).
+  const countFiles = (n: number) => trFmt(n === 1 ? '1 file' : '{count} files', { count: n }, lang, 'batch');
+  const countErrors = (n: number) => trFmt(n === 1 ? '1 error' : '{count} errors', { count: n }, lang, 'batch');
   const [items, setItems] = useState<BatchItem<R>[]>(() =>
     props.initialSources && props.initialSources.length > 0
       ? appendBatchSources<R>([], props.initialSources).items
@@ -442,7 +481,30 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const rules = operation.rules ?? [];
 
   // ---- processing queue (one item at a time, yields to the UI between items) ----
-  const bumpRev = (id: string) => revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1);
+  /** The run in flight: its item, abort controller, and whether the user stopped it. */
+  const runRef = useRef<{ id: string; ctrl: AbortController; stoppedByUser: boolean } | null>(null);
+  const [runProgress, setRunProgress] = useState<(BatchProgress & { id: string }) | null>(null);
+  /** The running item's result is no longer wanted (settings/item changed, removed, studio closed): stop it. */
+  const abortRun = (id: string) => {
+    const run = runRef.current;
+    if (run && run.id === id && !run.ctrl.signal.aborted) run.ctrl.abort();
+  };
+  const bumpRev = (id: string) => {
+    revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1);
+    abortRun(id);
+  };
+  const stopRun = () => {
+    const run = runRef.current;
+    if (!run || run.ctrl.signal.aborted) return;
+    run.stoppedByUser = true;
+    run.ctrl.abort();
+  };
+  useEffect(
+    () => () => {
+      runRef.current?.ctrl.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (busyRef.current) return;
@@ -452,13 +514,28 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     busyRef.current = true;
     const rev = revRef.current.get(next.id) ?? 0;
     setItems((prev) => prev.map((it) => (it.id === next.id ? { ...it, status: 'processing' } : it)));
+    const ctrl = new AbortController();
+    const current = { id: next.id, ctrl, stoppedByUser: false };
+    runRef.current = current;
+    setRunProgress(null);
     const run = async () => {
       await new Promise((r) => setTimeout(r, 0));
       let outcome: BatchProcessResult<R>;
       try {
-        outcome = await opRef.current.process(next);
+        if (ctrl.signal.aborted) throw new Error('aborted');
+        outcome = await opRef.current.process(next, {
+          signal: ctrl.signal,
+          reportProgress: (p) => {
+            if (runRef.current === current && !ctrl.signal.aborted) setRunProgress({ id: next.id, ...p });
+          },
+        });
       } catch (err) {
         outcome = { error: err instanceof Error ? err.message : String(err) };
+      }
+      if (current.stoppedByUser) outcome = { error: __tr("Stopped by you — nothing was changed.") };
+      if (runRef.current === current) {
+        runRef.current = null;
+        setRunProgress(null);
       }
       busyRef.current = false;
       setItems((prev) =>
@@ -987,20 +1064,18 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
       if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
-      if (res.added.length > 0) parts.push(trFmt("Added {v0}.", { v0: countFiles(res.added.length) }, props.uiLang));
+      if (res.added.length > 0) parts.push(trFmt("Added {v0}.", { v0: countFiles(res.added.length) }, lang));
       if (autoExcluded > 0)
         parts.push(
           opRef.current.saveCustomSources === false
-            ? da
-              ? `Den åbne tegning ændres direkte med “${opRef.current.applyToDrawing?.label ?? 'Anvend'}” og gemmes ikke med batchen.`
-              : `The open drawing is changed in place with “${opRef.current.applyToDrawing?.label ?? 'Apply'}”, not saved with the batch.`
+            ? inPlaceText('added', opRef.current.applyToDrawing?.label ?? __tr("Apply"), opRef.current.acceptLabel, lang)
             : __tr("The open drawing is not part of the batch save (tick its row to include it)."),
         );
       if (res.skippedDuplicate.length > 0)
-        parts.push(trFmt("{v0} already in the list.", { v0: res.skippedDuplicate.length }, props.uiLang));
+        parts.push(trFmt("{v0} already in the list.", { v0: res.skippedDuplicate.length }, lang));
       if (res.skippedUnsupported.length > 0)
         parts.push(
-          trFmt("{v0} skipped (not {v1}): {v2}{v3}.", { v0: res.skippedUnsupported.length, v1: opRef.current.acceptLabel, v2: res.skippedUnsupported.slice(0, 3).join(', '), v3: res.skippedUnsupported.length > 3 ? '…' : '' }, props.uiLang),
+          trFmt("{v0} skipped (not {v1}): {v2}{v3}.", { v0: res.skippedUnsupported.length, v1: opRef.current.acceptLabel, v2: res.skippedUnsupported.slice(0, 3).join(', '), v3: res.skippedUnsupported.length > 3 ? '…' : '' }, lang),
         );
       const isCleanQuietAdd =
         Boolean(opRef.current.quietAddSuccess) &&
@@ -1019,7 +1094,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         requestAnimationFrame(() => listRef.current?.focus());
       }
     },
-    [selectedId, pick, da],
+    [selectedId, pick, lang],
   );
 
   const onPickFiles = (list: FileList | null, fromFolder: boolean) => {
@@ -1102,6 +1177,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   const removeItem = (id: string) => {
+    abortRun(id);
     const idx = visible.findIndex((v) => v.id === id);
     setItems((prev) => prev.filter((it) => it.id !== id));
     revRef.current.delete(id);
@@ -1280,7 +1356,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           if (t.report) overwroteReports += 1;
           else overwrote += 1;
         } else if ((await existingIn(dir, [t.name])).length > 0) {
-          throw new Error(`“${t.name}” appeared in the folder after the check and was NOT overwritten`);
+          throw new Error(batchText(BATCH_SAVE_TEXT.appeared, lang, { name: t.name }));
         }
         // Every await can let an edit (or Discard & Close) in: never write a snapshot that no longer
         // holds — checked again right before the bytes go out.
@@ -1339,30 +1415,22 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const msg0 = err instanceof Error ? err.message : String(err);
       if (msg0 === CLOSED) {
         // The studio is gone: leave a trace in the log of what reached the folder.
-        onLog?.(
-          `${opRef.current.title}: save stopped because the studio was closed — ${
-            written.length > 0 ? `${written.length} file(s) were written before the stop (${written.join(', ')})` : 'nothing was written'
-          }.`,
-        );
+        onLog?.(`${opRef.current.title}: ${saveClosedText(written, lang)}`);
         return;
       }
       // Files written from a snapshot that is no longer current are NOT marked "✓ saved".
       if (msg0 !== STALE) markSaved(snap, new Set(written));
       const shown = written.slice(0, 5).join(', ') + (written.length > 5 ? '…' : '');
-      const text = `Save stopped: ${err instanceof Error ? err.message : String(err)}. ${
-        written.length > 0 ? `Written before the stop: ${written.length} file(s) (${shown}).` : 'Nothing was written.'
-      } Save again to write the rest.`;
+      const text = saveStoppedText(msg0 === STALE ? batchText(BATCH_SAVE_TEXT.stale, lang) : msg0, written.length, shown, lang);
       setBanner({ kind: 'error', text });
       onLog?.(`${opRef.current.title}: ${text}`);
       return;
     }
     markSaved(snap);
-    const dataFiles = snap.files.length;
-    const tail =
-      overwrote + overwroteReports > 0
-        ? ` Overwrote ${overwrote} existing file(s)${overwroteReports > 0 ? ` and ${overwroteReports} report file(s)` : ''} as confirmed.`
-        : ' No existing file was changed (each name was checked right before it was written).';
-    const msg = `Saved ${dataFiles} file(s) to folder "${dir.name ?? 'selected folder'}"${snap.reports ? ' + report (CSV/JSON)' : ''}.${tail}`;
+    const msg = folderSavedText(
+      { count: snap.files.length, folder: dir.name, withReport: Boolean(snap.reports), overwrote, overwroteReports },
+      lang,
+    );
     setBanner(notSavedBanner(snap, msg));
     onLog?.(`${opRef.current.title}: ${msg}`);
   };
@@ -1395,16 +1463,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           kind: 'warn',
           text:
             items.length === 0
-              ? trFmt("Nothing to save yet — click “+ Add Files…” or drop {v0} files here.", { v0: operation.acceptLabel }, props.uiLang)
+              ? trFmt("Nothing to save yet — click “+ Add Files…” or drop {v0} files here.", { v0: operation.acceptLabel }, lang)
               : items.every((it) => isSaveExcluded(it))
-                ? da
-                  ? `Den åbne tegning ændres direkte med “${operation.applyToDrawing?.label ?? 'Anvend'}” (ét fortryd-trin). Tilføj ${operation.acceptLabel}-filer for batch-gem.`
-                  : `The open drawing is changed in place with “${operation.applyToDrawing?.label ?? 'Apply'}” (one Undo step). Add ${operation.acceptLabel} files for a batch Save.`
+                ? inPlaceText('nothing', operation.applyToDrawing?.label ?? __tr("Apply"), operation.acceptLabel, lang)
                 : snap.blocked.length > 0
-                  ? da
-                    ? `Intet at gemme — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} mere)` : ''}. Ret de rækker (filter “Til tjek”) først.`
-                    : `Nothing to save — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
-                  : trFmt("Nothing to save — every file is excluded, still processing or has no output{v0}. Tick “Save” on a row or fix the errors first.", { v0: snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : '' }, props.uiLang),
+                  ? nothingToSaveBlockedText(snap.blocked, lang)
+                  : trFmt("Nothing to save — every file is excluded, still processing or has no output{v0}. Tick “Save” on a row or fix the errors first.", { v0: snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : '' }, lang),
         });
         return;
       }
@@ -1440,7 +1504,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           single.fileName,
         );
         markSaved(snap);
-        const msg = trFmt("Saved {v0}.", { v0: single.fileName }, props.uiLang);
+        const msg = trFmt("Saved {v0}.", { v0: single.fileName }, lang);
         setBanner(notSavedBanner(snap, msg));
         onLog?.(`${operation.title}: ${msg}`);
       } else {
@@ -1450,9 +1514,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const zipName = `${operation.id}-${snap.files.length}-${snap.files.length === 1 ? 'file' : 'files'}.zip`;
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
-        const msg = da
-          ? `Gemte ${countFiles(snap.files.length)} i ${zipName}${snap.reports ? ' (inkl. rapport CSV/JSON)' : ''}. Udpak til en separat mappe væk fra kildefilerne.`
-          : `Saved ${countFiles(snap.files.length)} to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Extract to a folder separate from the source files.`;
+        const msg = zipSavedText(snap.files.length, zipName, Boolean(snap.reports), lang);
         setBanner(notSavedBanner(snap, msg));
         onLog?.(`${operation.title}: ${msg}`);
       }
@@ -1460,9 +1522,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const em = err instanceof Error ? err.message : String(err);
       setBanner({
         kind: 'error',
-        text: da
-          ? `Gemning fejlede: ${em}.${operation.downloadOnly ? '' : ' Prøv “ZIP-download” i stedet.'}`
-          : `Save failed: ${em}.${operation.downloadOnly ? '' : ' Try “ZIP download” instead.'}`,
+        text: saveFailedText(em, !operation.downloadOnly, lang),
       });
     } finally {
       savingRef.current = false;
@@ -1479,23 +1539,23 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     setSaving(true);
     try {
       if (!snapshotCurrent(p.snap)) {
-        setBanner({ kind: 'info', text: 'Something changed since Save was pressed — nothing was written. Press Save again.' });
+        setBanner({ kind: 'info', text: batchText(BATCH_SAVE_TEXT.changedSincePressed, lang) });
         return;
       }
       const now = await existingIn(p.dir, snapshotTargets(p.snap).map((t) => t.name));
       if (!snapshotCurrent(p.snap)) {
-        setBanner({ kind: 'info', text: 'Something changed while the folder was checked — nothing was written. Press Save again.' });
+        setBanner({ kind: 'info', text: __tr("Something changed while the folder was checked — nothing was written. Press Save again.") });
         return;
       }
       const confirmed = new Set(p.existing);
       if (now.some((n) => !confirmed.has(n))) {
         setOverwritePrompt({ ...p, existing: now });
-        setBanner({ kind: 'warn', text: 'More files appeared in the folder since the check — nothing was written. Confirm again.' });
+        setBanner({ kind: 'warn', text: batchText(BATCH_SAVE_TEXT.moreFilesAppeared, lang) });
         return;
       }
       await writeToFolder(p.dir, p.snap, confirmed);
     } catch (err) {
-      setBanner({ kind: 'error', text: `Save failed: ${err instanceof Error ? err.message : String(err)}` });
+      setBanner({ kind: 'error', text: saveFailedText(err instanceof Error ? err.message : String(err), false, lang) });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1718,7 +1778,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     setBanner({
       kind: 'ok',
-      text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, props.uiLang),
+      text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, lang),
     });
   };
 
@@ -1734,7 +1794,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         type="button"
         className="bfs-sort-btn"
         data-testid={`bfs-sort-${key}`}
-        title={title ?? (trFmt("Sort by {v0}", { v0: label }, props.uiLang))}
+        title={title ?? (trFmt("Sort by {v0}", { v0: label }, lang))}
         onClick={() => toggleSort(key)}
       >
         {label}
@@ -1761,7 +1821,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const rowActionsRef = useRef({ pick, patchItem, setNote, setFields, removeItem });
   rowActionsRef.current = { pick, patchItem, setNote, setFields, removeItem };
   const tableRows = useMemo(() => {
-    const statusMap = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
+    const statusMap = STATUS_LABEL;
     const applyLabel = operation.applyToDrawing?.label ?? (__tr("Apply"));
     return visible.map((it) => {
       const isSel = it.id === selectedId;
@@ -1786,7 +1846,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 className="bfs-inplace"
                 data-testid="bfs-inplace"
                 title={
-                  trFmt("Not part of the batch Save — use “{v0}” to change the open drawing in place", { v0: applyLabel }, props.uiLang)
+                  trFmt("Not part of the batch Save — use “{v0}” to change the open drawing in place", { v0: applyLabel }, lang)
                 }
                 aria-label={__tr("Changed in place, not saved with the batch")}
               >
@@ -1796,7 +1856,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               <>
                 <input
                   type="checkbox"
-                  aria-label={trFmt("Save {v0}", { v0: it.fileName }, props.uiLang)}
+                  aria-label={trFmt("Save {v0}", { v0: it.fileName }, lang)}
                   data-testid="bfs-include"
                   checked={it.include}
                   onChange={(e) => rowActionsRef.current.patchItem(it.id, { include: e.target.checked })}
@@ -1806,8 +1866,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <span
                     className="bfs-blocked"
                     data-testid="bfs-blocked"
-                    title={trFmt("Left out of Save until fixed: {v0}", { v0: blocked }, props.uiLang)}
-                    aria-label={trFmt("Left out of Save: {v0}", { v0: blocked }, props.uiLang)}
+                    title={trFmt("Left out of Save until fixed: {v0}", { v0: blocked }, lang)}
+                    aria-label={trFmt("Left out of Save: {v0}", { v0: blocked }, lang)}
                   >
                     ⛔
                   </span>
@@ -1819,7 +1879,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <td className="bfs-file" title={it.relPath ?? it.fileName}>
             <span className="bfs-file-name">{it.fileName}</span>
             {it.sizeBytes !== undefined && <span className="bfs-dim"> · {formatBatchBytes(it.sizeBytes)}</span>}
-            {it.savedAs && <span className="bfs-saved" title={trFmt("Saved as {v0}", { v0: it.savedAs }, props.uiLang)}> ✓ {__tr("saved")}</span>}
+            {it.savedAs && <span className="bfs-saved" title={trFmt("Saved as {v0}", { v0: it.savedAs }, lang)}> ✓ {__tr("saved")}</span>}
             {!it.reviewed && (it.status === 'ready' || it.status === 'warning') && (
               <span className="bfs-unseen" title={__tr("Not reviewed yet")} aria-label={__tr("Not reviewed yet")}>
                 ●
@@ -1837,7 +1897,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               className="bfs-note"
               data-testid="bfs-note-input"
               data-bfs-cell="note"
-              aria-label={trFmt("Note for {v0}", { v0: it.fileName }, props.uiLang)}
+              aria-label={trFmt("Note for {v0}", { v0: it.fileName }, lang)}
               placeholder={__tr("Note…")}
               value={it.note}
               onFocus={() => rowActionsRef.current.pick(it.id)}
@@ -1870,7 +1930,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       type="button"
                       className="bfs-remove"
                       data-testid={`bfs-reset-${c.id}`}
-                      aria-label={trFmt("Reset {v0} for {v1}", { v0: c.header, v1: it.fileName }, props.uiLang)}
+                      aria-label={trFmt("Reset {v0} for {v1}", { v0: c.header, v1: it.fileName }, lang)}
                       title={__tr("Back to the automatic value")}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1893,7 +1953,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button
               type="button"
               className="bfs-remove"
-              aria-label={trFmt("Remove {v0} from list", { v0: it.fileName }, props.uiLang)}
+              aria-label={trFmt("Remove {v0} from list", { v0: it.fileName }, lang)}
               title={__tr("Remove from list (Del)")}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1906,7 +1966,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         </tr>
       );
     });
-  }, [visible, selectedId, orderIndex, operation, da]);
+  }, [visible, selectedId, orderIndex, operation, lang]);
 
   return (
     <div
@@ -1968,7 +2028,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {dragOver && (
           <div className="bfs-drop-overlay" aria-live="polite">
             <div className="bfs-drop-card">
-              {trFmt("Drop {v0} files or a folder to add them", { v0: operation.acceptLabel }, props.uiLang)}
+              {trFmt("Drop {v0} files or a folder to add them", { v0: operation.acceptLabel }, lang)}
             </div>
           </div>
         )}
@@ -1981,7 +2041,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               {processingCount > 0 ? ` · ${__tr("processing")} ${summary.total - processingCount}/${summary.total}…` : ''}
             </span>
           </div>
-          <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} da={da} />
+          <ContextFeedbackButton toolId={`batch:${operation.id}`} toolLabel={operation.title} />
           <button
             type="button"
             className="mini-btn"
@@ -2079,8 +2139,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       </th>
                       {headerCell('#', '#', __tr("Original order"), 'right')}
                       {headerCell('file', __tr("File"))}
-                      {headerCell('status', 'Status')}
-                      {headerCell('note', 'Note')}
+                      {headerCell('status', __tr('Status', 'batch'))}
+                      {headerCell('note', __tr('Note', 'batch'))}
                       {headerCell('warnings', __tr("Warnings"))}
                       {operation.columns.map((c) =>
                         c.sortable === false ? (
@@ -2207,7 +2267,29 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {!selected ? (
               <div className="bfs-preview-empty bfs-dim">{__tr("Select a file to see before / after.")}</div>
             ) : selected.status === 'queued' || selected.status === 'processing' ? (
-              <div className="bfs-preview-empty bfs-dim">{trFmt("Processing {v0}…", { v0: selected.fileName }, props.uiLang)}</div>
+              <div className="bfs-preview-empty bfs-dim" data-testid="bfs-processing">
+                <div>{trFmt("Processing {v0}…", { v0: selected.fileName }, lang)}</div>
+                {selected.status === 'processing' && runProgress?.id === selected.id && (
+                  <div className="bfs-progress" data-testid="bfs-progress">
+                    {runProgress.fraction !== undefined && (
+                      <progress
+                        className="bfs-progress-bar"
+                        max={1}
+                        value={runProgress.fraction}
+                        aria-label={runProgress.text ?? __tr("processing")}
+                      />
+                    )}
+                    {runProgress.text && <div className="bfs-progress-text">{runProgress.text}</div>}
+                  </div>
+                )}
+                {selected.status === 'processing' && operation.stoppable && (
+                  <div className="bfs-empty-actions">
+                    <button type="button" className="mini-btn" data-testid="bfs-stop-processing" onClick={stopRun}>
+                      {__tr("Abort")}
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : selected.status === 'error' ? (
               <div className="bfs-preview-empty">
                 <div className="bfs-err-text" data-testid="bfs-preview-error">
@@ -2328,10 +2410,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     <span className="bfs-zoom-hint" aria-hidden="true">
                       {leftClickPlaces
                         ? pvZoom > 1.001
-                          ? trFmt("{v0}% · Click = place · Shift/mid-drag = pan · Wheel = zoom", { v0: Math.round(pvZoom * 100) }, props.uiLang)
+                          ? trFmt("{v0}% · Click = place · Shift/mid-drag = pan · Wheel = zoom", { v0: Math.round(pvZoom * 100) }, lang)
                           : __tr("Click = place · Scroll wheel = zoom · Drag divider")
                         : pvZoom > 1.001
-                          ? trFmt("{v0}% · Drag to pan · Wheel = zoom · Double-click = fit", { v0: Math.round(pvZoom * 100) }, props.uiLang)
+                          ? trFmt("{v0}% · Drag to pan · Wheel = zoom · Double-click = fit", { v0: Math.round(pvZoom * 100) }, lang)
                           : __tr("Scroll wheel = zoom · Double-click = zoom in · Drag divider")}
                     </span>
                   )}
@@ -2399,9 +2481,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {overwritePrompt && (
           <div className="bfs-banner bfs-banner-warn" role="alertdialog" data-testid="bfs-overwrite-prompt">
             <span>
-              {da
-                ? `${overwritePrompt.existing.length} fil(er) findes allerede i “${overwritePrompt.dir.name ?? 'mappen'}” (f.eks. ${overwritePrompt.existing.slice(0, 3).join(', ')}). Overskriv dem?`
-                : `${overwritePrompt.existing.length} file(s) already exist in “${overwritePrompt.dir.name ?? 'folder'}” (e.g. ${overwritePrompt.existing.slice(0, 3).join(', ')}). Overwrite them?`}
+              {overwritePromptText(overwritePrompt.existing.length, overwritePrompt.dir.name, overwritePrompt.existing.slice(0, 3).join(', '), lang)}
             </span>
             <button
               type="button"
@@ -2409,7 +2489,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               data-testid="bfs-overwrite-confirm"
               onClick={() => void confirmOverwrite()}
             >
-              {trFmt("Overwrite {v0}", { v0: overwritePrompt.existing.length }, props.uiLang)}
+              {trFmt("Overwrite {v0}", { v0: overwritePrompt.existing.length }, lang)}
             </button>
             <button
               type="button"
@@ -2436,12 +2516,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   ? __tr("Closing cancels the pending download.")
                   : __tr("A save is still running — closing stops it (files already written stay in the folder).")
                 : outputUnsaved
-                  ? da
-                    ? `${countFiles(summary.saveable)} (${itemVerb}) er ikke gemt endnu.`
-                    : `${countLabel(summary.saveable, `${itemVerb} file`)} ${summary.saveable === 1 ? 'is' : 'are'} not saved yet.`
-                  : da
-                    ? `Dine noter på ${countFiles(notedCount)} er endnu ikke gemt i en rapport (Gem med “Rapport”, eller CSV/JSON).`
-                    : `Your notes on ${countLabel(notedCount, 'file')} are not in a saved report yet (Save with “Report”, or CSV/JSON).`}{' '}
+                  ? unsavedCloseText('output', summary.saveable, itemVerb, lang)
+                  : unsavedCloseText('notes', notedCount, itemVerb, lang)}{' '}
               {__tr("Close anyway?")}
             </span>
             <button type="button" className="mini-btn" data-testid="bfs-confirm-discard" onClick={onClose}>
@@ -2458,7 +2534,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {operation.downloadOnly ? (
               <span data-testid="bfs-download-mode">
                 {operation.directSingleFileDownload && summary.saveable === 1 && !includeReport
-                  ? trFmt("Direct file ({v0})", { v0: operation.outputExt.replace(/^\./, '').toUpperCase() }, props.uiLang)
+                  ? trFmt("Direct file ({v0})", { v0: operation.outputExt.replace(/^\./, '').toUpperCase() }, lang)
                   : __tr("ZIP · Extract to a separate folder")}
               </span>
             ) : (
@@ -2493,7 +2569,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             )}
             <label className="bfs-inline-check">
               <input type="checkbox" data-testid="bfs-include-report" checked={includeReport} onChange={(e) => setIncludeReport(e.target.checked)} />
-              <span>{__tr("Report")}</span>
+              <span>{batchText(BATCH_SAVE_TEXT.report, lang)}</span>
             </label>
             <button type="button" className="mini-btn" data-testid="bfs-report-csv" disabled={items.length === 0} onClick={() => downloadReport('csv')}>
               CSV
@@ -2546,17 +2622,13 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     ? items.length === 0
                       ? __tr("Add files first")
                       : items.every((it) => isSaveExcluded(it))
-                        ? da
-                          ? `Den åbne tegning ændres direkte med “${applyAction?.label ?? 'Anvend'}” — tilføj filer for batch-gem`
-                          : `The open drawing is changed in place with “${applyAction?.label ?? 'Apply'}” — add files for a batch Save`
+                        ? inPlaceText('tooltip', applyAction?.label ?? __tr("Apply"), operation.acceptLabel, lang)
                         : __tr("Nothing can be saved yet — check the rows under “To check” / “Errors”")
-                    : da
-                      ? `Gem ${countFiles(summary.saveable)}`
-                      : `Write the ${itemVerb} files`
+                    : writeFilesTitle(summary.saveable, itemVerb, lang)
               }
               onClick={() => void handleSave()}
             >
-              {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, props.uiLang)}
+              {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, lang)}
             </button>
           </div>
         </div>

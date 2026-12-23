@@ -1,4 +1,5 @@
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -253,6 +254,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
 ]);
 
 const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
+  // Download from Laser Clean and the other studios. The file name stays as written.
+  [/^Exported (".+")\.$/s, 'Exported {file}.', ['file']],
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
@@ -290,6 +293,8 @@ export function catalogHistoryLine(line: string, lang: AppLanguage): string | nu
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const laserClean = laserCleanHistoryLine(line, lang);
+  if (laserClean) return laserClean;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);
