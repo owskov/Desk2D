@@ -4671,7 +4671,7 @@ export const App: React.FC = () => {
       try {
         await freeMemoryBeforeLargeSave();
         if (copy2018 && format === 'dwg') {
-          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang === 'da');
+          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang);
           const mimeType = 'application/octet-stream';
           serialized = { fileName: baseName + '.dwg', format, mimeType,
             blob: new Blob([bytes as BlobPart], { type: mimeType }), notices: summarizeDxfExportSimplifications(targetDoc, uiLang) };

@@ -1,5 +1,9 @@
 import { appLanguageTag, formatUi, tUi, type AppLanguage } from '@core/i18n';
 
+/** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
+const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
+  formatUi(tUi('app.history::' + english, lang, english), vars);
+
 export const paletteNotice = 'TrueColor mapped to indexed colors';
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
@@ -158,28 +162,52 @@ function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
   return sentences.join(' ');
 }
 
-const danishNotes: Record<string, string> = {
-  [paletteNotice]: 'Lag- eller objektfarver er tilpasset DWG-farvepaletten',
-  'Custom properties omitted': 'Brugerdefinerede egenskaber er udeladt',
-  'Drawing metadata omitted': 'Tegningens metadata er udeladt',
-  'Parametric data omitted': 'Parametriske data er udeladt',
-};
+// The notes the DWG writer adds (drawingDwg.ts, r2000Writer.ts). Type names, counts and block names stay as written.
+const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted']);
+const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
+
+/** One part of the layout viewport note ("2 layout viewport(s) are kept … (1 without …)", "1 layout viewport(s) were too large …"). */
+function viewportPart(part: string, lang: AppLanguage): string | null {
+  let m = /^(\d+) layout viewport\(s\) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them(?: \((\d+) without their frozen-layer lists \/ layer overrides, which were too large to store\))?$/.exec(part);
+  if (m) {
+    const kept = say2(one(m[1], '1 layout viewport is kept for reopening in Desk2D but is not a native DWG viewport yet — other CAD programs show that layout without it',
+      '{count} layout viewports are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them'), lang, { count: m[1] });
+    return m[2] ? kept + ' (' + say2('{count} without their frozen-layer lists / layer overrides, which were too large to store', lang, { count: m[2] }) + ')' : kept;
+  }
+  m = /^(\d+) layout viewport\(s\) were too large to store and are not in the file$/.exec(part);
+  if (m) return say2(one(m[1], '1 layout viewport was too large to store and is not in the file', '{count} layout viewports were too large to store and are not in the file'), lang, { count: m[1] });
+  return null;
+}
+
+/** A DWG writer note in the UI language. Unknown notes stay as written. */
+function writerNote(note: string, lang: AppLanguage): string {
+  if (FIXED_NOTES.has(note)) return say2(note, lang);
+  let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
+  if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
+  m = /^Objects omitted \((.*)\)$/s.exec(note);
+  if (m) return say2('Objects omitted ({types})', lang, { types: m[1] });
+  m = /^Converted to plain geometry \((.*)\)$/s.exec(note);
+  if (m) return say2('Converted to plain geometry ({types})', lang, { types: m[1] });
+  m = /^The grips and other Desk2D block data of (.+?)( and (\d+) more)? were too large to store and are not in the file \(geometry and fields are\)\.$/s.exec(note);
+  if (m) {
+    const list = m[3] ? say2('{names} and {count} more', lang, { names: m[1], count: m[3] }) : m[1];
+    return say2('The grips and other Desk2D block data of {list} were too large to store and are not in the file (geometry and fields are).', lang, { list });
+  }
+  if (note.endsWith('.')) {
+    const parts = note.slice(0, -1).split('; ').map(part => viewportPart(part, lang));
+    if (parts.every((part): part is string => part !== null)) return parts.join('; ') + '.';
+  }
+  return note;
+}
 
 export function saveDetail(note: string, lang: AppLanguage): string {
   const palette = paletteParts(note);
   if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, FULL) });
   const standard = standardParts(note);
   if (standard) return say('dwgPalette.log', lang, { text: say('dwgPalette.standard', lang, { list: layerNames(standard, lang, FULL) }) });
-  if (lang !== 'da') return note;
-  if (Object.hasOwn(danishNotes, note)) return danishNotes[note];
-  return note.replace(/^Objects omitted /, 'Udeladte objekter ')
-    .replace(/^Converted to plain geometry /, 'Omregnet til simpel geometri ')
-    .replace(/^The grips and other Desk2D block data of (.+) were too large to store and are not in the file \(geometry and fields are\)\.$/,
-      'Greb og øvrige blokdata for $1 var for store og er udeladt. Geometri og felter er med.')
-    .replaceAll('layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them',
-      'layoutvisninger kan genåbnes i Desk2D, men vises ikke i andre CAD-programmer')
-    .replace('without their frozen-layer lists / layer overrides, which were too large to store', 'uden lagindstillinger, der var for store til at gemme')
-    .replace('layout viewport(s) were too large to store and are not in the file', 'layoutvisninger var for store og er udeladt');
+  if (lang === 'en') return note;
+  if (note === paletteNotice) return say2(note, lang);
+  return writerNote(note, lang);
 }
 
 interface Copy {
@@ -195,11 +223,10 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   /** The copy for the command history: the palette detail lines there already list every change, so the palette sentence is left out. */
   log?: boolean;
 } = {}): string {
-  const da = lang === 'da';
   const lines: string[] = [];
   if (options.zip) {
     const list = copies.length <= 2 ? copies.map(c => c.fileName).join(', ')
-      : copies.length + (da ? ' tegninger' : ' drawings');
+      : say2('{count} drawings', lang, { count: copies.length });
     lines.push('ZIP · ' + list + '.');
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
@@ -213,25 +240,20 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     else lines.push([say('dwgPalette.files', lang), ...palette.map(c => c.fileName + ': ' + what(c, PER_FILE))].join(' '));
   }
   const block = copies.some(c => c.pendingBlock);
-  if (block) lines.push(da ? 'Ugemte blokændringer er ikke med. Gem blokken (BSAVE), og gem tegningen igen.'
-    : 'Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.');
+  if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
   if (copies.some(c => c.notices.some(n => !isPalette(n)))) {
-    lines.push(da ? 'Indhold er ændret eller udeladt. Se kommandologgen.'
-      : 'Content was changed or omitted. See the command history.');
+    lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
-  if (options.snapshot) lines.push(da ? 'Kopien viser et tidligere trin. Gem igen.' : 'This is an earlier snapshot. Save again.');
+  if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
   if (copies.some(c => c.notices.length)) {
-    lines.push(da ? 'Gem også som .f2d for at bevare Desk2D-data.' : 'Also save as .f2d to retain Desk2D data.');
+    lines.push(say2('Also save as .f2d to retain Desk2D data.', lang));
   }
-  if (options.closing) lines.push(da ? 'Fanerne er stadig åbne, fordi ikke alt er gemt.' : 'Tabs remain open because some changes are unsaved.');
+  if (options.closing) lines.push(say2('Tabs remain open because some changes are unsaved.', lang));
   return lines.join(' ');
 }
 
 export function interruptedSave(lang: AppLanguage, browser: boolean) {
-  const da = lang === 'da';
-  const message = da ? 'Filvalget blev afbrudt. Der blev ikke gemt.' : 'File selection was interrupted. Nothing was saved.';
+  const message = say2('File selection was interrupted. Nothing was saved.', lang);
   if (!browser) return message;
-  return message + (da
-    ? ' Prøv igen, eller hent en kopi med DWG-knappen eller Eksport → Gem .f2d.'
-    : ' Retry or download a copy using the DWG button or Output → Save .f2d.');
+  return message + ' ' + say2('Retry or download a copy using the DWG button or Output → Save .f2d.', lang);
 }
