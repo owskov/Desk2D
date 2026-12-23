@@ -124,7 +124,7 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { overkillScope, overkillSummary } from '@core/commandDisplay';
+import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -176,7 +176,15 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import {
+  tryComputeSketchDimPreview,
+  tryHandleSketchDimInput,
+  tryHandleSketchDimPoint,
+  tryStartSketchDim,
+  type SketchDimPayload,
+} from './sketchDimCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
+import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -230,6 +238,8 @@ export interface ActiveCommandState {
   points: Point2D[];
   /** Polyline vertices accumulated so far (with optional bulge) */
   polyVerts?: PolylineVertex[];
+  /** SKETCHDIM: picked edge, orientation, dimension-line point and the last value error (sketchDimCommands.ts). */
+  sketchDim?: SketchDimPayload;
   /** Sub-mode (e.g., circle: 'CR'|'CD'|'2P'|'3P', pline: 'line'|'arc', arc: '3P'|'CSE', xline: '2P'|'H'|'V'|'A') */
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
@@ -257,6 +267,8 @@ export interface ActiveCommandState {
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
    *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** ROOMTAG: openings closed for the last room (green) and where the last click found the room open (amber). */
+  roomTagMarks?: { closed: Array<[Point2D, Point2D]>; gaps: Array<[Point2D, Point2D]>; ends: Point2D[] };
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   /** Hide only the partial Smart Dimension set being replaced by the ghost. */
   previewBaseCount?: number;
@@ -934,6 +946,9 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
+  // SKETCHDIM: the edge pick uses the raw click (a corner snap would hide which edge was meant); the dimension line
+  // placement (PLACE) snaps like any point.
+  if (state.name === 'SKETCHDIM' && state.mode !== 'PLACE') return true;
   if (
     DIRECT_DIM_CONSTRAINT_NAMES.has(state.name) &&
     (state.mode === 'PICK' || state.mode === 'PICK_OR_VALUE')
@@ -963,7 +978,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
       return true;
     // A click INSIDE a room must stay where it is (OSNAP would pull it onto a wall and miss the room)
     case 'ROOMTAG':
-      return state.mode !== 'NAME';
+      return state.mode !== 'NAME' && state.mode !== 'WIDTH';
     case 'FILLETRAD':
     case 'ARRAYEDIT':
       return state.step === 0;
@@ -1131,6 +1146,7 @@ export interface CommandActionResult {
     | 'toggleLanguage'
     | 'oops'
     | 'toggleQuickMeasure'
+    | 'toggleAcademy'
     | 'layUniso'
     | 'copyClip'
     | 'cutClip'
@@ -1356,8 +1372,11 @@ export function startCommand(
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
   if (powerStart) return powerStart;
+  const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
+  if (sketchDimStart) return sketchDimStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
+  if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
   const v5Start = tryStartV5Command(name, doc, selectedIds);
@@ -1859,14 +1878,14 @@ export function startCommand(
           cmd: 'PURGE',
           summary:
             total > 0
-              ? `Removed ${res.removedLayers.length} unused layer(s) and ${res.removedBlocks.length} unused block(s).`
+              ? purgeRemovedText(res.removedLayers.length, res.removedBlocks.length)
               : 'No unused layers or blocks found.',
           tone: total > 0 ? 'success' : 'info',
           zero: total === 0,
           details,
         },
         logs: [
-          `PURGE: Removed ${res.removedLayers.length} unused layer(s) and ${res.removedBlocks.length} unused block(s).`,
+          `PURGE: ${purgeRemovedText(res.removedLayers.length, res.removedBlocks.length)}`,
         ],
       };
     }
@@ -2000,15 +2019,15 @@ export function startCommand(
           cmd: 'JOIN',
           summary:
             unjoined.length > 0
-              ? `Merged ${consumedIds.size} objects into ${joined.length} polyline(s) (${unjoined.length} had a gap).`
-              : `Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`,
+              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
+              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`,
           tone: 'success',
           scope: 'selection',
           changedIds: joined.map((e) => e.id),
           gapPoints,
         },
         selection: new Set(joined.map((e) => e.id)),
-        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`],
+        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`],
       };
     }
 
@@ -3108,6 +3127,8 @@ export function handleCommandPoint(
 
   const bxPt = tryHandleBlockXrefPoint(state, worldPt, doc, pickTol);
   if (bxPt) return bxPt;
+  const sketchDimPt = tryHandleSketchDimPoint(state, worldPt, doc, pickTol);
+  if (sketchDimPt) return sketchDimPt;
   const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
@@ -5448,6 +5469,8 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
+  if (sketchDimIn) return sketchDimIn;
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
@@ -5959,6 +5982,12 @@ function handleCommandInputInner(
           logs: ['LIST: Select at least one object. Esc cancels.'],
         };
       }
+      if (state.name === BOLTHOLES_CMD && chosen.size === 0) {
+        const prompt = 'BOLTHOLES: Click the edge of each hole or drag a box around the holes, then press Enter (Esc cancels):';
+        const promptDa = 'BOLTHOLES: Klik på kanten af hvert hul, eller træk en ramme om hullerne, og tryk Enter (Esc annullerer):';
+        return { nextState: { ...state, prompt, promptDa }, logs: ['BOLTHOLES: Select at least one circle.'] };
+      }
+      if (state.name === BOLTHOLES_CMD) return boltHolesPicked(state, doc, chosen);
       if (state.name === 'GROUP' && chosen.size < 2) {
         const prompt = 'GROUP Select at least two objects, then press Enter:';
         return { nextState: { ...state, prompt }, logs: [prompt] };
@@ -7781,6 +7810,8 @@ export function computeCommandPreview(
   }
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
+  const sketchDimPrev = tryComputeSketchDimPreview(state, cursor, doc, viewZoom);
+  if (sketchDimPrev) return sketchDimPrev;
   // Cursor-independent previews (GEOMDOCTOR "Apply?", ARCTEXT / STROKEFONT / DIMAUTOSPACE options) stay visible while
   // the mouse is over the Ribbon or the command-line chips.
   if (!cursor) {

@@ -434,6 +434,35 @@ describe('appUpdater coordinator across Web, Tauri & Portable runtimes', () => {
     expect(getAppUpdateState().status).toBe('available');
   });
 
+  it('still offers the update as a manual download when the native shell reports an unknown install kind (dev build)', async () => {
+    // A Tauri binary without the bundler's bundle-type marker reports bundleKind `unknown` and
+    // inAppSupported false (src-tauri bundle_kind_from_signals). It must never install in-app.
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'get_updater_capabilities') {
+        return { configured: true, inAppSupported: false, platform: 'windows', arch: 'x64', bundleKind: 'unknown', currentVersion: '1.0.0-beta.5' };
+      }
+      return null;
+    });
+    const fetchMock = vi.fn().mockResolvedValue(makeJsonResponse(SAMPLE_MANIFEST));
+    initAppUpdater({
+      currentVersion: '1.0.0-beta.5',
+      runtime: 'tauri',
+      platform: 'windows',
+      storage: makeMemoryStorage(),
+      fetchFn: fetchMock as unknown as typeof fetch,
+      tauriInvoke: invoke,
+      startupDelayMs: Infinity,
+    });
+
+    await checkForAppUpdates({ manual: true });
+    expect(getAppUpdateState().bundleKind).toBe('unknown');
+    expect(getAppUpdateState().status).toBe('available');
+    expect(getAppUpdateState().updateSource).toBe('manifest-download');
+    expect(getAppUpdateState().releaseNotes?.downloadUrl).toBe('https://desk2d.com/dl/win-setup');
+    expect(invoke).not.toHaveBeenCalledWith('check_desktop_update');
+    expect(invoke).not.toHaveBeenCalledWith('install_desktop_update', expect.anything());
+  });
+
   it('respects Off mode (blocks background checks, still allows explicit manual check)', async () => {
     const store = makeMemoryStorage();
     writeAppUpdateMode('off', store);

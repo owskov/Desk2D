@@ -13,6 +13,7 @@ import {
   type FeatureGroupId,
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
+import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
 import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -38,6 +39,11 @@ export interface HelpArticle {
   /** Title/summary used when Preview features are hidden (avoids naming preview tools). */
   coreTitle?: string;
   coreSummary?: string;
+  /**
+   * Translations kept with a build-gated article (e.g. desktop-only AI), so the shared Help bundles
+   * of the browser edition never contain it. Used when the language bundle has no entry for the article.
+   */
+  inlineTranslations?: Partial<Record<AppLanguage, { title: string; summary: string; steps: readonly string[]; tips?: readonly string[] }>>;
 }
 
 export interface HelpShortcut {
@@ -132,7 +138,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line'],
     steps: [
       'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
-      'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
+      'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
       'Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.',
       'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.',
       'Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.',
@@ -156,8 +162,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['new', 'open', 'save', 'dwg', 'dxf', 'f2d', 'dwt', 'template', 'import', 'export', 'pdf', 'ai', 'illustrator', 'aiimport', 'svg', 'laser', 'drag', 'drop', 'default format', 'ctrl+n', 'ctrl+s', 'ctrl+o'],
     steps: [
       'Create a blank drawing with + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command.',
-      'Quick setup lets you choose a sample or blank drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip only dismisses it for this session. Use Home → Welcome to reopen it, or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.',
-      'Choose your preferred default file type (.dwg, .dxf, or .f2d) in Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
+      'Quick setup lets you choose a sample or blank drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip or Esc keeps only the language you chose and discards the other choices. Use Home → Welcome to reopen it (there, Esc cancels without saving), or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.',
+      'New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.',
       'Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas.',
       'Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.',
       'On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.',
@@ -362,14 +368,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Symbol Library, Wall Openings, Room Tags & Electrical Wires',
     summary: 'Stamp many doors, windows, furniture and electrical symbols fast from the docked Symbol Library, cut wall openings, tag rooms and draw numbered wires with a wire list.',
-    keywords: ['symbol', 'symbols', 'library', 'palette', 'toolpalettes', 'door', 'window', 'furniture', 'electrical', 'wall', 'opening', 'room', 'tag', 'area', 'wire', 'wires', 'csv', 'designation'],
+    keywords: ['symbol', 'symbols', 'library', 'palette', 'toolpalettes', 'door', 'window', 'furniture', 'electrical', 'wall', 'opening', 'room', 'tag', 'area', 'wire', 'wires', 'csv', 'designation', 'floor plan'],
     steps: [
-      'Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more.',
+      'Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more. Home -> Floor Plan -> Door / Window opens it directly on Doors & Windows; Wall (MLINE) in the same group draws walls as a double line (type W for the thickness).',
       'While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.',
       'Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away.',
-      'Annotate -> Rooms & Wiring -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
+      'Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.',
       'DXF and DWG exports keep MLINE openings as fixed wall geometry. Keep a Desk2D .f2d project to keep the link between the wall and its door or window.',
-      'Annotate -> Room Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
+      'Home -> Floor Plan -> Room Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.',
       'Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing, on layer E-WIRE. Electrical symbols are designated automatically (F1, S1, H1 …).',
       'Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Renumber (AUTOWIRENUM) renumbers W001… in drawing order.',
     ],
@@ -387,13 +393,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
     title: 'Dimensions, Text, Leaders, Tables & GD&T Tolerances',
     summary: 'Annotate drawings accurately with associative dimensions, multi-line text, leaders, formula tables, and geometric tolerances.',
-    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'dimstyle', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
+    keywords: ['dimension', 'dim', 'linear', 'aligned', 'angular', 'radius', 'diameter', 'bolt', 'pitch circle', 'center mark', 'dimstyle', 'style', 'spell', 'spellcheck', 'text', 'mtext', 'leader', 'mleader', 'table', 'bom', 'formula', 'csv', 'tolerance', 'gdt', 'arctext', 'scale'],
     steps: [
       'Annotate → Smart Dimension (SMARTDIM) previews one flat part in Model. Select the outline and all holes first or use Pick part. From datum (Baseline) measures from the left and bottom edges, Chain from the previous centre. Apply or Enter adds editable dimensions, hole centre marks and verified horizontal or vertical symmetry axes on CENTER. Esc cancels and Ctrl+Z undoes. Align rotated parts first. Check references, slots, radii, cutouts and tolerances separately.',
       'Annotate → Working Drawing fits a complete part to a sheet. Start in Model, optionally selecting the outline and all holes. Check the preview and warnings, choose a local sheet profile or enter the material and tolerance, then choose Create sheet. Use Plot for PDF or Save As for DXF. Undo removes the sheet and new dimensions together.',
       'Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.',
       'Working Drawing → Drawing assistant compares the model with a previous open tab. Select up to ten example tabs to suggest common presentation settings. Review them, choose Use suggested style and save a named profile for reuse. Standards are prompts for local checks. Verify specifications and datum references with the designer.',
       'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.',
+      'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).',
       'Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles).',
       'Check drawing annotations for typos with the live SPELL panel — click any flagged word to zoom to it on canvas, apply workshop suggestions, or add domain terms to your persistent custom dictionary.',
@@ -404,7 +411,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT and STROKEFONT work with or without a selection: with nothing selected they ask you to pick objects on the canvas and press Enter. QDIM then shows the chained dimensions as a ghost until you click where the dimension line goes. ARCTEXT, DIMJOGGED and DIMBREAK need one object: click it (no Enter needed), or select it first.',
       'Annotate › Dim, Leader & Data Tools: Dim Break (DIMBREAK, click on a dimension for a manual gap, or choose Automatic to break crossings in the selected dimensions or all visible dimensions). Auto Space (DIMAUTOSPACE) keeps shorter dimensions inside longer ones and moves crowded text or crossing extension lines outward; it previews changes before applying to the whole drawing. Inspect Dim (DIMINSPECT) chooses label, rate and shape; Align Leaders (MLEADERALIGN) aligns to a clicked line; Number Items (TCOUNT) and Worksheet (WORKSHEET) use drawing geometry. Engrave Text (STROKEFONT) keeps an editable copy on a hidden layer.',
     ],
-    relatedCommands: ['SMARTDIM', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
+    relatedCommands: ['SMARTDIM', 'BOLTHOLES', 'DIMLINEAR', 'DIMALIGNED', 'DIMRADIUS', 'DIMSTYLE', 'MTEXT', 'LEADER', 'TABLE', 'TOLERANCE', 'QDIM', 'DIMBREAK', 'DIMINSPECT', 'TCOUNT'],
   },
   {
     id: 'parametric-constraints',
@@ -563,6 +570,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['CONSTRAINTINFER', 'GCHORIZONTAL', 'GCVERTICAL', 'GCPERPENDICULAR', 'DCDISTANCE', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK'],
   },
   {
+    id: 'sketch-dimensions',
+    requiresFeatures: ['sketch_dimensions'],
+    category: 'drafting',
+    categoryLabel: HELP_CATEGORY_LABELS.drafting,
+    title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',
+    summary: 'Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
+    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'reference'],
+    steps: [
+      'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
+      'Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.',
+      'Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
+      'Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.',
+      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.',
+      'When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule.',
+    ],
+    tips: [
+      'Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.',
+      'DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d.',
+    ],
+    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE'],
+  },
+  {
     id: '2d-sheet-nesting',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
@@ -576,6 +605,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
+  },
+  {
+    id: 'nesting-remnant',
+    requiresFeatures: ['nesting_remnant'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Nest on a Remnant (NESTREMNANT)',
+    summary: 'Use a leftover plate as the sheet: pick any closed outline on the canvas (a skewed offcut, an L-shaped rest or a plate with holes) and nest parts inside it with edge margin, gap, kerf and rotation.',
+    keywords: ['remnant', 'offcut', 'leftover', 'scrap', 'rest', 'plate', 'irregular sheet', 'nest', 'nesting', 'laser', 'plasma', 'cnc', 'margin', 'kerf'],
+    steps: [
+      'Turn on Settings -> Show Preview / Experimental Features, then click Output -> Nest on Remnant (or type NESTREMNANT).',
+      'Click the outline of the remnant on the canvas, or click inside it. With objects already selected, the largest selected closed outline is the remnant and the other selected objects are the parts.',
+      'The Nesting Studio opens with Nest on: Remnant. Closed contours inside the remnant (holes, earlier cut-outs) are kept free. Set quantities, Gap, Margin and Kerf as usual.',
+      'Check the preview and the Remnant used figure, then click Apply to Drawing: the parts are placed on the remnant itself in one Undo step.',
+    ],
+    tips: [
+      'Margin is measured square to every edge of the remnant and every cut-out, so slanted and curved edges get the same clearance as straight ones.',
+      'An open outline is explained in the Studio; when only the closing segment is missing, Close Outline fixes it in one click. Use Pick Objects on Canvas -> to choose another remnant without losing your settings.',
+      'Parts that do not fit stay listed as unplaced with the reason. The remnant is never extended with extra sheets.',
+    ],
+    relatedCommands: ['NESTREMNANT', 'NEST', 'JOIN', 'BOUNDARY'],
   },
   {
     id: 'engrave-file-name',
@@ -620,12 +670,33 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.',
-      'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting.',
+      'Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting. Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held (Hold inner islands via neighbours, on by default).',
       'Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.',
       'Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.',
       'The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.',
     ],
     relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
+  },
+  {
+    id: 'academy-mode',
+    requiresFeatures: ['academy_mode'],
+    category: 'getting-started',
+    categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
+    title: 'Academy Mode — the short video for the command you start (ACADEMY)',
+    summary: 'A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a slim column docked beside the drawing, for example the LINE video when you start LINE.',
+    keywords: ['academy', 'academy mode', 'learning', 'learning mode', 'learn', 'video', 'film', 'tutorial', 'guide', 'lær', 'læring', 'undervisning', 'kursus'],
+    steps: [
+      'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
+      'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
+      'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
+      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes the column and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again. Esc first cancels a running command or clears the selection, and the next Esc closes the column.',
+      'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
+    ],
+    tips: [
+      'The panel never takes the keyboard: Esc in the drawing cancels the running command first, and objects you selected first stay selected.',
+      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too.',
+    ],
+    relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
   },
   {
     id: 'dxf-laser-cleanup',
@@ -692,7 +763,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'During TRIM, hold the left mouse button and drag across unwanted segments for PowerTrim freehand trimming (hold Shift to extend instead).',
       'IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points.',
       'DATALINK links .csv, .tsv, or Excel .xlsx sheets to a CAD table. Choose the text height before placing it. When the browser supports direct file access, reopen Data Link and choose Read Changes from Linked File during the same session.',
-      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping.',
+      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping. PDF Clip (PDFCLIP, Insert tab) clips it to a rectangle: click the underlay, then pick 2 corners. Next Page and Prev Page change the page as often as needed before you clip, and Enter finishes. Remove Clip removes the clip. If the underlay is on a locked layer, Unlock Layer unlocks it.',
       'PLOTSTYLE imports and exports standard .ctb and named .stb files.',
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
       'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
@@ -781,6 +852,48 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
             'If the AI app writes its own script instead of using Desk2D, repeat the request and say "use Desk2D".',
           ],
           relatedCommands: ['AICONNECT', 'AICHAT'],
+        },
+        {
+          id: 'scripts-ai',
+          requiresFeatures: ['experimental_ai'] as const,
+          category: 'desktop-tips' as const,
+          categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+          title: 'AI help for scripts and macros (AISCRIPT)',
+          summary: 'Describe in your own words what a .scr script, LISP program or JavaScript macro should do. An AI app on this PC writes it in the Script Console; you check it and decide whether to run it.',
+          keywords: ['ai', 'aiscript', 'scriptai', 'ai script', 'generate', 'write script', 'macro', 'lisp', 'scr', 'javascript', 'ollama', 'lm studio', 'local ai', 'skriv script'],
+          steps: [
+            'Desktop app only: in Settings, turn on Show Preview / Experimental Features. Then click Tools → AI Script, type AISCRIPT, or click ✨ Write with AI… in Scripts & Macros.',
+            'The first time, connect a local AI app: install Ollama or LM Studio, download a model (e.g. ollama pull qwen2.5-coder:7b), choose it under AI settings, click Test connection and Save. Only addresses on this PC (localhost) are used.',
+            'Pick the language tab (.scr, LISP or JavaScript), describe the task, e.g. “Draw 6 holes Ø12 in a row with 50 mm spacing”, and click Write script (or press Enter). Esc or Stop cancels while the AI writes.',
+            'The suggestion appears in the editor with a short explanation and notes on anything that needs a second look. Nothing runs by itself: click Run to run it, Edit to change the code first, or Discard to get your earlier code back.',
+            'One Ctrl+Z undoes the whole run of an AI script. File commands (save, export, open, plot) and UNDO in an AI script are skipped and listed in the result.',
+            'If the run stops with an error, click Send error to AI: the AI gets the code and the error message and writes a corrected suggestion.',
+          ],
+          tips: [
+            'Sent to the AI app: your description, the units, layer names and the number and types of objects (and of the selection). Text in the drawing, file names and paths are not sent.',
+            'Text in a drawing could try to steer an AI. The AI is told to treat drawing data as data only, it cannot run anything, and you always see the script before it runs.',
+            'Select objects first if the script should work on them, e.g. “number the selected circles”.',
+          ],
+          relatedCommands: ['AISCRIPT', 'APPLOAD', 'SCRIPT', 'JSRUN'],
+          inlineTranslations: {
+            da: {
+              title: 'AI-hjælp til scripts og makroer (AISCRIPT)',
+              summary: 'Beskriv med dine egne ord, hvad et .scr-script, et LISP-program eller en JavaScript-makro skal gøre. En AI-app på denne pc skriver det i Script Console; du kontrollerer det og bestemmer, om det skal køres.',
+              steps: [
+                'Kun i desktopappen: Slå Show Preview / Experimental Features til under Indstillinger. Klik så på Værktøjer → AI-script, skriv AISCRIPT, eller klik på ✨ Skriv med AI… i Scripts & makroer.',
+                'Første gang forbinder du en lokal AI-app: Installér Ollama eller LM Studio, hent en model (fx ollama pull qwen2.5-coder:7b), vælg den under AI-indstillinger, klik på Test forbindelse og Gem. Kun adresser på denne pc (localhost) bruges.',
+                'Vælg sprogfanen (.scr, LISP eller JavaScript), beskriv opgaven, fx “Tegn 6 huller Ø12 på række med 50 mm mellemrum”, og klik på Skriv script (eller tryk Enter). Esc eller Stop afbryder, mens AI\'en skriver.',
+                'Forslaget står i editoren med en kort forklaring og noter om det, der bør kigges efter. Intet kører af sig selv: Klik på Kør for at køre det, Ret for at ændre koden først, eller Kassér for at få din tidligere kode tilbage.',
+                'Ét Ctrl+Z fortryder hele kørslen af et AI-script. Filkommandoer (gem, eksport, åbn, plot) og UNDO i et AI-script springes over og står i resultatet.',
+                'Stopper kørslen med en fejl, så klik på Send fejlen til AI: AI\'en får koden og fejlbeskeden og skriver et rettet forslag.',
+              ],
+              tips: [
+                'Sendes til AI-appen: din beskrivelse, enhederne, lagnavne og antal og typer af objekter (og af markeringen). Tekst i tegningen, filnavne og stier sendes ikke.',
+                'Tekst i en tegning kan forsøge at styre en AI. AI\'en får besked om kun at behandle tegningsdata som data, den kan ikke køre noget, og du ser altid scriptet, før det kører.',
+                'Markér objekter først, hvis scriptet skal arbejde på dem, fx “nummerér de valgte cirkler”.',
+              ],
+            },
+          },
         },
       ]
     : []),
@@ -1132,7 +1245,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     slug: 'poweredit',
     category: 'editing',
     title: 'Clean Up a Supplier DXF with Power Edit Tools',
-    summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. Power Edit also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
+    summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. The Power Edit tab also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
     duration: '1:18',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['power edit', 'poweredit', 'calibrate', 'simplifycurves', 'slot', 'cleanup', 'supplier', 'dxf', 'video', 'youtube', 'tutorial'],
@@ -1284,6 +1397,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     articleIds: ['dxf-laser-cleanup'],
     requiresFeatures: ['dxf_laser_cleanup'],
   }),
+  // Command and task films kept in helpVideoCatalog.ts (in sync with website/content/youtube.json).
+  ...HELP_COMMAND_VIDEO_SPECS.map(makeVideo),
+  ...HELP_WORKFLOW_VIDEO_SPECS.map(makeVideo),
+  ...HELP_TASK_VIDEO_SPECS.map(makeVideo),
 ];
 
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
@@ -1356,7 +1473,7 @@ function adaptHelpLine(text: string, showPreviewFeatures: boolean): string {
   if (showPreviewFeatures) return text;
   const tabs = getVisibleRibbonTabs(false).map((t) => RIBBON_TAB_LABELS[t] ?? t);
   let out = text.replace(
-    /\(Home, Insert, Annotate, Parametric, View, Tools, Output\)/,
+    /\(Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output\)/,
     `(${tabs.join(', ')})`,
   );
   if (!isCommandVisibleInUi('ISOPLANE', false)) {
@@ -1408,10 +1525,41 @@ export function getLocalizedHelpQuickTopics(lang: AppLanguage = 'en'): readonly 
   }));
 }
 
+/**
+ * Core mode drops English lines that name hidden features (getVisibleHelpArticles). A full translation
+ * of the same lines is filtered with the same mask, so the localized guide keeps its language instead of
+ * falling back to English because the line counts differ.
+ */
+function coreTranslatedLines(
+  source: readonly string[] | undefined,
+  translated: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (!source || !translated || translated.length !== source.length) return undefined;
+  return translated.filter((_, i) => !helpTextMentionsHiddenFeature(adaptHelpLine(source[i], false), false));
+}
+
 function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
   if (lang === 'en') return art;
+  if (!showPreviewFeatures) {
+    const source = HELP_ARTICLES.find((a) => a.id === art.id);
+    const tr = getLoadedHelpLocale(lang)?.articles?.[art.id];
+    const steps = coreTranslatedLines(source?.steps, tr?.steps);
+    const tips = coreTranslatedLines(source?.tips, tr?.tips);
+    if (source && tr && (steps || tips)) {
+      const localized = localizeHelpArticle(art, lang, true);
+      return {
+        ...localized,
+        title: tr.coreTitle ?? localized.title,
+        summary: tr.coreSummary ?? localized.summary,
+        steps: derivedHelpSteps(art, lang) ?? steps ?? art.steps,
+        tips: tips && tips.length > 0 ? tips : art.tips,
+      };
+    }
+  }
   const bundle = getLoadedHelpLocale(lang);
-  const tr = bundle?.articles?.[art.id];
+  const tr: { title?: string; summary?: string; steps?: readonly string[]; tips?: readonly string[]; keywords?: readonly string[];
+    categoryLabel?: string; coreTitle?: string; coreSummary?: string } | undefined =
+    bundle?.articles?.[art.id] ?? art.inlineTranslations?.[lang];
   const catLabel = bundle?.categoryLabels?.[art.category] ?? tr?.categoryLabel ?? art.categoryLabel;
   const derivedSteps = derivedHelpSteps(art, lang);
   if (!tr) {

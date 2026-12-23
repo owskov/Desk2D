@@ -34,6 +34,7 @@ import {
 } from './commandLearningStore';
 import { FileMenuDropdown } from './FileActionsDialogs';
 import { useUiI18n } from './UiLanguageContext';
+import { requestSymbolLibraryCategory } from './SymbolLibraryPanel';
 
 export type RibbonTab = RibbonTabId;
 
@@ -239,7 +240,7 @@ const ToolBtn: React.FC<{
  * The More curves button opens a labelled tool list below the Draw panel.
  * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
  */
-/** True below 1400 px wide: the full Annotate tab no longer fits, so Rooms & Wiring collapses to a slide-out. */
+/** True below 1400 px wide: the full Annotate tab no longer fits, so Wiring collapses to a slide-out. */
 function useNarrowRibbon(): boolean {
   const query = '(max-width: 1399px)';
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
@@ -352,6 +353,8 @@ interface RibbonProps {
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
   quickMeasureActive: boolean;
+  /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
+  academyMode?: boolean;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   onRunCommand: (cmd: string) => void;
@@ -404,6 +407,9 @@ interface RibbonProps {
   appUpdate?: AppUpdateState;
   onRibbonUpdateClick?: () => void;
 }
+
+/** Home may narrow its tool rows to this share of their width before it shows scroll buttons. */
+const HOME_MIN_FIT = 0.8;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
@@ -503,9 +509,44 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   React.useLayoutEffect(() => {
     const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
     if (!strip || activeTab !== 'home') return;
+    const row = rowRef.current!;
     strip.scrollLeft = 0;
     let lastWidth = strip.clientWidth;
-    const update = () => {
+    // Narrow the Home tool rows a little (CSS [data-home-fit]) before adding scroll buttons.
+    // Font metrics differ between systems, so this is measured, not set per window width.
+    let fitAt = -1;
+    let failedAt = -1;
+    const reservedWidth = () => Array.from(strip.parentElement!.querySelectorAll<HTMLElement>('.home-scroll'))
+      .reduce((sum, el) => sum + el.offsetWidth, 0);
+    const spare = () => strip.clientWidth + reservedWidth() - strip.scrollWidth;
+    const clearFit = () => {
+      row.removeAttribute('data-home-fit');
+      row.style.removeProperty('--home-width');
+    };
+    const fit = () => {
+      clearFit();
+      fitAt = strip.clientWidth;
+      failedAt = -1;
+      if (spare() >= 0) return;
+      const groups = Array.from(strip.children).filter(el => el.classList.contains('ribbon-group'));
+      let scale = parseFloat(getComputedStyle(row).getPropertyValue('--home-width')) || 1;
+      for (let pass = 0; pass < 3; pass++) {
+        const missing = -spare();
+        if (missing <= 0) break;
+        const total = groups.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0);
+        scale = Math.floor(scale * (total - missing) / total * 1000) / 1000 - 0.002;
+        if (scale < HOME_MIN_FIT) break;
+        row.setAttribute('data-home-fit', '');
+        row.style.setProperty('--home-width', String(scale));
+      }
+      if (spare() < 0) {
+        clearFit();
+        failedAt = strip.scrollWidth;
+      }
+    };
+    const update = (refit = true) => {
+      if (refit && (strip.clientWidth !== fitAt
+        || (failedAt < 0 ? spare() < 0 : strip.scrollWidth !== failedAt))) fit();
       // Count the space the arrows would give back, so they disappear once Home fits.
       const reserved = strip.parentElement!.querySelectorAll<HTMLElement>('.home-scroll');
       const available = strip.clientWidth + Array.from(reserved).reduce((sum, el) => sum + el.offsetWidth, 0);
@@ -537,17 +578,20 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       }
       setScrollEdges(prev => prev.left === left && prev.right === right ? prev : { left, right });
     };
-    const observer = new ResizeObserver(update);
-    window.addEventListener('resize', update);
+    const refresh = () => update();
+    const scrolled = () => update(false);
+    const observer = new ResizeObserver(refresh);
+    window.addEventListener('resize', refresh);
     observer.observe(strip);
     for (const group of strip.children) observer.observe(group);
-    strip.addEventListener('scroll', update);
+    strip.addEventListener('scroll', scrolled);
     update();
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', update);
-      strip.removeEventListener('scroll', update);
+      window.removeEventListener('resize', refresh);
+      strip.removeEventListener('scroll', scrolled);
       for (const group of strip.children) group.removeAttribute('data-home-clipped');
+      clearFit();
       strip.scrollLeft = 0;
     };
   }, [activeTab, showPreview, uiLang, localeRev]);
@@ -966,6 +1010,27 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               </RibbonSlideOut>
             </div>
 
+            {/* Floor plan: walls, doors/windows, openings and room tags in the order an architect uses them. After Modify, so Draw and Modify stay whole at the left end. */}
+            <div className="ribbon-group ribbon-floor-plan" data-testid="ribbon-group-floor-plan">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="MLINE" label="Wall" icon="WALL" large
+                  title="Draw walls as a double line (MLINE): type W and the wall thickness, e.g. 150, then click the corners; C closes the room" />
+                {feat('symbol_library') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="TOOLPALETTES" label="Door / Window" icon="DOORSYMBOL"
+                      title="Open the Symbol Library on Doors & Windows and place a door or window on the wall"
+                      onClick={() => {
+                        requestSymbolLibraryCategory('Architectural');
+                        onRunCommand('TOOLPALETTES');
+                      }} />
+                    <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                  </div>
+                )}
+              </div>
+              <div className="ribbon-group-title">{tr("Floor Plan")}</div>
+            </div>
+
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <ToolBtn cmd="TEXT" label="Text" large />
@@ -1204,7 +1269,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     onClick={() => props.onOpenDialog('workingDrawing')} />
                   <ToolBtn cmd="DIMLINEAR" label="Linear" />
                 </div>
-                <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
+                {/* Preview adds DimSpace: it shares a column with a small Aligned button, so the full tab stays as wide as before Bolt Holes */}
+                {feat('advanced_annotate_gdt') ? (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" />
+                    <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />
+                  </div>
+                ) : (
+                  <ToolBtn cmd="DIMALIGNED" annotateWord="Aus-gerichtet" label="Aligned" large />
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIMANGULAR" label="Angular" />
                   <ToolBtn cmd="DIMRADIUS" label="Radius" />
@@ -1223,7 +1296,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="CENTERMARK" label="CtrMark" icon="POINT" />
                   <ToolBtn cmd="CENTERLINE" label="CtrLine" icon="LINE" />
-                  {feat('advanced_annotate_gdt') && <ToolBtn cmd="DIMSPACE" label="DimSpace" icon="DIMLINEAR" />}
+                  <ToolBtn cmd="BOLTHOLES" label="Bolt Holes" icon="CIRCLE" />
                 </div>
               </div>
               <div className="ribbon-group-title">{tr("Dimensions & Centerlines")}</div>
@@ -1278,13 +1351,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('symbol_library') && (
               <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
-                  {/* wide screens: the five tools; narrower than 1400 px: one button with the same tools in a slide-out */}
+                  {/* wide screens: the three wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
+                      Wall Opening and Room Tag live in Home › Floor Plan. */}
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
-                      <div className="ribbon-col">
-                        <ToolBtn cmd="WALLOPENING" annotateWord="Wand-öffnung" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                        <ToolBtn cmd="ROOMTAG" annotateWord="Raum-stempel" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
-                      </div>
                       <div className="ribbon-col">
                         <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
@@ -1294,20 +1364,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                   {narrowRibbon && (
                     <RibbonSlideOut
-                      title={tr("Rooms")}
-                      icon="ROOMTAG"
+                      title={tr("Wires")}
+                      icon="WIRECONNECT"
                       testId="ribbon-rooms-wiring-more"
-                      hint={da ? 'Rum og ledninger · Vægåbninger, rummærker, ledningsforbindelser, ledningsliste og omnummerering' : 'Rooms & Wiring: Wall Opening, Room Tag, Connect Wire, Wire List, Renumber'}
+                      hint={tr("Wiring: Connect Wire, Wire List, Renumber")}
                     >
-                      <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                      <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                       <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                       <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
                     </RibbonSlideOut>
                   )}
                 </div>
-                <div className="ribbon-group-title">{narrowRibbon ? (da ? 'Ledninger' : 'Wiring') : (da ? 'Rum og ledninger' : 'Rooms & Wiring')}</div>
+                <div className="ribbon-group-title">{tr("Wiring")}</div>
               </div>
             )}
           </>
@@ -1408,6 +1476,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
+                {feat('sketch_dimensions') && (
+                  <ToolBtn
+                    cmd="SKETCHDIM"
+                    label={L('Sketch Dim', 'Skitsemål')}
+                    icon="DIMALIGNED"
+                    large
+                    desc={L(
+                      'Click a line or polyline edge, place the dimension and type the length: the geometry follows. Double-click the dimension later to change it.',
+                      'Klik på en linje eller polylinjekant, placér målet, og skriv længden: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
+                    )}
+                  />
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="DCDISTANCE" label={kn('distance')} icon="DIMLINEAR" desc={kh('distance')} />
                   <ToolBtn cmd="DCHORIZ" label={kn('horizontalDist')} icon="DIMLINEAR" desc={kh('horizontalDist')} />
@@ -1540,6 +1620,24 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 {feat('compare_data_qa') && (
                   <ToolBtn cmd="TRACE" label="Review Trace" icon="REVCLOUD" large onClick={() => props.onOpenDialog('trace')} />
                 )}
+                {feat('academy_mode') && (
+                  <ToolBtn
+                    cmd="ACADEMY"
+                    label={trBi('Academy', 'Academy', props.uiLang)}
+                    icon="ACADEMY"
+                    large
+                    open={Boolean(props.academyMode)}
+                    desc={trBi(
+                      props.academyMode
+                        ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
+                        : 'Turn on Academy Mode: each command you start shows its short video on the right (Preview).',
+                      props.academyMode
+                        ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
+                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                      props.uiLang,
+                    )}
+                  />
+                )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="ISOLATEOBJECTS" label="Isolate" icon="LAYER" />
                   <ToolBtn cmd="HIDEOBJECTS" label="Hide Obj" icon="ERASE" />
@@ -1604,6 +1702,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title="AI Chat (AICHAT)"
                     />
                   )}
+                  {aiEnabled && COMPILE_ENABLE_MCP && feat('experimental_ai') && feat('automation_scripting') && (
+                    <ToolBtn
+                      cmd="AISCRIPT"
+                      label={tr("AI Script")}
+                      icon="SCRIPT"
+                      large
+                      title={tr("Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)")}
+                    />
+                  )}
                   {feat('automation_scripting') && (
                     <>
                       <ToolBtn cmd="SCRIPT" label="Run Script" icon="SCRIPT" large title="Run a command script (.scr): command-line input, one command per line (SCRIPT)" />
@@ -1620,6 +1727,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
+                  )}
+                  {feat('nesting_remnant') && (
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
                   )}
                   {feat('split_parts') && (
                     <ToolBtn
@@ -1764,6 +1874,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
                   )}
                 </div>
+                {feat('nesting_remnant') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                  </div>
+                )}
                 {feat('cam_nesting') && (
                   <div className="ribbon-col">
                     <ToolBtn cmd="GEOMDOCTOR" label={tr("Geometry Doctor")} title={tr("CNC step 1 — clean duplicates, close tiny gaps (preview before apply)")} />

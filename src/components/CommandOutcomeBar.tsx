@@ -3,7 +3,8 @@ import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
-import { commandHistoryLine } from '@core/commandDisplay';
+import { commandHistoryLine, commandOutcomeDetail } from '@core/commandDisplay';
+import { roomTagSummary } from '@core/roomTagMessages';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -46,6 +47,18 @@ interface CommandOutcomeBarProps {
   onZoom?: () => void;
   onUndo?: () => void;
   onDismiss: () => void;
+}
+
+/** A summary that is also a history line ("LASERCLEAN: …") would show the command name twice. */
+function withoutCmdPrefix(text: string, cmd: string): string {
+  if (!text.startsWith(cmd)) return text;
+  const m = /^\s?[:：]\s*/.exec(text.slice(cmd.length)); // "CMD: ", French "CMD : ", Chinese "CMD："
+  return m ? text.slice(cmd.length + m[0].length) : text;
+}
+
+/** The bar's own icon already shows ⚠ for a warning: the summary must not repeat it ("⚠ … ⚠ Left in the drawing"). */
+export function withoutRepeatedWarnSign(text: string, tone: CommandOutcomeBanner['tone']): string {
+  return tone === 'warn' ? text.replace(/\s*⚠\uFE0F?\s*/g, ' ').trim() : text;
 }
 
 /**
@@ -121,7 +134,9 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         </span>
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
-        <span className="command-outcome-summary">{commandHistoryLine(outcome.summary, lang)}</span>
+        <span className="command-outcome-summary">
+          {withoutRepeatedWarnSign(withoutCmdPrefix(outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandHistoryLine(outcome.summary, lang), outcome.cmd), outcome.tone)}
+        </span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
             <button
@@ -184,7 +199,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       </div>
       {showDetails && outcome.details && outcome.details.length > 0 && (
         <div className="command-outcome-details" data-testid="outcome-details-list">
-          {outcome.details.join(' · ')}
+          {outcome.details.map((d) => commandOutcomeDetail(outcome.cmd, d, lang)).join(' · ')}
         </div>
       )}
     </div>

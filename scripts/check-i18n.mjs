@@ -17,6 +17,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { findDuplicateKeys } from '../src/libs/core/jsonDuplicateKeys.ts';
 
 const REPO_ROOT = process.cwd();
 const LOCALES_DIR = path.join(REPO_ROOT, 'src', 'locales');
@@ -28,6 +29,17 @@ const NON_EN = LANG_ARG ? [LANG_ARG] : LANGS.filter((l) => l !== 'en');
 const STRICT = !process.argv.includes('--warn-only');
 const errors = [];
 const warnings = [];
+
+// A key that two branches add to the same catalog merges without a git conflict; JSON.parse keeps the last one.
+for (const kind of ['ui', 'help']) {
+  for (const lang of LANGS) {
+    const filePath = path.join(LOCALES_DIR, kind, `${lang}.json`);
+    if (!fs.existsSync(filePath)) continue;
+    for (const d of findDuplicateKeys(fs.readFileSync(filePath, 'utf8'))) {
+      errors.push(`[${lang}] Duplicate ${kind} key ${JSON.stringify(d.key)} in ${d.path}`);
+    }
+  }
+}
 
 function extractPlaceholders(str) {
   const matches = str.match(/\{[a-zA-Z0-9_]+\}/g) || [];

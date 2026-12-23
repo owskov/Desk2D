@@ -166,6 +166,26 @@ export function isAppLanguageLoaded(lang: AppLanguage): boolean {
   return loadedUiLangs.has(lang);
 }
 
+export type UiCatalogs = Partial<Record<AppLanguage, Record<string, string>>>;
+
+/**
+ * The loaded UI strings for English and `lang`, for a CAD Worker job that writes messages in `lang`.
+ * Production worker bundles carry no catalog of their own (see `vite.config.ts`), so the job brings these along.
+ */
+export function uiCatalogsFor(lang: AppLanguage): UiCatalogs {
+  return lang === 'en' ? { en: UI_TRANSLATIONS.en } : { en: UI_TRANSLATIONS.en, [lang]: UI_TRANSLATIONS[lang] };
+}
+
+/** Install catalogs from `uiCatalogsFor` (in a CAD Worker), so `trUi`/`trBi`/`trFmt` match the sending thread. */
+export function installUiCatalogs(catalogs: UiCatalogs | null | undefined): void {
+  if (!catalogs) return;
+  for (const [lang, dict] of Object.entries(catalogs)) {
+    if (!isAppLanguage(lang) || !dict || typeof dict !== 'object') continue;
+    Object.assign(UI_TRANSLATIONS[lang], dict);
+    loadedUiLangs.add(lang);
+  }
+}
+
 /** Lazy-load UI strings for a supported language and notify subscribed React trees. */
 export function loadAppLanguage(lang: AppLanguage): Promise<void> {
   if (loadedUiLangs.has(lang)) return Promise.resolve();

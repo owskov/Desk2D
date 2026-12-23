@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -43,6 +44,9 @@ function stampSwCacheVersion(): Plugin {
         swSrc = swSrc.replace(/'__FREE2DCAD_BUILD_ASSETS__'/g, JSON.stringify(builtAssets));
       }
 
+      // Same build ID as the page bundle, so a running page can tell when its Service Worker comes from another build.
+      swSrc = swSrc.replace(/__DESK2D_BUILD_ID__/g, desk2dBuildId);
+
       if (swSrc.includes('__FREE2DCAD_SW_VERSION__')) {
         const hash = crypto
           .createHash('sha256')
@@ -77,12 +81,13 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
       const messages = JSON.parse(source) as Record<string, string>;
       for (const key of Object.keys(messages)) {
         if (key.startsWith('agentConnect::') || key.includes('AICONNECT') ||
-            key.startsWith('Connect AI Agent') || key.includes('AI Chat') ||
+            key.includes('Connect AI Agent') || key.includes('AI Chat') ||
             key.startsWith('AI Agent') || key.startsWith('AI agent ') ||
             key.startsWith('Your AI provider may receive') ||
             key.startsWith('AI Provider') || key.startsWith('AI & Voice') ||
             key.startsWith('AI &amp; Voice') || key.startsWith('2D CAD AI &amp; Voice') ||
-            key.startsWith('Live Co-pilot Bridge')) {
+            key.startsWith('Live Co-pilot Bridge') ||
+            key.includes('AISCRIPT') || key === 'AI Script') {
           delete messages[key];
         }
       }
@@ -156,6 +161,30 @@ const appVersion: string = (() => {
 })();
 
 /**
+ * Build ID shown in the client line of feedback reports and diagnostics: the first 12 hex digits of the
+ * git commit the bundle is built from, plus `+dirty` when tracked files differ from that commit.
+ * `DESK2D_BUILD_COMMIT` (a 7-40 digit hex SHA) is used instead of git when set, e.g. for builds from the
+ * GPL source archive, which has no `.git`. Without either the ID is `unknown` — it is never invented.
+ */
+function resolveBuildId(): string {
+  const fromEnv = String(process.env.DESK2D_BUILD_COMMIT ?? '').trim().toLowerCase();
+  if (fromEnv) {
+    if (!/^[0-9a-f]{7,40}$/.test(fromEnv)) {
+      throw new Error('Build refused: DESK2D_BUILD_COMMIT must be a 7-40 digit hexadecimal git commit SHA.');
+    }
+    return fromEnv.slice(0, 12);
+  }
+  const git = (args: string[]) => spawnSync('git', args, { cwd: __dirname, encoding: 'utf8', windowsHide: true });
+  const head = git(['rev-parse', 'HEAD']);
+  const sha = head.status === 0 ? head.stdout.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{40}$/.test(sha)) return 'unknown';
+  const status = git(['status', '--porcelain', '--untracked-files=no']);
+  const dirty = status.status !== 0 || status.stdout.trim() !== '';
+  return `${sha.slice(0, 12)}${dirty ? '+dirty' : ''}`;
+}
+const desk2dBuildId: string = process.env.VITEST ? 'test' : resolveBuildId();
+
+/**
  * Eliminates the two Emscripten embind `newFunc(Function, ...)` dynamic-code-generation helpers inside
  * `@mlightcad/libredwg-web/wasm/libredwg-web.js` (`craftInvokerFunction` and `__emval_get_method_caller`)
  * by replacing them with pure JS closure invokers (equivalent to Emscripten `-sDYNAMIC_EXECUTION=0`).
@@ -195,16 +224,75 @@ function patchLibreDwgNoEval(): Plugin {
   };
 }
 
+/**
+ * CAD Worker bundles get empty UI catalogs: a worker job that writes messages (AI → Laser) receives the
+ * sending thread's strings with the request (`uiCatalogsFor`), so the worker stays small and holds no
+ * desktop-only labels in the browser build.
+ */
+function emptyWorkerUiCatalogs(): Plugin {
+  return {
+    name: 'empty-worker-ui-catalogs',
+    enforce: 'pre',
+    transform(_source, id) {
+      if (!/\/src\/locales\/ui\/[a-z]+\.json$/.test(id)) return null;
+      return { code: '{}', map: null };
+    },
+  };
+}
+
+/**
+ * Academy Mode (Preview) posters: `virtual:desk2d-academy-posters` maps each live video's Help slug to its
+ * self-hosted 640 px poster from website/content/youtube.json. The posters are emitted as ordinary hashed
+ * build assets (img-src 'self' on web and desktop), and the module is only imported lazily by the Academy
+ * panel, so nothing is fetched until Academy Mode shows a film. No YouTube image or player is referenced.
+ */
+function academyPosters(): Plugin {
+  const publicId = 'virtual:desk2d-academy-posters';
+  const resolvedId = '\0' + publicId;
+  const catalogPath = path.resolve(__dirname, 'website/content/youtube.json');
+  return {
+    name: 'desk2d-academy-posters',
+    resolveId(source) {
+      return source === publicId ? resolvedId : null;
+    },
+    load(id) {
+      if (id !== resolvedId) return null;
+      this.addWatchFile(catalogPath);
+      const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')) as {
+        videos?: Array<{ id?: string; status?: string; posterSm?: string; posterW?: number; posterH?: number }>;
+      };
+      const imports: string[] = [];
+      const entries: string[] = [];
+      for (const video of catalog.videos ?? []) {
+        if (video.status !== 'live' || typeof video.id !== 'string' || typeof video.posterSm !== 'string') continue;
+        // Same slug rule as website/build.mjs (/v/<slug>) and helpVideoCatalog.ts.
+        const slug = video.id.replace(/^minute-/, '').replace(/-3min$/, '');
+        const rel = video.posterSm.replace(/^\/+/, '');
+        if (!/^media\/[a-z0-9-]+\.webp$/.test(rel)) continue;
+        const file = path.resolve(__dirname, 'website/src', rel);
+        if (!fs.existsSync(file)) continue;
+        const name = `p${imports.length}`;
+        imports.push(`import ${name} from ${JSON.stringify(`/website/src/${rel}?url`)};`);
+        const ratio = video.posterW && video.posterH ? video.posterH / video.posterW : 0.5625;
+        entries.push(`${JSON.stringify(slug)}: { src: ${name}, ratio: ${Number(ratio.toFixed(4))} }`);
+      }
+      return `${imports.join('\n')}\nexport default { ${entries.join(', ')} };\n`;
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: {
     __FREE2DCAD_ENABLE_AI__: JSON.stringify(enableAiBuild),
     __DESK2D_ENABLE_MCP__: JSON.stringify(enableMcpBuild),
     __FREE2DCAD_APP_VERSION__: JSON.stringify(appVersion),
+    __DESK2D_BUILD_ID__: JSON.stringify(desk2dBuildId),
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
-  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
+  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild), academyPosters()],
+  worker: { plugins: () => [emptyWorkerUiCatalogs()] },
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),
@@ -223,6 +311,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
+    // test-lab/.builds holds extracted source trees from the client ID acceptance test; their tests are not ours.
+    exclude: ['**/node_modules/**', '**/dist/**', 'test-lab/.builds/**'],
     testTimeout: process.env.CI ? 30000 : 15000,
   },
 });

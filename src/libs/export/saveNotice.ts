@@ -1,8 +1,59 @@
-import { appLanguageTag, formatUi, tUi, type AppLanguage } from '@core/i18n';
+import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 
 export const paletteNotice = 'TrueColor mapped to indexed colors';
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
+
+/** DWG R2000 writes these objects as loose lines, fills and text, so they can no longer be edited as such. */
+export const loweredNotice = 'Converted to plain geometry';
+
+/** e.g. `Converted to plain geometry (dimension × 3, hatch × 1)`: the count per Desk2D object type. */
+export function loweredNote(counts: Readonly<Record<string, number>>): string {
+  return loweredNotice + ' (' + Object.entries(counts).map(([type, n]) => type + ' × ' + n).join(', ') + ')';
+}
+
+interface Lowered { type: string; count: number }
+const LOWERED = new RegExp('^' + loweredNotice + String.raw` \(([a-z0-9]+ × \d+(?:, [a-z0-9]+ × \d+)*)\)$`, 'i');
+
+function loweredParts(note: string): Lowered[] | null {
+  const m = LOWERED.exec(note);
+  return m ? m[1].split(', ').map(item => {
+    const [type, n] = item.split(' × ');
+    return { type, count: Number(n) };
+  }) : null;
+}
+
+/** Object types named in the notice. Anything else is counted as "other objects". */
+const LOWERED_NAMES = new Set(['dimension', 'hatch', 'leader', 'table', 'spline']);
+
+/** `3 dimensions and 1 hatch`, each type once, the named types first. */
+function loweredList(items: readonly Lowered[], lang: AppLanguage) {
+  const counts = new Map<string, number>();
+  for (const { type, count } of items) {
+    const key = LOWERED_NAMES.has(type.toLowerCase()) ? type.toLowerCase() : 'other';
+    counts.set(key, (counts.get(key) ?? 0) + count);
+  }
+  // Only unnamed types: "2 objects", not "2 other objects".
+  if (counts.size === 1 && counts.has('other')) {
+    counts.set('object', counts.get('other')!);
+    counts.delete('other');
+  }
+  const order = [...LOWERED_NAMES, 'other', 'object'].filter(k => counts.has(k));
+  return joinAnd(order.map(k => {
+    const n = counts.get(k)!;
+    return say('dwgLowered.' + k + (n === 1 ? '.one' : '.many'), lang, { n });
+  }), lang);
+}
+
+const loweredTotal = (items: readonly Lowered[]) => items.reduce((sum, i) => sum + i.count, 0);
+
+/** The lowered objects of a file, or null if its DWG save lowered nothing. */
+const loweredOf = (c: { notices: readonly string[] }) => c.notices.map(loweredParts).find(Boolean) ?? null;
+
+/** True if the save of this file wrote objects as loose geometry, so a native (.f2d) or DXF copy keeps them editable. */
+export function hasLoweredObjects(notices: readonly string[]): boolean {
+  return notices.some(n => loweredParts(n) !== null);
+}
 
 /** A layer whose color has no exact DWG palette match: its color before the save and the DWG color (ACI) it gets. */
 export interface PaletteLayer {
@@ -170,10 +221,11 @@ export function saveDetail(note: string, lang: AppLanguage): string {
   if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, FULL) });
   const standard = standardParts(note);
   if (standard) return say('dwgPalette.log', lang, { text: say('dwgPalette.standard', lang, { list: layerNames(standard, lang, FULL) }) });
+  const lowered = loweredParts(note);
+  if (lowered) return say('dwgLowered.log', lang, { list: loweredList(lowered, lang) });
   if (lang !== 'da') return note;
   if (Object.hasOwn(danishNotes, note)) return danishNotes[note];
   return note.replace(/^Objects omitted /, 'Udeladte objekter ')
-    .replace(/^Converted to plain geometry /, 'Omregnet til simpel geometri ')
     .replace(/^The grips and other Desk2D block data of (.+) were too large to store and are not in the file \(geometry and fields are\)\.$/,
       'Greb og øvrige blokdata for $1 var for store og er udeladt. Geometri og felter er med.')
     .replaceAll('layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them',
@@ -202,6 +254,18 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
       : copies.length + (da ? ' tegninger' : ' drawings');
     lines.push('ZIP · ' + list + '.');
   }
+  // Objects written as loose geometry come first: the user can no longer edit them in the DWG file.
+  const lowered = copies.map(c => ({ c, items: loweredOf(c) })).filter((x): x is { c: Copy; items: Lowered[] } => !!x.items);
+  if (lowered.length && !options.log) {
+    if (lowered.length === 1) {
+      const { c, items } = lowered[0];
+      lines.push(say(loweredTotal(items) === 1 ? 'dwgLowered.file.one' : 'dwgLowered.file.many', lang,
+        { file: c.fileName, list: loweredList(items, lang) }));
+    } else {
+      lines.push(say('dwgLowered.files', lang,
+        { list: joinAnd(lowered.map(({ c, items }) => c.fileName + ' (' + loweredList(items, lang) + ')'), lang) }));
+    }
+  }
   const palette = copies.filter(c => c.notices.some(isPalette));
   if (palette.length && !options.log) {
     // Every file is named with what changes in it, e.g. "DWG files use … Plate.dwg: DWG has only 256 fixed colors, so …".
@@ -215,13 +279,14 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(da ? 'Ugemte blokændringer er ikke med. Gem blokken (BSAVE), og gem tegningen igen.'
     : 'Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.');
-  if (copies.some(c => c.notices.some(n => !isPalette(n)))) {
-    lines.push(da ? 'Indhold er ændret eller udeladt. Se kommandologgen.'
-      : 'Content was changed or omitted. See the command history.');
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n)))) {
+    lines.push(trBi('Content was changed or omitted. See the command history.', 'Indhold er ændret eller udeladt. Se kommandologgen.', lang));
   }
   if (options.snapshot) lines.push(da ? 'Kopien viser et tidligere trin. Gem igen.' : 'This is an earlier snapshot. Save again.');
-  if (copies.some(c => c.notices.length)) {
-    lines.push(da ? 'Gem også som .f2d for at bevare Desk2D-data.' : 'Also save as .f2d to retain Desk2D data.');
+  if (lowered.length) {
+    lines.push(say(lowered.reduce((sum, x) => sum + loweredTotal(x.items), 0) === 1 ? 'dwgLowered.keep.one' : 'dwgLowered.keep.many', lang));
+  } else if (copies.some(c => c.notices.length)) {
+    lines.push(trBi('Also save as .f2d to retain Desk2D data.', 'Gem også som .f2d for at bevare Desk2D-data.', lang));
   }
   if (options.closing) lines.push(da ? 'Fanerne er stadig åbne, fordi ikke alt er gemt.' : 'Tabs remain open because some changes are unsaved.');
   return lines.join(' ');

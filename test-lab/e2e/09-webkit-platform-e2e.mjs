@@ -94,6 +94,18 @@ async function runSuite() {
       viewport: { width: 1366, height: 860 },
       acceptDownloads: true,
     });
+    // Desk2D renders with Canvas 2D only. A WebGL context the app never uses can still be dropped by
+    // the GPU stack (GPU-less macOS Intel VMs), and WebKit then logs "WebGL: context lost.". Record
+    // every WebGL context request so the cause shows on every runner, not only where the GPU drops it.
+    await context.addInitScript(() => {
+      const original = HTMLCanvasElement.prototype.getContext;
+      const requests = [];
+      Object.defineProperty(window, '__desk2dWebglContextRequests', { value: requests });
+      HTMLCanvasElement.prototype.getContext = function getContext(type, ...rest) {
+        if (/webgl/i.test(String(type))) requests.push(String(type));
+        return original.call(this, type, ...rest);
+      };
+    });
     const page = await context.newPage();
     const guards = await attachDesk2dPageGuards(page, { nativeDialogPolicy: { default: 'accept' } });
 
@@ -280,6 +292,8 @@ async function runSuite() {
     });
 
     const csp1 = await guards.collectCspViolations();
+    const webglRequests = await page.evaluate(() => window.__desk2dWebglContextRequests || []);
+    assert.deepEqual(webglRequests, [], `WebGL contexts requested by the app: ${webglRequests.join(', ')}`);
     assert.equal(guards.telemetry.consoleErrors.length, 0, `Console errors: ${guards.telemetry.consoleErrors.join(' | ')}`);
     assert.equal(guards.telemetry.pageErrors.length, 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
     assert.equal(csp1.length, 0, `CSP violations: ${JSON.stringify(csp1)}`);

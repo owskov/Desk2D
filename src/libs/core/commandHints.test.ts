@@ -16,6 +16,7 @@ import {
   isCommandStartRejected,
   isReservedDashLayerToken,
   isShadowedByLispCommand,
+  isFeatureEnabled,
   isShortPrefixOfOtherCommand,
   isTypeableCliToken,
   RIBBON_COMMAND_LOCATIONS,
@@ -594,7 +595,7 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     expect(hasVisibleRibbonLocation('GCODEOUT', false, false, coreTabs)).toBe(false);
     expect(hasVisibleRibbonLocation('GCODEOUT', true, false, allTabs)).toBe(true);
 
-    for (const command of ['AICHAT', 'AICONNECT']) {
+    for (const command of ['AICHAT', 'AICONNECT', 'AISCRIPT']) {
       expect(hasVisibleRibbonLocation(command, false, true, allTabs)).toBe(false);
       expect(hasVisibleRibbonLocation(command, true, false, allTabs)).toBe(false);
       expect(hasVisibleRibbonLocation(command, true, true, allTabs)).toBe(true);
@@ -681,5 +682,22 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
       }
     }
   });
-});
 
+  it('keeps the floor-plan tools together on Home and out of the Wiring group', () => {
+    const tabsOf = (cmd: string) => [...new Set((RIBBON_COMMAND_LOCATIONS[cmd] ?? []).map((e) => e.location))].sort();
+    expect(tabsOf('MLINE')).toEqual(['home']);
+    expect(tabsOf('WALLOPENING')).toEqual(['home']);
+    expect(tabsOf('ROOMTAG')).toEqual(['home']);
+    expect(tabsOf('TOOLPALETTES')).toEqual(['home', 'insert']);
+    // One Home group holds Wall (MLINE), Door / Window (TOOLPALETTES), Wall Opening and Room Tag, in Core
+    const start = ribbonSource.indexOf('data-testid="ribbon-group-floor-plan"');
+    expect(start).toBeGreaterThan(0);
+    const group = ribbonSource.slice(start, ribbonSource.indexOf('{tr("Floor Plan")}', start));
+    for (const cmd of ['MLINE', 'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG']) expect(group).toContain(`cmd="${cmd}"`);
+    expect(isFeatureEnabled('symbol_library', false)).toBe(true);
+    // The Annotate Wiring group keeps only the wire tools
+    const wiringStart = ribbonSource.indexOf('data-testid="ribbon-group-smart-tools"');
+    const wiring = ribbonSource.slice(wiringStart, ribbonSource.indexOf('{tr("Wiring")}', wiringStart));
+    expect(wiring).not.toMatch(/WALLOPENING|ROOMTAG/);
+  });
+});

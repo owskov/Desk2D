@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderCadOverlay } from './canvasRenderer';
+import { STANDARD_SYMBOL_LIBRARY } from '../core/symbolLibrary';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
 import { darkModelDisplayLayers, renderCadScene } from './canvasRenderer';
@@ -964,6 +965,29 @@ describe('drawDynamicBlockGrips', () => {
     );
     expect(rec.count('fillText')).toBe(0);
     expect(rec.count('fill')).toBe(1);
+  });
+});
+
+describe('dynamic grip labels on a selected door', () => {
+  it('draws the grip names through the overlay label function (UI language)', () => {
+    const door = STANDARD_SYMBOL_LIBRARY.find((item) => item.id === 'DOOR-SINGLE-90')!;
+    const doc = createBlankDocument();
+    doc.camera = { x: 0, y: 0, zoom: 1 };
+    doc.blocks[door.block.name] = door.block;
+    doc.entities.push({ ...base('door'), type: 'insert', blockName: door.block.name, position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+    const overlay = (gripLabel?: (name: string) => string) => {
+      resetCtx();
+      renderCadOverlay(ctx, 320, 200, doc, {
+        theme: 'dark', selectedIds: new Set(['door']), hoveredId: null, hoveredGrip: null, activeGrip: null,
+        previewEntities: [], rubberBands: [], selectionBox: null, cursorScreen: null, cursorWorld: null,
+        basePoint: null, activeCommand: null, showCrosshair: false, snap: null, gripLabel,
+      });
+      return rec.texts();
+    };
+    expect(overlay()).toEqual(expect.arrayContaining(['Door Width', 'Flip Hinge Side', 'Flip Swing Direction']));
+    const shown = overlay((name) => `[${name}]`);
+    expect(shown).toEqual(expect.arrayContaining(['[Door Width]', '[Flip Hinge Side]', '[Flip Swing Direction]']));
+    expect(shown).not.toContain('Door Width');
   });
 });
 

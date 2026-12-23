@@ -7,7 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0-beta.36] - 2026-12-23
+### Fixed
+
+- Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).
+
+## [1.0.0-beta.37] - 2026-12-23
+
+1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
+
+### Added
+
+- Home › Floor Plan group in Core: Wall (MLINE), Door/Window, Wall Opening and Room Tag are one click away on the Home tab, and the wall, opening, room tag and placement tools speak the app language.
+- Room Tag (ROOMTAG) finds a room across its door openings, whether the opening is a gap between wall lines, an MLINE gap or a Wall Opening cut. Openings up to 1200 mm are closed along the wall face (Opening width… / W changes it), the area stops at the wall face, the tag also shows the perimeter, and the closed openings are marked in green. When a room cannot be closed, the gap or the open wall ends are marked on the drawing with a Zoom button, an open area, a wall band or a column is never tagged, and every Room Tag prompt and message, and the default room name, is shown in the app language.
+- Bolt Holes (BOLTHOLES, Annotate): center marks and/or a pitch circle through a hole pattern in one step. Select the holes first or pick them afterwards, choose Both, Center marks or Pitch circle in the preview, and the tool names the hole that is off the circle instead of drawing a wrong pitch circle. One Ctrl+Z undoes it.
+- PDF Clip (PDFCLIP) accepts its keywords in the app language, unlocks an underlay on a locked layer with one click and changes page as often as needed before clipping.
+- Nest in a remnant (NESTREMNANT, Preview): nest parts inside the outline of a leftover sheet.
+- Sketch dimensions (SKETCHDIM, Preview, off by default): driving sketch dimensions on lines and polylines. Click an edge, place the dimension and type the length, and the geometry follows.
+- AI script help in the Script Console (AISCRIPT, desktop Preview, off by default): describe a script in your own words, a local AI app on this PC writes it, you check it and click Run. Nothing runs before you click Run, and one Ctrl+Z undoes the whole run. Its texts are in English and Danish for now; the other UI languages show English.
+- Academy Mode (Preview, off by default): turn it on under Settings → Show Preview / Experimental Features or with View → Academy (ACADEMY). When you start a command from the Ribbon or the command line, a slim column docked beside the drawing (never on top of it) shows that command's short guide video, for example the LINE video for LINE. Opening, folding or closing the column leaves the drawing where it is on screen. Commands without a guide of their own show a neutral note. The column shows only the self-hosted poster and title; the video opens on YouTube in your browser when you click it. Fold the column to a slim strip, or close it with ✕ or Esc once no command is running. The command keeps the keyboard and works as before. Academy Mode's texts are in English and Danish for now; the other UI languages show English.
+- F1 Help lists the published one-minute command videos (MOVE, CHAMFER, EXTEND, OFFSET, COPY and more) and the newer task videos, so searching for a command, also in Danish (for example "flyt", "affasning" or "forlæng"), finds its video. desk2d.com/videos/ lists the command videos too.
+- F1 Help and desk2d.com/videos/ list the 64 public task videos (for example a stair railing with DIVIDE, a spur gear for CNC, a fire evacuation plan or System 32 shelf pin holes), with self-hosted posters and desk2d.com/v/ links. Danish search words find them too (for example "gelænder", "tandhjul" or "flugtvejsplan"). Two videos that show Preview tools appear only with Preview features on.
+- F1 Help: the working drawing video now lists its related commands (SMARTDIM, LAYOUT and PLOT).
+- AI → Laser: new option "Hold inner islands via neighbours" (on by default) holds inner stencil islands through neighbouring islands that are already held. Saved AI → Laser settings without the option keep the beta.35 result.
+- Feedback: the report and Technical diagnostics show a copyable one-line client ID (version, build, channel and profile, no user or device ID), and it updates while the dialog is open when a newer build arrives.
+- Feedback: after a PDF export Desk2D rarely asks for an optional 👍/👎 on the result, and the feedback form reminds you that an email address is optional.
+
+### Changed
+
+- New drawings are saved as lossless Desk2D files (.f2d) by default, so dimensions and hatches survive the first Ctrl+S. DWG and DXF stay one click away in Save As, opened DWG/DXF files keep their own format, and a default type chosen in Settings is kept. Save As now says when a DWG/DXF copy cannot take over the tab because it would lose objects.
+- Paste: Paste from the menu reads the system clipboard, the newer copy wins whether it came from Desk2D or another program, DXF and SVG text can be pasted, and Ctrl+V from another program explains what to do instead. A pasted copy that is already in view keeps the view.
+- Opening a file now follows one rule on every path (Open, Ctrl+O, drag and drop, opening from Windows or the installed app, import and a restored version): the first file replaces the untouched start drawing when it is the only tab, like drag and drop already did; otherwise it opens in a new tab.
+- Saving as DWG says which objects become loose lines and offers an editable .f2d or DXF copy with one click.
+- Opening a file type Desk2D cannot read (for example an IFC export or a ZIP archive) shows one message in the app language with the supported types and "Open another file…", instead of a JSON parser error and an error-report offer.
+- PDF plot: Desk2D warns when dimensions would print unreadably small and offers a one-click dimension scale, reads 1:50 as a scale, and the sheet a PDF download saves has its own undo step.
+- Desktop: an install whose kind cannot be detected is reported as unknown instead of being treated as the NSIS installer, and it still offers the update as a download.
+- Usage statistics: Quick setup and Settings explain once, under "What is shared?", what is sent, and that the server derives the country without storing the IP address.
+
+### Fixed
+
+- The app language now covers many more messages in all 13 UI languages: command runner results, JOIN and nearby edit commands, Undo/Redo history lines, PDF plot lines, CAM Studio (counts in the singular and plural, the whole Cutter option, Bit and Machine selects with their own row), PURGE results and details, save and export messages, hidden-object DWG dialogs, Compare, Laser Clean history, studio and result bar texts, the fixed DWG palette, the damaged-drawing notice and the error-report banner after a failed open, the "Opened" history line, the locked-layer note in Properties, and Quick setup and the usage statistics settings.
+- The file studio (BatchFileStudio) shows its save and close texts with the right singular and plural, its feedback button and the DXF reader's unit messages in the app language.
+- The Scripts panel's tab hints, example names and the Run LISP / Run JavaScript buttons are shown in the app language.
+- F1 Help names the Ribbon tabs, groups, buttons and dialog buttons as they appear in each language, keeps translated guide lines in Core mode, and describes what Skip and Esc keep in Quick setup. Closing Quick setup with Escape keeps the chosen language.
+- DXF and DWG: per-dimension DSTYLE overrides are applied on open and kept on save. SVG import keeps tspan lines and inherits the text size from groups.
+- Imported circles, ellipses and splines stay smooth when zoomed in, and fit-point spline loops close.
+- Laser Clean and AI → Laser: AI → Laser stays responsive on one hole with many islands (bridges are found in a worker, with Cancel, and the result is unchanged), Laser Clean says what it leaves after Apply to Drawing and selects it, says when islands are still loose, and no longer asks to enable bridges, Repair self-X or Merge that are already on. A repeated ⚠ in the result bar is shown once.
+- With "Hold inner islands via neighbours" off, AI → Laser reports the right number of bridged islands in the dialog, the note, the command summary and the ZIP report. The cut geometry is unchanged.
+- The error report form names the attached Desk2D .f2d copy.
+- The status bar shows a focused layout tab in full.
+- "Start blank next time" next to the drawing tabs explains what it does, confirms the choice and offers "Keep the sample" to undo it, in all 13 UI languages.
+- WebKit (Safari, macOS): the Nesting hardware probe no longer creates an unused WebGL context.
+
+### Security
+
+- The developer test runner Vitest is upgraded from 3.2 to 5.1. This removes two critical and one moderate `npm audit` advisory in development-only dependencies (tinypool, @vitest/mocker). The app and its runtime dependencies are unchanged.
+
+## [1.0.0-beta.36] - 2026-12-23 [NOT RELEASED]
+
+Stopped before it was published. These changes ship in 1.0.0-beta.37.
 
 ### Changed
 

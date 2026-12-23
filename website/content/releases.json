@@ -2,15 +2,70 @@
   "$comment": "Chronological changelog (newest first). Prepend a new release object here and run `npm run build` to publish it on /changelog/ and /da/changelog/. Set per-release `status` ('pre-release' | 'released') and optional `featureId` on highlights to deep-link into /features/.",
   "releases": [
     {
+      "version": "1.0.0-beta.37",
+      "storeNotesEn": "Floor plans: Wall, Door/Window, Wall Opening and Room Tag on the Home tab, and Room Tag finds a room through its door openings with area and perimeter. Bolt Holes draws center marks and a pitch circle in one step. Paste reads the system clipboard, unsupported files get one clear message, and many more messages appear in your language. Includes the ROTATE and SCALE Reference fixes from beta.36.",
+      "storeNotesDa": "Plantegning: Væg, Dør / vindue, Vægåbning og Rummærke på fanen Start, og Rummærke finder et rum gennem dørhullerne med areal og omkreds. Bolthuller tegner centermærker og hulkreds i ét trin. Indsæt læser systemets udklipsholder, filer Desk2D ikke kan åbne giver én tydelig besked, og mange flere beskeder vises på dit sprog. Indeholder rettelserne af ROTATE og SCALE Reference fra beta.36.",
+      "date": "2026-12-23",
+      "status": "released",
+      "headlineEn": "Floor plans with Room Tag, Bolt Holes, clearer paste and file messages, and more of the app in your language",
+      "headlineDa": "Plantegning med Rummærke, Bolthuller, tydeligere indsæt- og filbeskeder og mere af appen på dit sprog",
+      "summaryEn": "The Home tab gets a Floor Plan group, and Room Tag finds a room through its door openings with area and perimeter, or marks the gap when it cannot close the room. Bolt Holes draws center marks and a pitch circle in one step, paste reads the system clipboard, unsupported files show one clear message, and many more messages and F1 Help names appear in all 13 languages. 1.0.0-beta.36 was never published, so its ROTATE and SCALE Reference fixes ship here too.",
+      "summaryDa": "Fanen Start får en Plantegning-gruppe, og Rummærke finder et rum gennem dørhullerne med areal og omkreds eller markerer hullet, når rummet ikke kan lukkes. Bolthuller tegner centermærker og hulkreds i ét trin, Indsæt læser systemets udklipsholder, filer Desk2D ikke kan åbne giver én tydelig besked, og mange flere beskeder og navne i F1 Hjælp vises på alle 13 sprog. 1.0.0-beta.36 blev aldrig udgivet, så dens rettelser af ROTATE og SCALE Reference kommer med her.",
+      "highlights": [
+        {
+          "tagEn": "Floor plans",
+          "tagDa": "Plantegning",
+          "commands": ["MLINE", "WALLOPENING", "ROOMTAG"],
+          "en": "Home › Floor Plan puts Wall, Door/Window, Wall Opening and Room Tag one click away. Room Tag closes door openings up to 1200 mm along the wall face, shows area and perimeter, and marks the gap with a Zoom button when a room cannot be closed.",
+          "da": "Start › Plantegning har Væg, Dør / vindue, Vægåbning og Rummærke ét klik væk. Rummærke lukker dørhuller op til 1200 mm langs vægfladen, viser areal og omkreds og markerer hullet med en Zoom-knap, når et rum ikke kan lukkes."
+        },
+        {
+          "tagEn": "Annotation",
+          "tagDa": "Noter",
+          "commands": ["BOLTHOLES"],
+          "en": "Bolt Holes draws center marks and/or a pitch circle through a hole pattern in one step and names the hole that is off the circle. One Ctrl+Z undoes it.",
+          "da": "Bolthuller tegner centermærker og/eller en hulkreds gennem et hulmønster i ét trin og navngiver det hul, der ligger uden for kredsen. Ét Ctrl+Z fortryder det."
+        },
+        {
+          "tagEn": "Files",
+          "tagDa": "Filer",
+          "commands": ["PASTECLIP"],
+          "en": "New drawings are saved as lossless .f2d by default while opened DWG/DXF files keep their format. Paste reads the system clipboard and the newest copy wins, DXF and SVG text can be pasted, a file type Desk2D cannot open shows one clear message with the supported types, and saving as DWG offers an editable copy with one click.",
+          "da": "Nye tegninger gemmes som tabsfri .f2d som standard, mens åbnede DWG/DXF-filer beholder deres format. Indsæt læser systemets udklipsholder, og den nyeste kopi vinder, DXF- og SVG-tekst kan indsættes, en filtype Desk2D ikke kan åbne giver én tydelig besked med de understøttede typer, og gem som DWG tilbyder en redigerbar kopi med ét klik."
+        },
+        {
+          "tagEn": "Laser",
+          "tagDa": "Laser",
+          "commands": ["AILASER", "LASERCLEAN"],
+          "en": "AI → Laser holds inner stencil islands through neighbouring islands (Hold inner islands via neighbours, on by default) and stays responsive on large stencils. Laser Clean says what it leaves after Apply to Drawing.",
+          "da": "AI → Laser holder indre øer i stencilen fast via nabo-øer (Hold indre øer via naboøer, slået til som standard) og svarer hurtigt på store stencils. Laser Clean fortæller, hvad den efterlader efter Anvend på tegning."
+        },
+        {
+          "tagEn": "Interface",
+          "tagDa": "Brugerflade",
+          "commands": [],
+          "en": "Command results, history lines, CAM Studio texts and F1 Help names of tabs and buttons appear in all 13 UI languages, and F1 Help lists the one-minute command videos and 64 task videos.",
+          "da": "Kommandoresultater, historiklinjer, CAM Studio-tekster og navnene på faner og knapper i F1 Hjælp vises på alle 13 sprog, og F1 Hjælp viser de korte kommandovideoer og 64 opgavevideoer."
+        },
+        {
+          "tagEn": "Editing",
+          "tagDa": "Redigering",
+          "commands": ["ROTATE", "SCALE"],
+          "en": "From beta.36: ROTATE Reference measures the reference angle from two picks with object snap, a click at SCALE Reference measures from the base point, and MOVE, COPY, SCALE, MIRROR and ROTATE speak Danish in the Danish UI.",
+          "da": "Fra beta.36: ROTATE Reference måler referencevinklen ud fra to klik med objektsnap, et klik ved SCALE Reference måler fra basispunktet, og MOVE, COPY, SCALE, MIRROR og ROTATE taler dansk i den danske brugerflade."
+        }
+      ]
+    },
+    {
       "version": "1.0.0-beta.36",
       "storeNotesEn": "ROTATE Reference measures the reference angle from two picks with object snap, MOVE, COPY, SCALE, MIRROR and ROTATE speak Danish in the Danish UI, and a click at SCALE Reference measures the length. The status bar stays in view on narrow desktops with many layout tabs.",
       "storeNotesDa": "ROTATE Reference måler referencevinklen ud fra to klik med objektsnap, MOVE, COPY, SCALE, MIRROR og ROTATE taler dansk i den danske brugerflade, og et klik ved SCALE Reference måler længden. Statuslinjen bliver synlig på smalle skærme med mange layoutfaner.",
       "date": "2026-12-23",
-      "status": "released",
-      "headlineEn": "ROTATE Reference, Danish modify commands, SCALE Reference by click and narrow-desktop status bar",
-      "headlineDa": "ROTATE Reference, danske redigeringskommandoer, SCALE Reference med klik og statuslinje på smalle skærme",
-      "summaryEn": "ROTATE Reference measures the reference angle from two picks with object snap and keeps its preview aligned with the typed target. MOVE, COPY, SCALE, MIRROR and ROTATE show their steps and choices in Danish, a click at SCALE Reference measures the length, and the status controls stay in view on narrow desktops with many layout tabs.",
-      "summaryDa": "ROTATE Reference måler referencevinklen ud fra to klik med objektsnap og holder forhåndsvisningen i takt med den indtastede vinkel. MOVE, COPY, SCALE, MIRROR og ROTATE viser deres trin og valg på dansk, et klik ved SCALE Reference måler længden, og statusknapperne bliver synlige på smalle skærme med mange layoutfaner.",
+      "status": "pre-release",
+      "headlineEn": "Not released (included in 1.0.0-beta.37): ROTATE Reference, Danish modify commands, SCALE Reference by click and narrow-desktop status bar",
+      "headlineDa": "Ikke udgivet (indgår i 1.0.0-beta.37): ROTATE Reference, danske redigeringskommandoer, SCALE Reference med klik og statuslinje på smalle skærme",
+      "summaryEn": "1.0.0-beta.36 was stopped before it was published; these changes ship in 1.0.0-beta.37. ROTATE Reference measures the reference angle from two picks with object snap and keeps its preview aligned with the typed target. MOVE, COPY, SCALE, MIRROR and ROTATE show their steps and choices in Danish, a click at SCALE Reference measures the length, and the status controls stay in view on narrow desktops with many layout tabs.",
+      "summaryDa": "1.0.0-beta.36 blev stoppet, før den blev udgivet; ændringerne kommer med 1.0.0-beta.37. ROTATE Reference måler referencevinklen ud fra to klik med objektsnap og holder forhåndsvisningen i takt med den indtastede vinkel. MOVE, COPY, SCALE, MIRROR og ROTATE viser deres trin og valg på dansk, et klik ved SCALE Reference måler længden, og statusknapperne bliver synlige på smalle skærme med mange layoutfaner.",
       "highlights": [
         {
           "tagEn": "Editing",

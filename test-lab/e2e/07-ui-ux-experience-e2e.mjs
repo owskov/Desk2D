@@ -11,6 +11,7 @@ import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
+import { checkFeedbackClientIdDialog } from './feedback-client-id.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -1226,6 +1227,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           originalLabel: labelText('feedback-opt-original'),
           originalFile: orig?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
           currentFile: document.querySelector('[data-testid="feedback-opt-drawing"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          copyNote: document.querySelector('[data-testid="feedback-drawing-copy-note"]')?.textContent?.trim() ?? null,
+          activeTab: document.querySelector('.doc-tab.active')?.textContent?.trim() ?? '',
           originalInGroup: Boolean(orig && g?.contains(orig)),
           originalDescribedBy: orig?.getAttribute('aria-describedby') ?? null,
           originalHint: document.querySelector('[data-testid="feedback-original-hint"]')?.textContent?.trim() ?? null,
@@ -1258,6 +1261,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           `Blank drawing should show a single "Your drawing" option: ${JSON.stringify(single)}`);
         assert(single.originalLabel === null, 'No "original file" option without an opened source file');
         assert(/as it looks in Desk2D now/i.test(single.currentLabel ?? ''), `Current drawing label unclear: ${single.currentLabel}`);
+        // bank-f-039: name the file really attached (a fresh Desk2D .f2d copy) and say it is not the tab's own file.
+        assert(/^drawing-.+\.f2d$/.test(single.currentFile ?? ''), `Current drawing must show the attached file name: ${single.currentFile}`);
+        const singleTabName = /([^\s]+\.(?:dwg|dxf|f2d))/i.exec(single.activeTab)?.[1] ?? '';
+        assert(singleTabName && (single.copyNote ?? '').includes(`“${singleTabName}”`) && /Desk2D file \(\.f2d\)/.test(single.copyNote ?? ''),
+          `Single option must say it is a Desk2D .f2d copy of the tab's file: ${JSON.stringify(single)}`);
         assert(/another file/i.test(single.attachBtn ?? ''), `Extra-file button must read "another file": ${single.attachBtn}`);
         await closeFeedback(page);
 
@@ -1311,7 +1319,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         const dxfTab = await readGroup(page);
-        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'r12-ac1009-sample.f2d',
+        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'drawing-r12-ac1009-sample.f2d',
           `Switching back to the DXF tab must pair it with its own DXF, not the DWG: ${JSON.stringify(dxfTab)}`);
         await closeFeedback(page);
         await page.locator('.cad-doc-tabs-actions .doc-tab-add:not(.doc-tab-menu-btn)').click();
@@ -2226,6 +2234,362 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
       assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
+    });
+
+    // 7.27 One-line client ID in the Feedback dialog (body in feedback-client-id.mjs so parallel branches do not collide here).
+    await runner.test('7.27 Feedback client ID: one copyable line (EN/DA), fits 1280x720 & 900x700, keyboard Copy announced, AA contrast, same line in diagnostics', async () =>
+      checkFeedbackClientIdDialog({ browser, baseUrl: srv.baseUrl, assert }));
+    // 7.28 AI script help (AISCRIPT): absent from the browser edition; in the AI build labelled, inside the dock at
+    // 1280x720, keyboard-first, and Esc stops a running request before it ever closes the console.
+    await runner.test('7.28 AI script help: absent in the browser edition; labelled, fits 1280x720, keyboard focus & Esc order in the AI build', async () => {
+      const notes = [];
+      {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        try {
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await submitCli(page, 'JSRUN');
+          await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
+          await page.waitForTimeout(300);
+          assert(await page.locator('[data-testid="script-ai"]').count() === 0, 'Browser edition shows AI script help');
+          assert(await page.locator('[data-ribbon-cmd="AISCRIPT"]').count() === 0, 'Browser edition has an AI Script button');
+          await page.locator('[data-testid="script-editor"]').press('Escape');
+          await submitCli(page, 'AISCRIPT');
+          await page.waitForTimeout(300);
+          assert(await page.locator('[data-testid="script-console"]').count() === 0, 'AISCRIPT opened something in the browser edition');
+          assert(guards.telemetry.pageErrors.length === 0, 'Page error in the browser edition');
+          notes.push('browser edition: no AI section, button or command');
+        } finally {
+          await context.close();
+        }
+      }
+      verifyBuildManifestArtifacts(['v2-test']);
+      const aiSrv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v2-test') });
+      try {
+        const { context, page, guards } = await openUiPage(browser, aiSrv.baseUrl, { width: 1280, height: 720 });
+        try {
+          let hold = true;
+          await page.route(new URL('/v1/chat/completions', aiSrv.baseUrl).href, (route) => {
+            if (hold) return;
+            return route.fulfill({ json: { choices: [{ message: { content: '```scr\nCIRCLE 0,0 5\n```' } }] } });
+          });
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await submitCli(page, 'AISCRIPT');
+          await page.waitForSelector('[data-testid="script-ai-setup"]', { timeout: 5000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-preset', null, { timeout: 3000 });
+          const audit = async () => page.evaluate(() => {
+            const dock = document.querySelector('[data-testid="script-console"]');
+            const ai = document.querySelector('[data-testid="script-ai"]');
+            const d = dock.getBoundingClientRect();
+            const unlabeled = [...ai.querySelectorAll('button, input, select, textarea')].filter((el) => {
+              const name = (el.getAttribute('aria-label') || el.innerText || '').trim() || (el.labels && el.labels.length ? el.labels[0].innerText.trim() : '');
+              return !name;
+            }).map((el) => el.outerHTML.slice(0, 80));
+            const outside = [...ai.querySelectorAll('button, input, select, textarea, p, strong')].filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && (r.left < d.left - 1 || r.right > d.right + 1 || r.right > window.innerWidth + 1);
+            }).map((el) => el.outerHTML.slice(0, 80));
+            const wrappedButtons = [...ai.querySelectorAll('.mini-btn')].filter((b) => b.getClientRects().length && b.scrollWidth > b.clientWidth + 1).map((b) => b.innerText);
+            return { label: ai.getAttribute('aria-label'), unlabeled, outside, wrappedButtons, overflow: dock.scrollWidth > dock.clientWidth + 1, modal: document.querySelectorAll('.modal-card').length };
+          });
+          let a = await audit();
+          assert(a.label && a.unlabeled.length === 0 && a.outside.length === 0 && a.wrappedButtons.length === 0 && !a.overflow && a.modal === 0,
+            `Setup layout/labels: ${JSON.stringify(a)}`);
+          await page.locator('[data-testid="script-ai-preset"]').selectOption('custom');
+          await page.locator('[data-testid="script-ai-url"]').fill(aiSrv.baseUrl + '/v1');
+          await page.locator('[data-testid="script-ai-model"]').fill('m');
+          await page.locator('[data-testid="script-ai-model"]').press('Tab');
+          await page.keyboard.press('Tab'); // Test connection -> Save
+          assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'script-ai-save', 'Tab order does not reach Save');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-request', null, { timeout: 3000 });
+          a = await audit();
+          assert(a.unlabeled.length === 0 && a.outside.length === 0 && a.wrappedButtons.length === 0 && !a.overflow, `Request layout/labels: ${JSON.stringify(a)}`);
+          // Keyboard: type and press Enter; Esc while the AI writes stops it and keeps the console.
+          await page.keyboard.type('Draw a hole');
+          await page.keyboard.press('Enter');
+          await page.waitForSelector('[data-testid="script-ai-status"]', { timeout: 3000 });
+          await page.keyboard.press('Escape');
+          await page.waitForSelector('[data-testid="script-ai-note"]', { timeout: 3000 });
+          assert(await page.locator('[data-testid="script-console"]').isVisible(), 'First Esc closed the console instead of stopping the AI');
+          // Without a running request Esc closes the console (code and description kept).
+          await page.locator('[data-testid="script-ai-request"]').press('Escape');
+          await page.waitForFunction(() => !document.querySelector('[data-testid="script-console"]'), null, { timeout: 3000 });
+          await submitCli(page, 'AISCRIPT');
+          await page.waitForSelector('[data-testid="script-ai-request"]', { timeout: 4000 });
+          assert(await page.locator('[data-testid="script-ai-request"]').inputValue() === 'Draw a hole', 'Description lost when the console closed');
+          hold = false;
+          await page.locator('[data-testid="script-ai-generate"]').click();
+          await page.waitForSelector('[data-testid="script-ai-proposal"]', { timeout: 4000 });
+          a = await audit();
+          assert(a.unlabeled.length === 0 && a.outside.length === 0 && a.wrappedButtons.length === 0 && !a.overflow, `Suggestion layout/labels: ${JSON.stringify(a)}`);
+          const run = await page.locator('[data-testid="script-ai-run"]').boundingBox();
+          assert(run && run.y + run.height <= 720, `Run is below the window at 1280x720: ${JSON.stringify(run)}`);
+          assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) === 0, 'Suggestion changed the drawing');
+          assert(guards.telemetry.pageErrors.length === 0, 'Page error in the AI build');
+          notes.push('AI build: labelled, fits 1280x720, focus to preset/description, Tab to Save, Enter writes, Esc stops then closes');
+        } finally {
+          await context.close();
+        }
+      } finally {
+        await aiSrv.close();
+      }
+      return notes.join('; ');
+    });
+
+    // 7.29 Academy Mode (Preview): the command-video panel is labelled, keyboard-operable, AA contrast in Dark & Light,
+    // docked beside the canvas at 1280x720 without covering the drawing, ribbon or command line, keeps focus in the
+    // drawing and closes with Esc.
+    await runner.test('7.29 Academy Mode panel: WCAG AA contrast (Dark/Light), names, aria-expanded, 24px targets, focus ring, Esc & fit at 1280x720', async () => {
+      const failures = [];
+      for (const theme of ['dark', 'light']) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        try {
+          await page.evaluate(() => {
+            localStorage.setItem('desk2d_show_preview_features_v1', '1');
+            localStorage.setItem('desk2d_academy_mode_v1', '1');
+            localStorage.removeItem('desk2d_academy_panel_collapsed_v1');
+          });
+          await page.reload({ waitUntil: 'load' });
+          await waitForDesk2dReady(page, { requireTestHooks: true });
+          await page.keyboard.press('Escape');
+          if (theme === 'light') {
+            await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+          }
+          const panel = page.locator('[data-testid="academy-panel"]');
+          const runAudit = (label, probes) => page.evaluate(({ label, probes }) => {
+            const parse = (str) => {
+              const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
+              return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+            };
+            const over = (fg, bg) => ({ r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1 });
+            const bgOf = (el) => {
+              const stack = [];
+              for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+                const c = parse(getComputedStyle(cur).backgroundColor);
+                if (c && c.a > 0) stack.push(c);
+              }
+              let out = label === 'light' ? { r: 248, g: 250, b: 252, a: 1 } : { r: 13, g: 17, b: 23, a: 1 };
+              for (let i = stack.length - 1; i >= 0; i--) out = over(stack[i], out);
+              return out;
+            };
+            const lum = (c) => {
+              const ch = [c.r, c.g, c.b].map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+              return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+            };
+            const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+            const out = [];
+            for (const sel of probes) {
+              const el = document.querySelector(`[data-testid="academy-panel"] ${sel}`);
+              if (!el) { out.push(`${label}: missing ${sel}`); continue; }
+              const bg = bgOf(el);
+              const fgRaw = parse(getComputedStyle(el).color);
+              const fg = fgRaw.a < 1 ? over(fgRaw, bg) : fgRaw;
+              const r = ratio(fg, bg);
+              if (r < 4.5) out.push(`${label}: ${sel} contrast ${r.toFixed(2)}:1 < 4.5:1`);
+            }
+            const panelEl = document.querySelector('[data-testid="academy-panel"]');
+            if (!(panelEl.getAttribute('aria-label') || '').trim()) out.push(`${label}: panel has no accessible name`);
+            for (const b of panelEl.querySelectorAll('button')) {
+              const name = (b.getAttribute('aria-label') || b.textContent || '').trim();
+              const r = b.getBoundingClientRect();
+              if (!name) out.push(`${label}: unlabelled button ${b.className}`);
+              if (r.width < 24 || r.height < 24) out.push(`${label}: ${b.className} target ${Math.round(r.width)}x${Math.round(r.height)} < 24px`);
+            }
+            const collapse = panelEl.querySelector('[data-testid="academy-collapse"]');
+            if (collapse?.getAttribute('aria-expanded') !== 'true') out.push(`${label}: fold button lacks aria-expanded=true`);
+            const p = panelEl.getBoundingClientRect();
+            const ribbon = document.querySelector('.cad-ribbon-strip')?.getBoundingClientRect();
+            const cli = document.querySelector('[data-testid="cli-input"]')?.getBoundingClientRect();
+            const canvas = document.querySelector('canvas.cad-canvas-overlay')?.getBoundingClientRect();
+            if (p.right > innerWidth || p.bottom > innerHeight || p.left < 0 || p.top < 0) out.push(`${label}: panel outside the window`);
+            if (ribbon && p.top < ribbon.bottom) out.push(`${label}: panel overlaps the ribbon`);
+            if (cli && p.bottom > cli.top) out.push(`${label}: panel overlaps the command line`);
+            // Docked beside the drawing (User Test r1 B1/B2): never on top of the canvas.
+            if (canvas && p.left < canvas.right - 1) out.push(`${label}: panel overlaps the canvas (${Math.round(p.left)} < ${Math.round(canvas.right)})`);
+            return out;
+          }, { label, probes });
+
+          // The Esc above, with nothing to cancel, closed the panel and turned Academy Mode off (User Test R2-S2:
+          // ✕, Esc and View → Academy share one state). Typing ACADEMY turns it on again.
+          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc with nothing to cancel did not close the panel`);
+          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
+          await submitCli(page, 'ACADEMY');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          // A command without a guide of its own: the docked panel shows its neutral note.
+          await submitCli(page, 'ID');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
+          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-icon-btn'])));
+          await page.keyboard.press('Escape');
+
+          await submitCli(page, 'LINE');
+          await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
+          const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
+          if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
+          failures.push(...(await runAudit(theme, ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'])));
+
+          // Keyboard: focus ring on Tab, Esc closes the panel only and returns focus to the command line.
+          await page.getByTestId('academy-collapse').focus();
+          await page.keyboard.press('Tab');
+          const ring = await page.evaluate(() => {
+            const el = document.activeElement;
+            const st = getComputedStyle(el);
+            return { id: el.getAttribute('data-testid'), outline: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1, shadow: st.boxShadow !== 'none' };
+          });
+          if (ring.id !== 'academy-close') failures.push(`${theme}: Tab from fold did not reach close (${ring.id})`);
+          if (!ring.outline && !ring.shadow) failures.push(`${theme}: no visible keyboard focus ring on the close button`);
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(100);
+          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc in the panel did not close it`);
+          const after = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          if (after !== 'cli-input') failures.push(`${theme}: focus after Esc is ${after}, expected the command line`);
+          const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+          if (s.activeCommand?.name !== 'LINE') failures.push(`${theme}: Esc in the panel cancelled LINE`);
+
+          // Folded tab: one labelled button with aria-expanded=false. Esc closed the panel and turned the mode off.
+          await page.keyboard.press('Escape');
+          await submitCli(page, 'ACADEMY');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          await page.getByTestId('academy-collapse').click();
+          const tab = page.getByTestId('academy-expand');
+          if ((await tab.getAttribute('aria-expanded')) !== 'false') failures.push(`${theme}: folded tab lacks aria-expanded=false`);
+          const tb = await tab.boundingBox();
+          if (!tb || tb.height < 24 || tb.width < 24) failures.push(`${theme}: folded tab target too small`);
+          if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
+            failures.push(`${theme}: console/page errors ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+          }
+        } finally {
+          await context.close();
+        }
+      }
+      assert(failures.length === 0, `Academy panel accessibility: ${failures.join(' | ')}`);
+      return 'Dark + Light: AA contrast, labelled 24px targets, aria-expanded, focus ring, Esc closes and keeps LINE, fits 1280x720';
+    });
+
+    // 7.30 CAM Studio step 3 "Cutter" select. A closed native <select> cuts its text without an ellipsis: in Chinese
+    // the router option read "铣床：第 4 步刀具 Ø3 mr" at 1280 px, and German and Polish lost even more. Every option
+    // must fit the closed select at 1280 and 1024 px.
+    await runner.test('7.30 CAM Studio step 3 Cutter select shows every option in full at 1280 & 1024 px (zh, de, pl, en, da)', async () => {
+      const LANGS = ['zh', 'de', 'pl', 'en', 'da'];
+      const failures = [];
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          await submitCli(page, 'RECTANG');
+          await submitCli(page, '20,20');
+          await submitCli(page, '620,420');
+          for (const code of LANGS) {
+            await submitCli(page, `LANGUAGE ${code}`);
+            await page.waitForFunction(
+              (c) => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith(c),
+              code.toUpperCase(),
+              { timeout: 5000 },
+            );
+            await submitCli(page, 'GCODEOUT');
+            const select = page.locator('section[aria-labelledby="cam-step-3"] select').first();
+            await select.waitFor({ timeout: 8000 });
+            await select.scrollIntoViewIfNeeded();
+            const m = await select.evaluate((sel) => {
+              const cs = getComputedStyle(sel);
+              const probe = document.createElement('span');
+              probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;
+              document.body.appendChild(probe);
+              // The menulist arrow is drawn inside the padding box (about 16 px at this font size).
+              const avail = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
+              const options = [...sel.options].map((o) => {
+                probe.textContent = o.text;
+                return { text: o.text, w: Math.round(probe.getBoundingClientRect().width) };
+              });
+              probe.remove();
+              const r = sel.getBoundingClientRect();
+              const card = sel.closest('section').getBoundingClientRect();
+              return { avail: Math.round(avail), options, inside: r.left >= card.left - 0.5 && r.right <= card.right + 0.5 && r.right <= innerWidth };
+            });
+            const cut = m.options.filter((o) => o.w > m.avail);
+            if (cut.length || !m.inside) failures.push(`${viewport.width}/${code}: ${JSON.stringify({ avail: m.avail, cut, inside: m.inside })}`);
+            notes.push(`${viewport.width}/${code} ${Math.max(...m.options.map((o) => o.w))}/${m.avail}`);
+            await page.keyboard.press('Escape');
+            await select.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          assert(guards.telemetry.pageErrors.length === 0, `Unexpected page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      assert(failures.length === 0, `CAM Studio step 3 Cutter select clips its text:\n${failures.join('\n')}`);
+      return `widest option / room (px): ${notes.join(', ')}`;
+    });
+
+    // 7.31 CAM Studio step 4 "Bit" and "Machine" selects. In a 150 px grid column the closed select cut the bit name
+    // ("T8: 1/4" (6.35mm) 2F Flat En…") in every language and the translated GRBL option in zh, de and pl, at both
+    // 1280 and 1024 px. Every option of both selects must fit the closed select. The two selects under "Advanced"
+    // (Radius compensation, Drill cycle) are measured too, with the GRBL machine's longest "not on GRBL/Marlin" options.
+    await runner.test('7.31 CAM Studio step 4 Bit, Machine and Advanced selects show every option in full at 1280 & 1024 px (zh, de, pl, en, da)', async () => {
+      const LANGS = ['zh', 'de', 'pl', 'en', 'da'];
+      const failures = [];
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          await submitCli(page, 'RECTANG');
+          await submitCli(page, '20,20');
+          await submitCli(page, '620,420');
+          for (const code of LANGS) {
+            await submitCli(page, `LANGUAGE ${code}`);
+            await page.waitForFunction(
+              (c) => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith(c),
+              code.toUpperCase(),
+              { timeout: 5000 },
+            );
+            await submitCli(page, 'GCODEOUT');
+            const card = page.locator('section[aria-labelledby="cam-step-4"]');
+            await card.locator('select').first().waitFor({ timeout: 8000 });
+            await card.locator('details > summary').click();
+            await card.locator('details select').first().waitFor({ timeout: 5000 });
+            await card.scrollIntoViewIfNeeded();
+            const selects = await card.evaluate((section) => {
+              const cr = section.getBoundingClientRect();
+              // The first two selects of the step 4 card are Bit and Machine, then the two Advanced ones in <details>.
+              return [...section.querySelectorAll('select')].slice(0, 4).map((sel) => {
+                const cs = getComputedStyle(sel);
+                const probe = document.createElement('span');
+                probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;
+                document.body.appendChild(probe);
+                // The menulist arrow is drawn inside the padding box (about 16 px at this font size).
+                const avail = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
+                const options = [...sel.options].map((o) => {
+                  probe.textContent = o.text;
+                  return { text: o.text, w: Math.round(probe.getBoundingClientRect().width) };
+                });
+                probe.remove();
+                const r = sel.getBoundingClientRect();
+                return { avail: Math.round(avail), options, inside: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 && r.right <= innerWidth };
+              });
+            });
+            assert(selects.length === 4, `${viewport.width}/${code}: expected the Bit, Machine and two Advanced selects in step 4, found ${selects.length}`);
+            selects.forEach((m, i) => {
+              const name = ['Bit', 'Machine', 'Radius compensation', 'Drill cycle'][i];
+              const cut = m.options.filter((o) => o.w > m.avail);
+              if (cut.length || !m.inside) failures.push(`${viewport.width}/${code} ${name}: ${JSON.stringify({ avail: m.avail, cut, inside: m.inside })}`);
+              notes.push(`${viewport.width}/${code} ${name} ${Math.max(...m.options.map((o) => o.w))}/${m.avail}`);
+            });
+            await page.keyboard.press('Escape');
+            await card.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          assert(guards.telemetry.pageErrors.length === 0, `Unexpected page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      assert(failures.length === 0, `CAM Studio step 4 select clips its text:\n${failures.join('\n')}`);
+      return `widest option / room (px): ${notes.join(', ')}`;
     });
   } finally {
     await browser.close();
