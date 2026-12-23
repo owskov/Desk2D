@@ -125,6 +125,7 @@ import {
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { overkillScope, overkillSummary } from '@core/commandDisplay';
+import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -2283,7 +2284,9 @@ export function startCommand(
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
           pushUndo: true,
-          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern}${hasAnyAssoc ? ' (associative)' : ''}.`],
+          logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
+            'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
+            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' })],
         };
       }
       return {
@@ -5122,7 +5125,10 @@ export function handleCommandPoint(
         }
       }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
-      const summary = `BOUNDARY: Created closed polyline boundary (${vertices.length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`;
+      // Always 3 vertices or more: no singular line.
+      const summary = historyLine('BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).', {
+        count: vertices.length, bridged: detected.usedGapBridge ? historyPart(', gap-bridged') : '',
+      });
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, pl] }),

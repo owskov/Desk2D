@@ -1,11 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from '@core/commandDisplay';
-import { historyCount, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 import { loadAppLanguage, type AppLanguage } from '@core/i18n';
 import { createBlankDocument, formatGeometryDoctorSummary, type CadDocument, type CadEntity, type GeometryDoctorReport } from '@core/index';
 import { paramMsg } from '@parametric/parametricText';
 import { doctorSummary } from './camCommands';
-import { startCommand } from './commandRunner';
+import { handleCommandPoint, startCommand } from './commandRunner';
 
 // oversaet-rest-kommandoer-01: the history lines of the command files in the UI language, with real singular
 // and plural forms, while English stays as it was written.
@@ -97,6 +97,70 @@ describe('command-file history lines in the UI language (oversaet-rest-kommandoe
         expect(text).not.toMatch(/\{\w+\}/);
       }
     }
+  });
+
+  it('shows the HATCH line on picked loops and the BOUNDARY line in da, de and pl without "(s)" forms', () => {
+    const circle = (x: number) => ({ type: 'circle', center: { x, y: 0 }, radius: 4 } as Partial<CadEntity>);
+    for (const count of [1, 2]) {
+      const doc = drawing(Array.from({ length: count }, (_, i) => circle(i * 20)));
+      const log = startCommand('HATCH', doc, new Set(doc.entities.map((e) => e.id))).logs![0];
+      expect(log).toMatch(count === 1 ? /^HATCH: Filled 1 selected boundary loop with \S+( \(associative\))?\.$/ : /^HATCH: Filled 2 selected boundary loops with \S+( \(associative\))?\.$/);
+      for (const lang of LANGS) {
+        const shown = commandHistoryLine(log, lang);
+        expect(shown, `${lang}: ${shown}`).not.toBe(log);
+        expect(shown).toMatch(/^HATCH: /);
+        expect(shown).not.toMatch(COMBINED);
+      }
+    }
+    const corners = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 60 }, { x: 0, y: 60 }];
+    const doc = drawing(corners.map((p1, i) => ({ type: 'line', p1, p2: corners[(i + 1) % 4] } as Partial<CadEntity>)));
+    const state = startCommand('BOUNDARY', doc, new Set()).nextState!;
+    const log = handleCommandPoint(state, { x: 50, y: 30 }, doc, 0).logs![0];
+    expect(log).toBe('BOUNDARY: Created closed polyline boundary (4 vertices).');
+    for (const lang of ['de', 'pl'] as AppLanguage[]) {
+      const shown = commandHistoryLine(log, lang);
+      expect(shown, `${lang}: ${shown}`).not.toBe(log);
+      expect(shown).toMatch(/^BOUNDARY: .*4/);
+    }
+  });
+
+  it('shows the dialog lines (LAYOUT, ETRANSMIT, the batch studio save) in the UI language with real counts', () => {
+    const created = historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', { name: 'A', paper: 'A3', orientation: historyPart('portrait') });
+    expect(created).toBe('LAYOUT: Created sheet "A" (A3 portrait).');
+    expect(commandHistoryLine(created, 'de')).toBe('LAYOUT: Blatt "A" erstellt (A3 Hochformat).');
+    for (const count of [1, 5]) {
+      const packaged = historyLineCount(count, 'ETRANSMIT: Packaged 1 file into "{zip}" ({bytes} bytes){hidden}.',
+        'ETRANSMIT: Packaged {count} files into "{zip}" ({bytes} bytes){hidden}.', {
+          zip: 'p.zip', bytes: 10, hidden: historyCount(count, ' — DWG omits 1 hidden object', ' — DWG omits {count} hidden objects'),
+        });
+      expect(packaged).toBe(count === 1 ? 'ETRANSMIT: Packaged 1 file into "p.zip" (10 bytes) — DWG omits 1 hidden object.'
+        : 'ETRANSMIT: Packaged 5 files into "p.zip" (10 bytes) — DWG omits 5 hidden objects.');
+      for (const lang of LANGS) {
+        const shown = commandHistoryLine(packaged, lang);
+        expect(shown, `${lang}: ${shown}`).not.toBe(packaged);
+        expect(shown).not.toMatch(COMBINED);
+      }
+    }
+    const saved = historyLine('{title}: {text}', {
+      title: historyPart('DXF Laser Cleanup'),
+      text: historyCount(3, 'Saved 1 file to {zip}{reports}. Extract to a folder separate from the source files.',
+        'Saved {count} files to {zip}{reports}. Extract to a folder separate from the source files.', { zip: 'laser-clean-3-files.zip', reports: '' }),
+    });
+    expect(saved).toBe('DXF Laser Cleanup: Saved 3 files to laser-clean-3-files.zip. Extract to a folder separate from the source files.');
+    expect(commandHistoryLine(saved, 'da')).toBe(`${commandHistoryLine(historyLine('{title}: {text}', { title: historyPart('DXF Laser Cleanup'), text: '' }), 'da')}`
+      + 'Gemte 3 filer i laser-clean-3-files.zip. Udpak til en separat mappe væk fra kildefilerne.');
+  });
+
+  it('shows the result texts of Publish and DWG export with real counts, without "side(r)" or "objekt(er)"', () => {
+    const page = (n: number) => historyCount(n, 'Saved "{file}" — 1 page{layers} ({kb} KB).', 'Saved "{file}" — {count} pages{layers} ({kb} KB).',
+      { file: 'p.pdf', layers: historyPart(' with PDF layers'), kb: 12 });
+    expect(renderHistoryText(page(1), 'en')).toBe('Saved "p.pdf" — 1 page with PDF layers (12 KB).');
+    expect(renderHistoryText(page(1), 'da')).toBe('Gemt "p.pdf" — 1 side med PDF-lag (12 KB).');
+    expect(renderHistoryText(page(3), 'da')).toBe('Gemt "p.pdf" — 3 sider med PDF-lag (12 KB).');
+    const omitted = (n: number) => historyCount(n, 'Omitted 1 hidden object (hidden-only block definitions removed).',
+      'Omitted {count} hidden objects (hidden-only block definitions removed).');
+    expect(renderHistoryText(omitted(2), 'da')).toBe('Udelod 2 skjulte objekter (blokdefinitioner kun brugt af dem er fjernet).');
+    for (const lang of LANGS) expect(renderHistoryText(omitted(1), lang)).not.toMatch(COMBINED);
   });
 
   it('writes the Geometry Doctor summary exactly as the report does in English', () => {

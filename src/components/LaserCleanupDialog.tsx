@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
+import { historyCount, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
@@ -290,7 +291,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     } catch {
       /* ignore */
     }
-    onLog(`LASERCLEAN: Saved profile "${name}".`);
+    onLog(historyLine('LASERCLEAN: Saved profile "{name}".', { name }));
   };
 
   const deleteProfile = () => {
@@ -300,7 +301,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     setCustomProfiles(next);
     saveCustomProfiles(next);
     selectProfile(BUILTIN_LASER_PROFILES[0].id);
-    onLog(`LASERCLEAN: Deleted profile "${target.name}".`);
+    onLog(historyLine('LASERCLEAN: Deleted profile "{name}".', { name: target.name }));
   };
 
   // ---- initial source: the open drawing (or the selection when noun-first) ----
@@ -538,15 +539,18 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
-          const joinedTxt =
+          const joined =
             r.joinedSources.length > 0
-              ? `, joined ${r.joinedSources.length} segment(s) into contours`
+              ? historyCount(r.joinedSources.length, ', joined 1 segment into contours', ', joined {count} segments into contours')
               : bridgeOnly > 0
-                ? `, closed ${bridgeOnly} gap(s) with bridge line(s)`
+                ? historyCount(bridgeOnly, ', closed 1 gap with a bridge line', ', closed {count} gaps with bridge lines')
                 : '';
           onApplyDoc(
             (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r),
-            `LASERCLEAN: Removed ${r.removedTotal} ${r.removedTotal === 1 ? 'object' : 'objects'}${joinedTxt}.${unitCorrection ? ' Corrected the source unit declaration to mm.' : ''} Undo with Ctrl+Z.`,
+            historyLineCount(r.removedTotal, 'LASERCLEAN: Removed 1 object{joined}.{units} Undo with Ctrl+Z.',
+              'LASERCLEAN: Removed {count} objects{joined}.{units} Undo with Ctrl+Z.', {
+                joined, units: unitCorrection ? historyPart(' Corrected the source unit declaration to mm.') : '',
+              }),
           );
           // The studio closes itself when Apply discards no other batch work.
         },

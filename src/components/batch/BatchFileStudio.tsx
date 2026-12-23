@@ -29,6 +29,7 @@ import {
 } from '../../libs/batch/batchModel';
 import { useUiI18n } from '../UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { historyCount, historyLine, historyPart, renderHistoryText, type HistoryText } from '@core/historyMessage';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface BatchColumn<R> {
@@ -1339,33 +1340,43 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       const msg0 = err instanceof Error ? err.message : String(err);
       if (msg0 === CLOSED) {
         // The studio is gone: leave a trace in the log of what reached the folder.
-        onLog?.(
-          `${opRef.current.title}: save stopped because the studio was closed — ${
-            written.length > 0 ? `${written.length} file(s) were written before the stop (${written.join(', ')})` : 'nothing was written'
-          }.`,
-        );
+        logSave(opRef.current.title, written.length > 0
+          ? historyCount(written.length, 'save stopped because the studio was closed — 1 file was written before the stop ({names}).',
+            'save stopped because the studio was closed — {count} files were written before the stop ({names}).', { names: written.join(', ') })
+          : historyPart('save stopped because the studio was closed — nothing was written.'));
         return;
       }
       // Files written from a snapshot that is no longer current are NOT marked "✓ saved".
       if (msg0 !== STALE) markSaved(snap, new Set(written));
       const shown = written.slice(0, 5).join(', ') + (written.length > 5 ? '…' : '');
-      const text = `Save stopped: ${err instanceof Error ? err.message : String(err)}. ${
-        written.length > 0 ? `Written before the stop: ${written.length} file(s) (${shown}).` : 'Nothing was written.'
-      } Save again to write the rest.`;
-      setBanner({ kind: 'error', text });
-      onLog?.(`${opRef.current.title}: ${text}`);
+      const text = historyPart('Save stopped: {error}. {written} Save again to write the rest.', {
+        error: err instanceof Error ? err.message : String(err),
+        written: written.length > 0
+          ? historyCount(written.length, 'Written before the stop: 1 file ({names}).', 'Written before the stop: {count} files ({names}).', { names: shown })
+          : historyPart('Nothing was written.'),
+      });
+      setBanner({ kind: 'error', text: renderHistoryText(text, props.uiLang ?? 'en') });
+      logSave(opRef.current.title, text);
       return;
     }
     markSaved(snap);
     const dataFiles = snap.files.length;
     const tail =
       overwrote + overwroteReports > 0
-        ? ` Overwrote ${overwrote} existing file(s)${overwroteReports > 0 ? ` and ${overwroteReports} report file(s)` : ''} as confirmed.`
-        : ' No existing file was changed (each name was checked right before it was written).';
-    const msg = `Saved ${dataFiles} file(s) to folder "${dir.name ?? 'selected folder'}"${snap.reports ? ' + report (CSV/JSON)' : ''}.${tail}`;
-    setBanner(notSavedBanner(snap, msg));
-    onLog?.(`${opRef.current.title}: ${msg}`);
+        ? historyPart(' Overwrote {files}{reports} as confirmed.', {
+            files: historyCount(overwrote, '1 existing file', '{count} existing files'),
+            reports: overwroteReports > 0 ? historyCount(overwroteReports, ' and 1 report file', ' and {count} report files') : '',
+          })
+        : historyPart(' No existing file was changed (each name was checked right before it was written).');
+    const msg = historyCount(dataFiles, 'Saved 1 file to folder "{folder}"{reports}.{tail}', 'Saved {count} files to folder "{folder}"{reports}.{tail}', {
+      folder: dir.name ?? historyPart('selected folder'), reports: snap.reports ? historyPart(' + report (CSV/JSON)') : '', tail,
+    });
+    setBanner(notSavedBanner(snap, renderHistoryText(msg, props.uiLang ?? 'en')));
+    logSave(opRef.current.title, msg);
   };
+
+  // The save result in the command history: the studio title and the text, both shown in the UI language.
+  const logSave = (title: string, text: HistoryText) => onLog?.(historyLine('{title}: {text}', { title: historyPart(title), text }));
 
   const notSavedBanner = (snap: SaveSnapshot, msg: string): { kind: 'ok' | 'warn'; text: string } => {
     const left = [...snap.failed, ...snap.blocked];
@@ -1440,9 +1451,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           single.fileName,
         );
         markSaved(snap);
-        const msg = trFmt("Saved {v0}.", { v0: single.fileName }, props.uiLang);
-        setBanner(notSavedBanner(snap, msg));
-        onLog?.(`${operation.title}: ${msg}`);
+        const msg = historyPart('Saved {file}.', { file: single.fileName });
+        setBanner(notSavedBanner(snap, renderHistoryText(msg, props.uiLang ?? 'en')));
+        logSave(operation.title, msg);
       } else {
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
         if (snap.reports) zipEntries.push({ name: `${reportBase}.csv`, data: snap.reports.csv }, { name: `${reportBase}.json`, data: snap.reports.json });
@@ -1450,11 +1461,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         const zipName = `${operation.id}-${snap.files.length}-${snap.files.length === 1 ? 'file' : 'files'}.zip`;
         onDownload(new Blob([zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         markSaved(snap);
-        const msg = da
-          ? `Gemte ${countFiles(snap.files.length)} i ${zipName}${snap.reports ? ' (inkl. rapport CSV/JSON)' : ''}. Udpak til en separat mappe væk fra kildefilerne.`
-          : `Saved ${countFiles(snap.files.length)} to ${zipName}${snap.reports ? ' (incl. report CSV/JSON)' : ''}. Extract to a folder separate from the source files.`;
-        setBanner(notSavedBanner(snap, msg));
-        onLog?.(`${operation.title}: ${msg}`);
+        const msg = historyCount(snap.files.length, 'Saved 1 file to {zip}{reports}. Extract to a folder separate from the source files.',
+          'Saved {count} files to {zip}{reports}. Extract to a folder separate from the source files.', {
+            zip: zipName, reports: snap.reports ? historyPart(' (incl. report CSV/JSON)') : '',
+          });
+        setBanner(notSavedBanner(snap, renderHistoryText(msg, props.uiLang ?? 'en')));
+        logSave(operation.title, msg);
       }
     } catch (err) {
       const em = err instanceof Error ? err.message : String(err);

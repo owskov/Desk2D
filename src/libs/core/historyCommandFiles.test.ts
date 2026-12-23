@@ -11,6 +11,14 @@ const FILES = [
   'engine/v3Commands.ts', 'engine/v4Commands.ts', 'engine/v5Commands.ts', 'engine/powerEditCommands.ts',
   'engine/blockXrefCommands.ts', 'engine/symbolDomainCommands.ts', 'engine/sheetCommands.ts', 'engine/camCommands.ts',
 ];
+// The dialogs that write history lines through onLog / onApplyDoc. In the command runner only the lines of this task
+// (HATCH on picked loops, BOUNDARY and the PLACEBLOCK prompt) are checked: the rest has other owners.
+const UI_FILES: Record<string, ((text: string) => boolean) | null> = {
+  'components/SheetsDialog.tsx': null, 'components/V5Dialogs.tsx': null, 'components/PackageExportDialog.tsx': null,
+  'components/batch/BatchFileStudio.tsx': null, 'components/LaserCleanupDialog.tsx': null,
+  'engine/commandRunner.ts': (text) => /^(HATCH: Filled|BOUNDARY: Created closed|PLACEBLOCK: Click on the canvas or type)/.test(text),
+};
+const ALL_FILES = [...FILES, ...Object.keys(UI_FILES)];
 const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
 type NodeFs = { readFileSync: (path: string, enc: 'utf8') => string };
 const sources: Record<string, string> = {};
@@ -19,11 +27,12 @@ beforeAll(async () => {
   await Promise.all(OTHER_LANGS.map((l) => loadAppLanguage(l)));
   const fsModule = 'node:fs'; // node-only module, kept out of the browser type set
   const fs = (await import(/* @vite-ignore */ fsModule)) as NodeFs;
-  for (const file of [...FILES, ...Object.keys(EXTRA_SOURCES)]) sources[file] = fs.readFileSync(`src/${file}`, 'utf8');
+  for (const file of [...ALL_FILES, ...Object.keys(EXTRA_SOURCES)]) sources[file] = fs.readFileSync(`src/${file}`, 'utf8');
 });
 
 // Texts other modules hand to these files, shown as parts with historyPart(text): wall-opening reasons, array
-// errors, SuperHatch errors, hyperlink errors and the noun phrases of the Power Edit picks.
+// errors, SuperHatch errors, hyperlink errors, the noun phrases of the Power Edit picks, the point import modes
+// and the laser cleanup title.
 const LITERAL = "'((?:[^'\\\\\\n]|\\\\.)*)'";
 const EXTRA_SOURCES: Record<string, (src: string) => string[]> = {
   'libs/niche/nicheOps.ts': (src) => [...src.matchAll(new RegExp(`reason(?::| =) ${LITERAL}`, 'g'))].map((m) => m[1]),
@@ -42,6 +51,12 @@ const EXTRA_SOURCES: Record<string, (src: string) => string[]> = {
   },
   'engine/v3Commands.ts': (src) => [new RegExp(`const REGION_EXPLAINER = ${LITERAL}`).exec(src)?.[1] ?? 'REGION_EXPLAINER',
     'union', 'subtract', 'intersect', 'linear', 'radial', 'cylindrical', 'Linear', 'Radial', 'Cylindrical'],
+  // IMPORTPOINTS: the import modes; the batch studio shows the laser cleanup title as the line's start.
+  'components/V5Dialogs.tsx': (src) => {
+    const start = src.indexOf('const POINT_MODE_TEXT');
+    return [...src.slice(start, src.indexOf('};', start)).matchAll(new RegExp(`: ${LITERAL}`, 'g'))].map((m) => m[1]);
+  },
+  'components/LaserCleanupDialog.tsx': (src) => [new RegExp(`id: 'laser-clean',\\s*title: ${LITERAL}`).exec(src)?.[1] ?? 'laser-clean title'],
 };
 const extraKeys = () => [...new Set(Object.entries(EXTRA_SOURCES).flatMap(([file, find]) => find(sources[file]).map((t) => t.replace(/\\'/g, "'"))))];
 
@@ -146,11 +161,12 @@ function historyLiterals(file: string) {
     scan(src, start, valueEnd(src, start), lines, keys);
   }
   // A log list built first: `const logs = [...]` and `logs.push(...)`.
-  for (const m of src.matchAll(/\b(?:const|let) logs = /g)) {
+  // In the engine files also a `const summary = …` that becomes the line (in a dialog it is a result card).
+  for (const m of src.matchAll(file.startsWith('engine/') ? /\b(?:const|let) (?:logs|summary) = /g : /\b(?:const|let) logs = /g)) {
     const start = (m.index ?? 0) + m[0].length;
     scan(src, start, valueEnd(src, start), lines, keys);
   }
-  for (const m of src.matchAll(/\b(?:appendLogs|logs\.push)\(/g)) {
+  for (const m of src.matchAll(/\b(?:appendLogs|logs\.push|onLog\??\.?|onApplyDoc)\(/g)) {
     const open = (m.index ?? 0) + m[0].length - 1;
     scan(src, open + 1, groupEnd(src, open), lines, keys);
   }
@@ -162,8 +178,11 @@ function historyLiterals(file: string) {
   // A line of only "CMD: " and paramMsg(...) is in the UI language already: parametricText translates it when written.
   const paramOnly = (l: Literal) => l.text.includes('paramMsg(') && /^[A-Z][A-Z0-9]*: $/.test(withoutValues(l.text));
   const words = (l: Literal) => /[A-Za-z]{2,}/.test(withoutValues(l.text)) && !paramOnly(l);
+  // In a dialog a line of only values (`${title}: ${msg}`) writes a text built elsewhere: it must use a key too.
+  const ui = file in UI_FILES;
+  const only = UI_FILES[file] ?? (() => true);
   return {
-    lines: [...new Map(lines.filter(words).map((l) => [`${l.line}:${l.text}`, l])).values()],
+    lines: [...new Map(lines.filter((l) => (words(l) || (ui && l.dynamic)) && only(l.text)).map((l) => [`${l.line}:${l.text}`, l])).values()],
     keys: [...new Map(keys.filter((k) => k.text.trim()).map((k) => [k.text, k])).values()],
   };
 }
@@ -177,18 +196,18 @@ describe('history lines of the command files (oversaet-rest-kommandoer-01)', () 
   });
 
   it('writes no English line with values without a key', () => {
-    const raw = FILES.flatMap((file) => historyLiterals(file).lines.filter((l) => l.dynamic).map((l) => `${file}:${l.line}: ${l.text}`));
+    const raw = ALL_FILES.flatMap((file) => historyLiterals(file).lines.filter((l) => l.dynamic).map((l) => `${file}:${l.line}: ${l.text}`));
     expect(raw, raw.join('\n')).toEqual([]);
   });
 
   it('has a translation for every fixed line in every language', () => {
-    const english = FILES.flatMap((file) => historyLiterals(file).lines.filter((l) => !l.dynamic)
+    const english = ALL_FILES.flatMap((file) => historyLiterals(file).lines.filter((l) => !l.dynamic)
       .flatMap((l) => OTHER_LANGS.filter((lang) => commandHistoryLine(l.text, lang) === l.text).map((lang) => `${lang}: ${file}:${l.line}: ${l.text}`)));
     expect(english, english.join('\n')).toEqual([]);
   });
 
   it('has every key of the history helpers in the catalog, translated in every language', () => {
-    const missing = FILES.flatMap((file) => historyLiterals(file).keys.flatMap((k) => {
+    const missing = ALL_FILES.flatMap((file) => historyLiterals(file).keys.flatMap((k) => {
       if (k.dynamic) return [`${file}:${k.line}: key with \${…}: ${k.text}`];
       if (!inCatalog(k.text)) return [`${file}:${k.line}: not in en.json: ${k.text}`];
       return OTHER_LANGS.filter((lang) => !UI_TRANSLATIONS[lang][`${HISTORY_CTX}::${k.text}`]).map((lang) => `${lang}: ${file}:${k.line}: ${k.text}`);

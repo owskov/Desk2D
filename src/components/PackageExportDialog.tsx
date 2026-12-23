@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { type AppLanguage, type CadDocument, trBi } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
+import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import {
   createETransmitPackageWithListing,
@@ -189,16 +190,18 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: [
             t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
             ...(pkg.hiddenOmittedFromDwg > 0
-              ? [t(
-                  `DWG omits ${pkg.hiddenOmittedFromDwg} hidden object(s) (hidden-only block definitions removed).`,
-                  `DWG udelader ${pkg.hiddenOmittedFromDwg} skjult(e) objekt(er) (blokdefinitioner kun brugt af dem er fjernet).`,
-                )]
+              ? [renderHistoryText(historyCount(pkg.hiddenOmittedFromDwg, 'DWG omits 1 hidden object (hidden-only block definitions removed).',
+                  'DWG omits {count} hidden objects (hidden-only block definitions removed).'), uiLang)]
               : []),
             ...dwgNotes(pkg.dwgReport, t),
           ],
         });
         onLog([
-          `ETRANSMIT: Packaged ${pkg.files.length} file(s) into "${zipName}" (${pkg.zip.length} bytes)${pkg.hiddenOmittedFromDwg > 0 ? ` — DWG omits ${pkg.hiddenOmittedFromDwg} hidden object(s)` : ''}.`,
+          historyLineCount(pkg.files.length, 'ETRANSMIT: Packaged 1 file into "{zip}" ({bytes} bytes){hidden}.',
+            'ETRANSMIT: Packaged {count} files into "{zip}" ({bytes} bytes){hidden}.', {
+              zip: zipName, bytes: pkg.zip.length,
+              hidden: pkg.hiddenOmittedFromDwg > 0 ? historyCount(pkg.hiddenOmittedFromDwg, ' — DWG omits 1 hidden object', ' — DWG omits {count} hidden objects') : '',
+            }),
         ]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };
@@ -238,7 +241,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             ...(includeF2dt ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
-        onLog([`TEMPLATE: Saved DWG template "${base}.dwt" (${version ?? 'DWG'})${includeF2dt ? ` + Desk2D template "${base}.f2dt"` : ''}.`]);
+        onLog([historyLine('TEMPLATE: Saved DWG template "{name}.dwt" ({version}){f2dt}.', {
+          name: base, version: version ?? 'DWG', f2dt: includeF2dt ? historyPart(' + Desk2D template "{name}.f2dt"', { name: base }) : '',
+        })]);
       } else if (mode === 'git') {
         const handle = chooseFile ? await saveFilePicker?.call(window, {
           suggestedName: `${base}.f2d`,
@@ -268,7 +273,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: handle ? [] : [t('Browsers may add a number to filenames already in Downloads.', 'Browseren kan føje et tal til filnavne, der allerede ligger i Overførsler.')],
           savedToFile: Boolean(handle),
         });
-        onLog([`SAVEGIT: ${handle ? 'Wrote' : 'Requested download of'} "${name}"${hash ? ` (fingerprint ${hash})` : ''}.`]);
+        const fingerprint = hash ? historyPart(' (fingerprint {hash})', { hash }) : '';
+        onLog([handle ? historyLine('SAVEGIT: Wrote "{name}"{fingerprint}.', { name, fingerprint })
+          : historyLine('SAVEGIT: Requested download of "{name}"{fingerprint}.', { name, fingerprint })]);
       } else {
         if (includeDxf && dxfArrayNotice && onConfirmArrayCopy && !(await onConfirmArrayCopy(dxfArrayNotice))) {
           return;
@@ -297,17 +304,19 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: [
             ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
             ...(omittedCount > 0
-              ? [t(
-                  `Omitted ${omittedCount} hidden object(s) (hidden-only block definitions removed).`,
-                  `Udelod ${omittedCount} skjult(e) objekt(er) (blokdefinitioner kun brugt af dem er fjernet).`,
-                )]
+              ? [renderHistoryText(historyCount(omittedCount, 'Omitted 1 hidden object (hidden-only block definitions removed).',
+                  'Omitted {count} hidden objects (hidden-only block definitions removed).'), uiLang)]
               : []),
             ...dwgNotes(out.report, t),
             ...(out.dxfText ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
         onLog([
-          `DWGOUTMODERN: Saved "${base}.dwg" (${out.dwgVersion ?? 'DWG'})${out.dxfText ? ` + "${base}_${out.dxfVersion}.dxf"` : ''}${omittedCount > 0 ? ` — omitted ${omittedCount} hidden object(s)` : ''}.`,
+          historyLine('DWGOUTMODERN: Saved "{name}.dwg" ({version}){dxf}{omitted}.', {
+            name: base, version: out.dwgVersion ?? 'DWG',
+            dxf: out.dxfText ? historyPart(' + "{name}_{version}.dxf"', { name: base, version: out.dxfVersion ?? '' }) : '',
+            omitted: omittedCount > 0 ? historyCount(omittedCount, ' — omitted 1 hidden object', ' — omitted {count} hidden objects') : '',
+          }),
           ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
         ]);
       }
@@ -315,7 +324,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
       if (err instanceof DOMException && err.name === 'AbortError') return;
       const m = err instanceof Error ? err.message : String(err);
       setError(m);
-      onLog([`${mode.toUpperCase()} failed: ${m}`]);
+      onLog([historyLine('{cmd} failed: {error}', { cmd: mode.toUpperCase(), error: m })]);
     } finally {
       setRunning(false);
     }
