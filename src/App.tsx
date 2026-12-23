@@ -225,6 +225,15 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
   COMMAND_CATALOG,
+  ACADEMY_MODE_STORAGE_KEY,
+  isAcademyIgnoredCommand,
+  isAcademyModeActive,
+  pickAcademyFilm,
+  readAcademyMode,
+  readAcademyPanelCollapsed,
+  writeAcademyMode,
+  writeAcademyPanelCollapsed,
+  type HelpVideoTutorial,
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
@@ -394,6 +403,7 @@ import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
@@ -1192,6 +1202,16 @@ export const App: React.FC = () => {
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
+  // Academy Mode (Preview, off by default): the short guide video for the command just started.
+  const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
+  const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
+  const academyActiveRef = useRef(academyActive);
+  academyActiveRef.current = academyActive;
+  const [academyPanel, setAcademyPanel] = useState<{ cmd: string; film: HelpVideoTutorial } | null>(null);
+  const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() => readAcademyPanelCollapsed());
+  useEffect(() => {
+    if (!academyActive) setAcademyPanel(null);
+  }, [academyActive]);
   const [updateTelemetryConsent, setUpdateTelemetryConsent] = useState<boolean>(() => readUpdateTelemetryConsent());
   const [usageCounterEnabled, setUsageCounterEnabled] = useState<boolean>(() => readUsageCounterEnabled());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
@@ -1217,6 +1237,8 @@ export const App: React.FC = () => {
         setHiddenRibbonTabs(readHiddenRibbonTabs());
       } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
         setCommandLearningHints(readCommandLearningHints());
+      } else if (e.key === ACADEMY_MODE_STORAGE_KEY) {
+        setAcademyMode(readAcademyMode());
       } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
         const nextConsent = readUpdateTelemetryConsent();
         setUpdateTelemetryConsent(nextConsent);
@@ -3690,6 +3712,53 @@ export const App: React.FC = () => {
     },
     [appendLogs],
   );
+
+  const handleUpdateAcademyMode = useCallback(
+    (enabled: boolean) => {
+      const saved = writeAcademyMode(enabled);
+      setAcademyMode(saved);
+      if (!saved) setAcademyPanel(null);
+      appendLogs([
+        saved
+          ? trBi(
+              'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
+              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Vis → Academy.',
+              uiLang,
+            )
+          : trBi('Academy Mode OFF.', 'Academy Mode FRA.', uiLang),
+      ]);
+    },
+    [appendLogs, uiLang],
+  );
+  const toggleAcademyModeRef = useRef<() => void>(() => {});
+  toggleAcademyModeRef.current = () => {
+    if (!showPreviewFeatures) {
+      appendLogs([
+        trBi(
+          'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
+          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Settings → Show Preview / Experimental Features til.',
+          uiLang,
+        ),
+      ]);
+      return;
+    }
+    handleUpdateAcademyMode(!academyMode);
+  };
+  /** Called for every accepted command start (Ribbon, command line, menu): shows its film or hides the panel. */
+  const showAcademyFilmRef = useRef<(cmd: string) => void>(() => {});
+  showAcademyFilmRef.current = (cmd: string) => {
+    if (!academyActiveRef.current || isAcademyIgnoredCommand(cmd)) return;
+    const film = pickAcademyFilm(cmd, showPreviewFeatures, uiLang);
+    setAcademyPanel((prev) => {
+      if (!film) return null;
+      if (prev && prev.cmd === cmd && prev.film.slug === film.slug && prev.film.title === film.title) return prev;
+      return { cmd, film };
+    });
+  };
+  const toggleAcademyCollapsed = useCallback(() => {
+    setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
+  }, []);
+  const closeAcademyPanel = useCallback(() => setAcademyPanel(null), []);
 
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
     setFileAssocLoading(true);
@@ -6193,6 +6262,7 @@ export const App: React.FC = () => {
       else if (res.exportAction === 'copyClip') handleCopyClip();
       else if (res.exportAction === 'cutClip') handleCutClip();
       else if (res.exportAction === 'pasteClip') handlePasteClip();
+      else if (res.exportAction === 'toggleAcademy') toggleAcademyModeRef.current();
       else if (res.exportAction === 'toggleQuickMeasure') {
         const nextVal = !quickMeasureActive;
         setQuickMeasureActive(nextVal);
@@ -6583,6 +6653,8 @@ export const App: React.FC = () => {
       }
 
       const isTransparent = TRANSPARENT_COMMANDS.has(resolved) && activeCommand !== null;
+      // Academy Mode: a transparent 'ZOOM inside LINE keeps the LINE film.
+      if (!isTransparent) showAcademyFilmRef.current(resolved);
       if (!isTransparent) {
         pendingWorkflowDoneRef.current = null;
         setLastCommandName(resolved);
@@ -9513,6 +9585,7 @@ export const App: React.FC = () => {
         showPreviewFeatures={showPreviewFeatures}
         hiddenRibbonTabs={hiddenRibbonTabs}
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
+        academyMode={academyActive}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
         onRunCommand={stableRibbonRunCommand}
@@ -9848,6 +9921,16 @@ export const App: React.FC = () => {
                   setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
                 }}
               />
+              {academyActive && academyPanel && (
+                <AcademyPanel
+                  cmd={academyPanel.cmd}
+                  film={academyPanel.film}
+                  collapsed={academyCollapsed}
+                  uiLang={uiLang}
+                  onToggleCollapsed={toggleAcademyCollapsed}
+                  onClose={closeAcademyPanel}
+                />
+              )}
             </>
           }
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
@@ -11166,6 +11249,8 @@ export const App: React.FC = () => {
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
+        academyMode={academyMode}
+        onUpdateAcademyMode={handleUpdateAcademyMode}
         appUpdate={appUpdate}
         updateTelemetryConsent={updateTelemetryConsent}
         usageCounterEnabled={usageCounterEnabled}

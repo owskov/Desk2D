@@ -195,6 +195,47 @@ function patchLibreDwgNoEval(): Plugin {
   };
 }
 
+/**
+ * Academy Mode (Preview) posters: `virtual:desk2d-academy-posters` maps each live video's Help slug to its
+ * self-hosted 640 px poster from website/content/youtube.json. The posters are emitted as ordinary hashed
+ * build assets (img-src 'self' on web and desktop), and the module is only imported lazily by the Academy
+ * panel, so nothing is fetched until Academy Mode shows a film. No YouTube image or player is referenced.
+ */
+function academyPosters(): Plugin {
+  const publicId = 'virtual:desk2d-academy-posters';
+  const resolvedId = '\0' + publicId;
+  const catalogPath = path.resolve(__dirname, 'website/content/youtube.json');
+  return {
+    name: 'desk2d-academy-posters',
+    resolveId(source) {
+      return source === publicId ? resolvedId : null;
+    },
+    load(id) {
+      if (id !== resolvedId) return null;
+      this.addWatchFile(catalogPath);
+      const catalog = JSON.parse(fs.readFileSync(catalogPath, 'utf8')) as {
+        videos?: Array<{ id?: string; status?: string; posterSm?: string; posterW?: number; posterH?: number }>;
+      };
+      const imports: string[] = [];
+      const entries: string[] = [];
+      for (const video of catalog.videos ?? []) {
+        if (video.status !== 'live' || typeof video.id !== 'string' || typeof video.posterSm !== 'string') continue;
+        // Same slug rule as website/build.mjs (/v/<slug>) and helpVideoCatalog.ts.
+        const slug = video.id.replace(/^minute-/, '').replace(/-3min$/, '');
+        const rel = video.posterSm.replace(/^\/+/, '');
+        if (!/^media\/[a-z0-9-]+\.webp$/.test(rel)) continue;
+        const file = path.resolve(__dirname, 'website/src', rel);
+        if (!fs.existsSync(file)) continue;
+        const name = `p${imports.length}`;
+        imports.push(`import ${name} from ${JSON.stringify(`/website/src/${rel}?url`)};`);
+        const ratio = video.posterW && video.posterH ? video.posterH / video.posterW : 0.5625;
+        entries.push(`${JSON.stringify(slug)}: { src: ${name}, ratio: ${Number(ratio.toFixed(4))} }`);
+      }
+      return `${imports.join('\n')}\nexport default { ${entries.join(', ')} };\n`;
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: {
@@ -204,7 +245,7 @@ export default defineConfig({
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
-  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
+  plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild), academyPosters()],
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),

@@ -2227,6 +2227,120 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
     });
+
+    // 7.27 Academy Mode (Preview): the command-video panel is labelled, keyboard-operable, AA contrast in Dark & Light,
+    // fits 1280x720 without covering the ribbon or command line, keeps focus in the drawing and closes with Esc.
+    await runner.test('7.27 Academy Mode panel: WCAG AA contrast (Dark/Light), names, aria-expanded, 24px targets, focus ring, Esc & fit at 1280x720', async () => {
+      const failures = [];
+      for (const theme of ['dark', 'light']) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        try {
+          await page.evaluate(() => {
+            localStorage.setItem('desk2d_show_preview_features_v1', '1');
+            localStorage.setItem('desk2d_academy_mode_v1', '1');
+            localStorage.removeItem('desk2d_academy_panel_collapsed_v1');
+          });
+          await page.reload({ waitUntil: 'load' });
+          await waitForDesk2dReady(page, { requireTestHooks: true });
+          await page.keyboard.press('Escape');
+          if (theme === 'light') {
+            await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
+          }
+          await submitCli(page, 'LINE');
+          const panel = page.locator('[data-testid="academy-panel"]');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
+          if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
+
+          const audit = await page.evaluate((label) => {
+            const parse = (str) => {
+              const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
+              return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
+            };
+            const over = (fg, bg) => ({ r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1 });
+            const bgOf = (el) => {
+              const stack = [];
+              for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+                const c = parse(getComputedStyle(cur).backgroundColor);
+                if (c && c.a > 0) stack.push(c);
+              }
+              let out = label === 'light' ? { r: 248, g: 250, b: 252, a: 1 } : { r: 13, g: 17, b: 23, a: 1 };
+              for (let i = stack.length - 1; i >= 0; i--) out = over(stack[i], out);
+              return out;
+            };
+            const lum = (c) => {
+              const ch = [c.r, c.g, c.b].map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); });
+              return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+            };
+            const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+            const out = [];
+            const probes = ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'];
+            for (const sel of probes) {
+              const el = document.querySelector(`[data-testid="academy-panel"] ${sel}`);
+              if (!el) { out.push(`${label}: missing ${sel}`); continue; }
+              const bg = bgOf(el);
+              const fgRaw = parse(getComputedStyle(el).color);
+              const fg = fgRaw.a < 1 ? over(fgRaw, bg) : fgRaw;
+              const r = ratio(fg, bg);
+              if (r < 4.5) out.push(`${label}: ${sel} contrast ${r.toFixed(2)}:1 < 4.5:1`);
+            }
+            const panelEl = document.querySelector('[data-testid="academy-panel"]');
+            if (!(panelEl.getAttribute('aria-label') || '').trim()) out.push(`${label}: panel has no accessible name`);
+            for (const b of panelEl.querySelectorAll('button')) {
+              const name = (b.getAttribute('aria-label') || b.textContent || '').trim();
+              const r = b.getBoundingClientRect();
+              if (!name) out.push(`${label}: unlabelled button ${b.className}`);
+              if (r.width < 24 || r.height < 24) out.push(`${label}: ${b.className} target ${Math.round(r.width)}x${Math.round(r.height)} < 24px`);
+            }
+            const collapse = panelEl.querySelector('[data-testid="academy-collapse"]');
+            if (collapse?.getAttribute('aria-expanded') !== 'true') out.push(`${label}: fold button lacks aria-expanded=true`);
+            const p = panelEl.getBoundingClientRect();
+            const ribbon = document.querySelector('.cad-ribbon-strip')?.getBoundingClientRect();
+            const cli = document.querySelector('[data-testid="cli-input"]')?.getBoundingClientRect();
+            if (p.right > innerWidth || p.bottom > innerHeight || p.left < 0 || p.top < 0) out.push(`${label}: panel outside the window`);
+            if (ribbon && p.top < ribbon.bottom) out.push(`${label}: panel overlaps the ribbon`);
+            if (cli && p.bottom > cli.top) out.push(`${label}: panel overlaps the command line`);
+            return out;
+          }, theme);
+          failures.push(...audit);
+
+          // Keyboard: focus ring on Tab, Esc closes the panel only and returns focus to the command line.
+          await page.getByTestId('academy-collapse').focus();
+          await page.keyboard.press('Tab');
+          const ring = await page.evaluate(() => {
+            const el = document.activeElement;
+            const st = getComputedStyle(el);
+            return { id: el.getAttribute('data-testid'), outline: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1, shadow: st.boxShadow !== 'none' };
+          });
+          if (ring.id !== 'academy-close') failures.push(`${theme}: Tab from fold did not reach close (${ring.id})`);
+          if (!ring.outline && !ring.shadow) failures.push(`${theme}: no visible keyboard focus ring on the close button`);
+          await page.keyboard.press('Escape');
+          await page.waitForTimeout(100);
+          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc in the panel did not close it`);
+          const after = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          if (after !== 'cli-input') failures.push(`${theme}: focus after Esc is ${after}, expected the command line`);
+          const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+          if (s.activeCommand?.name !== 'LINE') failures.push(`${theme}: Esc in the panel cancelled LINE`);
+
+          // Folded tab: one labelled button with aria-expanded=false.
+          await page.keyboard.press('Escape');
+          await submitCli(page, 'LINE');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          await page.getByTestId('academy-collapse').click();
+          const tab = page.getByTestId('academy-expand');
+          if ((await tab.getAttribute('aria-expanded')) !== 'false') failures.push(`${theme}: folded tab lacks aria-expanded=false`);
+          const tb = await tab.boundingBox();
+          if (!tb || tb.height < 24) failures.push(`${theme}: folded tab target too small`);
+          if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
+            failures.push(`${theme}: console/page errors ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+          }
+        } finally {
+          await context.close();
+        }
+      }
+      assert(failures.length === 0, `Academy panel accessibility: ${failures.join(' | ')}`);
+      return 'Dark + Light: AA contrast, labelled 24px targets, aria-expanded, focus ring, Esc closes and keeps LINE, fits 1280x720';
+    });
   } finally {
     await browser.close();
     await srv.close();

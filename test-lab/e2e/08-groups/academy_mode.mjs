@@ -1,0 +1,241 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Academy Mode (Preview): the short video for the command just started appears in a collapsible panel on the
+ * right of the canvas. Mouse-first: Settings, Ribbon buttons and canvas clicks; the command line only where
+ * typing IS the user path. Set ACADEMY_REVIEW_DIR to keep screenshots of each viewport.
+ */
+const YOUTUBE_HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|youtu\.be)$/i;
+
+export default {
+  id: 'academy_mode',
+  title: 'Academy Mode: command video panel (Preview, off by default, poster only, Esc, verb/noun-first)',
+  commands: ['ACADEMY'],
+  async run(ctx) {
+    const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
+    const shotDir = process.env.ACADEMY_REVIEW_DIR || '';
+
+    // 1. Core stays unchanged while Preview features are off.
+    {
+      const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
+      try {
+        await ctx.recordStep('Academy Mode', 'Core (Preview off)', 'No Academy UI', async () => {
+          await ctx.startBlankViaRibbon(page);
+          await clickRibbonTab(page, 'View');
+          assert((await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).count()) === 0,
+            'Core View tab must not show the Academy button');
+          await page.evaluate(() => window.localStorage.setItem('desk2d_academy_mode_v1', '1'));
+          await clickRibbonTab(page, 'Home');
+          await clickRibbonTool(page, /^Line$/i);
+          await waitRaf(page);
+          assert((await page.locator('[data-testid="academy-panel"]').count()) === 0,
+            'A saved Academy choice must not show a panel while Preview is off');
+          await page.keyboard.press('Escape');
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          await page.waitForSelector('[data-testid="settings-preview-features-toggle"]', { timeout: 4000 });
+          assert((await page.locator('[data-testid="settings-academy-mode-toggle"]').count()) === 0,
+            'Settings must not offer Academy Mode while Preview is off');
+          await page.locator('.modal-header button[aria-label]').first().click();
+          await page.evaluate(() => window.localStorage.removeItem('desk2d_academy_mode_v1'));
+          return 'No button, no panel and no setting in Core';
+        });
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors (Core)');
+      } finally {
+        await context.close();
+      }
+    }
+
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 1920, height: 1080 }]) {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport, enablePreview: true });
+      const external = [];
+      page.on('request', (req) => {
+        try {
+          const host = new URL(req.url()).hostname;
+          if (YOUTUBE_HOSTS.test(host)) external.push(req.url());
+        } catch {
+          // data: / blob: URLs
+        }
+      });
+      const panel = page.locator('[data-testid="academy-panel"]');
+      const state = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+      const shot = async (name) => {
+        if (!shotDir) return;
+        fs.mkdirSync(shotDir, { recursive: true });
+        await page.screenshot({ path: path.join(shotDir, `${viewport.width}-${name}.png`) });
+      };
+      const clickWorld = async (x, y) => {
+        const p = await worldToPagePoint(page, x, y);
+        await page.mouse.click(p.x, p.y);
+        await waitRaf(page);
+      };
+      try {
+        await ctx.startBlankViaRibbon(page);
+        await ctx.recordStep('Academy Mode', 'Settings > Preview > Academy Mode', `Off by default (${viewport.width})`, async () => {
+          await clickRibbonTab(page, 'Home');
+          await clickRibbonTool(page, /^Line$/i);
+          assert((await panel.count()) === 0, 'Academy Mode must be off by default');
+          await page.keyboard.press('Escape');
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          const toggle = page.locator('[data-testid="settings-academy-mode-toggle"]');
+          await toggle.waitFor({ state: 'visible', timeout: 4000 });
+          assert(!(await toggle.isChecked()), 'Academy Mode toggle must start unchecked');
+          await toggle.check();
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await clickRibbonTab(page, 'View');
+          const btn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).first();
+          assert(await btn.isVisible(), 'View → Academy button must be visible with Preview on');
+          assert((await btn.getAttribute('class')).includes('active'), 'Academy button must show as on');
+          return 'Turned on in Settings; View → Academy shows it is on';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Ribbon > Home > Line', `Verb-first LINE film (${viewport.width})`, async () => {
+          await clickRibbonTab(page, 'Home');
+          const before = (await getActiveDoc(page)).entities.length;
+          await clickRibbonTool(page, /^Line$/i);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert((await panel.getAttribute('data-academy-cmd')) === 'LINE', 'Panel must belong to LINE');
+          assert((await panel.getAttribute('data-academy-slug')) === 'cmd-line', 'LINE must show the LINE film');
+          assert(/LINE/.test(await page.getByTestId('academy-film-title').innerText()), 'Title must name LINE');
+          await page.waitForFunction(() => {
+            const img = document.querySelector('[data-testid="academy-play"] img');
+            return img && img.complete && img.naturalWidth > 0;
+          }, null, { timeout: 6000 });
+          const img = await page.locator('[data-testid="academy-play"] img').evaluate((el) => ({
+            src: el.src, w: el.naturalWidth, h: el.naturalHeight,
+          }));
+          assert(new URL(img.src).origin === new URL(page.url()).origin, `Poster must be self-hosted: ${img.src}`);
+          assert(img.w >= 320 && img.h >= 180, 'Poster must be a real image');
+          assert((await page.locator('iframe').count()) === 0, 'No embedded player before a click');
+          // The command keeps the focus and works normally.
+          assert((await state()).activeCommand?.name === 'LINE', 'LINE must be running');
+          const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
+          assert(!focusInPanel, 'The panel must not take focus');
+          const box = await panel.boundingBox();
+          const canvas = await page.locator('canvas.cad-canvas-overlay').boundingBox();
+          assert(box && canvas && box.width <= 270 && box.x + box.width <= canvas.x + canvas.width + 1,
+            'Panel must stay a narrow card inside the right edge of the canvas');
+          assert(box.width * box.height < canvas.width * canvas.height * 0.11, 'Panel must cover only a small part of the canvas');
+          await clickWorld(0, 0);
+          await clickWorld(100, 0);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          const ents = (await getActiveDoc(page)).entities;
+          assert(ents.length === before + 1 && ents.at(-1).type === 'line', 'LINE must draw one line by mouse');
+          assert(await panel.isVisible(), 'Esc in the drawing cancels the command, not the panel');
+          await shot('line');
+          return 'LINE film with self-hosted poster; line drawn by clicks';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Select line > Ribbon > Move', `Noun-first MOVE (${viewport.width})`, async () => {
+          const depth = (await state()).undoDepth;
+          await clickWorld(50, 0);
+          assert((await state()).selectionIds.length === 1, 'Line must be selected by click');
+          await clickRibbonTool(page, /^Move$/i);
+          await waitRaf(page);
+          const s = await state();
+          assert(s.activeCommand?.name === 'MOVE' && s.selectionIds.length === 1, 'MOVE must run on the selection');
+          assert((await panel.getAttribute('data-academy-cmd')) === 'MOVE', 'Panel must switch to MOVE');
+          assert((await panel.getAttribute('data-academy-slug')) === 'cmd-move', 'MOVE must show the MOVE film');
+          await clickWorld(0, 0);
+          await clickWorld(0, 40);
+          await waitRaf(page);
+          const line = (await getActiveDoc(page)).entities.at(-1);
+          assert(Math.abs(line.p1.y - 40) < 1e-6 && Math.abs(line.p2.y - 40) < 1e-6, 'Line must move 40 up');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          const back = (await getActiveDoc(page)).entities.at(-1);
+          assert(Math.abs(back.p1.y) < 1e-6 && (await state()).undoDepth === depth, 'One Undo restores the line');
+          return 'Selection kept, MOVE film shown, move + undo';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Command line', `Typed command and no-film command (${viewport.width})`, async () => {
+          await page.keyboard.press('Escape');
+          await ctx.submitCli(page, 'O');
+          await waitRaf(page);
+          assert((await panel.getAttribute('data-academy-cmd')) === 'OFFSET', 'Typed O must show OFFSET');
+          assert((await panel.getAttribute('data-academy-slug')) === 'cmd-offset', 'OFFSET must show the OFFSET film');
+          await page.keyboard.press('Escape');
+          await ctx.submitCli(page, 'ID');
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'A command without a film shows no panel');
+          await page.keyboard.press('Escape');
+          return 'Alias O → OFFSET film; ID → no panel';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Panel › and tab', `Fold and unfold (${viewport.width})`, async () => {
+          await clickRibbonTool(page, /^Line$/i);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          await page.getByTestId('academy-collapse').click();
+          await waitRaf(page);
+          assert((await panel.getAttribute('class')).includes('is-collapsed'), 'Panel must fold');
+          const small = await panel.boundingBox();
+          assert(small && small.height <= 40 && small.width <= 200, 'Folded panel must be a slim tab');
+          await page.keyboard.press('Escape');
+          await clickRibbonTool(page, /^Circle$/i);
+          await waitRaf(page);
+          assert((await panel.getAttribute('class')).includes('is-collapsed'), 'Panel must stay folded for the next command');
+          assert((await panel.getAttribute('data-academy-cmd')) === 'CIRCLE', 'Folded tab must follow the command');
+          await shot('folded');
+          await page.getByTestId('academy-expand').click();
+          await waitRaf(page);
+          assert(!(await panel.getAttribute('class')).includes('is-collapsed'), 'Tab must unfold the panel');
+          assert((await state()).activeCommand?.name === 'CIRCLE', 'Unfolding must not cancel CIRCLE');
+          await page.keyboard.press('Escape');
+          return 'Folds to a slim tab, stays folded, unfolds by click';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Poster click', `Click to play, no embed (${viewport.width})`, async () => {
+          await page.evaluate(() => {
+            window.__academyOpened = [];
+            window.open = (url) => { window.__academyOpened.push(String(url)); return null; };
+          });
+          await page.getByTestId('academy-play').click();
+          await page.waitForFunction(() => window.__academyOpened.length === 1, null, { timeout: 3000 });
+          const opened = await page.evaluate(() => window.__academyOpened[0]);
+          assert(opened === `https://desk2d.com/v/${await panel.getAttribute('data-academy-slug')}`, `Opened ${opened}`);
+          assert(/Opened in your browser/.test(await page.getByTestId('academy-status').innerText()), 'Status must confirm');
+          assert((await page.locator('iframe').count()) === 0, 'Play must not embed YouTube');
+          return 'Play opens desk2d.com/v/<slug> in the browser';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Keyboard Esc in panel', `Close with Esc (${viewport.width})`, async () => {
+          await page.getByTestId('academy-collapse').focus();
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'Esc inside the panel must close it');
+          const focus = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          assert(focus === 'cli-input', `Focus must return to the command line (got ${focus})`);
+          await clickRibbonTool(page, /^Line$/i);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          await page.keyboard.press('Escape');
+          return 'Esc closes, focus returns, next command shows it again';
+        });
+
+        await ctx.recordStep('Academy Mode', 'Ribbon > View > Academy', `Turn off (${viewport.width})`, async () => {
+          await clickRibbonTab(page, 'View');
+          await clickRibbonTool(page, /^Academy$/i);
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'Turning off must hide the panel');
+          await clickRibbonTab(page, 'Home');
+          await clickRibbonTool(page, /^Line$/i);
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'No panel once Academy Mode is off');
+          assert((await state()).activeCommand?.name === 'LINE', 'LINE still starts normally');
+          await page.keyboard.press('Escape');
+          const saved = await page.evaluate(() => window.localStorage.getItem('desk2d_academy_mode_v1'));
+          assert(saved === '0', 'Choice must be saved');
+          return 'View → Academy turns it off and saves the choice';
+        });
+
+        assert(external.length === 0, `YouTube must not be contacted: ${external.join(', ')}`);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+          `Console/page errors (${viewport.width}): ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+      } finally {
+        await context.close();
+      }
+    }
+    return { ok: true };
+  },
+};

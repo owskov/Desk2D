@@ -75,6 +75,7 @@ import {
   setRibbonTabVisibility,
   TableEntity,
   tUi,
+  trBi,
   updateAssociativeArray,
 } from '@core/index';
 import { paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -222,6 +223,9 @@ interface DialogsProps {
   onUpdateHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
+  /** Academy Mode (Preview, off by default). */
+  academyMode?: boolean;
+  onUpdateAcademyMode?: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
   updateTelemetryConsent?: boolean;
   usageCounterEnabled?: boolean;
@@ -667,6 +671,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
             commandLearningHints={props.commandLearningHints}
+            academyMode={Boolean(props.academyMode)}
+            onSaveAcademyMode={props.onUpdateAcademyMode}
             appUpdate={props.appUpdate}
             updateTelemetryConsent={Boolean(props.updateTelemetryConsent)}
             usageCounterEnabled={props.usageCounterEnabled ?? true}
@@ -2300,6 +2306,8 @@ const UnitsModal: React.FC<{
   showPreviewFeatures: boolean;
   hiddenRibbonTabs: readonly RibbonTabId[];
   commandLearningHints: boolean;
+  academyMode?: boolean;
+  onSaveAcademyMode?: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
   updateTelemetryConsent: boolean;
   usageCounterEnabled: boolean;
@@ -2334,6 +2342,8 @@ const UnitsModal: React.FC<{
   showPreviewFeatures,
   hiddenRibbonTabs,
   commandLearningHints,
+  academyMode = false,
+  onSaveAcademyMode,
   appUpdate,
   updateTelemetryConsent,
   usageCounterEnabled,
@@ -2371,6 +2381,7 @@ const UnitsModal: React.FC<{
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
+  const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
   const [suppressPrompt, setSuppressPrompt] = useState<boolean>(suppressDefaultAppPrompt);
@@ -2488,6 +2499,10 @@ const UnitsModal: React.FC<{
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
     }
+    // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
+    if (previewEnabled && academyEnabled !== academyMode) {
+      onSaveAcademyMode?.(academyEnabled);
+    }
     if (telemetryConsent !== updateTelemetryConsent) {
       onSaveUpdateTelemetryConsent?.(telemetryConsent);
     }
@@ -2569,6 +2584,29 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
             {__tr("By default Desk2D shows all verified Core and graduated 2D CAD tools. Enable Preview Features to reveal CNC/CAM, Split Parts, Scripts &amp; Macros (LISP/.scr/JS), Tables/GD&amp;T &amp; DXF Laser Cleanup while their workflows are finalized. Existing DWG/DXF drawings always open and save normally.")}
           </p>
+          {previewEnabled && onSaveAcademyMode && (
+            <div className="settings-preview-sub" data-testid="settings-academy-mode">
+              <label className="check-inline">
+                <input
+                  type="checkbox"
+                  data-testid="settings-academy-mode-toggle"
+                  checked={academyEnabled}
+                  onChange={(e) => setAcademyEnabled(e.target.checked)}
+                />
+                <span>
+                  <strong>{trBi('Academy Mode', 'Academy Mode', uiLang)}</strong>{' '}
+                  <span className="preview-badge">{trBi('Preview', 'Preview', uiLang)}</span>
+                </span>
+              </label>
+              <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
+                {trBi(
+                  'When you start a command from the Ribbon or the command line, a small panel on the right shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Fold it away or close it with Esc. Also in View → Academy.',
+                  'Når du starter en kommando fra båndet eller kommandolinjen, viser et lille panel til højre kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Fold det sammen, eller luk det med Esc. Findes også under Vis → Academy.',
+                  uiLang,
+                )}
+              </p>
+            </div>
+          )}
           {__DESK2D_ENABLE_MCP__ && (
             <p className="prop-hint" data-testid="settings-preview-ai">
               {__tr("AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.")}

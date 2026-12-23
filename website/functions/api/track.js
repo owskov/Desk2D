@@ -138,6 +138,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'dxf_laser_cleanup',
   'ai_laser',
   'ai_laser_studio',
+  'academy_mode',
 ]);
 
 const ALLOWED_USAGE_OPEN_FORMATS = new Set([
@@ -184,10 +185,11 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'power-edit-tools',
   'ai-to-laser-studio',
   'ai-agent-connect',
+  'academy-mode',
 ]);
 
 const ALLOWED_USAGE_COMMANDS = new Set([
-  '-LAYER', 'AICHAT', 'AICONNECT', 'AIIMPORT', 'AILASER', 'ALIASEDIT', 'ALIGN', 'APPLOAD', 'ARC', 'ARCTEXT',
+  '-LAYER', 'ACADEMY', 'AICHAT', 'AICONNECT', 'AIIMPORT', 'AILASER', 'ALIASEDIT', 'ALIGN', 'APPLOAD', 'ARC', 'ARCTEXT',
   'AREA', 'ARRAY', 'ARRAYEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'AUDIT', 'AUTOCONSTRAINT',
   'AUTOWIRENUM', 'BATCHEXPORT', 'BCLOSE', 'BEDIT', 'BLEND', 'BLOCK', 'BOUNDARY', 'BREAK',
   'BREAKATPOINT', 'BSAVE', 'BURST', 'CAL', 'CALIBRATE', 'CANNOSCALE', 'CENTERLINE', 'CENTERMARK',

@@ -629,6 +629,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
   },
   {
+    id: 'academy-mode',
+    requiresFeatures: ['academy_mode'],
+    category: 'getting-started',
+    categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
+    title: 'Academy Mode — the short video for the command you start (ACADEMY)',
+    summary: 'A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a small panel on the right of the drawing, for example the LINE video when you start LINE.',
+    keywords: ['academy', 'academy mode', 'learning', 'learning mode', 'learn', 'video', 'film', 'tutorial', 'guide', 'lær', 'læring', 'undervisning', 'kursus'],
+    steps: [
+      'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
+      'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a small panel at the top right of the drawing shows the poster and title of its short video.',
+      'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
+      'Click › to fold the panel to a slim tab that stays folded for the next commands; click the tab to unfold it. ✕, or Esc while the panel has focus, closes it until the next command with a video.',
+      'Commands without a video show no panel. Turn Academy Mode off again with View → Academy or in Settings.',
+    ],
+    tips: [
+      'The panel never takes the keyboard: Esc in the drawing still cancels the running command, and objects you selected first stay selected.',
+      'The videos are the same as in F1 Help under Video guides, so a search there finds every command video too.',
+    ],
+    relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
+  },
+  {
     id: 'dxf-laser-cleanup',
     requiresFeatures: ['dxf_laser_cleanup'],
     category: 'files-plot',
