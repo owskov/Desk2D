@@ -68,6 +68,17 @@ describe('command-file history lines in the UI language (oversaet-rest-kommandoe
     }
   });
 
+  it('starts the open-outline note of CUTLIST with a capital letter after a full stop (UT R1 #14)', () => {
+    for (const count of [1, 2]) {
+      const note = historyCount(count, '1 open outline skipped — a panel must be a closed shape to be measured',
+        '{count} open outlines skipped — a panel must be a closed shape to be measured');
+      const line = historyLine('CUTLIST: Placed cut list.{open}', { open: historyPart(' {note}: run GEOMDOCTOR, then CUTLIST again.', { note }) });
+      for (const lang of [...LANGS, 'es', 'fr', 'it', 'nl', 'no', 'pt', 'sv', 'tr'] as AppLanguage[]) {
+        expect(commandHistoryLine(line, lang), lang).not.toMatch(/\. \p{Ll}/u);
+      }
+    }
+  });
+
   it('uses real singular and plural forms in the parametric messages (F10)', () => {
     expect(paramMsg('delSome', { n: 1, m: 1 }, 'da')).toBe('DELCONSTRAINT: Fjernede 1 binding fra 1 objekt.');
     expect(paramMsg('delSome', { n: 3, m: 2 }, 'da')).toBe('DELCONSTRAINT: Fjernede 3 bindinger fra 2 objekter.');
