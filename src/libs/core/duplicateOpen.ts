@@ -21,17 +21,24 @@ export type OpenDuplicate =
 
 const CHUNK_BYTES = 4 << 20;
 
+/**
+ * Only files up to this size are fingerprinted before they open: the same 12 MiB at which a DXF read shows its
+ * progress banner and Cancel at once. A larger file must never be read in full before the user has been asked
+ * (1 GiB DXF confirmation) or can cancel, so it gets no fingerprint and a same-name tab counts as "unknown".
+ */
+export const FINGERPRINT_MAX_BYTES = 12 * 1024 * 1024;
+
 function hex(buf: ArrayBuffer): string {
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
  * SHA-256 fingerprint of a file's bytes, read 4 MiB at a time so a large drawing is never held twice in memory.
- * Returns null when the browser cannot hash or the file cannot be read.
+ * Returns null when the browser cannot hash, the file cannot be read or it is larger than FINGERPRINT_MAX_BYTES.
  */
 export async function fileFingerprint(file: Blob): Promise<string | null> {
   const subtle = globalThis.crypto?.subtle;
-  if (!subtle || typeof file?.slice !== 'function') return null;
+  if (!subtle || typeof file?.slice !== 'function' || !(file.size <= FINGERPRINT_MAX_BYTES)) return null;
   try {
     const parts: string[] = [];
     for (let offset = 0; offset < file.size || offset === 0; offset += CHUNK_BYTES) {

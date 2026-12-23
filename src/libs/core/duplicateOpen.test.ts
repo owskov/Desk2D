@@ -24,6 +24,16 @@ describe('file fingerprint', () => {
     expect(a).toBe(await fileFingerprint(new Blob([one.slice()])));
     expect(await fileFingerprint(new Blob([two]))).not.toBe(a);
   });
+
+  it('never reads a file above 12 MiB before it opens (1 GiB DXF confirmation, Cancel on the banner)', async () => {
+    for (const size of [12 * 1024 * 1024 + 1, 1024 ** 3 + 1]) {
+      let reads = 0;
+      const huge = { size, slice: () => { reads++; return new Blob([]); } } as unknown as Blob;
+      expect(await fileFingerprint(huge)).toBeNull();
+      expect(reads).toBe(0);
+    }
+    expect(await fileFingerprint(new Blob([new Uint8Array(12 * 1024 * 1024)]))).toMatch(/^12582912:/);
+  });
 });
 
 describe('a file that is already open', () => {
