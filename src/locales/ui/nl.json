@@ -4356,5 +4356,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Geen curve op dat punt — klik op een lijn, polylijn, boog, cirkel of spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecteer bronobject(en) en een geldige padcurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: De reeks bestaat niet meer.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items).",
+  "Abort": "Afbreken",
+  "Step {v0} of {v1}": "Stap {v0} van {v1}",
+  "Stopped by you — nothing was changed.": "Door u afgebroken — er is niets gewijzigd."
 }
