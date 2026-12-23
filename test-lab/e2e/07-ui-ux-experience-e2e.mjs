@@ -2227,6 +2227,109 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
     });
+
+    // 7.27 AI script help (AISCRIPT): absent from the browser edition; in the AI build labelled, inside the dock at
+    // 1280x720, keyboard-first, and Esc stops a running request before it ever closes the console.
+    await runner.test('7.27 AI script help: absent in the browser edition; labelled, fits 1280x720, keyboard focus & Esc order in the AI build', async () => {
+      const notes = [];
+      {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+        try {
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await submitCli(page, 'JSRUN');
+          await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
+          await page.waitForTimeout(300);
+          assert(await page.locator('[data-testid="script-ai"]').count() === 0, 'Browser edition shows AI script help');
+          assert(await page.locator('[data-ribbon-cmd="AISCRIPT"]').count() === 0, 'Browser edition has an AI Script button');
+          await page.locator('[data-testid="script-editor"]').press('Escape');
+          await submitCli(page, 'AISCRIPT');
+          await page.waitForTimeout(300);
+          assert(await page.locator('[data-testid="script-console"]').count() === 0, 'AISCRIPT opened something in the browser edition');
+          assert(guards.telemetry.pageErrors.length === 0, 'Page error in the browser edition');
+          notes.push('browser edition: no AI section, button or command');
+        } finally {
+          await context.close();
+        }
+      }
+      verifyBuildManifestArtifacts(['v2-test']);
+      const aiSrv = await startStaticAppServer({ distDir: path.join(BUILDS, 'dist-v2-test') });
+      try {
+        const { context, page, guards } = await openUiPage(browser, aiSrv.baseUrl, { width: 1280, height: 720 });
+        try {
+          let hold = true;
+          await page.route(new URL('/v1/chat/completions', aiSrv.baseUrl).href, (route) => {
+            if (hold) return;
+            return route.fulfill({ json: { choices: [{ message: { content: '```scr\nCIRCLE 0,0 5\n```' } }] } });
+          });
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          await page.locator('[data-testid="settings-preview-features-toggle"]').check();
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await submitCli(page, 'AISCRIPT');
+          await page.waitForSelector('[data-testid="script-ai-setup"]', { timeout: 5000 });
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-preset', null, { timeout: 3000 });
+          const audit = async () => page.evaluate(() => {
+            const dock = document.querySelector('[data-testid="script-console"]');
+            const ai = document.querySelector('[data-testid="script-ai"]');
+            const d = dock.getBoundingClientRect();
+            const unlabeled = [...ai.querySelectorAll('button, input, select, textarea')].filter((el) => {
+              const name = (el.getAttribute('aria-label') || el.innerText || '').trim() || (el.labels && el.labels.length ? el.labels[0].innerText.trim() : '');
+              return !name;
+            }).map((el) => el.outerHTML.slice(0, 80));
+            const outside = [...ai.querySelectorAll('button, input, select, textarea, p, strong')].filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && (r.left < d.left - 1 || r.right > d.right + 1 || r.right > window.innerWidth + 1);
+            }).map((el) => el.outerHTML.slice(0, 80));
+            const wrappedButtons = [...ai.querySelectorAll('.mini-btn')].filter((b) => b.getClientRects().length && b.scrollWidth > b.clientWidth + 1).map((b) => b.innerText);
+            return { label: ai.getAttribute('aria-label'), unlabeled, outside, wrappedButtons, overflow: dock.scrollWidth > dock.clientWidth + 1, modal: document.querySelectorAll('.modal-card').length };
+          });
+          let a = await audit();
+          assert(a.label && a.unlabeled.length === 0 && a.outside.length === 0 && a.wrappedButtons.length === 0 && !a.overflow && a.modal === 0,
+            `Setup layout/labels: ${JSON.stringify(a)}`);
+          await page.locator('[data-testid="script-ai-preset"]').selectOption('custom');
+          await page.locator('[data-testid="script-ai-url"]').fill(aiSrv.baseUrl + '/v1');
+          await page.locator('[data-testid="script-ai-model"]').fill('m');
+          await page.locator('[data-testid="script-ai-model"]').press('Tab');
+          await page.keyboard.press('Tab'); // Test connection -> Save
+          assert(await page.evaluate(() => document.activeElement?.getAttribute('data-testid')) === 'script-ai-save', 'Tab order does not reach Save');
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-request', null, { timeout: 3000 });
+          a = await audit();
+          assert(a.unlabeled.length === 0 && a.outside.length === 0 && a.wrappedButtons.length === 0 && !a.overflow, `Request layout/labels: ${JSON.stringify(a)}`);
+          // Keyboard: type and press Enter; Esc while the AI writes stops it and keeps the console.
+          await page.keyboard.type('Draw a hole');
+          await page.keyboard.press('Enter');
+          await page.waitForSelector('[data-testid="script-ai-status"]', { timeout: 3000 });
+          await page.keyboard.press('Escape');
+          await page.waitForSelector('[data-testid="script-ai-note"]', { timeout: 3000 });
+          assert(await page.locator('[data-testid="script-console"]').isVisible(), 'First Esc closed the console instead of stopping the AI');
+          // Without a running request Esc closes the console (code and description kept).
+          await page.locator('[data-testid="script-ai-request"]').press('Escape');
+          await page.waitForFunction(() => !document.querySelector('[data-testid="script-console"]'), null, { timeout: 3000 });
+          await submitCli(page, 'AISCRIPT');
+          await page.waitForSelector('[data-testid="script-ai-request"]', { timeout: 4000 });
+          assert(await page.locator('[data-testid="script-ai-request"]').inputValue() === 'Draw a hole', 'Description lost when the console closed');
+          hold = false;
+          await page.locator('[data-testid="script-ai-generate"]').click();
+          await page.waitForSelector('[data-testid="script-ai-proposal"]', { timeout: 4000 });
+          a = await audit();
+          assert(a.unlabeled.length === 0 && a.outside.length === 0 && a.wrappedButtons.length === 0 && !a.overflow, `Suggestion layout/labels: ${JSON.stringify(a)}`);
+          const run = await page.locator('[data-testid="script-ai-run"]').boundingBox();
+          assert(run && run.y + run.height <= 720, `Run is below the window at 1280x720: ${JSON.stringify(run)}`);
+          assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().undoDepth)) === 0, 'Suggestion changed the drawing');
+          assert(guards.telemetry.pageErrors.length === 0, 'Page error in the AI build');
+          notes.push('AI build: labelled, fits 1280x720, focus to preset/description, Tab to Save, Enter writes, Esc stops then closes');
+        } finally {
+          await context.close();
+        }
+      } finally {
+        await aiSrv.close();
+      }
+      return notes.join('; ');
+    });
   } finally {
     await browser.close();
     await srv.close();
