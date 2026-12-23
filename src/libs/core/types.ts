@@ -144,6 +144,22 @@ export interface DimStyle {
   annotative?: boolean;
 }
 
+/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
+export type DimStyleOverrides = Partial<
+  Pick<
+    DimStyle,
+    | 'textHeight'
+    | 'arrowSize'
+    | 'extOffset'
+    | 'extExtend'
+    | 'precision'
+    | 'linearFactor'
+    | 'roundOff'
+    | 'unitFormat'
+    | 'zeroSuppression'
+  >
+>;
+
 export interface OsnapModes {
   endpoint: boolean;
   midpoint: boolean;
@@ -547,6 +563,13 @@ export interface DimensionEntity extends BaseEntity {
   ordinateAxis?: 'x' | 'y';
   textOverride?: string;
   dimScale?: number;
+  /** Per-dimension style overrides (AutoCAD `ACAD`/`DSTYLE` XDATA) applied on top of the named style. */
+  styleOverrides?: DimStyleOverrides;
+  /**
+   * DSTYLE override entries Desk2D cannot apply (`[dimvar code, XDATA value code, raw value]`), written back
+   * unchanged on DXF save.
+   */
+  dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
   styleName?: string;
