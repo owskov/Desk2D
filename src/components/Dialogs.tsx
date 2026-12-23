@@ -923,7 +923,12 @@ const PlotModal: React.FC<{
     [doc],
   );
   // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
-  const dimCheck = useMemo(() => checkDimLegibility(doc, cfg), [doc, cfg]);
+  // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
+  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
+  const dimCheck = useMemo(
+    () => checkDimLegibility(doc, { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb }),
+    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb],
+  );
   const [dimFixedTo, setDimFixedTo] = useState<number | null>(null);
   const fmtMm = (mm: number) =>
     new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
