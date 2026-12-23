@@ -1,0 +1,473 @@
+/**
+ * BOLTHOLES (Annotate): center marks and/or a pitch circle for a pattern of holes in one step.
+ *
+ * Select several circles (before the command, or in its pick step), check the live preview, choose
+ * Center marks, Pitch circle or Both, and apply. Everything lands on the CENTER layer with the CENTER
+ * linetype, so it is annotation and never a cutting edge, and the whole result is one undo step.
+ *
+ * The pitch circle is only offered when the hole centers are verifiably on one circle. A single centre
+ * at the middle of the others (a centre bore, or the part's outline) is left out of that check. It never
+ * guesses: holes off the circle, a straight row or too few holes give a clear message instead.
+ */
+import {
+  createCenterMark,
+  createId,
+  isEntityVisible,
+  pickBestEntity,
+  resolveInsertEntities,
+  type CadDocument,
+  type CadEntity,
+  type CircleEntity,
+} from '@core/index';
+import { danishBoltHolesText } from '@core/boltHolesDisplay';
+import type { Point2D } from '@geom/index';
+import { createVerbFirstPickState } from './annotatePlacement';
+import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+
+export const BOLTHOLES_CMD = 'BOLTHOLES';
+
+export type BoltHoleMode = 'both' | 'marks' | 'circle';
+
+/** A hole centre. Concentric circles (counterbore, bore + outline) share one centre. */
+export interface HoleCenter {
+  center: Point2D;
+  /** Smallest radius at this centre: the center mark is sized to the hole itself. */
+  radius: number;
+  /** Largest radius at this centre. */
+  outerRadius: number;
+}
+
+export interface PitchCircleFit {
+  center: Point2D;
+  radius: number;
+  /** Centres on the pitch circle. */
+  holes: HoleCenter[];
+  /** Centre left out because it is the middle of the pattern (centre bore or outline). */
+  middle?: HoleCenter;
+  /** Largest distance of a hole centre from the circle. */
+  deviation: number;
+  tolerance: number;
+  /** Equal angular spacing in degrees, when the holes are evenly spaced. */
+  spacingDeg?: number;
+}
+
+export type PitchCircleResult = { ok: true; fit: PitchCircleFit } | { ok: false; reason: string; reasonDa: string };
+
+const fmt = (v: number) => {
+  const s = (Math.round(v * 1000) / 1000).toFixed(3).replace(/\.?0+$/, '');
+  return s === '-0' ? '0' : s;
+};
+const dist = (a: Point2D, b: Point2D) => Math.hypot(a.x - b.x, a.y - b.y);
+
+/** Least-squares circle through points (Kåsa), exact for three points. Null for a straight row. */
+function fitCircle(points: readonly Point2D[]): { center: Point2D; radius: number } | null {
+  const n = points.length;
+  if (n < 3) return null;
+  // Work relative to the centroid for numerical stability.
+  let mx = 0, my = 0;
+  for (const p of points) { mx += p.x; my += p.y; }
+  mx /= n; my /= n;
+  let suu = 0, svv = 0, suv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+  for (const p of points) {
+    const u = p.x - mx, v = p.y - my;
+    suu += u * u; svv += v * v; suv += u * v;
+    suuu += u * u * u; svvv += v * v * v; suvv += u * v * v; svuu += v * u * u;
+  }
+  const det = suu * svv - suv * suv;
+  const scale = Math.max(suu, svv);
+  if (!(scale > 0) || Math.abs(det) <= scale * scale * 1e-12) return null;
+  const a = 0.5 * (suuu + suvv), b = 0.5 * (svvv + svuu);
+  const uc = (a * svv - b * suv) / det;
+  const vc = (b * suu - a * suv) / det;
+  const center = { x: uc + mx, y: vc + my };
+  let r = 0;
+  for (const p of points) r += dist(p, center);
+  return { center, radius: r / n };
+}
+
+/** Allowed distance of a hole centre from the pitch circle: 0.1 % of its radius. */
+export function pitchTolerance(radius: number): number {
+  return Math.max(radius * 1e-3, 1e-9);
+}
+
+function evaluateFit(holes: readonly HoleCenter[]) {
+  const c = fitCircle(holes.map((h) => h.center));
+  if (!c) return null;
+  let worst = 0, worstHole = holes[0];
+  for (const h of holes) {
+    const d = Math.abs(dist(h.center, c.center) - c.radius);
+    if (d > worst) { worst = d; worstHole = h; }
+  }
+  return { ...c, deviation: worst, worstHole, tolerance: pitchTolerance(c.radius) };
+}
+
+/** Three holes always lie on some circle: only accept them when they are the same size. */
+function trustworthy(holes: readonly HoleCenter[]) {
+  if (holes.length >= 4) return true;
+  const r = holes[0].radius;
+  return holes.every((h) => Math.abs(h.radius - r) <= Math.max(r * 1e-6, 1e-9));
+}
+
+function spacing(holes: readonly HoleCenter[], center: Point2D): number | undefined {
+  const angles = holes.map((h) => Math.atan2(h.center.y - center.y, h.center.x - center.x)).sort((a, b) => a - b);
+  const n = angles.length;
+  const step = (2 * Math.PI) / n;
+  for (let i = 0; i < n; i++) {
+    const gap = i + 1 < n ? angles[i + 1] - angles[i] : angles[0] + 2 * Math.PI - angles[i];
+    if (Math.abs(gap - step) > 1e-4) return undefined;
+  }
+  return 360 / n;
+}
+
+function finish(holes: HoleCenter[], fit: NonNullable<ReturnType<typeof evaluateFit>>, middle?: HoleCenter): Extract<PitchCircleResult, { ok: true }> {
+  return {
+    ok: true,
+    fit: {
+      center: fit.center, radius: fit.radius, holes, middle, deviation: fit.deviation, tolerance: fit.tolerance,
+      spacingDeg: spacing(holes, fit.center),
+    },
+  };
+}
+
+// One English sentence per reason; the Danish comes from the same table the history uses.
+function noPitch(reason: string): PitchCircleResult {
+  return { ok: false, reason, reasonDa: danishBoltHolesText(reason) ?? reason };
+}
+
+/** The pitch circle through these centres (leaving out one centre in the middle), or null when there is no single one. */
+function fitPattern(centers: readonly HoleCenter[]): Extract<PitchCircleResult, { ok: true }> | 'ambiguous' | null {
+  if (centers.length < 3) return null;
+  const all = evaluateFit(centers);
+  if (all && all.deviation <= all.tolerance && trustworthy(centers)) return finish([...centers], all);
+  // One centre in the middle of the others (centre bore, flange outline) is not part of the pattern.
+  const middles: { holes: HoleCenter[]; fit: NonNullable<ReturnType<typeof evaluateFit>>; middle: HoleCenter }[] = [];
+  if (centers.length >= 4) {
+    for (const middle of centers) {
+      const rest = centers.filter((c) => c !== middle);
+      const fit = evaluateFit(rest);
+      if (fit && fit.deviation <= fit.tolerance && trustworthy(rest) && dist(middle.center, fit.center) <= fit.tolerance) {
+        middles.push({ holes: rest, fit, middle });
+      }
+    }
+  }
+  if (middles.length === 1) return finish(middles[0].holes, middles[0].fit, middles[0].middle);
+  return middles.length > 1 ? 'ambiguous' : null;
+}
+
+/** Find the pitch circle through the hole centres, or say exactly why there is none. */
+export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResult {
+  if (centers.length < 3) {
+    return noPitch(`A pitch circle needs at least 3 holes (${centers.length} selected).`);
+  }
+  const found = fitPattern(centers);
+  if (found === 'ambiguous') {
+    return noPitch('The holes fit more than one pitch circle. Select only the holes of one pattern.');
+  }
+  if (found) return found;
+  const all = evaluateFit(centers);
+  if (!all) {
+    return noPitch('The hole centers lie on a straight line, so there is no pitch circle.');
+  }
+  if (all.deviation <= all.tolerance) {
+    return noPitch('Three holes of different sizes do not define a bolt circle. Select at least 4 holes, or 3 of the same size.');
+  }
+  // Name the one hole whose removal leaves a valid pitch circle, so "click it to leave it out" really works
+  // (User Test r2: the largest least-squares residual can point at the center bore instead). Only a hint: no
+  // pitch circle is drawn until the user leaves the hole out. Without a single such hole, the largest residual.
+  let off = all.worstHole, deviation = all.deviation, tolerance = all.tolerance;
+  if (centers.length >= 4 && centers.length <= 64) {
+    const fixes: { hole: HoleCenter; fit: PitchCircleFit }[] = [];
+    for (const hole of centers) {
+      const rest = fitPattern(centers.filter((c) => c !== hole));
+      if (rest && rest !== 'ambiguous') fixes.push({ hole, fit: rest.fit });
+    }
+    if (fixes.length === 1) {
+      const { hole, fit } = fixes[0];
+      off = hole;
+      deviation = Math.abs(dist(hole.center, fit.center) - fit.radius);
+      tolerance = fit.tolerance;
+    }
+  }
+  return noPitch(`The holes are not on one circle: the hole at (${fmt(off.center.x)}, ${fmt(off.center.y)}) is ${fmt(deviation)} off ` +
+    `(tolerance ${fmt(tolerance)}). Click it to leave it out, or choose Center marks.`);
+}
+
+/** Circles in the given ids: plain circles plus the circles inside selected blocks, in world coordinates. */
+export function collectHoleCircles(doc: CadDocument, ids: Iterable<string>): { circles: CircleEntity[]; ignored: number } {
+  const want = new Set(ids);
+  const circles: CircleEntity[] = [];
+  let ignored = 0;
+  for (const e of doc.entities) {
+    if (!want.has(e.id) || !isEntityVisible(e, doc)) continue;
+    if (e.type === 'circle') circles.push(e);
+    else if (e.type === 'insert') {
+      const inner = resolveInsertEntities(e, doc).filter((c): c is CircleEntity => c.type === 'circle');
+      if (inner.length) circles.push(...inner);
+      else ignored++;
+    } else ignored++;
+  }
+  return { circles, ignored };
+}
+
+/** One centre per position: concentric circles (counterbore, bore + outline) count once. */
+export function holeCenters(circles: readonly CircleEntity[]): HoleCenter[] {
+  const size = circles.reduce((m, c) => Math.max(m, Math.abs(c.center.x), Math.abs(c.center.y), c.radius), 0);
+  const tol = Math.max(size * 1e-9, 1e-12);
+  const out: HoleCenter[] = [];
+  for (const c of circles) {
+    if (!(c.radius > 0)) continue;
+    const same = out.find((h) => dist(h.center, c.center) <= tol);
+    if (same) {
+      same.radius = Math.min(same.radius, c.radius);
+      same.outerRadius = Math.max(same.outerRadius, c.radius);
+    } else out.push({ center: { ...c.center }, radius: c.radius, outerRadius: c.radius });
+  }
+  return out;
+}
+
+const near = (a: Point2D, b: Point2D, tol: number) => Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
+
+function centerLayerProblem(doc: CadDocument): string | null {
+  const layer = doc.layers.find((l) => l.name === 'CENTER');
+  if (!layer) return null;
+  if (layer.locked || !layer.visible || layer.frozen || layer.printable === false) {
+    return 'The CENTER layer is locked, hidden, frozen or not printing. Fix it in the Layers panel first.';
+  }
+  return null;
+}
+
+/** The entities BOLTHOLES adds, skipping marks and circles that are already in the drawing. */
+export function planBoltHoles(doc: CadDocument, centers: readonly HoleCenter[], mode: BoltHoleMode, pitch: PitchCircleResult) {
+  // createCenterMark puts marks on CENTER when the layer exists: plan against a document that has it.
+  const hasCenter = doc.layers.some((l) => l.name === 'CENTER');
+  const planDoc: CadDocument = hasCenter ? doc : {
+    ...doc,
+    layers: [...doc.layers, {
+      name: 'CENTER', color: '#f87171', linetype: 'CENTER', lineweight: 0.18,
+      visible: true, frozen: false, locked: false, printable: true, description: 'Centerlines & Axes',
+    }],
+  };
+  const existingLines = doc.entities.filter((e) => e.type === 'line' && e.linetype === 'CENTER');
+  const has = (p1: Point2D, p2: Point2D, tol: number) => existingLines.some((e) => e.type === 'line' &&
+    ((near(e.p1, p1, tol) && near(e.p2, p2, tol)) || (near(e.p1, p2, tol) && near(e.p2, p1, tol))));
+  const entities: CadEntity[] = [];
+  let marks = 0;
+  if (mode !== 'circle') {
+    for (const h of centers) {
+      const fake: CircleEntity = {
+        id: '', type: 'circle', layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1,
+        center: h.center, radius: h.radius,
+      };
+      const lines = createCenterMark(fake, planDoc);
+      const tol = h.radius * 1e-6;
+      const fresh = lines.filter((l) => !has(l.p1, l.p2, tol));
+      if (fresh.length) marks++;
+      entities.push(...fresh);
+    }
+  }
+  let circle: CircleEntity | null = null;
+  if (mode !== 'marks' && pitch.ok) {
+    const { center, radius } = pitch.fit;
+    const tol = pitch.fit.tolerance;
+    const exists = doc.entities.some((e) => e.type === 'circle' && near(e.center, center, tol) && Math.abs(e.radius - radius) <= tol);
+    if (!exists) {
+      const layer = planDoc.layers.some((l) => l.name === 'CENTER') ? 'CENTER' : doc.currentLayer;
+      circle = {
+        id: createId(), type: 'circle', layer, color: 'BYLAYER', linetype: 'CENTER', lineweight: -1, ltscale: 1,
+        center: { ...center }, radius,
+      };
+      entities.push(circle);
+    }
+  }
+  return { entities, marks, circle, layers: hasCenter ? null : planDoc.layers };
+}
+
+// The user's last choice in this session (not stored in the drawing).
+let lastMode: BoltHoleMode = 'both';
+
+/** Forget the remembered choice (a new session starts with Both). */
+export function resetBoltHolesMode() {
+  lastMode = 'both';
+}
+
+function modeLabel(mode: BoltHoleMode, da = false) {
+  if (da) return mode === 'both' ? 'Centermærker + delecirkel' : mode === 'marks' ? 'Centermærker' : 'Delecirkel';
+  return mode === 'both' ? 'Center marks + pitch circle' : mode === 'marks' ? 'Center marks' : 'Pitch circle';
+}
+
+function circleSummary(fit: PitchCircleFit, da = false) {
+  const n = fit.holes.length;
+  const spacingText = fit.spacingDeg ? ` (${n} × ${fmt(fit.spacingDeg)}°)` : '';
+  return (da ? `delecirkel Ø${fmt(fit.radius * 2).replace('.', ',')} gennem ${n} huller` : `pitch circle Ø${fmt(fit.radius * 2)} through ${n} holes`) +
+    (da ? spacingText.replace('.', ',') : spacingText);
+}
+
+function holesWord(n: number, da = false) {
+  if (da) return `${n} ${n === 1 ? 'hul' : 'huller'}`;
+  return `${n} hole${n === 1 ? '' : 's'}`;
+}
+
+function pickHoles(ids: readonly string[] = [], note?: string, mode?: BoltHoleMode): CommandActionResult {
+  const res = createVerbFirstPickState(BOLTHOLES_CMD, 'the holes', note, ids);
+  if (res.nextState) {
+    // Pick holes keeps the chosen Both / Center marks / Pitch circle, like clicking a hole in the preview (User Test r3).
+    if (mode) res.nextState.pendingText = mode;
+    res.nextState.prompt = 'BOLTHOLES: Click the edge of each hole or drag a box around the holes, then press Enter:';
+    res.nextState.promptDa = 'BOLTHOLES: Klik på kanten af hvert hul, eller træk en ramme om hullerne, og tryk Enter:';
+  }
+  return res;
+}
+
+/** Start (or refresh) the preview for the circles in `ids`. */
+export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, requested?: BoltHoleMode): CommandActionResult {
+  const { circles, ignored } = collectHoleCircles(doc, ids);
+  const centers = holeCenters(circles);
+  if (!centers.length) {
+    return pickHoles([], ids.size ? 'BOLTHOLES: The selection has no circles. Click the holes, then press Enter.' : undefined);
+  }
+  const pitch = findPitchCircle(centers);
+  // Without a valid pitch circle the default is center marks only; an explicit choice is kept.
+  const mode: BoltHoleMode = requested ?? (pitch.ok ? lastMode : 'marks');
+  const plan = planBoltHoles(doc, centers, mode, pitch);
+  // What will be added, e.g. "Center marks + pitch circle Ø150 through 8 holes (8 × 45°)".
+  const what = (da: boolean) => {
+    if (mode === 'marks' || !pitch.ok) return modeLabel(mode, da);
+    const summary = circleSummary(pitch.fit, da);
+    if (mode === 'circle') return summary[0].toUpperCase() + summary.slice(1);
+    return (da ? 'Centermærker + ' : 'Center marks + ') + summary;
+  };
+  const notes: string[] = [];
+  const notesDa: string[] = [];
+  // Also when it fell back to center marks by itself, so the reason is not only in the history.
+  if (!pitch.ok && (mode !== 'marks' || !requested)) {
+    notes.push(`No pitch circle: ${pitch.reason}`);
+    notesDa.push(`Ingen delecirkel: ${pitch.reasonDa}`);
+  }
+  if (pitch.ok && pitch.fit.middle && mode !== 'marks') {
+    notes.push('the center bore is left out of the pitch circle');
+    notesDa.push('centerboringen er ikke med i delecirklen');
+  }
+  // Circles with the same center (a bore and the outline around it) count as one hole; say so (User Test r2).
+  const shared = circles.filter((c) => c.radius > 0).length - centers.length;
+  if (shared) {
+    notes.push(`${shared} ${shared === 1 ? 'circle shares its' : 'circles share their'} center with another hole and ${shared === 1 ? 'gets' : 'get'} the same center mark`);
+    notesDa.push(`${shared} ${shared === 1 ? 'cirkel har' : 'cirkler har'} samme centrum som et andet hul og får samme centermærke`);
+  }
+  if (ignored) {
+    notes.push(`${ignored} object${ignored === 1 ? '' : 's'} that ${ignored === 1 ? 'is' : 'are'} not a circle ignored`);
+    notesDa.push(`${ignored} ${ignored === 1 ? 'objekt, der ikke er en cirkel, er' : 'objekter, der ikke er cirkler, er'} sprunget over`);
+  }
+  if (!plan.entities.length && (mode === 'marks' || pitch.ok)) {
+    notes.push(`Nothing to add: ${ALREADY[mode]}`);
+    notesDa.push(`Intet at tilføje: ${danishBoltHolesText(ALREADY[mode]) ?? ALREADY[mode]}`);
+  }
+  const layerProblem = centerLayerProblem(doc);
+  if (layerProblem) {
+    notes.push(layerProblem);
+    notesDa.push(danishBoltHolesText(layerProblem) ?? layerProblem);
+  }
+  const head = `BOLTHOLES Preview · ${holesWord(centers.length)} · ${what(false)}`;
+  const headDa = `BOLTHOLES Forhåndsvisning · ${holesWord(centers.length, true)} · ${what(true)}`;
+  const tail = 'Click holes to add or remove them. Enter applies, Esc cancels.';
+  const tailDa = 'Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.';
+  const idList = [...ids];
+  return {
+    selection: new Set(idList),
+    nextState: {
+      name: BOLTHOLES_CMD,
+      step: 0,
+      mode: 'PICKOBJ',
+      pendingText: mode,
+      points: [],
+      entityIds: idList,
+      pendingEntities: plan.entities,
+      prompt: [head, ...notes, tail].join(' · '),
+      promptDa: [headDa, ...notesDa, tailDa].join(' · '),
+      options: [
+        { label: 'Apply', keyword: 'APPLY' },
+        { label: 'Both', keyword: 'BOTH', pressed: mode === 'both' },
+        { label: 'Center marks', keyword: 'MARKS', pressed: mode === 'marks' },
+        { label: 'Pitch circle', keyword: 'CIRCLE', pressed: mode === 'circle' },
+        { label: 'Pick holes', keyword: 'PICK' },
+        { label: 'Cancel', keyword: 'CANCEL' },
+      ],
+    },
+  };
+}
+
+const ALREADY: Record<BoltHoleMode, string> = {
+  both: 'These center marks and the pitch circle are already in the drawing.',
+  marks: 'These center marks are already in the drawing.',
+  circle: 'This pitch circle is already in the drawing.',
+};
+
+/** Enter in the pick step: the preview for the picked holes, with the mode chosen before Pick holes. */
+export function boltHolesPicked(state: ActiveCommandState, doc: CadDocument, ids: ReadonlySet<string>): CommandActionResult {
+  const kept = state.pendingText === 'marks' || state.pendingText === 'circle' || state.pendingText === 'both' ? state.pendingText : undefined;
+  return startBoltHoles(doc, ids, kept);
+}
+
+function currentMode(state: ActiveCommandState): BoltHoleMode {
+  return state.pendingText === 'marks' || state.pendingText === 'circle' ? state.pendingText : 'both';
+}
+
+function apply(state: ActiveCommandState, doc: CadDocument): CommandActionResult {
+  const mode = currentMode(state);
+  const { circles } = collectHoleCircles(doc, state.entityIds ?? []);
+  const centers = holeCenters(circles);
+  if (!centers.length) return pickHoles([], 'BOLTHOLES: The holes are gone. Click the holes, then press Enter.');
+  const layerProblem = centerLayerProblem(doc);
+  if (layerProblem) return { nextState: state, logs: [`BOLTHOLES: Nothing added. ${layerProblem}`] };
+  const pitch = findPitchCircle(centers);
+  if (mode !== 'marks' && !pitch.ok) {
+    return { nextState: state, logs: [`BOLTHOLES: Nothing added. No pitch circle: ${pitch.reason}`] };
+  }
+  const plan = planBoltHoles(doc, centers, mode, pitch);
+  lastMode = mode;
+  if (!plan.entities.length) {
+    return { nextState: null, selection: new Set(), logs: [`BOLTHOLES: Nothing added. ${ALREADY[mode]}`] };
+  }
+  const added = plan.entities;
+  const layers = plan.layers;
+  const parts: string[] = [];
+  if (plan.marks) parts.push(`center marks on ${holesWord(plan.marks)}`);
+  if (plan.circle && pitch.ok) parts.push(circleSummary(pitch.fit));
+  return {
+    nextState: null,
+    executed: true,
+    pushUndo: true,
+    selection: new Set(),
+    docPatch: (d) => ({ ...d, ...(layers && !d.layers.some((l) => l.name === 'CENTER') ? { layers } : {}), entities: [...d.entities, ...added] }),
+    logs: [`BOLTHOLES: Added ${parts.join(' and ')} on the CENTER layer. Ctrl+Z undoes.`],
+  };
+}
+
+export function boltHolesInput(state: ActiveCommandState, input: string, doc: CadDocument): CommandActionResult {
+  const k = input.trim().toUpperCase();
+  const ids = new Set(state.entityIds ?? []);
+  if (k === 'CANCEL') return { nextState: null, selection: new Set(), logs: ['BOLTHOLES: Cancelled. Nothing added.'] };
+  if (k === 'PICK') return pickHoles(state.entityIds, undefined, currentMode(state));
+  if (k === 'BOTH' || k === 'B') return startBoltHoles(doc, ids, 'both');
+  if (k === 'MARKS' || k === 'M') return startBoltHoles(doc, ids, 'marks');
+  if (k === 'CIRCLE' || k === 'C') return startBoltHoles(doc, ids, 'circle');
+  if (!k || k === 'APPLY' || k === 'A') return apply(state, doc);
+  return { nextState: state, logs: ['BOLTHOLES: Choose Apply, Both, Center marks, Pitch circle, Pick holes or Cancel.'] };
+}
+
+/** In the preview a click on a hole adds it to or removes it from the pattern. */
+export function boltHolesPoint(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument, pickTol: number): CommandActionResult {
+  const hit = pickBestEntity(doc, worldPt, pickTol, (e) => e.type === 'circle' || e.type === 'insert');
+  const mode = currentMode(state);
+  if (!hit) return { nextState: state, logs: ['BOLTHOLES: No hole here. Click a circle to add or remove it, or press Enter to apply.'] };
+  const ids = new Set(state.entityIds ?? []);
+  if (ids.has(hit.id)) ids.delete(hit.id);
+  else ids.add(hit.id);
+  if (!collectHoleCircles(doc, ids).circles.length) {
+    return pickHoles([], 'BOLTHOLES: No holes left. Click the holes, then press Enter.', mode);
+  }
+  return startBoltHoles(doc, ids, mode);
+}
+
+export function boltHolesPreview(state: ActiveCommandState): CommandPreview {
+  return { entities: state.pendingEntities ?? [], rubberBands: [] };
+}

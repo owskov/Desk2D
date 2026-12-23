@@ -1,3 +1,4 @@
+import { danishBoltHolesLine } from './boltHolesDisplay';
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 
@@ -599,6 +600,8 @@ function danishOverkillSummary(text: string): string | null {
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  const boltHoles = danishBoltHolesLine(line);
+  if (boltHoles) return boltHoles;
   const overkill = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/.exec(line);
   if (overkill) {
     const text = danishOverkillSummary(overkill[3]);
@@ -630,6 +633,9 @@ export function danishHistoryLine(line: string): string {
   const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
   if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  // Same wording as the "N objekter valgt — klik på flere" prompt above.
+  const picked = /^(\w+): (\d+) object\(s\) selected\.$/.exec(line);
+  if (picked) return `${picked[1]}: ${objects(picked[2])} valgt.`;
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
   const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
