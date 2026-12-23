@@ -230,7 +230,7 @@ import {
   COMMAND_CATALOG,
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
-import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
 import {
   firstHiddenDwg,
   hiddenDwgExportActions,
@@ -4126,6 +4126,8 @@ export const App: React.FC = () => {
   }, [uiLang, clearAllCommands, downloadBlobWithUsage, appendLogs]);
 
   const copyRequiredTab = useRef<string | null>(null);
+  /** A DWG save notice whose objects were written as loose geometry offers a copy that keeps them editable (gem-dwg-maal-besked). */
+  const editableCopy = useRef<{ notice: string; tabId: string; formats: ('f2d' | 'dxf')[] } | null>(null);
   const confirmArrayCopy = useCallback((message: string) => new Promise<boolean>(resolve => {
     setDownloadQuestion({
       title: trBi("Create a static DXF copy?", "Opret en statisk DXF-kopi?", uiLang),
@@ -4281,8 +4283,12 @@ export const App: React.FC = () => {
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
-      if (warning) setFileNotice(warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
-        "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang));
+      if (warning) {
+        const notice = warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
+          "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang);
+        editableCopy.current = { notice, tabId: target.tabId, formats: saveFormat === 'dwg' ? editableCopyFormats(targetDoc, notes) : [] };
+        setFileNotice(notice);
+      }
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
         setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
@@ -4378,6 +4384,7 @@ export const App: React.FC = () => {
             ? [trBi(`DWG omits ${omittedCount} hidden object(s).`, `DWG-kopien udelader ${omittedCount} skjulte objekter.`, uiLang)]
             : [];
           appendLogs([status, ...omitted, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
+          if (warning) editableCopy.current = { notice: warning, tabId: snapshotTab.tabId, formats: editableCopyFormats(docToWrite, simplifications) };
           setFileNotice(warning || null);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
@@ -4732,9 +4739,18 @@ export const App: React.FC = () => {
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
-        const warning = copyWarning(copy, uiLang);
+        const lossy = copyWarning(copy, uiLang);
+        // A lossy copy never takes over the tab, even when "Update this tab" was ticked: say which tab keeps everything.
+        const keptTab = lossy && renameActiveTab && !associate
+          ? ' ' + trFmt("This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.", {
+            v0: targetTab.sourceFileName ?? formatDrawingFileName(targetTab.doc.name, defaultDrawingFormat), v1: confirmedName }, uiLang)
+          : '';
+        const warning = lossy + keptTab;
         if (arrayNotice) setFileNotice(arrayNotice);
-        else if (warning) setFileNotice(warning);
+        else if (warning) {
+          editableCopy.current = { notice: warning, tabId: savedTabId, formats: format === 'dwg' ? editableCopyFormats(targetDoc, serialized.notices) : [] };
+          setFileNotice(warning);
+        }
         else if (format === 'f2d' && !renameActiveTab && !targetTab.beditSession) {
           if (res.via === 'browser') await checkDownload(serialized.fileName, false);
           else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
@@ -4770,7 +4786,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -10528,6 +10544,15 @@ export const App: React.FC = () => {
                       }
                     }}>
                     <span className="sw-update-banner__text">{fileNotice}</span>
+                    {fileNotice === editableCopy.current?.notice && editableCopy.current.tabId === currentTab.tabId &&
+                      editableCopy.current.formats.map(format => (
+                        <button key={format} type="button" className="sw-update-banner__btn" data-testid={'file-notice-save-' + format}
+                          onClick={() => {
+                            const tab = tabsRef.current.find(t => t.tabId === editableCopy.current?.tabId);
+                            setFileNotice(null);
+                            if (tab) void handleSaveProject(undefined, false, format, tab);
+                          }}>{tUi(format === 'f2d' ? 'dwgLowered.saveF2d' : 'dwgLowered.saveDxf', uiLang)}</button>
+                      ))}
                     {fileNotice === copyRequiredNotice && copyRequiredTab.current === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn" onClick={() => {
                         setFileNotice(null);

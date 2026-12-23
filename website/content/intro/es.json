@@ -53,7 +53,7 @@
       {
         "heading": "Guárdelo como F2D",
         "paragraphs": [
-          "Pulse <kbd>Esc</kbd>. Arriba a la izquierda, elija <strong>Archivo</strong> → <strong>Guardar como…</strong>. Puede que DWG ya esté seleccionado. Para su archivo de trabajo, elija la tarjeta <strong lang=\"en\">Desk2D Project</strong> (.F2D).",
+          "Pulse <kbd>Esc</kbd>. Arriba a la izquierda, elija <strong>Archivo</strong> → <strong>Guardar como…</strong>. En un dibujo nuevo, la tarjeta <strong lang=\"en\">Desk2D Project</strong> (.F2D) ya está seleccionada. Si no lo está, elíjala para su archivo de trabajo.",
           "Compruebe que el nombre del botón termina en <code>.f2d</code> y haga clic en él (por ejemplo, <strong>Guardar Drawing1.f2d</strong>). Si se abre una ventana para guardar, elija una carpeta y guarde."
         ]
       },

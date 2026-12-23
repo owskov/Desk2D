@@ -53,7 +53,7 @@
       {
         "heading": "Als F2D speichern",
         "paragraphs": [
-          "Drücken Sie <kbd>Esc</kbd>. Wählen Sie oben links <strong>Datei</strong> → <strong>Speichern unter…</strong>. DWG ist eventuell schon ausgewählt. Wählen Sie für Ihre Arbeitsdatei die Karte <strong lang=\"en\">Desk2D Project</strong> (.F2D).",
+          "Drücken Sie <kbd>Esc</kbd>. Wählen Sie oben links <strong>Datei</strong> → <strong>Speichern unter…</strong>. Für eine neue Zeichnung ist die Karte <strong lang=\"en\">Desk2D Project</strong> (.F2D) bereits ausgewählt. Ist sie es nicht, wählen Sie sie für Ihre Arbeitsdatei.",
           "Prüfen Sie, dass der Name auf der Schaltfläche auf <code>.f2d</code> endet, und klicken Sie darauf (zum Beispiel <strong>Drawing1.f2d speichern</strong>). Öffnet sich ein Speicherfenster, wählen Sie einen Ordner und speichern Sie."
         ]
       },
