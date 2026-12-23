@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "507912f29f60dd707f4b8bcd0da7086dc86afe12d7cd9b0372b9ec98b832a7e4",
-    "featureRegistry.ts": "04ec93d33acaaa134abc9cbcbd4c3a809af040a1ff8f8cc9aa97cc98efc300c7"
+    "commands.ts": "cf1b696b15737102e1c3361fb81549136cc8051a4b7c7473fa1be9d583b30f0f",
+    "featureRegistry.ts": "30678744bd331818d059c7a604a14a7df02b3eecd568f60fdcdecf48b618dc74"
   },
   "cleanGroups": [
     {
@@ -128,11 +128,11 @@
       "previewCommands": []
     }
   ],
-  "generatedAt": "2026-12-22T00:17:24.618Z",
+  "generatedAt": "2026-12-23T02:16:15.357Z",
   "totals": {
-    "declared": 294,
-    "v1Active": 292,
-    "v2Active": 294,
+    "declared": 295,
+    "v1Active": 293,
+    "v2Active": 295,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -144,12 +144,12 @@
       "settings": 31,
       "layers": 16,
       "file": 34,
-      "parametric": 24,
+      "parametric": 25,
       "express": 21
     },
     "byMaturity": {
       "L0": 2,
-      "L1": 237,
+      "L1": 238,
       "L2": 32,
       "L3": 23
     }
@@ -4710,6 +4710,33 @@
         "GCSM"
       ],
       "label": "Smooth",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SKETCHDIM",
+      "aliases": [
+        "SDIM"
+      ],
+      "label": "Sketch Dimension",
       "category": "parametric",
       "v1Active": true,
       "v2Active": true,
