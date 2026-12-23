@@ -4364,5 +4364,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Type the scale as 50 or 1:50 (0 = Fit to paper)."
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Type the scale as 50 or 1:50 (0 = Fit to paper).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet."
 }

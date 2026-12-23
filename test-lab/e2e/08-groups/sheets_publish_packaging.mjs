@@ -773,7 +773,7 @@ export default {
         return 'Transformed glyph paths stay inside the 72 mm-wide cell';
       });
 
-      await recordStep('Plot at 1:50 warns about unreadable dimensions and fixes them in one undoable click', 'Open a plan › Output › Plot PDF › A4, 1:50 › Set dimension scale › Download › Ctrl+Z', 'Dialog → data → file', async () => {
+      await recordStep('Plot at 1:50 warns about unreadable dimensions and fixes them in one undoable click', 'Open a plan › Output › Plot PDF › A4, 1:50 › Set dimension scale › Download › Ctrl+Z ×2', 'Dialog → data → file', async () => {
         const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
         const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
         const iso = { name: 'ISO-25', textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4, precision: 2, unitSuffix: '', scale: 1, tickStyle: 'arrow', textColor: 'BYLAYER', lineColor: 'BYLAYER' };
@@ -831,13 +831,21 @@ export default {
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         doc = await getActiveDoc(page);
         assert(doc.layouts[0].name === 'Layout 1 (A4)' && doc.layouts[0].paperSize === 'A4', `Sheet is "${doc.layouts[0].name}"`);
+        assert(await page.getByText('PLOT: Sheet "Layout 1 (A4)" saved (A4, 1:50). Undo (Ctrl+Z) restores the previous sheet.').count() > 0,
+          'The download changed the sheet without saying so in the history');
+        // The sheet the download saved is its own undo step: first Ctrl+Z restores the A3 sheet, the second the dimension scale.
         await page.keyboard.press('Control+z');
         await page.waitForFunction(() => {
           const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
-          return d.dimStyle.scale === 1;
+          return d.layouts[0].paperSize === 'A3' && d.layouts[0].name === 'Layout 1 (A3)' && d.dimStyle.scale === 15;
+        }, null, { timeout: 3000 });
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          return d.dimStyle.scale === 1 && d.layouts[0].paperSize === 'A3';
         }, null, { timeout: 3000 });
         await escAll();
-        return '"1:" flagged, "1:50" read as 1:50; warning 0.2 mm text (no green), one click sets overall scale 15, PDF footer says A4 without demo text, Ctrl+Z restores scale 1';
+        return '"1:" flagged, "1:50" read as 1:50; warning 0.2 mm text (no green), one click sets overall scale 15, PDF footer says A4 without demo text, Ctrl+Z restores the A3 sheet, a second Ctrl+Z scale 1';
       });
 
       await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {

@@ -4364,5 +4364,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Textos de cota superpuestos ahora: {count}. La revisión pre-exportación puede separarlos.",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Textos de cota superpuestos tras la corrección: {count}. La revisión pre-exportación puede separarlos después.",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Escala de cota fijada en {factor} para que las cotas se lean a {scale}. Deshacer la restaura.",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Escriba la escala como 50 o 1:50 (0 = ajustar al papel)."
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Escriba la escala como 50 o 1:50 (0 = ajustar al papel).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Hoja \"{name}\" guardada ({paper}, {scale}). Deshacer (Ctrl+Z) restaura la hoja anterior."
 }

@@ -4410,5 +4410,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "当前重叠的标注文字：{count}。导出前检查可将其分开。",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "修正后重叠的标注文字：{count}。之后可在导出前检查中将其分开。",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT：标注比例已设为 {factor}，使标注在 {scale} 下清晰可读。撤销可恢复。",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "请将比例输入为 50 或 1:50（0 = 适合纸张）。"
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "请将比例输入为 50 或 1:50（0 = 适合纸张）。",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT：图纸“{name}”已保存（{paper}，{scale}）。撤销 (Ctrl+Z) 可恢复之前的图纸。"
 }

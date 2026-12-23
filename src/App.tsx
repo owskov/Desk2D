@@ -10725,13 +10725,26 @@ export const App: React.FC = () => {
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {
+          // A sheet change (also the one a PDF download saves) is its own undo step and is named in the
+          // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
+          const prev = doc.layouts.find((l) => l.id === cfg.id);
+          const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;
+          if (prev && [...keys].every((k) => JSON.stringify(prev[k]) === JSON.stringify(cfg[k]))) return;
           commitDocChange(
             (d) => ({
               ...d,
               layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
             }),
-            false,
+            true,
+            { undoLabel: `Sheet "${cfg.name}" (${cfg.paperSize})` },
           );
+          appendLogs([
+            trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
+              name: cfg.name,
+              paper: cfg.paperSize,
+              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+            }, uiLang),
+          ]);
         }}
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
           const arrayId = createId('arr');

@@ -4364,5 +4364,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Überlappende Maßtexte jetzt: {count}. Die Prüfung vor Export kann sie auseinanderziehen.",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Überlappende Maßtexte nach der Korrektur: {count}. Die Prüfung vor Export kann sie danach auseinanderziehen.",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Bemaßungsmaßstab auf {factor} gesetzt, damit Maße bei {scale} lesbar sind. Rückgängig stellt ihn wieder her.",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Maßstab als 50 oder 1:50 eingeben (0 = an Papier anpassen)."
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Maßstab als 50 oder 1:50 eingeben (0 = an Papier anpassen).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Blatt \"{name}\" gespeichert ({paper}, {scale}). Rückgängig (Strg+Z) stellt das vorherige Blatt wieder her."
 }

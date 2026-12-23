@@ -4401,5 +4401,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Overlappende måltekster nu: {count}. Tjek før eksport kan sprede dem.",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Overlappende måltekster efter rettelsen: {count}. Tjek før eksport kan sprede dem bagefter.",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Målskala sat til {factor}, så målene kan læses ved {scale}. Fortryd gendanner den.",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Skriv målestokken som 50 eller 1:50 (0 = tilpas til papir)."
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Skriv målestokken som 50 eller 1:50 (0 = tilpas til papir).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Arket \"{name}\" er gemt ({paper}, {scale}). Fortryd (Ctrl+Z) gendanner det forrige ark."
 }

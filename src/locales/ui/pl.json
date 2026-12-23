@@ -4364,5 +4364,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Nakładające się teksty wymiarów teraz: {count}. Kontrola przed eksportem może je rozsunąć.",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Nakładające się teksty wymiarów po poprawce: {count}. Kontrola przed eksportem może je potem rozsunąć.",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Skala wymiarów ustawiona na {factor}, aby wymiary były czytelne w skali {scale}. Cofnij ją przywraca.",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Wpisz skalę jako 50 lub 1:50 (0 = dopasuj do papieru)."
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Wpisz skalę jako 50 lub 1:50 (0 = dopasuj do papieru).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Arkusz \"{name}\" zapisany ({paper}, {scale}). Cofnij (Ctrl+Z) przywraca poprzedni arkusz."
 }

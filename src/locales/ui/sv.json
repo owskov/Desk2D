@@ -4364,5 +4364,6 @@
   "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Överlappande måttexter nu: {count}. Kontroll före export kan sprida ut dem.",
   "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Överlappande måttexter efter korrigeringen: {count}. Kontroll före export kan sprida ut dem efteråt.",
   "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Måttskala satt till {factor} så att måtten går att läsa vid {scale}. Ångra återställer den.",
-  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Skriv skalan som 50 eller 1:50 (0 = anpassa till papper)."
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Skriv skalan som 50 eller 1:50 (0 = anpassa till papper).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Bladet \"{name}\" har sparats ({paper}, {scale}). Ångra (Ctrl+Z) återställer det förra bladet."
 }
