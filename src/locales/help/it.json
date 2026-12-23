@@ -80,7 +80,7 @@
       ],
       "steps": [
         "Crea un disegno vuoto con + Nuovo, Ctrl+N (modalità App), Alt+N (modalità Web) oppure con il comando NEW / QNEW.",
-        "La configurazione rapida permette di scegliere un disegno di esempio o vuoto, il tema, la lingua e le unità. Riappare all'avvio finché non selezioni \"Non mostrare la schermata di benvenuto all'avvio\" e confermi. Salta la chiude solo per questa sessione. Usa Home → Benvenuto per riaprirla, oppure Impostazioni → Avvio e predefiniti. Deseleziona la casella e salva per mostrarla nuovamente all'avvio. L'unità predefinita riguarda solo i nuovi disegni; usa UNITS per il disegno corrente.",
+        "La configurazione rapida permette di scegliere un disegno di esempio o vuoto, il tema, la lingua e le unità. Riappare all'avvio finché non selezioni \"Non mostrare la schermata di benvenuto all'avvio\" e confermi. Salta ed Esc mantengono solo la lingua scelta e scartano le altre scelte. Usa Home → Benvenuto per riaprirla (lì Esc annulla senza salvare), oppure Impostazioni → Avvio e predefiniti. Deseleziona la casella e salva per mostrarla nuovamente all'avvio. L'unità predefinita riguarda solo i nuovi disegni; usa UNITS per il disegno corrente.",
         "Scegli il formato file predefinito (.dwg, .dxf o .f2d) in Impostazioni (⚙ Impostazioni o OPTIONS) -> Formato file predefinito per nuovi disegni.",
         "Apri file esistenti con Ctrl+O, Apri file…, Inserisci → Importa PDF / Importa SVG, oppure trascinando file .dwg, .dxf, .f2d, .dwt, .pdf, .svg o immagini raster direttamente sull'area grafica.",
         "Importa grafica Adobe Illustrator (.ai) tramite Inserisci → Importa AI (AIIMPORT) o trascinamento.",
