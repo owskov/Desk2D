@@ -34,6 +34,8 @@ export interface ScriptAiMeta {
   explanation: string;
   risks: Array<{ id: string; detail: string }>;
   otherLanguage?: string;
+  /** The user changed the AI's code by hand: the explanation describes the original suggestion. */
+  edited?: boolean;
   /** The language the user asked in, when the AI answered in this tab's language instead. */
   movedFrom?: ScriptLang;
   fixedError?: boolean;
@@ -381,7 +383,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   // `fileName` null = a new unnamed buffer (e.g. an example), so it never overwrites a startup copy of the previous file.
   // Editing AI code keeps it marked as AI code (one undo step, no file actions); an example replaces it.
   const setCode = (code: string, fileName: string | null | undefined = buf.fileName, keepAi = true) =>
-    props.onBufferChange(lang, { code, fileName: fileName ?? undefined, ...(keepAi && buf.ai ? { ai: buf.ai } : {}) });
+    props.onBufferChange(lang, {
+      code,
+      fileName: fileName ?? undefined,
+      ...(keepAi && buf.ai ? { ai: code === buf.code ? buf.ai : { ...buf.ai, edited: true } } : {}),
+    });
 
   const focusLine = (line: number | null, focus = true) => {
     const ta = taRef.current;
@@ -733,8 +739,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
 
   const applyAiProposal = (target: ScriptLang, code: string, meta: Omit<ScriptAiMeta, 'previous' | 'pending'>) => {
     const current = buffersRef.current[target];
-    // Discard goes back to what the user had before AI started, also after "Send error to AI".
-    const previous = current.ai ? current.ai.previous : { code: current.code, fileName: current.fileName };
+    // Discard goes back to what the user had before AI started, also after "Send error to AI". Once the user
+    // has changed the code by hand, that edited code is their work: a new suggestion can be discarded back to it.
+    const previous = current.ai && !current.ai.edited ? current.ai.previous : { code: current.code, fileName: current.fileName };
     props.onBufferChange(target, { code, ai: { ...meta, previous, pending: true } });
     setAiError((e) => (e?.lang === target ? null : e));
     if (target !== langNowRef.current) {

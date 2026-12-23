@@ -235,7 +235,24 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-run').click();
           await id('script-ai-fixbox').filter({ hasText: /The drawing was not changed/ }).waitFor();
           await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-fix', null, { timeout: 3000 });
-          return 'Question shown as the AI answer with Change description; JS answer moved to its tab; selected MOVE works; focus on Send error';
+          // Hand edits: the card says the code was changed; a new suggestion can be discarded back to the edited code.
+          answer = () => 'Draws a hole Ø6 at 0,0.\n```lisp\n(command "CIRCLE" (list 0 0) 3)\n```';
+          await id('script-ai-request').fill('A hole Ø6 at 0,0');
+          await id('script-ai-generate').click();
+          await id('script-ai-proposal').filter({ hasText: /Draws a hole/ }).waitFor();
+          await id('script-ai-edit').click();
+          await page.keyboard.press('Control+End');
+          await page.keyboard.type('\n(command "CIRCLE" (list 20 0) 3)');
+          const mine = await id('script-editor').inputValue();
+          await id('script-ai-edited').waitFor();
+          assert(/explanation of its original code/.test(await id('script-ai-explanation').innerText()), 'Explanation not marked as describing the original code');
+          answer = () => 'Draws a hole Ø6 at 50,0.\n```lisp\n(command "CIRCLE" (list 50 0) 3)\n```';
+          await id('script-ai-request').fill('A hole Ø6 at 50,0');
+          await id('script-ai-generate').click();
+          await id('script-ai-proposal').filter({ hasText: /50,0/ }).waitFor();
+          await id('script-ai-discard').click();
+          assert(await id('script-editor').inputValue() === mine, 'Discard did not bring back the hand-edited code');
+          return 'Question shown as the AI answer with Change description; JS answer moved to its tab; selected MOVE works; focus on Send error; hand edits kept';
         });
       } finally { await context.close(); }
     }

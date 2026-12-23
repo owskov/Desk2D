@@ -311,7 +311,13 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       .catch((err: { code?: ScriptAssistErrorCode; message?: string }) => {
         if (!mounted.current) return;
         const code = err.code ?? 'other';
-        setProbe({ ok: false, text: code === 'other' ? t(`Could not test the connection: ${err.message ?? ''}`, `Forbindelsen kunne ikke testes: ${err.message ?? ''}`) : describeError(code, err.message ?? '') });
+        setProbe({
+          ok: false,
+          text: code === 'other'
+            ? t(`Could not test the connection: ${err.message ?? ''} Correct the address above (for example http://127.0.0.1:1234/v1 for LM Studio or http://localhost:11434/v1 for Ollama), then click Test connection again.`,
+              `Forbindelsen kunne ikke testes: ${err.message ?? ''} Ret adressen ovenfor (fx http://127.0.0.1:1234/v1 til LM Studio eller http://localhost:11434/v1 til Ollama), og klik så på Test forbindelse igen.`)
+            : describeError(code, err.message ?? ''),
+        });
       });
   };
 
@@ -455,7 +461,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
               <span>{describeError(error.code, error.message)}</span>
               {error.code === 'no-script' && FILE_WISH.test(error.request ?? '') && (
                 <span data-testid="script-ai-filehint">{t('Scripts written with AI help never save, export, open or print files. Use the File menu or the Output tab for that.',
-                  'Scripts skrevet med AI-hjælp gemmer, eksporterer, åbner eller udskriver aldrig filer. Brug menuen Filer eller fanen Output til det.')}</span>
+                  'Scripts skrevet med AI-hjælp gemmer, eksporterer, åbner eller udskriver aldrig filer. Brug menuen Filer eller fanen Eksport til det.')}</span>
               )}
               {ai?.pending && (
                 <span data-testid="script-ai-stale">{t('Your previous suggestion is unchanged in the editor below.', 'Dit forrige forslag står uændret i editoren herunder.')}</span>
@@ -481,9 +487,21 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       {ai?.pending && (
         <div ref={proposalRef} className="script-ai-proposal" data-testid="script-ai-proposal" role="region" aria-label={t('AI suggestion', 'AI-forslag')}>
           <strong>{error && !busyAi
-            ? t('Previous AI suggestion (unchanged) in the editor below', 'Forrige AI-forslag (uændret) i editoren herunder')
-            : ai.fixedError ? t('Corrected AI suggestion in the editor below', 'Rettet AI-forslag i editoren herunder') : t('AI suggestion in the editor below', 'AI-forslag i editoren herunder')}</strong>
-          {ai.explanation && <p className="script-ai-explain" data-testid="script-ai-explanation">{ai.explanation}</p>}
+            ? ai.edited
+              ? t('Your edited code (unchanged) in the editor below', 'Din rettede kode (uændret) i editoren herunder')
+              : t('Previous AI suggestion (unchanged) in the editor below', 'Forrige AI-forslag (uændret) i editoren herunder')
+            : ai.edited
+              ? t('AI suggestion, changed by you, in the editor below', 'AI-forslag, rettet af dig, i editoren herunder')
+              : ai.fixedError ? t('Corrected AI suggestion in the editor below', 'Rettet AI-forslag i editoren herunder') : t('AI suggestion in the editor below', 'AI-forslag i editoren herunder')}</strong>
+          {ai.explanation && (
+            <p className="script-ai-explain" data-testid="script-ai-explanation">
+              {ai.edited && <em>{t("The AI's explanation of its original code: ", 'AI\'ens forklaring af dens oprindelige kode: ')}</em>}
+              {ai.explanation}
+            </p>
+          )}
+          {ai.edited && (
+            <p className="prop-hint" data-testid="script-ai-edited">{t('Run uses your changed code. Discard brings back what you had before the AI suggestion.', 'Kør bruger din rettede kode. Kassér henter det tilbage, du havde før AI-forslaget.')}</p>
+          )}
           {ai.movedFrom && (
             <p className="script-ai-warn" data-testid="script-ai-moved">{t(`The AI wrote ${CODE_NAME[lang]} instead of ${CODE_NAME[ai.movedFrom]}, so the suggestion is in the ${CODE_NAME[lang]} tab.`, `AI'en skrev ${CODE_NAME[lang]} i stedet for ${CODE_NAME[ai.movedFrom]}, så forslaget står under fanen ${CODE_NAME[lang]}.`)}</p>
           )}
