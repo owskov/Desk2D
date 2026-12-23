@@ -1670,6 +1670,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       title="AI Chat (AICHAT)"
                     />
                   )}
+                  {aiEnabled && COMPILE_ENABLE_MCP && feat('experimental_ai') && feat('automation_scripting') && (
+                    <ToolBtn
+                      cmd="AISCRIPT"
+                      label={tr("AI Script")}
+                      icon="SCRIPT"
+                      large
+                      title={tr("Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)")}
+                    />
+                  )}
                   {feat('automation_scripting') && (
                     <>
                       <ToolBtn cmd="SCRIPT" label="Run Script" icon="SCRIPT" large title="Run a command script (.scr): command-line input, one command per line (SCRIPT)" />

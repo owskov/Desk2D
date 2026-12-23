@@ -38,6 +38,11 @@ export interface HelpArticle {
   /** Title/summary used when Preview features are hidden (avoids naming preview tools). */
   coreTitle?: string;
   coreSummary?: string;
+  /**
+   * Translations kept with a build-gated article (e.g. desktop-only AI), so the shared Help bundles
+   * of the browser edition never contain it. Used when the language bundle has no entry for the article.
+   */
+  inlineTranslations?: Partial<Record<AppLanguage, { title: string; summary: string; steps: readonly string[]; tips?: readonly string[] }>>;
 }
 
 export interface HelpShortcut {
@@ -804,6 +809,48 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
           ],
           relatedCommands: ['AICONNECT', 'AICHAT'],
         },
+        {
+          id: 'scripts-ai',
+          requiresFeatures: ['experimental_ai'] as const,
+          category: 'desktop-tips' as const,
+          categoryLabel: HELP_CATEGORY_LABELS['desktop-tips'],
+          title: 'AI help for scripts and macros (AISCRIPT)',
+          summary: 'Describe in your own words what a .scr script, LISP program or JavaScript macro should do. An AI app on this PC writes it in the Script Console; you check it and decide whether to run it.',
+          keywords: ['ai', 'aiscript', 'scriptai', 'ai script', 'generate', 'write script', 'macro', 'lisp', 'scr', 'javascript', 'ollama', 'lm studio', 'local ai', 'skriv script'],
+          steps: [
+            'Desktop app only: in Settings, turn on Show Preview / Experimental Features. Then click Tools → AI Script, type AISCRIPT, or click ✨ Write with AI… in Scripts & Macros.',
+            'The first time, connect a local AI app: install Ollama or LM Studio, download a model (e.g. ollama pull qwen2.5-coder:7b), choose it under AI settings, click Test connection and Save. Only addresses on this PC (localhost) are used.',
+            'Pick the language tab (.scr, LISP or JavaScript), describe the task, e.g. “Draw 6 holes Ø12 in a row with 50 mm spacing”, and click Write script (or press Enter). Esc or Stop cancels while the AI writes.',
+            'The suggestion appears in the editor with a short explanation and notes on anything that needs a second look. Nothing runs by itself: click Run to run it, Edit to change the code first, or Discard to get your earlier code back.',
+            'One Ctrl+Z undoes the whole run of an AI script. File commands (save, export, open, plot) and UNDO in an AI script are skipped and listed in the result.',
+            'If the run stops with an error, click Send error to AI: the AI gets the code and the error message and writes a corrected suggestion.',
+          ],
+          tips: [
+            'Sent to the AI app: your description, the units, layer names and the number and types of objects (and of the selection). Text in the drawing, file names and paths are not sent.',
+            'Text in a drawing could try to steer an AI. The AI is told to treat drawing data as data only, it cannot run anything, and you always see the script before it runs.',
+            'Select objects first if the script should work on them, e.g. “number the selected circles”.',
+          ],
+          relatedCommands: ['AISCRIPT', 'APPLOAD', 'SCRIPT', 'JSRUN'],
+          inlineTranslations: {
+            da: {
+              title: 'AI-hjælp til scripts og makroer (AISCRIPT)',
+              summary: 'Beskriv med dine egne ord, hvad et .scr-script, et LISP-program eller en JavaScript-makro skal gøre. En AI-app på denne pc skriver det i Script Console; du kontrollerer det og bestemmer, om det skal køres.',
+              steps: [
+                'Kun i desktopappen: Slå Show Preview / Experimental Features til under Indstillinger. Klik så på Værktøjer → AI-script, skriv AISCRIPT, eller klik på ✨ Skriv med AI… i Scripts & makroer.',
+                'Første gang forbinder du en lokal AI-app: Installér Ollama eller LM Studio, hent en model (fx ollama pull qwen2.5-coder:7b), vælg den under AI-indstillinger, klik på Test forbindelse og Gem. Kun adresser på denne pc (localhost) bruges.',
+                'Vælg sprogfanen (.scr, LISP eller JavaScript), beskriv opgaven, fx “Tegn 6 huller Ø12 på række med 50 mm mellemrum”, og klik på Skriv script (eller tryk Enter). Esc eller Stop afbryder, mens AI\'en skriver.',
+                'Forslaget står i editoren med en kort forklaring og noter om det, der bør kigges efter. Intet kører af sig selv: Klik på Kør for at køre det, Ret for at ændre koden først, eller Kassér for at få din tidligere kode tilbage.',
+                'Ét Ctrl+Z fortryder hele kørslen af et AI-script. Filkommandoer (gem, eksport, åbn, plot) og UNDO i et AI-script springes over og står i resultatet.',
+                'Stopper kørslen med en fejl, så klik på Send fejlen til AI: AI\'en får koden og fejlbeskeden og skriver et rettet forslag.',
+              ],
+              tips: [
+                'Sendes til AI-appen: din beskrivelse, enhederne, lagnavne og antal og typer af objekter (og af markeringen). Tekst i tegningen, filnavne og stier sendes ikke.',
+                'Tekst i en tegning kan forsøge at styre en AI. AI\'en får besked om kun at behandle tegningsdata som data, den kan ikke køre noget, og du ser altid scriptet, før det kører.',
+                'Markér objekter først, hvis scriptet skal arbejde på dem, fx “nummerér de valgte cirkler”.',
+              ],
+            },
+          },
+        },
       ]
     : []),
 ];
@@ -1462,7 +1509,9 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
     }
   }
   const bundle = getLoadedHelpLocale(lang);
-  const tr = bundle?.articles?.[art.id];
+  const tr: { title?: string; summary?: string; steps?: readonly string[]; tips?: readonly string[]; keywords?: readonly string[];
+    categoryLabel?: string; coreTitle?: string; coreSummary?: string } | undefined =
+    bundle?.articles?.[art.id] ?? art.inlineTranslations?.[lang];
   const catLabel = bundle?.categoryLabels?.[art.category] ?? tr?.categoryLabel ?? art.categoryLabel;
   const derivedSteps = derivedHelpSteps(art, lang);
   if (!tr) {

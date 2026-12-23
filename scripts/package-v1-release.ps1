@@ -89,6 +89,8 @@ $forbiddenMarkers = @(
   'Live MCP Co-pilot Bridge',
   'AICHAT',
   'AICONNECT',
+  'AISCRIPT',
+  'Write a script with AI',
   'Connect AI Agent',
   'mcp_next_request',
   'sync-from-ui',
