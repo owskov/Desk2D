@@ -4447,5 +4447,17 @@
   "cmdLabel::Finger-Joint Box": "指接榫盒子",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "根据内部或外部尺寸、材料厚度、切缝和指榫宽度生成激光/CNC 指接榫盒子的 5 或 6 块板，并放置到画布上",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "指接榫盒子生成器（激光 / CNC）",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "根据内部或外部尺寸、材料厚度、切缝和指榫宽度生成指接榫盒子的 5 或 6 块板——带实时预览的闭合、已补偿切缝的轮廓，放置在画布上，可直接用于 NEST 和 DXF 导出。"
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "根据内部或外部尺寸、材料厚度、切缝和指榫宽度生成指接榫盒子的 5 或 6 块板——带实时预览的闭合、已补偿切缝的轮廓，放置在画布上，可直接用于 NEST 和 DXF 导出。",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "单击放置（对象捕捉已开启），或输入 x,y · R 旋转 90° · Esc 返回对话框：",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "单击再放置一份，或输入 x,y · R 旋转 90° · Enter 或 Esc 结束：",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}：单击放置（对象捕捉已开启），或输入 x,y · R 旋转 90° · Esc 返回对话框：",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}：单击再放置一份，或输入 x,y · R 旋转 90° · Enter 或 Esc 结束：",
+  "‹ Back to dialog": "‹ 返回对话框",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX：已打开盒子生成器 — 输入尺寸、材料和切缝，然后选择放置到画布上。",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}：未放置任何内容 — 已返回对话框，数值已保留。",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}：已取消 — 未放置任何内容。",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX：已在 ({at}) 放置盒子板件（{count}）。",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX：已在 ({at}) 放置盒子板件（{count}），旋转 {angle}°。",
+  "{cmd}: Rotation {angle}°.": "{cmd}：旋转 {angle}°。",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}：完成 — 已放置副本：{count}。"
 }

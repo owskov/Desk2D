@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Caja con uniones de dedos",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Genera las 5 o 6 placas de una caja con uniones de dedos para láser/CNC a partir de la medida interior o exterior, el espesor, el ancho de corte y el ancho de dedo, y colócalas en el lienzo",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Generador de cajas con uniones de dedos (láser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Genera las 5 o 6 placas de una caja con uniones de dedos a partir de la medida interior o exterior, el espesor, el ancho de corte y de dedo: contornos cerrados y compensados, con vista previa en vivo, colocados en el lienzo y listos para NEST y exportar a DXF."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Genera las 5 o 6 placas de una caja con uniones de dedos a partir de la medida interior o exterior, el espesor, el ancho de corte y de dedo: contornos cerrados y compensados, con vista previa en vivo, colocados en el lienzo y listos para NEST y exportar a DXF.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Haga clic para colocar (REFENT activado) o escriba x,y · R gira 90° · Esc vuelve al cuadro de diálogo:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Haga clic para colocar otra copia o escriba x,y · R gira 90° · Intro o Esc termina:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Haga clic para colocar (REFENT activado) o escriba x,y · R gira 90° · Esc vuelve al cuadro de diálogo:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Haga clic para colocar otra copia o escriba x,y · R gira 90° · Intro o Esc termina:",
+  "‹ Back to dialog": "‹ Volver al cuadro de diálogo",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: Generador de cajas abierto — introduzca medidas, material y ancho de corte, y luego Colocar en el lienzo.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: Nada colocado — de vuelta en el cuadro de diálogo con sus valores.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: Cancelado — no se colocó nada.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Placas de caja ({count}) colocadas en ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Placas de caja ({count}) colocadas en ({at}), giradas {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: Giro {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Listo — copias colocadas: {count}."
 }

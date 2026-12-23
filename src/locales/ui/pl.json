@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Pudełko na wczepy palcowe",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Tworzy 5 lub 6 płyt pudełka na wczepy palcowe do lasera/CNC na podstawie wymiaru wewnętrznego lub zewnętrznego, grubości, szerokości cięcia i zęba, a potem wstawia je na rysunek",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Generator pudełek na wczepy palcowe (laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Tworzy 5 lub 6 płyt pudełka na wczepy palcowe na podstawie wymiaru wewnętrznego lub zewnętrznego, grubości, szerokości cięcia i zęba — zamknięte, skompensowane kontury z podglądem na żywo, wstawione na rysunek i gotowe do NEST i eksportu DXF."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Tworzy 5 lub 6 płyt pudełka na wczepy palcowe na podstawie wymiaru wewnętrznego lub zewnętrznego, grubości, szerokości cięcia i zęba — zamknięte, skompensowane kontury z podglądem na żywo, wstawione na rysunek i gotowe do NEST i eksportu DXF.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Kliknij, aby umieścić (OSNAP włączony), lub wpisz x,y · R obraca o 90° · Esc wraca do okna dialogowego:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Kliknij, aby umieścić kolejną kopię, lub wpisz x,y · R obraca o 90° · Enter lub Esc kończy:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Kliknij, aby umieścić (OSNAP włączony), lub wpisz x,y · R obraca o 90° · Esc wraca do okna dialogowego:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Kliknij, aby umieścić kolejną kopię, lub wpisz x,y · R obraca o 90° · Enter lub Esc kończy:",
+  "‹ Back to dialog": "‹ Wróć do okna dialogowego",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: otwarto generator pudełek — podaj wymiary, materiał i szerokość cięcia, a następnie Wstaw na rysunek.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: nic nie umieszczono — z powrotem w oknie dialogowym z Twoimi wartościami.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: anulowano — nic nie umieszczono.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: umieszczono płyty pudełka ({count}) w ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: umieszczono płyty pudełka ({count}) w ({at}), obrócone o {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: obrót {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: gotowe — umieszczone kopie: {count}."
 }

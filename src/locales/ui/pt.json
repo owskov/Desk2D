@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Caixa com encaixes de dentes",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Gera as 5 ou 6 placas de uma caixa com encaixes de dentes para laser/CNC a partir da medida interna ou externa, espessura, largura do corte e do dente, e as posiciona na tela",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Gerador de caixas com encaixes de dentes (laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Gera as 5 ou 6 placas de uma caixa com encaixes de dentes a partir da medida interna ou externa, espessura, largura do corte e do dente — contornos fechados e compensados com prévia ao vivo, posicionados na tela e prontos para NEST e exportação DXF."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Gera as 5 ou 6 placas de uma caixa com encaixes de dentes a partir da medida interna ou externa, espessura, largura do corte e do dente — contornos fechados e compensados com prévia ao vivo, posicionados na tela e prontos para NEST e exportação DXF.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Clique para posicionar (OSNAP ligado) ou digite x,y · R gira 90° · Esc volta à caixa de diálogo:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Clique para posicionar outra cópia ou digite x,y · R gira 90° · Enter ou Esc termina:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Clique para posicionar (OSNAP ligado) ou digite x,y · R gira 90° · Esc volta à caixa de diálogo:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Clique para posicionar outra cópia ou digite x,y · R gira 90° · Enter ou Esc termina:",
+  "‹ Back to dialog": "‹ Voltar à caixa de diálogo",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: gerador de caixas aberto — informe medidas, material e largura de corte e escolha Posicionar na tela.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: nada posicionado — de volta à caixa de diálogo com seus valores.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: cancelado — nada foi posicionado.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: placas da caixa ({count}) posicionadas em ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: placas da caixa ({count}) posicionadas em ({at}), giradas {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: rotação {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: concluído — cópias posicionadas: {count}."
 }

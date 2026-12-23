@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Finger-Joint Box",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Finger-Joint Box Generator (Laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:",
+  "‹ Back to dialog": "‹ Back to dialog",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: Nothing placed — back in the dialog with your values.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: Cancelled — nothing was placed.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Placed box plates ({count}) at ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: Rotation {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Done — copies placed: {count}."
 }

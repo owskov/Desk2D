@@ -133,7 +133,6 @@ async function runWorkflow(ctx, page) {
     const target = await worldToPagePoint(page, 40, 30);
     await page.mouse.move(target.x, target.y);
     await page.mouse.click(target.x, target.y);
-    await waitForNoCommand();
     await waitRaf(page);
     const placed = await polys();
     assert(placed.length === 6 && placed.every((p) => p.closed), `Expected 6 closed plates, got ${placed.length}`);
@@ -145,6 +144,42 @@ async function runWorkflow(ctx, page) {
     placedIds = placed.map((p) => p.id);
     clicks.place = 2;
     return `Place on Canvas -> click (2 clicks): 6 closed polylines, sheet ${Math.round(b.maxX - b.minX)} × ${Math.round(b.maxY - b.minY)} at the click, selected`;
+  });
+
+  // 3b. Stamping (AGENTS.md §7.2): placement stays active for another copy; R turns the ghost 90°; Done ends;
+  //     each copy is its own Undo step.
+  await recordStep('FINGERBOX stamp', 'Placement continues -> R -> click -> Done', 'Continuous stamping + rotate 90°', async () => {
+    const st = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand);
+    assert(st?.name === 'PLACEENTITIES', `Placement should continue for another copy, got ${JSON.stringify(st)}`);
+    const prompt = await page.locator('.cli-input-row').innerText();
+    assert(/another copy/i.test(prompt) && /R rotates 90°/.test(prompt), `Stamping prompt unclear: "${prompt}"`);
+    const chips = (await page.locator('.cli-opt-chip').allTextContents()).map((t) => t.trim());
+    assert(chips.includes('Rotate 90°') && chips.includes('Done'), `Stamping choices missing: ${chips.join(', ')}`);
+    const first = bbox(await polys());
+    const hover = await worldToPagePoint(page, 300, 30);
+    await page.mouse.move(hover.x, hover.y);
+    await page.keyboard.press('r');
+    await waitRaf(page);
+    await page.mouse.move(hover.x + 2, hover.y);
+    await waitRaf(page);
+    await screenshot('FINGERBOX-stamp-rotated-ghost');
+    await page.mouse.click(hover.x, hover.y);
+    await waitRaf(page);
+    const all = await polys();
+    assert(all.length === 12 && all.every((p) => p.closed), `Second copy should add 6 closed plates, have ${all.length}`);
+    assert(new Set(all.map((p) => p.id)).size === 12, 'Stamped copies reuse entity ids');
+    const copy = bbox(all.filter((p) => !placedIds.includes(p.id)));
+    const near = (a, c) => Math.abs(a - c) < 0.5;
+    assert(near(copy.maxX - copy.minX, first.maxY - first.minY) && near(copy.maxY - copy.minY, first.maxX - first.minX), `R did not turn the copy 90°: ${JSON.stringify(copy)}`);
+    assert(Math.abs(copy.minX - 300) < 5 && Math.abs(copy.minY - 30) < 5, `Turned copy should keep its lower-left corner at the click: ${JSON.stringify(copy)}`);
+    await page.locator('.cli-opt-chip', { hasText: /^Done$/ }).click();
+    await waitForNoCommand();
+    await page.keyboard.press('Control+Z');
+    await waitRaf(page);
+    const left = await polys();
+    assert(left.length === 6 && left.every((p) => placedIds.includes(p.id)), `One Undo should remove only the second copy, ${left.length} left`);
+    clicks.stamp = 3;
+    return 'Placement stays active ("Click to place another copy … R rotates 90° · Enter or Esc ends", chips Rotate 90° / Done); R turns the ghost; click adds a rotated copy with new ids; Done ends; one Undo removes only that copy';
   });
 
   // 4. One Undo removes all plates; Redo brings them back.
@@ -204,6 +239,8 @@ async function runWorkflow(ctx, page) {
     await waitForCommand('PLACEENTITIES');
     const target = await worldToPagePoint(page, 400, 320);
     await page.mouse.click(target.x, target.y);
+    await waitRaf(page);
+    await page.keyboard.press('Escape'); // after a placed copy, Esc ends placement (nothing is undone)
     await waitForNoCommand();
     const added = (await polys()).length - before;
     assert(added === 5, `Open box should add 5 plates, added ${added}`);
@@ -233,6 +270,15 @@ async function runWorkflow(ctx, page) {
     assert(/Bund/.test(plateLabels) && /Låg/.test(plateLabels), `Danish plate labels missing: ${plateLabels}`);
     const daFit = await labelsFit();
     assert(daFit.count === 6 && daFit.bad.length === 0, `Danish plate labels do not fit: ${daFit.bad.join('; ')}`);
+    // Danish placement prompt and choices (User Test r2 S1).
+    await dialog().locator('.modal-footer .btn-primary').click();
+    await waitForCommand('PLACEENTITIES');
+    const daPrompt = await page.locator('.cli-input-row').innerText();
+    assert(/Klik for at placere/.test(daPrompt) && /R drejer 90°/.test(daPrompt), `Danish placement prompt missing: "${daPrompt}"`);
+    const daChips = (await page.locator('.cli-opt-chip').allTextContents()).map((t) => t.trim());
+    assert(daChips.includes('Rotér 90°') && daChips.includes('‹ Tilbage til dialogen') && daChips.includes('Annuller'), `Danish placement choices: ${daChips.join(', ')}`);
+    await page.locator('.cli-opt-chip', { hasText: 'Tilbage til dialogen' }).click();
+    await page.waitForSelector('.modal-card .fbox-preview', { timeout: 4000 });
     await page.keyboard.press('Escape');
     await waitForNoModal();
     await submitCli(page, 'LANGUAGE en');

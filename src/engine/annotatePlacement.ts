@@ -20,9 +20,11 @@ import {
   setDimensionInspection,
   DimensionEntity,
   entityBBox,
+  cloneEntity,
   LeaderEntity,
   makeBaseProps,
   parseCadInput,
+  rotateEntity,
   translateEntity,
 } from '@core/index';
 import { bindDimensionAssociations } from '@parametric/index';
@@ -49,6 +51,12 @@ export interface PlaceEntitiesRequest {
    * `draftKey` names the stashed dialog values (see components/dialogDrafts.ts); it is cleared once placed.
    */
   returnTo?: { dialog: string; tab?: string; draftKey?: string };
+  /**
+   * Geometry stamps (AGENTS.md §7.2): keep placing copies until Enter / Esc / Done, one Undo per copy, and offer
+   * R = rotate 90°. The first Esc before anything is placed still returns to the dialog. No scale option on purpose:
+   * the callers (e.g. FINGERBOX) build parts whose size is fixed by material and kerf.
+   */
+  stamp?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -117,6 +125,14 @@ export function placementBlockedReason(doc: CadDocument): string | null {
 // PLACEENTITIES
 // ---------------------------------------------------------------------------------------------
 
+/** Prompts of stamping placement; the text after "LABEL: " is a UI catalog key (13 languages). */
+export const STAMP_PROMPT_FIRST = 'Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:';
+export const STAMP_PROMPT_NEXT = 'Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:';
+
+function stampPrompt(label: string, placed: number): string {
+  return `${label}: ${placed > 0 ? STAMP_PROMPT_NEXT : STAMP_PROMPT_FIRST}`;
+}
+
 function placementPrompt(label: string, noun: string, leaderMode: boolean, step: number): string {
   if (leaderMode && step === 0) return `${label}: Click the edge for the arrow tip, or type x,y:`;
   if (leaderMode) return `${label}: Click where the ${noun} goes (Esc cancels):`;
@@ -135,11 +151,21 @@ export function createPlaceEntitiesCommandState(req: PlaceEntitiesRequest): Acti
     placeAnchor: { ...req.anchor },
     numbers: [],
     points: [],
-    prompt: placementPrompt(req.label, noun, leader, 0),
-    options: placeOptions(Boolean(req.allowLeader), leader, Boolean(req.returnTo)),
+    prompt: req.stamp ? stampPrompt(req.label, 0) : placementPrompt(req.label, noun, leader, 0),
+    options: req.stamp ? stampOptions(0, Boolean(req.returnTo)) : placeOptions(Boolean(req.allowLeader), leader, Boolean(req.returnTo)),
     placeNoun: noun,
     ...(req.returnTo ? { placeReturn: { ...req.returnTo } } : {}),
+    ...(req.stamp ? { placeStamp: { rotation: 0, placed: 0 } } : {}),
   };
+}
+
+function stampOptions(placed: number, canGoBack: boolean): NonNullable<ActiveCommandState['options']> {
+  return [
+    { label: 'Rotate 90°', keyword: 'R' },
+    ...(placed > 0 ? [{ label: 'Done', keyword: 'DONE' }] : []),
+    ...(placed === 0 && canGoBack ? [{ label: '‹ Back to dialog', keyword: 'BACK' }] : []),
+    ...(placed === 0 ? [{ label: 'Cancel', keyword: 'CANCEL' }] : []),
+  ];
 }
 
 function placeOptions(allowLeader: boolean, leaderOn: boolean, canGoBack: boolean): NonNullable<ActiveCommandState['options']> {
@@ -167,11 +193,42 @@ function nounOf(state: ActiveCommandState): string {
   return state.placeNoun ?? 'object';
 }
 
-function movedEntities(state: ActiveCommandState, target: Point2D): CadEntity[] {
+function boxOf(entities: readonly CadEntity[], doc: CadDocument) {
+  let minX = Infinity, minY = Infinity;
+  for (const e of entities) {
+    const b = entityBBox(e, doc);
+    if (!isBBoxValid(b)) continue;
+    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+  }
+  return Number.isFinite(minX) ? { x: minX, y: minY } : null;
+}
+
+/** Offset that keeps the turned layout's lower-left corner where the unturned one had it, so the parts stay on the
+ *  same side of the cursor (computed once per R press, not per mouse move). */
+function rotationShift(state: ActiveCommandState, rotation: number, doc: CadDocument): Point2D {
+  const ents = state.pendingEntities ?? [];
+  if (!rotation || !ents.length) return { x: 0, y: 0 };
+  const anchor = state.placeAnchor ?? { x: 0, y: 0 };
+  const angle = (rotation * Math.PI) / 180;
+  const before = boxOf(ents, doc);
+  const after = boxOf(ents.map((e) => rotateEntity(e, anchor, angle)), doc);
+  return before && after ? { x: before.x - after.x, y: before.y - after.y } : { x: 0, y: 0 };
+}
+
+/** Entities moved (and, while stamping, rotated about the anchor) to `target`. `freshIds` gives every copy after
+ *  the first new ids at commit time only (the ghost reuses the prepared ids, so mouse moves allocate no ids). */
+function movedEntities(state: ActiveCommandState, target: Point2D, freshIds = false): CadEntity[] {
   const anchor = state.placeAnchor ?? { x: 0, y: 0 };
   const dx = target.x - anchor.x;
   const dy = target.y - anchor.y;
-  return (state.pendingEntities ?? []).map((e) => translateEntity(e, dx, dy));
+  const rot = state.placeStamp?.rotation ?? 0;
+  const angle = (rot * Math.PI) / 180;
+  const shift = state.placeStamp?.shift ?? { x: 0, y: 0 };
+  return (state.pendingEntities ?? []).map((e) => {
+    const turned = rot ? rotateEntity(e, anchor, angle) : e;
+    const moved = translateEntity(turned, dx + shift.x, dy + shift.y);
+    return freshIds ? cloneEntity(moved, true) : moved;
+  });
 }
 
 /** Leader from the picked feature to the nearest side of the placed object's box. */
@@ -213,7 +270,8 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
       nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: placementPrompt(label, nounOf(state), true, 1) },
     };
   }
-  const placed = movedEntities(state, worldPt);
+  const stamp = state.placeStamp;
+  const placed = movedEntities(state, worldPt, Boolean(stamp && stamp.placed > 0));
   // Never save an object onto a hidden / frozen / locked layer (e.g. the only layer 0 is hidden).
   const blocked = unusableLayerMessage(doc, placed.map((e) => e.layer), label);
   if (blocked) {
@@ -228,6 +286,19 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
   }
   const all = [...placed, ...extra];
   const prec = doc.settings.precision;
+  if (stamp) {
+    const placedCount = stamp.placed + 1;
+    const { placeReturn: _done, ...rest } = state;
+    return {
+      // Stay in placement for the next copy. Once something is placed, Esc ends here instead of reopening the dialog.
+      nextState: { ...rest, placeStamp: { ...stamp, placed: placedCount }, prompt: stampPrompt(label, placedCount), options: stampOptions(placedCount, false) },
+      docPatch: (d) => ({ ...d, entities: [...d.entities, ...all] }),
+      pushUndo: true,
+      selection: new Set(placed.map((e) => e.id)),
+      ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
+      logs: [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${stamp.rotation ? `, rotated ${stamp.rotation}°` : ''}.`],
+    };
+  }
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, ...all] }),
@@ -247,6 +318,16 @@ export function handlePlaceEntitiesInput(
   const label = state.pendingText ?? 'PLACE';
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
+  const stamp = state.placeStamp;
+  if (stamp) {
+    if (upper === 'R' || upper === 'R90' || upper === 'ROTATE' || upper === 'R-90') {
+      const rotation = (stamp.rotation + (upper === 'R-90' ? 270 : 90)) % 360;
+      return { nextState: { ...state, placeStamp: { ...stamp, rotation, shift: rotationShift(state, rotation, doc) } }, logs: [`${label}: Rotation ${rotation}°.`] };
+    }
+    if (stamp.placed > 0 && (!trimmed || upper === 'DONE' || upper === 'CANCEL')) {
+      return { nextState: null, logs: [`${label}: Done — copies placed: ${stamp.placed}.`] };
+    }
+  }
   if (upper === 'BACK') return cancelPlaceEntities(state);
   if (!trimmed || upper === 'CANCEL') {
     // Cancel = give up: close and forget the dialog values (Back / Esc keep them).

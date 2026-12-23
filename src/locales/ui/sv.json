@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Låda med fingerskarvar",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Skapar de 5 eller 6 skivorna till en låda med fingerskarvar för laser/CNC utifrån inner- eller yttermått, materialtjocklek, snittbredd och fingerbredd och placerar dem på ritytan",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Lådgenerator med fingerskarvar (laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Skapar de 5 eller 6 skivorna till en låda med fingerskarvar utifrån inner- eller yttermått, materialtjocklek, snittbredd och fingerbredd — slutna, kompenserade konturer med direkt förhandsgranskning, placerade på ritytan och klara för NEST och DXF-export."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Skapar de 5 eller 6 skivorna till en låda med fingerskarvar utifrån inner- eller yttermått, materialtjocklek, snittbredd och fingerbredd — slutna, kompenserade konturer med direkt förhandsgranskning, placerade på ritytan och klara för NEST och DXF-export.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Klicka för att placera (OSNAP på) eller skriv x,y · R roterar 90° · Esc går tillbaka till dialogen:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Klicka för att placera en kopia till eller skriv x,y · R roterar 90° · Enter eller Esc avslutar:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Klicka för att placera (OSNAP på) eller skriv x,y · R roterar 90° · Esc går tillbaka till dialogen:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Klicka för att placera en kopia till eller skriv x,y · R roterar 90° · Enter eller Esc avslutar:",
+  "‹ Back to dialog": "‹ Tillbaka till dialogen",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: Lådgeneratorn är öppen — ange mått, material och snittbredd och välj Placera på ritytan.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: Inget placerat — tillbaka i dialogen med dina värden.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: Avbrutet — inget placerades.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Placerade lådplattor ({count}) vid ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Placerade lådplattor ({count}) vid ({at}), roterade {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: Rotation {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Klart — placerade kopior: {count}."
 }

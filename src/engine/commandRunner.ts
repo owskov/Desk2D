@@ -266,6 +266,9 @@ export interface ActiveCommandState {
   placeNoun?: string;
   /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
   placeReturn?: { dialog: string; tab?: string; draftKey?: string };
+  /** PLACEENTITIES stamping (geometry parts): rotation in degrees (R = +90°), how many copies are placed, and the
+   *  offset that keeps the turned parts' lower-left corner at the cursor. */
+  placeStamp?: { rotation: number; placed: number; shift?: Point2D };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */

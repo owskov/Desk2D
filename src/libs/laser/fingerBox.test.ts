@@ -3,7 +3,16 @@ import { createBlankDocument, type CadDocument, type PolylineEntity } from '@cor
 import { pointInPolygon, type Point2D } from '@geom/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { extractNestableParts, nestParts2D } from '../cam/nestingEngine';
-import { createPlaceEntitiesCommandState, handlePlaceEntitiesPoint } from '../../engine/annotatePlacement';
+import {
+  computePlaceEntitiesPreview,
+  createPlaceEntitiesCommandState,
+  handlePlaceEntitiesInput,
+  handlePlaceEntitiesPoint,
+  STAMP_PROMPT_FIRST,
+  STAMP_PROMPT_NEXT,
+} from '../../engine/annotatePlacement';
+import { commandHistoryLine, commandOptionLabel, commandPrompt } from '../core/commandDisplay';
+import { loadAppLanguage } from '../core/i18n';
 import {
   buildFingerBox,
   defaultFingerBoxParams,
@@ -281,6 +290,73 @@ describe('FINGERBOX engine — layout, entities, NEST and DXF', () => {
     const b = bbox(placed.flatMap((e) => e.vertices));
     expect(b.minX).toBeCloseTo(250, 9);
     expect(b.minY).toBeCloseTo(100, 9);
+  });
+
+  it('stamps copies until Enter, one Undo step each, with R rotating 90° about the anchor (AGENTS.md §7.2)', () => {
+    let doc = createBlankDocument();
+    const r = buildFingerBox(BASE, doc.settings.units);
+    const ents = fingerBoxEntities(r, doc);
+    let st = createPlaceEntitiesCommandState({ label: 'FINGERBOX', entities: ents, anchor: { x: 0, y: 0 }, noun: 'box plates (6)', returnTo: { dialog: 'fingerBox', draftKey: 'FINGERBOX' }, stamp: true });
+    expect(st.prompt).toBe(`FINGERBOX: ${STAMP_PROMPT_FIRST}`);
+    expect(st.options?.map((o) => o.keyword)).toEqual(['R', 'BACK', 'CANCEL']);
+    // Before anything is placed, Enter still cancels and Back reopens the dialog.
+    expect(handlePlaceEntitiesInput(st, 'BACK', doc, null).openDialog).toBe('fingerBox');
+
+    const first = handlePlaceEntitiesPoint(st, { x: 0, y: 0 }, doc);
+    expect(first.pushUndo).toBe(true);
+    expect(first.clearDialogDraft).toBe('FINGERBOX');
+    expect(first.nextState?.placeStamp).toEqual({ rotation: 0, placed: 1 });
+    expect(first.nextState?.placeReturn).toBeUndefined();
+    expect(first.nextState?.prompt).toBe(`FINGERBOX: ${STAMP_PROMPT_NEXT}`);
+    expect(first.nextState?.options?.map((o) => o.keyword)).toEqual(['R', 'DONE']);
+    doc = first.docPatch!(doc);
+    st = first.nextState!;
+
+    const turned = handlePlaceEntitiesInput(st, 'R', doc, null);
+    expect(turned.nextState?.placeStamp?.rotation).toBe(90);
+    expect(turned.logs).toEqual(['FINGERBOX: Rotation 90°.']);
+    expect(handlePlaceEntitiesInput(st, 'R-90', doc, null).nextState?.placeStamp?.rotation).toBe(270);
+    st = turned.nextState!;
+    // The ghost turns with it: the 90° copy swaps the layout's width and height.
+    const ghost = computePlaceEntitiesPreview(st, { x: 1000, y: 0 }, doc).entities as PolylineEntity[];
+    const g = bbox(ghost.flatMap((e) => e.vertices));
+    const flat = bbox(ents.flatMap((e) => (e as PolylineEntity).vertices));
+    expect(g.maxX - g.minX).toBeCloseTo(flat.maxY - flat.minY, 6);
+    expect(g.maxY - g.minY).toBeCloseTo(flat.maxX - flat.minX, 6);
+    // …and its lower-left corner stays at the cursor, so the copy does not swing back over the first one.
+    expect(g.minX).toBeCloseTo(1000, 6);
+    expect(g.minY).toBeCloseTo(0, 6);
+
+    const second = handlePlaceEntitiesPoint(st, { x: 1000, y: 0 }, doc);
+    expect(second.pushUndo).toBe(true);
+    expect(second.clearDialogDraft).toBeUndefined();
+    expect(second.logs?.[0]).toMatch(/^FINGERBOX: Placed box plates \(6\) at \(1000\.\d+, 0\.\d+\), rotated 90°\.$/);
+    const doc2 = second.docPatch!(doc);
+    expect(doc2.entities.length).toBe(12);
+    expect(new Set(doc2.entities.map((e) => e.id)).size).toBe(12);
+    expect([...second.selection!].every((id) => !doc.entities.some((e) => e.id === id))).toBe(true);
+
+    const done = handlePlaceEntitiesInput(second.nextState!, '', doc2, null);
+    expect(done.nextState).toBeNull();
+    expect(done.docPatch).toBeUndefined();
+    expect(done.logs).toEqual(['FINGERBOX: Done — copies placed: 2.']);
+  });
+
+  it('shows the stamping prompt, its choices and its results in Danish', async () => {
+    await loadAppLanguage('da');
+    expect(commandPrompt({ prompt: `FINGERBOX: ${STAMP_PROMPT_FIRST}` }, 'da')).toBe('FINGERBOX: Klik for at placere (OSNAP til), eller skriv x,y · R drejer 90° · Esc går tilbage til dialogen:');
+    expect(commandPrompt({ prompt: `FINGERBOX: ${STAMP_PROMPT_NEXT}` }, 'da')).toBe('FINGERBOX: Klik for at placere en kopi til, eller skriv x,y · R drejer 90° · Enter eller Esc afslutter:');
+    expect(commandOptionLabel('‹ Back to dialog', 'PLACEENTITIES', 'da')).toBe('‹ Tilbage til dialogen');
+    expect(commandOptionLabel('Rotate 90°', 'PLACEENTITIES', 'da')).toBe('Rotér 90°');
+    expect(commandOptionLabel('Done', 'PLACEENTITIES', 'da')).toBe('Færdig');
+    const da = (line: string) => commandHistoryLine(line, 'da');
+    expect(da(`FINGERBOX: ${STAMP_PROMPT_NEXT}`)).toBe('FINGERBOX: Klik for at placere en kopi til, eller skriv x,y · R drejer 90° · Enter eller Esc afslutter:');
+    expect(da('FINGERBOX: Placed box plates (6) at (12.50, 30.00).')).toBe('FINGERBOX: Placerede æskeplader (6) ved (12.50, 30.00).');
+    expect(da('FINGERBOX: Placed box plates (5) at (1.00, 2.00), rotated 90°.')).toBe('FINGERBOX: Placerede æskeplader (5) ved (1.00, 2.00), drejet 90°.');
+    expect(da('FINGERBOX: Rotation 180°.')).toBe('FINGERBOX: Drejning 180°.');
+    expect(da('FINGERBOX: Done — copies placed: 3.')).toBe('FINGERBOX: Færdig — placerede kopier: 3.');
+    expect(da('FINGERBOX: Nothing placed — back in the dialog with your values.')).toBe('FINGERBOX: Intet placeret — tilbage i dialogen med dine værdier.');
+    expect(da('FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.')).toMatch(/^FINGERBOX: Æskegeneratoren er åbnet/);
   });
 });
 

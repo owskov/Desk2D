@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Box mit Fingerzinken",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Die 5 oder 6 Platten einer Box mit Fingerzinken für Laser/CNC aus Innen- oder Außenmaß, Materialstärke, Schnittspalt und Zinkenbreite erzeugen und auf der Zeichenfläche platzieren",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Box-Generator mit Fingerzinken (Laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Erzeugt die 5 oder 6 Platten einer Box mit Fingerzinken aus Innen- oder Außenmaß, Materialstärke, Schnittspalt und Zinkenbreite — geschlossene, kerf-kompensierte Konturen mit Live-Vorschau, auf der Zeichenfläche platziert und bereit für NEST und DXF-Export."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Erzeugt die 5 oder 6 Platten einer Box mit Fingerzinken aus Innen- oder Außenmaß, Materialstärke, Schnittspalt und Zinkenbreite — geschlossene, kerf-kompensierte Konturen mit Live-Vorschau, auf der Zeichenfläche platziert und bereit für NEST und DXF-Export.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Klicken zum Platzieren (OFANG an) oder x,y eingeben · R dreht um 90° · Esc zurück zum Dialog:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Klicken für eine weitere Kopie oder x,y eingeben · R dreht um 90° · Enter oder Esc beendet:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Klicken zum Platzieren (OFANG an) oder x,y eingeben · R dreht um 90° · Esc zurück zum Dialog:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Klicken für eine weitere Kopie oder x,y eingeben · R dreht um 90° · Enter oder Esc beendet:",
+  "‹ Back to dialog": "‹ Zurück zum Dialog",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: Schachtelgenerator geöffnet — Maße, Material und Schnittspalt eingeben, dann Auf Zeichenfläche platzieren.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: Nichts platziert — zurück im Dialog mit Ihren Werten.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: Abgebrochen — nichts wurde platziert.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Schachtelplatten ({count}) bei ({at}) platziert.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Schachtelplatten ({count}) bei ({at}) platziert, um {angle}° gedreht.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: Drehung {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Fertig — platzierte Kopien: {count}."
 }

@@ -4446,5 +4446,17 @@
   "cmdLabel::Finger-Joint Box": "Parmak geçmeli kutu",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "İç veya dış ölçü, malzeme kalınlığı, kesim genişliği ve parmak genişliğinden lazer/CNC için parmak geçmeli kutunun 5 veya 6 plakasını oluşturur ve çizim alanına yerleştirir",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Parmak geçmeli kutu oluşturucu (lazer / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "İç veya dış ölçü, malzeme kalınlığı, kesim genişliği ve parmak genişliğinden parmak geçmeli kutunun 5 veya 6 plakasını oluşturur — canlı önizlemeli, telafi edilmiş kapalı konturlar; çizim alanına yerleştirilir, NEST ve DXF dışa aktarma için hazırdır."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "İç veya dış ölçü, malzeme kalınlığı, kesim genişliği ve parmak genişliğinden parmak geçmeli kutunun 5 veya 6 plakasını oluşturur — canlı önizlemeli, telafi edilmiş kapalı konturlar; çizim alanına yerleştirilir, NEST ve DXF dışa aktarma için hazırdır.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Yerleştirmek için tıklayın (OSNAP açık) veya x,y yazın · R 90° döndürür · Esc iletişim kutusuna döner:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Bir kopya daha yerleştirmek için tıklayın veya x,y yazın · R 90° döndürür · Enter veya Esc bitirir:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Yerleştirmek için tıklayın (OSNAP açık) veya x,y yazın · R 90° döndürür · Esc iletişim kutusuna döner:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Bir kopya daha yerleştirmek için tıklayın veya x,y yazın · R 90° döndürür · Enter veya Esc bitirir:",
+  "‹ Back to dialog": "‹ İletişim kutusuna dön",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: Kutu oluşturucu açıldı — ölçüleri, malzemeyi ve kesim genişliğini girin, sonra Çizim alanına yerleştir’i seçin.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: Hiçbir şey yerleştirilmedi — değerlerinizle iletişim kutusuna dönüldü.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: İptal edildi — hiçbir şey yerleştirilmedi.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Kutu plakaları ({count}) ({at}) konumuna yerleştirildi.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Kutu plakaları ({count}) ({at}) konumuna yerleştirildi, {angle}° döndürüldü.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: Döndürme {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Tamamlandı — yerleştirilen kopyalar: {count}."
 }

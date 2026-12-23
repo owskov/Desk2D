@@ -237,6 +237,7 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'Zoomed to window.',
+  'FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.',
   'Zoomed All.',
   'Zoomed to drawing extents.',
   'ZOOM WINDOW: Specify first corner of window.',
@@ -265,6 +266,17 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+  // Canvas placement from a dialog (PLACEENTITIES): stamping prompts and results (FINGERBOX and others).
+  [/^([A-Z][A-Z0-9_]*): Click to place \(OSNAP on\), or type x,y · R rotates 90° · Esc goes back to the dialog:$/,
+    '{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:$/,
+    '{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Nothing placed — back in the dialog with your values\.$/, '{cmd}: Nothing placed — back in the dialog with your values.', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Cancelled — nothing was placed\.$/, '{cmd}: Cancelled — nothing was placed.', ['cmd']],
+  [/^FINGERBOX: Placed box plates \((\d+)\) at \(([^)]+)\)\.$/, 'FINGERBOX: Placed box plates ({count}) at ({at}).', ['count', 'at']],
+  [/^FINGERBOX: Placed box plates \((\d+)\) at \(([^)]+)\), rotated (\d+)°\.$/, 'FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.', ['count', 'at', 'angle']],
+  [/^([A-Z][A-Z0-9_]*): Rotation (\d+)°\.$/, '{cmd}: Rotation {angle}°.', ['cmd', 'angle']],
+  [/^([A-Z][A-Z0-9_]*): Done — copies placed: (\d+)\.$/, '{cmd}: Done — copies placed: {count}.', ['cmd', 'count']],
 ];
 
 function inCatalog(key: string): boolean {

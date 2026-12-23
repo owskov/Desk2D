@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Boîte à assemblage à doigts",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Génère les 5 ou 6 plaques d’une boîte à doigts pour laser/CNC à partir de la cote intérieure ou extérieure, de l’épaisseur, du trait de coupe et de la largeur des doigts, puis les place sur le canevas",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Générateur de boîtes à doigts (laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Génère les 5 ou 6 plaques d’une boîte à doigts à partir de la cote intérieure ou extérieure, de l’épaisseur, du trait de coupe et de la largeur des doigts — contours fermés et compensés, aperçu en direct, placés sur le canevas et prêts pour NEST et l’export DXF."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Génère les 5 ou 6 plaques d’une boîte à doigts à partir de la cote intérieure ou extérieure, de l’épaisseur, du trait de coupe et de la largeur des doigts — contours fermés et compensés, aperçu en direct, placés sur le canevas et prêts pour NEST et l’export DXF.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Cliquez pour placer (ACCROBJ activé) ou tapez x,y · R fait pivoter de 90° · Échap revient à la boîte de dialogue :",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Cliquez pour placer une autre copie ou tapez x,y · R fait pivoter de 90° · Entrée ou Échap termine :",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd} : Cliquez pour placer (ACCROBJ activé) ou tapez x,y · R fait pivoter de 90° · Échap revient à la boîte de dialogue :",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd} : Cliquez pour placer une autre copie ou tapez x,y · R fait pivoter de 90° · Entrée ou Échap termine :",
+  "‹ Back to dialog": "‹ Retour à la boîte de dialogue",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX : générateur de boîtes ouvert — saisissez les dimensions, le matériau et le trait de coupe, puis Placer sur le canevas.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd} : rien n’a été placé — retour à la boîte de dialogue avec vos valeurs.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd} : annulé — rien n’a été placé.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX : plaques de boîte ({count}) placées en ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX : plaques de boîte ({count}) placées en ({at}), pivotées de {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd} : rotation {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd} : terminé — copies placées : {count}."
 }

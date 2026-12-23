@@ -4401,5 +4401,17 @@
   "cmdLabel::Finger-Joint Box": "Scatola con giunti a pettine",
   "cmdDesc::Generate the 5 or 6 plates of a finger-joint box for laser/CNC from inside or outside size, material thickness, kerf and finger width, then place them on the canvas": "Genera i 5 o 6 pannelli di una scatola con giunti a pettine per laser/CNC dalla misura interna o esterna, dallo spessore, dalla larghezza di taglio e dei denti, poi li posiziona sul disegno",
   "featureGroup::Finger-Joint Box Generator (Laser / CNC)": "Generatore di scatole con giunti a pettine (laser / CNC)",
-  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Genera i 5 o 6 pannelli di una scatola con giunti a pettine dalla misura interna o esterna, dallo spessore, dalla larghezza di taglio e dei denti: contorni chiusi e compensati con anteprima dal vivo, posizionati sul disegno e pronti per NEST ed esportazione DXF."
+  "featureGroupSummary::Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.": "Genera i 5 o 6 pannelli di una scatola con giunti a pettine dalla misura interna o esterna, dallo spessore, dalla larghezza di taglio e dei denti: contorni chiusi e compensati con anteprima dal vivo, posizionati sul disegno e pronti per NEST ed esportazione DXF.",
+  "Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "Fai clic per posizionare (OSNAP attivo) o digita x,y · R ruota di 90° · Esc torna alla finestra di dialogo:",
+  "Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "Fai clic per posizionare un’altra copia o digita x,y · R ruota di 90° · Invio o Esc termina:",
+  "{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:": "{cmd}: Fai clic per posizionare (OSNAP attivo) o digita x,y · R ruota di 90° · Esc torna alla finestra di dialogo:",
+  "{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:": "{cmd}: Fai clic per posizionare un’altra copia o digita x,y · R ruota di 90° · Invio o Esc termina:",
+  "‹ Back to dialog": "‹ Torna alla finestra di dialogo",
+  "FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.": "FINGERBOX: generatore di scatole aperto — inserisci misure, materiale e larghezza di taglio, poi Posiziona sul disegno.",
+  "{cmd}: Nothing placed — back in the dialog with your values.": "{cmd}: niente posizionato — di nuovo nella finestra di dialogo con i tuoi valori.",
+  "{cmd}: Cancelled — nothing was placed.": "{cmd}: annullato — non è stato posizionato nulla.",
+  "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: pannelli della scatola ({count}) posizionati in ({at}).",
+  "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: pannelli della scatola ({count}) posizionati in ({at}), ruotati di {angle}°.",
+  "{cmd}: Rotation {angle}°.": "{cmd}: rotazione {angle}°.",
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: fatto — copie posizionate: {count}."
 }

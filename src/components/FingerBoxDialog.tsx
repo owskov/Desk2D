@@ -116,6 +116,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       anchor,
       noun: `box plates (${entities.length})`,
       returnTo: { dialog: 'fingerBox', draftKey: FINGER_BOX_DRAFT_KEY },
+      stamp: true,
     });
     onClose();
   };
