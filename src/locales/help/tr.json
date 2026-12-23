@@ -780,6 +780,34 @@
         "Bağlı çizgilerin ve yayların gerçek zamanlı olarak esnemesini izlemek için kısıtlanmış şekillerdeki tutamaçları sürükleyin."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Eskiz ölçüleri: kabaca çizin, sonra ölçülendirin (SKETCHDIM)",
+      "summary": "Kaba bir kontur çizin, bir kenara tıklayın, ölçüyü yerleştirin ve uzunluğu yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
+      "keywords": [
+        "eskiz",
+        "eskiz ölçüsü",
+        "sketchdim",
+        "sürücü",
+        "sürülen",
+        "ölçü",
+        "inventor",
+        "parametrik",
+        "uzunluk",
+        "referans"
+      ],
+      "steps": [
+        "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
+        "Önce şekli LINE, PLINE veya RECTANG ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
+        "Bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
+        "Uzunluğu ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Yeni değer olmadan Enter geçerli uzunluğu korur. Esc yapılmakta olan ölçüyü iptal eder.",
+        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır.",
+        "Başka kurallar bir uzunluğu zaten belirliyorsa ölçü sürülen ölçü olur: parantez içinde gösterilir ve yalnızca uzunluğu bildirir. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
+      ],
+      "tips": [
+        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi seçin. Yalnızca kenarlarını seçebilmek için bir çoklu çizgi seçin.",
+        "DWG ve DXF dosyaları hesaplanan geometriyi ve ölçüleri normal ölçüler olarak alır. Yönlendiren kurallar .f2d dosyasına kaydedilir."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2B levha yerleştirme stüdyosu (NEST)",
       "summary": "Kapalı 2B parçaları çoklu dosya toplu içe aktarma, Excel tarzı parça tablosu, lif/döndürme denetimleri ve levha başına DXF dışa aktarma ile ham levhalara yerleştirin.",

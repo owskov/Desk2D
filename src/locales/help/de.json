@@ -835,6 +835,34 @@
         "Ziehen Sie an den Griffen abhängiger Formen, um zu beobachten, wie verbundene Linien und Bögen in Echtzeit mitgehen."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Skizzenmaße: grob zeichnen, dann bemaßen (SKETCHDIM)",
+      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, platzieren Sie das Maß und geben Sie die Länge ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
+      "keywords": [
+        "skizze",
+        "skizzenmaß",
+        "sketchdim",
+        "steuernd",
+        "getrieben",
+        "maß",
+        "bemaßung",
+        "inventor",
+        "parametrisch",
+        "länge"
+      ],
+      "steps": [
+        "Aktivieren Sie in den Einstellungen „Vorschau- / Experimentelle Funktionen anzeigen“, öffnen Sie die Registerkarte Parametrisch und klicken Sie auf Skizzenmaß (oder geben Sie SKETCHDIM ein).",
+        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE oder RECTANG. Die Größen müssen noch nicht stimmen.",
+        "Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
+        "Geben Sie die Länge in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Enter ohne neuen Wert behält die aktuelle Länge. Esc bricht das begonnene Maß ab.",
+        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig.",
+        "Wenn andere Regeln eine Länge bereits festlegen, wird das Maß getrieben: Es steht in Klammern und zeigt nur die Länge. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
+      ],
+      "tips": [
+        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, um direkt ihr Maß zu platzieren. Wählen Sie eine Polylinie, um nur ihre Kanten anklicken zu können.",
+        "DWG- und DXF-Dateien erhalten die berechnete Geometrie und die Maße als normale Bemaßungen. Die steuernden Regeln werden in .f2d gespeichert."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2D-Verschachtelungs-Studio (NEST)",
       "summary": "Verschachteln Sie geschlossene 2D-Teile auf Rohmaterialtafeln mit Mehrfach-Dateiimport, einer Excel-ähnlichen Teileliste, Faser-/Drehungssteuerung und DXF-Export pro Tafel.",

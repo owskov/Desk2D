@@ -346,6 +346,11 @@ import {
   syncAssociativeDimensions,
   syncAssociativeHatches,
   dimensionValueMustBePositive,
+  makeDimensionDriving,
+  sketchDimensionConstraint,
+  sketchDimensionGripTarget,
+  sketchGripAnchor,
+  type MinimalChangeAnchors,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
@@ -2642,6 +2647,8 @@ export const App: React.FC = () => {
       opts?: {
         onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void;
         priorityEntityIds?: ReadonlySet<string>;
+        /** Points the solver keeps in place (sketch-dimension grip drags). */
+        solveAnchors?: MinimalChangeAnchors;
         skipConstraintSolve?: boolean;
         preFinalized?: boolean;
         placementView?: PlacementView;
@@ -2807,7 +2814,9 @@ export const App: React.FC = () => {
               if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
                 const solved = solveConstraintsSafe(
                   nextDoc,
-                  solveScope.priorityEntityIds || solveScope.scopeEntityIds ? solveScope : undefined,
+                  opts?.solveAnchors
+                    ? { ...solveScope, minimalChange: opts.solveAnchors }
+                    : solveScope.priorityEntityIds || solveScope.scopeEntityIds ? solveScope : undefined,
                 );
                 let mergedHealthyComponents = false;
                 let keptEditWithBrokenConstraints = false;
@@ -6875,6 +6884,18 @@ export const App: React.FC = () => {
         appendLogs([trBi("AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.", "AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.", uiLang)]);
         return;
       }
+      // Sketch dimensions are a Preview feature: the default (core) program refuses the command with a way forward.
+      if (resolved === 'SKETCHDIM' && !isFeatureEnabled('sketch_dimensions', showPreviewFeatures)) {
+        appendLogs([
+          `> ${upper}`,
+          trBi(
+            'SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.',
+            'SKETCHDIM er en Preview-funktion. Slå “Show Preview / Experimental Features” til under Indstillinger for at bruge Skitsemål.',
+            uiLang,
+          ),
+        ]);
+        return;
+      }
       if (ENABLE_MCP && resolved === 'AICONNECT') {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICONNECT');
@@ -7630,6 +7651,48 @@ export const App: React.FC = () => {
       return true;
     },
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
+  );
+
+  // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
+  // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
+  const handleSketchDimValue = useCallback(
+    (dimId: string, expression: string): boolean | string => {
+      const expr = expression.trim();
+      const link = sketchDimensionConstraint(doc, dimId);
+      if (link) {
+        const num = Number(expr);
+        const res = handleUpdateConstraint(link.id, {
+          expression: expr,
+          targetValue: Number.isFinite(num) ? num : undefined,
+          parameterName: undefined,
+        });
+        return res === true ? true : typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang);
+      }
+      if (currentTab.beditSession) {
+        return trBi("Parametric constraints are not available inside Block Editor (BEDIT).", "Bindinger er ikke tilgængelige i blok-editoren (BEDIT).", uiLang);
+      }
+      if (doc.activeTraceId) return paramMsg('pickTrace', undefined, uiLang);
+      const trial = makeDimensionDriving(doc, dimId, expr, uiLang);
+      if (trial.status === 'failed') {
+        const msg = trial.message ?? paramMsg('dcBadOrConflict', undefined, uiLang);
+        appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
+        return msg;
+      }
+      commitDocChange(
+        (d) => {
+          const res = makeDimensionDriving(d, dimId, expr, uiLang);
+          return res.status === 'failed' ? d : res.doc;
+        },
+        true,
+        { skipConstraintSolve: true },
+      );
+      const made = sketchDimensionConstraint(trial.doc, dimId);
+      appendLogs([
+        paramMsg('sdMadeDriving', { what: made ? constraintKindName(made.kind, uiLang) : '', v: expr }, uiLang),
+      ]);
+      return true;
+    },
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, handleUpdateConstraint],
   );
 
   const handleDeleteConstraint = useCallback(
@@ -10259,11 +10322,15 @@ export const App: React.FC = () => {
           onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
-          onGripCommit={(entityId, gripId, newPos) => {
+          onGripCommit={(gripEntityId, gripHandleId, newPos) => {
             if (doc.activeTraceId) {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
               return;
             }
+            // A sketch dimension's end grip drags the line end / polyline corner it measures (one object for the user).
+            const viaSketchDim = sketchDimensionGripTarget(doc, gripEntityId, gripHandleId);
+            const entityId = viaSketchDim?.entityId ?? gripEntityId;
+            const gripId = viaSketchDim?.gripId ?? gripHandleId;
             const gripTarget = doc.entities.find((e) => e.id === entityId);
             const constraints = doc.constraints ?? [];
             const hasFix =
@@ -10300,6 +10367,7 @@ export const App: React.FC = () => {
               true,
               {
                 priorityEntityIds: new Set([entityId]),
+                solveAnchors: sketchGripAnchor(doc, entityId, gripId),
                 onOutcome: (applied) => {
                   if (applied) {
                     const field = currentTab.beditSession?.fields.get(entityId);
@@ -10327,6 +10395,7 @@ export const App: React.FC = () => {
           }}
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
+          onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
           onShowHiddenConstraints={(ids: string[]) => {

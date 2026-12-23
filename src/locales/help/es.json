@@ -791,6 +791,34 @@
         "Arrastra pinzamientos en formas restringidas para ver cómo líneas y arcos conectados se adaptan en tiempo real."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Cotas de boceto: dibuja a mano alzada y acota después (SKETCHDIM)",
+      "summary": "Dibuja un contorno aproximado, haz clic en un lado, coloca la cota y escribe la longitud: la cota controla la geometría. Las cotas conducidas aparecen entre paréntesis.",
+      "keywords": [
+        "boceto",
+        "cota de boceto",
+        "sketchdim",
+        "control",
+        "conducida",
+        "cota",
+        "inventor",
+        "paramétrico",
+        "longitud",
+        "referencia"
+      ],
+      "steps": [
+        "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
+        "Dibuja primero la forma de manera aproximada con LINE, PLINE o RECTANG. Las medidas no tienen que ser correctas.",
+        "Haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
+        "Escribe la longitud en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Intro sin un valor nuevo mantiene la longitud actual. Esc cancela la cota en curso.",
+        "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez.",
+        "Cuando otras reglas ya fijan una longitud, la cota es conducida: aparece entre paréntesis y solo informa de la longitud. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
+      ],
+      "tips": [
+        "Selecciona una línea antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona una polilínea para elegir solo sus lados.",
+        "Los archivos DWG y DXF reciben la geometría calculada y las cotas como cotas normales. Las reglas de control se guardan en .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "Estudio de anidado 2D en chapa (NEST)",
       "summary": "Distribuye piezas 2D cerradas en chapas comerciales con importación por lotes de múltiples archivos, tabla de piezas tipo Excel, control de veta y rotación, y exportación DXF por chapa.",

@@ -805,6 +805,34 @@
         "Arraste alças em formas restringidas para ver linhas e arcos conectados se ajustarem em tempo real."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Cotas de esboço: desenhe à mão livre e cote depois (SKETCHDIM)",
+      "summary": "Desenhe um contorno aproximado, clique em um lado, posicione a cota e digite o comprimento: a cota controla a geometria. Cotas controladas aparecem entre parênteses.",
+      "keywords": [
+        "esboço",
+        "cota de esboço",
+        "sketchdim",
+        "controle",
+        "controlada",
+        "cota",
+        "inventor",
+        "paramétrico",
+        "comprimento",
+        "referência"
+      ],
+      "steps": [
+        "Ative Mostrar recursos de prévia / experimentais nas Configurações, abra a guia Paramétrico e clique em Cota esboço (ou digite SKETCHDIM).",
+        "Desenhe primeiro a forma de modo aproximado com LINE, PLINE ou RECTANG. As medidas não precisam estar certas.",
+        "Clique em uma linha ou em um lado reto de polilinha. Uma cota acompanha o cursor: clique onde ficará a linha de cota (o OSNAP funciona). Alinhada, Horizontal e Vertical na linha de comando mudam o que é medido.",
+        "Digite o comprimento na caixa da cota e pressione Enter: a geometria muda na hora. Enter sem um novo valor mantém o comprimento atual. Esc cancela a cota em andamento.",
+        "Clique duas vezes em uma cota depois para digitar um novo valor. Ctrl+Z desfaz uma cota ou uma alteração de cada vez.",
+        "Quando outras regras já fixam um comprimento, a cota é controlada: aparece entre parênteses e apenas informa o comprimento. Selecione uma cota e pressione Delete para removê-la junto com sua regra."
+      ],
+      "tips": [
+        "Selecione uma linha antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione uma polilinha para escolher apenas os lados dela.",
+        "Arquivos DWG e DXF recebem a geometria calculada e as cotas como cotas comuns. As regras de controle são salvas no .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "Estúdio de Aninhamento 2D em chapas (NEST)",
       "summary": "Distribua peças 2D fechadas em chapas de matéria-prima com importação em lote de múltiplos arquivos, planilha de peças estilo Excel, controles de sentido da fibra/rotação e exportação DXF por chapa.",

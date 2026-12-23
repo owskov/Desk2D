@@ -962,6 +962,11 @@ export interface ParametricConstraint {
   targetValue?: number;
   /** Maps an angle measured at a joined corner back to the stored edge directions. */
   angleReference?: { direction: 1 | -1; offset: 0 | 180 };
+  /**
+   * Sketch dimension (SKETCHDIM): the associative DIMENSION entity that shows and edits this driving rule. Deleting
+   * that dimension deletes the rule (`pruneOrphanedConstraints`).
+   */
+  dimensionId?: string;
 }
 
 export interface UserParameter {

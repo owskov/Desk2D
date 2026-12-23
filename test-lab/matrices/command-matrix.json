@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "35583a86606250ba294b510c160914bcade39514b63e11bb1fbff005727ec725",
-    "featureRegistry.ts": "a9ab53ba7ad1f1de82cfef29e5dc114e2327e11094615f5ff9fdab7efe5f6c51"
+    "commands.ts": "548de58167dcbdb4e49cb159c06c4434fbe2b30fd3ef98196ec5a47798d63efd",
+    "featureRegistry.ts": "43fc733a422d2980987eafe6a0656cd86ede6250c7a7504e353aa1ae4109ef1b"
   },
   "cleanGroups": [
     {
@@ -140,13 +140,20 @@
       "previewCommands": [
         "ACADEMY"
       ]
+    },
+    {
+      "id": "sketch_dimensions",
+      "graduated": false,
+      "previewCommands": [
+        "SKETCHDIM"
+      ]
     }
   ],
-  "generatedAt": "2026-12-23T05:06:19.949Z",
+  "generatedAt": "2026-12-23T06:09:18.285Z",
   "totals": {
-    "declared": 298,
-    "v1Active": 295,
-    "v2Active": 298,
+    "declared": 299,
+    "v1Active": 296,
+    "v2Active": 299,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -158,12 +165,12 @@
       "settings": 31,
       "layers": 16,
       "file": 34,
-      "parametric": 24,
+      "parametric": 25,
       "express": 23
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 240,
+      "L1": 241,
       "L2": 32,
       "L3": 23
     }
@@ -4749,6 +4756,33 @@
         "GCSM"
       ],
       "label": "Smooth",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "SKETCHDIM",
+      "aliases": [
+        "SDIM"
+      ],
+      "label": "Sketch Dimension",
       "category": "parametric",
       "v1Active": true,
       "v2Active": true,

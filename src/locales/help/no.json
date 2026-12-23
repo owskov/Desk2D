@@ -810,6 +810,34 @@
         "Dra i grepene på former med betingelser for å se tilkoblede linjer og buer følge med i sanntid."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Skissemål: tegn grovt, sett mål på etterpå (SKETCHDIM)",
+      "summary": "Tegn en grov kontur, klikk på en kant, plasser målet og skriv lengden: målet styrer geometrien. Drevne mål vises i parentes.",
+      "keywords": [
+        "skisse",
+        "skissemål",
+        "sketchdim",
+        "styrende",
+        "drevet",
+        "mål",
+        "inventor",
+        "parametrisk",
+        "lengde",
+        "referanse"
+      ],
+      "steps": [
+        "Slå på Vis forhåndsvisning / eksperimentelle funksjoner under Innstillinger, åpne fanen Parametrisk og klikk på Skissemål (eller skriv SKETCHDIM).",
+        "Tegn formen grovt først med LINE, PLINE eller RECTANG. Målene trenger ikke å stemme.",
+        "Klikk på en linje eller en rett polylinjekant. Et mål følger markøren: klikk der mållinjen skal ligge (OSNAP virker). Justert, Horisontal og Vertikal på kommandolinjen bytter hva som måles.",
+        "Skriv lengden i feltet i målet og trykk Enter: geometrien endres med en gang. Enter uten ny verdi beholder den nåværende lengden. Esc avbryter målet du holder på med.",
+        "Dobbeltklikk på et mål senere for å skrive en ny verdi. Ctrl+Z angrer ett mål eller én endring om gangen.",
+        "Når andre regler allerede bestemmer en lengde, blir målet drevet: det vises i parentes og viser bare lengden. Merk et mål og trykk Delete for å fjerne det sammen med regelen."
+      ],
+      "tips": [
+        "Merk én linje før du klikker på Skissemål for å gå rett til å plassere målet. Merk én polylinje for bare å kunne velge kantene på den.",
+        "DWG- og DXF-filer får den beregnede geometrien og målene som vanlige mål. De styrende reglene lagres i .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2D-nesting Studio (NEST)",
       "summary": "Pakk lukkede 2D-deler på råvareplater med samlet flerfilsimport, et Excel-lignende deleregneark, kontroll over fiberretning/rotasjon og DXF-eksport per ark.",

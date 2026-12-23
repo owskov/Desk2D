@@ -570,6 +570,28 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['CONSTRAINTINFER', 'GCHORIZONTAL', 'GCVERTICAL', 'GCPERPENDICULAR', 'DCDISTANCE', 'DIMCONSTRAINT', 'PARAMETERS', 'AUTOCONSTRAINT', 'DELCONSTRAINT', 'DOFCHECK'],
   },
   {
+    id: 'sketch-dimensions',
+    requiresFeatures: ['sketch_dimensions'],
+    category: 'drafting',
+    categoryLabel: HELP_CATEGORY_LABELS.drafting,
+    title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',
+    summary: 'Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
+    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'reference'],
+    steps: [
+      'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
+      'Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.',
+      'Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
+      'Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.',
+      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.',
+      'When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule.',
+    ],
+    tips: [
+      'Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.',
+      'DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d.',
+    ],
+    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE'],
+  },
+  {
     id: '2d-sheet-nesting',
     category: 'files-plot',
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],

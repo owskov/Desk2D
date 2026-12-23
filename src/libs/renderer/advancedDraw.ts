@@ -1173,6 +1173,15 @@ export function layoutConstraintBadges(
   if (doc.settings.showConstraints === false || constraints.length === 0) return [];
 
   const wanted = new Set(constraints.flatMap((c) => c.entityIds));
+  // A sketch dimension (SKETCHDIM) shows its value in its own dimension line, so its rule gets no extra badge while
+  // that dimension is visible. Built once per layout, only when such rules exist.
+  let shownInDimension: Set<string> | null = null;
+  if (constraints.some((c) => c.dimensionId)) {
+    const dimIds = new Set<string>();
+    for (const c of constraints) if (c.dimensionId) dimIds.add(c.dimensionId);
+    shownInDimension = new Set<string>();
+    for (const e of doc.entities) if (dimIds.has(e.id) && isEntityVisible(e, doc)) shownInDimension.add(e.id);
+  }
   const entities = new Map<string, CadEntity>();
   for (const e of doc.entities) {
     if (!wanted.has(e.id) || !isEntityVisible(e, doc)) continue;
@@ -1364,6 +1373,7 @@ export function layoutConstraintBadges(
   };
 
   for (const c of constraints) {
+    if (c.dimensionId && shownInDimension?.has(c.dimensionId)) continue;
     const text = constraintLabel(c, doc.settings.precision);
     const anchors: Point2D[] = [];
     c.entityIds.forEach((id, i) => {

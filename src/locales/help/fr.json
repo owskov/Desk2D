@@ -864,6 +864,34 @@
         "Faites glisser les poignées sur des formes contraintes pour voir les lignes et arcs reliés s'ajuster en temps réel."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Cotes d’esquisse : dessiner grossièrement, puis coter (SKETCHDIM)",
+      "summary": "Dessinez un contour approximatif, cliquez sur un segment, placez la cote et saisissez la longueur : la cote pilote la géométrie. Les cotes pilotées s’affichent entre parenthèses.",
+      "keywords": [
+        "esquisse",
+        "cote d’esquisse",
+        "sketchdim",
+        "pilotante",
+        "pilotée",
+        "cote",
+        "inventor",
+        "paramétrique",
+        "longueur",
+        "référence"
+      ],
+      "steps": [
+        "Activez « Afficher les fonctionnalités en aperçu / expérimentales » dans les Paramètres, ouvrez l’onglet Paramétrique et cliquez sur Cote d’esquisse (ou tapez SKETCHDIM).",
+        "Dessinez d’abord la forme grossièrement avec LINE, PLINE ou RECTANG. Les dimensions n’ont pas besoin d’être justes.",
+        "Cliquez sur une ligne ou un segment droit de polyligne. Une cote suit le curseur : cliquez à l’emplacement de la ligne de cote (l’OSNAP fonctionne). Alignée, Horizontale et Verticale dans la ligne de commande changent ce qui est mesuré.",
+        "Saisissez la longueur dans la case de la cote et appuyez sur Entrée : la géométrie change aussitôt. Entrée sans nouvelle valeur conserve la longueur actuelle. Échap annule la cote en cours.",
+        "Double-cliquez plus tard sur une cote pour saisir une nouvelle valeur. Ctrl+Z annule une cote ou une modification à la fois.",
+        "Lorsque d’autres règles fixent déjà une longueur, la cote est pilotée : elle s’affiche entre parenthèses et indique seulement la longueur. Sélectionnez une cote et appuyez sur Suppr pour la supprimer avec sa règle."
+      ],
+      "tips": [
+        "Sélectionnez une ligne avant de cliquer sur Cote d’esquisse pour passer directement au placement de sa cote. Sélectionnez une polyligne pour ne pouvoir choisir que ses segments.",
+        "Les fichiers DWG et DXF reçoivent la géométrie calculée et les cotes comme des cotes ordinaires. Les règles pilotantes sont enregistrées dans le .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "Studio d'imbrication 2D sur tôle (NEST)",
       "summary": "Imbriquez des pièces 2D fermées sur des formats de tôle avec import multi-fichiers par lot, tableau de pièces de type Excel, contrôle du fil/sens de rotation et export DXF par feuille.",

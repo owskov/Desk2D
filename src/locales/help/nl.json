@@ -846,6 +846,34 @@
         "Sleep grips van vormen met beperkingen om verbonden lijnen en bogen in realtime te zien meebewegen."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Schetsmaten: grof tekenen, daarna maatvoeren (SKETCHDIM)",
+      "summary": "Teken een grove omtrek, klik op een zijde, plaats de maat en typ de lengte: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
+      "keywords": [
+        "schets",
+        "schetsmaat",
+        "sketchdim",
+        "sturend",
+        "gestuurd",
+        "maat",
+        "inventor",
+        "parametrisch",
+        "lengte",
+        "referentie"
+      ],
+      "steps": [
+        "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
+        "Teken de vorm eerst grof met LINE, PLINE of RECTANG. De maten hoeven nog niet te kloppen.",
+        "Klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
+        "Typ de lengte in het vak in de maat en druk op Enter: de geometrie verandert meteen. Enter zonder nieuwe waarde behoudt de huidige lengte. Esc annuleert de maat waarmee u bezig bent.",
+        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan.",
+        "Als andere regels een lengte al vastleggen, wordt de maat gestuurd: hij staat tussen haakjes en toont alleen de lengte. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
+      ],
+      "tips": [
+        "Selecteer één lijn voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer één polylijn om alleen de zijden daarvan te kunnen kiezen.",
+        "DWG- en DXF-bestanden krijgen de berekende geometrie en de maten als gewone maatvoering. De sturende regels worden in .f2d opgeslagen."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2D Nesting Studio voor plaatmateriaal (NEST)",
       "summary": "Plaats gesloten 2D-onderdelen zo efficiënt mogelijk op standaardplaten met batch-import van meerdere bestanden, een Excel-achtige onderdelentabel, nerf-/rotatie-instellingen en DXF-export per plaat.",

@@ -784,6 +784,34 @@
         "Przeciągaj uchwyty na powiązanych kształtach, aby obserwować, jak połączone linie i łuki pracują w czasie rzeczywistym."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Wymiary szkicu: narysuj z grubsza, potem zwymiaruj (SKETCHDIM)",
+      "summary": "Narysuj przybliżony kontur, kliknij krawędź, umieść wymiar i wpisz długość: wymiar steruje geometrią. Wymiary sterowane są pokazywane w nawiasach.",
+      "keywords": [
+        "szkic",
+        "wymiar szkicu",
+        "sketchdim",
+        "sterujący",
+        "sterowany",
+        "wymiar",
+        "inventor",
+        "parametryczny",
+        "długość",
+        "odniesienie"
+      ],
+      "steps": [
+        "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
+        "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE lub RECTANG. Wymiary nie muszą się jeszcze zgadzać.",
+        "Kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
+        "Wpisz długość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Enter bez nowej wartości zachowuje obecną długość. Esc anuluje rozpoczęty wymiar.",
+        "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz.",
+        "Gdy inne reguły już ustalają długość, wymiar jest sterowany: jest pokazany w nawiasach i tylko podaje długość. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
+      ],
+      "tips": [
+        "Zaznacz jedną linię przed kliknięciem Wymiar szkicu, aby od razu umieścić jej wymiar. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie.",
+        "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w pliku .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "Studio Nesting 2D arkuszy (NEST)",
       "summary": "Rozmieszczaj zamknięte części 2D na arkuszach materiału z wsadowym importem wielu plików, arkuszem części w stylu Excela, kontrolą słojów/obrotu i eksportem DXF dla każdego arkusza.",
