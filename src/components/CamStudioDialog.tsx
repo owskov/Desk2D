@@ -132,6 +132,10 @@ const stepNum: React.CSSProperties = {
 const hint: React.CSSProperties = { fontSize: 11.5, color: 'var(--text-dim)', margin: 0, lineHeight: 1.4 };
 const fieldGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 };
 const field: React.CSSProperties = { minWidth: 0 };
+/** A full row of fieldGrid for selects with long options: two columns of at least 300 px, one when narrower. */
+const wideSelectRow: React.CSSProperties = {
+  gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 8,
+};
 const control: React.CSSProperties = { width: '100%', minWidth: 0, boxSizing: 'border-box' };
 const btnRow: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 'auto' };
 const swatch = (color: string, dashed = false): React.CSSProperties => ({
@@ -960,39 +964,43 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <span style={stepNum}>4</span>{tr('Router G-code', 'G-kode til fræser')} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? tr('G20 inch', 'G20 tommer') : 'G21 mm'})</span>
               </h4>
               <div style={fieldGrid}>
-                <label style={field}>
-                  {tr('Bit', 'Fræseværktøj')}
-                  <select
-                    style={control}
-                    value={camToolId}
-                    onChange={(e) => {
-                      setCamToolId(e.target.value);
-                      resetToolDefaults(e.target.value);
-                    }}
-                  >
-                    {ROUTER_TOOLS.map((t) => (
-                      <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label style={field}>
-                  {tr('Machine (post-processor)', 'Maskine (postprocessor)')}
-                  <select
-                    style={control}
-                    value={camPost}
-                    onChange={(e) => {
-                      const next = e.target.value as CamPostProcessor;
-                      setCamPost(next);
-                      if (next === 'grbl' || next === 'marlin') setCamComp('none');
-                    }}
-                  >
-                    <option value="grbl">{tr('GRBL (most hobby routers)', 'GRBL (de fleste hobbyfræsere)')}</option>
-                    <option value="linuxcnc">{__tr("LinuxCNC")}</option>
-                    <option value="mach3">Mach3 / Mach4</option>
-                    <option value="fanuc">{__tr("Fanuc")}</option>
-                    <option value="marlin">{__tr("Marlin")}</option>
-                  </select>
-                </label>
+                {/* Bit and Machine share their own full row: the bit names ("T8: 1/4" (6.35mm) 2F Flat Endmill
+                    (Plywood/MDF)") and the translated GRBL option were clipped in the closed select in a 150 px column. */}
+                <div style={wideSelectRow}>
+                  <label style={field}>
+                    {tr('Bit', 'Fræseværktøj')}
+                    <select
+                      style={control}
+                      value={camToolId}
+                      onChange={(e) => {
+                        setCamToolId(e.target.value);
+                        resetToolDefaults(e.target.value);
+                      }}
+                    >
+                      {ROUTER_TOOLS.map((t) => (
+                        <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label style={field}>
+                    {tr('Machine (post-processor)', 'Maskine (postprocessor)')}
+                    <select
+                      style={control}
+                      value={camPost}
+                      onChange={(e) => {
+                        const next = e.target.value as CamPostProcessor;
+                        setCamPost(next);
+                        if (next === 'grbl' || next === 'marlin') setCamComp('none');
+                      }}
+                    >
+                      <option value="grbl">{tr('GRBL (most hobby routers)', 'GRBL (de fleste hobbyfræsere)')}</option>
+                      <option value="linuxcnc">{__tr("LinuxCNC")}</option>
+                      <option value="mach3">Mach3 / Mach4</option>
+                      <option value="fanuc">{__tr("Fanuc")}</option>
+                      <option value="marlin">{__tr("Marlin")}</option>
+                    </select>
+                  </label>
+                </div>
                 <div style={field}>
                   <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
                     {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
