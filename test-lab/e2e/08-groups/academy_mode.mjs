@@ -151,6 +151,69 @@ export default {
           return 'LINE film with self-hosted poster beside the canvas; corner click draws; Esc, Esc closes';
         });
 
+        // User Test r2 F1: opening, folding or closing the column re-centred the canvas, so the drawing jumped
+        // half the column width (about 116 px at 1280) sideways. Every point must stay where it is on screen.
+        await ctx.recordStep('Academy Mode', 'Ribbon > Line, fold, unfold, Esc', `Drawing stays put (${viewport.width})`, async () => {
+          assert((await panel.count()) === 0, 'Start with the column closed');
+          // Two drawn endpoints plus two empty points in the left part of the canvas (still visible with the column).
+          const free = await page.evaluate(() => {
+            const r = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+            const at = (fx, fy) => window.__DESK2D_TEST__.screenToWorld(r.width * fx, r.height * fy, 0);
+            return [at(0.2, 0.3), at(0.2, 0.7)].map((p) => [Math.round(p.x / 10) * 10, Math.round(p.y / 10) * 10]);
+          });
+          const probes = [[0, 0], [100, 0], ...free];
+          const measure = async () => {
+            const out = [];
+            for (const [x, y] of probes) out.push(await worldToPagePoint(page, x, y));
+            return out;
+          };
+          const base = await measure();
+          const drift = async (label) => {
+            const now = await measure();
+            const worst = Math.max(...now.map((p, i) => Math.max(Math.abs(p.x - base[i].x), Math.abs(p.y - base[i].y))));
+            assert(worst <= 1, `${label}: the drawing moved ${worst.toFixed(1)} px on screen ` +
+              `(${probes.map(([x, y], i) => `(${x},${y}) ${base[i].x.toFixed(0)},${base[i].y.toFixed(0)} → ${now[i].x.toFixed(0)},${now[i].y.toFixed(0)}`).join('; ')})`);
+            return worst;
+          };
+          // The mouse rests over the end of the line, then the column opens from the Ribbon.
+          await page.mouse.move(base[1].x, base[1].y);
+          const before = (await getActiveDoc(page)).entities.length;
+          await clickRibbonTool(page, /^Line$/i);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          await waitRaf(page);
+          const opened = await drift('Opening the column');
+          // Clicking where two points were before the column opened must draw exactly there.
+          await page.mouse.click(base[2].x, base[2].y);
+          await waitRaf(page);
+          await page.mouse.click(base[3].x, base[3].y);
+          await waitRaf(page);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          const ents = (await getActiveDoc(page)).entities;
+          const drawn = ents.at(-1);
+          const tol = 2 / (await getActiveDoc(page)).camera.zoom;
+          const [[ax, ay], [bx, by]] = free;
+          assert(ents.length === before + 1 && drawn.type === 'line' &&
+            Math.abs(drawn.p1.x - ax) <= tol && Math.abs(drawn.p1.y - ay) <= tol &&
+            Math.abs(drawn.p2.x - bx) <= tol && Math.abs(drawn.p2.y - by) <= tol,
+            `Clicks at the old screen positions must hit (${ax},${ay})-(${bx},${by}): ${JSON.stringify(drawn && [drawn.p1, drawn.p2])}`);
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert((await getActiveDoc(page)).entities.length === before, 'Undo removes the test line');
+          assert(await panel.isVisible(), 'The first Esc cancels LINE, not the column');
+          await page.getByTestId('academy-collapse').click();
+          await waitRaf(page);
+          const folded = await drift('Folding the column');
+          await page.getByTestId('academy-expand').click();
+          await waitRaf(page);
+          const unfolded = await drift('Unfolding the column');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'Esc closes the column');
+          const closed = await drift('Closing the column');
+          return `Max drift open ${opened.toFixed(1)} / fold ${folded.toFixed(1)} / unfold ${unfolded.toFixed(1)} / close ${closed.toFixed(1)} px; clicks land on the same world points`;
+        });
+
         await ctx.recordStep('Academy Mode', 'Select line > Ribbon > Move', `Noun-first MOVE (${viewport.width})`, async () => {
           const depth = (await state()).undoDepth;
           await clickWorld(50, 0);

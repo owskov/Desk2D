@@ -345,6 +345,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   camRef.current = doc.camera;
   const onCamChangeRef = useRef(onCameraChange);
   onCamChangeRef.current = onCameraChange;
+  const tiledVportsRef = useRef(doc.tiledVports);
+  tiledVportsRef.current = doc.tiledVports;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useEffect(() => {
@@ -836,10 +838,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let resizeBase: { width: number; height: number; zoom: number; applied: number } | undefined;
     let windowWidth = window.innerWidth;
     let windowHeight = window.innerHeight;
+    // The Academy column (Preview) docks right of the canvas. Measured only when the canvas size changes.
+    const academyDockWidth = () =>
+      el.closest('.cad-workspace')?.querySelector<HTMLElement>(':scope > .academy-dock')?.offsetWidth ?? 0;
+    let academyWidth = academyDockWidth();
     const update = (rect: DOMRect) => {
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
       const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
+      const nextAcademyWidth = prev ? academyDockWidth() : academyWidth;
+      const academyResized = nextAcademyWidth !== academyWidth;
+      academyWidth = nextAcademyWidth;
       // When the command dock wraps, keep the same world point at the top of the canvas.
       // Dock width changes only move the screen centre. Scaling on every shrink
       // loses zoom because the unchanged height caps the scale on expansion.
@@ -861,7 +870,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width !== prev.width) {
         const cur = camRef.current;
         const placing = el.closest('.cad-workspace')?.querySelector(':scope > .symbol-palette');
-        if (placing && !paletteFit && next.width < prev.width) {
+        if (academyResized) {
+          // Opening, folding or closing the Academy column keeps every point of the drawing where it was on
+          // screen (the column only covers or reveals the canvas's right edge), instead of re-centring it.
+          // The main camera drives pane 0, which is half the width in the side-by-side layouts (computeTiledViewportRects).
+          const half = tiledVportsRef.current === '2v' || tiledVportsRef.current === '4';
+          const paneDelta = half ? Math.floor(next.width / 2) - Math.floor(prev.width / 2) : next.width - prev.width;
+          const anchored = { ...cur, x: cur.x + paneDelta / (2 * cur.zoom) };
+          camRef.current = anchored;
+          onCamChangeRef.current(anchored);
+        } else if (placing && !paletteFit && next.width < prev.width) {
           const fitted = Math.max(MIN_CAMERA_ZOOM, cur.zoom * next.width / prev.width);
           paletteFit = { zoom: cur.zoom, fitted };
           onCamChangeRef.current({ ...cur, zoom: fitted });
