@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "pièce(s) ne tiennent pas sur la chute",
   "0 parts fit on the remnant": "0 pièce ne tient sur la chute",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Réduisez la marge ou le jeu, autorisez la rotation ou choisissez une chute plus grande.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Seule la chute est sélectionnée. Sélectionnez aussi les pièces, ou imbriquez toutes les pièces du dessin (Tout le dessin).",
   "Nest on": "Imbriquer sur",
   "Nest on stock sheet or remnant": "Imbriquer sur tôle brute ou chute",
   "Stock sheet": "Tôle brute",

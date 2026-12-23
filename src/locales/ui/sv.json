@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "detalj(er) får inte plats på plåtresten",
   "0 parts fit on the remnant": "0 detaljer får plats på plåtresten",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Minska marginal eller spalt, tillåt rotation eller välj en större plåtrest.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Endast plåtresten är vald. Välj även detaljerna, eller nästla alla detaljer i ritningen (Hela ritningen).",
   "Nest on": "Nästla på",
   "Nest on stock sheet or remnant": "Nästla på råplåt eller plåtrest",
   "Stock sheet": "Råplåt",

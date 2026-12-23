@@ -196,6 +196,26 @@ export default {
         return 'Studio closes for the pick, Esc brings it back with the settings kept';
       });
 
+      // 5b. Only the remnant selected (User Test R1 bug 1): "Selected" counts parts, not the remnant, and says why it is off.
+      await recordStep('Remnant Nesting', 'Click remnant only → Ribbon > Nest on Remnant > Selected', 'Noun-First (remnant only)', async () => {
+        await clearSelection();
+        await clickWorld(150, 0);
+        assert((await selectionCount()) === 1, 'clicking the remnant edge should select only the remnant');
+        await openRemnantTool();
+        await waitStudio();
+        const selBtn = page.locator('.nest-seg-btn', { hasText: /^Selected \(/ }).first();
+        const label = (await selBtn.innerText()).trim();
+        assert(/^Selected \(0\)$/.test(label), `Selected must count parts only (remnant excluded), got "${label}"`);
+        assert(await selBtn.isDisabled(), 'Selected must be visibly disabled when only the remnant is selected');
+        const why = (await selBtn.getAttribute('title')) || '';
+        assert(/Only the remnant is selected/.test(why), `disabled Selected must explain why, got "${why}"`);
+        assert((await page.locator('.nest-seg-btn[aria-pressed="true"]', { hasText: /^Whole Drawing/ }).count()) === 1, 'Whole Drawing stays the active scope');
+        assert((await page.getByTestId('nest-part-row').count()) === 5, 'the 5 loose rectangles are still the parts');
+        await closeStudio();
+        await waitNoCommand(page);
+        return 'remnant-only selection: "Selected (0)" disabled with an explanation, Whole Drawing nests the 5 parts';
+      });
+
       // 6. Open outline: explained in the Studio with a 1-click Close Outline fix (undoable), never a silent 0.
       await recordStep('Remnant Nesting', 'Ribbon > Nest on Remnant on an open polyline', 'Actionable error + 1-click fix', async () => {
         await clearSelection();
@@ -249,7 +269,14 @@ export default {
         assert((await p.getByTestId('nest-source-remnant').count()) === 0, 'Core NEST must not show the remnant switch');
         assert((await p.getByTestId('nest-sheet-w').count()) === 1, 'Core NEST keeps the stock-sheet width field');
         await p.keyboard.press('Escape');
-        return 'Preview OFF: no remnant button, Core NEST Studio unchanged';
+        await p.getByTestId('nest-apply-btn').waitFor({ state: 'detached', timeout: 4000 });
+        // Typed NESTREMNANT with Preview OFF (User Test R1 bug 2): explained and blocked, never a silent stock-sheet nest.
+        await submitCli(p, 'NESTREMNANT');
+        await p.waitForFunction(() => /NESTREMNANT is a Preview feature/.test(window.__DESK2D_TEST__.getStateSummary().lastLogs.join(' ')), null, { timeout: 4000 });
+        await p.waitForTimeout(300);
+        assert((await p.getByTestId('nest-apply-btn').count()) === 0, 'typed NESTREMNANT with Preview OFF must not open the Studio');
+        assert((await p.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand)) === null, 'typed NESTREMNANT with Preview OFF must not start a canvas pick');
+        return 'Preview OFF: no remnant button, Core NEST Studio unchanged, typed NESTREMNANT explains how to turn Preview on';
       });
       ctx.assert(core.guards.telemetry.pageErrors.length === 0 && core.guards.telemetry.consoleErrors.length === 0, 'Console/page errors (Core)');
     } finally {

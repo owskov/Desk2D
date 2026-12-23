@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "peça(s) não cabem na sobra",
   "0 parts fit on the remnant": "0 peças cabem na sobra",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Reduza a margem ou a folga, permita rotação ou escolha uma sobra maior.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Apenas a sobra está selecionada. Selecione também as peças ou aninhe todas as peças do desenho (Desenho inteiro).",
   "Nest on": "Aninhar em",
   "Nest on stock sheet or remnant": "Aninhar em chapa inteira ou sobra",
   "Stock sheet": "Chapa inteira",

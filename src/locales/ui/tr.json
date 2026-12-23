@@ -1910,6 +1910,7 @@
   "part(s) do not fit on the remnant": "parça artık parçaya sığmıyor",
   "0 parts fit on the remnant": "Artık parçaya 0 parça sığıyor",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Kenar boşluğunu veya aralığı azaltın, döndürmeye izin verin ya da daha büyük bir artık parça seçin.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Yalnızca artık parça seçili. Parçaları da seçin veya çizimdeki tüm parçaları yerleştirin (Tüm çizim).",
   "Nest on": "Yerleştir:",
   "Nest on stock sheet or remnant": "Ham levhaya veya artık parçaya yerleştir",
   "Stock sheet": "Ham levha",

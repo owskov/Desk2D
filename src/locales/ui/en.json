@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "part(s) do not fit on the remnant",
   "0 parts fit on the remnant": "0 parts fit on the remnant",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Lower the margin or gap, allow rotation, or pick a larger remnant.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).",
   "Nest on": "Nest on",
   "Nest on stock sheet or remnant": "Nest on stock sheet or remnant",
   "Stock sheet": "Stock sheet",

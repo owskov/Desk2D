@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "Teil(e) passen nicht auf das Reststück",
   "0 parts fit on the remnant": "0 Teile passen auf das Reststück",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Verringern Sie Rand oder Spalt, erlauben Sie Drehung oder wählen Sie ein größeres Reststück.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Nur das Reststück ist gewählt. Wählen Sie auch die Teile, oder verschachteln Sie alle Teile der Zeichnung (Gesamte Zeichnung).",
   "Nest on": "Verschachteln auf",
   "Nest on stock sheet or remnant": "Auf Rohblech oder Reststück verschachteln",
   "Stock sheet": "Rohblech",

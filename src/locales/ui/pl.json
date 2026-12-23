@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "część(i) nie mieści się na resztce",
   "0 parts fit on the remnant": "0 części mieści się na resztce",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Zmniejsz margines lub przerwę, zezwól na obrót albo wybierz większą resztkę.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Zaznaczona jest tylko resztka. Zaznacz też części albo rozmieść wszystkie części z rysunku (Cały rysunek).",
   "Nest on": "Nesting na",
   "Nest on stock sheet or remnant": "Nesting na arkuszu lub resztce",
   "Stock sheet": "Arkusz",

@@ -1910,6 +1910,7 @@
   "part(s) do not fit on the remnant": "个零件放不进余料",
   "0 parts fit on the remnant": "余料上放不下任何零件",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "请减小边距或间隙、允许旋转，或选择更大的余料。",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "仅选择了余料。请同时选择零件，或对图纸中的所有零件排样（整张图纸）。",
   "Nest on": "排样于",
   "Nest on stock sheet or remnant": "在整板或余料上排样",
   "Stock sheet": "整板",

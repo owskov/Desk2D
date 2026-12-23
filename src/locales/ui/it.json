@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "parte/i non entrano nel ritaglio",
   "0 parts fit on the remnant": "0 parti entrano nel ritaglio",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Riduci margine o distanza, consenti la rotazione o scegli un ritaglio più grande.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "È selezionato solo il ritaglio. Seleziona anche le parti oppure posiziona tutte le parti del disegno (Intero disegno).",
   "Nest on": "Nesting su",
   "Nest on stock sheet or remnant": "Nesting su lamiera intera o ritaglio",
   "Stock sheet": "Lamiera intera",

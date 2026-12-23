@@ -7,7 +7,7 @@
  * a 1-click repair where one exists (AGENTS.md §7.1/§7.3).
  */
 import { bboxFromPoints, dist, Point2D, pointInPolygon } from '@geom/index';
-import { CadDocument, CadEntity, isEntityVisible, pickBestEntity } from '@core/index';
+import { CadDocument, CadEntity, isEntityVisible, isFeatureEnabled, pickBestEntity, readShowPreviewFeatures } from '@core/index';
 import { pickRemnantFromSelection } from '@cam/index';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
@@ -34,7 +34,18 @@ function openWithRemnant(id: string, log: string): CommandActionResult {
   return { nextState: null, openDialog: 'nesting', dialogTab: `remnant:${id}`, logs: [log] };
 }
 
-export function startNestRemnant(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
+export const NEST_REMNANT_PREVIEW_OFF_LOG =
+  'NESTREMNANT is a Preview feature. Turn on Settings → Show Preview / Experimental Features, then run Nest on Remnant again. 2D Nesting (NEST) on stock sheets works without it.';
+
+export function startNestRemnant(
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+  previewOn: boolean = readShowPreviewFeatures(),
+): CommandActionResult {
+  // Typed with Preview off: the Studio would hide the remnant switch, so the pick would be silently dropped.
+  if (!isFeatureEnabled('nesting_remnant', previewOn)) {
+    return { nextState: null, logs: [NEST_REMNANT_PREVIEW_OFF_LOG] };
+  }
   if (doc.activeSpace && doc.activeSpace !== 'model') {
     return { nextState: null, logs: ['NESTREMNANT: Switch to Model Space to pick a remnant outline.'] };
   }

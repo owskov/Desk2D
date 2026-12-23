@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "del(er) får ikke plass på plateresten",
   "0 parts fit on the remnant": "0 deler får plass på plateresten",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Reduser marg eller avstand, tillat rotasjon, eller velg en større platerest.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Bare plateresten er valgt. Velg også delene, eller nest alle delene i tegningen (Hele tegningen).",
   "Nest on": "Nest på",
   "Nest on stock sheet or remnant": "Nest på råplate eller platerest",
   "Stock sheet": "Råplate",

@@ -1916,6 +1916,7 @@
   "part(s) do not fit on the remnant": "onderdeel/onderdelen passen niet op de restplaat",
   "0 parts fit on the remnant": "0 onderdelen passen op de restplaat",
   "Lower the margin or gap, allow rotation, or pick a larger remnant.": "Verklein de marge of tussenruimte, sta rotatie toe of kies een grotere restplaat.",
+  "Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).": "Alleen de restplaat is geselecteerd. Selecteer ook de onderdelen, of nest alle onderdelen in de tekening (Hele tekening).",
   "Nest on": "Nesten op",
   "Nest on stock sheet or remnant": "Nesten op volle plaat of restplaat",
   "Stock sheet": "Volle plaat",

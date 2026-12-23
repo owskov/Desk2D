@@ -1785,14 +1785,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 type="button"
                 aria-pressed={effectiveScope === 'selection'}
                 className={`nest-seg-btn ${effectiveScope === 'selection' ? 'active' : ''}`}
-                disabled={selectedIds.size === 0}
+                disabled={selectedPartIds.length === 0}
                 onClick={() => {
                   scopeTouchedRef.current = true;
                   setScope('selection');
                 }}
-                title={selectedIds.size > 0 ? `Use ${selectedIds.size} selected entities (+ added files)` : 'No entities selected in drawing'}
+                title={
+                  selectedPartIds.length > 0
+                    ? `Use ${selectedPartIds.length} selected entities (+ added files)`
+                    : selectedIds.size > 0
+                      ? __tr("Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).")
+                      : 'No entities selected in drawing'
+                }
               >
-                {__tr("Selected (")}{selectedIds.size})
+                {__tr("Selected (")}{selectedPartIds.length})
               </button>
               <button
                 type="button"
