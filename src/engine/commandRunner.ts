@@ -124,7 +124,7 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { overkillScope, overkillSummary } from '@core/commandDisplay';
+import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -1864,14 +1864,14 @@ export function startCommand(
           cmd: 'PURGE',
           summary:
             total > 0
-              ? `Removed ${res.removedLayers.length} unused layer(s) and ${res.removedBlocks.length} unused block(s).`
+              ? purgeRemovedText(res.removedLayers.length, res.removedBlocks.length)
               : 'No unused layers or blocks found.',
           tone: total > 0 ? 'success' : 'info',
           zero: total === 0,
           details,
         },
         logs: [
-          `PURGE: Removed ${res.removedLayers.length} unused layer(s) and ${res.removedBlocks.length} unused block(s).`,
+          `PURGE: ${purgeRemovedText(res.removedLayers.length, res.removedBlocks.length)}`,
         ],
       };
     }

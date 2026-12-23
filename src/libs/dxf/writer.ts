@@ -2770,6 +2770,6 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
     lang,
   ) : undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
-  if (arrayNotice) notes.push(arrayNotice.replace(/\.$/, ''));
+  if (arrayNotice) notes.push(arrayNotice.replace(/[.。]$/, ''));
   return { notes, arrayNotice };
 }

@@ -15,6 +15,7 @@ import { computeTiledViewportRects } from '@renderer/index';
 import { fitWindowAroundPanels, type ScreenRect } from '../libs/ui/fitAroundPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trBi } from '@core/i18n';
+import { compareCopyLabel } from '@export/compareCopyText';
 
 /** A finished DWG Compare run, kept on the tab so the result panel survives closing the Compare dialog. */
 export interface CompareSession {
@@ -402,11 +403,7 @@ export const CompareResultsPanel: React.FC<CompareResultsPanelProps> = ({
           title={copyBlockedReason ?? undefined}
           onClick={() => comparedDoc && !copyBlockedReason && setImportPreview({ res: importCompareEntitiesSafe(doc, comparedDoc, shown.onlyInB, session.raw.ignoredLayers), basis: previewBasis })}
         >
-          {newer
-            ? trBi(`Copy ${shown.onlyInB.length} removed ${shown.onlyInB.length === 1 ? 'object' : 'objects'} back into this drawing…`,
-              `Kopiér ${objects(shown.onlyInB.length)}, der er fjernet, tilbage til denne tegning…`, lang)
-            : trBi(`Copy ${shown.onlyInB.length} added ${shown.onlyInB.length === 1 ? 'object' : 'objects'} into this drawing…`,
-              `Kopiér ${objects(shown.onlyInB.length)}, der er tilføjet, ind i denne tegning…`, lang)}
+          {compareCopyLabel(shown.onlyInB.length, newer, lang)}
         </button>
       )}
       {shown.onlyInB.length > 0 && !importPreview && copyBlockedReason && !incompleteMessage &&

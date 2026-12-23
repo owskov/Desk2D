@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   type AppLanguage,
   trBi,
+  trFmt,
   type CadDocument,
   createId,
   type LayoutConfig,
@@ -332,7 +333,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       activeSpace: layoutId,
       layouts: d.layouts.map((l) => (l.id === layoutId ? { ...l, viewports: arrangeViewports(l) ?? l.viewports } : l)),
     }));
-    setArrangeMsg(t(`Arranged ${free} viewport(s) — the sheet is shown when you close this window.`, `Arrangerede ${windowCount(free)} — arket vises, når du lukker vinduet.`));
+    setArrangeMsg(free === 1
+      ? t('Arranged 1 viewport(s) — the sheet is shown when you close this window.', 'Arrangerede 1 visningsvindue — arket vises, når du lukker vinduet.')
+      : trFmt('Arranged {v0} viewport(s) — the sheet is shown when you close this window.', { v0: free }, uiLang));
     onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
   };
 
@@ -351,10 +354,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name) });
       const notices = summarizePdfExportSimplifications(publishDoc);
       onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
-      const msg = t(
-        `Saved "${fileName}" — ${ids.length} page(s)${publishLayers ? ' with PDF layers' : ''} (${Math.round(bytes.length / 1024)} KB).`,
-        `Gemt "${fileName}" — ${ids.length} side(r)${publishLayers ? ' med PDF-lag' : ''} (${Math.round(bytes.length / 1024)} KB).`,
-      );
+      const msg = trFmt(publishLayers
+        ? 'Saved "{v0}" — {v1} page(s) with PDF layers ({v2} KB).'
+        : 'Saved "{v0}" — {v1} page(s) ({v2} KB).',
+      { v0: fileName, v1: ids.length, v2: Math.round(bytes.length / 1024) }, uiLang);
       setPublishResult(msg);
       onLog([
         `PUBLISH: Exported ${ids.length}-sheet Vector PDF "${fileName}"${publishLayers ? ' with PDF layers (OCG)' : ''}.`,
@@ -588,7 +591,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                           <label style={{ display: 'inline-flex', flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                             {t('Scale', 'Målestok')}
                             <select
-                              aria-label={t(`Viewport ${idx + 1} scale`, `Målestok for visningsvindue ${idx + 1}`)}
+                              aria-label={trFmt('Viewport {v0} scale', { v0: idx + 1 }, uiLang)}
                               value={vp.scale}
                               onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
                               title={t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
@@ -653,7 +656,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                         )}
                         <div
                           role="group"
-                          aria-label={t(`Viewport ${idx + 1} layers`, `Lag i visningsvindue ${idx + 1}`)}
+                          aria-label={trFmt('Viewport {v0} layers', { v0: idx + 1 }, uiLang)}
                           style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 6, flexWrap: 'wrap' }}
                         >
                           <span style={{ fontSize: 10, color: 'var(--text-dim)' }}>{t('Hide layers in this viewport only (VP Freeze):', 'Skjul lag kun i dette visningsvindue (VP Freeze):')}</span>
@@ -690,10 +693,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             {offPaperFree > 0 && (
               <>
                 <span>
-                  {t(
-                    `${offPaperFree} viewport(s) now reach outside the paper and would be cut off when plotted.`,
-                    `${windowCount(offPaperFree)} går nu ud over papiret og bliver skåret af ved plot.`,
-                  )}
+                  {offPaperFree === 1
+                    ? t('1 viewport(s) now reach outside the paper and would be cut off when plotted.', '1 visningsvindue går nu ud over papiret og bliver skåret af ved plot.')
+                    : trFmt('{v0} viewport(s) now reach outside the paper and would be cut off when plotted.', { v0: offPaperFree }, uiLang)}
                 </span>
                 <button type="button" className="mini-btn" style={{ flex: '0 0 auto' }} onClick={autoArrange}>
                   {t('Auto-arrange to fit', 'Auto-arrangér, så de passer')}
@@ -702,10 +704,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             )}
             {offPaperLocked > 0 && (
               <span>
-                {t(
-                  `${offPaperLocked} locked viewport(s) reach outside the paper — untick Lock under Sheets & viewports to arrange them.`,
-                  `${windowCount(offPaperLocked)} med lås går ud over papiret — fjern fluebenet Lås under Ark og visningsvinduer for at arrangere dem.`,
-                )}
+                {offPaperLocked === 1
+                  ? t('1 locked viewport(s) reach outside the paper — untick Lock under Sheets & viewports to arrange them.', '1 visningsvindue med lås går ud over papiret — fjern fluebenet Lås under Ark og visningsvinduer for at arrangere dem.')
+                  : trFmt('{v0} locked viewport(s) reach outside the paper — untick Lock under Sheets & viewports to arrange them.', { v0: offPaperLocked }, uiLang)}
               </span>
             )}
           </div>
@@ -841,7 +842,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"
             disabled={selectedSheetIds.length === 0} onExport={publish}
           >
-            {t(`Publish ${selectedSheetIds.length} sheet${selectedSheetIds.length === 1 ? '' : 's'} to PDF`, `Publicér ${selectedSheetIds.length} ark til PDF`)}
+            {trFmt(selectedSheetIds.length === 1 ? 'Publish {v0} sheet to PDF' : 'Publish {v0} sheets to PDF', { v0: selectedSheetIds.length }, uiLang)}
           </PdfExportButton>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>

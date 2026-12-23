@@ -29,6 +29,15 @@ import {
   simulateGcodeToolpath,
 } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
+import {
+  camAddedHolesText, camBorderWarningText, camChooseDrillCycleText, camCompensationNoteText, camCutFileExportedText,
+  camDoubleCompText, camDrilledText, camExactFitNote, camExportBlockedText, camFileKerfWidthText, camGcodeBlockedText,
+  camGcodeExportedText, camHiddenKerfText, camInterferenceText, camKerfLayerHintText, camKerfReadyText, camKerfRemovedText,
+  camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
+  camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
+  camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
+  camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
+} from './camStudioText';
 
 /**
  * CNC / CAM Studio (GCODEOUT) — one guided workflow:
@@ -97,10 +106,6 @@ export function formatMachineTime(sec: number): string {
   return `${s} s`;
 }
 
-function formatToolpathCount(paths: number, passes: number): string {
-  return `${paths} toolpath${paths === 1 ? '' : 's'}, ${passes} ${passes === 1 ? 'pass' : 'passes'}`;
-}
-
 const stepCard: React.CSSProperties = {
   border: '1px solid var(--border)',
   borderRadius: 8,
@@ -127,6 +132,10 @@ const stepNum: React.CSSProperties = {
 const hint: React.CSSProperties = { fontSize: 11.5, color: 'var(--text-dim)', margin: 0, lineHeight: 1.4 };
 const fieldGrid: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 };
 const field: React.CSSProperties = { minWidth: 0 };
+/** A full row of fieldGrid for selects with long options: two columns of at least 300 px, one when narrower. */
+const wideSelectRow: React.CSSProperties = {
+  gridColumn: '1 / -1', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 8,
+};
 const control: React.CSSProperties = { width: '100%', minWidth: 0, boxSizing: 'border-box' };
 const btnRow: React.CSSProperties = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 'auto' };
 const swatch = (color: string, dashed = false): React.CSSProperties => ({
@@ -333,10 +342,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       `CNC / CAM: moved ${ids.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
       undefined,
       (applied) => {
-        if (mountedRef.current && applied) setCamMsg(tr(
-          `Moved ${ids.length} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`,
-          `${ids.length === 1 ? 'Pladerammen er flyttet' : `${ids.length} pladerammer er flyttet`} til DEFPOINTS. De indre omrids skæres nu som emner.`,
-        ));
+        if (mountedRef.current && applied) setCamMsg(camMovedBordersText(ids.length, uiLang));
       },
     );
   const referenceLayers = useMemo(() => referenceLayerOutlines(doc), [doc]);
@@ -382,19 +388,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const interference = useMemo(() => findCutterInterference(doc, freshKerf), [doc, freshKerf.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   const interferenceMsg =
     interference.length > 0
-      ? tr(
-          `${interference.length} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).`,
-          `Fræseren rammer et naboemne ved ${interference.length} omrids. Flyt emnerne mindst én fræserbredde fra hinanden.`,
-        )
+      ? camInterferenceText(interference.length, uiLang)
       : null;
-  const staleMsg = staleKerf.length > 0 ? tr(
-    `${staleKerf.length} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.`,
-    `Omridset er ændret for ${staleKerf.length} kompenserede baner. Beregn banerne igen i trin 3.`,
-  ) : null;
-  const missingMsg = (n: number) => tr(
-    `${n} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`,
-    `Der mangler kompenserede baner til ${n} omrids. Beregn banerne igen i trin 3.`,
-  );
+  const staleMsg = staleKerf.length > 0 ? camStaleKerfText(staleKerf.length, uiLang) : null;
+  const missingMsg = (n: number) => camMissingKerfText(n, uiLang);
   /** Why the job cannot be cut as shown (null = OK): router G-code … */
   const kerfBlocker = staleMsg ?? (noKerf.length > 0 ? missingMsg(noKerf.length) : null) ?? interferenceMsg;
   /** … and the laser / plasma file (it cannot drill, so drilled holes need a toolpath too). */
@@ -402,32 +399,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const onLineCount = partIds.filter((id) => !scopeData.kerfInfo.get(id)?.fresh && !drillSet.has(id) && !tooSmall.skip.includes(id)).length;
   /** Router without kerf toolpaths and without G41/G42: the bit runs ON the outline, so parts come out undersized. */
   const onTheLine = kerfCount === 0 && !kerfMode && (camComp === 'none' || !compSupported) && onLineCount > 0;
-  const onTheLineMsg = tr(
-    `cut ON the line: parts come out ${toolDiaDoc} ${units} smaller and holes ${toolDiaDoc} ${units} bigger — apply step 3 for the Ø${toolDiaDoc} ${units} bit first for true-size parts`,
-    `Skæring på linjen gør emnerne ${toolDiaDoc} ${units} mindre og hullerne ${toolDiaDoc} ${units} større. Beregn baner i trin 3 for fræser Ø${toolDiaDoc} ${units} for at bevare målene`,
-  );
+  const onTheLineMsg = camOnTheLineText(toolDiaDoc, units, uiLang);
   const kerfWidthsInScope = freshKerf.map((id) => scopeData.kerfInfo.get(id)!.width);
   const fmtW = (ws: number[]) => [...new Set(ws.map((w) => Number(w.toPrecision(4))))].join(' / ');
   /** Router G-code: kerf toolpaths must be made for exactly the bit that cuts them, and never offset twice by G41/G42. */
   const kerfWidthWrong = kerfWidthsInScope.some((w) => Math.abs(w - toolDiaDoc) > Math.max(toolDiaDoc * 0.01, 1e-6));
   const gcodeBlocker =
     kerfWidthWrong
-      ? tr(
-          `The kerf toolpaths were made for a ${fmtW(kerfWidthsInScope)} ${units} cutter, but the step 4 bit is Ø${toolDiaDoc} ${units} — the parts would come out the wrong size.`,
-          `Banerne er beregnet til Ø${fmtW(kerfWidthsInScope)} ${units}. Fræseren i trin 4 er Ø${toolDiaDoc} ${units}, så emnerne ville få forkerte mål.`,
-        )
+      ? camKerfWidthWrongText(fmtW(kerfWidthsInScope), toolDiaDoc, units, uiLang)
       : camComp !== 'none' && compSupported && kerfCount > 0
-        ? tr(
-            `Radius compensation ${camComp} would offset the kerf toolpaths a second time. Set Radius compensation to None (Advanced), or delete the kerf toolpaths.`,
-            `Radiuskompensation med ${camComp} ville forskyde banerne igen. Slå radiuskompensation fra under Avanceret, eller slet de kompenserede baner.`,
-          )
+        ? camDoubleCompText(camComp, uiLang)
         : null;
   /** Laser / plasma file: every toolpath must be made for the step 3 cutter. */
   const fileBlocker = kerfWidthsInScope.some((w) => Math.abs(w - kerfW) > Math.max(kerfW * 0.01, 1e-9))
-    ? tr(
-        `The kerf toolpaths were made for a ${fmtW(kerfWidthsInScope)} ${units} kerf, but the step 3 cutter is ${kerfW} ${units}.`,
-        `Banerne er beregnet til en snitbredde på ${fmtW(kerfWidthsInScope)} ${units}. Snitbredden i trin 3 er ${kerfW} ${units}.`,
-      )
+    ? camFileKerfWidthText(fmtW(kerfWidthsInScope), kerfW, units, uiLang)
     : null;
   const pointIds = useMemo(
     () =>
@@ -541,10 +526,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     return false;
   };
 
-  const compensationNote = (comp: 'G41' | 'G42') => tr(
-    `The preview shows the programmed contour before ${comp}. The CNC controller calculates the cutter-centre path using its tool table. Check the diameter there before cutting.`,
-    `Forhåndsvisningen viser det programmerede omrids før ${comp}. CNC-styringen beregner fræserens centerbane ud fra sin værktøjstabel. Kontrollér diameteren dér før skæring.`,
-  );
+  const compensationNote = (comp: 'G41' | 'G42') => camCompensationNoteText(comp, uiLang);
   const runSimulation = (gcode: string) => {
     const sim = simulateGcodeToolpath(gcode);
     const comp = gcode.match(/^(G41|G42)\b/m)?.[1];
@@ -555,12 +537,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
 
   const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
-  const holeLabel = (n: number) => tr(n === 1 ? 'hole' : 'holes', n === 1 ? 'hul' : 'huller');
   const openPathLabel = (n: number) => tr(n === 1 ? 'open path' : 'open paths', n === 1 ? 'åben bane' : 'åbne baner');
-  const chooseDrillCycle = tr(
-    `The selection holds ${selectedDrillPoints} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them.`,
-    `Der er valgt ${selectedDrillPoints} borepunkter. Vælg en borecyklus (G81 eller G83) i trin 4.`,
-  );
+  const chooseDrillCycle = camChooseDrillCycleText(selectedDrillPoints, uiLang);
   const nothingToCut = () =>
     effectiveMode === 'selection' && selectedDrillPoints > 0 && camDrill === 'none'
       ? chooseDrillCycle
@@ -587,12 +565,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     const sim = runSimulation(res.gcode);
-    setCamMsg(
-      tr(
-        `Simulated ${formatToolpathCount(res.pathCount, res.passCount)}: cut ${sim.totalCutDistance.toFixed(0)} ${sim.units}, rapid moves ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ Parts are ${onTheLineMsg}.` : ''}`,
-        `Simuleret ${res.pathCount} ${res.pathCount === 1 ? 'bane' : 'baner'} i ${res.passCount} gennemløb. Snit ${sim.totalCutDistance.toFixed(0)} ${sim.units}, hurtige bevægelser ${sim.totalRapidDistance.toFixed(0)} ${sim.units}.${onTheLine ? ` ⚠ ${onTheLineMsg}.` : ''}`,
-      ),
-    );
+    setCamMsg(camSimulatedText(
+      res.pathCount, res.passCount, sim.totalCutDistance.toFixed(0), sim.totalRapidDistance.toFixed(0), sim.units, onTheLine ? onTheLineMsg : null, uiLang,
+    ));
     revealResult();
   };
 
@@ -603,12 +578,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     if (kerfBlocker || gcodeBlocker) {
-      setCamMsg(tr(`G-code export blocked: ${kerfBlocker ?? gcodeBlocker}`, `Eksport af G-kode stoppet. ${kerfBlocker ?? gcodeBlocker}`));
+      setCamMsg(camGcodeBlockedText((kerfBlocker ?? gcodeBlocker)!, uiLang));
       return;
     }
     const res = exportDocumentToGcode(doc, cutIds, gcodeOptions());
     if (res.error) {
-      setCamMsg(tr(`G-code export blocked: ${res.error}`, `Eksport af G-kode stoppet. ${res.error}`));
+      setCamMsg(camGcodeBlockedText(res.error, uiLang));
       return;
     }
     onDownloadText(`${doc.name.replace(/\W+/g, '_')}.nc`, res.gcode, 'text/plain');
@@ -616,21 +591,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     runSimulation(res.gcode);
     const arcCount = (res.gcode.match(/^G[23] /gm) ?? []).length;
     const format = camGcodeUnit === 'in' ? tr('G20 inch', 'G20 tommer') : 'G21 mm';
-    const parts = [
-      tr(
-        `Exported ${camPost.toUpperCase()} G-code (${format}): ${formatToolpathCount(res.pathCount, res.passCount)}`,
-        `${camPost.toUpperCase()} G-kode eksporteret (${format}) med ${res.pathCount} ${res.pathCount === 1 ? 'bane' : 'baner'} i ${res.passCount} gennemløb`,
-      ) + (arcCount > 0 ? tr(`, ${arcCount} G2/G3 arc move(s).`, ` og ${arcCount} ${arcCount === 1 ? 'G2/G3-bue' : 'G2/G3-buer'}.`) : '.'),
-    ];
-    if (tooSmall.skip.length > 0) parts.push(tr(
-      `${tooSmall.skip.length} outline(s) narrower than the cutter are NOT in the file.`,
-      `${tooSmall.skip.length} omrids er smallere end fræseren og er udeladt.`,
-    ));
-    if (tooSmall.drill.length > 0) parts.push(tr(
-      `${tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled (${camDrill}).`,
-      `Runde huller med borets diameter (±0,5 %) bores med ${camDrill}. Antal huller: ${tooSmall.drill.length}.`,
-    ));
-    if (onTheLine) parts.push(tr(`⚠ Parts are ${onTheLineMsg}.`, `⚠ ${onTheLineMsg}.`));
+    const parts = [camGcodeExportedText(camPost.toUpperCase(), format, res.pathCount, res.passCount, arcCount, uiLang)];
+    if (tooSmall.skip.length > 0) parts.push(camSkippedNarrowText(tooSmall.skip.length, uiLang));
+    if (tooSmall.drill.length > 0) parts.push(camDrilledText(tooSmall.drill.length, camDrill, uiLang));
+    if (onTheLine) parts.push(camPartsOnTheLineText(onTheLineMsg, uiLang));
     parts.push(tr('Dry-run the exported program above the sheet before the first real cut.', 'Prøvekør det eksporterede program over pladen før første snit.'));
     setCamMsg(parts.join(' '));
     revealResult();
@@ -644,7 +608,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       return;
     }
     if (fileKerfBlocker || fileBlocker) {
-      setCamMsg(tr(`Export blocked: ${fileKerfBlocker ?? fileBlocker}`, `Eksport stoppet. ${fileKerfBlocker ?? fileBlocker}`));
+      setCamMsg(camExportBlockedText((fileKerfBlocker ?? fileBlocker)!, uiLang));
       return;
     }
     // Only the cut paths: no paper-space layouts (title blocks, viewports) in a laser / plasma file
@@ -663,14 +627,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         exportDocumentToSvg({ ...cutDoc, entities: densifyCurvesForCutFile(doc, cutDoc.entities) }, { theme: 'light', background: false, minCoordinateDecimals: 8 }),
         'image/svg+xml',
       );
-    setCamMsg(tr(
-      `Exported ${ids.size} cut path(s) as ${kind.toUpperCase()}${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
-        fileSkip.length > 0 ? `; ${fileSkip.length} outline(s) narrower than the cutter are NOT in the file` : ''
-      }. Load it in your laser / plasma software.`,
-      `Eksporterede ${ids.size} ${ids.size === 1 ? 'skærebane' : 'skærebaner'} som ${kind.toUpperCase()} i ${units} ${kerfCount > 0 ? 'med snitkompensation' : 'langs omridset. Brug trin 3 for at bevare emnernes mål'}.${
-        fileSkip.length > 0 ? ` ${fileSkip.length} omrids er smallere end værktøjet og er udeladt.` : ''
-      } Åbn filen i styringen til laser eller plasma.`,
-    ));
+    setCamMsg(camCutFileExportedText(ids.size, kind.toUpperCase(), kerfCount > 0, units, fileSkip.length, uiLang));
   };
 
   const applyKerf = (width: number = kerfW) => {
@@ -687,33 +644,20 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     if (!kerfPlanChangesDoc(plan)) {
       setCamMsg(
         res.collapsedIds.length > 0
-          ? tr(
-              `No toolpaths made: ${res.collapsedIds.length} outline(s) are narrower than the ${width} ${units} cutter. Use a smaller cutter, or widen them.`,
-              `${res.collapsedIds.length} omrids er smallere end værktøjet på ${width} ${units}. Brug et mindre værktøj, eller gør omridsene bredere.`,
-            )
+          ? camNoToolpathsText(res.collapsedIds.length, width, units, uiLang)
           : tr('No closed outlines in scope.', 'Ingen lukkede omrids i det valgte område.'),
       );
       return;
     }
     const exactNote =
-      plan.exactFitIds.length > 0 ? tr(
-        ` ${plan.exactFitIds.length} outline(s) with a slot, notch or hole exactly the cutter width are cut as an exact fit.`,
-        ` ${plan.exactFitIds.length} omrids har en åbning med samme bredde som værktøjet og skæres med præcis pasning.`,
-      ) : '';
+      plan.exactFitIds.length > 0 ? camExactFitNote(plan.exactFitIds.length, uiLang) : '';
     const smallNote =
       res.collapsedIds.length > 0
-        ? tr(` ${res.collapsedIds.length} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them${
-            camDrill === 'none' ? '' : ' (round holes the bit size, ±0.5 %, are drilled)'
-          }.`,
-          ` ${res.collapsedIds.length} omrids er udeladt, fordi værktøjet er for bredt. Brug et mindre værktøj${camDrill === 'none' ? '' : '. Runde huller med borets diameter (±0,5 %) bores'}.`,
-        )
+        ? camTooNarrowNote(res.collapsedIds.length, camDrill !== 'none', uiLang)
         : '';
     const roundNote =
       res.roundedIds.length > 0
-        ? tr(
-            ` ${res.roundedIds.length} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).`,
-            ` Værktøjets radius afrunder hjørner eller kurver i ${res.roundedIds.length} omrids. Brug Fræsehjørner til indvendige hjørner, hvor et firkantet stykke skal passe.`,
-          )
+        ? camRoundedNote(res.roundedIds.length, uiLang)
         : '';
     onApplyDoc(
       (d) => ({ ...applyKerfToolpathPlan(d, plan), modifiedAt: new Date().toISOString() }),
@@ -724,15 +668,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         setCamMsg(
           applied
             ? res.createdEntities.length === 0
-              ? tr(
-                  `Removed ${plan.replacedKerfIds.length} earlier kerf path(s) — no outline in scope fits the ${width} ${units} cutter.`,
-                  `Fjernede ${plan.replacedKerfIds.length} tidligere baner. Ingen omrids passer til værktøjet på ${width} ${units}.`,
-                ) + smallNote
-              : tr(`Kerf toolpaths ready on layer ${CAM_KERF_LAYER}: ${res.outerCompensated} outer and ${res.innerCompensated} hole(s)${
-                  plan.replacedKerfIds.length > 0 ? `, ${plan.replacedKerfIds.length} earlier path(s) replaced` : ''
-                }. Step 4 now cuts these paths.`,
-                `Trin 4 bruger banerne på laget ${CAM_KERF_LAYER}, ${res.outerCompensated} yderbaner og ${res.innerCompensated} hulbaner${plan.replacedKerfIds.length > 0 ? `. Erstatter ${plan.replacedKerfIds.length} tidligere baner` : ''}.`,
-              ) + exactNote + roundNote + smallNote
+              ? camKerfRemovedText(plan.replacedKerfIds.length, width, units, uiLang) + smallNote
+              : camKerfReadyText(CAM_KERF_LAYER, res.outerCompensated, res.innerCompensated, plan.replacedKerfIds.length, uiLang) + exactNote + roundNote + smallNote
             : tr('Kerf offset blocked (active TRACE protection or drawing unchanged).', 'Snitkompensation stoppet. Tegningen er uændret, eller TRACE beskytter den.'),
         );
       },
@@ -835,7 +772,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   disabled={!hasSelection}
                   onChange={() => setScopeMode('selection')}
                 />
-                {tr('Selection', 'Markering')} ({scopeData.selParts.length} {tr('outline(s)', 'omrids')}{scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} ${openPathLabel(scopeData.selOpen.length)}` : ''})
+                {tr('Selection', 'Markering')} ({camScopeOutlinesText(scopeData.selParts.length, uiLang)}{scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} ${openPathLabel(scopeData.selOpen.length)}` : ''})
               </label>
               <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
                 <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
@@ -851,13 +788,10 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </>
               )}
               {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length > 0 && (
-                <>{tr(`The selection holds ${pointIds.length} drill point(s) — they are drilled with the ${camDrill} cycle. `, `De markerede borepunkter (${pointIds.length}) bores med ${camDrill}. `)}</>
+                <>{camSelectedDrillPointsText(pointIds.length, camDrill, uiLang)}</>
               )}
-              {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>{tr(
-                `The ${scopeData.addedHoles} ${holeLabel(scopeData.addedHoles)} inside the selected parts ${scopeData.addedHoles === 1 ? 'is' : 'are'} included. `,
-                `Valgte emner omfatter også ${scopeData.addedHoles} ${holeLabel(scopeData.addedHoles)}. `,
-              )}</>}
-              <strong>{partIds.length - holeCount}</strong> {tr('part outline(s)', 'emneomrids')}{holeCount > 0 ? <> + <strong>{holeCount}</strong> {holeLabel(holeCount)}</> : null}
+              {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>{camAddedHolesText(scopeData.addedHoles, uiLang)}</>}
+              {camScopeCountText(partIds.length - holeCount, holeCount, uiLang).split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part))}
               {kerfCount > 0 ? (
                 <>
                   {' '}· <strong>{kerfCount}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})
@@ -871,10 +805,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <span data-testid="cam-border-warning" style={{ color: 'var(--amber)' }}>
                   {' '}
                   <strong>
-                    ⚠ {tr(
-                      `${borderInfo.length === 1 ? `The outline ${borderInfo[0].size} encloses` : `${borderInfo.length} outlines (${borderInfo.map((b) => b.size).join(', ')}) enclose`} your parts, so they are cut as holes (smaller, no holding tabs). If ${borderInfo.length === 1 ? 'it is a sheet border' : 'they are sheet borders'} — not a part with openings such as a face frame — move ${borderInfo.length === 1 ? 'it' : 'them'} out of the cut:`,
-                      `Emnerne ligger inden for ${borderInfo.length === 1 ? `omridset ${borderInfo[0].size}` : `omridsene (${borderInfo.map((b) => b.size).join(', ')})`} og skæres derfor som huller, med mindre mål og uden holdetappe. Flyt eventuelle pladerammer ud af skærejobbet.`,
-                    )}
+                    ⚠ {camBorderWarningText(borderInfo.map((b) => b.size), uiLang)}
                   </strong>{' '}
                   {movableBorders.length > 1 &&
                     borderInfo.map((b, i) =>
@@ -889,8 +820,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       {movableBorders.length === 1
                         ? borderInfo.length === 1
                           ? tr('Move border to DEFPOINTS (never cut)', 'Flyt rammen til DEFPOINTS (skæres aldrig)')
-                          : tr(`Move ${firstMovable!.size} ${firstMovable!.at} to DEFPOINTS (never cut)`, `Flyt ${firstMovable!.size} ${firstMovable!.at} til DEFPOINTS (skæres aldrig)`)
-                        : tr(`Move all ${movableBorders.length} to DEFPOINTS (never cut)`, `Flyt alle ${movableBorders.length} til DEFPOINTS (skæres aldrig)`)}
+                          : camMoveBorderText(firstMovable!.size, firstMovable!.at, uiLang)
+                        : camMoveAllBordersText(movableBorders.length, uiLang)}
                     </button>
                   )}
                   {borderInfo.some((b) => b.locked) && (
@@ -901,7 +832,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               {referenceLayers.length > 0 && (
                 <span data-testid="cam-reference-layers">
                   {' '}
-                  ({referenceLayers.map((r) => tr(`${r.count} closed outline${r.count === 1 ? '' : 's'} on layer ${r.layer}`, `${r.count} lukkede omrids på laget ${r.layer}`)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
+                  ({referenceLayers.map((r) => camReferenceLayerText(r.count, r.layer, uiLang)).join(', ')}. {tr('Reference geometry is never cut.', 'Referencegeometri skæres ikke.')})
                 </span>
               )}
               {kerfBlocker && (
@@ -918,33 +849,23 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   </button>
                 </>
               )}
-              {tooSmall.drill.length > 0 && <> {tr(
-                `${tooSmall.drill.length} round hole(s) the bit size (±0.5 %) are drilled (${camDrill}).`,
-                `${tooSmall.drill.length} ${holeLabel(tooSmall.drill.length)} med borets diameter (±0,5 %) bores med ${camDrill}.`,
-              )}</>}
+              {tooSmall.drill.length > 0 && <> {camScopeDrilledText(tooSmall.drill.length, camDrill, uiLang)}</>}
               {tooSmall.skip.length > 0 && (
                 <strong data-testid="cam-small-holes" style={{ color: 'var(--amber)' }}>
                   {' '}
-                  {tr(
-                    `${tooSmall.skip.length - tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts} hole(s)/slot(s)` : ''}${tooSmall.parts > 0 ? `${tooSmall.skip.length - tooSmall.parts > 0 ? ' and ' : ''}${tooSmall.parts} part(s) with a narrow notch` : ''} are narrower than ${tooSmall.routerOnly
-                      ? `the Ø${toolDiaDoc} ${units} router bit and are left out of the G-code (a laser / plasma file still includes them)`
-                      : 'the cutter and are NOT cut'} — use a smaller bit, or widen them in the drawing.`,
-                    `${tooSmall.skip.length} omrids har en åbning eller udskæring, der er for smal til værktøjet. ${tooSmall.routerOnly
-                      ? 'De udelades fra G-koden og medtages i laser- eller plasmafilen.'
-                      : 'De udelades fra skærejobbet.'} Brug et mindre værktøj, eller gør åbningerne bredere på tegningen.`,
-                  )}
+                  {camTooSmallText(tooSmall.skip.length - tooSmall.parts, tooSmall.parts, tooSmall.routerOnly, toolDiaDoc, units, uiLang)}
                 </strong>
               )}
-              {hiddenKerf > 0 && <> {tr(
-                `${hiddenKerf} kerf toolpath(s) are on a hidden ${CAM_KERF_LAYER} layer and are ignored — show the layer to use them.`,
-                `${hiddenKerf} kompenserede baner er skjult på laget ${CAM_KERF_LAYER}. Vis laget for at bruge dem.`,
-              )}</>}
+              {hiddenKerf > 0 && <> {camHiddenKerfText(hiddenKerf, CAM_KERF_LAYER, uiLang)}</>}
               {openIds.length > 0 && (
                 <>
                   {' '}
                   <strong>{openIds.length} {openPathLabel(openIds.length)}</strong> {cutOpen
                     ? tr('will be cut on the line (no kerf, no tabs) — close part outlines in step 1.', 'skæres på linjen uden kompensation eller holdetappe. Luk emneomrids i trin 1.')
-                    : tr(`${openIds.length === 1 ? 'is' : 'are'} not cut — close part outlines in step 1, or tick "Also cut open paths" in step 4 to engrave/score them.`, 'springes over. Luk emneomrids i trin 1, eller medtag åbne baner i trin 4 for at gravere eller ridse.')}
+                    : tr(openIds.length === 1
+                      ? 'is not cut — close part outlines in step 1, or tick "Also cut open paths" in step 4 to engrave/score them.'
+                      : 'are not cut — close part outlines in step 1, or tick "Also cut open paths" in step 4 to engrave/score them.',
+                    'springes over. Luk emneomrids i trin 1, eller medtag åbne baner i trin 4 for at gravere eller ridse.')}
                 </>
               )}
             </div>
@@ -1002,11 +923,12 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               <p style={hint}>
                 {tr('The cutter removes a strip of material (the kerf). Offset toolpaths keep parts true to size: outer outlines +½ kerf, holes −½ kerf.',
                   'Værktøjet fjerner en stribe materiale. Kompensér med en halv snitbredde udad på omrids og indad i huller, så målene bevares.')}
-                {' '}{tr(`Toolpaths go on ${CAM_KERF_LAYER}. Reapplying replaces the toolpaths and keeps your outlines.`,
-                  `Banerne lægges på ${CAM_KERF_LAYER}. Genberegning erstatter banerne og bevarer omridsene.`)}
+                {' '}{camKerfLayerHintText(CAM_KERF_LAYER, uiLang)}
               </p>
               <div style={fieldGrid}>
-                <label style={field}>
+                {/* Full row: the router option ("Router: step 4 bit Ø3 mm") is long in zh, de and pl and was clipped
+                    in the closed select when it shared the row with the kerf field. */}
+                <label style={{ ...field, gridColumn: '1 / -1' }}>
                   {tr('Cutter', 'Værktøj')}
                   <select style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
                     <option value="tool">{tr('Router: step 4 bit', 'Fræser fra trin 4')} Ø{toDocUnits(tool.diameterMm)} {units}</option>
@@ -1041,39 +963,43 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <span style={stepNum}>4</span>{tr('Router G-code', 'G-kode til fræser')} <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-dim)' }}>({camGcodeUnit === 'in' ? tr('G20 inch', 'G20 tommer') : 'G21 mm'})</span>
               </h4>
               <div style={fieldGrid}>
-                <label style={field}>
-                  {tr('Bit', 'Fræseværktøj')}
-                  <select
-                    style={control}
-                    value={camToolId}
-                    onChange={(e) => {
-                      setCamToolId(e.target.value);
-                      resetToolDefaults(e.target.value);
-                    }}
-                  >
-                    {ROUTER_TOOLS.map((t) => (
-                      <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label style={field}>
-                  {tr('Machine (post-processor)', 'Maskine (postprocessor)')}
-                  <select
-                    style={control}
-                    value={camPost}
-                    onChange={(e) => {
-                      const next = e.target.value as CamPostProcessor;
-                      setCamPost(next);
-                      if (next === 'grbl' || next === 'marlin') setCamComp('none');
-                    }}
-                  >
-                    <option value="grbl">{tr('GRBL (most hobby routers)', 'GRBL (de fleste hobbyfræsere)')}</option>
-                    <option value="linuxcnc">{__tr("LinuxCNC")}</option>
-                    <option value="mach3">Mach3 / Mach4</option>
-                    <option value="fanuc">{__tr("Fanuc")}</option>
-                    <option value="marlin">{__tr("Marlin")}</option>
-                  </select>
-                </label>
+                {/* Bit and Machine share their own full row: the bit names ("T8: 1/4" (6.35mm) 2F Flat Endmill
+                    (Plywood/MDF)") and the translated GRBL option were clipped in the closed select in a 150 px column. */}
+                <div style={wideSelectRow}>
+                  <label style={field}>
+                    {tr('Bit', 'Fræseværktøj')}
+                    <select
+                      style={control}
+                      value={camToolId}
+                      onChange={(e) => {
+                        setCamToolId(e.target.value);
+                        resetToolDefaults(e.target.value);
+                      }}
+                    >
+                      {ROUTER_TOOLS.map((t) => (
+                        <option key={t.id} value={t.id}>T{t.toolNumber}: {t.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label style={field}>
+                    {tr('Machine (post-processor)', 'Maskine (postprocessor)')}
+                    <select
+                      style={control}
+                      value={camPost}
+                      onChange={(e) => {
+                        const next = e.target.value as CamPostProcessor;
+                        setCamPost(next);
+                        if (next === 'grbl' || next === 'marlin') setCamComp('none');
+                      }}
+                    >
+                      <option value="grbl">{tr('GRBL (most hobby routers)', 'GRBL (de fleste hobbyfræsere)')}</option>
+                      <option value="linuxcnc">{__tr("LinuxCNC")}</option>
+                      <option value="mach3">Mach3 / Mach4</option>
+                      <option value="fanuc">{__tr("Fanuc")}</option>
+                      <option value="marlin">{__tr("Marlin")}</option>
+                    </select>
+                  </label>
+                </div>
                 <div style={field}>
                   <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
                     {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
@@ -1146,7 +1072,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                         applyKerf(toolDiaDoc);
                       }}
                     >
-                      {tr(`Re-apply step 3 for the Ø${toolDiaDoc} ${units} bit`, `Beregn trin 3 igen for fræser Ø${toolDiaDoc} ${units}`)}
+                      {camReapplyForBitText(toolDiaDoc, units, uiLang)}
                     </button>
                   ) : (
                     <button type="button" className="mini-btn" data-testid="cam-comp-off" onClick={() => setCamComp('none')}>
@@ -1157,7 +1083,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
               )}
               {onTheLine && !gcodeBlocker && (
                 <div data-testid="cam-online-warning" style={{ ...hint, color: 'var(--amber)', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <strong>⚠ {tr(`No kerf toolpaths: the bit would ${onTheLineMsg}.`, `Ingen kompenserede baner. ${onTheLineMsg}.`)}</strong>
+                  <strong>⚠ {camNoKerfOnTheLineText(onTheLineMsg, uiLang)}</strong>
                   <button
                     type="button"
                     className="mini-btn"
@@ -1167,7 +1093,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                       applyKerf(toolDiaDoc);
                     }}
                   >
-                    {tr(`Make Ø${toolDiaDoc} ${units} kerf toolpaths`, `Beregn baner for Ø${toolDiaDoc} ${units}`)}
+                    {camMakeKerfForBitText(toolDiaDoc, units, uiLang)}
                   </button>
                 </div>
               )}
