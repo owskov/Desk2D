@@ -1,4 +1,5 @@
-import { paletteNote, standardPaletteNote } from './saveNotice';
+import { hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
+import { inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hexToClosestAci, type CadDocument, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
@@ -28,8 +29,7 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
     notices.push(`Omitted ${hiddenCount} hidden object${hiddenCount === 1 ? '' : 's'} (hidden-only block definitions removed)`);
   }
   if (report.skipped) notices.push('Objects omitted (' + Object.keys(report.skippedByType).join(', ') + ')');
-  const lowered = Object.keys(report.simplified);
-  if (lowered.length) notices.push('Converted to plain geometry (' + lowered.join(', ') + ')');
+  if (Object.keys(report.simplified).length) notices.push(loweredNote(report.simplified));
   for (const note of [describeLayoutViewportReport(report.layoutViewports), describeBlockMetaDropped(report.blockMetaDropped)]) {
     if (note) notices.push(note);
   }
@@ -62,6 +62,18 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const standard = changed.filter(l => !used.has(l.name) && isStandard(l)).map(change);
   if (layers.length || objects.length || empty.length) notices.push(paletteNote(layers, objects, empty));
   return { bytes: report.bytes, notices, info: standard.length ? [standardPaletteNote(standard)] : [] };
+}
+
+/**
+ * After a DWG save that wrote objects as loose geometry: the formats that keep them editable. Native .f2d always
+ * does. DXF is offered only when this drawing exports to DXF without any simplification (DXF keeps linear, aligned,
+ * radius, diameter and angular dimensions as DIMENSION objects; arc-length/jogged dimensions, leaders, tables and
+ * similar become geometry there too). Empty when the DWG save lowered nothing.
+ */
+export function editableCopyFormats(doc: CadDocument, notices: readonly string[]): ('f2d' | 'dxf')[] {
+  if (!hasLoweredObjects(notices)) return [];
+  const dxf = inspectDxfExport(doc);
+  return dxf.notes.length || dxf.arrayNotice ? ['f2d'] : ['f2d', 'dxf'];
 }
 
 /** Explicit copy only. Never hand off fallback R2000 bytes under a 2018 label. */
