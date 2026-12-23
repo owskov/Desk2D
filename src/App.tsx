@@ -5823,15 +5823,23 @@ export const App: React.FC = () => {
     // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
     // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
     if (!external && doc.activeSpace === 'model' && (!doc.tiledVports || doc.tiledVports === 'single')) {
-      const win = boundsOfEntities({ ...doc, blocks: { ...clipboard.blocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
+      // The objects' own extents (boundsOfEntities adds margin and context, which would count as "outside").
+      const pastedDoc = { ...doc, blocks: { ...clipboard.blocks, ...doc.blocks }, entities: pasted };
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const e of pasted) {
+        const b = entityBBoxForReveal(e, pastedDoc);
+        if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+        minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+      }
       const canvas = canvasRef.current;
-      if (win && canvas) {
+      if (Number.isFinite(minX) && canvas) {
         const cam = doc.camera;
         const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
         const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
-        const inView = win[0].x >= cam.x - halfW && win[1].x <= cam.x + halfW && win[0].y >= cam.y - halfH && win[1].y <= cam.y + halfH;
+        const inView = minX >= cam.x - halfW && maxX <= cam.x + halfW && minY >= cam.y - halfH && maxY <= cam.y + halfH;
         if (!inView) {
-          const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
+          const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX, minY, maxX, maxY }, 20));
           handleZoomWindow(fit[0], fit[1]);
         }
       }

@@ -218,6 +218,34 @@ export default {
         return 'The pasted line is shown in the view of the other drawing';
       });
 
+      await recordStep('Paste in the same drawing keeps the view', 'Zoom Extents, Ctrl+A, Ctrl+C, Ctrl+V', 'Copy lands in view', async () => {
+        await ctx.startBlankViaRibbon(page);
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,0');
+        await submitCli(page, '1000,600');
+        await submitCli(page, 'LINE');
+        await submitCli(page, '100,100');
+        await submitCli(page, '900,500');
+        await submitCli(page, '');
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'E');
+        await page.waitForTimeout(400);
+        await page.getByTestId('cli-input').press('Control+A');
+        await page.getByTestId('cli-input').press('Control+C');
+        for (let i = 0; i < 40; i++) {
+          if (/^Desk2D objects \(2\)\./.test(await page.evaluate(() => navigator.clipboard.readText()))) break;
+          await page.waitForTimeout(100);
+        }
+        const camBefore = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera);
+        await pressPaste();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 4, null, { timeout: 4000 });
+        await page.waitForTimeout(600);
+        const camAfter = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera);
+        assert(Math.abs(camAfter.zoom - camBefore.zoom) < 1e-9 && Math.abs(camAfter.x - camBefore.x) < 1e-6 && Math.abs(camAfter.y - camBefore.y) < 1e-6,
+          `A paste that lands in view must leave the view unchanged, camera ${JSON.stringify(camBefore)} -> ${JSON.stringify(camAfter)}`);
+        return 'The copy landed in view next to the originals and the view stayed as it was';
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
     } finally {
