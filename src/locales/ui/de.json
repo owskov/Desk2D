@@ -4399,5 +4399,7 @@
   "option::Name…": "Name…",
   "option::Opening width…": "Öffnungsbreite…",
   "option::Done (Enter)": "Fertig (Enter)",
-  "option::Use outline area": "Umrissfläche verwenden"
+  "option::Use outline area": "Umrissfläche verwenden",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Dieser Punkt liegt in einer Wand oder Stütze (zu schmal oder zu klein für einen Raum) — klicken Sie in den Raum.",
+  "roomname::Room": "Raum"
 }

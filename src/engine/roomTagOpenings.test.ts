@@ -14,6 +14,7 @@ import {
   roomTagSentence,
   roomTagSummary,
   SUPPORTED_APP_LANGUAGES,
+  trUi,
   type RoomTagTextKey,
 } from '@core/index';
 import { commandHistoryLine, commandOptionLabel, commandPrompt } from '@core/commandDisplay';
@@ -244,6 +245,25 @@ describe('ROOMTAG finds a room across door openings', () => {
     expect(r.openings ?? []).toHaveLength(0);
   });
 
+  it('a click in the band between two wall faces or inside a column is no room (User Test R1 S1)', () => {
+    const doc = lineRoom(); // closed wall band: 115 mm between the faces, around the room and the door jambs
+    const band = createRoomAreaTag(doc, { x: -57, y: 1500 });
+    expect(band.tagEntity).toBeFalsy();
+    expect(band.inWall).toBe(true);
+    expect(band.doc).toBe(doc);
+    const withColumn = lineRoom({ door: [500, 500] });
+    withColumn.entities.push({ ...makeBaseProps(withColumn), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 1000, y: 1000 }, { x: 1500, y: 1000 }, { x: 1500, y: 1500 }, { x: 1000, y: 1500 }] } as CadEntity);
+    const col = createRoomAreaTag(withColumn, { x: 1250, y: 1250 });
+    expect(col.tagEntity).toBeFalsy();
+    expect(col.inWall).toBe(true);
+    // the room around the column is still tagged, net of the column
+    expect(createRoomAreaTag(withColumn, { x: 3000, y: 2000 }).area).toBeCloseTo(11.75, 6);
+    // a small but real room (WC 900 × 1200 = 1.08 m²) is tagged
+    const wc = createBlankDocument('WC', 'mm');
+    wc.entities.push({ ...makeBaseProps(wc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 900, y: 0 }, { x: 900, y: 1200 }, { x: 0, y: 1200 }] } as CadEntity);
+    expect(createRoomAreaTag(wc, { x: 450, y: 600 }).area).toBeCloseTo(1.08, 6);
+  });
+
   it('a wall pier between two doors closes both openings', () => {
     const doc = createBlankDocument('Pier', 'mm');
     const t = 115;
@@ -350,6 +370,20 @@ describe('ROOMTAG command: markers, opening width and messages', () => {
       expect(roomTagSummary(res.outcome!.summary, lang)).not.toContain('Door opening');
       expect(commandOptionLabel('Opening width…', 'ROOMTAG', lang)).not.toBe('Opening width…');
     }
+  });
+
+  it('a click in a wall says so and tags nothing; the default room name is in the app language', () => {
+    const doc = lineRoom();
+    const r = handleCommandPoint(start(doc), { x: -57, y: 1500 }, doc, 5);
+    expect(r.docPatch).toBeUndefined();
+    expect(r.logs?.[0]).toBe('ROOMTAG: No closed room found here. This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const name = trUi('Room', lang, 'roomname');
+      if (lang === 'en') expect(name).toBe('Room');
+      else expect(name, lang).not.toBe('Room');
+    }
+    expect(trUi('Room', 'es', 'roomname')).toBe('Estancia');
+    expect(trUi('Room', 'da', 'roomname')).toBe('Rum');
   });
 
   it('German example: the wide-gap warning reads in German', () => {

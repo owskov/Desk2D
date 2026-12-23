@@ -4399,5 +4399,7 @@
   "option::Name…": "Nazwa…",
   "option::Opening width…": "Szerokość otworu…",
   "option::Done (Enter)": "Gotowe (Enter)",
-  "option::Use outline area": "Użyj pola obrysu"
+  "option::Use outline area": "Użyj pola obrysu",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ten punkt leży w ścianie lub słupie (za wąski lub za mały na pomieszczenie) — kliknij wewnątrz pomieszczenia.",
+  "roomname::Room": "Pomieszczenie"
 }

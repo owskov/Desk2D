@@ -4444,5 +4444,7 @@
   "option::Name…": "Ad…",
   "option::Opening width…": "Açıklık genişliği…",
   "option::Done (Enter)": "Bitir (Enter)",
-  "option::Use outline area": "Sınır alanını kullan"
+  "option::Use outline area": "Sınır alanını kullan",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Bu nokta bir duvarın veya kolonun içinde (oda için çok dar veya çok küçük) — odanın içine tıklayın.",
+  "roomname::Room": "Oda"
 }

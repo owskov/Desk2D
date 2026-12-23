@@ -4399,5 +4399,7 @@
   "option::Name…": "Nome…",
   "option::Opening width…": "Largura de abertura…",
   "option::Done (Enter)": "Concluir (Enter)",
-  "option::Use outline area": "Usar área do contorno"
+  "option::Use outline area": "Usar área do contorno",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este ponto está dentro de uma parede ou pilar (demasiado estreito ou pequeno para uma sala) — clique dentro da sala.",
+  "roomname::Room": "Sala"
 }

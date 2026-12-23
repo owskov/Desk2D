@@ -4399,5 +4399,7 @@
   "option::Name…": "Namn…",
   "option::Opening width…": "Öppningsbredd…",
   "option::Done (Enter)": "Klart (Enter)",
-  "option::Use outline area": "Använd konturens area"
+  "option::Use outline area": "Använd konturens area",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punkten ligger i en vägg eller pelare (för smal eller för liten för ett rum) — klicka inuti rummet.",
+  "roomname::Room": "Rum"
 }

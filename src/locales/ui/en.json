@@ -4399,5 +4399,7 @@
   "option::Name…": "Name…",
   "option::Opening width…": "Opening width…",
   "option::Done (Enter)": "Done (Enter)",
-  "option::Use outline area": "Use outline area"
+  "option::Use outline area": "Use outline area",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.",
+  "roomname::Room": "Room"
 }

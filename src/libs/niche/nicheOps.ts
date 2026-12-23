@@ -2011,6 +2011,8 @@ export interface RoomTagResult {
   openEnds?: Point2D[];
   /** No room: the click is inside a wall opening (between the two wall faces), not in a room */
   inOpening?: boolean;
+  /** No room: the closed area around the click is too narrow or too small for a room (inside a wall or a column) */
+  inWall?: boolean;
 }
 
 /** Widest door/wall opening ROOMTAG closes by default: a single door incl. its frame (10M = 1010 mm). */
@@ -2190,6 +2192,12 @@ export function createRoomAreaTag(
   const found = detectRoomAt(doc, seedPt, maxOpening);
   if (!found.loops) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, gaps: found.gaps, openEnds: found.openEnds, inOpening: found.inOpening };
+  }
+  // A closed band between two wall faces, or the inside of a column, is no room: at most 400 mm wide or under 0.5 m²
+  const perMm = 1 / mmPerUnit(doc.settings.units);
+  const netArea = Math.abs(polygonArea(found.loops[0])) - found.loops.slice(1).reduce((sum, l) => sum + Math.abs(polygonArea(l)), 0);
+  if (roomLabelPoint(found.loops, seedPt).clearance <= 200 * perMm || netArea < 0.5e6 * perMm * perMm) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, inWall: true };
   }
   return { ...stampRoomTag(doc, found.loops, seedPt, roomName, options), openings: found.openings };
 }

@@ -4445,5 +4445,7 @@
   "option::Name…": "名称…",
   "option::Opening width…": "洞口宽度…",
   "option::Done (Enter)": "完成 (Enter)",
-  "option::Use outline area": "使用轮廓面积"
+  "option::Use outline area": "使用轮廓面积",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "此点位于墙或柱内（作为房间太窄或太小）— 请在房间内单击。",
+  "roomname::Room": "房间"
 }

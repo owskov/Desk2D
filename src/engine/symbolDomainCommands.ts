@@ -24,6 +24,7 @@ import {
   resolveCommandName,
   roomTagLine,
   roomTagSentence,
+  trUi,
 } from '@core/index';
 import {
   autoNumberWireNets,
@@ -96,8 +97,13 @@ function useDecimalComma(): boolean {
   }
 }
 
+/** The room name used until the user types one, in the app language ("Rum", "Estancia", "Raum" …). */
 function defaultRoomName(): string {
-  return useDecimalComma() ? 'Rum' : 'Room';
+  try {
+    return trUi('Room', readAppLanguage(), 'roomname');
+  } catch {
+    return 'Room';
+  }
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -401,6 +407,7 @@ function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocum
     const limit = roomLength(widthMm / mmPerUnit(units), units);
     let why: string;
     if (res.inOpening) why = roomTagSentence('inOpening');
+    else if (res.inWall) why = roomTagSentence('inWall');
     else if (gaps.length > 0) {
       const wide = gaps.filter((g) => g.width > opts.maxOpening + 1e-9);
       if (wide.length === 0) why = roomTagSentence('gapOdd', { width: widths(gaps) });

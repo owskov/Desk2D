@@ -4399,5 +4399,7 @@
   "option::Name…": "Nom…",
   "option::Opening width…": "Largeur d’ouverture…",
   "option::Done (Enter)": "Terminer (Entrée)",
-  "option::Use outline area": "Utiliser l’aire du contour"
+  "option::Use outline area": "Utiliser l’aire du contour",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ce point se trouve dans un mur ou un poteau (trop étroit ou trop petit pour une pièce) — cliquez à l’intérieur de la pièce.",
+  "roomname::Room": "Pièce"
 }

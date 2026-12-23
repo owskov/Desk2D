@@ -23,6 +23,7 @@ export const ROOMTAG_TEXT = {
   gapOff: 'The opening marked on the drawing ({width}) is not closed because Opening width is 0: choose Opening width (W), or close it with a wall or line.',
   gapOdd: 'The gap marked on the drawing ({width}) is not between two wall ends: close it with a wall or line.',
   inOpening: 'This point is inside a wall opening, not in a room — click inside the room.',
+  inWall: 'This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.',
   nameSet: 'Room name set to "{name}". Click inside the room.',
   widthSet: 'Openings up to {width} are now closed along the wall face.',
   widthOff: 'Openings are no longer closed: a room must be closed by walls/lines.',

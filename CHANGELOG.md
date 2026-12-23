@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Room Tag (ROOMTAG) finds a room across its door openings, whether the opening is a gap between wall lines, an MLINE gap or a Wall Opening cut. Openings up to 1200 mm are closed along the wall face (Opening width… / W changes it), the area stops at the wall face, the tag also shows the perimeter, and the closed openings are marked in green. When a room cannot be closed, the gap or the open wall ends are marked on the drawing with a Zoom button, an open area is never tagged, and every Room Tag prompt and message is shown in the app language.
+- Room Tag (ROOMTAG) finds a room across its door openings, whether the opening is a gap between wall lines, an MLINE gap or a Wall Opening cut. Openings up to 1200 mm are closed along the wall face (Opening width… / W changes it), the area stops at the wall face, the tag also shows the perimeter, and the closed openings are marked in green. When a room cannot be closed, the gap or the open wall ends are marked on the drawing with a Zoom button, an open area, a wall band or a column is never tagged, and every Room Tag prompt and message, and the default room name, is shown in the app language.
 
 ## [1.0.0-beta.35] - 2026-12-22
 

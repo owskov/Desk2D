@@ -4399,5 +4399,7 @@
   "option::Name…": "Nombre…",
   "option::Opening width…": "Ancho de hueco…",
   "option::Done (Enter)": "Terminar (Enter)",
-  "option::Use outline area": "Usar área del contorno"
+  "option::Use outline area": "Usar área del contorno",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este punto está dentro de un muro o un pilar (demasiado estrecho o pequeño para una estancia) — haga clic dentro de la estancia.",
+  "roomname::Room": "Estancia"
 }

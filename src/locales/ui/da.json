@@ -4436,5 +4436,7 @@
   "option::Name…": "Navn…",
   "option::Opening width…": "Åbningsbredde…",
   "option::Done (Enter)": "Afslut (Enter)",
-  "option::Use outline area": "Brug omridsets areal"
+  "option::Use outline area": "Brug omridsets areal",
+  "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en væg eller søjle (for smal eller for lille til et rum) — klik inde i rummet.",
+  "roomname::Room": "Rum"
 }
