@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The app language now covers many more messages in all 13 UI languages: command runner results, JOIN and nearby edit commands, Undo/Redo history lines, PDF plot lines, CAM Studio (counts in the singular and plural, the whole Cutter option, Bit and Machine selects with their own row), PURGE results and details, save and export messages, hidden-object DWG dialogs, Compare, Laser Clean history, studio and result bar texts, the fixed DWG palette, the damaged-drawing notice and the error-report banner after a failed open, the "Opened" history line, the locked-layer note in Properties, and Quick setup and the usage statistics settings.
+- The file studio (BatchFileStudio) shows its save and close texts with the right singular and plural, its feedback button and the DXF reader's unit messages in the app language.
 - The Scripts panel's tab hints, example names and the Run LISP / Run JavaScript buttons are shown in the app language.
 - F1 Help names the Ribbon tabs, groups, buttons and dialog buttons as they appear in each language, keeps translated guide lines in Core mode, and describes what Skip and Esc keep in Quick setup. Closing Quick setup with Escape keeps the chosen language.
 - DXF and DWG: per-dimension DSTYLE overrides are applied on open and kept on save. SVG import keeps tspan lines and inherits the text size from groups.
