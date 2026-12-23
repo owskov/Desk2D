@@ -955,27 +955,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               )}
             </div>
 
-            {/* Floor plan: walls, doors/windows, openings and room tags in the order an architect uses them. */}
-            <div className="ribbon-group ribbon-floor-plan" data-testid="ribbon-group-floor-plan">
-              <div className="ribbon-group-body">
-                <ToolBtn cmd="MLINE" label="Wall" icon="WALL" large
-                  title="Draw walls as a double line (MLINE): type W and the wall thickness, e.g. 150, then click the corners; C closes the room" />
-                {feat('symbol_library') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="TOOLPALETTES" label="Door / Window" icon="DOORSYMBOL"
-                      title="Open the Symbol Library on Doors & Windows and place a door or window on the wall"
-                      onClick={() => {
-                        requestSymbolLibraryCategory('Architectural');
-                        onRunCommand('TOOLPALETTES');
-                      }} />
-                    <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
-                  </div>
-                )}
-              </div>
-              <div className="ribbon-group-title">{tr("Floor Plan")}</div>
-            </div>
-
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
@@ -1016,6 +995,27 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <RibbonSlideOut title={tr("Modify · PowerScale")} testId="ribbon-powerscale" hint={da ? 'Vælg to punkter, og angiv den faktiske afstand mellem dem' : 'Pick two points and enter their true distance'}>
                 <ToolBtn cmd="CALIBRATE" label="PowerScale" icon="SCALE" title="Scale selected objects using two reference points and a known distance (POWERSCALE)" />
               </RibbonSlideOut>
+            </div>
+
+            {/* Floor plan: walls, doors/windows, openings and room tags in the order an architect uses them. After Modify, so Draw and Modify stay whole at the left end. */}
+            <div className="ribbon-group ribbon-floor-plan" data-testid="ribbon-group-floor-plan">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="MLINE" label="Wall" icon="WALL" large
+                  title="Draw walls as a double line (MLINE): type W and the wall thickness, e.g. 150, then click the corners; C closes the room" />
+                {feat('symbol_library') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="TOOLPALETTES" label="Door / Window" icon="DOORSYMBOL"
+                      title="Open the Symbol Library on Doors & Windows and place a door or window on the wall"
+                      onClick={() => {
+                        requestSymbolLibraryCategory('Architectural');
+                        onRunCommand('TOOLPALETTES');
+                      }} />
+                    <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                  </div>
+                )}
+              </div>
+              <div className="ribbon-group-title">{tr("Floor Plan")}</div>
             </div>
 
             <div className="ribbon-group">

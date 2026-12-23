@@ -135,8 +135,16 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   docked = false,
   autoFocusSearch = false,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const units = doc.settings.units;
+  // Built-in symbol names in the UI language ("symbol::" keys). Names of the user's own blocks stay as typed.
+  const symbolTitle = (item: ExpandedSymbolItem): string => {
+    const { title } = splitSymbolNameAndSize(item.name);
+    if (item.category === 'Custom') return title;
+    const key = `symbol::${title}`;
+    const hit = tr(key);
+    return hit === key ? title : hit;
+  };
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState<string[]>(() => readStarred());
   const [recent, setRecent] = useState<string[]>(() => readRecent());
@@ -167,18 +175,26 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
   const hasQuery = query.trim() !== '';
 
-  const allStatic = useMemo(() => searchSymbolLibrary(query, 'All', doc.paletteFolders), [query, doc.paletteFolders]);
+  const allStatic = useMemo(() => {
+    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders);
+    const q = query.trim().toLowerCase();
+    if (!q || lang === 'en') return hits;
+    // Also find built-in symbols by their translated name ("puerta", "Tür").
+    const found = new Set(hits.map((it) => it.id));
+    const translated = searchSymbolLibrary('', 'All', doc.paletteFolders)
+      .filter((it) => !found.has(it.id) && it.category !== 'Custom' && symbolTitle(it).toLowerCase().includes(q));
+    return [...hits, ...translated];
+  }, [query, doc.paletteFolders, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const isoSearch = useMemo(
     () => searchParametricStandardParts(query, { size: isoSize, view: isoView, lengthMm: isoLen }),
     [query, isoSize, isoView, isoLen],
   );
 
   const toTile = (item: ExpandedSymbolItem): Tile => {
-    const { title } = splitSymbolNameAndSize(item.name);
     const size = describeSymbolSize(item, units, sizeFactor);
     return {
       id: item.id,
-      title,
+      title: symbolTitle(item),
       subtitle: item.category === 'Custom' ? 'My block · drawing units' : item.category,
       block: item.block,
       nativeUnit: item.nativeUnit,
@@ -207,7 +223,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     [isoSearch, units, sizeFactor],
   );
 
-  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
@@ -586,7 +602,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             type="button"
             className="mini-btn"
             data-testid={`symbol-palette-tool-${t.cmd.toLowerCase()}`}
-            title={t.title}
+            title={tr(t.title)}
             onClick={() => onRunCommand(t.cmd)}
           >
             {tr(t.label)}
