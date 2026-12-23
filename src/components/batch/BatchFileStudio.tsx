@@ -35,6 +35,7 @@ import {
   isBatchItemSaveable,
   sortBatchItems,
   summarizeBatch,
+  countUnsavedOutput,
   uniquifyBatchFileNames,
   type BatchItem,
   type BatchOutputNaming,
@@ -987,7 +988,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const itemVerb = operation.itemVerb ?? 'processed';
   // Unsaved work = saveable output, or notes typed on rows that are still processing.
   const notedCount = items.filter((it) => Boolean(it.note?.trim())).length;
-  const outputUnsaved = summary.saveable > 0 && editRev > lastSaveRev;
+  // Only files without a current save count: a file marked "✓ saved" is not unsaved work.
+  const unsavedOutputCount = useMemo(() => countUnsavedOutput(items, canSave), [items, canSave]);
+  const outputUnsaved = unsavedOutputCount > 0 && editRev > lastSaveRev;
   const notesUnsaved = notedCount > 0 && noteRev > notesSavedRev;
   // Unsaved work = output not saved since the last change, or notes not yet in a written report.
   const unsaved = outputUnsaved || notesUnsaved;
@@ -2516,7 +2519,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   ? __tr("Closing cancels the pending download.")
                   : __tr("A save is still running — closing stops it (files already written stay in the folder).")
                 : outputUnsaved
-                  ? unsavedCloseText('output', summary.saveable, itemVerb, lang)
+                  ? unsavedCloseText('output', unsavedOutputCount, itemVerb, lang)
                   : unsavedCloseText('notes', notedCount, itemVerb, lang)}{' '}
               {__tr("Close anyway?")}
             </span>
