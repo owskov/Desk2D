@@ -20,6 +20,9 @@ type Case = [string, (lang: AppLanguage) => string, (lang: Bi) => string];
 const cases: Case[] = [];
 const add = (name: string, next: (lang: AppLanguage) => string, old: (lang: Bi) => string) => cases.push([name, next, old]);
 const counts = [1, 2, 3];
+// oversaet-cam-s-rest: the CAM texts that wrote "(s)" have a singular key for 1, so English reads "1 outline" /
+// "2 outlines" instead of "outline(s)", and three Danish texts word 1 in the singular.
+const s = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 // ---- CAM Studio ------------------------------------------------------------------------------------------------
 const holeLabel = (n: number, lang: Bi) => pick(lang, n === 1 ? 'hole' : 'holes', n === 1 ? 'hul' : 'huller');
@@ -29,7 +32,7 @@ const units = 'mm';
 const toolDiaDoc = 6;
 for (const n of counts) {
   add(`moved ${n}`, (l) => cam.camMovedBordersText(n, l), (l) => pick(l,
-    `Moved ${n} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.`,
+    `Moved ${n} border ${s(n, 'outline', 'outlines')} to layer DEFPOINTS (never cut). The parts inside are now parts.`,
     `${n === 1 ? 'Pladerammen er flyttet' : `${n} pladerammer er flyttet`} til DEFPOINTS. De indre omrids skæres nu som emner.`));
   add(`interference ${n}`, (l) => cam.camInterferenceText(n, l), (l) => pick(l,
     `${n} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).`,
@@ -38,35 +41,35 @@ for (const n of counts) {
     `${n} kerf toolpath${n === 1 ? ' is' : 's are'} out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.`,
     `Omridset er ændret for ${n} ${n === 1 ? 'kompenseret bane' : 'kompenserede baner'}. Beregn banerne igen i trin 3.`));
   add(`missing ${n}`, (l) => cam.camMissingKerfText(n, l), (l) => pick(l,
-    `${n} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`,
-    `Der mangler kompenserede baner til ${n} omrids. Beregn banerne igen i trin 3.`));
+    `${n} ${s(n, 'outline has', 'outlines have')} no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`,
+    `Der mangler ${s(n, 'en kompenseret bane', 'kompenserede baner')} til ${n} omrids. Beregn banerne igen i trin 3.`));
   add(`drill cycle ${n}`, (l) => cam.camChooseDrillCycleText(n, l), (l) => pick(l,
     `The selection holds ${n} drill point${n === 1 ? ': choose a Drill cycle (G81 / G83) in step 4 to drill it' : 's: choose a Drill cycle (G81 / G83) in step 4 to drill them'}.`,
     `Der er valgt ${n} ${n === 1 ? 'borepunkt' : 'borepunkter'}. Vælg en borecyklus (G81 eller G83) i trin 4.`));
   add(`skipped ${n}`, (l) => cam.camSkippedNarrowText(n, l), (l) => pick(l,
-    `${n} outline(s) narrower than the cutter are NOT in the file.`,
+    `${n} ${s(n, 'outline', 'outlines')} narrower than the cutter ${s(n, 'is', 'are')} NOT in the file.`,
     `${n} omrids er smallere end fræseren og er udeladt.`));
   add(`drilled ${n}`, (l) => cam.camDrilledText(n, 'G81', l), (l) => pick(l,
-    `${n} round hole(s) the bit size (±0.5 %) are drilled (G81).`,
-    `Runde huller med borets diameter (±0,5 %) bores med G81. Antal huller: ${n}.`));
+    `${n} round ${s(n, 'hole', 'holes')} the bit size (±0.5 %) ${s(n, 'is', 'are')} drilled (G81).`,
+    n === 1 ? '1 hul med borets diameter (±0,5 %) bores med G81.' : `Runde huller med borets diameter (±0,5 %) bores med G81. Antal huller: ${n}.`));
   add(`scope drilled ${n}`, (l) => cam.camScopeDrilledText(n, 'G83', l), (l) => pick(l,
-    `${n} round hole(s) the bit size (±0.5 %) are drilled (G83).`,
+    `${n} round ${s(n, 'hole', 'holes')} the bit size (±0.5 %) ${s(n, 'is', 'are')} drilled (G83).`,
     `${n} ${holeLabel(n, l)} med borets diameter (±0,5 %) bores med G83.`));
   add(`no toolpaths ${n}`, (l) => cam.camNoToolpathsText(n, 3, units, l), (l) => pick(l,
-    `No toolpaths made: ${n} outline(s) are narrower than the 3 ${units} cutter. Use a smaller cutter, or widen them.`,
-    `${n} omrids er smallere end værktøjet på 3 ${units}. Brug et mindre værktøj, eller gør omridsene bredere.`));
+    `No toolpaths made: ${n} ${s(n, 'outline is', 'outlines are')} narrower than the 3 ${units} cutter. Use a smaller cutter, or widen ${s(n, 'it', 'them')}.`,
+    `${n} omrids er smallere end værktøjet på 3 ${units}. Brug et mindre værktøj, eller gør ${s(n, 'omridset', 'omridsene')} bredere.`));
   add(`exact fit ${n}`, (l) => cam.camExactFitNote(n, l), (l) => pick(l,
-    ` ${n} outline(s) with a slot, notch or hole exactly the cutter width are cut as an exact fit.`,
+    ` ${n} ${s(n, 'outline', 'outlines')} with a slot, notch or hole exactly the cutter width ${s(n, 'is', 'are')} cut as an exact fit.`,
     ` ${n} omrids har en åbning med samme bredde som værktøjet og skæres med præcis pasning.`));
   for (const camDrill of ['none', 'G81']) {
     add(`too narrow ${n} ${camDrill}`, (l) => cam.camTooNarrowNote(n, camDrill !== 'none', l), (l) => pick(l,
-      ` ${n} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them${
+      ` ${n} ${s(n, 'outline is', 'outlines are')} narrower than the cutter and ${s(n, 'gets', 'get')} no toolpath — ${s(n, 'it is', 'they are')} left out of the cut. Use a smaller cutter for ${s(n, 'it', 'them')}${
         camDrill === 'none' ? '' : ' (round holes the bit size, ±0.5 %, are drilled)'
       }.`,
       ` ${n} omrids er udeladt, fordi værktøjet er for bredt. Brug et mindre værktøj${camDrill === 'none' ? '' : '. Runde huller med borets diameter (±0,5 %) bores'}.`));
   }
   add(`rounded ${n}`, (l) => cam.camRoundedNote(n, l), (l) => pick(l,
-    ` ${n} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).`,
+    ` ${n} ${s(n, 'outline has', 'outlines have')} an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).`,
     ` Værktøjets radius afrunder hjørner eller kurver i ${n} omrids. Brug Fræsehjørner til indvendige hjørner, hvor et firkantet stykke skal passe.`));
   // The two kerf messages below now word 1 in the singular (oversaet-cam-smaafejl), so they no longer read exactly
   // as the old inline text when a count is 1.
@@ -129,7 +132,7 @@ for (const paths of counts) for (const passes of [1, 2]) for (const onTheLine of
     add(`gcode ${paths} ${passes} ${arcCount}`, (l) => cam.camGcodeExportedText('GRBL', 'G21 mm', paths, passes, arcCount, l), (l) => pick(l,
       `Exported GRBL G-code (G21 mm): ${formatToolpathCount(paths, passes)}`,
       `GRBL G-kode eksporteret (G21 mm) med ${paths} ${paths === 1 ? 'bane' : 'baner'} i ${passes} gennemløb`,
-    ) + (arcCount > 0 ? pick(l, `, ${arcCount} G2/G3 arc move(s).`, ` og ${arcCount} ${arcCount === 1 ? 'G2/G3-bue' : 'G2/G3-buer'}.`) : '.'));
+    ) + (arcCount > 0 ? pick(l, `, ${arcCount} G2/G3 arc ${s(arcCount, 'move', 'moves')}.`, ` og ${arcCount} ${arcCount === 1 ? 'G2/G3-bue' : 'G2/G3-buer'}.`) : '.'));
   }
 }
 add('parts on the line', (l) => cam.camPartsOnTheLineText(cam.camOnTheLineText(toolDiaDoc, units, l), l),
@@ -138,8 +141,8 @@ add('gcode blocked', (l) => cam.camGcodeBlockedText('reason', l), (l) => pick(l,
 add('export blocked', (l) => cam.camExportBlockedText('reason', l), (l) => pick(l, 'Export blocked: reason', 'Eksport stoppet. reason'));
 for (const size of counts) for (const kerfCount of [0, 1]) for (const skip of [0, 1, 2]) {
   add(`cut file ${size} ${kerfCount} ${skip}`, (l) => cam.camCutFileExportedText(size, 'DXF', kerfCount > 0, units, skip, l), (l) => pick(l,
-    `Exported ${size} cut path(s) as DXF${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
-      skip > 0 ? `; ${skip} outline(s) narrower than the cutter are NOT in the file` : ''
+    `Exported ${size} cut ${s(size, 'path', 'paths')} as DXF${kerfCount > 0 ? ' (kerf-compensated toolpaths)' : ' (on the line — apply step 3 first for a true-size cut)'} in ${units}${
+      skip > 0 ? `; ${skip} ${s(skip, 'outline', 'outlines')} narrower than the cutter ${s(skip, 'is', 'are')} NOT in the file` : ''
     }. Load it in your laser / plasma software.`,
     `Eksporterede ${size} ${size === 1 ? 'skærebane' : 'skærebaner'} som DXF i ${units} ${kerfCount > 0 ? 'med snitkompensation' : 'langs omridset. Brug trin 3 for at bevare emnernes mål'}.${
       skip > 0 ? ` ${skip} omrids er smallere end værktøjet og er udeladt.` : ''

@@ -30,10 +30,10 @@ import {
 } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 import {
-  camAddedHolesText, camBorderWarningText, camChooseDrillCycleText, camCompensationNoteText, camCutFileExportedText,
+  camAddedHolesText, camBordersMovedLog, camBorderWarningText, camChooseDrillCycleText, camCompensationNoteText, camCutFileExportedText,
   camDoubleCompText, camDrilledText, camExactFitNote, camExportBlockedText, camFileKerfWidthText, camGcodeBlockedText,
   camGcodeExportedText, camHiddenKerfText, camInterferenceText, camKerfLayerHintText, camKerfReadyText, camKerfRemovedText,
-  camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
+  camKerfCompLog, camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
   camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
   camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
   camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
@@ -339,7 +339,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const moveBordersToDefpoints = (ids: string[]) =>
     onApplyDoc(
       (d) => ({ ...moveToDefpoints(d, ids), modifiedAt: new Date().toISOString() }),
-      `CNC / CAM: moved ${ids.length} sheet border outline(s) to layer DEFPOINTS — the parts inside are cut as parts again.`,
+      camBordersMovedLog(ids.length),
       undefined,
       (applied) => {
         if (mountedRef.current && applied) setCamMsg(camMovedBordersText(ids.length, uiLang));
@@ -661,7 +661,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
         : '';
     onApplyDoc(
       (d) => ({ ...applyKerfToolpathPlan(d, plan), modifiedAt: new Date().toISOString() }),
-      `KERFCOMP: ${res.outerCompensated} outer + ${res.innerCompensated} hole toolpath(s) offset by ±${(width / 2).toFixed(3)} ${units} on layer ${CAM_KERF_LAYER}.`,
+      camKerfCompLog(res.outerCompensated, res.innerCompensated, width, units, CAM_KERF_LAYER),
       undefined,
       (applied) => {
         if (!mountedRef.current) return;
