@@ -11598,7 +11598,9 @@ div.ribbon-smart-wide {
 .export-cleanup ul { margin: 4px 0; padding-left: 18px; }
 .export-cleanup > :is(strong,div,label) { width:100%; overflow-wrap:anywhere; line-height:1.45; }
 
-@media (max-width: 720px) { .cad-doc-tabs-actions .startup-blank { display: none; } }
+.startup-choice { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.startup-choice-hint { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+@media (max-width: 720px) { .cad-doc-tabs-actions .startup-choice { display: none; } }
 
 .drawing-versions {
   color: var(--text-main);
