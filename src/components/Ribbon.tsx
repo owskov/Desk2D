@@ -353,6 +353,8 @@ interface RibbonProps {
   hiddenRibbonTabs?: readonly RibbonTabId[];
   onUpdateHiddenRibbonTabs?: (hiddenTabs: RibbonTabId[]) => void;
   quickMeasureActive: boolean;
+  /** Academy Mode (Preview) is on: the View → Academy button shows as active. */
+  academyMode?: boolean;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   onRunCommand: (cmd: string) => void;
@@ -1605,6 +1607,24 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </RibbonHintButton>
                 {feat('compare_data_qa') && (
                   <ToolBtn cmd="TRACE" label="Review Trace" icon="REVCLOUD" large onClick={() => props.onOpenDialog('trace')} />
+                )}
+                {feat('academy_mode') && (
+                  <ToolBtn
+                    cmd="ACADEMY"
+                    label={trBi('Academy', 'Academy', props.uiLang)}
+                    icon="ACADEMY"
+                    large
+                    open={Boolean(props.academyMode)}
+                    desc={trBi(
+                      props.academyMode
+                        ? 'Academy Mode is on: each command you start shows its short video on the right. Click to turn it off.'
+                        : 'Turn on Academy Mode: each command you start shows its short video on the right (Preview).',
+                      props.academyMode
+                        ? 'Academy Mode er slået til: hver kommando, du starter, viser sin korte film til højre. Klik for at slå den fra.'
+                        : 'Slå Academy Mode til: hver kommando, du starter, viser sin korte film til højre (Preview).',
+                      props.uiLang,
+                    )}
+                  />
                 )}
                 <div className="ribbon-col">
                   <ToolBtn cmd="ISOLATEOBJECTS" label="Isolate" icon="LAYER" />

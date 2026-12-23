@@ -1134,6 +1134,7 @@ export interface CommandActionResult {
     | 'toggleLanguage'
     | 'oops'
     | 'toggleQuickMeasure'
+    | 'toggleAcademy'
     | 'layUniso'
     | 'copyClip'
     | 'cutClip'

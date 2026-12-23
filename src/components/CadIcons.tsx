@@ -447,6 +447,14 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <rect x="6" y="13" width="12" height="8" fill="#161b24" />
         </svg>
       );
+    case 'ACADEMY':
+      return (
+        <svg {...s}>
+          <rect x="3" y="5" width="18" height="12" rx="1.5" />
+          <polygon points="10,8.5 15,11 10,13.5" stroke={accent} fill={accent} />
+          <path d="M8 20h8" />
+        </svg>
+      );
     case 'UNDO':
       return (
         <svg {...s}>

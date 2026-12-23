@@ -266,6 +266,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // VIEW, INQUIRY & ANALYSIS v3
   { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
+  { name: 'ACADEMY', aliases: ['ACADEMYMODE', 'LEARNINGMODE'], label: 'Academy Mode', category: 'view', description: 'Turn Academy Mode on or off: the short guide video for each command you start appears in a collapsible panel on the right (Preview)' },
   { name: 'MEASUREGEOM', aliases: ['MEA', 'QMEASURE'], label: 'Quick Measure', category: 'inquiry', description: 'Toggle dynamic hover distance & angle measurement overlay' },
   { name: 'DWGCOMPARE', aliases: ['COMPARE'], label: 'DWG Compare', category: 'inquiry', description: 'Visually compare current drawing with another DWG/DXF/F2D revision' },
   { name: 'DATAEXTRACTION', aliases: ['DX', 'ATTEXT'], label: 'Parts List (BOM)', category: 'inquiry', description: 'Parts list / BOM: grouped rows with quantities and attribute columns, as CSV or a table placed on the canvas' },

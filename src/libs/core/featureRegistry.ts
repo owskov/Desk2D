@@ -48,7 +48,8 @@ export type FeatureGroupId =
   | 'dxf_engrave_filename'
   | 'view_drafting_aids'
   | 'dxf_laser_cleanup'
-  | 'ai_laser_studio';
+  | 'ai_laser_studio'
+  | 'academy_mode';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -416,6 +417,17 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
     ribbonTabs: ['insert', 'tools'],
+  },  {
+    id: 'academy_mode',
+    label: 'Academy Mode (Command Videos)',
+    summary: 'While you work, a collapsible panel on the right shows the short guide video for the command you start from the Ribbon or the command line. Only the self-hosted poster is shown; YouTube opens in your browser when you click Play.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/academy_mode.mjs',
+    commands: ['ACADEMY'],
+    primaryCommands: ['ACADEMY'],
+    ribbonTabs: ['view'],
   },
 ];
 

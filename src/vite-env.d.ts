@@ -16,3 +16,9 @@ declare const __FREE2DCAD_APP_VERSION__: string;
 declare const __DESK2D_BUILD_ID__: string;
 declare const __FREE2DCAD_TEST_HOOKS__: boolean;
 declare const __FREE2DCAD_MUTANT_HARNESS__: boolean;
+
+/** Academy Mode posters (vite.config.ts `academyPosters`): Help video slug → self-hosted 640 px poster URL. */
+declare module 'virtual:desk2d-academy-posters' {
+  const posters: Readonly<Record<string, { readonly src: string; readonly ratio: number }>>;
+  export default posters;
+}
