@@ -32,6 +32,7 @@ export type FeatureGroupId =
   | 'experimental_ai'
   | 'core_drafting'
   | 'nesting_2d'
+  | 'nesting_remnant'
   | 'parametric_constraints'
   | 'cam_nesting'
   | 'split_parts'
@@ -160,6 +161,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     flowDoc: 'test-lab/e2e/08-cad-workflows-e2e.mjs',
     commands: ['NEST'],
     primaryCommands: ['NEST'],
+    ribbonTabs: ['tools', 'output'],
+  },
+  {
+    id: 'nesting_remnant',
+    label: 'Remnant Nesting',
+    summary: 'Nest parts inside a leftover plate: pick any closed outline on the canvas (skewed offcut, L-shape, sheet with holes) as the sheet, with edge margin, kerf, rotation and cut-outs kept free.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/nesting_remnant.mjs',
+    commands: ['NESTREMNANT'],
+    primaryCommands: ['NESTREMNANT'],
     ribbonTabs: ['tools', 'output'],
   },
   {

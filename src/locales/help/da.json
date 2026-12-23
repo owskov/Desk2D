@@ -849,6 +849,35 @@
         "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Anvend på tegning."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nest på en pladerest (NESTREMNANT)",
+      "summary": "Brug en pladerest som råplade: vælg en lukket kontur på tegningen (en skæv rest, en L-formet rest eller en plade med huller), og nest emner inden for den med kantmargen, gab, snitkompensation og rotation.",
+      "keywords": [
+        "pladerest",
+        "rest",
+        "restplade",
+        "affald",
+        "plade",
+        "nest",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "margen",
+        "snitkompensation"
+      ],
+      "steps": [
+        "Slå Indstillinger -> Vis Preview / eksperimentelle funktioner til, og klik på Output -> Nest på pladerest (eller skriv NESTREMNANT).",
+        "Klik på pladerestens kontur på tegningen, eller klik inde i den. Er objekter allerede valgt, er den største valgte lukkede kontur pladeresten, og de øvrige valgte objekter er emnerne.",
+        "Nesting-studiet åbner med Nest på: Pladerest. Lukkede konturer inde i pladeresten (huller, tidligere udskæringer) holdes fri. Indstil antal, Gab, Margen og Snitkomp. som normalt.",
+        "Tjek forhåndsvisningen og tallet Pladerest brugt, og klik på Overfør til tegning: emnerne placeres på selve pladeresten i ét fortryd-trin."
+      ],
+      "tips": [
+        "Margenen måles vinkelret på hver kant af pladeresten og hver udskæring, så skrå og buede kanter får samme afstand som lige kanter.",
+        "En åben kontur forklares i studiet. Mangler kun det lukkende stykke, retter Luk konturen det med ét klik. Brug Vælg objekter på tegningen -> for at vælge en anden pladerest uden at miste dine indstillinger.",
+        "Emner, der ikke passer, står som ikke placeret med årsagen. Pladeresten bliver aldrig suppleret med ekstra plader."
+      ]
+    },
     "engrave-file-name": {
       "title": "Gravér filnavn i DXF-emner (ENGRAVETEXT)",
       "summary": "Sæt filnavnet, en del af det eller fritekst ind i hvert emne som enkeltstregs-graveringstekst på eget lag og penfarve — for den åbne tegning eller en batch på 100+ DXF-filer, gennemgået fil for fil før noget gemmes.",

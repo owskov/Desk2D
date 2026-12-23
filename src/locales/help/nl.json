@@ -870,6 +870,33 @@
         "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Toepassen op tekening."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nesten op een restplaat (NESTREMNANT)",
+      "summary": "Gebruik een restplaat als plaat: kies een gesloten omtrek op het canvas (een scheve rest, een L-vormige rest of een plaat met gaten) en nest onderdelen erin met randmarge, tussenruimte, zaagsnede en rotatie.",
+      "keywords": [
+        "restplaat",
+        "rest",
+        "restmateriaal",
+        "plaat",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "marge",
+        "zaagsnede"
+      ],
+      "steps": [
+        "Zet Instellingen -> Preview- / experimentele functies tonen aan en klik op Uitvoer -> Nesten op restplaat (of typ NESTREMNANT).",
+        "Klik op de omtrek van de restplaat op het canvas, of erbinnen. Zijn er al objecten geselecteerd, dan is de grootste geselecteerde gesloten omtrek de restplaat en zijn de overige geselecteerde objecten de onderdelen.",
+        "De nesting-studio opent met Nesten op: Restplaat. Gesloten omtrekken binnen de restplaat (gaten, eerdere uitsparingen) blijven vrij. Stel aantallen, Tussenruimte, Marge en Zaagsnede in zoals gewoonlijk.",
+        "Controleer het voorbeeld en de waarde Restplaat benut en klik op Toepassen op tekening: de onderdelen worden in één ongedaan-stap op de restplaat zelf geplaatst."
+      ],
+      "tips": [
+        "De marge wordt haaks op elke rand van de restplaat en elke uitsparing gemeten, dus schuine en gebogen randen krijgen dezelfde afstand als rechte.",
+        "Een open omtrek wordt in de studio uitgelegd; ontbreekt alleen het sluitstuk, dan lost Omtrek sluiten dat met één klik op. Gebruik Objecten op canvas kiezen -> om een andere restplaat te kiezen zonder je instellingen te verliezen.",
+        "Onderdelen die niet passen, blijven als niet geplaatst vermeld met de reden. De restplaat wordt nooit aangevuld met extra platen."
+      ]
+    },
     "engrave-file-name": {
       "title": "Bestandsnaam graveren in DXF-onderdelen (ENGRAVETEXT)",
       "summary": "Zet de bestandsnaam, een deel ervan of vrije tekst in elk onderdeel als enkelregelige graveertekst op een eigen laag en penkleur — voor de geopende tekening of een batch van 100+ DXF-bestanden, bestand voor bestand te controleren voordat er iets wordt opgeslagen.",

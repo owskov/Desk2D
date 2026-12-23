@@ -802,6 +802,34 @@
         "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Çizime uygula'ya tıklayın."
       ]
     },
+    "nesting-remnant": {
+      "title": "Artık parçaya yerleştirme (NESTREMNANT)",
+      "summary": "Artık bir levhayı levha olarak kullanın: çizim alanında kapalı bir kontur seçin (eğri bir artık, L biçimli artık veya delikli levha) ve parçaları kenar boşluğu, aralık, kesim aralığı ve döndürmeyle içine yerleştirin.",
+      "keywords": [
+        "artık",
+        "artık parça",
+        "hurda",
+        "levha",
+        "yerleştirme",
+        "nesting",
+        "lazer",
+        "plazma",
+        "cnc",
+        "kenar boşluğu",
+        "kesim aralığı"
+      ],
+      "steps": [
+        "Ayarlar -> Önizleme / deneysel özellikleri göster seçeneğini açın, ardından Çıktı -> Artık parçaya yerleştir düğmesine tıklayın (veya NESTREMNANT yazın).",
+        "Çizim alanında artık parçanın konturuna veya içine tıklayın. Önceden seçili nesneler varsa, seçili en büyük kapalı kontur artık parçadır ve diğer seçili nesneler parçalardır.",
+        "Yerleştirme stüdyosu Yerleştir: Artık parça ile açılır. Artık parça içindeki kapalı konturlar (delikler, önceki kesikler) boş bırakılır. Adetleri, Boşluk, Kenar boşluğu ve Kesim aralığını her zamanki gibi ayarlayın.",
+        "Önizlemeyi ve Artık parça kullanımı değerini kontrol edin, sonra Çizime uygula düğmesine tıklayın: parçalar tek bir geri alma adımıyla artık parçanın kendisine yerleştirilir."
+      ],
+      "tips": [
+        "Kenar boşluğu artık parçanın ve her kesiğin her kenarına dik olarak ölçülür; böylece eğik ve eğri kenarlar düz kenarlarla aynı mesafeyi alır.",
+        "Açık bir kontur stüdyoda açıklanır; yalnızca kapatan parça eksikse Konturu kapat bunu tek tıkla düzeltir. Ayarlarınızı kaybetmeden başka bir artık parça seçmek için Çizim alanında nesneleri seç -> kullanın.",
+        "Sığmayan parçalar nedeniyle birlikte yerleştirilmemiş olarak listelenir. Artık parçaya hiçbir zaman ek levha eklenmez."
+      ]
+    },
     "engrave-file-name": {
       "title": "Dosya adını DXF parçalarına gravürle (ENGRAVETEXT)",
       "summary": "Dosya adını, bir kısmını veya serbest metni her parçanın içine kendi katmanında ve kalem renginde tek çizgili gravür metni olarak yerleştirin — açık çizim veya 100+ DXF dosyasından oluşan bir toplu iş için; hiçbir şey kaydedilmeden önce dosya dosya gözden geçirilir.",

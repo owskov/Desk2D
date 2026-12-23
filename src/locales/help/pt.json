@@ -830,6 +830,34 @@
         "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Aplicar ao desenho."
       ]
     },
+    "nesting-remnant": {
+      "title": "Aninhar numa sobra (NESTREMNANT)",
+      "summary": "Use uma sobra como chapa: selecione um contorno fechado na área de desenho (uma sobra irregular, um resto em L ou uma chapa com furos) e aninhe peças dentro dele com margem da aresta, folga, largura de corte e rotação.",
+      "keywords": [
+        "sobra",
+        "retalho",
+        "resto",
+        "chapa",
+        "aninhamento",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "margem",
+        "largura de corte"
+      ],
+      "steps": [
+        "Ative Definições -> Mostrar funcionalidades de pré-visualização / experimentais e clique em Saída -> Aninhar em sobra (ou escreva NESTREMNANT).",
+        "Clique no contorno da sobra na área de desenho ou dentro dele. Se já houver objetos selecionados, o maior contorno fechado selecionado é a sobra e os restantes objetos selecionados são as peças.",
+        "O estúdio de aninhamento abre com Aninhar em: Sobra. Os contornos fechados dentro da sobra (furos, recortes anteriores) ficam livres. Defina quantidades, Folga, Margem e Largura do corte como habitualmente.",
+        "Verifique a pré-visualização e o valor Sobra aproveitada e clique em Aplicar ao desenho: as peças são colocadas na própria sobra num único passo de anulação."
+      ],
+      "tips": [
+        "A margem é medida na perpendicular a cada aresta da sobra e de cada recorte, por isso as arestas inclinadas e curvas têm a mesma folga que as retas.",
+        "Um contorno aberto é explicado no estúdio; se faltar apenas o troço de fecho, Fechar contorno corrige-o com um clique. Use Selecionar objetos na área de desenho -> para escolher outra sobra sem perder as definições.",
+        "As peças que não cabem ficam listadas como não colocadas, com o motivo. A sobra nunca é complementada com chapas adicionais."
+      ]
+    },
     "engrave-file-name": {
       "title": "Gravar nome do arquivo em peças DXF (ENGRAVETEXT)",
       "summary": "Grave o nome do arquivo, parte dele ou texto livre dentro de cada peça como texto de linha única em sua própria camada e cor de pena — para o desenho aberto ou um lote de mais de 100 arquivos DXF, revisado arquivo por arquivo antes de salvar.",

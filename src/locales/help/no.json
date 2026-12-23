@@ -835,6 +835,33 @@
         "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter ark-DXF per ark eller klikk Bruk på tegning."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nest på en platerest (NESTREMNANT)",
+      "summary": "Bruk en platerest som plate: velg en lukket kontur på tegneflaten (en skjev rest, en L-formet rest eller en plate med hull) og nest deler innenfor den med kantmarg, avstand, snittbredde og rotasjon.",
+      "keywords": [
+        "platerest",
+        "rest",
+        "restplate",
+        "plate",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "marg",
+        "snittbredde"
+      ],
+      "steps": [
+        "Slå på Innstillinger -> Vis forhåndsvisnings- / eksperimentelle funksjoner, og klikk Utdata -> Nest på platerest (eller skriv NESTREMNANT).",
+        "Klikk på platerestens kontur på tegneflaten, eller klikk inne i den. Er objekter allerede valgt, er den største valgte lukkede konturen plateresten, og de andre valgte objektene er delene.",
+        "Nesting-studioet åpnes med Nest på: Platerest. Lukkede konturer inne i plateresten (hull, tidligere utsparinger) holdes fri. Still inn antall, Avstand, Marg og Snittbredde som vanlig.",
+        "Sjekk forhåndsvisningen og verdien Platerest brukt, og klikk Bruk i tegningen: delene plasseres på selve plateresten i ett angre-trinn."
+      ],
+      "tips": [
+        "Margen måles vinkelrett på hver kant av plateresten og hver utsparing, så skrå og buede kanter får samme avstand som rette.",
+        "En åpen kontur forklares i studioet; mangler bare det lukkende stykket, retter Lukk konturen det med ett klikk. Bruk Velg objekter på tegneflaten -> for å velge en annen platerest uten å miste innstillingene.",
+        "Deler som ikke får plass, står som ikke plassert med årsaken. Plateresten blir aldri supplert med ekstra plater."
+      ]
+    },
     "engrave-file-name": {
       "title": "Graver filnavn inn i DXF-deler (ENGRAVETEXT)",
       "summary": "Plasser filnavnet, deler av det eller fritekst inne i hver del som enkeltlinjes graveringstekst på eget lag og egen pennefarge – for den åpne tegningen eller en bunke på 100+ DXF-filer, gjennomgått fil for fil før noe lagres.",

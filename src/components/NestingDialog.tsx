@@ -13,6 +13,7 @@ import {
 import {
   buildCompositeNestDocument,
   buildSheetLocalExportDocument,
+  closeRemnantPolyline,
   disambiguateSourceFileName,
   getDefaultCamParamsForUnits,
   getSheetPresetsForUnits,
@@ -23,8 +24,10 @@ import {
   parseStrictQtyToken,
   prepareAppliedNestEntitiesAndLayers,
   resolveBomPasteRowTargets,
+  resolveNestRemnant,
   resolvePartRotationOverrideAngles,
   type ExtractedNestPart,
+  type NestRemnantResolution,
   type NestedPartPlacement,
   type NestExternalSource,
   type NestGravity,
@@ -64,9 +67,60 @@ export interface NestingDialogProps {
   ) => void;
   onDownloadText: (fileName: string, content: string, mime?: string) => void;
   onClose: () => void;
+  /** Remnant nesting (Preview / Experimental) is on: shows the Stock sheet / Remnant switch. */
+  remnantEnabled?: boolean;
+  /** `remnant:<entityId>` opens with that outline as the sheet; `resume` brings back the settings kept for a canvas pick. */
+  initialTab?: string;
+  /** Close the Studio and pick the remnant outline on the canvas (it reopens with the picked remnant). */
+  onStartRemnantPick?: () => void;
+  /** Undoable drawing repair that is not a nesting result (e.g. closing an open remnant outline). */
+  onRepairDoc?: (updater: (d: CadDocument) => CadDocument, logMsg: string) => void;
 }
 
 type SourceScope = 'selection' | 'all' | 'files-only';
+type SheetSource = 'sheet' | 'remnant';
+
+/** Studio settings kept while the user picks a remnant on the canvas, so the round trip loses nothing. */
+interface NestDialogDraft {
+  docId: string;
+  sheetSource: SheetSource;
+  remnantId: string | null;
+  scope: SourceScope;
+  spacingStr: string;
+  marginStr: string;
+  kerfStr: string;
+  rotationPreset: NestRotationPresetId;
+  quality: NestQuality;
+  gravity: NestGravity;
+  allowPartInHole: boolean;
+  partEnabled: Record<string, boolean>;
+  partQty: Record<string, number>;
+  partRot: Record<string, NestPartRotOverride>;
+}
+let keptDraft: NestDialogDraft | null = null;
+
+/** Plain-language reason (and remedy) for an outline that cannot be used as a remnant. */
+function remnantProblemText(
+  r: Extract<NestRemnantResolution, { ok: false }>,
+  tr: (s: string) => string,
+  units: string,
+  dimPrec: number,
+): string {
+  switch (r.problem) {
+    case 'open':
+      return r.gap !== undefined
+        ? `${tr('The remnant outline is open: its ends are')} ${r.gap.toFixed(dimPrec)} ${units} ${tr('apart. Close it to use it as a sheet.')}`
+        : tr('The remnant outline is not closed (there is a gap between its lines). Join the lines (JOIN) or draw the missing piece, then pick it again.');
+    case 'self-intersecting':
+      return tr('The remnant outline crosses itself, so its inside is not defined. Redraw it as one closed loop, then pick it again.');
+    case 'too-small':
+      return tr('The picked outline is too small to hold any part. Pick the outline of the remnant itself.');
+    case 'not-contour':
+      return tr('That object is not an outline. Pick a closed polyline, circle, ellipse, spline or region.');
+    default:
+      return tr('The picked remnant is no longer in the drawing. Pick its outline again.');
+  }
+}
 
 const PALETTE_COUNT = 10;
 
@@ -180,8 +234,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   onApplyDoc,
   onDownloadText,
   onClose,
+  remnantEnabled = false,
+  initialTab,
+  onStartRemnantPick,
+  onRepairDoc,
 }) => {
   const { tr: __tr, lang } = useUiI18n();
+  // Settings kept for a remnant pick on the canvas come back once, for the same drawing only.
+  const restoredRef = useRef<NestDialogDraft | null | undefined>(undefined);
+  if (restoredRef.current === undefined) {
+    const back = initialTab === 'resume' || initialTab?.startsWith('remnant:');
+    restoredRef.current = back && keptDraft?.docId === doc.id ? keptDraft : null;
+    keptDraft = null;
+  }
+  const restored = restoredRef.current;
+  const initialRemnantId = initialTab?.startsWith('remnant:') ? initialTab.slice('remnant:'.length) : restored?.remnantId ?? null;
   const hw = useMemo(() => detectHardwareCapabilities(), []);
   const presets = useMemo(() => getSheetPresetsForUnits(doc.settings.units), [doc.settings.units]);
   const camDefaults = useMemo(() => getDefaultCamParamsForUnits(doc.settings.units), [doc.settings.units]);
@@ -225,11 +292,35 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Source scope & extraction options
-  const [scope, setScope] = useState<SourceScope>(selectedIds.size > 0 ? 'selection' : 'all');
+  const [scope, setScope] = useState<SourceScope>(restored?.scope ?? (selectedIds.size > 0 ? 'selection' : 'all'));
+
+  // Remnant nesting (Preview): a picked closed outline replaces the stock sheet.
+  const [sheetSource, setSheetSource] = useState<SheetSource>(
+    remnantEnabled && (initialRemnantId || restored?.sheetSource === 'remnant') ? 'remnant' : 'sheet',
+  );
+  const [remnantId, setRemnantId] = useState<string | null>(remnantEnabled ? initialRemnantId : null);
+  const remnantMode = remnantEnabled && sheetSource === 'remnant';
+  const remnant = useMemo(
+    () => (remnantMode && remnantId ? resolveNestRemnant(doc, remnantId) : null),
+    [doc, remnantId, remnantMode],
+  );
+  const remnantOk = remnant?.ok ? remnant : null;
+  /** The remnant's outline and cut-outs are the sheet, never parts. */
+  const remnantEntityIds = useMemo(() => {
+    if (!remnantMode) return null;
+    const ids = new Set<string>(remnantOk?.sourceEntityIds ?? []);
+    if (remnantId) ids.add(remnantId);
+    return ids;
+  }, [remnantId, remnantMode, remnantOk]);
+  const selectedPartIds = useMemo(
+    () => (remnantEntityIds ? [...selectedIds].filter((id) => !remnantEntityIds.has(id)) : [...selectedIds]),
+    [remnantEntityIds, selectedIds],
+  );
+
   const effectiveScope: SourceScope =
     scope === 'files-only' && externalSources.length > 0
       ? 'files-only'
-      : scope === 'selection' && selectedIds.size > 0
+      : scope === 'selection' && selectedPartIds.length > 0
         ? 'selection'
         : 'all';
 
@@ -241,11 +332,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const includeBaseDoc = effectiveScope !== 'files-only';
   const baseEntityIds = useMemo(() => {
     if (!includeBaseDoc) return [];
-    if (effectiveScope === 'selection' && selectedIds.size > 0) return [...selectedIds];
+    if (effectiveScope === 'selection' && selectedPartIds.length > 0) return selectedPartIds;
     return doc.entities
-      .filter((e) => !(e.type === 'polyline' && e.nestedOutput))
+      .filter((e) => !(e.type === 'polyline' && e.nestedOutput) && !remnantEntityIds?.has(e.id))
       .map((e) => e.id);
-  }, [doc.entities, effectiveScope, includeBaseDoc, selectedIds]);
+  }, [doc.entities, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 
   const composite = useMemo(
     () =>
@@ -290,9 +381,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [presetId, setPresetId] = useState<string>(initialPreset.id);
   const [sheetWStr, setSheetWStr] = useState<string>(String(initialPreset.width));
   const [sheetHStr, setSheetHStr] = useState<string>(String(initialPreset.height));
-  const [spacingStr, setSpacingStr] = useState<string>(String(camDefaults.partSpacing));
-  const [marginStr, setMarginStr] = useState<string>(String(camDefaults.partSpacing));
-  const [kerfStr, setKerfStr] = useState<string>('0');
+  const [spacingStr, setSpacingStr] = useState<string>(restored?.spacingStr ?? String(camDefaults.partSpacing));
+  const [marginStr, setMarginStr] = useState<string>(restored?.marginStr ?? String(camDefaults.partSpacing));
+  const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? '0');
 
   const sheetW = parsePositiveNum(sheetWStr, camDefaults.sheetW);
   const sheetH = parsePositiveNum(sheetHStr, camDefaults.sheetH);
@@ -327,10 +418,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   }, [composite.parts, pickBestPresetForParts]);
 
   // Optimization strategy settings
-  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>('90');
-  const [quality, setQuality] = useState<NestQuality>('balanced');
-  const [gravity, setGravity] = useState<NestGravity>('bottom-left');
-  const [allowPartInHole, setAllowPartInHole] = useState(true);
+  const [rotationPreset, setRotationPreset] = useState<NestRotationPresetId>(restored?.rotationPreset ?? '90');
+  const [quality, setQuality] = useState<NestQuality>(restored?.quality ?? 'balanced');
+  const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? 'bottom-left');
+  const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? true);
   const [fillSheetMode, setFillSheetMode] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -343,10 +434,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [includeFramesInDxf, setIncludeFramesInDxf] = useState(false);
 
   // Per-part spreadsheet overrides
-  const [partEnabled, setPartEnabled] = useState<Record<string, boolean>>({});
-  const [partQty, setPartQty] = useState<Record<string, number>>({});
+  const [partEnabled, setPartEnabled] = useState<Record<string, boolean>>(restored?.partEnabled ?? {});
+  const [partQty, setPartQty] = useState<Record<string, number>>(restored?.partQty ?? {});
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
-  const [partRot, setPartRot] = useState<Record<string, NestPartRotOverride>>({});
+  const [partRot, setPartRot] = useState<Record<string, NestPartRotOverride>>(restored?.partRot ?? {});
   const [partFilter, setPartFilter] = useState('');
   const [focusedCell, setFocusedCell] = useState<{ partId: string; col: 'qty' | 'rot' } | null>(null);
   const [bulkRotValue, setBulkRotValue] = useState<string>('');
@@ -813,9 +904,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       allowedRotationsDeg: NEST_ROTATION_PRESETS[rotationPreset].angles,
       partRotationsDeg,
       quantities,
-      drawSheetFrames,
+      drawSheetFrames: remnantOk ? false : drawSheetFrames,
       drawSheetLabels,
       origin: computeOrigin(doc, placementMode, sheetW, partSpacing),
+      sheetContour: remnantOk?.contour,
       quality,
       gravity,
       allowPartInHole,
@@ -855,6 +947,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       drawSheetLabels,
       useDedicatedLayer,
       fillSheetMode,
+      remnantMode ? `remnant:${remnantId ?? '-'}:${remnantOk ? `${remnantOk.holeCount}:${remnantOk.netArea}` : 'invalid'}` : 'sheet',
       partKeyTokens.join('|'),
     ].join('#');
 
@@ -881,6 +974,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     partSpacing,
     placementMode,
     quality,
+    remnantId,
+    remnantMode,
+    remnantOk,
     resolveBlocks,
     rotationPreset,
     sheetH,
@@ -897,6 +993,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
   // Execute nesting preview in dedicated Web Worker
   const runPreview = useCallback(() => {
+    if (remnantMode && !remnantOk) {
+      abortRef.current?.abort();
+      jobIdRef.current++;
+      setBusy(false);
+      setPreviewSnapshot(null);
+      setPreviewInvalidReason(null);
+      setHoveredPlacement(null);
+      setStatusMsg(
+        remnant && !remnant.ok
+          ? remnantProblemText(remnant, __tr, doc.settings.units, dimPrec)
+          : __tr('Pick the remnant outline on the canvas: click "Pick Objects on Canvas →".'),
+      );
+      return;
+    }
     const enabledCount = composite.parts.filter((p) => (requestedQtyByPart.get(p.id) ?? 0) > 0).length;
     if (enabledCount === 0) {
       if (
@@ -929,7 +1039,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     abortRef.current = ctrl;
 
     const snapSig = configSignature;
-    const snapPlacement = placementMode;
+    // Parts nested on a remnant land on the remnant itself; the originals always stay.
+    const snapPlacement: NestPlacementMode = remnantOk ? 'next-to-drawing' : placementMode;
+    const snapRemnant = Boolean(remnantOk);
     const snapLayer = useDedicatedLayer;
     const snapParts = composite.parts;
     const snapSkipped = composite.skipped;
@@ -995,6 +1107,16 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const budgetNote = relabeledResult.timedOut && !relabeledResult.fillCapped ? ' · Fast-completed within budget' : '';
         const overallLabel = relabeledResult.sheetsUsed > 1 ? 'overall yield' : 'utilization';
 
+        if (snapRemnant) {
+          const missed = relabeledResult.unplacedIds.length;
+          const firstReason = Object.values(relabeledResult.unplacedReasons)[0];
+          setStatusMsg(
+            relabeledResult.placedCount > 0
+              ? `${__tr('Preview only — click Apply to Drawing to place')} ${relabeledResult.placedCount} ${__tr('part(s) on the remnant')} · ${relabeledResult.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')} (${relabeledResult.durationMs} ms)${missed > 0 ? ` · ${missed} ${__tr('part(s) do not fit on the remnant')}` : ''}${fillNote}${budgetNote}.`
+              : `${__tr('0 parts fit on the remnant')}${firstReason ? ` — ${firstReason}` : ''}. ${__tr('Lower the margin or gap, allow rotation, or pick a larger remnant.')}`,
+          );
+          return;
+        }
         setStatusMsg(
           relabeledResult.placedCount > 0
             ? `Preview only — click Apply to Drawing to place ${relabeledResult.placedCount} part(s) across ${relabeledResult.sheetsUsed} sheet(s) · ${relabeledResult.utilizationPct.toFixed(1)}% ${overallLabel} (${relabeledResult.durationMs} ms${usedWorker ? ' · Worker' : ''})${fillNote}${budgetNote}.`
@@ -1026,8 +1148,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     doc.modifiedAt,
     doc.settings.units,
     hw.workerSupported,
+    __tr,
+    dimPrec,
     nestOptions,
     placementMode,
+    remnant,
+    remnantMode,
+    remnantOk,
     requestedQtyByPart,
     useDedicatedLayer,
   ]);
@@ -1427,7 +1554,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       preservedSharedOrLockedCount > 0
         ? ` (${preservedSharedOrLockedCount} shared/locked/partial source entity preserved)`
         : '';
-    const logMsg = `NEST${snap.usedWorker ? ' (Worker)' : ''}: Packed ${res.placedCount} part(s) on ${res.sheetsUsed} sheet(s) (${res.utilizationPct.toFixed(1)}% utilization${res.unplacedIds.length ? `, ${res.unplacedIds.length} unplaced` : ''})${preservedNote}.`;
+    const logMsg = res.remnant
+      ? `NEST (remnant): Packed ${res.placedCount} part(s) on the remnant — ${res.utilizationPct.toFixed(1)}% of the remnant used${res.unplacedIds.length ? `, ${res.unplacedIds.length} did not fit` : ''}. Ctrl+Z undoes.`
+      : `NEST${snap.usedWorker ? ' (Worker)' : ''}: Packed ${res.placedCount} part(s) on ${res.sheetsUsed} sheet(s) (${res.utilizationPct.toFixed(1)}% utilization${res.unplacedIds.length ? `, ${res.unplacedIds.length} unplaced` : ''})${preservedNote}.`;
 
     const frameAndLabelIds = new Set<string>([...res.frameEntityIds, ...res.labelEntityIds]);
 
@@ -1562,6 +1691,35 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Auto-preview alone is not an edit. Warn on close only after settings have changed.
   const initialSignature = useRef(configSignature);
   unappliedRef.current = !applyDisabled && initialSignature.current !== configSignature;
+
+  const startRemnantPick = () => {
+    if (!onStartRemnantPick) return;
+    keptDraft = {
+      docId: doc.id,
+      sheetSource: 'remnant',
+      remnantId,
+      scope,
+      spacingStr,
+      marginStr,
+      kerfStr,
+      rotationPreset,
+      quality,
+      gravity,
+      allowPartInHole,
+      partEnabled,
+      partQty,
+      partRot,
+    };
+    onStartRemnantPick();
+  };
+  const remnantFix = remnant && !remnant.ok ? remnant.fix : undefined;
+  const closeRemnantOutline = () => {
+    if (!remnantFix || !onRepairDoc) return;
+    onRepairDoc(
+      (d) => closeRemnantPolyline(d, remnantFix.entityId),
+      'NESTREMNANT: Closed the remnant outline with a straight segment between its ends (Ctrl+Z undoes).',
+    );
+  };
 
   return (
     <div
@@ -1714,6 +1872,65 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Compact Top Sheet & Solver Bar */}
         <div className="nest-top-bar-wrap">
           <div className="nest-top-bar">
+            {remnantEnabled && (
+              <div className="nest-inline-field">
+                <span>{__tr("Nest on")}</span>
+                <div className="nest-seg-group" role="group" aria-label={__tr("Nest on stock sheet or remnant")}>
+                  <button
+                    type="button"
+                    data-testid="nest-source-sheet"
+                    aria-pressed={!remnantMode}
+                    className={`nest-seg-btn ${!remnantMode ? 'active' : ''}`}
+                    onClick={() => setSheetSource('sheet')}
+                  >
+                    {__tr("Stock sheet")}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="nest-source-remnant"
+                    aria-pressed={remnantMode}
+                    className={`nest-seg-btn ${remnantMode ? 'active' : ''}`}
+                    onClick={() => setSheetSource('remnant')}
+                    title={__tr("Nest inside a leftover plate: any closed outline on the canvas, with its holes kept free")}
+                  >
+                    {__tr("Remnant")}
+                  </button>
+                </div>
+              </div>
+            )}
+            {remnantMode ? (
+              <div className="nest-top-group nest-remnant-group" data-testid="nest-remnant-info">
+                {!remnantId ? (
+                  <span className="nest-remnant-text">{__tr("No remnant picked yet.")}</span>
+                ) : remnantOk ? (
+                  <span className="nest-remnant-text" title={__tr("Closed contours inside the remnant are cut-outs: parts keep the margin to them")}>
+                    {__tr("Remnant")} {remnantOk.width.toFixed(dimPrec)} × {remnantOk.height.toFixed(dimPrec)} {doc.settings.units}
+                    {' · '}
+                    {remnantOk.holeCount} {__tr("cut-out(s) kept free")}
+                  </span>
+                ) : (
+                  <span className="nest-remnant-text nest-remnant-error" role="alert" data-testid="nest-remnant-problem">
+                    {remnant && !remnant.ok ? remnantProblemText(remnant, __tr, doc.settings.units, dimPrec) : ''}
+                  </span>
+                )}
+                {remnantFix && onRepairDoc && (
+                  <button type="button" data-testid="nest-remnant-fix" className="mini-btn accent" onClick={closeRemnantOutline}>
+                    {__tr("Close Outline")}
+                  </button>
+                )}
+                {onStartRemnantPick && (
+                  <button
+                    type="button"
+                    data-testid="nest-remnant-pick"
+                    className={`mini-btn ${remnantOk ? '' : 'accent'}`}
+                    onClick={startRemnantPick}
+                    title={__tr("Close the Studio, click the remnant outline on the canvas, and come back with your settings")}
+                  >
+                    {__tr("Pick Objects on Canvas →")}
+                  </button>
+                )}
+              </div>
+            ) : (
             <div className="nest-top-group">
               <label className="nest-inline-field nest-preset-field">
                 <span>{__tr("Sheet")}</span>
@@ -1786,6 +2003,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 />
               </label>
             </div>
+            )}
 
             <div className="nest-top-divider" aria-hidden="true" />
 
@@ -1801,7 +2019,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   onBlur={() => setSpacingStr(String(partSpacing))}
                 />
               </label>
-              <label className="nest-inline-field nest-num-sm" title={__tr("Border clearance around outer edges of sheet")}>
+              <label
+                className="nest-inline-field nest-num-sm"
+                title={remnantMode ? __tr("Clearance to the remnant outline and to every cut-out, measured square to each edge (also slanted and curved edges)") : __tr("Border clearance around outer edges of sheet")}
+              >
                 <span>{__tr("Margin")}</span>
                 <input
                   type="number"
@@ -1928,6 +2149,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     {__tr("Done")}
                   </button>
                 </div>
+                {remnantMode ? (
+                  <div className="nest-field">
+                    <span>{__tr("Placement Location")}</span>
+                    <span className="nest-remnant-text">{__tr("On the remnant (originals stay)")}</span>
+                  </div>
+                ) : (
                 <label className="nest-field">
                   <span>{__tr("Placement Location")}</span>
                   <select value={placementMode} onChange={(e) => setPlacementMode(e.target.value as NestPlacementMode)}>
@@ -1936,6 +2163,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     <option value="replace-originals">{__tr("Replace Drawing Source Parts at (0, 0)")}</option>
                   </select>
                 </label>
+                )}
                 <div className="nest-check-grid">
                   <label className="nest-check">
                     <input type="checkbox" checked={drawSheetFrames} onChange={(e) => setDrawSheetFrames(e.target.checked)} />
@@ -2588,7 +2816,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <div className="nest-kpi nest-kpi-util">
                 <div className="nest-kpi-util-head">
                   <span className="nest-kpi-label">
-                    {activeSheetSummary ? `Sheet ${activeSheetSummary.sheetIndex + 1} Yield` : 'Total Utilization'}
+                    {previewResult?.remnant
+                      ? __tr('Remnant used')
+                      : activeSheetSummary ? `Sheet ${activeSheetSummary.sheetIndex + 1} Yield` : 'Total Utilization'}
                   </span>
                   <strong className="nest-kpi-val accent">{kpiUtil.toFixed(1)}%</strong>
                 </div>
@@ -2634,7 +2864,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     onClick={() => setActiveSheetIdx(sh.sheetIndex)}
                     onKeyDown={(e) => handleSheetTabKeyDown(e, tabIdx)}
                   >
-                    {__tr("Sheet")} {sh.sheetIndex + 1} <span>({sh.utilizationPct.toFixed(0)}%)</span>
+                    {previewResult?.remnant ? __tr("Remnant") : `${__tr("Sheet")} ${sh.sheetIndex + 1}`} <span>({sh.utilizationPct.toFixed(0)}%)</span>
                   </button>
                 ))}
                 {(previewResult?.sheets.length ?? 0) > 1 && (
@@ -2759,13 +2989,19 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                         ? 'Nesting preview cancelled — click Re-Nest to run again.'
                         : previewInvalidReason === 'error'
                           ? 'Nesting failed — check settings or click Re-Nest to retry.'
+                          : remnantMode && !remnantOk
+                            ? remnant && !remnant.ok
+                              ? remnantProblemText(remnant, __tr, doc.settings.units, dimPrec)
+                              : __tr('Pick the remnant outline on the canvas: click "Pick Objects on Canvas →".')
                           : composite.parts.length === 0
                             ? 'Live sheet preview appears here automatically as soon as parts are added.'
                             : totalRequestedCopies === 0
                               ? 'All parts are disabled (Qty = 0) — set Qty >= 1 in the Parts sheet to nest.'
                               : !previewResult
                                 ? 'Preparing sheet preview…'
-                                : 'Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.'}
+                                : remnantMode
+                                  ? __tr('No part fits on the remnant inside its margin. Lower the margin or gap, allow rotation, or pick a larger remnant.')
+                                  : 'Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.'}
                   </div>
                 </div>
               ) : (
@@ -2806,23 +3042,41 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       const labelFontSize = Math.max(shW, shH) * 0.022;
                       const dimFontSize = Math.max(shW, shH) * 0.017;
                       const minReadableFont = Math.max(shW, shH) * 0.0075;
+                      const rem = previewResult.remnant;
+                      const remD = rem ? buildSvgPathWithHoles(rem.outerLocal, rem.holesLocal, shH, svgDec) : '';
 
                       return (
                         <g key={sh.sheetIndex} transform={`translate(${shOffsetX.toFixed(svgDec)}, 0)`}>
-                          <rect x={0} y={0} width={shW} height={shH} className="nest-svg-sheet-bg" />
-                          <rect x={0} y={0} width={shW} height={shH} fill="url(#nestGridPat)" />
-                          <rect
-                            x={0}
-                            y={0}
-                            width={shW}
-                            height={shH}
-                            fill="none"
-                            className="nest-svg-sheet-border"
-                            strokeWidth="2"
-                            vectorEffect="non-scaling-stroke"
-                          />
+                          {rem ? (
+                            <g data-testid="nest-remnant-outline">
+                              <path d={remD} className="nest-svg-sheet-bg" fillRule="evenodd" />
+                              <path d={remD} fill="url(#nestGridPat)" fillRule="evenodd" />
+                              <path
+                                d={remD}
+                                fill="none"
+                                className="nest-svg-sheet-border"
+                                strokeWidth="2"
+                                vectorEffect="non-scaling-stroke"
+                              />
+                            </g>
+                          ) : (
+                            <>
+                              <rect x={0} y={0} width={shW} height={shH} className="nest-svg-sheet-bg" />
+                              <rect x={0} y={0} width={shW} height={shH} fill="url(#nestGridPat)" />
+                              <rect
+                                x={0}
+                                y={0}
+                                width={shW}
+                                height={shH}
+                                fill="none"
+                                className="nest-svg-sheet-border"
+                                strokeWidth="2"
+                                vectorEffect="non-scaling-stroke"
+                              />
+                            </>
+                          )}
 
-                          {renderMargin > 0 && shW > renderMargin * 2 && shH > renderMargin * 2 && (
+                          {!rem && renderMargin > 0 && shW > renderMargin * 2 && shH > renderMargin * 2 && (
                             <rect
                               x={renderMargin}
                               y={renderMargin}
@@ -2838,7 +3092,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           )}
 
                           <text x={0} y={-labelFontSize * 0.65} fontSize={labelFontSize} className="nest-svg-sheet-title">
-                            SHEET {sh.sheetIndex + 1} · {sh.placedCount} parts · {sh.utilizationPct.toFixed(1)}% used
+                            {rem
+                              ? `${__tr('REMNANT')} · ${sh.placedCount} ${__tr('parts')} · ${sh.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')}`
+                              : `SHEET ${sh.sheetIndex + 1} · ${sh.placedCount} parts · ${sh.utilizationPct.toFixed(1)}% used`}
                           </text>
                           <text
                             x={shW * 0.5}

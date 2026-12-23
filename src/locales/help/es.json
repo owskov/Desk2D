@@ -814,6 +814,34 @@
         "Ejecuta el anidado de forma real en segundo plano (los taladros internos permanecen bloqueados a su pieza padre), y después usa Exportar DXF de chapa en cada chapa o haz clic en Aplicar al dibujo."
       ]
     },
+    "nesting-remnant": {
+      "title": "Anidar en un retal (NESTREMNANT)",
+      "summary": "Use un retal como chapa: seleccione un contorno cerrado en el lienzo (un retal irregular, un resto en L o una chapa con agujeros) y anide piezas dentro con margen de borde, hueco, ancho de corte y rotación.",
+      "keywords": [
+        "retal",
+        "resto",
+        "sobrante",
+        "chapa",
+        "anidado",
+        "nesting",
+        "láser",
+        "plasma",
+        "cnc",
+        "margen",
+        "ancho de corte"
+      ],
+      "steps": [
+        "Active Ajustes -> Mostrar funciones en vista previa / experimentales y haga clic en Salida -> Anidar en retal (o escriba NESTREMNANT).",
+        "Haga clic en el contorno del retal en el lienzo o dentro de él. Si ya hay objetos seleccionados, el mayor contorno cerrado seleccionado es el retal y los demás objetos seleccionados son las piezas.",
+        "El estudio de anidado se abre con Anidar en: Retal. Los contornos cerrados dentro del retal (agujeros, recortes anteriores) se dejan libres. Ajuste cantidades, Hueco, Margen y Ancho de corte como siempre.",
+        "Revise la vista previa y el valor Retal aprovechado y haga clic en Aplicar al dibujo: las piezas se colocan sobre el propio retal en un solo paso de deshacer."
+      ],
+      "tips": [
+        "El margen se mide en perpendicular a cada borde del retal y de cada recorte, de modo que los bordes inclinados y curvos tienen la misma holgura que los rectos.",
+        "Un contorno abierto se explica en el estudio; si solo falta el tramo de cierre, Cerrar contorno lo arregla con un clic. Use Seleccionar objetos en el lienzo -> para elegir otro retal sin perder sus ajustes.",
+        "Las piezas que no caben se muestran como no colocadas con el motivo. El retal nunca se amplía con chapas adicionales."
+      ]
+    },
     "engrave-file-name": {
       "title": "Grabar nombre de archivo en piezas DXF (ENGRAVETEXT)",
       "summary": "Graba el nombre del archivo, parte de él o texto libre dentro de cada pieza como texto de grabado de trazo único en su propia capa y color de plumilla — para el dibujo abierto o un lote de más de 100 archivos DXF, revisado archivo por archivo antes de guardar nada.",

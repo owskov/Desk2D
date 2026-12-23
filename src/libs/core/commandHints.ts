@@ -415,6 +415,10 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
     { location: 'output', feature: 'nesting_2d' },
     { location: 'tools', feature: 'nesting_2d' },
   ],
+  NESTREMNANT: [
+    { location: 'output', feature: 'nesting_remnant' },
+    { location: 'tools', feature: 'nesting_remnant' },
+  ],
   AUDIT: [{ location: 'tools', feature: 'compare_data_qa' }],
   PREEXPORTAUDIT: [{ location: 'tools', feature: 'compare_data_qa' }],
   SHAREVIEWER: [{ location: 'tools', feature: 'compare_data_qa' }],

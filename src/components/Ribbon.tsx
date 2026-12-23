@@ -1621,6 +1621,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('nesting_2d') && (
                     <ToolBtn cmd="NEST" label="2D Nesting" icon="NEST" large onClick={() => props.onOpenDialog('nesting')} title="2D True-Shape Sheet Nesting Studio (NEST)" />
                   )}
+                  {feat('nesting_remnant') && (
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" large title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                  )}
                   {feat('split_parts') && (
                     <ToolBtn
                       cmd="SPLITPARTS"
@@ -1764,6 +1767,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
                   )}
                 </div>
+                {feat('nesting_remnant') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                  </div>
+                )}
                 {feat('cam_nesting') && (
                   <div className="ribbon-col">
                     <ToolBtn cmd="GEOMDOCTOR" label={tr("Geometry Doctor")} title={tr("CNC step 1 — clean duplicates, close tiny gaps (preview before apply)")} />

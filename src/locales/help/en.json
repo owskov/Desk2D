@@ -802,6 +802,37 @@
         "Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nest on a Remnant (NESTREMNANT)",
+      "summary": "Use a leftover plate as the sheet: pick any closed outline on the canvas (a skewed offcut, an L-shaped rest or a plate with holes) and nest parts inside it with edge margin, gap, kerf and rotation.",
+      "keywords": [
+        "remnant",
+        "offcut",
+        "leftover",
+        "scrap",
+        "rest",
+        "plate",
+        "irregular sheet",
+        "nest",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "margin",
+        "kerf"
+      ],
+      "steps": [
+        "Turn on Settings -> Show Preview / Experimental Features, then click Output -> Nest on Remnant (or type NESTREMNANT).",
+        "Click the outline of the remnant on the canvas, or click inside it. With objects already selected, the largest selected closed outline is the remnant and the other selected objects are the parts.",
+        "The Nesting Studio opens with Nest on: Remnant. Closed contours inside the remnant (holes, earlier cut-outs) are kept free. Set quantities, Gap, Margin and Kerf as usual.",
+        "Check the preview and the Remnant used figure, then click Apply to Drawing: the parts are placed on the remnant itself in one Undo step."
+      ],
+      "tips": [
+        "Margin is measured square to every edge of the remnant and every cut-out, so slanted and curved edges get the same clearance as straight ones.",
+        "An open outline is explained in the Studio; when only the closing segment is missing, Close Outline fixes it in one click. Use Pick Objects on Canvas -> to choose another remnant without losing your settings.",
+        "Parts that do not fit stay listed as unplaced with the reason. The remnant is never extended with extra sheets."
+      ]
+    },
     "engrave-file-name": {
       "title": "Engrave File Name into DXF Parts (ENGRAVETEXT)",
       "summary": "Put the file name, part of it, or free text inside each part as single-line engraving text on its own layer and pen colour — for the open drawing or a batch of 100+ DXF files, reviewed file by file before anything is saved.",

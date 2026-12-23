@@ -843,6 +843,35 @@
         "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och exportera sedan Ark-DXF per ark eller klicka på Verkställ på ritning."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nästla på en plåtrest (NESTREMNANT)",
+      "summary": "Använd en plåtrest som plåt: välj en sluten kontur på ritytan (en sned rest, en L-formad rest eller en plåt med hål) och nästla detaljer inuti den med kantmarginal, spalt, snittbredd och rotation.",
+      "keywords": [
+        "plåtrest",
+        "rest",
+        "restplåt",
+        "spill",
+        "plåt",
+        "nästling",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "marginal",
+        "snittbredd"
+      ],
+      "steps": [
+        "Slå på Inställningar -> Visa förhandsversioner / experimentella funktioner och klicka på Utdata -> Nästla på plåtrest (eller skriv NESTREMNANT).",
+        "Klicka på plåtrestens kontur på ritytan, eller inuti den. Om objekt redan är valda är den största valda slutna konturen plåtresten och de övriga valda objekten är detaljerna.",
+        "Nästlingsstudion öppnas med Nästla på: Plåtrest. Slutna konturer inuti plåtresten (hål, tidigare urtag) hålls fria. Ställ in antal, Spalt, Marginal och Snittbredd som vanligt.",
+        "Kontrollera förhandsvisningen och värdet Plåtrest använd och klicka på Använd i ritningen: detaljerna placeras på själva plåtresten i ett ångra-steg."
+      ],
+      "tips": [
+        "Marginalen mäts vinkelrätt mot varje kant på plåtresten och varje urtag, så sneda och böjda kanter får samma avstånd som raka.",
+        "En öppen kontur förklaras i studion; saknas bara den stängande biten åtgärdar Stäng konturen det med ett klick. Använd Välj objekt på ritytan -> för att välja en annan plåtrest utan att förlora inställningarna.",
+        "Detaljer som inte får plats listas som ej placerade med orsaken. Plåtresten kompletteras aldrig med extra plåtar."
+      ]
+    },
     "engrave-file-name": {
       "title": "Gravera filnamn på DXF-detaljer (ENGRAVETEXT)",
       "summary": "Placera filnamnet, en del av det eller fri text inuti varje detalj som enlinjegravering på ett eget lager och egen pennfärg — för den öppna ritningen eller en batch med 100+ DXF-filer, granskade fil för fil innan något sparas.",
