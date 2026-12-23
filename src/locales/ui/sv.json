@@ -4356,5 +4356,16 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurva vid den punkten — klicka på en linje, polylinje, båge, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markera källobjekt och en giltig bankurva.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finns inte längre.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt).",
+  "Abort": "Avbryt",
+  "Step {v0} of {v1}": "Steg {v0} av {v1}",
+  "Stopped by you — nothing was changed.": "Avbrutet av dig – inget ändrades.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: Tog bort 1 objekt.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: Tog bort {count} objekt.",
+  "Joined {count} segment(s) into contours.": "Sammanfogade {count} segment till konturer.",
+  "Closed {count} gap(s) with bridge line(s).": "Stängde {count} glapp med brygglinjer.",
+  "Corrected the source unit declaration to mm.": "Korrigerade källans enhetsangivelse till mm.",
+  "No open contours or overlapping lines are left.": "Inga öppna konturer eller överlappande linjer finns kvar.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Kvar i ritningen: öppna konturer: {open}, överlappande linjer/bågar: {overlaps}.",
+  "They are selected so you can find them — Esc clears the selection.": "De är markerade så att du hittar dem — Esc rensar markeringen."
 }

@@ -4356,5 +4356,16 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Geen curve op dat punt — klik op een lijn, polylijn, boog, cirkel of spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecteer bronobject(en) en een geldige padcurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: De reeks bestaat niet meer.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items).",
+  "Abort": "Afbreken",
+  "Step {v0} of {v1}": "Stap {v0} van {v1}",
+  "Stopped by you — nothing was changed.": "Door u afgebroken — er is niets gewijzigd.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: 1 object verwijderd.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: {count} objecten verwijderd.",
+  "Joined {count} segment(s) into contours.": "{count} segment(en) samengevoegd tot contouren.",
+  "Closed {count} gap(s) with bridge line(s).": "{count} opening(en) gesloten met bruglijnen.",
+  "Corrected the source unit declaration to mm.": "Eenheidsdeclaratie van de bron gecorrigeerd naar mm.",
+  "No open contours or overlapping lines are left.": "Er zijn geen open contouren of overlappende lijnen meer over.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Nog in de tekening: open contouren: {open}, overlappende lijnen/bogen: {overlaps}.",
+  "They are selected so you can find them — Esc clears the selection.": "Ze zijn geselecteerd zodat u ze kunt vinden — Esc wist de selectie."
 }

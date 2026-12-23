@@ -195,6 +195,22 @@ function patchLibreDwgNoEval(): Plugin {
   };
 }
 
+/**
+ * CAD Worker bundles get empty UI catalogs: a worker job that writes messages (AI → Laser) receives the
+ * sending thread's strings with the request (`uiCatalogsFor`), so the worker stays small and holds no
+ * desktop-only labels in the browser build.
+ */
+function emptyWorkerUiCatalogs(): Plugin {
+  return {
+    name: 'empty-worker-ui-catalogs',
+    enforce: 'pre',
+    transform(_source, id) {
+      if (!/\/src\/locales\/ui\/[a-z]+\.json$/.test(id)) return null;
+      return { code: '{}', map: null };
+    },
+  };
+}
+
 export default defineConfig({
   base: './',
   define: {
@@ -205,6 +221,7 @@ export default defineConfig({
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },
   plugins: [patchLibreDwgNoEval(), gateAiPanelForV1(enableAiBuild, enableMcpBuild), react(), stampSwCacheVersion(), transformV2Headers(enableAiBuild)],
+  worker: { plugins: () => [emptyWorkerUiCatalogs()] },
   resolve: {
     alias: {
       '@geom': path.resolve(__dirname, 'src/libs/geom'),

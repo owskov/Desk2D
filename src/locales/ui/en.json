@@ -4356,5 +4356,16 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Select source object(s) and a valid path curve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: The array no longer exists.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items).",
+  "Abort": "Abort",
+  "Step {v0} of {v1}": "Step {v0} of {v1}",
+  "Stopped by you — nothing was changed.": "Stopped by you — nothing was changed.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: Removed 1 object.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: Removed {count} objects.",
+  "Joined {count} segment(s) into contours.": "Joined {count} segment(s) into contours.",
+  "Closed {count} gap(s) with bridge line(s).": "Closed {count} gap(s) with bridge line(s).",
+  "Corrected the source unit declaration to mm.": "Corrected the source unit declaration to mm.",
+  "No open contours or overlapping lines are left.": "No open contours or overlapping lines are left.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).",
+  "They are selected so you can find them — Esc clears the selection.": "They are selected so you can find them — Esc clears the selection."
 }
