@@ -4898,7 +4898,13 @@ export const App: React.FC = () => {
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
-        const warning = copyWarning(copy, uiLang);
+        const lossy = copyWarning(copy, uiLang);
+        // A lossy copy never takes over the tab, even when "Update this tab" was ticked: say which tab keeps everything.
+        const keptTab = lossy && renameActiveTab && !associate
+          ? ' ' + trFmt("This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.", {
+            v0: targetTab.sourceFileName ?? formatDrawingFileName(targetTab.doc.name, defaultDrawingFormat), v1: confirmedName }, uiLang)
+          : '';
+        const warning = lossy + keptTab;
         if (arrayNotice) setFileNotice(arrayNotice);
         else if (warning) {
           editableCopy.current = { notice: warning, tabId: savedTabId, formats: format === 'dwg' ? editableCopyFormats(targetDoc, serialized.notices) : [] };
@@ -4939,7 +4945,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat],
   );
 
   const handleSaveAll = useCallback(async (options?: {

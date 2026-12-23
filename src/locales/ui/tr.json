@@ -4544,6 +4544,8 @@
   "Update now or keep working to install when you close Desk2D.": "Şimdi güncelleyin veya çalışmaya devam edin; güncelleme Desk2D'yi kapattığınızda yüklenir.",
   "Update ready": "Güncelleme hazır",
   "Update this tab’s name and format to \"{v0}\"": "Bu sekmenin adını ve biçimini \"{v0}\" olarak güncelle",
+  "Update this tab’s name and format to \"{v0}\" if nothing is lost": "Hiçbir şey kaybolmazsa bu sekmenin adını ve biçimini \"{v0}\" olarak güncelle",
+  "This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.": "Bu sekme \"{v0}\" olarak kalır, böylece hiçbir şey kaybolmaz. {v1} bir kopyadır.",
   "update.btn.available": "Güncelle",
   "update.btn.downloading": "İndiriliyor…",
   "update.btn.installing": "Güncelleniyor…",

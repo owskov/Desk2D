@@ -4552,6 +4552,8 @@
   "Update now or keep working to install when you close Desk2D.": "Werk nu bij of blijf werken om te installeren wanneer je Desk2D sluit.",
   "Update ready": "Update gereed",
   "Update this tab’s name and format to \"{v0}\"": "Naam en formaat van dit tabblad bijwerken naar \"{v0}\"",
+  "Update this tab’s name and format to \"{v0}\" if nothing is lost": "Naam en formaat van dit tabblad bijwerken naar \"{v0}\" als er niets verloren gaat",
+  "This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.": "Dit tabblad blijft \"{v0}\", zodat er niets verloren gaat. {v1} is een kopie.",
   "update.btn.available": "Updaten",
   "update.btn.downloading": "Downloaden…",
   "update.btn.installing": "Bijwerken…",

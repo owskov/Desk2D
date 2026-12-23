@@ -687,7 +687,10 @@ export const SaveAsDialog: React.FC<SaveAsDialogProps> = ({
                   onChange={(e) => setRenameTab(e.target.checked)}
                 />
                 <span>
-                  {trFmt("Update this tab’s name and format to \"{v0}\"", { v0: safePreview }, uiLang)}
+                  {format === 'f2d'
+                    ? trFmt("Update this tab’s name and format to \"{v0}\"", { v0: safePreview }, uiLang)
+                    // DWG and DXF can turn objects into loose geometry; then the tab stays the lossless original.
+                    : trFmt("Update this tab’s name and format to \"{v0}\" if nothing is lost", { v0: safePreview }, uiLang)}
                 </span>
               </label>
             )}

@@ -4544,6 +4544,8 @@
   "Update now or keep working to install when you close Desk2D.": "立即更新，或继续工作并在关闭 Desk2D 时安装。",
   "Update ready": "更新已就绪",
   "Update this tab’s name and format to \"{v0}\"": "将此选项卡的名称和格式更新为“{v0}”",
+  "Update this tab’s name and format to \"{v0}\" if nothing is lost": "如无任何丢失，将此选项卡的名称和格式更新为“{v0}”",
+  "This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.": "此选项卡保持为“{v0}”，因此不会丢失任何内容。{v1} 是副本。",
   "update.btn.available": "更新",
   "update.btn.downloading": "正在下载…",
   "update.btn.installing": "正在更新…",

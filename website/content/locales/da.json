@@ -424,7 +424,7 @@
       { "dt": "LSP · JS · SCR", "dd": "Desk2D's understøttede CAD LISP-funktioner (APPLOAD), sandboxed JavaScript-makroer (JSRUN) og batch-scripts (SCRIPT)." }
     ],
     "honestyTitle": "Helt ærligt om .DWG-aflevering",
-    "honestyBody": "Vælg Save .f2d i Ribbon for din tabsfri Desk2D-arbejdskopi (Ctrl+S beholder formatet for åbne DWG/DXF/F2D-filer og bruger standardformatet — normalt DWG — for importerede PDF'er/DWT'er, så en åbnet DWG eksporteres som R9) og udveksl via DXF eller vektor-PDF. Kræver en kunde kontraktligt en redigerbar binær R2018 .dwg-fil retur, kan Desk2D ikke levere den i dag.",
+    "honestyBody": "Vælg Save .f2d i Ribbon for din tabsfri Desk2D-arbejdskopi (Ctrl+S beholder formatet for åbne DWG/DXF/F2D-filer og bruger standardformatet — F2D, medmindre du ændrer det under Indstillinger — for nye tegninger og importerede PDF'er/DWT'er, så en åbnet DWG eksporteres som R9) og udveksl via DXF eller vektor-PDF. Kræver en kunde kontraktligt en redigerbar binær R2018 .dwg-fil retur, kan Desk2D ikke levere den i dag.",
     "pdfAlt": "A3 vektor-PDF eksporteret fra Desk2D: lejehus forfra og snit A-A med mål, GD&T-rammer og tegningshoved.",
     "pdfCap": "Ægte PLOT-output · A3 vektor-PDF · 39 KB",
     "pdfDownload": "download PDF'en",
@@ -545,7 +545,7 @@
     "browserTitle": "Kør i din browser (Windows, macOS, Linux)",
     "browserBody": "Kører lokalt i din browser (med WebAssembly til DWG-læsning via GNU LibreDWG og en baggrunds-worker til tung 2D-nesting, når den er tilgængelig) — tegninger uploades aldrig. Virker offline efter første indlæsning og cache. Beregnet til moderne Chromium-baserede desktop-browsere (Chrome, Edge, Brave).",
     "browserBtn": "Start Desk2D i browseren",
-    "autosaveNote": "Vigtigt om gemning: vælg Save .f2d i Ribbon for at gemme en tabsfri Desk2D-arbejdskopi. Ctrl+S beholder formatet for åbne DWG/DXF/F2D-filer (starter en download, hvor en åbnet DWG gemmes som R9) og bruger standardformatet (normalt DWG) for importerede PDF'er og DWT-skabeloner. Browser-autosave (Restore Autosave i localStorage / IndexedDB) er kun nød-gendannelse — rydning af browserdata eller privat tilstand sletter den.",
+    "autosaveNote": "Vigtigt om gemning: vælg Save .f2d i Ribbon for at gemme en tabsfri Desk2D-arbejdskopi. Ctrl+S beholder formatet for åbne DWG/DXF/F2D-filer (starter en download, hvor en åbnet DWG gemmes som R9) og bruger standardformatet (F2D, medmindre du ændrer det under Indstillinger) for nye tegninger, importerede PDF'er og DWT-skabeloner. Browser-autosave (Restore Autosave i localStorage / IndexedDB) er kun nød-gendannelse — rydning af browserdata eller privat tilstand sletter den.",
     "recRegionAria": "Anbefalet download til dit system",
     "recBadgeWin": "Anbefalet · Windows",
     "recBadgeMac": "Anbefalet · macOS",

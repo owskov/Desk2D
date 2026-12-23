@@ -4552,6 +4552,8 @@
   "Update now or keep working to install when you close Desk2D.": "Oppdater nå, eller fortsett arbeidet og installer når du lukker Desk2D.",
   "Update ready": "Oppdatering klar",
   "Update this tab’s name and format to \"{v0}\"": "Oppdater denne fanens navn og format til \"{v0}\"",
+  "Update this tab’s name and format to \"{v0}\" if nothing is lost": "Oppdater denne fanens navn og format til \"{v0}\" hvis ingenting går tapt",
+  "This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.": "Denne fanen forblir \"{v0}\", så ingenting går tapt. {v1} er en kopi.",
   "update.btn.available": "Oppdater",
   "update.btn.downloading": "Laster ned…",
   "update.btn.installing": "Oppdaterer…",
