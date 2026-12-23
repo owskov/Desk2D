@@ -198,7 +198,7 @@ function pageUrl(lang, slug) {
   return slug ? `${p}/${slug}/` : `${p || ''}/`;
 }
 
-function renderHead({ t, lang, slug, title, description, config, preloadHero, jsonLdTag, canonicalPath }) {
+function renderHead({ t, lang, slug, title, description, config, preloadHero, jsonLdTag, canonicalPath, englishOnly = false }) {
   const canonical = `${config.siteUrl}${canonicalPath || pageUrl(lang, slug)}`;
   const enUrl = `${config.siteUrl}${pageUrl('en', slug)}`;
   const daUrl = `${config.siteUrl}${pageUrl('da', slug)}`;
@@ -213,8 +213,8 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(description)}">
   <link rel="canonical" href="${esc(canonical)}">
-  <link rel="alternate" hreflang="en" href="${esc(enUrl)}">
-  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">${!slug ? INTRO_LANGUAGES.map((l) => `\n  <link rel="alternate" hreflang="${esc(l.hreflang)}" href="${esc(config.siteUrl)}/${esc(l.path)}/">`).join('') : ''}
+  <link rel="alternate" hreflang="en" href="${esc(enUrl)}">${englishOnly ? '' : `
+  <link rel="alternate" hreflang="da" href="${esc(daUrl)}">`}${!slug ? INTRO_LANGUAGES.map((l) => `\n  <link rel="alternate" hreflang="${esc(l.hreflang)}" href="${esc(config.siteUrl)}/${esc(l.path)}/">`).join('') : ''}
   <link rel="alternate" hreflang="x-default" href="${esc(enUrl)}">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f5f1">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0f13">
@@ -223,8 +223,7 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Desk2D">
   <meta property="og:locale" content="${esc(t.locale)}">
-  <meta property="og:locale:alternate" content="${esc(t.otherLocale)}">
-  <meta property="og:title" content="${esc(title)}">
+${englishOnly ? '' : `  <meta property="og:locale:alternate" content="${esc(t.otherLocale)}">\n`}  <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(description)}">
   <meta property="og:url" content="${esc(canonical)}">
   <meta property="og:image" content="${esc(config.siteUrl)}${esc(t.ogImage)}">
@@ -239,14 +238,14 @@ function renderHead({ t, lang, slug, title, description, config, preloadHero, js
 </head>`;
 }
 
-function renderHeader({ t, lang, slug, config }) {
+function renderHeader({ t, lang, slug, config, otherSlug = slug }) {
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
   const tradesHref = pageUrl(lang, 'trades');
   const featuresHref = pageUrl(lang, 'features');
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
-  const otherHref = pageUrl(t.otherLang, slug);
+  const otherHref = pageUrl(t.otherLang, otherSlug);
   const isHome = slug === '';
   const anc = (id) => (isHome ? `#${id}` : `${home}#${id}`);
   const hasDl = Boolean(config.downloads?.primary?.url);
@@ -313,7 +312,7 @@ function renderHeader({ t, lang, slug, config }) {
   </header>`;
 }
 
-function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '' }) {
+function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScripts = '', otherSlug = slug }) {
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
   const tradesHref = pageUrl(lang, 'trades');
@@ -321,7 +320,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
   const cookiesHref = pageUrl(lang, 'cookies');
-  const otherHref = pageUrl(t.otherLang, slug);
+  const otherHref = pageUrl(t.otherLang, otherSlug);
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
   let startLinks = '';
@@ -490,6 +489,11 @@ function renderContinueBand({ href, title, cta, t }) {
         </a>`;
 }
 
+// Optional "read more" link under a trade tab's text (e.g. the English /nesting/ page under CNC, laser & sheet metal).
+function renderTabLink(link) {
+  return link ? `\n              <p class="tab-more"><a href="${esc(link.href)}">${esc(link.label)}</a></p>` : '';
+}
+
 function bandIndex(num, tag, titleId, title, lede, extra = '') {
   return `<div class="band__index">
           <p class="band__kicker mono"><span class="band__num">${esc(num)}</span> ${esc(tag)}</p>
@@ -552,7 +556,7 @@ function renderYtCard(v, { lang, t, isFeatured = false, compact = false, heading
           </article>`;
 }
 
-export function renderHomePage({ t, lang, config, vars, featuresData, releasesData = { releases: [] }, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag }) {
+export function renderHomePage({ t, lang, config, vars, featuresData, releasesData = { releases: [] }, videosData, youtubeData = { channel: { url: '' }, videos: [] }, compareData, jsonLdTag, tabLinks = {} }) {
   const I = (s) => esc(interpolate(s, vars));
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
@@ -650,7 +654,7 @@ export function renderHomePage({ t, lang, config, vars, featuresData, releasesDa
             <div class="studio-panel__body">
               <div class="studio-panel__kicker-row mono"><p class="studio-panel__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
               <h3>${esc(tab.title)}</h3>
-              <p>${esc(tab.body)}</p>
+              <p>${esc(tab.body)}</p>${renderTabLink(tabLinks[tab.id])}
               <h4 class="label mono">${esc(t.s2.typicalLabel)}</h4>
               <ul class="dash-list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
               <h4 class="label mono">${esc(t.s2.cmdsLabel)}</h4>
@@ -1592,7 +1596,7 @@ ${renderHeader({ t, lang, slug: 'videos', config })}
 ${renderFooter({ t, lang, slug: 'videos', config, vars, includeLightbox: false })}`;
 }
 
-export function renderTradesPage({ t, lang, config, vars, jsonLdTag }) {
+export function renderTradesPage({ t, lang, config, vars, jsonLdTag, tabLinks = {} }) {
   const I = (s) => esc(interpolate(s, vars));
   const home = pageUrl(lang, '');
   const videosHref = pageUrl(lang, 'videos');
@@ -1630,7 +1634,7 @@ export function renderTradesPage({ t, lang, config, vars, jsonLdTag }) {
             <div class="studio-panel__body">
               <div class="studio-panel__kicker-row mono"><p class="studio-panel__kicker">${esc(tab.kicker)}</p>${tabBadge}</div>
               <h2>${esc(tab.title)}</h2>
-              <p>${esc(tab.body)}</p>
+              <p>${esc(tab.body)}</p>${renderTabLink(tabLinks[tab.id])}
               <h3 class="label mono">${esc(t.s2.typicalLabel)}</h3>
               <ul class="dash-list">${tab.typical.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
               <h3 class="label mono">${esc(t.s2.cmdsLabel)}</h3>
@@ -2249,6 +2253,102 @@ export function renderCookieUi(t, config, cookiesHref) {
       <button type="button" class="btn btn--sm btn--primary" data-cookie-settings-save>${esc(cb.saveBtn)}</button>
     </div>
   </dialog>`;
+}
+
+// English-only landing page about 2D Nesting (NEST, Core) at /nesting/. Text comes from content/nesting.json.
+// There is no Danish version yet: hreflang lists only en + x-default, and the language switch goes to /da/.
+export function renderNestingPage({ t, config, vars, youtubeData = { videos: [] }, page, jsonLdTag }) {
+  const lang = 'en';
+  const slug = page.slug;
+  const home = pageUrl(lang, '');
+  const tradesHref = pageUrl(lang, 'trades');
+  const videosHref = pageUrl(lang, 'videos');
+  const demoUrl = config.demo?.url || '';
+  const videos = page.videoIds
+    .map((id) => (youtubeData.videos || []).find((v) => v.id === id && v.status === 'live' && v.youtubeId))
+    .filter(Boolean);
+  const firstVideo = videos[0];
+  const firstVideoHref = firstVideo ? `https://www.youtube.com/watch?v=${encodeURIComponent(firstVideo.youtubeId)}` : '';
+  const openApp = (label, cls) => (demoUrl
+    ? `<a class="btn ${cls}" href="${esc(demoUrl)}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${esc(label)}">${APP_ICON} ${esc(page.ctaOpen)}<span class="sr-only"> ${esc(page.ctaOpenNewTab)}</span></a>`
+    : `<a class="btn ${cls}" href="${esc(home)}#download">${DL_ICON} ${esc(t.hero.ctaDownload)}</a>`);
+  const watchVideo = firstVideo
+    ? `<a class="btn btn--quiet" href="${esc(firstVideoHref)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="${esc(firstVideo.id)}">${esc(page.ctaVideo)}<span class="sr-only"> ${esc(page.ctaVideoNewTab)}</span></a>`
+    : '';
+  const cta = (label) => `
+        <aside class="page-cta">
+          <div>
+            <h2>${esc(page.ctaTitle)}</h2>
+            <p>${esc(page.ctaBody)}</p>
+          </div>
+          <div class="page-cta__actions">${openApp(label, 'btn--primary')}
+            ${watchVideo}</div>
+        </aside>`;
+
+  return `${renderHead({
+    t,
+    lang,
+    slug,
+    title: page.title,
+    description: page.description,
+    config,
+    preloadHero: false,
+    jsonLdTag,
+    englishOnly: true,
+  })}
+<body>
+${renderHeader({ t, lang, slug, config, otherSlug: '' })}
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <p class="crumbs mono"><a href="${esc(home)}">${esc(t.tradesPage.backHome)}</a> · <a href="${esc(tradesHref)}#trade-cnc">${esc(t.nav.trades)}</a> · <a href="${esc(videosHref)}">${esc(t.nav.videos)}</a></p>
+        <div class="page-hero__grid">
+          <div>
+            <p class="band__kicker mono">${esc(page.kicker)}</p>
+            <h1>${esc(page.h1)}</h1>
+          </div>
+          <p class="page-hero__lede">${esc(page.lede)}</p>
+        </div>
+        ${cta('nesting-hero')}
+        <div class="split-panels nest-page__panels">
+          <article class="split-panel" aria-labelledby="nest-what">
+            <div>
+              <h2 id="nest-what">${esc(page.whatTitle)}</h2>
+              <p>${esc(page.whatIntro)}</p>
+              <ul class="nest-page__list">${page.whatItems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+            </div>
+          </article>
+          <article class="split-panel" aria-labelledby="nest-out">
+            <div>
+              <h2 id="nest-out">${esc(page.outTitle)}</h2>
+              <p>${esc(page.outBody)}</p>
+              <ul class="nest-page__list">${page.outItems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+              <ul class="cmd-tags mono" aria-label="${esc(t.a11y.commands)}"><li>NEST</li><li>DXF</li></ul>
+            </div>
+          </article>
+        </div>
+        <section class="nest-page__section" id="steps" aria-labelledby="nest-steps">
+          <h2 id="nest-steps">${esc(page.stepsTitle)}</h2>
+          <p class="nest-page__intro">${esc(page.stepsIntro)}</p>
+          <ol class="step-list">${page.steps.map((x, i) => `<li><span class="mono" aria-hidden="true">${String(i + 1).padStart(2, '0')}</span><p class="nest-page__step">${esc(x)}</p></li>`).join('')}</ol>
+        </section>
+        ${videos.length ? `<section class="nest-page__section" id="video" aria-labelledby="nest-video">
+          <h2 id="nest-video">${esc(page.videoTitle)}</h2>
+          <p class="nest-page__intro">${esc(page.videoIntro)}</p>
+          <div class="yt-grid">${videos.map((v) => renderYtCard(v, { lang, t, headingTag: 'h3' })).join('')}
+          </div>
+        </section>` : ''}
+        <section class="nest-page__section" id="faq" aria-labelledby="nest-faq">
+          <h2 id="nest-faq">${esc(page.faqTitle)}</h2>
+          <div class="faq-list">
+          ${page.faq.map((it) => `<details><summary>${esc(it.q)}</summary><p>${esc(it.a)}</p></details>`).join('\n          ')}
+          </div>
+        </section>
+        ${cta('nesting-bottom')}
+      </div>
+    </section>
+  </main>
+${renderFooter({ t, lang, slug, config, vars, includeLightbox: false, otherSlug: '' })}`;
 }
 
 export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead };

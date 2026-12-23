@@ -1,0 +1,69 @@
+{
+  "$comment": "English-only landing page at /nesting/ about the Core NEST command (Output → 2D Nesting). Plain text only (escaped by tools/render-pages.mjs). Every claim must be checkable in the app: no superlatives, no numbers without evidence.",
+  "slug": "nesting",
+  "title": "Free 2D Nesting in Your Browser — DXF In, DXF Out | Desk2D",
+  "description": "Nest 2D parts on a sheet in your browser with Desk2D: open a DXF, set quantities, sheet size and gap, check the layout and export the nested sheet as DXF for laser, plasma, waterjet or CNC. Free, no account.",
+  "crumb": "2D Nesting",
+  "kicker": "2D Nesting · NEST",
+  "h1": "Free 2D nesting in your browser. DXF in, DXF out.",
+  "lede": "Open a DXF with your parts, let Desk2D place them on a sheet by their real outline and download the nested sheet as a new DXF. It runs in Chrome, Edge or Brave on Windows, macOS and Linux. No account, and your drawings are not uploaded.",
+  "ctaTitle": "Try it on one of your own DXF files",
+  "ctaBody": "2D Nesting is part of the standard Desk2D workspace. Open the app, open a DXF and choose Output → 2D Nesting.",
+  "ctaOpen": "Open Desk2D in your browser",
+  "ctaOpenNewTab": "(opens in a new tab)",
+  "ctaVideo": "Watch the 1-minute nesting video",
+  "ctaVideoNewTab": "(opens YouTube in a new tab)",
+  "whatTitle": "What 2D Nesting does",
+  "whatIntro": "2D Nesting (command NEST) packs flat parts onto one or more sheets, so you can cut them with less leftover material.",
+  "whatItems": [
+    "Finds the closed outlines in your drawing, or only in what you selected, and treats each one as a part.",
+    "Lets you add more part files at once: DXF, DWG, SVG, F2D, DWT, PDF and AI.",
+    "Sets the quantity and the allowed rotation for each part in a table, including a 0° lock to keep the grain direction.",
+    "Uses a sheet size from the list or your own size, plus a gap between parts and a margin to the sheet edge.",
+    "Places parts by their real shape, keeps holes with their part and can put small parts inside the holes of larger ones.",
+    "Uses more sheets when the parts do not fit on one, and shows how many sheets are used and how much of each sheet is covered."
+  ],
+  "outTitle": "What you get out",
+  "outBody": "Export Sheet DXF downloads the sheet you are looking at as a DXF file, with the corner of the sheet at 0,0. Apply to Drawing places the nested parts in your drawing instead, so you can keep editing or save them.",
+  "outItems": [
+    "DXF file per sheet, saved to your browser's download folder",
+    "Nested parts placed in your drawing (Apply to Drawing)",
+    "Preview of every sheet before you export"
+  ],
+  "stepsTitle": "Step by step",
+  "stepsIntro": "From a DXF with parts to a nested sheet as DXF.",
+  "steps": [
+    "Open Desk2D in your browser.",
+    "Click Open and choose your DXF, or drag the file onto the window.",
+    "On the Output tab, click 2D Nesting. You can also type NEST in the command line.",
+    "Check the parts list, set the quantity of each part, then choose the sheet size, gap and margin. The preview updates on its own.",
+    "Click Export Sheet DXF. If the job needs more than one sheet, pick each sheet and export it."
+  ],
+  "videoTitle": "See it in a video",
+  "videoIntro": "The 1-minute video shows the steps above. The in-depth video covers the options one by one.",
+  "videoIds": ["minute-nest", "deep-nestdeep"],
+  "faqTitle": "Good to know",
+  "faq": [
+    {
+      "q": "Is it really free?",
+      "a": "Yes. Desk2D is free to use, without an account or subscription, and its source code is published under the GNU GPL v3.0 or later. 2D Nesting is part of the standard workspace, not a paid add-on."
+    },
+    {
+      "q": "Are my drawings uploaded?",
+      "a": "No. Desk2D runs in your browser, and nesting runs on your own computer. Your DXF files stay on your device."
+    },
+    {
+      "q": "Some of my parts are missing from the list. Why?",
+      "a": "Only closed outlines become parts. Lines and arcs that meet end to end are joined into one outline for you (Options → Auto-chain lines/arcs, on by default). If a part is still missing, its outline has a gap: close it in the drawing and open 2D Nesting again."
+    },
+    {
+      "q": "Can I nest parts from several files?",
+      "a": "Yes. Drop several part files into the nesting window, or use Files Only to nest just the added files and ignore the drawing that is open."
+    },
+    {
+      "q": "Does it make G-code?",
+      "a": "2D Nesting gives you DXF. Desk2D also has a basic G-code export, but it is a Preview feature that you turn on under Settings → Show Preview / Experimental Features."
+    }
+  ],
+  "homeLink": "How 2D nesting works: DXF in, DXF out →"
+}

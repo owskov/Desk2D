@@ -930,6 +930,16 @@ tbody[hidden] { display: none; }
 .page-hero { padding-block: var(--nds-space-10) var(--nds-space-12); background: var(--nds-bg-canvas); }
 .crumbs { margin-bottom: var(--nds-space-5); font-size: 0.8125rem; color: var(--nds-text-muted); display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .crumbs a { display: inline-flex; align-items: center; min-height: 32px; }
+.tab-more { margin-top: var(--nds-space-3); font-size: 0.9375rem; }
+.tab-more a { color: var(--nds-accent-text-subtle); text-decoration: underline; text-underline-offset: 3px; }
+.nest-page__panels { margin-top: var(--nds-space-8); }
+.nest-page__list { margin: var(--nds-space-3) 0 0; padding-left: 1.25em; color: var(--nds-text-secondary); font-size: 0.9375rem; line-height: 1.55; max-width: 72ch; }
+.nest-page__list li + li { margin-top: var(--nds-space-2); }
+.nest-page__section { margin-top: var(--nds-space-12); }
+.nest-page__section > h2 { font-size: 1.5rem; }
+.nest-page__intro { margin-top: var(--nds-space-2); color: var(--nds-text-secondary); max-width: 72ch; }
+.nest-page__section .yt-grid, .nest-page__section .faq-list { margin-top: var(--nds-space-6); }
+.nest-page__step { margin: 0; min-width: 0; color: var(--nds-text-primary); }
 .page-hero__grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--nds-space-6) var(--nds-space-8); align-items: end; padding-bottom: var(--nds-space-6); border-bottom: 1px solid var(--nds-border-default); }
 .page-hero__grid > div { grid-column: 1 / span 7; min-width: 0; }
 .page-hero__grid h1 { font-size: 2rem; letter-spacing: -0.02rem; margin-top: var(--nds-space-4); }
