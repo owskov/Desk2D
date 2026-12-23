@@ -111,6 +111,8 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
       (_, name, count, scale, angle) => `PLACEBLOCK ${name} (${count ? `${count} placeret · ` : ''}skala ${scale}, vinkel ${angle}) — Klik for at placere · R drejer 90° · F spejler · Esc/Enter afslutter:`)
     .replace(/^PLACEBLOCK: Enter rotation angle in degrees </, 'PLACEBLOCK: Angiv drejevinkel i grader <')
     .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
+  const plan = floorPlanText(prompt, lang, FLOOR_PLAN_PROMPTS, 'prompt');
+  if (plan) return plan;
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
   // These pick instructions include the command prefix in the translation key.
@@ -270,6 +272,120 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
 ];
 
+// Floor-plan tools in every UI language (#255): MLINE, WALLOPENING, ROOMTAG, PLACEBLOCK and symbol placement.
+// Only exact application texts match. Room and block names, numbers and [option keywords] are copied unchanged.
+type TextTemplate = readonly [RegExp, string, readonly string[]];
+const exact = (text: string): TextTemplate => [new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), text, []];
+const MLINE_JUSTIFY: Readonly<Record<string, string>> = { zero: 'Zero', top: 'Top', bottom: 'Bottom' };
+const FLOOR_PLAN_PROMPTS: ReadonlyArray<TextTemplate> = [
+  [/^MLINE \(Width=([^,]+), Justify=(\w+)\) Specify start point or \[Width\/Scale\/Justify\]:$/,
+    'MLINE (Width={width}, Justify={just}) Specify start point or [Width/Scale/Justify]:', ['width', 'just']],
+  [/^MLINE \(W=([^,]+), (\w+)\) Specify next point or \[Close\/Undo\] \(Enter to finish\):$/,
+    'MLINE (W={width}, {just}) Specify next point or [Close/Undo] (Enter to finish):', ['width', 'just']],
+  [/^MLINE Choose justification \[Top\/Zero\/Bottom\] \(current=(\w+)\):$/, 'MLINE Choose justification [Top/Zero/Bottom] (current={just}):', ['just']],
+  exact('MLINE Enter wall width (scale):'),
+  [/^WALLOPENING \((\d+) cut\): Click a door\/window \(the nearest wall is found automatically\) or a wall first · Enter\/Esc = done:$/,
+    'WALLOPENING ({count} cut): Click a door/window (the nearest wall is found automatically) or a wall first · Enter/Esc = done:', ['count']],
+  ...[
+    'WALLOPENING: Click a door/window (the nearest wall is found automatically) or a wall first · Enter/Esc = done:',
+    'WALLOPENING: Click the wall FACE line to cut (several parallel lines here) · Esc = cancel:',
+    'WALLOPENING: Click the OTHER face line of this wall · Esc = cancel:',
+    'WALLOPENING: No wall near the selected door/window — click the wall to cut:',
+    'WALLOPENING: No wall near this door/window — now click the wall to cut:',
+    'WALLOPENING: Now click the door/window to set into this wall:',
+    'WALLOPENING: Click the door/window for a fixed cut. Use MLINE for an opening that follows the door:',
+  ].map(exact),
+  [/^ROOMTAG: Type the room name <(.*)>:$/s, 'ROOMTAG: Type the room name <{name}>:', ['name']],
+  [/^ROOMTAG: Type the room name for the entire outline <(.*)>:$/s, 'ROOMTAG: Type the room name for the entire outline <{name}>:', ['name']],
+  [/^ROOMTAG "(.*)" \((\d+) tagged\): Click inside a room · type a new name \(e\.g\. Kitchen\) or N · Enter\/Esc = done:$/s,
+    'ROOMTAG "{name}" ({count} tagged): Click inside a room · type a new name (e.g. Kitchen) or N · Enter/Esc = done:', ['name', 'count']],
+  [/^ROOMTAG "(.*)": Click inside a room · type a new name \(e\.g\. Kitchen\) or N · Enter\/Esc = done:$/s,
+    'ROOMTAG "{name}": Click inside a room · type a new name (e.g. Kitchen) or N · Enter/Esc = done:', ['name']],
+  [/^PLACEBLOCK "(.*)" \((\d+) placed · scale (.+), rot (.+?)°\) — Click to place · R rotate 90° · F flip · Esc\/Enter done:$/s,
+    'PLACEBLOCK "{name}" ({count} placed · scale {scale}, rot {rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:', ['name', 'count', 'scale', 'rot']],
+  [/^PLACEBLOCK "(.*)" \(scale (.+), rot (.+?)°\) — Click to place · R rotate 90° · F flip · Esc\/Enter done:$/s,
+    'PLACEBLOCK "{name}" (scale {scale}, rot {rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:', ['name', 'scale', 'rot']],
+  [/^PLACEBLOCK: Enter rotation angle in degrees <(.+)>:$/, 'PLACEBLOCK: Enter rotation angle in degrees <{rot}>:', ['rot']],
+  [/^PLACEBLOCK: Enter uniform scale factor <(.+)>:$/, 'PLACEBLOCK: Enter uniform scale factor <{scale}>:', ['scale']],
+];
+const FLOOR_PLAN_LOGS: ReadonlyArray<TextTemplate> = [
+  ...[
+    'MLINE created.',
+    'TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.',
+    'MLINE: Wall width must be a positive number.',
+    'WALLOPENING: That wall no longer exists.',
+    'WALLOPENING: That wall is on a hidden or locked layer.',
+    'WALLOPENING: That door/window is on a locked layer — unlock it first.',
+    'WALLOPENING: Door/window centred in the MLINE wall and opening cut (it follows the door on MOVE and closes on delete).',
+    'WALLOPENING: This door/window already has its opening.',
+    'WALLOPENING: This door/window already has its opening — click another door or window.',
+    'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.',
+    'WALLOPENING: Only one wall line found — cut that line. Tip: draw walls with MLINE for openings that follow the door.',
+    'WALLOPENING: Click a wall (MLINE, LINE or PLINE).',
+    'WALLOPENING: Click the other face line of the wall (or Esc).',
+    'WALLOPENING: Click a door or window symbol.',
+    'WALLOPENING: That is not a door or window — click a door or window symbol (or a wall).',
+    'WALLOPENING: Click a door/window symbol (or a wall). Draw walls with MLINE for openings that follow the door.',
+    'WALLOPENING: Could not align the door/window to that wall.',
+    'WALLOPENING: Could not cut that LINE/PLINE wall.',
+    'WALLOPENING: The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.',
+    'WALLOPENING: That line is not a parallel wall face within 80 cm along the door — click the OTHER face line of this wall.',
+    'WALLOPENING: Several parallel lines run along this door — click the wall face line to cut.',
+    'WALLOPENING: The door/window is past the end of this wall line — click the wall line it sits on, or move it along the wall.',
+    'WALLOPENING: The other wall line does not run past the whole door/window here — check the wall at this spot.',
+    'ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).',
+    'ROOMTAG: No closed room found here. Click inside an area closed by walls/lines (check for gaps).',
+    'ROOMTAG: The selection is not a closed room outline — click inside the room instead (any area closed by walls/lines).',
+    'ROOMTAG: Nothing tagged. The selected outline is not a closed room.',
+    'PLACEBLOCK: Switch to Model Space before placing blocks or symbols.',
+    'PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.',
+    'PLACEBLOCK: Kept current rotation.',
+    'PLACEBLOCK: Kept current scale.',
+    'PLACEBLOCK: Cancelled.',
+    'PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.',
+    'SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).',
+    'SYMBOLS: Switch to Model Space before placing symbols on canvas.',
+  ].map(exact),
+  [/^WALLOPENING: Done \((\d+) openings?\)\.$/, 'WALLOPENING: Done (openings: {count}).', ['count']],
+  [/^ROOMTAG: Done \((\d+) room tags?\)\.$/, 'ROOMTAG: Done (room tags: {count}).', ['count']],
+  [/^ROOMTAG: Room name set to "(.*)"\. Click inside the room\.$/s, 'ROOMTAG: Room name set to "{name}". Click inside the room.', ['name']],
+  [/^ROOMTAG: Tagged "([^"]*)" — ((?:(?!\. )[^"])+?)\. Type the next room name or click another room\.$/s,
+    'ROOMTAG: Tagged "{name}" — {area}. Type the next room name or click another room.', ['name', 'area']],
+  [/^ROOMTAG: (\d+) room outlines? selected — type the room name and press Enter\.$/,
+    'ROOMTAG: Room outlines selected: {count} — type the room name and press Enter.', ['count']],
+  [/^PLACEBLOCK: Click on the canvas to place "(.*)" \(R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
+    'PLACEBLOCK: Click on the canvas to place "{name}" (R rotate 90° · F flip · Esc/Enter done).', ['name']],
+  [/^PLACEBLOCK: Placed (".*"(?: \S+)?) at \((-?[\d.]+), (-?[\d.]+)\), rot (.+?)°, scale (.+)\.$/s,
+    'PLACEBLOCK: Placed {name} at ({x}, {y}), rot {rot}°, scale {scale}.', ['name', 'x', 'y', 'rot', 'scale']],
+  [/^PLACEBLOCK: Done \((\d+) placed\)\.$/, 'PLACEBLOCK: Done (placed: {count}).', ['count']],
+  [/^PLACEBLOCK: Done \((\d+) placed\) — starting (.+)\.$/, 'PLACEBLOCK: Done (placed: {count}) — starting {next}.', ['count', 'next']],
+  [/^PLACEBLOCK: Block "(.*)" no longer exists in drawing\.$/s, 'PLACEBLOCK: Block "{name}" no longer exists in drawing.', ['name']],
+  [/^PLACEBLOCK: (?:Rotation set to|Rotated to) (.+?)°\.$/, 'PLACEBLOCK: Rotation set to {rot}°.', ['rot']],
+  [/^PLACEBLOCK: Scale set to (.+)\.$/, 'PLACEBLOCK: Scale set to {scale}.', ['scale']],
+  [/^PLACEBLOCK: Finished placing (\d+) "(.*)" instance\(s\)\.$/s, 'PLACEBLOCK: Finished placing {count} "{name}" instance(s).', ['count', 'name']],
+  [/^PLACEBLOCK: Flipped horizontally \(scale (.+)\)\.$/, 'PLACEBLOCK: Flipped horizontally (scale {scale}).', ['scale']],
+  [/^SYMBOLS: Click on the canvas to place "(.*)" \(live preview & OSNAP · R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
+    'SYMBOLS: Click on the canvas to place "{name}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).', ['name']],
+  [/^SYMBOLS: Now placing "(.*)" — keep clicking on the canvas \(R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
+    'SYMBOLS: Now placing "{name}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).', ['name']],
+];
+
+function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray<TextTemplate>, ctx: 'prompt' | 'log'): string | null {
+  if (lang === 'en') return null;
+  for (const [re, key, names] of templates) {
+    const m = re.exec(text);
+    if (!m) continue;
+    if (!inCatalog(key)) return null;
+    const vars: Record<string, string> = {};
+    names.forEach((name, i) => {
+      const value = m[i + 1] ?? '';
+      vars[name] = name === 'just' && MLINE_JUSTIFY[value] ? trUi(MLINE_JUSTIFY[value], lang, 'option') : value;
+    });
+    return trFmt(key, vars, lang, ctx);
+  }
+  return null;
+}
+
 function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
 }
@@ -309,6 +425,9 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   }
   const undoArray = arrayUndoHistoryLine(line, lang);
   if (undoArray) return undoArray;
+  // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
+  const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
+  if (plan) return plan;
   if (lang === 'da') return danishHistoryLine(line);
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);

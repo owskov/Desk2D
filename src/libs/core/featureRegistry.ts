@@ -199,7 +199,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
     primaryCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
-    ribbonTabs: ['insert', 'annotate'],
+    // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
+    ribbonTabs: ['home', 'insert', 'annotate'],
   },
   {
     id: 'advanced_blocks_xref',

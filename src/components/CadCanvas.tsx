@@ -1227,6 +1227,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // The typed target supersedes the cursor direction until the draft is cleared.
       snap: typedReference === null ? snap : null,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
+      gripLabel: (name) => __tr(name, 'dynamicParam'),
       cursorScreen,
       cursorWorld,
       basePoint: activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null,
