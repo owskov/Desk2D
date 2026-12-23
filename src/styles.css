@@ -11577,3 +11577,196 @@ div.ribbon-smart-wide {
     color: var(--text-main);
   }
 }
+
+/* Academy Mode (Preview): short command video in a slim column docked beside the canvas (never over the drawing),
+   before the right-hand Properties dock and the edge rail. */
+.cad-workspace > .academy-dock {
+  order: 4;
+}
+.academy-panel {
+  flex-shrink: 0;
+  width: 232px;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border-left: 1px solid var(--border);
+  font-size: 12px;
+}
+.academy-panel.is-collapsed {
+  width: 32px;
+  overflow: hidden;
+}
+.academy-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.academy-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+.academy-kicker {
+  font-weight: 600;
+}
+.academy-cmd-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: var(--bg-active);
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.academy-icon-btn {
+  min-width: 26px;
+  min-height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.academy-icon-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border);
+}
+.academy-body {
+  padding: 8px;
+}
+.academy-poster {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--bg-panel-alt);
+  cursor: pointer;
+}
+.academy-poster img,
+.academy-poster-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.academy-poster-fallback {
+  background: linear-gradient(135deg, var(--bg-panel-alt), var(--bg-hover));
+}
+.academy-play-glyph {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 3px;
+  background: rgba(12, 15, 19, 0.78);
+  color: #fdfcfa;
+  font-size: 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+.academy-poster:hover .academy-play-glyph,
+.academy-poster:focus-visible .academy-play-glyph {
+  background: var(--accent-strong);
+}
+.academy-duration {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(12, 15, 19, 0.82);
+  color: #fdfcfa;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.academy-film-title {
+  margin: 8px 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.academy-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+.academy-status {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.academy-status:empty {
+  display: none;
+}
+.academy-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.academy-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 120px;
+  padding: 8px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  font-size: 12px;
+}
+.academy-tab-label,
+.academy-tab .academy-cmd-chip {
+  writing-mode: vertical-rl;
+  max-height: 140px;
+}
+.academy-tab:hover {
+  background: var(--bg-hover);
+}
+.academy-tab-icon {
+  font-size: 10px;
+  color: var(--accent);
+}
+.academy-tab-label {
+  font-weight: 600;
+}
+@media (min-width: 1700px) {
+  .academy-panel:not(.is-collapsed) {
+    width: 256px;
+  }
+}
+@media (max-width: 720px) {
+  .academy-panel:not(.is-collapsed) {
+    width: 176px;
+  }
+}
+.settings-preview-sub {
+  margin: 2px 0 6px 24px;
+}
