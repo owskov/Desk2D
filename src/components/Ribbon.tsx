@@ -357,6 +357,8 @@ interface RibbonProps {
   academyMode?: boolean;
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
+  /** Opens QuickCalc, or closes it when it is already open (same state as its ✕ and Esc). */
+  onToggleQuickCalc: () => void;
   onRunCommand: (cmd: string) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -1102,7 +1104,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIST" label="Dist" />
                   <ToolBtn cmd="AREA" label="Area" />
-                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
+                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} suppressHintOnClick={props.quickCalcOpen} onClick={props.onToggleQuickCalc} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />
@@ -1662,7 +1664,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </RibbonHintButton>
                 <ToolBtn cmd="DIST" label="Distance" large />
                 <ToolBtn cmd="AREA" label="Area" large />
-                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large open={props.quickCalcOpen} onClick={() => props.onOpenDialog('calc')} />
+                <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" large open={props.quickCalcOpen} suppressHintOnClick={props.quickCalcOpen} onClick={props.onToggleQuickCalc} />
                 <div className="ribbon-col">
                   <ToolBtn cmd="ID" label="ID Point" icon="POINT" />
                   <ToolBtn cmd="LIST" label="List Info" icon="TEXT" />
