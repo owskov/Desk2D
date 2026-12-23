@@ -227,6 +227,7 @@ import {
   COMMAND_CATALOG,
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
+import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
 import {
   firstHiddenDwg,
@@ -983,8 +984,11 @@ function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: Dra
   return { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
 }
 
-/** Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation. */
-function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace' } {
+/**
+ * Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation.
+ * `label` is the undone step's name for the history line; it moves with the step to the redo stack (main stack only).
+ */
+function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace'; label?: string } {
   // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
   if (tab.beditSession) {
     if (tab.beditSession.undoStack.length === 0) return { tab, outcome: 'empty' };
@@ -1069,6 +1073,8 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           dimDefaultOffset: previous.settings.dimDefaultOffset,
         }
       : tab.doc.settings;
+  const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
+  const label = moveUndoNameToRedo(previous, redoSnapshot);
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
   const undone: DocTabState = {
       ...tab,
@@ -1086,7 +1092,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         tiledVports: tab.doc.tiledVports,
       },
       undoStack: tab.undoStack.slice(0, -1),
-      redoStack: [...tab.redoStack, historySnapshot(tab.doc, placementView, placementView?.camera)],
+      redoStack: [...tab.redoStack, redoSnapshot],
       undoGroupStarts: shiftAndPruneUndoIndices(tab.undoGroupStarts, 0, tab.undoStack.length - 1),
       undoMarks: shiftAndPruneUndoIndices(tab.undoMarks, 0, tab.undoStack.length - 1),
       selectedIds: new Set(),
@@ -1094,7 +1100,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       editRevision: tab.editRevision + 1,
   };
   // Back at the content of the tab's file: nothing is unsaved any more.
-  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone };
+  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone, label };
 }
 
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
@@ -1275,7 +1281,6 @@ export const App: React.FC = () => {
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmDialogRequest | null>(null);
-  const undoLabelsByTabRef = useRef<Map<string, Array<string | undefined>>>(new Map());
   const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
   const layersHiddenForSymbolsRef = useRef(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
@@ -2816,8 +2821,9 @@ export const App: React.FC = () => {
           } as TrackedCadDocument;
         }
 
-        const pushedMain = pushUndo
-          ? pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, opts?.placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
+        const undoSnapshot = pushUndo ? historySnapshot(tab.doc, opts?.placementView) : null;
+        const pushedMain = undoSnapshot
+          ? pushUndoToStack(tab.undoStack, undoSnapshot, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
         let selectedIds = tab.selectedIds;
         if (selectedIds.size > 0 && nextDoc.entities.length < tab.doc.entities.length &&
@@ -2828,11 +2834,7 @@ export const App: React.FC = () => {
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
-        if (pushedMain) {
-          const labels = undoLabelsByTabRef.current.get(targetTabId) ?? [];
-          const nextLabels = [...labels.slice(-(pushedMain.undoStack.length - 1)), opts?.undoLabel];
-          undoLabelsByTabRef.current.set(targetTabId, nextLabels);
-        }
+        if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
@@ -2927,12 +2929,7 @@ export const App: React.FC = () => {
       }
       const applied = applyUndoOnTab(tab);
       undoOutcome = applied.outcome;
-      if (applied.outcome === 'ok' && !tab.beditSession) {
-        const labels = undoLabelsByTabRef.current.get(tab.tabId);
-        if (labels && labels.length > 0) {
-          poppedUndoLabel = labels.pop();
-        }
-      }
+      poppedUndoLabel = applied.label;
       return applied.tab;
     });
     queueMicrotask(() => {
@@ -3042,6 +3039,8 @@ export const App: React.FC = () => {
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
           : tab.doc.settings;
+      const undoSnapshot = historySnapshot(tab.doc, placementView);
+      moveRedoNameToUndo(next, undoSnapshot);
       const redone: DocTabState = {
         ...tab,
         doc: {
@@ -3057,7 +3056,7 @@ export const App: React.FC = () => {
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
         },
-        ...pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
+        ...pushUndoToStack(tab.undoStack, undoSnapshot, tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
         redoStack: tab.redoStack.slice(0, -1),
         selectedIds: new Set(),
         dirty: true,
@@ -8931,7 +8930,6 @@ export const App: React.FC = () => {
       tabSnapshotsRef.current.delete(targetTab.tabId);
       savedRevisionsRef.current.delete(targetTab.tabId);
       prevSelectionByTabRef.current.delete(targetTab.tabId);
-      undoLabelsByTabRef.current.delete(targetTab.tabId);
     }
     if (tabsRef.current.length <= 1) {
       const freshDoc = createBlankDocument('Drawing1', defaults.units);
