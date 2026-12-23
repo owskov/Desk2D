@@ -1,0 +1,8 @@
+{
+  "note": "trBi texts that were missing from the UI catalogs when trBiCatalog.test.ts was added (oversaet-trbi-rest). Remove an entry when it is translated; never add one. Template strings must move to trFmt() with {v0} placeholders.",
+  "entries": {
+    "src/App.tsx": [
+      "The tab stays marked * until you save as .f2d."
+    ]
+  }
+}
