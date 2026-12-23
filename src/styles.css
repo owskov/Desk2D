@@ -11000,6 +11000,35 @@ div.ribbon-smart-wide {
   background: rgba(34, 197, 94, 0.08);
 }
 
+.plot-precheck-chip.plot-dim-legibility > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plot-precheck-chip.plot-dim-legibility > button {
+  flex: 0 0 auto;
+}
+
+.plot-dim-fixed {
+  font-size: 11px;
+  color: var(--text-muted, var(--text-main));
+}
+
+.plot-dim-fixed.span-2 {
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.08);
+  color: var(--text-main);
+}
+
+.plot-modal-controls .field-error {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--amber, #f59e0b);
+}
+
 .plot-pale-badge {
   margin-left: 4px;
   font-size: 10.5px;

@@ -77,7 +77,8 @@ import {
   tUi,
   updateAssociativeArray,
 } from '@core/index';
-import { paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
@@ -574,6 +575,16 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
+            // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
+            onFixDimScale={
+              props.exportDoc && props.exportDoc !== doc
+                ? undefined
+                : (scale, log) => {
+                    // One undo step restores the previous dimension scale.
+                    props.onCommitDoc((d) => applyLegibleDimScale(d, scale), true);
+                    props.onLog([log]);
+                  }
+            }
           />
         )}
         {dialog === 'array' && (
@@ -883,12 +894,16 @@ const PlotModal: React.FC<{
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
   onOpenPreExportCheck?: () => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck }) => {
+  /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
+  onFixDimScale?: (scale: number, log: string) => void;
+}> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onFixDimScale }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
   const [cfg, setCfg] = useState<LayoutConfig>({
-    ...initial,
+    // No demo author/number/revision in the title block; an auto sheet name follows its paper.
+    ...clearDemoTitleFields(initial),
+    name: autoLayoutNameForPaper(initial.name, initial.paperSize),
     title: resolveSheetTitle(initial, doc.name),
     includeLayers: initial.includeLayers ?? false,
     pdfA: initial.pdfA ?? false,
@@ -901,10 +916,29 @@ const PlotModal: React.FC<{
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
-  const precheckIssues = useMemo(
-    () => getPreExportCheck(doc).filter(isPreExportIssue),
-    [doc],
+  const precheckAll = useMemo(() => getPreExportCheck(doc), [doc]);
+  const precheckIssues = useMemo(() => precheckAll.filter(isPreExportIssue), [precheckAll]);
+  // Printed size of dimension text/arrows at the chosen scale (ISO 3098-1 floor 1.8 mm).
+  // Only the fields that change the printed scale (typing a title must not rescan a large drawing).
+  const { scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb } = cfg;
+  const dimCheck = useMemo(
+    () => checkDimLegibility(doc, { ...initial, scale: cfgScale, paperSize: cfgPaper, orientation: cfgOrient, tiledPrint: cfgTiled, tileScale: cfgTileScale, viewports: cfgVps, showTitleBlock: cfgTb }),
+    [doc, initial, cfgScale, cfgPaper, cfgOrient, cfgTiled, cfgTileScale, cfgVps, cfgTb],
   );
+  const [dimFixedTo, setDimFixedTo] = useState<number | null>(null);
+  const fmtMm = (mm: number) =>
+    new Intl.NumberFormat(uiLang, { maximumFractionDigits: mm < 1 ? 2 : 1 }).format(mm);
+  // Larger text can collide on a dense plan: say so before the click, using the Pre-Export Check's own count.
+  const overlapCount = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'dimOverlap')?.count ?? 0;
+  const overlapsNow = precheckAll.find((c) => c.key === 'dimOverlap')?.count ?? 0;
+  const dimFixScale = dimCheck?.fixFactor != null ? dimCheck.scale : null;
+  const overlapsAfterFix = useMemo(
+    () => (dimFixScale === null ? 0 : overlapCount(applyLegibleDimScale(doc, dimFixScale))),
+    [doc, dimFixScale],
+  );
+  // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
+  const [scaleText, setScaleText] = useState(() => String(cfg.scale));
+  const scaleInvalid = parsePlotScaleText(scaleText) === null;
 
   const tileGrid = useMemo(
     () =>
@@ -964,6 +998,7 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
+          {(precheckIssues.length > 0 || !dimCheck) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -987,9 +1022,69 @@ const PlotModal: React.FC<{
               </button>
             )}
           </div>
+          )}
+          {dimFixedTo !== null && !dimCheck && (
+            <div className="plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
+              {trFmt('Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.', { factor: dimFixedTo })}
+              {overlapsNow > 0 &&
+                ' ' + trFmt('Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.', { count: overlapsNow })}
+            </div>
+          )}
+          {dimCheck && (
+            <div
+              className="plot-precheck-chip plot-dim-legibility span-2 has-issues"
+              data-testid="plot-dim-legibility"
+              role="alert"
+              title={trFmt('ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.', {
+                min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                target: fmtMm(TARGET_PRINTED_DIM_TEXT_MM),
+              })}
+            >
+              <span>
+                {'⚠ ' +
+                  trFmt('Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).', {
+                    scale: `${dimCheck.estimated ? '≈' : ''}1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                    text: fmtMm(dimCheck.textMm),
+                    arrow: fmtMm(dimCheck.arrowMm),
+                    min: fmtMm(MIN_PRINTED_DIM_TEXT_MM),
+                  })}
+                {onFixDimScale && dimCheck.fixFactor !== null && overlapsAfterFix > overlapsNow && (
+                  <span className="plot-dim-overlap-note" data-testid="plot-dim-overlap-note">
+                    {' ' + trFmt('Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.', { count: overlapsAfterFix })}
+                  </span>
+                )}
+              </span>
+              {onFixDimScale && dimCheck.fixFactor !== null && (
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="plot-dim-fix-btn"
+                  onClick={() => {
+                    const factor = dimCheck.fixFactor!;
+                    onFixDimScale(
+                      dimCheck.scale,
+                      trFmt('PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.', {
+                        factor,
+                        scale: `1:${Number(dimCheck.scale.toFixed(dimCheck.estimated ? 0 : 2))}`,
+                      }),
+                    );
+                    setDimFixedTo(factor);
+                  }}
+                >
+                  {trFmt('Set dimension scale to {factor}', { factor: dimCheck.fixFactor })}
+                </button>
+              )}
+            </div>
+          )}
           <label>
             {tr("Paper Size")}
-            <select value={cfg.paperSize} onChange={(e) => setCfg({ ...cfg, paperSize: e.target.value as PaperSizeName })}>
+            <select
+              value={cfg.paperSize}
+              onChange={(e) => {
+                const paperSize = e.target.value as PaperSizeName;
+                setCfg({ ...cfg, paperSize, name: autoLayoutNameForPaper(cfg.name, paperSize) });
+              }}
+            >
               {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((sz) => (
                 <option key={sz} value={sz}>
                   {sz} ({PAPER_SIZES_MM[sz].width} × {PAPER_SIZES_MM[sz].height} {tr("mm)")}
@@ -1006,12 +1101,24 @@ const PlotModal: React.FC<{
           </label>
           <label>
             {tr("Plot Scale (0 = Fit to Paper, or 1:N)")}
-            <NumberInput
-              min={0}
-              step={1}
-              value={cfg.scale}
-              onChange={(e) => setCfg({ ...cfg, scale: Math.max(0, parseFloat(e.target.value) || 0) })}
+            <input
+              type="text"
+              inputMode="decimal"
+              value={scaleText}
+              aria-invalid={scaleInvalid || undefined}
+              data-number-invalid={scaleInvalid ? '' : undefined}
+              title={scaleInvalid ? tr('Type the scale as 50 or 1:50 (0 = Fit to paper).') : undefined}
+              onChange={(e) => {
+                setScaleText(e.target.value);
+                const n = parsePlotScaleText(e.target.value);
+                if (n !== null) setCfg({ ...cfg, scale: n });
+              }}
             />
+            {scaleInvalid && (
+              <span className="field-error" data-testid="plot-scale-invalid">
+                {tr('Type the scale as 50 or 1:50 (0 = Fit to paper).')}
+              </span>
+            )}
           </label>
           <label>
             {tr("Drawing Title")}
@@ -1130,10 +1237,10 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" onClick={onClose}>
           {tr("Cancel")}
         </button>
-        <button type="button" className="btn-secondary" data-commit="" onClick={() => { onSaveLayout(cfg); onClose(); }}>
+        <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
-        <PdfExportButton source={doc} lang={uiLang} onExport={() => {
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid} onExport={() => {
           if (doc.layouts.length) onSaveLayout(cfg);
           onExportPdf(cfg);
           onClose();

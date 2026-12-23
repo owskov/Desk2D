@@ -5,6 +5,8 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
+import { UnsupportedFileNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
+import { classifyOpenFile } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -227,6 +229,7 @@ import {
   COMMAND_CATALOG,
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
+import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, serializeDrawingDwg } from './libs/export/drawingDwg';
 import {
   firstHiddenDwg,
@@ -983,8 +986,11 @@ function restoreSourceUnitDeclaration(settings: DrawingSettings, historical: Dra
   return { ...settings, unsupportedSourceUnits, unsupportedSourceUnitsCode, importUnitsNote };
 }
 
-/** Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation. */
-function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace' } {
+/**
+ * Shared Undo transition enforcing BEDIT isolation, active TRACE base protection, and view-only layer flag preservation.
+ * `label` is the undone step's name for the history line; it moves with the step to the redo stack (main stack only).
+ */
+function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | 'empty' | 'blocked_trace'; label?: string } {
   // Inside BEDIT: undo ONLY inside the block editor stack (never revert back into main model!)
   if (tab.beditSession) {
     if (tab.beditSession.undoStack.length === 0) return { tab, outcome: 'empty' };
@@ -1069,6 +1075,8 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
           dimDefaultOffset: previous.settings.dimDefaultOffset,
         }
       : tab.doc.settings;
+  const redoSnapshot = historySnapshot(tab.doc, placementView, placementView?.camera);
+  const label = moveUndoNameToRedo(previous, redoSnapshot);
   // Always preserve the user's CURRENT activeTraceId (including null!) and view-only layer visibility flags (except when undoing an explicit AI layer-flag edit)!
   const undone: DocTabState = {
       ...tab,
@@ -1086,7 +1094,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
         tiledVports: tab.doc.tiledVports,
       },
       undoStack: tab.undoStack.slice(0, -1),
-      redoStack: [...tab.redoStack, historySnapshot(tab.doc, placementView, placementView?.camera)],
+      redoStack: [...tab.redoStack, redoSnapshot],
       undoGroupStarts: shiftAndPruneUndoIndices(tab.undoGroupStarts, 0, tab.undoStack.length - 1),
       undoMarks: shiftAndPruneUndoIndices(tab.undoMarks, 0, tab.undoStack.length - 1),
       selectedIds: new Set(),
@@ -1094,7 +1102,7 @@ function applyUndoOnTab(tab: DocTabState): { tab: DocTabState; outcome: 'ok' | '
       editRevision: tab.editRevision + 1,
   };
   // Back at the content of the tab's file: nothing is unsaved any more.
-  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone };
+  return { outcome: 'ok', tab: matchesSavedCopy(undone) ? { ...undone, dirty: false } : undone, label };
 }
 
 function fitCameraForDoc(targetDoc: CadDocument, w: number, h: number): CameraState {
@@ -1154,6 +1162,8 @@ export const App: React.FC = () => {
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
+  // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
+  const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -1275,7 +1285,6 @@ export const App: React.FC = () => {
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmDialogRequest | null>(null);
-  const undoLabelsByTabRef = useRef<Map<string, Array<string | undefined>>>(new Map());
   const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
   const layersHiddenForSymbolsRef = useRef(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState(() =>
@@ -2816,8 +2825,9 @@ export const App: React.FC = () => {
           } as TrackedCadDocument;
         }
 
-        const pushedMain = pushUndo
-          ? pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, opts?.placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
+        const undoSnapshot = pushUndo ? historySnapshot(tab.doc, opts?.placementView) : null;
+        const pushedMain = undoSnapshot
+          ? pushUndoToStack(tab.undoStack, undoSnapshot, tab.undoControl, tab.undoGroupStarts, tab.undoMarks)
           : null;
         let selectedIds = tab.selectedIds;
         if (selectedIds.size > 0 && nextDoc.entities.length < tab.doc.entities.length &&
@@ -2828,11 +2838,7 @@ export const App: React.FC = () => {
           selectedIds = new Set([...selectedIds].filter((id) => survivingIds.has(id)));
         }
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
-        if (pushedMain) {
-          const labels = undoLabelsByTabRef.current.get(targetTabId) ?? [];
-          const nextLabels = [...labels.slice(-(pushedMain.undoStack.length - 1)), opts?.undoLabel];
-          undoLabelsByTabRef.current.set(targetTabId, nextLabels);
-        }
+        if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
         const edited = pushUndo || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
@@ -2927,12 +2933,7 @@ export const App: React.FC = () => {
       }
       const applied = applyUndoOnTab(tab);
       undoOutcome = applied.outcome;
-      if (applied.outcome === 'ok' && !tab.beditSession) {
-        const labels = undoLabelsByTabRef.current.get(tab.tabId);
-        if (labels && labels.length > 0) {
-          poppedUndoLabel = labels.pop();
-        }
-      }
+      poppedUndoLabel = applied.label;
       return applied.tab;
     });
     queueMicrotask(() => {
@@ -3042,6 +3043,8 @@ export const App: React.FC = () => {
               dimDefaultOffset: next.settings.dimDefaultOffset,
             }
           : tab.doc.settings;
+      const undoSnapshot = historySnapshot(tab.doc, placementView);
+      moveRedoNameToUndo(next, undoSnapshot);
       const redone: DocTabState = {
         ...tab,
         doc: {
@@ -3057,7 +3060,7 @@ export const App: React.FC = () => {
           activeSpace: nextActiveSpace,
           tiledVports: tab.doc.tiledVports,
         },
-        ...pushUndoToStack(tab.undoStack, historySnapshot(tab.doc, placementView), tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
+        ...pushUndoToStack(tab.undoStack, undoSnapshot, tab.undoControl, tab.undoGroupStarts, tab.undoMarks),
         redoStack: tab.redoStack.slice(0, -1),
         selectedIds: new Set(),
         dirty: true,
@@ -7457,6 +7460,15 @@ export const App: React.FC = () => {
       try {
         const lower = file.name.toLowerCase();
         const nativeDxf = 'token' in file;
+        const openKind = nativeDxf ? 'supported' : classifyOpenFile(lower);
+        if (openKind !== 'supported') {
+          // Not a malfunction: say which types work instead of a parser error and an error-report offer.
+          const refused = { name: file.name, zip: openKind === 'zip' };
+          recordUsageFriction('import_unsupported_type');
+          setUnsupportedOpens(prev => [...prev, refused]);
+          appendLogs([unsupportedOpenLog(refused, uiLang)]);
+          return;
+        }
         if (nativeDxf || lower.endsWith('.dxf')) {
           // Don't let two very large buffers claim the same available memory.
           if (file.size > DXF_CONFIRM_BYTES) {
@@ -7725,9 +7737,8 @@ export const App: React.FC = () => {
           const failure = drawingFailure(file.name, err);
           setDrawingFailures(prev => [...prev, failure]);
           setFailedOpenFile(openedSource);
-          recordDiagnosticError('import', technicalDetail(failure, false), undefined, { handled: true });
-          const prefix = uiLang === 'da' ? 'Kunne ikke åbne' : 'Could not open';
-          appendLogs([`${prefix} "${file.name}" — ${technicalDetail(failure, uiLang === 'da')}`]);
+          recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
+          appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
           return;
         }
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
@@ -7768,7 +7779,7 @@ export const App: React.FC = () => {
               rescanNeeded = false;
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
-                if (items.length) setDrawingFailures([]);
+                if (items.length) { setDrawingFailures([]); setUnsupportedOpens([]); }
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
                   if (item.error === 'too-large' && typeof item.size === 'number') {
@@ -8931,7 +8942,6 @@ export const App: React.FC = () => {
       tabSnapshotsRef.current.delete(targetTab.tabId);
       savedRevisionsRef.current.delete(targetTab.tabId);
       prevSelectionByTabRef.current.delete(targetTab.tabId);
-      undoLabelsByTabRef.current.delete(targetTab.tabId);
     }
     if (tabsRef.current.length <= 1) {
       const freshDoc = createBlankDocument('Drawing1', defaults.units);
@@ -9237,6 +9247,7 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           setDrawingFailures([]);
+          setUnsupportedOpens([]);
           void (async () => {
             for (const file of files) {
               markDirectFile(file);
@@ -9294,6 +9305,7 @@ export const App: React.FC = () => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
             setDrawingFailures([]);
+            setUnsupportedOpens([]);
             void (async () => {
               for (const f of files) {
                 await loadImportedFile(f);
@@ -9480,6 +9492,7 @@ export const App: React.FC = () => {
                 await readDxfFile(source, new AbortController().signal, () => {})
               ], name);
               setDrawingFailures([]);
+              setUnsupportedOpens([]);
               await loadImportedFile(file, {protectExisting: true});
             } finally {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
@@ -9595,7 +9608,7 @@ export const App: React.FC = () => {
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
                 title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
                 onClick={() => {
-                  if (i !== safeIdx) setDrawingFailures([]);
+                  if (i !== safeIdx) { setDrawingFailures([]); setUnsupportedOpens([]); }
                   setActiveTabIdx(i);
                   clearAllCommands();
                 }}
@@ -10437,16 +10450,22 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={drawingFailures.length > 0 && !dialog && (
-          <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
+        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (<>
+          {unsupportedOpens.length > 0 && (
+            <UnsupportedFileNotice files={unsupportedOpens} lang={uiLang} close={() => setUnsupportedOpens([])}
+              openFile={() => fileInputRef.current?.click()} />
+          )}
+          {drawingFailures.length > 0 && (
+          <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])}
             report={() => {
               const da = uiLang === 'da';
-              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
+              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
               setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
-                : buildErrorReportDescription({ source: 'import', message: details }));
+                : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
               openModal('feedback', 'bug');
             }} />
-        )}
+          )}
+        </>)}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
@@ -10725,13 +10744,26 @@ export const App: React.FC = () => {
         onConfirmArrayCopy={confirmArrayCopy}
         onRunHostAction={handleRunHostAction}
         onSaveLayout={(cfg) => {
+          // A sheet change (also the one a PDF download saves) is its own undo step and is named in the
+          // history, so Ctrl+Z never folds it into an unrelated earlier edit. Unchanged sheets commit nothing.
+          const prev = doc.layouts.find((l) => l.id === cfg.id);
+          const keys = new Set([...Object.keys(prev ?? {}), ...Object.keys(cfg)]) as Set<keyof LayoutConfig>;
+          if (prev && [...keys].every((k) => JSON.stringify(prev[k]) === JSON.stringify(cfg[k]))) return;
           commitDocChange(
             (d) => ({
               ...d,
               layouts: d.layouts.length ? d.layouts.map((l) => (l.id === cfg.id ? cfg : l)) : [cfg],
             }),
-            false,
+            true,
+            { undoLabel: `Sheet "${cfg.name}" (${cfg.paperSize})` },
           );
+          appendLogs([
+            trFmt('PLOT: Sheet "{name}" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.', {
+              name: cfg.name,
+              paper: cfg.paperSize,
+              scale: cfg.scale > 0 ? `1:${cfg.scale}` : trFmt('Fit', {}, uiLang),
+            }, uiLang),
+          ]);
         }}
         onApplyRectArray={(rows, cols, rowSp, colSp) => {
           const arrayId = createId('arr');
