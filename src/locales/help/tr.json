@@ -80,7 +80,7 @@
       ],
       "steps": [
         "+ Yeni, Ctrl+N (Uygulama modu), Alt+N (Web modu) veya NEW / QNEW komutuyla boş bir çizim oluşturun.",
-        "Hızlı kurulum; örnek veya boş çizim, tema, dil ve birim seçmenizi sağlar. “Başlangıçta karşılama ekranını gösterme” seçeneğini seçip onaylayana kadar her başlangıçta yeniden görünür. Atla, onu yalnızca bu oturum için kapatır. Yeniden açmak için Ana → Hoş geldiniz'i veya Ayarlar → Başlangıç ve varsayılanlar'ı kullanın. Başlangıçta yeniden göstermek için onay kutusunu temizleyip kaydedin. Birim varsayılanı yalnızca yeni çizimleri etkiler. Geçerli çizim için UNITS komutunu kullanın.",
+        "Hızlı kurulum; örnek veya boş çizim, tema, dil ve birim seçmenizi sağlar. “Başlangıçta karşılama ekranını gösterme” seçeneğini seçip onaylayana kadar her başlangıçta yeniden görünür. Atla ve Esc yalnızca seçtiğiniz dili korur, diğer seçimleri iptal eder. Yeniden açmak için Ana → Hoş geldiniz'i (orada Esc kaydetmeden iptal eder) veya Ayarlar → Başlangıç ve varsayılanlar'ı kullanın. Başlangıçta yeniden göstermek için onay kutusunu temizleyip kaydedin. Birim varsayılanı yalnızca yeni çizimleri etkiler. Geçerli çizim için UNITS komutunu kullanın.",
         "Tercih ettiğiniz varsayılan dosya türünü (.dwg, .dxf veya .f2d) Ayarlar'da (⚙ Ayarlar veya OPTIONS) -> Varsayılan yeni çizim dosya türü bölümünden seçin.",
         "Mevcut dosyaları Ctrl+O, Dosyaları aç…, Ekle → PDF içe aktarma / SVG içe aktarma ile ya da .dwg, .dxf, .f2d, .dwt, .pdf, .svg dosyalarını veya raster görüntüleri doğrudan çizim alanına sürükleyip bırakarak açın.",
         "Adobe Illustrator (.ai) çizimlerini Ekle → AI içe aktarma (AIIMPORT) ile veya sürükleyip bırakarak içe aktarın.",

@@ -80,7 +80,7 @@
       ],
       "steps": [
         "Utwórz pusty rysunek za pomocą + Nowy, Ctrl+N (tryb aplikacji), Alt+N (tryb przeglądarkowy) lub polecenia NEW / QNEW.",
-        "Szybka konfiguracja pozwala wybrać przykładowy lub pusty rysunek, motyw, język i jednostki. Pojawia się przy starcie, dopóki nie zaznaczysz „Nie pokazuj ekranu powitalnego przy uruchamianiu” i nie zatwierdzisz. Pomiń zamyka ją tylko na bieżącą sesję. Użyj Narzędzia główne → Ekran powitalny, aby otworzyć ją ponownie, lub Ustawienia → Uruchamianie i wartości domyślne. Odznacz pole i zapisz, aby znowu pokazywać ją przy starcie. Domyślne jednostki dotyczą tylko nowych rysunków. Dla bieżącego rysunku użyj UNITS.",
+        "Szybka konfiguracja pozwala wybrać przykładowy lub pusty rysunek, motyw, język i jednostki. Pojawia się przy starcie, dopóki nie zaznaczysz „Nie pokazuj ekranu powitalnego przy uruchamianiu” i nie zatwierdzisz. Pomiń i Esc zachowują tylko wybrany język i odrzucają pozostałe ustawienia. Użyj Narzędzia główne → Ekran powitalny, aby otworzyć ją ponownie (tam Esc anuluje bez zapisywania), lub Ustawienia → Uruchamianie i wartości domyślne. Odznacz pole i zapisz, aby znowu pokazywać ją przy starcie. Domyślne jednostki dotyczą tylko nowych rysunków. Dla bieżącego rysunku użyj UNITS.",
         "Wybierz preferowany domyślny typ pliku (.dwg, .dxf lub .f2d) w Ustawieniach (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
         "Otwieraj istniejące pliki przez Ctrl+O, Otwórz pliki…, Wstaw → Import PDF / Import SVG lub przeciągając i upuszczając pliki .dwg, .dxf, .f2d, .dwt, .pdf, .svg albo obrazy rastrowe bezpośrednio na obszar rysowania.",
         "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import AI (AIIMPORT) lub przeciągnij i upuść.",

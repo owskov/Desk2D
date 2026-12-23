@@ -9528,10 +9528,11 @@ export const App: React.FC = () => {
         <QuickSetup usageCounterEnabled={usageCounterEnabled} onDisableUsage={() => handleUpdateUsageCounterEnabled(false)}
           value={welcome.draft} manual={welcome.manual} onChange={draft => setWelcome({...welcome, draft})}
           onSkip={() => { progress('setup_skip'); saveDefaults({ ...defaults, language: welcome.draft.language }); }}
-          onDismiss={reason => {
+          onDismiss={() => {
             if (welcome.manual) return setWelcome(null);
-            // Continuing into the drawing keeps only the language, just like Skip.
-            if (reason === 'outside' && welcome.draft.language !== defaults.language) {
+            // Escape and continuing into the drawing keep only the language, just like Skip.
+            // Statistics choices are applied by their own controls, never by closing the dialog.
+            if (welcome.draft.language !== defaults.language) {
               return saveDefaults({ ...defaults, language: welcome.draft.language });
             }
             if (defaults.configured) setWelcome(null);

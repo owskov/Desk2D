@@ -79,7 +79,7 @@
       ],
       "steps": [
         "Opret en tom tegning med + Ny, Ctrl+N (App-tilstand), Alt+N (Web-tilstand) eller kommandoen NEW / QNEW.",
-        "Hurtigopsætning lader dig vælge eksempeltegning eller tom tegning, tema, sprog og enheder. Den vises ved opstart, indtil du markerer “Vis ikke velkomstskærmen ved opstart” og bekræfter. Spring over afviser den kun for denne session. Brug Hjem → Velkomst for at genåbne den, eller Indstillinger → Opstart & standarder. Fjern fluebenet og gem for at vise den ved opstart igen. Standardenheden påvirker kun nye tegninger. Brug UNITS for den aktuelle tegning.",
+        "Hurtigopsætning lader dig vælge eksempeltegning eller tom tegning, tema, sprog og enheder. Den vises ved opstart, indtil du markerer “Vis ikke velkomstskærmen ved opstart” og bekræfter. Spring over og Esc gemmer kun det valgte sprog og kasserer de øvrige valg. Brug Hjem → Velkomst for at genåbne den (her annullerer Esc uden at gemme), eller Indstillinger → Opstart & standarder. Fjern fluebenet og gem for at vise den ved opstart igen. Standardenheden påvirker kun nye tegninger. Brug UNITS for den aktuelle tegning.",
         "Vælg din foretrukne standardfiltype (.dwg, .dxf eller .f2d) under Indstillinger (⚙ Indstillinger eller OPTIONS) -> Standardfiltype for ny tegning.",
         "Åbn eksisterende filer med Ctrl+O, Åbn filer…, Indsæt → PDF-import / SVG-import, eller ved at trække og slippe .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilleder direkte ind på tegningen.",
         "Importér Adobe Illustrator (.ai)-grafik via Indsæt → AI-import (AIIMPORT) eller træk-og-slip.",

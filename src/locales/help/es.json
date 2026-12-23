@@ -80,7 +80,7 @@
       ],
       "steps": [
         "Crea un dibujo en blanco con + Nuevo, Ctrl+N (Modo App), Alt+N (Modo Web) o el comando NEW / QNEW.",
-        "La configuración rápida permite elegir un dibujo de ejemplo o en blanco, tema, idioma y unidades. Vuelve a aparecer al inicio hasta que marques «No mostrar la pantalla de bienvenida al iniciar» y confirmes. Omitir solo la oculta durante esta sesión. Usa Inicio → Bienvenida para volver a abrirla, o Ajustes → Inicio y valores predeterminados. Desmarca la casilla y guarda para mostrarla de nuevo al iniciar. Las unidades predeterminadas solo afectan a dibujos nuevos; usa UNITS para el dibujo actual.",
+        "La configuración rápida permite elegir un dibujo de ejemplo o en blanco, tema, idioma y unidades. Vuelve a aparecer al inicio hasta que marques «No mostrar la pantalla de bienvenida al iniciar» y confirmes. Omitir y Esc conservan solo el idioma elegido y descartan las demás opciones. Usa Inicio → Bienvenida para volver a abrirla (ahí, Esc cancela sin guardar), o Ajustes → Inicio y valores predeterminados. Desmarca la casilla y guarda para mostrarla de nuevo al iniciar. Las unidades predeterminadas solo afectan a dibujos nuevos; usa UNITS para el dibujo actual.",
         "Elige tu tipo de archivo predeterminado preferido (.dwg, .dxf o .f2d) en Ajustes (⚙ Ajustes u OPTIONS) -> Tipo de archivo predeterminado para dibujo nuevo.",
         "Abre archivos existentes con Ctrl+O, Abrir archivos…, Insertar → Importar PDF / Importar SVG, o arrastrando y soltando archivos .dwg, .dxf, .f2d, .dwt, .pdf, .svg o imágenes ráster directamente sobre el lienzo.",
         "Importa gráficos de Adobe Illustrator (.ai) mediante Insertar → Importar AI (AIIMPORT) o arrastrando y soltando.",
