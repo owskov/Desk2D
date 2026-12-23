@@ -60,6 +60,7 @@
   "param::vertical": "lodret",
   "param::Vertical": "Lodret",
   "Sketch Dim": "Skitsemål",
+  "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM er en Preview-funktion. Slå “Show Preview / Experimental Features” til under Indstillinger for at bruge Skitsemål.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Brug tal, + - * / ( ) og enhederne mm, cm, m, in eller ft.",
   "— default sheet": "— standardark",
   "— drawing updated.": "— tegningen er opdateret.",

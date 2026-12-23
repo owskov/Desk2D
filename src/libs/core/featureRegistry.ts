@@ -47,7 +47,8 @@ export type FeatureGroupId =
   | 'dxf_engrave_filename'
   | 'view_drafting_aids'
   | 'dxf_laser_cleanup'
-  | 'ai_laser_studio';
+  | 'ai_laser_studio'
+  | 'sketch_dimensions';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -144,9 +145,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'GCHORIZONTAL', 'GCVERTICAL', 'GCFIX', 'GCCOINCIDENT', 'GCPARALLEL', 'GCPERPENDICULAR',
       'GCTANGENT', 'GCCONCENTRIC', 'GCEQUAL', 'GCCOLLINEAR', 'GCSYMMETRIC', 'GCSMOOTH',
       'DCDISTANCE', 'DCHORIZ', 'DCVERT', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE',
-      'SKETCHDIM',
     ],
-    primaryCommands: ['GEOMCONSTRAINT', 'DCDISTANCE', 'PARAMETERS', 'AUTOCONSTRAINT', 'CONSTRAINTINFER', 'SKETCHDIM'],
+    primaryCommands: ['GEOMCONSTRAINT', 'DCDISTANCE', 'PARAMETERS', 'AUTOCONSTRAINT', 'CONSTRAINTINFER'],
     ribbonTabs: ['parametric'],
     exclusiveRibbonTabs: ['parametric'],
   },
@@ -403,6 +403,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
     ribbonTabs: ['insert', 'tools'],
+  },
+  {
+    id: 'sketch_dimensions',
+    label: 'Sketch Dimensions (Inventor-style driving dimensions)',
+    summary: 'Draw roughly, click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/sketch_dimensions.mjs',
+    commands: ['SKETCHDIM'],
+    primaryCommands: ['SKETCHDIM'],
+    ribbonTabs: ['parametric'],
   },
 ];
 

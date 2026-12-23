@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
     "commands.ts": "cf1b696b15737102e1c3361fb81549136cc8051a4b7c7473fa1be9d583b30f0f",
-    "featureRegistry.ts": "30678744bd331818d059c7a604a14a7df02b3eecd568f60fdcdecf48b618dc74"
+    "featureRegistry.ts": "9c83b9434506e4c8acd2e77ef18d8278fd92517bc7986bbf82510f5ce71c51b9"
   },
   "cleanGroups": [
     {
@@ -126,9 +126,16 @@
       "id": "ai_laser_studio",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "sketch_dimensions",
+      "graduated": false,
+      "previewCommands": [
+        "SKETCHDIM"
+      ]
     }
   ],
-  "generatedAt": "2026-12-23T02:16:15.357Z",
+  "generatedAt": "2026-12-23T03:03:37.033Z",
   "totals": {
     "declared": 295,
     "v1Active": 293,

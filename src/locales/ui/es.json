@@ -60,6 +60,7 @@
   "param::vertical": "vertical",
   "param::Vertical": "Vertical",
   "Sketch Dim": "Cota boceto",
+  "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM es una función preliminar. Activa “Show Preview / Experimental Features” en Ajustes para usar Cota boceto.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Use números, + - * / ( ) y las unidades mm, cm, m, in o ft.",
   "— default sheet": "— plano predeterminado",
   "— drawing updated.": "— dibujo actualizado.",

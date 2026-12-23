@@ -60,6 +60,7 @@
   "param::vertical": "vertikal",
   "param::Vertical": "Vertikal",
   "Sketch Dim": "Skizzenmaß",
+  "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM ist eine Vorschaufunktion. Aktivieren Sie in den Einstellungen „Show Preview / Experimental Features“, um Skizzenmaß zu verwenden.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Verwenden Sie Zahlen, + - * / ( ) und die Einheiten mm, cm, m, in oder ft.",
   "— default sheet": "— Standardblatt",
   "— drawing updated.": "— Zeichnung aktualisiert.",

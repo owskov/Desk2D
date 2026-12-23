@@ -375,7 +375,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   GCCOLLINEAR: [{ location: 'parametric', feature: 'parametric_constraints' }],
   GCSYMMETRIC: [{ location: 'parametric', feature: 'parametric_constraints' }],
   GCSMOOTH: [{ location: 'parametric', feature: 'parametric_constraints' }],
-  SKETCHDIM: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  SKETCHDIM: [{ location: 'parametric', feature: 'sketch_dimensions' }],
   DCDISTANCE: [{ location: 'parametric', feature: 'parametric_constraints' }],
   DCHORIZ: [{ location: 'parametric', feature: 'parametric_constraints' }],
   DCVERT: [{ location: 'parametric', feature: 'parametric_constraints' }],

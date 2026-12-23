@@ -21,6 +21,7 @@ import {
   type SketchEdge,
 } from './sketchDimension';
 import { pruneOrphanedConstraints } from './solver';
+import { getFeatureForCommand, isCommandVisibleInUi, isFeatureEnabled } from '../core/featureRegistry';
 import { syncAssociativeDimensions } from './associative';
 
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
@@ -273,6 +274,32 @@ describe('SKETCHDIM command', () => {
     const after = handleCommandInput(value, 'DRIVEN', doc, null, 2).docPatch!(doc);
     expect(dims(after)[0].textOverride).toBe('(<>)');
     expect(after.constraints ?? []).toHaveLength(0);
+  });
+
+  it('is a Preview feature of its own: hidden in the default program even though Parametric is core (User Test R1)', () => {
+    expect(getFeatureForCommand('SKETCHDIM').id).toBe('sketch_dimensions');
+    expect(isFeatureEnabled('sketch_dimensions', false)).toBe(false);
+    expect(isCommandVisibleInUi('SKETCHDIM', false)).toBe(false);
+    expect(isFeatureEnabled('sketch_dimensions', true)).toBe(true);
+    expect(isCommandVisibleInUi('DCDISTANCE', false)).toBe(true);
+  });
+
+  it('starts every new dimension Aligned, and never proposes a direction that measures 0 (User Test R1)', () => {
+    const doc = docWith(roughBox());
+    const pick = startCommand('SKETCHDIM', doc, new Set()).nextState!;
+    // Vertical on the right edge, then the next dimension starts Aligned again.
+    const right = handleCommandInput(handleCommandPoint(pick, { x: 100.5, y: 30 }, doc, 2).nextState!, 'VERTICAL', doc, null, 2).nextState!;
+    expect(right.sketchDim?.orient).toBe('vertical');
+    const value = handleCommandPoint(right, { x: 130, y: 30 }, doc, 2).nextState!;
+    const done = handleCommandInput(value, '60', doc, null, 2);
+    expect(done.nextState?.sketchDim?.orient).toBe('aligned');
+    // Asking for Vertical on a (nearly) flat edge falls back to Aligned instead of proposing 0.
+    const flat = docWith(L('flat', [0, 0], [80, 0]));
+    const placing = handleCommandPoint(startCommand('SKETCHDIM', flat, new Set()).nextState!, { x: 40, y: 0 }, flat, 2).nextState!;
+    const vertical = handleCommandInput(placing, 'VERTICAL', flat, null, 2).nextState!;
+    expect(vertical.sketchDim?.orient).toBe('aligned');
+    const box = handleCommandPoint(vertical, { x: 40, y: -15 }, flat, 2).nextState!;
+    expect(box.numbers?.[0]).toBeCloseTo(80, 6);
   });
 
   it('refuses to start in paper space or during Trace', () => {

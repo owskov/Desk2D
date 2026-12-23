@@ -77,7 +77,11 @@ function pickState(only?: string[], orient: SketchDimOrientation = 'aligned'): A
   };
 }
 
-function placeState(edge: SketchEdge, orient: SketchDimOrientation, only?: string[]): ActiveCommandState {
+function placeState(edge: SketchEdge, requested: SketchDimOrientation, only?: string[]): ActiveCommandState {
+  // A horizontal or vertical dimension that would measure 0 on this edge (e.g. Vertical on a flat edge) falls back
+  // to Aligned, so the box never proposes a length the tool then refuses.
+  const length = Math.hypot(edge.q.x - edge.p.x, edge.q.y - edge.p.y);
+  const orient = requested !== 'aligned' && measureSketchEdge(edge, requested) <= length * 1e-6 ? 'aligned' : requested;
   return {
     name: SKETCHDIM,
     step: 1,
@@ -189,7 +193,8 @@ function applyValue(state: ActiveCommandState, raw: string, doc: CadDocument, as
     ? String(Number(Number(expression).toFixed(Math.max(0, Math.min(8, doc.settings.precision)))))
     : expression;
   return {
-    nextState: pickState(undefined, orient),
+    // Every new dimension starts Aligned again; a chosen direction applies only to the dimension it was chosen for.
+    nextState: pickState(),
     docPatch: (d) => {
       const res = applySketchDimension(d, edge, orient, place, expression, { ...ids, asDriven, lang });
       return res.status === 'failed' ? d : res.doc;

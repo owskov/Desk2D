@@ -564,7 +564,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
   },
   {
     id: 'sketch-dimensions',
-    requiresFeatures: ['parametric_constraints'],
+    requiresFeatures: ['sketch_dimensions'],
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS.drafting,
     title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',

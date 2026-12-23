@@ -60,6 +60,7 @@
   "param::vertical": "verticale",
   "param::Vertical": "Verticale",
   "Sketch Dim": "Cote d'esquisse",
+  "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM est une fonctionnalité en aperçu. Activez « Show Preview / Experimental Features » dans les Paramètres pour utiliser Cote d’esquisse.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Utilisez des nombres, + - * / ( ) et les unités mm, cm, m, in ou ft.",
   "— default sheet": "— feuille par défaut",
   "— drawing updated.": "— dessin mis à jour.",

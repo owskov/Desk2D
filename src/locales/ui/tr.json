@@ -1853,6 +1853,7 @@
   "param::vertical": "dikey",
   "param::Vertical": "Dikey",
   "Sketch Dim": "Eskiz ölçüsü",
+  "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM bir önizleme özelliğidir. Eskiz ölçüsü'nü kullanmak için Ayarlar'da “Show Preview / Experimental Features” seçeneğini açın.",
   "Type the radius and press Enter, e.g. 25 or 12.5...": "Yarıçapı yazın ve Enter'a basın, örn. 25 veya 12,5...",
   "Enter model ID…": "Model kimliğini girin…",
   "Entities": "Nesneler",

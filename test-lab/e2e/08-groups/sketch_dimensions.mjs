@@ -81,6 +81,26 @@ export default {
     const editBox = page.getByTestId('sketch-dim-edit-box');
 
     try {
+      await recordStep('Sketch Dim', 'Default program (Preview off)', 'No button, typed command refused with a way forward', async () => {
+        const core = await ctx.openWorkflowPage({ viewport, enablePreview: false });
+        try {
+          await ctx.startBlankViaRibbon(core.page);
+          await clickRibbonTab(core.page, 'Parametric');
+          const btn = core.page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Sketch Dim/i });
+          assert((await btn.count()) === 0, 'Sketch Dim must not be on the Parametric tab with Preview off');
+          assert(await core.page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /Length \/ distance/i }).first().isVisible(),
+            'The core Parametric tools must stay');
+          await submitCli(core.page, 'SKETCHDIM');
+          const s = await core.page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+          assert(!s.activeCommand, 'Typed SKETCHDIM must not start with Preview off');
+          assert(s.lastLogs.some((l) => /Preview feature.*Show Preview/i.test(l)), 'Typed SKETCHDIM must say how to turn it on');
+          assert(!core.guards.telemetry.pageErrors.length && !core.guards.telemetry.consoleErrors.length, 'Console/page errors (core)');
+        } finally {
+          await core.context.close();
+        }
+        return 'hidden and refused in the default program';
+      });
+
       let lineId;
       let plId;
       await recordStep('Sketch Dim', 'Rough sketch with the mouse', 'LINE + closed PLINE', async () => {
@@ -285,6 +305,36 @@ export default {
         const redone = await getActiveDoc(page);
         assert(dims(redone).length === 3 && near(lineLen(entity(redone, lineId)), 75), 'Redo must bring everything back');
         return 'Undo/Redo of all four steps';
+      });
+
+      await recordStep('Sketch Dim', 'Value box at the top of the canvas', 'Error text stays fully visible', async () => {
+        await key('Escape');
+        await waitForMeasuredCanvas(page);
+        const rect = await page.getByTestId('cad-scene-canvas').boundingBox();
+        await startTool();
+        const line = entity(await getActiveDoc(page), lineId);
+        const lm = lineMid(line);
+        await click(lm.x, lm.y);
+        await expectStep('PLACE', 'Pick line');
+        // Place the dimension line just under the top edge of the canvas, above the line.
+        const lp = await worldToPagePoint(page, lm.x, lm.y);
+        await page.mouse.move(lp.x, rect.y + 22, { steps: 4 });
+        await waitRaf(page);
+        await page.mouse.click(lp.x, rect.y + 22);
+        await waitRaf(page);
+        await expectStep('VALUE', 'Place at the top');
+        await page.getByTestId('sketch-dim-place-box-input').fill('0');
+        await key('Enter');
+        const box = await placeBox.boundingBox();
+        const err = page.getByTestId('sketch-dim-place-box-error');
+        const eb = await err.boundingBox();
+        assert(box && eb && box.y >= rect.y - 0.5 && box.y + box.height <= rect.y + rect.height + 0.5 && eb.y >= rect.y - 0.5,
+          `Value box must stay inside the canvas: box ${JSON.stringify(box)} canvas ${JSON.stringify(rect)}`);
+        assert(/^A length must be greater than 0/.test((await err.innerText()).trim()), 'The whole error text must be readable');
+        await capture('08-top-error');
+        await key('Escape');
+        assert(!(await state()).activeCommand, 'Esc ends the tool');
+        return 'box clamped inside the canvas with the full message';
       });
 
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,

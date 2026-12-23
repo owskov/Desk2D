@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * Value box that sits in a sketch dimension's text (SKETCHDIM): type a number, variable or formula, Enter applies,
@@ -44,6 +44,13 @@ export const SketchDimValueBox: React.FC<SketchDimValueBoxProps> = ({
 }) => {
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Real height (a long error message adds lines), so the whole box always stays inside the canvas.
+  const [boxH, setBoxH] = useState(BOX_H);
+  useLayoutEffect(() => {
+    const h = boxRef.current?.offsetHeight;
+    if (h && h !== boxH) setBoxH(h);
+  });
   useEffect(() => {
     const id = window.setTimeout(() => {
       inputRef.current?.focus();
@@ -53,16 +60,20 @@ export const SketchDimValueBox: React.FC<SketchDimValueBoxProps> = ({
   }, []);
   const left = Math.min(Math.max(4, x - BOX_W / 2), Math.max(4, width - BOX_W - 4));
   // The input row sits on the dimension text; the rest of the box opens on the side away from the edge.
-  // Opening upward is anchored at the bottom, so a longer error message grows away from the edge too.
-  const upward = Boolean(awayFrom && awayFrom.y > y) && y + 14 - BOX_H >= 4;
-  const top = Math.min(Math.max(4, y - 14), Math.max(4, height - BOX_H - 4));
-  const bottom = Math.max(4, height - (y + 14));
+  // Prefer opening away from the edge; flip when that side has no room, and clamp so nothing is cut off.
+  const roomAbove = y + 14 - 4;
+  const roomBelow = height - (y - 14) - 4;
+  const wantUp = Boolean(awayFrom && awayFrom.y > y);
+  const upward = wantUp ? roomAbove >= boxH || roomAbove >= roomBelow : roomBelow < boxH && roomAbove > roomBelow;
+  const rawTop = upward ? y + 14 - boxH : y - 14;
+  const top = Math.min(Math.max(4, rawTop), Math.max(4, height - boxH - 4));
   return (
     <div
       className="constraint-inline-popover sketch-dim-box"
       data-testid={testId}
+      ref={boxRef}
       style={upward
-        ? { left, bottom, width: BOX_W, display: 'flex', flexDirection: 'column-reverse' }
+        ? { left, top, width: BOX_W, display: 'flex', flexDirection: 'column-reverse' }
         : { left, top, width: BOX_W }}
       onMouseDown={(e) => e.stopPropagation()}
       onMouseMove={(e) => e.stopPropagation()}

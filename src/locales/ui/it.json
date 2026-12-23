@@ -60,6 +60,7 @@
   "param::vertical": "verticale",
   "param::Vertical": "Verticale",
   "Sketch Dim": "Quota schizzo",
+  "SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.": "SKETCHDIM è una funzione in anteprima. Attiva “Show Preview / Experimental Features” nelle Impostazioni per usare Quota schizzo.",
   "Use numbers, + - * / ( ) and the units mm, cm, m, in or ft.": "Usa numeri, + - * / ( ) e le unità mm, cm, m, in o ft.",
   "— default sheet": "— foglio predefinito",
   "— drawing updated.": "— disegno aggiornato.",

@@ -121,6 +121,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'core_drafting',
   'nesting_2d',
   'parametric_constraints',
+  'sketch_dimensions',
   'cam_nesting',
   'split_parts',
   'symbol_library',

@@ -6553,6 +6553,18 @@ export const App: React.FC = () => {
         appendLogs([trBi("AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.", "AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.", uiLang)]);
         return;
       }
+      // Sketch dimensions are a Preview feature: the default (core) program refuses the command with a way forward.
+      if (resolved === 'SKETCHDIM' && !isFeatureEnabled('sketch_dimensions', showPreviewFeatures)) {
+        appendLogs([
+          `> ${upper}`,
+          trBi(
+            'SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.',
+            'SKETCHDIM er en Preview-funktion. Slå “Show Preview / Experimental Features” til under Indstillinger for at bruge Skitsemål.',
+            uiLang,
+          ),
+        ]);
+        return;
+      }
       if (ENABLE_MCP && resolved === 'AICONNECT') {
         recordUsageCommand(resolved, effectiveSource);
         emitAcceptedCliSpotlight('AICONNECT');
@@ -10001,7 +10013,7 @@ export const App: React.FC = () => {
           }}
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
-          onSketchDimValue={isFeatureEnabled('parametric_constraints', showPreviewFeatures) ? handleSketchDimValue : undefined}
+          onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
           onShowHiddenConstraints={(ids: string[]) => {
