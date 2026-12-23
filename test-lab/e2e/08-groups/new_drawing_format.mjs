@@ -54,8 +54,11 @@ export default {
         assert(!/loose lines/i.test(await page.getByTestId('file-notice').innerText().catch(() => '')), 'An .f2d save must not show the DWG loss notice');
 
         // Reopen the downloaded file as a user would, then edit the dimension in Properties.
+        const tabsBefore = await page.locator('.doc-tab').count();
         await page.setInputFiles('[data-testid="file-open-input"]', saved.file);
-        await page.locator(`.doc-tab.active[title^="${saved.name}"]`).waitFor({ timeout: 8000 });
+        // Two tabs with the same name are numbered ("3. Drawing1.f2d"), so wait for the new tab itself.
+        await page.waitForFunction(([n, name]) => document.querySelectorAll('.doc-tab').length === n + 1 &&
+          (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes(name), [tabsBefore, saved.name], { timeout: 15000 });
         const reopened = await dimensions();
         assert(reopened.length === 1, `The reopened .f2d must still hold one dimension object, found ${reopened.length}`);
         assert(Math.abs(reopened[0].p2.x - reopened[0].p1.x - (dim.p2.x - dim.p1.x)) < 1e-6, 'The reopened dimension changed its measured points');
@@ -87,17 +90,24 @@ export default {
         await page.getByTestId('save-as-fmt-f2d').waitFor({ timeout: 4000 });
         assert(await page.getByTestId('save-as-fmt-f2d').getAttribute('aria-checked') === 'true', 'Save As on a new drawing must preselect .f2d');
         assert(await page.getByTestId('save-as-fmt-dwg').isVisible() && await page.getByTestId('save-as-fmt-dxf').isVisible(), 'Save As must still offer DWG and DXF');
+        const tabBefore = (await activeTitle()).split(' ')[0];
         await page.getByTestId('save-as-filename-input').fill('Bracket');
         await page.getByTestId('save-as-fmt-dwg').click();
+        // DWG turns the dimension into loose lines, so the dialog must not promise to switch this tab to the DWG.
+        const rename = await page.locator('.check-row', { hasText: 'Bracket.dwg' }).innerText();
+        assert(/if nothing is lost/i.test(rename), `The rename option must say it only applies without loss, got "${rename}"`);
         const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click());
         assert(saved.name === 'Bracket.dwg', `Save As DWG downloaded "${saved.name}"`);
-        return 'Save As preselected .f2d, still offered DWG and DXF, and wrote Bracket.dwg when chosen';
+        assert((await activeTitle()).startsWith(tabBefore), `The lossless tab must stay "${tabBefore}", got "${await activeTitle()}"`);
+        const notice = await page.getByTestId('file-notice').innerText();
+        assert(notice.includes(`stays "${tabBefore}"`) && /loose lines/i.test(notice), `The notice must say the tab stays ${tabBefore}, got "${notice.slice(0, 300)}"`);
+        return 'Save As preselected .f2d, offered DWG and DXF, wrote Bracket.dwg, kept the lossless tab and said so';
       });
 
       await recordStep('Opened DWG saves as DWG with the loss notice', 'Open file > Dim > Ctrl+S', 'Customer DWG round trip', async () => {
         const dwgFile = path.join(tmp, 'Bracket.dwg');
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFile);
-        await page.locator('.doc-tab.active[title^="Bracket.dwg"]').waitFor({ timeout: 8000 });
+        await page.locator('.doc-tab.active[title^="Bracket.dwg"]').waitFor({ timeout: 15000 });
         await drawDimensionWithMouse();
         const saved = await saveWith(ctrlS);
         assert(saved.name === 'Bracket.dwg', `Ctrl+S on an opened DWG downloaded "${saved.name}"`);

@@ -3999,6 +3999,8 @@
   "Update now or keep working to install when you close Desk2D.": "Jetzt aktualisieren oder weiterarbeiten, um beim Schließen von Desk2D zu installieren.",
   "Update ready": "Update bereit",
   "Update this tab’s name and format to \"{v0}\"": "Namen und Format dieses Tabs auf „{v0}“ aktualisieren",
+  "Update this tab’s name and format to \"{v0}\" if nothing is lost": "Namen und Format dieses Tabs auf „{v0}“ aktualisieren, wenn nichts verloren geht",
+  "This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.": "Dieser Tab bleibt „{v0}“, damit nichts verloren geht. {v1} ist eine Kopie.",
   "update.btn.available": "Update",
   "update.btn.downloading": "Lädt…",
   "update.btn.installing": "Aktualisiert…",
