@@ -245,6 +245,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
+  // PURGE typed on the command line: its outcome bar shows the same catalog text as the Purge panel.
+  'No unused layers or blocks found.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -265,7 +267,22 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+  [/^Removed (\d+) unused layers? and (\d+) unused blocks?\.$/, (m) => purgeRemovedKey(Number(m[1]), Number(m[2])), ['v0', 'v1']],
 ];
+
+/** Catalog key of the PURGE result: 1 has its own wording for both the layer and the block count. */
+function purgeRemovedKey(layers: number, blocks: number): string {
+  if (layers === 1) return blocks === 1 ? 'Removed 1 unused layer and 1 unused block.' : 'Removed 1 unused layer and {v1} unused blocks.';
+  return blocks === 1 ? 'Removed {v0} unused layers and 1 unused block.' : 'Removed {v0} unused layers and {v1} unused blocks.';
+}
+
+/**
+ * "Removed 2 unused layers and 1 unused block." The PURGE command and the Purge panel log it in English and show
+ * it in the UI language (commandHistoryLine gives the same text).
+ */
+export function purgeRemovedText(layers: number, blocks: number, lang: AppLanguage = 'en'): string {
+  return trFmt(purgeRemovedKey(layers, blocks), { v0: layers, v1: blocks }, lang, 'log');
+}
 
 function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
@@ -294,6 +311,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
+  const purge = purgeHistoryLine(line, lang);
+  if (purge) return purge;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
@@ -309,6 +328,26 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
   return line;
+}
+
+// "PURGE: <result>" logged by PURGE and the Purge panel. The command word stays; the result is the catalog text.
+function purgeHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (!line.startsWith('PURGE: ')) return null;
+  const result = catalogHistoryLine(line.slice('PURGE: '.length), lang);
+  return result === null ? null : 'PURGE: ' + result;
+}
+
+/**
+ * One entry of a command outcome's Details list in the UI language. PURGE lists "Layer: <name>" and
+ * "Block: <name>"; the label is translated and the user's layer or block name is shown as it is.
+ */
+export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLanguage): string {
+  if (lang === 'en' || cmd !== 'PURGE') return detail;
+  const m = /^(Layer|Block): (.*)$/s.exec(detail);
+  if (!m) return detail;
+  return m[1] === 'Layer'
+    ? trFmt('Layer: {v0}', { v0: m[2] }, lang, 'purge')
+    : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
 }
 
 // "UNDO: <label>" for the Array undo labels set in App.tsx. The command word stays; the label is translated.

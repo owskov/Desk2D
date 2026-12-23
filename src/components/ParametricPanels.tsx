@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   type AppLanguage,
   trBi,
+  trFmt,
   type CadDocument,
   type CadEntity,
   type DimensionalConstraintKind,
@@ -165,9 +166,9 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     let warn: string | null = null;
     if (picked.length > 0 && !check.ok) {
       if (slice.length === 0 && skippedLocked > 0) {
-        warn = t(uiLang, `${skippedLocked} selected object(s) are on a locked layer.`, `${skippedLocked} valgt(e) objekt(er) ligger på et låst lag.`);
+        warn = trFmt('{v0} selected object(s) are on a locked layer.', { v0: skippedLocked }, uiLang);
       } else if (slice.length === 0 && skippedHidden > 0) {
-        warn = t(uiLang, `${skippedHidden} selected object(s) are on a hidden layer.`, `${skippedHidden} valgt(e) objekt(er) ligger på et skjult lag.`);
+        warn = trFmt('{v0} selected object(s) are on a hidden layer.', { v0: skippedHidden }, uiLang);
       } else {
         warn = check.reason ?? null;
       }
@@ -215,7 +216,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const blockedReason = (): string | null => {
     if (doc.activeTraceId) return t(uiLang, 'Exit Trace review mode first.', 'Afslut Trace-gennemgang først.');
     if (activeBeditBlock) {
-      return t(uiLang, `Close the Block Editor ("${activeBeditBlock}") first.`, `Luk blok-editoren ("${activeBeditBlock}") først.`);
+      return trFmt('Close the Block Editor ("{v0}") first.', { v0: activeBeditBlock }, uiLang);
     }
     return null;
   };
@@ -250,7 +251,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
     }
     if (!canApplyDirect) {
       if (onStartConstrainPick) startCanvasPick();
-      else setError({ message: compatibilityWarning ?? t(uiLang, `Select ${objectCount(bounds.min, uiLang)} first.`, `Vælg ${objectCount(bounds.min, uiLang)} først.`) });
+      else setError({ message: compatibilityWarning ?? trFmt('Select {v0} first.', { v0: objectCount(bounds.min, uiLang) }, uiLang) });
       return;
     }
     const outcome = tryApplyConstraintSafely(doc, {
@@ -291,7 +292,7 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
   const countText =
     bounds.min === bounds.max
       ? objectCount(bounds.min, uiLang)
-      : t(uiLang, `${bounds.min}–${bounds.max} objects`, `${bounds.min}–${bounds.max} objekter`);
+      : trFmt('{v0}–{v1} objects', { v0: bounds.min, v1: bounds.max }, uiLang);
   const paramNames = (doc.parameters ?? []).map((p) => p.name);
 
   return (
@@ -465,8 +466,8 @@ export const ConstraintBuilderPanel: React.FC<ParametricPanelProps> = ({
           {deadEndMutant && !canApplyDirect
             ? 'Apply & Solve'
             : canApplyDirect
-              ? t(uiLang, `Apply to ${objectCount(compatibleIds.length, uiLang)}`, `Anvend på ${objectCount(compatibleIds.length, uiLang)}`)
-              : t(uiLang, `Pick ${objectCount(need, uiLang)} on Canvas →`, `Vælg ${objectCount(need, uiLang)} på tegningen →`)}
+              ? trFmt('Apply to {v0}', { v0: objectCount(compatibleIds.length, uiLang) }, uiLang)
+              : trFmt('Pick {v0} on Canvas →', { v0: objectCount(need, uiLang) }, uiLang)}
         </button>
       </div>
     </>
@@ -566,7 +567,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
   const blockedReason = (): string | null => {
     if (doc.activeTraceId) return t(uiLang, 'Exit Trace review mode first.', 'Afslut Trace-gennemgang først.');
     if (activeBeditBlock) {
-      return t(uiLang, `Close the Block Editor ("${activeBeditBlock}") first.`, `Luk blok-editoren ("${activeBeditBlock}") først.`);
+      return trFmt('Close the Block Editor ("{v0}") first.', { v0: activeBeditBlock }, uiLang);
     }
     return null;
   };
@@ -648,7 +649,7 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
       const msg =
         explained.message ||
         solved.warning ||
-        t(uiLang, `Could not satisfy the constraints with ${clean} = ${exprClean}; drawing left unchanged.`, `Bindingerne kan ikke opfyldes med ${clean} = ${exprClean}; tegningen er uændret.`);
+        trFmt('Could not satisfy the constraints with {v0} = {v1}; drawing left unchanged.', { v0: clean, v1: exprClean }, uiLang);
       onError(msg);
       onLog([`PARAMETERS: ${msg}`]);
       return false;
@@ -706,11 +707,10 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
     const use = usage.get(name) ?? { constraints: 0, variables: 0 };
     if (use.constraints + use.variables > 0) {
       setConfirmReq({
-        title: t(uiLang, `Delete variable "${name}"?`, `Slet variablen "${name}"?`),
-        message: t(
-          uiLang,
-          `"${name}" is used by ${use.constraints} constraint(s) and ${use.variables} other variable(s). Delete it anyway?`,
-          `"${name}" bruges af ${use.constraints} binding(er) og ${use.variables} anden/andre variabel(er). Slet alligevel?`,
+        title: trFmt('Delete variable "{v0}"?', { v0: name }, uiLang),
+        message: trFmt(
+          '"{v0}" is used by {v1} constraint(s) and {v2} other variable(s). Delete it anyway?',
+          { v0: name, v1: use.constraints, v2: use.variables }, uiLang,
         ),
         detail: t(
           uiLang,
@@ -801,8 +801,8 @@ export const ParametersPanel: React.FC<ParametricPanelProps> = ({
                     <button
                       type="button"
                       className="mini-btn"
-                      title={t(uiLang, `Delete variable ${p.name}`, `Slet variablen ${p.name}`)}
-                      aria-label={t(uiLang, `Delete variable ${p.name}`, `Slet variablen ${p.name}`)}
+                      title={trFmt('Delete variable {v0}', { v0: p.name }, uiLang)}
+                      aria-label={trFmt('Delete variable {v0}', { v0: p.name }, uiLang)}
                       data-testid={`param-var-delete-${p.name}`}
                       onClick={() => deleteVariable(p.name)}
                     >
