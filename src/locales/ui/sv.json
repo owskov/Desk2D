@@ -4413,5 +4413,6 @@
   "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Placerade lådplattor ({count}) vid ({at}).",
   "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Placerade lådplattor ({count}) vid ({at}), roterade {angle}°.",
   "{cmd}: Rotation {angle}°.": "{cmd}: Rotation {angle}°.",
-  "{cmd}: Done — copies placed: {count}.": "{cmd}: Klart — placerade kopior: {count}."
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Klart — placerade kopior: {count}.",
+  "{cmd}: Click on the canvas or type x,y. Esc cancels.": "{cmd}: Klicka på ritytan eller skriv x,y. Esc avbryter."
 }

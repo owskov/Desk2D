@@ -979,8 +979,8 @@
         "Velg om målet er innvendig mål (plassen i esken) eller utvendig mål, og skriv inn bredde (X), dybde (Y) og høyde (Z).",
         "Skriv inn materialtykkelse, snittbredde (bredden laserstrålen eller fresen fjerner, f.eks. 0,15 mm for en CO2-laser i 3 mm kryssfiner) og fingerbredde. Hver kant får et odde antall like store fingre nær den bredden; oversikten viser de faktiske breddene.",
         "Huk av Med lokk for en lukket eske med 6 plater, eller fjern haken for en åpen eske med 5 plater. Forhåndsvisningen oppdateres mens du skriver; en verdi som ikke fungerer, blir rød med en melding om hva som må endres.",
-        "Klikk Plasser på tegneflaten →, flytt musen og klikk for å plassere platene (OSNAP virker, eller skriv x,y). Esc eller ‹ Tilbake til dialogen fører deg tilbake med verdiene dine. Én Angre (Ctrl+Z) fjerner alle platene.",
-        "De plasserte platene forblir markert: åpne NEST for å neste dem på platen din, eller eksporter DXF/SVG til laseren."
+        "Klikk Plasser på tegneflaten →, flytt musen og klikk for å plassere platene (OSNAP virker, eller skriv x,y). Trykk R (eller Roter 90°) for å rotere neste kopi 90°. Plasseringen fortsetter: klikk igjen for en eske til, og avslutt med Enter, Esc eller Ferdig. Esc før første klikk fører deg tilbake til dialogen med verdiene dine. Hver kopi er ett Angre-trinn (Ctrl+Z).",
+        "Platene fra den siste kopien forblir markert: åpne NEST for å neste dem på platen din, eller eksporter DXF/SVG til laseren."
       ],
       "tips": [
         "Konturene inkluderer allerede snittbredden: fingre tegnes én snittbredde bredere og spor én snittbredde smalere, så begge blir nøyaktig fingerbredden etter skjæring. Sett kerf-forskyvningen i laserprogrammet til 0.",

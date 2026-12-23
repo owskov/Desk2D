@@ -4413,5 +4413,6 @@
   "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: dooszijden ({count}) geplaatst op ({at}).",
   "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: dooszijden ({count}) geplaatst op ({at}), {angle}° gedraaid.",
   "{cmd}: Rotation {angle}°.": "{cmd}: rotatie {angle}°.",
-  "{cmd}: Done — copies placed: {count}.": "{cmd}: klaar — geplaatste kopieën: {count}."
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: klaar — geplaatste kopieën: {count}.",
+  "{cmd}: Click on the canvas or type x,y. Esc cancels.": "{cmd}: klik op het canvas of typ x,y. Esc annuleert."
 }

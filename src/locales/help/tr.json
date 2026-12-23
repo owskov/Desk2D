@@ -949,8 +949,8 @@
         "Ölçünün iç ölçü (kutunun içindeki alan) mü yoksa dış ölçü mü olduğunu seçin ve genişlik (X), derinlik (Y) ve yüksekliği (Z) girin.",
         "Malzeme kalınlığını, kesim genişliğini (lazer ışınının veya frezenin kaldırdığı genişlik; ör. 3 mm kontrplakta CO2 lazer için 0,15 mm) ve parmak genişliğini girin. Her kenar bu genişliğe yakın, tek sayıda eşit parmak alır; özet gerçek genişlikleri gösterir.",
         "6 plakalı kapalı kutu için Kapaklı seçeneğini işaretleyin veya 5 plakalı açık kutu için işareti kaldırın. Önizleme siz yazarken güncellenir; uygun olmayan bir değer, neyin değişeceğini söyleyen bir mesajla kırmızı işaretlenir.",
-        "Çizim alanına yerleştir → düğmesine tıklayın, fareyi hareket ettirin ve plakaları yerleştirmek için tıklayın (OSNAP çalışır veya x,y yazın). Esc veya ‹ İletişim kutusuna dön, değerlerinizle geri döndürür. Tek bir Geri al (Ctrl+Z) tüm plakaları kaldırır.",
-        "Yerleştirilen plakalar seçili kalır: levhanıza yerleştirmek için NEST’i açın veya lazer için DXF/SVG dışa aktarın."
+        "Çizim alanına yerleştir → düğmesine tıklayın, fareyi hareket ettirin ve plakaları yerleştirmek için tıklayın (OSNAP çalışır veya x,y yazın). Sonraki kopyayı 90° döndürmek için R tuşuna (veya 90° döndür) basın. Yerleştirme açık kalır: başka bir kutu için yeniden tıklayın, bitirmek için Enter, Esc veya Bitti’ye basın. İlk tıklamadan önce Esc, değerlerinizle iletişim kutusuna döner. Her kopya bir Geri al adımıdır (Ctrl+Z).",
+        "Son kopyanın plakaları seçili kalır: levhanıza yerleştirmek için NEST’i açın veya lazer için DXF/SVG dışa aktarın."
       ],
       "tips": [
         "Konturlar kesim genişliğini zaten içerir: parmaklar bir kesim genişliği daha geniş, yuvalar bir kesim genişliği daha dar çizilir; kesimden sonra ikisi de tam parmak genişliğinde olur. Lazer yazılımınızdaki kerf ofsetini 0 yapın.",

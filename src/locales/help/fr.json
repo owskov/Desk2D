@@ -1041,8 +1041,8 @@
         "Choisissez si la cote est intérieure (l’espace dans la boîte) ou extérieure, puis saisissez largeur (X), profondeur (Y) et hauteur (Z).",
         "Saisissez l’épaisseur du matériau, le trait de coupe (la largeur enlevée par le faisceau ou la fraise, p. ex. 0,15 mm pour un laser CO2 dans du contreplaqué de 3 mm) et la largeur des doigts. Chaque bord reçoit un nombre impair de doigts égaux proches de cette largeur ; le résumé indique les largeurs réelles.",
         "Cochez Avec couvercle pour une boîte fermée de 6 plaques, ou décochez pour une boîte ouverte de 5 plaques. L’aperçu se met à jour pendant la saisie ; une valeur qui ne convient pas est marquée en rouge avec un message indiquant quoi changer.",
-        "Cliquez sur Placer sur le canevas →, déplacez la souris et cliquez pour placer les plaques (OSNAP fonctionne, ou tapez x,y). Échap ou ‹ Retour à la boîte de dialogue revient avec vos valeurs. Une seule annulation (Ctrl+Z) supprime toutes les plaques.",
-        "Les plaques placées restent sélectionnées : ouvrez NEST pour les imbriquer sur votre feuille ou exportez en DXF/SVG pour le laser."
+        "Cliquez sur Placer sur le canevas →, déplacez la souris et cliquez pour placer les plaques (OSNAP fonctionne, ou tapez x,y). Appuyez sur R (ou Rotation 90°) pour faire pivoter la copie suivante de 90°. Le placement reste actif : cliquez encore pour une autre boîte, puis terminez avec Entrée, Échap ou Terminé. Échap avant le premier clic revient à la boîte de dialogue avec vos valeurs. Chaque copie est une étape d’annulation (Ctrl+Z).",
+        "Les plaques de la dernière copie restent sélectionnées : ouvrez NEST pour les imbriquer sur votre feuille ou exportez en DXF/SVG pour le laser."
       ],
       "tips": [
         "Les contours incluent déjà le trait de coupe : les doigts sont dessinés un trait de coupe plus larges et les encoches un trait plus étroites, si bien qu’après la découpe les deux font exactement la largeur des doigts. Réglez le décalage de kerf de votre logiciel laser sur 0.",

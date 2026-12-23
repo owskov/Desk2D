@@ -946,8 +946,8 @@
         "Scegli se la misura è interna (lo spazio nella scatola) o esterna e inserisci larghezza (X), profondità (Y) e altezza (Z).",
         "Inserisci lo spessore del materiale, la larghezza di taglio (ciò che rimuove il raggio laser o la fresa, ad es. 0,15 mm per un laser CO2 su compensato da 3 mm) e la larghezza dei denti. Ogni bordo riceve un numero dispari di denti uguali vicini a quella larghezza; il riepilogo mostra le larghezze reali.",
         "Spunta Con coperchio per una scatola chiusa con 6 pannelli, oppure togli la spunta per una scatola aperta con 5 pannelli. L’anteprima si aggiorna mentre scrivi; un valore non valido diventa rosso con un messaggio che dice cosa cambiare.",
-        "Fai clic su Posiziona sul disegno →, muovi il mouse e fai clic per posizionare i pannelli (OSNAP funziona, oppure digita x,y). Esc o ‹ Torna alla finestra riporta alla finestra con i tuoi valori. Un solo Annulla (Ctrl+Z) rimuove tutti i pannelli.",
-        "I pannelli posizionati restano selezionati: apri NEST per annidarli sulla lastra oppure esporta DXF/SVG per il laser."
+        "Fai clic su Posiziona sul disegno →, muovi il mouse e fai clic per posizionare i pannelli (OSNAP funziona, oppure digita x,y). Premi R (o Ruota 90°) per ruotare di 90° la copia successiva. Il posizionamento resta attivo: fai clic di nuovo per un’altra scatola, poi termina con Invio, Esc o Fatto. Esc prima del primo clic riporta alla finestra di dialogo con i tuoi valori. Ogni copia è un passo di Annulla (Ctrl+Z).",
+        "I pannelli dell’ultima copia restano selezionati: apri NEST per annidarli sulla lastra oppure esporta DXF/SVG per il laser."
       ],
       "tips": [
         "I contorni includono già la larghezza di taglio: i denti sono disegnati più larghi di un kerf e le cave più strette di un kerf, così dopo il taglio entrambi misurano esattamente la larghezza dei denti. Imposta a 0 la compensazione nel software del laser.",

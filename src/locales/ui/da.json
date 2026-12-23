@@ -4450,5 +4450,6 @@
   "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Placerede æskeplader ({count}) ved ({at}).",
   "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Placerede æskeplader ({count}) ved ({at}), drejet {angle}°.",
   "{cmd}: Rotation {angle}°.": "{cmd}: Drejning {angle}°.",
-  "{cmd}: Done — copies placed: {count}.": "{cmd}: Færdig — placerede kopier: {count}."
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Færdig — placerede kopier: {count}.",
+  "{cmd}: Click on the canvas or type x,y. Esc cancels.": "{cmd}: Klik på lærredet, eller skriv x,y. Esc afbryder."
 }

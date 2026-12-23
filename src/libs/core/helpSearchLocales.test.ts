@@ -65,6 +65,18 @@ describe('F1 Help finds the Box Maker guide by its Ribbon name (User Test r1)', 
     expect(result.articles.map((a) => a.id).slice(0, 3)).toContain('finger-joint-box');
   });
 
+  it('describes stamping, R and one Undo per copy (User Test r3 F1)', () => {
+    const guide = (lang: 'en' | 'da') => searchHelpContent('Box Maker', COMMAND_CATALOG, true, lang).articles.find((a) => a.id === 'finger-joint-box')!;
+    const en = guide('en').steps.join(' ');
+    expect(en).toMatch(/Press R \(or Rotate 90°\)/);
+    expect(en).toMatch(/Enter, Esc or Done/);
+    expect(en).toMatch(/Each copy is one Undo step/);
+    expect(en).not.toMatch(/removes all plates/);
+    const da = guide('da').steps.join(' ');
+    expect(da).toMatch(/Tryk R \(eller Rotér 90°\)/);
+    expect(da).toMatch(/Hver kopi er ét Fortryd-trin/);
+  });
+
   it('keeps the guide hidden while Preview is off', () => {
     expect(searchHelpContent('Box Maker', COMMAND_CATALOG, false, 'en').articles.map((a) => a.id)).not.toContain('finger-joint-box');
   });

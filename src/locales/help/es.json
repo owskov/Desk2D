@@ -955,8 +955,8 @@
         "Elija si la medida es la interior (el espacio dentro de la caja) o la exterior, e introduzca ancho (X), profundidad (Y) y altura (Z).",
         "Introduzca el espesor del material, el ancho de corte (lo que elimina el haz láser o la fresa, p. ej. 0,15 mm para un láser CO2 en contrachapado de 3 mm) y el ancho de dedo. Cada borde recibe un número impar de dedos iguales cercanos a ese ancho; el resumen muestra los anchos reales.",
         "Marque Con tapa para una caja cerrada de 6 placas o desmárquelo para una caja abierta de 5 placas. La vista previa se actualiza al escribir; un valor que no funciona se marca en rojo con un mensaje que indica qué cambiar.",
-        "Haga clic en Colocar en el lienzo →, mueva el ratón y haga clic para colocar las placas (OSNAP funciona, o escriba x,y). Esc o ‹ Volver al cuadro de diálogo vuelve con sus valores. Un Deshacer (Ctrl+Z) elimina todas las placas.",
-        "Las placas colocadas quedan seleccionadas: abra NEST para anidarlas en su hoja o exporte DXF/SVG para el láser."
+        "Haga clic en Colocar en el lienzo →, mueva el ratón y haga clic para colocar las placas (OSNAP funciona, o escriba x,y). Pulse R (o Girar 90°) para girar 90° la siguiente copia. La colocación sigue activa: haga clic de nuevo para otra caja y termine con Intro, Esc o Listo. Esc antes del primer clic vuelve al cuadro de diálogo con sus valores. Cada copia es un paso de Deshacer (Ctrl+Z).",
+        "Las placas de la última copia quedan seleccionadas: abra NEST para anidarlas en su hoja o exporte DXF/SVG para el láser."
       ],
       "tips": [
         "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",

@@ -975,8 +975,8 @@
         "Escolha se a medida é interna (o espaço dentro da caixa) ou externa e informe largura (X), profundidade (Y) e altura (Z).",
         "Informe a espessura do material, a largura do corte (o que o feixe do laser ou a fresa remove, p. ex. 0,15 mm para um laser CO2 em compensado de 3 mm) e a largura do dente. Cada borda recebe um número ímpar de dentes iguais próximos dessa largura; o resumo mostra as larguras reais.",
         "Marque Com tampa para uma caixa fechada com 6 placas ou desmarque para uma caixa aberta com 5 placas. A prévia é atualizada enquanto você digita; um valor que não funciona fica vermelho com uma mensagem dizendo o que mudar.",
-        "Clique em Posicionar na tela →, mova o mouse e clique para posicionar as placas (OSNAP funciona, ou digite x,y). Esc ou ‹ Voltar à caixa de diálogo volta com seus valores. Um Desfazer (Ctrl+Z) remove todas as placas.",
-        "As placas posicionadas ficam selecionadas: abra o NEST para encaixá-las na sua chapa ou exporte DXF/SVG para o laser."
+        "Clique em Posicionar na tela →, mova o mouse e clique para posicionar as placas (OSNAP funciona, ou digite x,y). Pressione R (ou Rotacionar 90°) para girar a próxima cópia em 90°. O posicionamento continua ativo: clique de novo para outra caixa e termine com Enter, Esc ou Concluído. Esc antes do primeiro clique volta à caixa de diálogo com seus valores. Cada cópia é uma etapa de Desfazer (Ctrl+Z).",
+        "As placas da última cópia ficam selecionadas: abra o NEST para encaixá-las na sua chapa ou exporte DXF/SVG para o laser."
       ],
       "tips": [
         "Os contornos já incluem a largura do corte: os dentes são desenhados uma largura de corte mais largos e os encaixes uma mais estreitos, então após o corte ambos têm exatamente a largura do dente. Defina a compensação de kerf do software do laser como 0.",

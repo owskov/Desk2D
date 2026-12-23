@@ -4459,5 +4459,6 @@
   "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX：已在 ({at}) 放置盒子板件（{count}）。",
   "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX：已在 ({at}) 放置盒子板件（{count}），旋转 {angle}°。",
   "{cmd}: Rotation {angle}°.": "{cmd}：旋转 {angle}°。",
-  "{cmd}: Done — copies placed: {count}.": "{cmd}：完成 — 已放置副本：{count}。"
+  "{cmd}: Done — copies placed: {count}.": "{cmd}：完成 — 已放置副本：{count}。",
+  "{cmd}: Click on the canvas or type x,y. Esc cancels.": "{cmd}：在画布上单击，或输入 x,y。Esc 取消。"
 }

@@ -4413,5 +4413,6 @@
   "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: pannelli della scatola ({count}) posizionati in ({at}).",
   "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: pannelli della scatola ({count}) posizionati in ({at}), ruotati di {angle}°.",
   "{cmd}: Rotation {angle}°.": "{cmd}: rotazione {angle}°.",
-  "{cmd}: Done — copies placed: {count}.": "{cmd}: fatto — copie posizionate: {count}."
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: fatto — copie posizionate: {count}.",
+  "{cmd}: Click on the canvas or type x,y. Esc cancels.": "{cmd}: fai clic sul disegno o digita x,y. Esc annulla."
 }

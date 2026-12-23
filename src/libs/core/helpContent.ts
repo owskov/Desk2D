@@ -667,8 +667,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Choose whether the size is the inside size (the space in the box) or the outside size, and enter width (X), depth (Y) and height (Z).',
       'Enter the material thickness, the kerf (the width your laser beam or bit removes, e.g. 0.15 mm for a CO2 laser in 3 mm plywood) and the finger width. Each edge gets an odd number of equal fingers close to that width; the summary shows the actual widths.',
       'Tick With lid for a closed box with 6 plates, or untick it for an open box with 5 plates. The preview updates as you type; a value that does not work is marked red with a message that says what to change.',
-      'Click Place on Canvas →, move the mouse and click to place the plates (OSNAP works, or type x,y). Esc or ‹ Back to dialog returns to the dialog with your values. One Undo (Ctrl+Z) removes all plates.',
-      'The placed plates stay selected: open NEST to nest them on your sheet, or export DXF/SVG for the laser.',
+      'Click Place on Canvas →, move the mouse and click to place the plates (OSNAP works, or type x,y). Press R (or Rotate 90°) to turn the next copy 90°. Placement stays on: click again for another box, then press Enter, Esc or Done to finish. Esc before the first click returns to the dialog with your values. Each copy is one Undo step (Ctrl+Z).',
+      'The plates of the last copy stay selected: open NEST to nest them on your sheet, or export DXF/SVG for the laser.',
     ],
     tips: [
       'The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.',

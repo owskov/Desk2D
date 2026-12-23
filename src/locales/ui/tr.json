@@ -4458,5 +4458,6 @@
   "FINGERBOX: Placed box plates ({count}) at ({at}).": "FINGERBOX: Kutu plakaları ({count}) ({at}) konumuna yerleştirildi.",
   "FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.": "FINGERBOX: Kutu plakaları ({count}) ({at}) konumuna yerleştirildi, {angle}° döndürüldü.",
   "{cmd}: Rotation {angle}°.": "{cmd}: Döndürme {angle}°.",
-  "{cmd}: Done — copies placed: {count}.": "{cmd}: Tamamlandı — yerleştirilen kopyalar: {count}."
+  "{cmd}: Done — copies placed: {count}.": "{cmd}: Tamamlandı — yerleştirilen kopyalar: {count}.",
+  "{cmd}: Click on the canvas or type x,y. Esc cancels.": "{cmd}: Çizim alanına tıklayın veya x,y yazın. Esc iptal eder."
 }

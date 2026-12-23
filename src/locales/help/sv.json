@@ -987,8 +987,8 @@
         "Välj om måttet är innermått (utrymmet i lådan) eller yttermått och ange bredd (X), djup (Y) och höjd (Z).",
         "Ange materialtjocklek, snittbredd (bredden laserstrålen eller fräsen tar bort, t.ex. 0,15 mm för en CO2-laser i 3 mm plywood) och fingerbredd. Varje kant får ett udda antal lika fingrar nära den bredden; översikten visar de faktiska bredderna.",
         "Kryssa i Med lock för en stängd låda med 6 skivor, eller avmarkera för en öppen låda med 5 skivor. Förhandsgranskningen uppdateras medan du skriver; ett värde som inte fungerar markeras rött med ett meddelande om vad som ska ändras.",
-        "Klicka på Placera på ritytan →, flytta musen och klicka för att placera skivorna (OSNAP fungerar, eller skriv x,y). Esc eller ‹ Tillbaka till dialogen tar dig tillbaka med dina värden. Ett Ångra (Ctrl+Z) tar bort alla skivor.",
-        "De placerade skivorna förblir markerade: öppna NEST för att nästla dem på din skiva, eller exportera DXF/SVG till lasern."
+        "Klicka på Placera på ritytan →, flytta musen och klicka för att placera skivorna (OSNAP fungerar, eller skriv x,y). Tryck R (eller Rotera 90°) för att vrida nästa kopia 90°. Placeringen fortsätter: klicka igen för en låda till och avsluta med Enter, Esc eller Klar. Esc före första klicket tar dig tillbaka till dialogen med dina värden. Varje kopia är ett Ångra-steg (Ctrl+Z).",
+        "Skivorna från den senaste kopian förblir markerade: öppna NEST för att nästla dem på din skiva, eller exportera DXF/SVG till lasern."
       ],
       "tips": [
         "Konturerna innehåller redan snittbredden: fingrar ritas en snittbredd bredare och spår en snittbredd smalare, så båda blir exakt fingerbredden efter skärning. Ställ kerf-förskjutningen i ditt laserprogram på 0.",

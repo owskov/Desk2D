@@ -354,6 +354,7 @@ describe('FINGERBOX engine — layout, entities, NEST and DXF', () => {
     expect(da('FINGERBOX: Placed box plates (6) at (12.50, 30.00).')).toBe('FINGERBOX: Placerede æskeplader (6) ved (12.50, 30.00).');
     expect(da('FINGERBOX: Placed box plates (5) at (1.00, 2.00), rotated 90°.')).toBe('FINGERBOX: Placerede æskeplader (5) ved (1.00, 2.00), drejet 90°.');
     expect(da('FINGERBOX: Rotation 180°.')).toBe('FINGERBOX: Drejning 180°.');
+    expect(da('FINGERBOX: Click on the canvas or type x,y. Esc cancels.')).toBe('FINGERBOX: Klik på lærredet, eller skriv x,y. Esc afbryder.');
     expect(da('FINGERBOX: Done — copies placed: 3.')).toBe('FINGERBOX: Færdig — placerede kopier: 3.');
     expect(da('FINGERBOX: Nothing placed — back in the dialog with your values.')).toBe('FINGERBOX: Intet placeret — tilbage i dialogen med dine værdier.');
     expect(da('FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.')).toMatch(/^FINGERBOX: Æskegeneratoren er åbnet/);

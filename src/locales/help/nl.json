@@ -1012,8 +1012,8 @@
         "Kies of de maat de binnenmaat (de ruimte in de doos) of de buitenmaat is, en voer breedte (X), diepte (Y) en hoogte (Z) in.",
         "Voer de materiaaldikte, de snedebreedte (wat de laserstraal of frees wegneemt, bijv. 0,15 mm voor een CO2-laser in 3 mm multiplex) en de vingerbreedte in. Elke rand krijgt een oneven aantal gelijke vingers dicht bij die breedte; het overzicht toont de werkelijke breedtes.",
         "Vink Met deksel aan voor een gesloten doos met 6 platen, of uit voor een open doos met 5 platen. De voorvertoning werkt bij terwijl u typt; een waarde die niet werkt wordt rood gemarkeerd met een melding wat u moet wijzigen.",
-        "Klik op Op canvas plaatsen →, beweeg de muis en klik om de platen te plaatsen (OSNAP werkt, of typ x,y). Esc of ‹ Terug naar dialoog brengt u terug met uw waarden. Eén keer Ongedaan maken (Ctrl+Z) verwijdert alle platen.",
-        "De geplaatste platen blijven geselecteerd: open NEST om ze op uw plaat te nesten, of exporteer DXF/SVG voor de laser."
+        "Klik op Op canvas plaatsen →, beweeg de muis en klik om de platen te plaatsen (OSNAP werkt, of typ x,y). Druk op R (of 90° roteren) om de volgende kopie 90° te draaien. Plaatsen blijft actief: klik opnieuw voor nog een doos en sluit af met Enter, Esc of Klaar. Esc vóór de eerste klik brengt u terug naar het dialoogvenster met uw waarden. Elke kopie is één stap Ongedaan maken (Ctrl+Z).",
+        "De platen van de laatste kopie blijven geselecteerd: open NEST om ze op uw plaat te nesten, of exporteer DXF/SVG voor de laser."
       ],
       "tips": [
         "De contouren bevatten de snedebreedte al: vingers worden één snedebreedte breder en sleuven één snedebreedte smaller getekend, zodat beide na het snijden precies de vingerbreedte zijn. Zet de kerf-offset in uw lasersoftware op 0.",

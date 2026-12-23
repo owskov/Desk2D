@@ -948,8 +948,8 @@
         "Wybierz, czy wymiar jest wewnętrzny (miejsce w pudełku), czy zewnętrzny, i wpisz szerokość (X), głębokość (Y) i wysokość (Z).",
         "Wpisz grubość materiału, szerokość cięcia (to, co usuwa wiązka lasera lub frez, np. 0,15 mm dla lasera CO2 w sklejce 3 mm) i szerokość zęba. Każda krawędź dostaje nieparzystą liczbę równych zębów zbliżonych do tej szerokości; podsumowanie pokazuje rzeczywiste szerokości.",
         "Zaznacz Z pokrywą dla zamkniętego pudełka z 6 płyt lub odznacz dla otwartego z 5 płyt. Podgląd aktualizuje się podczas pisania; nieprawidłowa wartość jest zaznaczona na czerwono z komunikatem, co zmienić.",
-        "Kliknij Wstaw na rysunek →, przesuń mysz i kliknij, aby wstawić płyty (OSNAP działa, albo wpisz x,y). Esc lub ‹ Wróć do okna dialogowego wraca z Twoimi wartościami. Jedno Cofnij (Ctrl+Z) usuwa wszystkie płyty.",
-        "Wstawione płyty pozostają zaznaczone: otwórz NEST, aby rozmieścić je na arkuszu, lub wyeksportuj DXF/SVG do lasera."
+        "Kliknij Wstaw na rysunek →, przesuń mysz i kliknij, aby wstawić płyty (OSNAP działa, albo wpisz x,y). Naciśnij R (lub Obróć o 90°), aby obrócić następną kopię o 90°. Wstawianie trwa dalej: kliknij ponownie, aby dodać kolejne pudełko, i zakończ klawiszem Enter, Esc lub przyciskiem Gotowe. Esc przed pierwszym kliknięciem wraca do okna dialogowego z Twoimi wartościami. Każda kopia to jeden krok Cofnij (Ctrl+Z).",
+        "Płyty ostatniej kopii pozostają zaznaczone: otwórz NEST, aby rozmieścić je na arkuszu, lub wyeksportuj DXF/SVG do lasera."
       ],
       "tips": [
         "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",

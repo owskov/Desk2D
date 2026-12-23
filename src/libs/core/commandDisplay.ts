@@ -276,6 +276,7 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^FINGERBOX: Placed box plates \((\d+)\) at \(([^)]+)\)\.$/, 'FINGERBOX: Placed box plates ({count}) at ({at}).', ['count', 'at']],
   [/^FINGERBOX: Placed box plates \((\d+)\) at \(([^)]+)\), rotated (\d+)°\.$/, 'FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.', ['count', 'at', 'angle']],
   [/^([A-Z][A-Z0-9_]*): Rotation (\d+)°\.$/, '{cmd}: Rotation {angle}°.', ['cmd', 'angle']],
+  [/^([A-Z][A-Z0-9_]*): Click on the canvas or type x,y\. Esc cancels\.$/, '{cmd}: Click on the canvas or type x,y. Esc cancels.', ['cmd']],
   [/^([A-Z][A-Z0-9_]*): Done — copies placed: (\d+)\.$/, '{cmd}: Done — copies placed: {count}.', ['cmd', 'count']],
 ];
 
