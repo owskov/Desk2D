@@ -1628,6 +1628,8 @@
   "batch::Working…": "Arbetar…",
   "batch::OK": "OK",
   "batch::Check": "Granska",
+  "batch::Status": "Status",
+  "batch::Note": "Anteckning",
   "batch::Error": "Fel",
   "Exported {file}.": "Exporterade {file}.",
   "cut on the line (no kerf toolpaths yet — step 3)": "skärs längs linjen (inga snittbreddsbanor ännu — steg 3)",

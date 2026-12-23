@@ -2145,8 +2145,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       </th>
                       {headerCell('#', '#', __tr("Original order"), 'right')}
                       {headerCell('file', __tr("File"))}
-                      {headerCell('status', 'Status')}
-                      {headerCell('note', 'Note')}
+                      {headerCell('status', __tr('Status', 'batch'))}
+                      {headerCell('note', __tr('Note', 'batch'))}
                       {headerCell('warnings', __tr("Warnings"))}
                       {operation.columns.map((c) =>
                         c.sortable === false ? (

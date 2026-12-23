@@ -1624,6 +1624,8 @@
   "batch::Working…": "İşleniyor…",
   "batch::OK": "Tamam",
   "batch::Check": "Kontrol et",
+  "batch::Status": "Durum",
+  "batch::Note": "Not",
   "batch::Error": "Hata",
   "Exported {file}.": "{file} dışa aktarıldı.",
   "cut on the line (no kerf toolpaths yet — step 3)": "çizgi üzerinde kesilir (henüz kesim aralığı takım yolu yok — adım 3)",

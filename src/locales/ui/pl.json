@@ -1628,6 +1628,8 @@
   "batch::Working…": "Przetwarzanie…",
   "batch::OK": "OK",
   "batch::Check": "Do sprawdzenia",
+  "batch::Status": "Status",
+  "batch::Note": "Notatka",
   "batch::Error": "Błąd",
   "Exported {file}.": "Wyeksportowano {file}.",
   "cut on the line (no kerf toolpaths yet — step 3)": "cięte po linii (brak ścieżek szerokości cięcia — krok 3)",

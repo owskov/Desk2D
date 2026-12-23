@@ -1624,6 +1624,8 @@
   "batch::Working…": "处理中…",
   "batch::OK": "正常",
   "batch::Check": "需检查",
+  "batch::Status": "状态",
+  "batch::Note": "备注",
   "batch::Error": "错误",
   "Exported {file}.": "已导出 {file}。",
   "cut on the line (no kerf toolpaths yet — step 3)": "沿线切割（尚无切缝刀具路径 — 第 3 步）",

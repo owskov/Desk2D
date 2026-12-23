@@ -13,9 +13,9 @@ beforeAll(() => Promise.all(OTHER.map((l) => loadAppLanguage(l))));
 const placeholders = (s: string) => [...new Set(s.match(/\{\w+\}/g) ?? [])].sort();
 // The same word in English and that language (headers, "OK").
 const SAME_AS_ENGLISH = new Set([
-  'de:Text', 'sv:Text', 'nl:Open', 'nl:1 open', 'nl:{count} open', 'nl:1 open contour', 'it:1 file', 'es:1 error', 'es:Error',
+  'de:Text', 'sv:Text', 'nl:Open', 'nl:1 open', 'nl:{count} open', 'nl:1 open contour', 'it:1 file', 'es:1 error', 'es:Error', 'da:Status', 'da:Note', 'de:Status', 'fr:Note', 'nl:Status', 'no:Status', 'pl:Status', 'sv:Status',
 ]);
-const BATCH_KEYS = ['1 file', '{count} files', '1 error', '{count} errors', 'Queued', 'Working…', 'Check', 'Error'];
+const BATCH_KEYS = ['Status', 'Note', '1 file', '{count} files', '1 error', '{count} errors', 'Queued', 'Working…', 'Check', 'Error'];
 
 describe('Laser Clean catalog', () => {
   it('has every Laser Clean text in all 12 other languages with the same placeholders', () => {
