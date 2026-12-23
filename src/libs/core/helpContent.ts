@@ -14,7 +14,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
-import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
+import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -1479,17 +1479,26 @@ function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideo
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.videos?.[vid.slug];
   const catLabel = bundle?.categoryLabels?.[vid.category] ?? tr?.categoryLabel ?? vid.categoryLabel;
-  if (!tr) {
-    return catLabel !== vid.categoryLabel ? { ...vid, categoryLabel: catLabel } : vid;
-  }
+  // Films without a Help bundle entry (the YouTube guides in helpVideoCatalog.ts) take their title and
+  // language note from the UI catalog. youtube.json keeps the English YouTube titles.
+  const title = tr?.title ?? catalogVideoTitle(vid.title, lang);
+  const langNote = tr?.langNote ?? (vid.langNote ? trUi(vid.langNote, lang, 'video') : vid.langNote);
   return {
     ...vid,
     categoryLabel: catLabel,
-    title: tr.title ?? vid.title,
-    summary: tr.summary ?? vid.summary,
-    langNote: tr.langNote ?? vid.langNote,
-    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
+    title,
+    summary: tr?.summary ?? vid.summary,
+    langNote,
+    keywords: tr?.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
   };
+}
+
+const COMMAND_FILM_TITLE = /^How to Use ([A-Z0-9]+) \(([A-Z0-9]+)\)$/;
+
+/** A film title from the UI catalog (`video::<title>`), with one template for the "How to Use LINE (L)" guides. */
+function catalogVideoTitle(title: string, lang: AppLanguage): string {
+  const m = COMMAND_FILM_TITLE.exec(title);
+  return m ? trFmt('How to Use {command} ({alias})', { command: m[1], alias: m[2] }, lang, 'video') : trUi(title, lang, 'video');
 }
 
 export function getVisibleHelpShortcuts(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpShortcut[] {
