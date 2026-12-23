@@ -1720,10 +1720,12 @@ export const App: React.FC = () => {
   const currentTab = tabs[safeIdx];
   useEffect(() => { if(currentTab.editRevision>0 && !currentTab.example) progress('edit'); },[currentTab.tabId, currentTab.editRevision>0]);
 
+  // File name shown on the active tab (also named in the feedback dialog, bank-f-039).
+  const activeTabFileName = currentTab ? currentTab.sourceFileName ?? formatDrawingFileName(currentTab.doc.name, defaultDrawingFormat) : null;
   // Window / browser-tab title: active drawing, unsaved marker and the Desk2D version.
   const windowTitle = currentTab
     ? buildAppWindowTitle({
-        fileName: currentTab.sourceFileName ?? formatDrawingFileName(currentTab.doc.name, defaultDrawingFormat),
+        fileName: activeTabFileName ?? undefined,
         dirty: currentTab.dirty || Boolean(currentTab.beditSession?.dirty),
         version: APP_VERSION,
       })
@@ -10983,6 +10985,7 @@ export const App: React.FC = () => {
         theme={theme}
         activeCommandName={activeCommand?.name ?? null}
         lastOpenedSourceFile={currentTab.openedSourceFile ?? null}
+        activeTabFileName={activeTabFileName}
         failedOpenFile={failedOpenFile}
         onFailedOpenReported={() => setFailedOpenFile(null)}
         onCaptureCanvasPng={() => canvasRef.current?.toDataURL('image/png') ?? null}
@@ -12034,6 +12037,7 @@ export const App: React.FC = () => {
         // Same attachment wiring as the global Feedback dialog: this tab's own original file, a file that just
         // failed to open (opt-in) and the EN/DA attachment labels.
         sourceFile={currentTab.openedSourceFile ?? null}
+        tabFileName={activeTabFileName}
         failedOpenFile={failedOpenFile}
         onFailedOpenReported={() => setFailedOpenFile(null)}
         uiLang={uiLang}

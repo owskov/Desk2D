@@ -2065,6 +2065,7 @@
   "feedback.diag.inspect": "Göndermeden önce tam tanılama meta verilerini inceleyin",
   "feedback.diag.noGeometry": "çizim geometrisi veya metin yok",
   "feedback.diag.title": "Teknik tanılama",
+  "feedback.drawing.copyNote": "Gördüğünüzden oluşturulan yeni bir Desk2D dosyası (.f2d) — “{name}” dosyanız değil.",
   "feedback.drawing.current": "Şu anda Desk2D'de göründüğü haliyle (düzenlemelerinizle)",
   "feedback.drawing.currentPart": "Bu parça, şu anda Desk2D'de göründüğü haliyle",
   "feedback.drawing.currentSingle": "Çiziminizi şu anda Desk2D'de göründüğü haliyle ekleyin",

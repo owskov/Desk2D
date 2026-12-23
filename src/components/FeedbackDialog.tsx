@@ -67,6 +67,8 @@ export interface FeedbackDialogProps {
   context?: FeedbackToolContext | null;
   /** In-tool only: the file the tool works on when it is not the drawing open in Desk2D (file name only). */
   toolWorkingFileName?: string | null;
+  /** File name shown on the active drawing tab (e.g. "Studio_FloorPlan.dwg"), so the form can say the .f2d is a copy. */
+  tabFileName?: string | null;
 }
 
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
@@ -99,6 +101,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   onClose,
   context = null,
   toolWorkingFileName = null,
+  tabFileName = null,
 }) => {
   const { tr: __tr } = useUiI18n();
   const toolName = context && __tr(context.toolLabel);
@@ -276,8 +279,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   );
 
   const drawingView = useMemo(
-    () => describeFeedbackDrawingAttachments({ docName: doc.name, entityCount: doc.entities.length, sourceFile, lang: uiLang }),
-    [doc.name, doc.entities.length, sourceFile, uiLang],
+    () =>
+      describeFeedbackDrawingAttachments({ docName: doc.name, entityCount: doc.entities.length, sourceFile, tabFileName, lang: uiLang }),
+    [doc.name, doc.entities.length, sourceFile, tabFileName, uiLang],
   );
   const failedOpenView = useMemo(() => describeFeedbackFailedOpen(failedOpenFile, uiLang), [failedOpenFile, uiLang]);
 
@@ -854,6 +858,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                       <>
                         {' '}— <em>{t('feedback.attach.optional')}</em>
                       </>
+                    )}
+                    {drawingView.currentNote && (
+                      <span className="feedback-drawing-hint" data-testid="feedback-drawing-copy-note">
+                        {drawingView.currentNote}
+                      </span>
                     )}
                   </span>
                 </label>
