@@ -13,7 +13,8 @@ import {
   type FeatureGroupId,
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
-import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
+import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
+import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -626,6 +627,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list.',
     ],
     relatedCommands: ['AILASER', 'AIIMPORT', 'LASERCLEAN', 'NEST', 'DXFOUT', 'SVGOUT'],
+  },
+  {
+    id: 'academy-mode',
+    requiresFeatures: ['academy_mode'],
+    category: 'getting-started',
+    categoryLabel: HELP_CATEGORY_LABELS['getting-started'],
+    title: 'Academy Mode — the short video for the command you start (ACADEMY)',
+    summary: 'A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a slim column docked beside the drawing, for example the LINE video when you start LINE.',
+    keywords: ['academy', 'academy mode', 'learning', 'learning mode', 'learn', 'video', 'film', 'tutorial', 'guide', 'lær', 'læring', 'undervisning', 'kursus'],
+    steps: [
+      'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
+      'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
+      'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
+      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes it until your next command: Esc first cancels a running command or clears the selection, and the next Esc closes the panel.',
+      'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
+    ],
+    tips: [
+      'The panel never takes the keyboard: Esc in the drawing cancels the running command first, and objects you selected first stay selected.',
+      'The videos are the same as in F1 Help under Videos, so a search there finds every command video too.',
+    ],
+    relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
   },
   {
     id: 'dxf-laser-cleanup',
@@ -1284,6 +1306,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     articleIds: ['dxf-laser-cleanup'],
     requiresFeatures: ['dxf_laser_cleanup'],
   }),
+  // Command and task films kept in helpVideoCatalog.ts (in sync with website/content/youtube.json).
+  ...HELP_COMMAND_VIDEO_SPECS.map(makeVideo),
+  ...HELP_WORKFLOW_VIDEO_SPECS.map(makeVideo),
+  ...HELP_TASK_VIDEO_SPECS.map(makeVideo),
 ];
 
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
@@ -1453,17 +1479,26 @@ function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideo
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.videos?.[vid.slug];
   const catLabel = bundle?.categoryLabels?.[vid.category] ?? tr?.categoryLabel ?? vid.categoryLabel;
-  if (!tr) {
-    return catLabel !== vid.categoryLabel ? { ...vid, categoryLabel: catLabel } : vid;
-  }
+  // Films without a Help bundle entry (the YouTube guides in helpVideoCatalog.ts) take their title and
+  // language note from the UI catalog. youtube.json keeps the English YouTube titles.
+  const title = tr?.title ?? catalogVideoTitle(vid.title, lang);
+  const langNote = tr?.langNote ?? (vid.langNote ? trUi(vid.langNote, lang, 'video') : vid.langNote);
   return {
     ...vid,
     categoryLabel: catLabel,
-    title: tr.title ?? vid.title,
-    summary: tr.summary ?? vid.summary,
-    langNote: tr.langNote ?? vid.langNote,
-    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
+    title,
+    summary: tr?.summary ?? vid.summary,
+    langNote,
+    keywords: tr?.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
   };
+}
+
+const COMMAND_FILM_TITLE = /^How to Use ([A-Z0-9]+) \(([A-Z0-9]+)\)$/;
+
+/** A film title from the UI catalog (`video::<title>`), with one template for the "How to Use LINE (L)" guides. */
+function catalogVideoTitle(title: string, lang: AppLanguage): string {
+  const m = COMMAND_FILM_TITLE.exec(title);
+  return m ? trFmt('How to Use {command} ({alias})', { command: m[1], alias: m[2] }, lang, 'video') : trUi(title, lang, 'video');
 }
 
 export function getVisibleHelpShortcuts(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpShortcut[] {
