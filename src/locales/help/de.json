@@ -461,6 +461,39 @@
         "Einfügen › Xref anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. Xref zuschneiden (XCLIP) und Xref binden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
       ]
     },
+    "find-blocks": {
+      "title": "Blöcke finden: Wiederholte Geometrie in Blöcke umwandeln",
+      "summary": "Wählen Sie eine Kopie sich wiederholender Geometrie, z. B. einen aufgelösten Block in einer importierten DXF- oder DWG-Datei. Desk2D findet jede exakte Kopie und wandelt alle in Einfügungen eines neuen Blocks um.",
+      "keywords": [
+        "blöcke finden",
+        "findblocks",
+        "wiederholt",
+        "identisch",
+        "kopien",
+        "duplikat",
+        "aufgelöst",
+        "auflösen",
+        "umwandeln",
+        "block",
+        "blöcke",
+        "einfügen",
+        "dxf",
+        "dwg",
+        "import",
+        "suchen"
+      ],
+      "steps": [
+        "Einfügen › Blöcke finden (FINDBLOCKS): Wählen Sie zuerst eine Kopie der wiederholten Geometrie, oder starten Sie Blöcke finden, klicken Sie auf die Objekte einer Kopie oder ziehen Sie ein Fenster darum, und drücken Sie Enter.",
+        "Desk2D findet jede exakte Kopie, auch verschobene und gedrehte, und hebt sie hervor. Die Befehlszeile zeigt, wie viele Kopien gefunden wurden.",
+        "Drücken Sie Enter oder klicken Sie auf Block erstellen, um den vorgeschlagenen Namen zu verwenden, oder geben Sie einen Namen ein und drücken Sie Enter. Die Auswahl und jede Kopie werden zu Einfügungen des neuen Blocks, und die Einfügungen bleiben ausgewählt. Rückgängig (Ctrl+Z) stellt die lose Geometrie in einem Schritt wieder her. Esc vorher ändert nichts.",
+        "Toleranz (T) legt in Zeichnungseinheiten fest, wie weit Punkte abweichen dürfen. Standard ist ein Millionstel der Größe der Auswahl, mindestens 0,00001. Werden keine Kopien gefunden, schlägt Blöcke finden eine zehnmal größere Toleranz vor."
+      ],
+      "tips": [
+        "Kopien müssen exakt übereinstimmen: dieselben Linien, Polylinien, Bögen, Kreise, Ellipsen und Punkte mit derselben Größe, demselben Layer, derselben Farbe und demselben Linientyp. Gespiegelte oder skalierte Kopien werden nicht umgewandelt. Text, Schraffuren, Bemaßungen und Blöcke können noch nicht verglichen werden.",
+        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert.",
+        "Ähnlich wie Smart Blocks: Search and Convert in AutoCAD, aber ohne KI: Desk2D vergleicht die Geometrie selbst."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliothek, Wandöffnungen, Raumstempel & Elektroleitungen",
       "summary": "Stempeln Sie Türen, Fenster, Möbel und Elektrosymbole schnell aus der angedockten Symbolbibliothek, schneiden Sie Wandöffnungen, stempeln Sie Räume und zeichnen Sie nummerierte Leitungen samt Leitungsliste.",

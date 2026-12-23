@@ -97,6 +97,56 @@ export function commandOptionLabel(label: string, command: string, lang: AppLang
   return hit === own ? trUi(label, lang, 'option') : hit;
 }
 
+// FINDBLOCKS prompts and messages come from the UI catalog in every language. Block names and numbers are copied
+// unchanged into the {placeholders}.
+export function findBlocksText(text: string, lang: AppLanguage): string | null {
+  if (lang === 'en' || !text.startsWith('FINDBLOCKS: ')) return null;
+  let m: RegExpExecArray | null;
+  if ((m = /^FINDBLOCKS: Copies found: (\d+) \(highlighted\)\. Block name <(.*)> or \[Tolerance\]:$/s.exec(text))) {
+    return trFmt('FINDBLOCKS: Copies found: {count} (highlighted). Block name <{name}> or [Tolerance]:', { count: m[1], name: m[2] }, lang);
+  }
+  if ((m = /^FINDBLOCKS: No copies found\. Enter a larger tolerance <([^>]*)>, or press Esc:$/.exec(text))) {
+    return trFmt('FINDBLOCKS: No copies found. Enter a larger tolerance <{tol}>, or press Esc:', { tol: m[1] }, lang);
+  }
+  if ((m = /^FINDBLOCKS: Enter the tolerance in drawing units <([^>]*)>:$/.exec(text))) {
+    return trFmt('FINDBLOCKS: Enter the tolerance in drawing units <{tol}>:', { tol: m[1] }, lang);
+  }
+  if ((m = /^FINDBLOCKS: Only lines, polylines, arcs, circles, ellipses and points can be compared\. Left out: (\d+)\. Press Enter to search with the rest, or pick other objects\.$/.exec(text))) {
+    return trFmt('FINDBLOCKS: Only lines, polylines, arcs, circles, ellipses and points can be compared. Left out: {count}. Press Enter to search with the rest, or pick other objects.', { count: m[1] }, lang);
+  }
+  if ((m = /^FINDBLOCKS: Block "(.*)" created — copies found: (\d+), inserts: (\d+)\.$/s.exec(text))) {
+    return trFmt('FINDBLOCKS: Block "{name}" created — copies found: {found}, inserts: {inserts}.', { name: m[1], found: m[2], inserts: m[3] }, lang);
+  }
+  if ((m = /^FINDBLOCKS: Block "(.*)" already exists\. Type another name\.$/s.exec(text))) {
+    return trFmt('FINDBLOCKS: Block "{name}" already exists. Type another name.', { name: m[1] }, lang);
+  }
+  if ((m = /^FINDBLOCKS: Block "(.*)" could not be created\. Type another name\.$/s.exec(text))) {
+    return trFmt('FINDBLOCKS: Block "{name}" could not be created. Type another name.', { name: m[1] }, lang);
+  }
+  switch (text) {
+    case 'FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:':
+      return trUi('FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:', lang);
+    case 'FINDBLOCKS: Select at least one object — one copy of the geometry that repeats.':
+      return trUi('FINDBLOCKS: Select at least one object — one copy of the geometry that repeats.', lang);
+    case 'FINDBLOCKS: Select at least one visible object on an unlocked layer.':
+      return trUi('FINDBLOCKS: Select at least one visible object on an unlocked layer.', lang);
+    case 'FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.':
+      return trUi('FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.', lang);
+    case 'FINDBLOCKS: No other exact copies found. Copies must have the same size, layer, colour and linetype, and mirrored copies do not count. Select a single copy only, or enter a larger tolerance.':
+      return trUi('FINDBLOCKS: No other exact copies found. Copies must have the same size, layer, colour and linetype, and mirrored copies do not count. Select a single copy only, or enter a larger tolerance.', lang);
+    case 'FINDBLOCKS: Switch to the Model tab to find repeated geometry.':
+      return trUi('FINDBLOCKS: Switch to the Model tab to find repeated geometry.', lang);
+    case 'FINDBLOCKS: Exit Trace first, then find repeated geometry.':
+      return trUi('FINDBLOCKS: Exit Trace first, then find repeated geometry.', lang);
+    case 'FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ " : ; ? * | = `. Type another name.':
+      return trUi('FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ " : ; ? * | = `. Type another name.', lang);
+    case 'FINDBLOCKS: Type a positive number, for example 0.001.':
+      return trUi('FINDBLOCKS: Type a positive number, for example 0.001.', lang);
+    default:
+      return null;
+  }
+}
+
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   if (lang === 'da' && promptDa) return promptDa;
@@ -108,6 +158,8 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
       (_, name, count, scale, angle) => `PLACEBLOCK ${name} (${count ? `${count} placeret · ` : ''}skala ${scale}, vinkel ${angle}) — Klik for at placere · R drejer 90° · F spejler · Esc/Enter afslutter:`)
     .replace(/^PLACEBLOCK: Enter rotation angle in degrees </, 'PLACEBLOCK: Angiv drejevinkel i grader <')
     .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
+  const findBlocks = findBlocksText(prompt, lang);
+  if (findBlocks) return findBlocks;
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
   // These pick instructions include the command prefix in the translation key.
@@ -290,6 +342,8 @@ export function catalogHistoryLine(line: string, lang: AppLanguage): string | nu
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const findBlocks = findBlocksText(line, lang);
+  if (findBlocks) return findBlocks;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);

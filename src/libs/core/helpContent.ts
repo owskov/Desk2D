@@ -356,6 +356,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
   },
   {
+    id: 'find-blocks',
+    requiresFeatures: ['find_blocks'],
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Find Blocks: Turn Repeated Geometry into Blocks',
+    summary: 'Select one copy of geometry that repeats, for example an exploded block in an imported DXF or DWG. Desk2D finds every exact copy and turns them all into inserts of one new block.',
+    keywords: ['find blocks', 'findblocks', 'repeated', 'identical', 'copies', 'duplicate', 'exploded', 'explode', 'convert', 'block', 'blocks', 'insert', 'dxf', 'dwg', 'import', 'search'],
+    steps: [
+      'Insert › Find Blocks (FINDBLOCKS): select one copy of the repeated geometry first, or start Find Blocks, click the objects of one copy or drag a window around it, and press Enter.',
+      'Desk2D finds every exact copy, including moved and rotated ones, and highlights them. The command line shows how many copies were found.',
+      'Press Enter or click Create Block to use the suggested name, or type a name and press Enter. The selection and every copy become inserts of the new block, and the inserts stay selected. Undo (Ctrl+Z) restores the loose geometry in one step. Esc before that changes nothing.',
+      'Tolerance (T) sets how far points may differ, in drawing units. The default is one millionth of the size of the selection, at least 0.00001. When no copies are found, Find Blocks suggests a ten times larger tolerance.',
+    ],
+    tips: [
+      'Copies must match exactly: the same lines, polylines, arcs, circles, ellipses and points with the same size, layer, colour and linetype. Mirrored or scaled copies are not converted. Text, hatches, dimensions and blocks cannot be compared yet.',
+      'Hidden objects, objects on locked layers and objects used by constraints, associative dimensions, hatches or arrays are not changed.',
+      'Similar to Smart Blocks: Search and Convert in AutoCAD, but without AI: Desk2D compares the geometry itself.',
+    ],
+    relatedCommands: ['FINDBLOCKS', 'BLOCK', 'INSERT', 'EXPLODE', 'BEDIT'],
+  },
+  {
     id: 'symbol-library-domain-tools',
     requiresFeatures: ['symbol_library'],
     category: 'layers-blocks',

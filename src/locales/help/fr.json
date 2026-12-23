@@ -469,6 +469,39 @@
         "Insertion › Attacher une Xref (XATTACH) permet de cliquer l'emplacement du fichier ou d'appuyer sur Enter pour 0,0. Délimiter une Xref (XCLIP) et Lier une Xref (XBIND) vous invitent à choisir une référence si rien n'est sélectionné. Dans Lier une Xref, choisissez Insérer pour fusionner ses calques dans les vôtres ou Lier pour conserver ses calques séparés. Renommer les blocs (RENAMEANONBLOCKS) permet de nommer les blocs *U… issus d'autres logiciels CAO."
       ]
     },
+    "find-blocks": {
+      "title": "Trouver les blocs : transformer une géométrie répétée en blocs",
+      "summary": "Sélectionnez une copie d'une géométrie qui se répète, par exemple un bloc décomposé dans un DXF ou DWG importé. Desk2D trouve chaque copie exacte et les transforme toutes en insertions d'un nouveau bloc.",
+      "keywords": [
+        "trouver les blocs",
+        "findblocks",
+        "répété",
+        "identique",
+        "copies",
+        "doublon",
+        "décomposé",
+        "décomposer",
+        "convertir",
+        "bloc",
+        "blocs",
+        "insertion",
+        "dxf",
+        "dwg",
+        "import",
+        "rechercher"
+      ],
+      "steps": [
+        "Insertion › Trouver les blocs (FINDBLOCKS) : sélectionnez d'abord une copie de la géométrie répétée, ou lancez Trouver les blocs, cliquez sur les objets d'une copie ou tracez une fenêtre autour, puis appuyez sur Enter.",
+        "Desk2D trouve chaque copie exacte, y compris les copies déplacées et pivotées, et les met en surbrillance. La ligne de commande indique combien de copies ont été trouvées.",
+        "Appuyez sur Enter ou cliquez sur Créer un bloc pour utiliser le nom proposé, ou saisissez un nom et appuyez sur Enter. La sélection et chaque copie deviennent des insertions du nouveau bloc, et les insertions restent sélectionnées. Annuler (Ctrl+Z) restaure la géométrie libre en une seule étape. Esc avant cela ne change rien.",
+        "Tolérance (T) définit, en unités de dessin, l'écart permis entre les points. La valeur par défaut est un millionième de la taille de la sélection, au moins 0,00001. Si aucune copie n'est trouvée, Trouver les blocs propose une tolérance dix fois plus grande."
+      ],
+      "tips": [
+        "Les copies doivent correspondre exactement : les mêmes lignes, polylignes, arcs, cercles, ellipses et points avec la même taille, le même calque, la même couleur et le même type de ligne. Les copies en miroir ou mises à l’échelle ne sont pas converties. Les textes, hachures, cotes et blocs ne peuvent pas encore être comparés.",
+        "Les objets masqués, les objets sur des calques verrouillés et les objets utilisés par des contraintes, des cotes associatives, des hachures ou des réseaux ne sont pas modifiés.",
+        "Semblable à Smart Blocks: Search and Convert dans AutoCAD, mais sans IA : Desk2D compare la géométrie elle-même."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Bibliothèque de symboles, Ouvertures de mur, Étiquettes de pièce et Fils électriques",
       "summary": "Insérez rapidement portes, fenêtres, mobilier et symboles électriques depuis la Bibliothèque de symboles ancrée, découpez des ouvertures de mur, étiquetez des pièces et tracez des fils numérotés avec nomenclature de câblage.",

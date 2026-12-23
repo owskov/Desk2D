@@ -47,7 +47,8 @@ export type FeatureGroupId =
   | 'dxf_engrave_filename'
   | 'view_drafting_aids'
   | 'dxf_laser_cleanup'
-  | 'ai_laser_studio';
+  | 'ai_laser_studio'
+  | 'find_blocks';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -402,6 +403,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
     ribbonTabs: ['insert', 'tools'],
+  },
+  {
+    id: 'find_blocks',
+    label: 'Find Blocks',
+    summary: 'Turn repeated loose geometry (for example exploded blocks in imported DXF/DWG) into inserts of one new block.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/find_blocks.mjs',
+    commands: ['FINDBLOCKS'],
+    primaryCommands: ['FINDBLOCKS'],
+    ribbonTabs: ['insert'],
   },
 ];
 

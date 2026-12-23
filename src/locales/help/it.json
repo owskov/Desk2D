@@ -416,6 +416,39 @@
         "Inserisci › Allega Xref (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia Xref (XCLIP) e Unisci Xref (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Unisci Xref, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Rinomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Trova blocchi: trasformare geometria ripetuta in blocchi",
+      "summary": "Seleziona una copia di una geometria che si ripete, ad esempio un blocco esploso in un DXF o DWG importato. Desk2D trova ogni copia esatta e le trasforma tutte in inserimenti di un nuovo blocco.",
+      "keywords": [
+        "trova blocchi",
+        "findblocks",
+        "ripetuto",
+        "identico",
+        "copie",
+        "duplicato",
+        "esploso",
+        "esplodi",
+        "converti",
+        "blocco",
+        "blocchi",
+        "inserisci",
+        "dxf",
+        "dwg",
+        "importa",
+        "cerca"
+      ],
+      "steps": [
+        "Inserisci › Trova blocchi (FINDBLOCKS): seleziona prima una copia della geometria ripetuta, oppure avvia Trova blocchi, fai clic sugli oggetti di una copia o trascina una finestra intorno, e premi Invio.",
+        "Desk2D trova ogni copia esatta, anche quelle spostate e ruotate, e le evidenzia. La riga di comando mostra quante copie sono state trovate.",
+        "Premi Invio o fai clic su Crea blocco per usare il nome proposto, oppure digita un nome e premi Invio. La selezione e ogni copia diventano inserimenti del nuovo blocco, e gli inserimenti restano selezionati. Annulla (Ctrl+Z) ripristina la geometria sciolta in un solo passaggio. Esc prima di allora non cambia nulla.",
+        "Tolleranza (T) stabilisce, in unità di disegno, quanto possono differire i punti. Il valore predefinito è un milionesimo della dimensione della selezione, almeno 0,00001. Se non vengono trovate copie, Trova blocchi propone una tolleranza dieci volte maggiore."
+      ],
+      "tips": [
+        "Le copie devono corrispondere esattamente: stesse linee, polilinee, archi, cerchi, ellissi e punti con stesse dimensioni, layer, colore e tipo di linea. Le copie specchiate o scalate non vengono convertite. Testi, tratteggi, quote e blocchi non possono ancora essere confrontati.",
+        "Gli oggetti nascosti, quelli su layer bloccati e quelli usati da vincoli, quote associative, tratteggi o serie non vengono modificati.",
+        "Simile a Smart Blocks: Search and Convert di AutoCAD, ma senza IA: Desk2D confronta direttamente la geometria."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Libreria simboli, aperture murarie, etichette vano e fili elettrici",
       "summary": "Inserisci rapidamente porte, finestre, arredi e simboli elettrici dalla Libreria simboli ancorata, ritaglia aperture murarie, etichetta i vani e traccia fili numerati con elenco fili.",

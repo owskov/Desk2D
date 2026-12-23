@@ -10,6 +10,7 @@ export * from './analysisOps';
 export * from './compareDataQa';
 export * from './expressTools';
 export * from './blockOps';
+export * from './findBlocks';
 export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';

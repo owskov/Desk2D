@@ -438,6 +438,39 @@
         "Sett inn › Koble til XREF (XATTACH) lar deg klikke der filen skal plasseres eller trykke Enter for 0,0. Beskjær XREF (XCLIP) og Bind XREF (XBIND) ber deg velge en referanse når ingenting er valgt. I Bind XREF velger du Sett inn for å slå lagene sammen med dine, eller Bind for å holde lagene atskilt. Gi navn til blokker (RENAMEANONBLOCKS) lar deg navngi *U…-blokker fra andre CAD-programmer."
       ]
     },
+    "find-blocks": {
+      "title": "Finn blokker: gjør gjentatt geometri om til blokker",
+      "summary": "Velg én kopi av geometri som gjentas, for eksempel en oppløst blokk i en importert DXF eller DWG. Desk2D finner hver nøyaktige kopi og gjør alle om til innsettinger av én ny blokk.",
+      "keywords": [
+        "finn blokker",
+        "findblocks",
+        "gjentatt",
+        "identisk",
+        "kopier",
+        "duplikat",
+        "oppløst",
+        "oppløs",
+        "konverter",
+        "blokk",
+        "blokker",
+        "sett inn",
+        "dxf",
+        "dwg",
+        "import",
+        "søk"
+      ],
+      "steps": [
+        "Sett inn › Finn blokker (FINDBLOCKS): velg først én kopi av den gjentatte geometrien, eller start Finn blokker, klikk på objektene i én kopi eller dra et vindu rundt den, og trykk Enter.",
+        "Desk2D finner hver nøyaktige kopi, også flyttede og roterte, og uthever dem. Kommandolinjen viser hvor mange kopier som ble funnet.",
+        "Trykk Enter eller klikk på Opprett blokk for å bruke det foreslåtte navnet, eller skriv et navn og trykk Enter. Utvalget og hver kopi blir innsettinger av den nye blokken, og innsettingene forblir valgt. Angre (Ctrl+Z) gjenoppretter den løse geometrien i ett trinn. Esc før det endrer ingenting.",
+        "Toleranse (T) angir i tegningsenheter hvor mye punkter kan avvike. Standard er en milliondel av størrelsen på utvalget, minst 0,00001. Hvis ingen kopier blir funnet, foreslår Finn blokker en ti ganger større toleranse."
+      ],
+      "tips": [
+        "Kopier må stemme nøyaktig: de samme linjene, polylinjene, buene, sirklene, ellipsene og punktene med samme størrelse, lag, farge og linjetype. Speilvendte eller skalerte kopier blir ikke konvertert. Tekst, skraveringer, målsettinger og blokker kan ennå ikke sammenlignes.",
+        "Skjulte objekter, objekter på låste lag og objekter som brukes av betingelser, assosiative målsettinger, skraveringer eller matriser, blir ikke endret.",
+        "Ligner på Smart Blocks: Search and Convert i AutoCAD, men uten AI: Desk2D sammenligner selve geometrien."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliotek, veggåpninger, rommerker og elektriske ledninger",
       "summary": "Stemple dører, vinduer, møbler og elektrosymboler raskt fra det forankrede Symbolbiblioteket, skjær veggåpninger, merk rom og tegn nummererte ledninger med ledningsliste.",

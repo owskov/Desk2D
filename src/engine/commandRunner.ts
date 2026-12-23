@@ -177,6 +177,7 @@ import {
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
+import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -1352,6 +1353,8 @@ export function startCommand(
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
+  const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
+  if (findBlocksStart) return findBlocksStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
@@ -5516,6 +5519,8 @@ function handleCommandInputInner(
   }
   const bxIn = tryHandleBlockXrefInput(state, rawInput, doc);
   if (bxIn) return bxIn;
+  const findBlocksIn = tryHandleFindBlocksInput(state, rawInput, doc);
+  if (findBlocksIn) return findBlocksIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
@@ -5959,6 +5964,7 @@ function handleCommandInputInner(
           logs: ['LIST: Select at least one object. Esc cancels.'],
         };
       }
+      if (state.name === 'FINDBLOCKS' && chosen.size === 0) return findBlocksNothingPicked(state);
       if (state.name === 'GROUP' && chosen.size < 2) {
         const prompt = 'GROUP Select at least two objects, then press Enter:';
         return { nextState: { ...state, prompt }, logs: [prompt] };
