@@ -257,6 +257,8 @@ export interface ActiveCommandState {
   /** PLACEENTITIES: prepared annotation entities that follow the cursor as a ghost until clicked.
    *  PLACEENTS (sheets): ready-made entities for one-shot canvas placement (e.g. Sheet Set Index Table). */
   pendingEntities?: CadEntity[];
+  /** ROOMTAG: openings closed for the last room (green) and where the last click found the room open (amber). */
+  roomTagMarks?: { closed: Array<[Point2D, Point2D]>; gaps: Array<[Point2D, Point2D]>; ends: Point2D[] };
   previewDimStyles?: Pick<CadDocument, 'dimStyle' | 'dimStyles'>;
   /** Hide only the partial Smart Dimension set being replaced by the ghost. */
   previewBaseCount?: number;
@@ -963,7 +965,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
       return true;
     // A click INSIDE a room must stay where it is (OSNAP would pull it onto a wall and miss the room)
     case 'ROOMTAG':
-      return state.mode !== 'NAME';
+      return state.mode !== 'NAME' && state.mode !== 'WIDTH';
     case 'FILLETRAD':
     case 'ARRAYEDIT':
       return state.step === 0;

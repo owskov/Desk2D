@@ -25,6 +25,8 @@ import {
   explodeEntity,
   getAllBuiltInSymbols,
   entityBBox,
+  entityToPrimitives,
+  extractClosedLoop,
   getDesignatorPrefix,
   InsertEntity,
   isEntityLocked,
@@ -46,6 +48,7 @@ import {
 } from '@core/index';
 import { exportDocumentToSvg } from '@export/index';
 import { getContourTree, isCamPartCandidate } from '@cam/index';
+import { findWallOpenings, type OpeningSearch, type RoomOpeningBridge } from './roomOpenings';
 
 function csvSafeCell(v: unknown): string {
   let s = String(v ?? '');
@@ -1997,19 +2000,198 @@ export interface RoomTagResult {
   areaEntity: TextEntity | null;
   /** `skipIfTagged`: the room already has a room tag (text on A-ROOM) inside it — nothing was added */
   alreadyTagged?: boolean;
+  /** Length of the room boundary along the wall faces, incl. closed openings (m or ft, like the area) */
+  perimeter?: number;
+  formattedPerimeter?: string;
+  /** Door/wall openings closed along the wall face to find this room (drawing units) */
+  openings?: RoomOpeningBridge[];
+  /** No room: openings wider than the limit that leave it open (drawing units) */
+  gaps?: RoomOpeningBridge[];
+  /** No room: wall ends seen from the click point where the wall stops without anything across */
+  openEnds?: Point2D[];
+  /** No room: the click is inside a wall opening (between the two wall faces), not in a room */
+  inOpening?: boolean;
+}
+
+/** Widest door/wall opening ROOMTAG closes by default: a single door incl. its frame (10M = 1010 mm). */
+export const DEFAULT_ROOM_OPENING_MM = 1200;
+/** Openings up to this width are looked for to point out why a room stays open. */
+const ROOM_GAP_DIAGNOSIS_MM = 6000;
+
+export interface RoomDetection {
+  loops: Point2D[][] | null;
+  openings: RoomOpeningBridge[];
+  gaps: RoomOpeningBridge[];
+  openEnds: Point2D[];
+  inOpening: boolean;
+}
+
+const openingScanCache = new WeakMap<CadDocument, Map<string, ReturnType<typeof findWallOpenings>>>();
+
+function cachedOpenings(key: CadDocument, base: CadDocument, search: OpeningSearch): ReturnType<typeof findWallOpenings> {
+  let byDoc = openingScanCache.get(key);
+  if (!byDoc) {
+    byDoc = new Map();
+    openingScanCache.set(key, byDoc);
+  }
+  const k = `${search.maxWidth}|${search.singleLineWalls ? 1 : 0}|${search.anyAngle ? 1 : 0}`;
+  let scan = byDoc.get(k);
+  if (!scan) {
+    scan = findWallOpenings(base, search);
+    byDoc.set(k, scan);
+  }
+  return scan;
+}
+
+function withBridges(base: CadDocument, bridges: readonly RoomOpeningBridge[]): CadDocument {
+  if (bridges.length === 0) return base;
+  // on a layer that is on (the closing lines exist only for tracing, never in the drawing)
+  const layer = base.entities.find((e) => isEntityVisible(e, base))?.layer ?? base.layers[0]?.name ?? '0';
+  const lines = bridges.map((b): LineEntity => ({ ...makeBaseProps(base), layer, visible: true, id: createId(), type: 'line', p1: { ...b.a }, p2: { ...b.b } }));
+  return { ...base, entities: [...base.entities, ...lines] };
+}
+
+/** The bridges lying on the boundary of the room `loop` (the openings that close this room). */
+function bridgesOnLoop(loop: readonly Point2D[], bridges: readonly RoomOpeningBridge[], tol: number): RoomOpeningBridge[] {
+  const onLoop = (q: Point2D): boolean => {
+    for (let i = 0; i < loop.length; i++) {
+      const a = loop[i], c = loop[(i + 1) % loop.length];
+      const dx = c.x - a.x, dy = c.y - a.y;
+      const l2 = dx * dx + dy * dy;
+      const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+      if (Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y) <= tol) return true;
+    }
+    return false;
+  };
+  return bridges.filter((b) => onLoop(pt((b.a.x + b.b.x) / 2, (b.a.y + b.b.y) / 2)) && onLoop(b.a) && onLoop(b.b));
+}
+
+/**
+ * The room around `seedPt` for ROOMTAG (click inside a room): measured to the wall faces, with door/wall
+ * openings up to `maxOpening` (drawing units) closed along the wall face. Walls drawn with one line are only
+ * continued when the double-line walls alone do not close the room. When there is no room, `gaps` / `openEnds`
+ * say where it is open.
+ */
+export function detectRoomAt(doc: CadDocument, seedPt: Point2D, maxOpening: number): RoomDetection {
+  const base = roomDetectionDoc(doc);
+  const perMm = 1 / mmPerUnit(doc.settings.units);
+  const tol = 1 * perMm;
+  const thin = (loops: Point2D[][]) => roomLabelPoint(loops, seedPt).clearance <= 250 * perMm;
+  // A closed outline (drawing frame, site boundary) found around the click is only the room when no walls inside
+  // it, standing free of it, enclose the click: a room with a door inside a frame is that room (or open), never
+  // the whole frame.
+  const frame = (loops: Point2D[][]): Point2D[] | null => {
+    const L = loops[0];
+    const area = polygonArea(L);
+    for (const e of base.entities) {
+      if (!isEntityVisible(e, base)) continue;
+      const c = extractClosedLoop(e);
+      if (c && c.length >= 3 && Math.abs(polygonArea(c) - area) <= area * 1e-3 && pointInPolygon(seedPt, c)) return c;
+    }
+    return null;
+  };
+  const touches = (L: readonly Point2D[], outline: readonly Point2D[]) =>
+    L.some((q) => {
+      for (let i = 0; i < outline.length; i++) if (distPointSeg(q, outline[i], outline[(i + 1) % outline.length]) <= tol) return true;
+      return false;
+    });
+  /** `inner` lies free inside the frame-like `outer` result: it is the room (or the open room), not the frame */
+  const freeInside = (inner: Point2D[][], outerFrame: Point2D[] | null) =>
+    Boolean(outerFrame) && polygonArea(inner[0]) < polygonArea(outerFrame!) * 0.98 && !touches(inner[0], outerFrame!);
+
+  let fallback: { loops: Point2D[][]; openings: RoomOpeningBridge[] } | null = null;
+  let fallbackFrame: Point2D[] | null = null;
+  let wallBridges = -1;
+  for (const singleLineWalls of [false, true]) {
+    const scan = cachedOpenings(doc, base, { maxWidth: maxOpening, singleLineWalls });
+    // single-line walls add nothing new: the same drawing was already traced
+    if (singleLineWalls && scan.bridges.length === wallBridges) break;
+    wallBridges = scan.bridges.length;
+    const loops = detectEnclosedLoops(withBridges(base, scan.bridges), seedPt);
+    if (!loops || loops.length === 0) continue;
+    if (fallback && !freeInside(loops, fallbackFrame)) continue;
+    const openings = bridgesOnLoop(loops[0], scan.bridges, tol);
+    // the pocket between the two wall faces of an opening is no room
+    if (openings.length > 0 && thin(loops)) return { loops: null, openings: [], gaps: [], openEnds: [], inOpening: true };
+    const outline = frame(loops);
+    if (!outline) return { loops, openings, gaps: [], openEnds: [], inOpening: false };
+    fallback = { loops, openings };
+    fallbackFrame = outline;
+  }
+  // Open (or only a frame-like outline found): look for the opening(s) that leave the room open — wider than the
+  // limit, or walls that meet at a slant
+  const wide = cachedOpenings(doc, base, { maxWidth: Math.max(maxOpening, ROOM_GAP_DIAGNOSIS_MM * perMm), singleLineWalls: true, anyAngle: true });
+  const loops = detectEnclosedLoops(withBridges(base, wide.bridges), seedPt);
+  if (loops && loops.length > 0 && !thin(loops) && (!fallback || freeInside(loops, fallbackFrame))) {
+    const closable = cachedOpenings(doc, base, { maxWidth: maxOpening, singleLineWalls: true });
+    const same = (x: RoomOpeningBridge, y: RoomOpeningBridge) => Math.hypot(x.a.x - y.a.x, x.a.y - y.a.y) <= tol && Math.hypot(x.b.x - y.b.x, x.b.y - y.b.y) <= tol;
+    const gaps = bridgesOnLoop(loops[0], wide.bridges, tol).filter((g) => !closable.bridges.some((c) => same(c, g)));
+    if (gaps.length > 0) return { loops: null, openings: [], gaps, openEnds: [], inOpening: false };
+  }
+  // a closed outline with nothing standing free inside around the click (a room drawn as one polyline)
+  if (fallback) return { ...fallback, gaps: [], openEnds: [], inOpening: false };
+  return { loops: null, openings: [], gaps: [], openEnds: wallEndsSeenFrom(base, seedPt, wide.ends), inOpening: false };
+}
+
+function distPointSeg(q: Point2D, a: Point2D, c: Point2D): number {
+  const dx = c.x - a.x, dy = c.y - a.y;
+  const l2 = dx * dx + dy * dy;
+  const t = l2 > 0 ? Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2)) : 0;
+  return Math.hypot(a.x + t * dx - q.x, a.y + t * dy - q.y);
+}
+
+/** The (up to 4) nearest wall ends that can be seen from `seed` without crossing a line: where the room is open. */
+function wallEndsSeenFrom(base: CadDocument, seed: Point2D, ends: readonly Point2D[]): Point2D[] {
+  if (ends.length === 0) return [];
+  const perMm = 1 / mmPerUnit(base.settings.units);
+  const tol = 1 * perMm;
+  const segs: Array<[Point2D, Point2D]> = [];
+  for (const e of base.entities) {
+    if (e.type === 'hatch' || e.type === 'text' || e.type === 'mtext' || e.type === 'dimension' || e.type === 'image' || !isEntityVisible(e, base)) continue;
+    for (const pr of entityToPrimitives(e, base)) if (pr.kind === 'segment') segs.push([pr.p1, pr.p2]);
+  }
+  const crosses = (a: Point2D, b: Point2D): boolean => {
+    const dx = b.x - a.x, dy = b.y - a.y;
+    for (const [p, q] of segs) {
+      // lines through the end itself are its own wall
+      if (Math.hypot(p.x - b.x, p.y - b.y) <= tol || Math.hypot(q.x - b.x, q.y - b.y) <= tol) continue;
+      const ux = q.x - p.x, uy = q.y - p.y;
+      const den = dx * uy - dy * ux;
+      if (Math.abs(den) < 1e-12) continue;
+      const ax = p.x - a.x, ay = p.y - a.y;
+      const t = (ax * uy - ay * ux) / den;
+      const u = (ax * dy - ay * dx) / den;
+      if (t > 1e-9 && t < 1 - 1e-9 && u >= -1e-9 && u <= 1 + 1e-9) return true;
+    }
+    return false;
+  };
+  const sorted = [...ends].sort((p, q) => Math.hypot(p.x - seed.x, p.y - seed.y) - Math.hypot(q.x - seed.x, q.y - seed.y));
+  const seen: Point2D[] = [];
+  for (const p of sorted.slice(0, 40)) {
+    if (seen.some((s) => Math.hypot(s.x - p.x, s.y - p.y) <= 50 * perMm)) continue;
+    if (!crosses(seed, p)) seen.push(p);
+    if (seen.length >= 4) break;
+  }
+  return seen;
 }
 
 export function createRoomAreaTag(
   doc: CadDocument,
   seedPt: Point2D,
   roomName = 'ROOM',
-  options?: { decimalComma?: boolean; skipIfTagged?: boolean; roomDoc?: CadDocument },
+  options?: { decimalComma?: boolean; skipIfTagged?: boolean; roomDoc?: CadDocument; maxOpening?: number },
 ): RoomTagResult {
-  const loops = detectEnclosedLoops(options?.roomDoc ?? roomDetectionDoc(doc), seedPt);
-  if (!loops || loops.length === 0) {
-    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+  if (options?.roomDoc) {
+    const loops = detectEnclosedLoops(options.roomDoc, seedPt);
+    if (!loops || loops.length === 0) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null };
+    return stampRoomTag(doc, loops, seedPt, roomName, options);
   }
-  return stampRoomTag(doc, loops, seedPt, roomName, options);
+  const maxOpening = options?.maxOpening ?? DEFAULT_ROOM_OPENING_MM / mmPerUnit(doc.settings.units);
+  const found = detectRoomAt(doc, seedPt, maxOpening);
+  if (!found.loops) {
+    return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, gaps: found.gaps, openEnds: found.openEnds, inOpening: found.inOpening };
+  }
+  return { ...stampRoomTag(doc, found.loops, seedPt, roomName, options), openings: found.openings };
 }
 
 /** The area line of a room tag ("23.52 m²", "23,52 m²", "120.00 ft²") — plain notes on A-ROOM do not count. */
@@ -2139,6 +2321,12 @@ function stampRoomTag(
     unitLbl = 'ft²';
   }
   const formattedArea = `${formatDecimal(displayVal, 2, Boolean(options?.decimalComma))} ${unitLbl}`;
+  // the outer boundary along the wall faces (closed openings included), in m or ft like the area
+  const outer = loops[0];
+  let rawPerimeter = 0;
+  for (let i = 0; i < outer.length; i++) rawPerimeter += dist(outer[i], outer[(i + 1) % outer.length]);
+  const perimeter = unit === 'in' ? rawPerimeter / 12 : unit === 'ft' ? rawPerimeter : (rawPerimeter * mmPerUnit(unit)) / 1000;
+  const formattedPerimeter = `${formatDecimal(perimeter, 2, Boolean(options?.decimalComma))} ${unit === 'in' || unit === 'ft' ? 'ft' : 'm'}`;
 
   const bb = bboxFromPoints(loops[0] as Point2D[]);
   // The tag (two lines) goes where the room is widest — inside L-shaped rooms too, never across a wall
@@ -2182,6 +2370,8 @@ function stampRoomTag(
     formattedArea,
     tagEntity,
     areaEntity,
+    perimeter,
+    formattedPerimeter,
   };
 }
 

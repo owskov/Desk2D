@@ -1,4 +1,5 @@
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { roomTagText } from './roomTagMessages';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -91,6 +92,8 @@ export function commandOptionLabel(label: string, command: string, lang: AppLang
 
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
+  const roomTag = roomTagText(prompt, lang);
+  if (roomTag) return roomTag;
   if (lang === 'da' && promptDa) return promptDa;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
@@ -267,6 +270,8 @@ export function catalogHistoryLine(line: string, lang: AppLanguage): string | nu
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const roomTag = roomTagText(line, lang);
+  if (roomTag) return roomTag;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);

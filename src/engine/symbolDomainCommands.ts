@@ -22,6 +22,8 @@ import {
   PolylineEntity,
   readAppLanguage,
   resolveCommandName,
+  roomTagLine,
+  roomTagSentence,
 } from '@core/index';
 import {
   autoNumberWireNets,
@@ -34,7 +36,9 @@ import {
   isInsertInLineWallOpening,
   findNearestBlockPin,
   createOutlineRoomTag,
+  DEFAULT_ROOM_OPENING_MM,
   ROOM_TAG_LAYER,
+  type RoomOpeningBridge,
   WIRE_LAYER,
   findPinNearPoint,
   generateElectricalCrossRefReport,
@@ -54,7 +58,7 @@ const DONE_CHIP = { label: 'Done (Enter)', labelDa: 'Afslut (Enter)', keyword: '
 /** Keywords each interactive state understands (anything else that is a command name interrupts it). */
 const STATE_KEYWORDS: Record<string, ReadonlySet<string>> = {
   WALLOPENING: new Set(['DONE', 'D']),
-  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME']),
+  ROOMTAG: new Set(['DONE', 'D', 'N', 'NAME', 'W']),
   WIRECONNECT: new Set(['DONE', 'D', 'AUTO', 'A']),
   WIREREPORT: new Set(['DONE', 'D']),
   PLACEBLOCK: new Set(['DONE', 'D', 'R', 'R90', 'R-90', 'R270', 'A', 'ANGLE', 'ROTATE', 'S', 'SCALE', 'F', 'FLIP']),
@@ -263,7 +267,44 @@ function runWallCut(
 // ROOMTAG
 // ---------------------------------------------------------------------------------------------
 
-function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' = 'PICK'): ActiveCommandState {
+/** Widest door/wall opening ROOMTAG closes (mm, kept for the session and the next start of the app). */
+const ROOM_OPENING_STORAGE_KEY = 'desk2d_roomtag_opening_mm_v1';
+const ROOM_OPENING_MAX_MM = 20000;
+let roomOpeningMemo: number | null = null;
+
+export function roomTagOpeningMm(): number {
+  if (roomOpeningMemo !== null) return roomOpeningMemo;
+  let v = DEFAULT_ROOM_OPENING_MM;
+  try {
+    const raw = globalThis.localStorage?.getItem(ROOM_OPENING_STORAGE_KEY);
+    const n = raw == null ? NaN : Number(raw);
+    if (Number.isFinite(n) && n >= 0 && n <= ROOM_OPENING_MAX_MM) v = n;
+  } catch {
+    // storage unavailable: the default applies
+  }
+  roomOpeningMemo = v;
+  return v;
+}
+
+export function setRoomTagOpeningMm(mm: number): void {
+  roomOpeningMemo = mm;
+  try {
+    globalThis.localStorage?.setItem(ROOM_OPENING_STORAGE_KEY, String(mm));
+  } catch {
+    // storage unavailable: kept for this session
+  }
+}
+
+/** A length in the drawing's units, e.g. "900 mm", "90 cm", "0.9 m". */
+function roomLength(value: number, units: CadDocument['settings']['units']): string {
+  const dec = units === 'mm' ? 0 : units === 'cm' ? 1 : units === 'm' ? 3 : 2;
+  return `${Number(value.toFixed(dec))} ${units}`;
+}
+
+function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' | 'WIDTH' = 'PICK', units: CadDocument['settings']['units'] = 'mm'): ActiveCommandState {
+  const widthMm = roomTagOpeningMm();
+  const width = roomLength(widthMm / mmPerUnit(units), units);
+  const head = `ROOMTAG "${name}"${count > 0 ? ` (${count} tagged)` : ''}: `;
   return {
     name: 'ROOMTAG',
     step: 0,
@@ -271,9 +312,14 @@ function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' = 'PICK
     pendingText: name,
     prompt:
       mode === 'NAME'
-        ? `ROOMTAG: Type the room name <${name}>:`
-        : `ROOMTAG "${name}"${count > 0 ? ` (${count} tagged)` : ''}: Click inside a room · type a new name (e.g. Kitchen) or N · Enter/Esc = done:`,
-    options: mode === 'NAME' ? [] : [{ label: 'Name…', keyword: 'N' }, DONE_CHIP],
+        ? roomTagLine(roomTagSentence('askName', { name }))
+        : mode === 'WIDTH'
+          ? roomTagLine(roomTagSentence('askWidth', { width }))
+          : head + (widthMm > 0 ? roomTagSentence('pick', { width }) : roomTagSentence('pickNoOpenings')),
+    options:
+      mode === 'PICK'
+        ? [{ label: 'Name…', keyword: 'N' }, { label: 'Opening width…', labelDa: 'Åbningsbredde…', keyword: 'W' }, DONE_CHIP]
+        : [],
     points: [],
     numbers: [count],
   };
@@ -286,6 +332,7 @@ const WIRE_PAIR_SCAN_LIMIT = 40;
 function hiddenLayerNote(doc: CadDocument, layerName: string): string {
   const l = doc.layers.find((x) => x.name.toLowerCase() === layerName.toLowerCase());
   if (!l || (l.visible && !l.frozen)) return '';
+  if (layerName === ROOM_TAG_LAYER) return ' ' + roomTagSentence(l.frozen ? 'layerFrozen' : 'layerOff', { layer: l.name });
   return ` Note: layer ${l.name} is ${l.frozen ? 'frozen' : 'off'} — turn it on (Layers) to see the result.`;
 }
 
@@ -309,23 +356,77 @@ function tagSelectedOutlines(doc: CadDocument, outlineIds: readonly string[], na
     probe = res.doc;
   }
   const notes =
-    (crossed > 0 ? ` ${plural(crossed, 'outline', 'outlines')} skipped (more than one area enclosed). Click inside the room, hide detail layers, or select the boundary and choose Use outline area.` : '') +
-    (already > 0 ? ` ${plural(already, 'room was', 'rooms were')} already tagged (Undo or erase the tag to re-tag).` : '') +
-    (asDrawn > 0
-      ? useOutlineArea ? ' Used the selected outline area, including everything inside.' : ' Outline not on the inner wall faces: its own (gross) area was used — click inside the room for the detected area.'
-      : '');
+    (crossed > 0 ? ' ' + (crossed === 1 ? roomTagSentence('skipped1') : roomTagSentence('skippedN', { count: crossed })) : '') +
+    (already > 0 ? ' ' + (already === 1 ? roomTagSentence('alreadyOutline1') : roomTagSentence('alreadyOutlineN', { count: already })) : '') +
+    (asDrawn > 0 ? ' ' + roomTagSentence(useOutlineArea ? 'usedOutline' : 'grossOutline') : '');
+  const units = doc.settings.units;
   if (tagged.length === 0) {
     return {
-      nextState: roomTagState(name, count),
-      logs: [`ROOMTAG: Nothing tagged.${notes || ' The selected outline is not a closed room.'}${already > 0 ? hiddenLayerNote(doc, ROOM_TAG_LAYER) : ''}`],
+      nextState: roomTagState(name, count, 'PICK', units),
+      logs: [`ROOMTAG: ${roomTagSentence('nothing')}${notes || ' ' + roomTagSentence('notClosedOutline')}${already > 0 ? hiddenLayerNote(doc, ROOM_TAG_LAYER) : ''}`],
     };
   }
   return {
-    nextState: roomTagState(name, count + tagged.length),
+    nextState: roomTagState(name, count + tagged.length, 'PICK', units),
     // the probe already holds the tags: reuse it unless the document changed in between
     docPatch: (d) => (d === doc ? probe : tagged.reduce((acc, id) => createOutlineRoomTag(acc, id, name, opts).doc, d)),
     pushUndo: true,
-    logs: [`ROOMTAG: Tagged "${name}" — ${areas.join(', ')}.${notes}${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
+    logs: [`ROOMTAG: ${roomTagSentence('taggedOutlines', { name, areas: areas.join(', ') })}${notes}${hiddenLayerNote(doc, ROOM_TAG_LAYER)} ${roomTagSentence('next')}`],
+  };
+}
+
+const ROOM_CLOSED = '#22c55e';
+const ROOM_GAP = '#f59e0b';
+
+/**
+ * A click inside a room: tag it (door/wall openings up to the opening width are closed along the wall face, and
+ * shown in green), or say where it is open and mark that on the drawing (amber) — never a tag on an open area.
+ */
+function roomTagClick(state: ActiveCommandState, worldPt: Point2D, doc: CadDocument): CommandActionResult {
+  const name = state.pendingText || defaultRoomName();
+  const count = state.numbers?.[0] ?? 0;
+  const units = doc.settings.units;
+  const widthMm = roomTagOpeningMm();
+  const opts = { decimalComma: useDecimalComma(), skipIfTagged: true, maxOpening: widthMm / mmPerUnit(units) };
+  const res = createRoomAreaTag(doc, worldPt, name, opts);
+  const pick = roomTagState(name, count, 'PICK', units);
+  if (res.alreadyTagged) {
+    return { nextState: pick, logs: [roomTagLine(roomTagSentence('already') + hiddenLayerNote(doc, ROOM_TAG_LAYER))] };
+  }
+  const pair = (b: RoomOpeningBridge): [Point2D, Point2D] => [{ ...b.a }, { ...b.b }];
+  const widths = (list: readonly RoomOpeningBridge[]) => list.map((b) => roomLength(b.width, units)).join(', ');
+  if (!res.tagEntity) {
+    const gaps = res.gaps ?? [];
+    const ends = res.openEnds ?? [];
+    const limit = roomLength(widthMm / mmPerUnit(units), units);
+    let why: string;
+    if (res.inOpening) why = roomTagSentence('inOpening');
+    else if (gaps.length > 0) {
+      const wide = gaps.filter((g) => g.width > opts.maxOpening + 1e-9);
+      if (wide.length === 0) why = roomTagSentence('gapOdd', { width: widths(gaps) });
+      else if (widthMm <= 0) why = roomTagSentence('gapOff', { width: widths(wide) });
+      else why = wide.length === 1 ? roomTagSentence('gapWide', { width: widths(wide), limit }) : roomTagSentence('gapsWide', { widths: widths(wide), limit });
+    } else if (ends.length > 0) why = roomTagSentence('openEnds');
+    else why = roomTagSentence('noRoomHint');
+    const summary = `${roomTagSentence('noRoom')} ${why}`;
+    const gapPoints = [...gaps.flatMap((g) => [g.a, g.b]), ...ends].map((p) => ({ ...p }));
+    return {
+      nextState: { ...pick, roomTagMarks: { closed: [], gaps: gaps.map(pair), ends: ends.map((p) => ({ ...p })) } },
+      logs: [roomTagLine(summary)],
+      ...(gapPoints.length > 0 ? { outcome: { cmd: 'ROOMTAG', summary, tone: 'warn' as const, zero: true, persistent: true, gapPoints } } : {}),
+    };
+  }
+  const openings = res.openings ?? [];
+  const openingNote = openings.length === 0 ? '' : roomTagSentence(openings.length === 1 ? 'opening' : 'openings', { widths: widths(openings) });
+  const tagged = roomTagSentence('tagged', { name, area: res.formattedArea, perimeter: res.formattedPerimeter ?? '' });
+  return {
+    nextState: { ...roomTagState(name, count + 1, 'PICK', units), ...(openings.length > 0 ? { roomTagMarks: { closed: openings.map(pair), gaps: [], ends: [] } } : {}) },
+    docPatch: (d) => createRoomAreaTag(d, worldPt, name, opts).doc,
+    pushUndo: true,
+    logs: [roomTagLine(tagged + (openingNote ? ' ' + openingNote : '') + hiddenLayerNote(doc, ROOM_TAG_LAYER), roomTagSentence('next'))],
+    ...(openings.length > 0
+      ? { outcome: { cmd: 'ROOMTAG', summary: `${tagged} ${openingNote}`, tone: 'success' as const, gapPoints: openings.flatMap((b) => [{ ...b.a }, { ...b.b }]) } }
+      : {}),
   };
 }
 
@@ -425,23 +526,23 @@ export function startSymbolDomainCommand(
         const n = outlines.length;
         return {
           nextState: {
-            ...roomTagState(defaultRoomName(), 0, 'NAME'),
+            ...roomTagState(defaultRoomName(), 0, 'NAME', doc.settings.units),
             entityIds: outlines.map((e) => e.id),
             options: [{ label: 'Use outline area', keyword: '_OUTLINE' }],
           },
           expectText: true,
           selection: new Set(),
-          logs: [`ROOMTAG: ${plural(n, 'room outline', 'room outlines')} selected — type the room name and press Enter.`],
+          logs: [roomTagLine(n === 1 ? roomTagSentence('outline1') : roomTagSentence('outlineN', { count: n }))],
         };
       }
       if (selectedIds.size > 0) {
         return {
-          nextState: roomTagState(defaultRoomName(), 0),
+          nextState: roomTagState(defaultRoomName(), 0, 'PICK', doc.settings.units),
           selection: new Set(),
-          logs: ['ROOMTAG: The selection is not a closed room outline — click inside the room instead (any area closed by walls/lines).'],
+          logs: [roomTagLine(roomTagSentence('notOutline'))],
         };
       }
-      return { nextState: roomTagState(defaultRoomName(), 0) };
+      return { nextState: roomTagState(defaultRoomName(), 0, 'PICK', doc.settings.units) };
     }
     case 'WIRECONNECT': {
       // only visible symbols with connection pins take part (a selected door or note is ignored)
@@ -586,24 +687,8 @@ export function handleSymbolDomainPoint(
       return { nextState: state, logs: ['WALLOPENING: Click a door/window symbol (or a wall). Draw walls with MLINE for openings that follow the door.'] };
     }
 
-    case 'ROOMTAG': {
-      const name = state.pendingText || defaultRoomName();
-      const count = state.numbers?.[0] ?? 0;
-      const opts = { decimalComma: useDecimalComma(), skipIfTagged: true };
-      const res = createRoomAreaTag(doc, worldPt, name, opts);
-      if (res.alreadyTagged) {
-        return { nextState: state, logs: [`ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).${hiddenLayerNote(doc, ROOM_TAG_LAYER)}`] };
-      }
-      if (!res.tagEntity) {
-        return { nextState: state, logs: ['ROOMTAG: No closed room found here. Click inside an area closed by walls/lines (check for gaps).'] };
-      }
-      return {
-        nextState: roomTagState(name, count + 1),
-        docPatch: (d) => createRoomAreaTag(d, worldPt, name, opts).doc,
-        pushUndo: true,
-        logs: [`ROOMTAG: Tagged "${name}" — ${res.formattedArea}.${hiddenLayerNote(doc, ROOM_TAG_LAYER)} Type the next room name or click another room.`],
-      };
-    }
+    case 'ROOMTAG':
+      return roomTagClick(state, worldPt, doc);
 
     case 'WIREREPORT': {
       if (state.mode !== 'TABLE') return null;
@@ -690,10 +775,25 @@ export function handleSymbolDomainInput(
   const up = trimmed.toUpperCase();
   const count = state.numbers?.[0] ?? 0;
 
+  if (state.name === 'ROOMTAG' && state.mode === 'WIDTH') {
+    const units = doc?.settings.units ?? 'mm';
+    const name = state.pendingText || defaultRoomName();
+    if (!trimmed) return { nextState: roomTagState(name, count, 'PICK', units) };
+    const v = Number(trimmed.replace(',', '.'));
+    const mm = v * mmPerUnit(units);
+    if (!Number.isFinite(v) || v < 0 || mm > ROOM_OPENING_MAX_MM) {
+      return { nextState: state, expectText: true, logs: [roomTagLine(roomTagSentence('widthBad', { example: roomLength(DEFAULT_ROOM_OPENING_MM / mmPerUnit(units), units) }))] };
+    }
+    setRoomTagOpeningMm(mm);
+    return {
+      nextState: roomTagState(name, count, 'PICK', units),
+      logs: [roomTagLine(mm > 0 ? roomTagSentence('widthSet', { width: roomLength(v, units) }) : roomTagSentence('widthOff'))],
+    };
+  }
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') {
     if (up === '_OUTLINE' && state.options.some((option) => option.keyword === '_OUTLINE')) {
       return {
-        nextState: { ...state, options: [], numbers: [count, 1], prompt: `ROOMTAG: Type the room name for the entire outline <${state.pendingText}>:` },
+        nextState: { ...state, options: [], numbers: [count, 1], prompt: roomTagLine(roomTagSentence('askNameOutline', { name: state.pendingText ?? '' })) },
         expectText: true,
       };
     }
@@ -701,7 +801,7 @@ export function handleSymbolDomainInput(
     if (doc && state.entityIds && state.entityIds.length > 0) {
       return tagSelectedOutlines(doc, state.entityIds, name, count, state.numbers?.[1] === 1);
     }
-    return { nextState: roomTagState(name, count), logs: [`ROOMTAG: Room name set to "${name}". Click inside the room.`] };
+    return { nextState: roomTagState(name, count, 'PICK', doc?.settings.units), logs: [roomTagLine(roomTagSentence('nameSet', { name }))] };
   }
   if (state.name === 'WIRECONNECT' && state.mode === 'PAIR' && state.step === 0 && doc && (!trimmed || up === 'AUTO' || up === 'A')) {
     const [idA, idB] = state.entityIds ?? [];
@@ -728,6 +828,9 @@ export function handleSymbolDomainInput(
       };
     }
   }
+  if (state.name === 'ROOMTAG' && (!trimmed || up === 'DONE' || up === 'D')) {
+    return { nextState: null, logs: [roomTagLine(count === 1 ? roomTagSentence('done1') : roomTagSentence('doneN', { count }))] };
+  }
   if (!trimmed || up === 'DONE' || up === 'D') {
     const what =
       state.name === 'WALLOPENING'
@@ -745,10 +848,13 @@ export function handleSymbolDomainInput(
       if (parsed.kind === 'point') return handleSymbolDomainPoint(state, parsed.point, doc, 0);
     }
     if (up === 'N' || up === 'NAME') {
-      return { nextState: roomTagState(state.pendingText || defaultRoomName(), count, 'NAME'), expectText: true };
+      return { nextState: roomTagState(state.pendingText || defaultRoomName(), count, 'NAME', doc?.settings.units), expectText: true };
+    }
+    if (up === 'W') {
+      return { nextState: roomTagState(state.pendingText || defaultRoomName(), count, 'WIDTH', doc?.settings.units), expectText: true };
     }
     // Any other text names the next room ("Kitchen", "Stue" …)
-    return { nextState: roomTagState(trimmed, count), logs: [`ROOMTAG: Room name set to "${trimmed}". Click inside the room.`] };
+    return { nextState: roomTagState(trimmed, count, 'PICK', doc?.settings.units), logs: [roomTagLine(roomTagSentence('nameSet', { name: trimmed }))] };
   }
   return { nextState: state, logs: [`${state.name}: Click on the drawing, or press Enter/Esc when done.`] };
 }
@@ -789,6 +895,21 @@ export function computeSymbolDomainPreview(state: ActiveCommandState, cursor: Po
     }
     if (!ghost || ghost.type !== 'table') return null;
     return { entities: [{ ...ghost, position: { x: cursor.x, y: cursor.y } }], rubberBands: [] };
+  }
+  if (state.name === 'ROOMTAG') {
+    const marks = state.roomTagMarks;
+    if (!marks) return null;
+    const zoom = Math.max(viewZoom ?? doc.camera?.zoom ?? 1, 1e-6);
+    const ring = (p: Point2D, color: string): CadEntity => ({ ...makeBaseProps(doc), color, type: 'circle', center: { ...p }, radius: 7 / zoom });
+    const entities: CadEntity[] = [];
+    const rubberBands: CommandPreview['rubberBands'] = [];
+    for (const [a, b] of marks.closed) rubberBands.push({ p1: a, p2: b, color: ROOM_CLOSED, dashed: true });
+    for (const [a, b] of marks.gaps) {
+      rubberBands.push({ p1: a, p2: b, color: ROOM_GAP, dashed: true });
+      entities.push(ring(a, ROOM_GAP), ring(b, ROOM_GAP));
+    }
+    for (const p of marks.ends) entities.push(ring(p, ROOM_GAP));
+    return { entities, rubberBands };
   }
   if (state.name !== 'WIRECONNECT') return null;
   // the zoom of the view under the cursor (split viewports), exactly as the click computes its pick box

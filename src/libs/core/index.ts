@@ -31,6 +31,7 @@ export * from './diagnostics';
 export * from './feedbackClipboard';
 export * from './feedbackAttachments';
 export * from './i18n';
+export * from './roomTagMessages';
 export * from './richMtext';
 export * from './v5Ops';
 export * from './commandHints';
