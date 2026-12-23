@@ -1070,7 +1070,7 @@
         "Halten Sie während TRIM die linke Maustaste gedrückt und ziehen Sie über unerwünschte Segmente für Freihand-PowerTrim (halten Sie Shift gedrückt, um stattdessen zu dehnen).",
         "IMPORTPOINTS lädt CSV-/TXT-Vermessungskoordinaten als POINT, PLINE oder beschriftete Punkte.",
         "DATALINK verknüpft .csv-, .tsv- oder Excel-.xlsx-Tabellen mit einer CAD-Tabelle. Wählen Sie vor dem Platzieren die Texthöhe. Unterstützt der Browser direkten Dateizugriff, öffnen Sie „Datenverknüpfung“ erneut und wählen Sie innerhalb derselben Sitzung „Änderungen aus verknüpfter Datei lesen“.",
-        "PDFATTACH fügt eine mehrseitige Live-PDF-Unterlage mit OSNAP-Fang und rechteckigem Zuschneiden über PDFCLIP ein.",
+        "PDFATTACH fügt eine mehrseitige Live-PDF-Unterlage mit OSNAP-Fang ein. „PDF zuschn.“ (PDFCLIP, Registerkarte Einfügen) schneidet sie rechteckig zu: Klicken Sie auf die Unterlage und dann auf 2 Ecken. Nächste Seite und Vorherige Seite wechseln die Seite beliebig oft vor dem Zuschneiden, Enter beendet. Zuschneiden entfernen entfernt den Zuschnitt. Liegt die Unterlage auf einem gesperrten Layer, entsperrt Layer entsperren ihn.",
         "PLOTSTYLE importiert und exportiert Standard-.ctb- und benannte .stb-Plotstildateien.",
         "SHEETSET bündelt mehrere .f2d-/.dxf-Dateien zu einem automatisch nummerierten Plansatz samt Inhaltsverzeichnis und zusammengefügtem PDF-Export.",
         "ISOPROJECT projiziert 2D-Geometrie in isometrische, dimetrische, Kabinett-, Kavalier- oder zylindrische Ansichten mit exakter Kreis-zu-Ellipse-Umwandlung.",

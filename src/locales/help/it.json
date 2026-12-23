@@ -1006,7 +1006,7 @@
         "Durante TRIM, tieni premuto il tasto sinistro del mouse e trascina sui segmenti indesiderati per il taglio a mano libera PowerTrim (tieni premuto Shift per estendere invece).",
         "IMPORTPOINTS carica coordinate topografiche CSV/TXT come POINT, PLINE o punti con etichetta.",
         "DATALINK collega fogli .csv, .tsv o Excel .xlsx a una tabella CAD. Scegli l'altezza testo prima di posizionarla. Quando il browser supporta l'accesso diretto ai file, riapri Collegamento dati e scegli Leggi modifiche dal file collegato nella stessa sessione.",
-        "PDFATTACH inserisce un sottoposto PDF multipagina attivo con aggancio OSNAP e ritaglio rettangolare PDFCLIP.",
+        "PDFATTACH inserisce un sottoposto PDF multipagina attivo con aggancio OSNAP. Ritaglia PDF (PDFCLIP, scheda Inserisci) lo ritaglia con un rettangolo: fare clic sul sottoposto, quindi specificare 2 angoli. Pagina successiva e Pagina precedente cambiano pagina tutte le volte necessarie prima del ritaglio, e Invio termina. Rimuovi ritaglio elimina il ritaglio. Se il sottoposto è su un layer bloccato, Sblocca layer lo sblocca.",
         "PLOTSTYLE importa ed esporta file standard .ctb e file con nome .stb.",
         "SHEETSET combina più file .f2d/.dxf in un unico pacchetto con numerazione automatica, tabella indice dei contenuti ed esportazione PDF unita.",
         "ISOPROJECT proietta geometria 2D in viste Isometrica, Dimetrica, Cabinet, Cavaliera o Cilindrica con conversione esatta da cerchi a ellissi.",

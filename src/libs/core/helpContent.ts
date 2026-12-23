@@ -693,7 +693,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'During TRIM, hold the left mouse button and drag across unwanted segments for PowerTrim freehand trimming (hold Shift to extend instead).',
       'IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points.',
       'DATALINK links .csv, .tsv, or Excel .xlsx sheets to a CAD table. Choose the text height before placing it. When the browser supports direct file access, reopen Data Link and choose Read Changes from Linked File during the same session.',
-      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping.',
+      'PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping. PDF Clip (PDFCLIP, Insert tab) clips it to a rectangle: click the underlay, then pick 2 corners. Next Page and Prev Page change the page as often as needed before you clip, and Enter finishes. Remove Clip removes the clip. If the underlay is on a locked layer, Unlock Layer unlocks it.',
       'PLOTSTYLE imports and exports standard .ctb and named .stb files.',
       'SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.',
       'ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.',
@@ -1409,8 +1409,37 @@ export function getLocalizedHelpQuickTopics(lang: AppLanguage = 'en'): readonly 
   }));
 }
 
+/**
+ * Core mode drops English lines that name hidden features (getVisibleHelpArticles). A full translation
+ * of the same lines is filtered with the same mask, so the localized guide keeps its language instead of
+ * falling back to English because the line counts differ.
+ */
+function coreTranslatedLines(
+  source: readonly string[] | undefined,
+  translated: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (!source || !translated || translated.length !== source.length) return undefined;
+  return translated.filter((_, i) => !helpTextMentionsHiddenFeature(adaptHelpLine(source[i], false), false));
+}
+
 function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
   if (lang === 'en') return art;
+  if (!showPreviewFeatures) {
+    const source = HELP_ARTICLES.find((a) => a.id === art.id);
+    const tr = getLoadedHelpLocale(lang)?.articles?.[art.id];
+    const steps = coreTranslatedLines(source?.steps, tr?.steps);
+    const tips = coreTranslatedLines(source?.tips, tr?.tips);
+    if (source && tr && (steps || tips)) {
+      const localized = localizeHelpArticle(art, lang, true);
+      return {
+        ...localized,
+        title: tr.coreTitle ?? localized.title,
+        summary: tr.coreSummary ?? localized.summary,
+        steps: derivedHelpSteps(art, lang) ?? steps ?? art.steps,
+        tips: tips && tips.length > 0 ? tips : art.tips,
+      };
+    }
+  }
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.articles?.[art.id];
   const catLabel = bundle?.categoryLabels?.[art.category] ?? tr?.categoryLabel ?? art.categoryLabel;

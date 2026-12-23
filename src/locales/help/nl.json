@@ -1077,7 +1077,7 @@
         "Houd tijdens TRIM de linkermuisknop ingedrukt en sleep over ongewenste segmenten voor PowerTrim uit de vrije hand (houd Shift ingedrukt om in plaats daarvan te verlengen).",
         "IMPORTPOINTS laadt CSV/TXT-meetcoördinaten als POINT, PLINE of gelabelde punten.",
         "DATALINK koppelt .csv-, .tsv- of Excel .xlsx-werkbladen aan een CAD-tabel. Kies de teksthoogte vóór plaatsing. Wanneer de browser directe bestandstoegang ondersteunt, open je Data Link opnieuw en kies je Wijzigingen uit gekoppeld bestand lezen binnen dezelfde sessie.",
-        "PDFATTACH voegt een live PDF-onderlegger met meerdere pagina's in, inclusief OSNAP-snapping en rechthoekig bijsnijden met PDFCLIP.",
+        "PDFATTACH voegt een live PDF-onderlegger met meerdere pagina's in, inclusief OSNAP-snapping. PDF bijsnijden (PDFCLIP, tabblad Invoegen) snijdt deze rechthoekig bij: klik op de onderlegger en kies daarna 2 hoeken. Volgende pagina en Vorige pagina wisselen zo vaak als nodig van pagina voordat u bijsnijdt, en Enter rondt af. Uitsnede verwijderen verwijdert de uitsnede. Staat de onderlegger op een vergrendelde laag, dan ontgrendelt Laag ontgrendelen die.",
         "PLOTSTYLE importeert en exporteert standaard .ctb- en benoemde .stb-bestanden.",
         "SHEETSET bundelt meerdere .f2d/.dxf-bestanden in één automatisch genummerd pakket met inhoudsopgave en samengevoegde PDF-export.",
         "ISOPROJECT projecteert 2D-geometrie naar Isometrische, Dimetrische, Kabinet-, Cavalieri- of Cilinderprojecties met exacte cirkel-naar-ellips-conversie.",

@@ -1008,7 +1008,7 @@
         "TRIM sırasında, PowerTrim serbest el kırpması için farenin sol düğmesini basılı tutup istenmeyen parçaların üzerinden sürükleyin (bunun yerine uzatmak için Shift'i basılı tutun).",
         "IMPORTPOINTS, CSV/TXT ölçüm koordinatlarını POINT, PLINE veya etiketli noktalar olarak yükler.",
         "DATALINK, .csv, .tsv veya Excel .xlsx sayfalarını bir CAD tablosuna bağlar. Yerleştirmeden önce metin yüksekliğini seçin. Tarayıcı doğrudan dosya erişimini destekliyorsa, aynı oturum içinde Veri bağlantısı penceresini yeniden açın ve Bağlı dosyadan değişiklikleri oku seçeneğini seçin.",
-        "PDFATTACH, OSNAP yakalamalı canlı, çok sayfalı bir PDF altlığı ekler; PDFCLIP ile dikdörtgen kırpma yapılır.",
+        "PDFATTACH, OSNAP yakalamalı canlı, çok sayfalı bir PDF altlığı ekler. PDF kırp (PDFCLIP, Ekle sekmesi) onu dikdörtgen olarak kırpar: altlığa tıklayın, ardından 2 köşe seçin. Sonraki sayfa ve Önceki sayfa, kırpmadan önce sayfayı istediğiniz kadar değiştirir; Enter bitirir. Kırpmayı kaldır kırpmayı siler. Altlık kilitli bir katmandaysa Katman kilidini aç kilidi açar.",
         "PLOTSTYLE standart .ctb ve adlandırılmış .stb dosyalarını içe ve dışa aktarır.",
         "SHEETSET, birden çok .f2d/.dxf dosyasını içindekiler dizin tablosu ve birleştirilmiş PDF dışa aktarımıyla otomatik numaralandırılmış tek bir pakette birleştirir.",
         "ISOPROJECT, 2B geometriyi tam daire-elips dönüşümüyle İzometrik, Dimetrik, Kabinet, Kavalye veya Silindirik görünümlere yansıtır.",

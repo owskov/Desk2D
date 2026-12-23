@@ -104,6 +104,8 @@ import {
   QuickMeasureOverlay,
 } from './advancedDraw';
 import { computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import type { AppLanguage } from '@core/i18n';
+import { pdfUnderlayLabel } from '@core/pdfClipText';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -218,6 +220,8 @@ export interface RenderOverlayState {
   /** STRETCH / MSTRETCH live selection highlight and caught-vertex markers (PASS 2) */
   stretchOverlay?: StretchCommandOverlay | null;
   selectedConstraintId?: string | null;
+  /** App language for text the canvas draws itself (the PDF underlay frame label). Default English. */
+  uiLang?: AppLanguage;
 }
 
 /**
@@ -1155,6 +1159,10 @@ export function renderCadViewport(
   renderCadInternal(ctx, width, height, doc, overlay, 'both');
 }
 
+// Set per render from the overlay state, so every drawEntity call of that render (scene and overlay
+// passes, hover and highlight redraws) labels PDF underlays in the same language.
+let canvasLabelLang: AppLanguage = 'en';
+
 function renderCadInternal(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -1163,6 +1171,7 @@ function renderCadInternal(
   overlay: RenderOverlayState,
   pass: 'scene' | 'overlay' | 'both',
 ): void {
+  canvasLabelLang = overlay.uiLang ?? 'en';
   const activeLayout =
     doc.activeSpace !== 'model'
       ? doc.layouts.find((l) => l.id === doc.activeSpace) ?? null
@@ -3078,7 +3087,7 @@ function drawEntity(
         ctx.setLineDash([]);
         ctx.font = '10px Inter, sans-serif';
         ctx.fillStyle = dc.selected || dc.hovered ? '#38bdf8' : color;
-        ctx.fillText(`PDF: ${entity.name} (p.${entity.pageNumber}/${entity.pageCount})`, 6, (ySign < 0 ? 0 : -hPx) + 14);
+        ctx.fillText(pdfUnderlayLabel(entity.name, entity.pageNumber, entity.pageCount, canvasLabelLang), 6, (ySign < 0 ? 0 : -hPx) + 14);
         ctx.restore();
       }
       break;
