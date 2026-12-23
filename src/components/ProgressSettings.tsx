@@ -8,11 +8,10 @@ type Props = {
   onDisableUsage?: () => void;
   basic?: boolean;
   onChangeBasic?: (enabled: boolean) => void;
-  basicDetails?: string;
 };
 
 // Every text below is translated in src/locales/ui/*.json under the `usage::` prefix.
-export function ProgressSettings({ lang, onDisableUsage, basic = true, onChangeBasic, basicDetails }: Props) {
+export function ProgressSettings({ lang, onDisableUsage, basic = true, onChangeBasic }: Props) {
   const t = (text: string) => trUi(text, lang, 'usage');
   const [choice, setChoice] = useState(progressChoice);
   const [answered, setAnswered] = useState(progressAnswersSaved);
@@ -94,13 +93,11 @@ export function ProgressSettings({ lang, onDisableUsage, basic = true, onChangeB
     setSaving(false);
   }
 
-  const details = (
+  // One explanation per view: Settings shows the merged text, never two overlapping ones.
+  const details = (text: string) => (
     <details>
       <summary>{t('What is shared?')}</summary>
-      {basicDetails && <p className="prop-hint">{basicDetails}</p>}
-      <p className="prop-hint">
-        {t('We count active minutes, starting week, return visits, outcomes, saves, errors and use of features like Preview, help, AI and MCP. We also count window size ranges, platform, package type and country. No cookies, user or device IDs, drawings or messages. We do not store IP addresses. Turning statistics off immediately clears local counters and unsent reports. Previously received counts remain.')}
-      </p>
+      <p className="prop-hint">{text}</p>
     </details>
   );
   const error = failed && <p role="alert">{t('Could not save your choice.')}</p>;
@@ -158,7 +155,7 @@ export function ProgressSettings({ lang, onDisableUsage, basic = true, onChangeB
       <section className="welcome-progress" aria-labelledby="usage-heading">
         <strong id="usage-heading">{title}</strong>
         <p>{t('On by default. We count active time, return visits, feature use and errors. No cookies or drawings.')}</p>
-        {details}
+        {details(t('We count active minutes, starting week, return visits, outcomes, saves, errors and use of features like Preview, help, AI and MCP. We also count window size ranges, platform, package type and country. No cookies, user or device IDs, drawings or messages. We do not store IP addresses. Turning statistics off immediately clears local counters and unsent reports. Previously received counts remain.'))}
         {questions}
         <div className="usage-actions">
           {off}
@@ -182,7 +179,7 @@ export function ProgressSettings({ lang, onDisableUsage, basic = true, onChangeB
       </label>
       <p className="prop-hint">{t('Turning off basic statistics turns both off and immediately clears local counters and unsent reports.')}</p>
       <div role="status">{status}</div>
-      {details}
+      {details(t('On by default, effective immediately. At most once per UTC day, an ID-free active-day ping sends platform, desktop app or browser, package type, CPU architecture, version, language and country. We also count active minutes, starting week, return visits, outcomes, saves, errors, window size ranges and use of features like Preview, help, AI and MCP, plus aggregated, allowlisted counts of features, file formats, workflows, F1 Help, friction and error types, and coarse workspace settings (units, theme, Preview toggle, drawing size range). This helps us prioritize development and guides. Never cookies, user or device IDs, IP addresses, drawings, filenames, search text or messages. We do not store IP addresses. Turn off anytime with one click: this immediately clears local counters and unsent reports. Previously received counts remain.'))}
       {basic && choice === null && !answered && <details>
         <summary>{t('Optional purpose and industry questions')}</summary>
         {questions}

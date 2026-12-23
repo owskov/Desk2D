@@ -2516,7 +2516,6 @@ const UnitsModal: React.FC<{
           lang={uiLang}
           basic={usageCounterEnabled}
           onChangeBasic={onSaveUsageCounterEnabled}
-          basicDetails={tUi('settings.updates.usageCounterDesc', uiLang)}
         />
         <div className="span-2 prop-section-title">{__tr("New Drawing & File Defaults")}</div>
         <label className="span-2">
