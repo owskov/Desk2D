@@ -107,6 +107,9 @@ jobs:
       - name: Verify website feedback API
         run: npm --prefix website run test:feedback
 
+      - name: Verify privacy-check browser launcher (DevTools endpoint)
+        run: npm --prefix website run test:devtools
+
       - name: Cache website third-party GPL source archives (Linux)
         if: runner.os == 'Linux'
         uses: actions/cache@v4
