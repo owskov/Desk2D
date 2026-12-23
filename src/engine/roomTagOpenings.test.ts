@@ -225,6 +225,47 @@ describe('ROOMTAG finds a room across door openings', () => {
     expect(a.openings ?? []).toHaveLength(0);
   });
 
+  it('a column, a box or a kitchen island near a wall is no wall end: the room keeps its full area', () => {
+    const rect = (doc: CadDocument, x0: number, y0: number, x1: number, y1: number) =>
+      doc.entities.push({ ...makeBaseProps(doc), id: createId(), type: 'polyline', closed: true, vertices: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] } as CadEntity);
+    // the Suite 08 L-shaped room: 6000 × 3000 + 3000 × 2000 = 24 m², minus a 300 × 300 column 1000 mm from two walls
+    const l = createBlankDocument('L', 'mm');
+    l.entities.push({ ...makeBaseProps(l), id: createId(), type: 'polyline', closed: true, vertices: [{ x: 0, y: 0 }, { x: 6000, y: 0 }, { x: 6000, y: 3000 }, { x: 3000, y: 3000 }, { x: 3000, y: 5000 }, { x: 0, y: 5000 }] } as CadEntity);
+    rect(l, 1000, 1000, 1300, 1300);
+    const col = createRoomAreaTag(l, { x: 1400, y: 1150 });
+    expect(col.formattedArea).toBe('23.91 m²');
+    expect(col.openings ?? []).toHaveLength(0);
+    // a 300 × 600 column, and a 600 × 2400 kitchen island 1000 mm from the side wall
+    const room = lineRoom({ door: [500, 500] });
+    rect(room, 1000, 1000, 1300, 1600);
+    rect(room, 2000, 400, 2600, 2800);
+    const r = createRoomAreaTag(room, { x: 3300, y: 1500 });
+    expect(r.area).toBeCloseTo(12 - 0.18 - 1.44, 6);
+    expect(r.openings ?? []).toHaveLength(0);
+  });
+
+  it('a wall pier between two doors closes both openings', () => {
+    const doc = createBlankDocument('Pier', 'mm');
+    const t = 115;
+    line(doc, [4000, 0], [4000, 3000]);
+    line(doc, [4000, 3000], [0, 3000]);
+    line(doc, [0, 3000], [0, 0]);
+    line(doc, [4000 + t, -t], [4000 + t, 3000 + t]);
+    line(doc, [4000 + t, 3000 + t], [-t, 3000 + t]);
+    line(doc, [-t, 3000 + t], [-t, -t]);
+    // bottom wall: 0…500 | door 900 | pier 1400…1900 | door 900 | 2800…4000, with jambs
+    for (const [x0, x1] of [[0, 500], [1400, 1900], [2800, 4000]] as Array<[number, number]>) {
+      line(doc, [x0 === 0 ? 0 : x0, 0], [x1, 0]);
+      line(doc, [x0 === 0 ? -t : x0, -t], [x1 === 4000 ? 4000 + t : x1, -t]);
+      if (x0 > 0) line(doc, [x0, 0], [x0, -t]);
+      if (x1 < 4000) line(doc, [x1, 0], [x1, -t]);
+    }
+    const r = createRoomAreaTag(doc, CENTRE);
+    expect(r.area).toBeCloseTo(12, 6);
+    expect(r.perimeter).toBeCloseTo(14, 6);
+    expect(r.openings?.map((o) => Math.round(o.width))).toEqual([900, 900]);
+  });
+
   it('findWallOpenings sees the jambs of the door as one 900 mm opening on the inner face', () => {
     const scan = findWallOpenings(lineRoom(), { maxWidth: 1200 });
     const inner = scan.bridges.filter((b) => Math.abs(b.a.y) < 1e-6 && Math.abs(b.b.y) < 1e-6);

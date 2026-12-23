@@ -4,7 +4,8 @@
  *
  * A wall end is recognised only where the drawing clearly shows one:
  * - a capped end: the wall face turns into a short end line (jamb, MLINE cap ≤ 700 mm) that meets the other face
- *   running back the same way (a "U");
+ *   running back the same way (a "U"); a closed short piece counts only when it is at least 2.5 times as long as it is
+ *   thick (a wall pier between two doors), so a column or a box standing in the room is never a wall end;
  * - an open double end: two parallel faces stop side by side, ≤ 700 mm apart (wall trimmed without a jamb);
  * - (`singleLineWalls`) a single line that just stops (a wall drawn with one line).
  * From each end the wall face is continued straight on. The first line it meets — the matching face across the
@@ -37,6 +38,8 @@ interface WallEnd {
   d: Point2D;
   seg: number;
   single: boolean;
+  /** End of a closed short piece (wall pier): its face continues only to the same face across the opening */
+  piece?: boolean;
 }
 
 /** Annotation never bounds a room (same set as `detectEnclosedLoops`). */
@@ -181,13 +184,23 @@ export function findWallOpenings(doc: CadDocument, search: OpeningSearch): Openi
       const dj = unit(p, qEnd);
       // both faces are at least as long as the wall is thick (a short piece between a corner and a door is no cap)
       if (!dj || capLen > maxThick || Math.hypot(q.x - p.x, q.y - p.y) < capLen || Math.abs(d.x * dj.y - d.y * dj.x) < 0.5) continue;
+      const faceLen = Math.hypot(q.x - p.x, q.y - p.y);
+      let piece = false;
       const back = touching(qEnd, j).some((k) => {
         if (segs[k].curve) return false;
         const far = otherEnd(k, qEnd);
         const e = far && unit(qEnd, far);
-        return Boolean(e && e.x * -d.x + e.y * -d.y >= 0.9 && Math.hypot(far.x - qEnd.x, far.y - qEnd.y) >= capLen);
+        if (!e || e.x * -d.x + e.y * -d.y < 0.9 || Math.hypot(far.x - qEnd.x, far.y - qEnd.y) < capLen) return false;
+        // a closed short piece (both far ends joined too) is a wall pier only when it is clearly longer than thick;
+        // a squat one is a column or other object standing in the room and never closes an opening
+        const closedPiece = touching(q, i).some((m) => {
+          const o = otherEnd(m, q);
+          return Boolean(o && near(o, far, tol));
+        });
+        piece = closedPiece;
+        return !closedPiece || Math.min(faceLen, Math.hypot(far.x - qEnd.x, far.y - qEnd.y)) >= 2.5 * capLen;
       });
-      if (back) capped.push({ p, d, seg: i, single: false });
+      if (back) capped.push({ p, d, seg: i, single: false, ...(piece ? { piece: true } : {}) });
     }
   }
   // open double end: two free face ends side by side (a wall trimmed without a jamb)
@@ -220,6 +233,7 @@ export function findWallOpenings(doc: CadDocument, search: OpeningSearch): Openi
     const ex = p.x + d.x * reach, ey = p.y + d.y * reach;
     let bestT = Infinity;
     let bestSin = 0;
+    let lineT = Infinity; // nearest point of a face on the same line (the matching face across the opening)
     grid.query(Math.min(p.x, ex), Math.min(p.y, ey), Math.max(p.x, ex), Math.max(p.y, ey), (k) => {
       if (k === w.seg) return;
       const s = segs[k];
@@ -233,6 +247,7 @@ export function findWallOpenings(doc: CadDocument, search: OpeningSearch): Openi
         if (Math.abs(ax * d.y - ay * d.x) > tol) return;
         for (const q of [s.a, s.b]) {
           const t = (q.x - p.x) * d.x + (q.y - p.y) * d.y;
+          if (t > tol && t < lineT) lineT = t;
           if (t > tol && t < bestT) {
             bestT = t;
             bestSin = 1;
@@ -249,6 +264,9 @@ export function findWallOpenings(doc: CadDocument, search: OpeningSearch): Openi
       }
     });
     if (bestT > maxWidth + tol) continue;
+    // a wall pier standing free (e.g. between two doors) only continues to the same face across the opening; a box or
+    // kitchen island next to a wall meets that wall across its path and must not close anything off
+    if (w.piece && lineT > bestT + tol) continue;
     // a single line must meet the wall across its path squarely; a real wall end at any clear angle
     const minSin = search.anyAngle || !w.single ? 0.26 : 0.7;
     if (bestSin < minSin) continue;
