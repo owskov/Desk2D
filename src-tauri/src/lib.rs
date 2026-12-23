@@ -658,39 +658,38 @@ fn detect_desktop_bundle_kind() -> (&'static str, bool) {
     // Check MSIX / Microsoft Store package identity BEFORE Tauri's compile-time bundle type,
     // because Store MSIX packages wrap the standard Windows binary and MUST update exclusively
     // through Microsoft Store (never running a GitHub NSIS installer side-by-side).
-    if is_running_as_msix_package() {
+    bundle_kind_from_signals(
+        is_running_as_msix_package(),
+        tauri::utils::platform::bundle_type(),
+        cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some(),
+    )
+}
+
+/// Map sure install signals to Desk2D's install kind and whether in-app updates may run.
+///
+/// The Tauri bundler patches a bundle-type marker into every NSIS, MSI, deb, rpm and AppImage
+/// payload (the release workflow verifies the patch). Without that marker, e.g. `cargo run`,
+/// `tauri dev` or a bare `target/release` exe, there is no sure signal, so the kind is
+/// `unknown` and in-app updates stay off. It is never guessed from the operating system.
+/// `appimage_env` is the `APPIMAGE` variable that the AppImage runtime sets on Linux.
+fn bundle_kind_from_signals(
+    msix: bool,
+    bundle: Option<tauri::utils::config::BundleType>,
+    appimage_env: bool,
+) -> (&'static str, bool) {
+    use tauri::utils::config::BundleType;
+    if msix {
         return ("msix", false);
     }
-    use tauri::utils::config::BundleType;
-    match tauri::utils::platform::bundle_type() {
+    match bundle {
         Some(BundleType::Nsis) => ("nsis", true),
         Some(BundleType::Msi) => ("msi", false),
         Some(BundleType::App) | Some(BundleType::Dmg) => ("macos", true),
         Some(BundleType::AppImage) => ("appimage", true),
         Some(BundleType::Deb) | Some(BundleType::Rpm) => ("deb", false),
         Some(_) => ("unknown", false),
-        None => {
-            #[cfg(target_os = "windows")]
-            {
-                ("nsis", true)
-            }
-            #[cfg(target_os = "macos")]
-            {
-                ("macos", true)
-            }
-            #[cfg(target_os = "linux")]
-            {
-                if std::env::var_os("APPIMAGE").is_some() {
-                    ("appimage", true)
-                } else {
-                    ("deb", false)
-                }
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-            {
-                ("unknown", false)
-            }
-        }
+        None if appimage_env => ("appimage", true),
+        None => ("unknown", false),
     }
 }
 
@@ -6058,5 +6057,36 @@ mod tests {
         assert_eq!(live.total_count, 1);
         assert_eq!(live.same_session_count, 1);
         assert_eq!(live.other_session_count, 0);
+    }
+
+    /// The test binary is never patched by the Tauri bundler, exactly like a dev build
+    /// (`cargo run`, `tauri dev`, a bare target/release exe). Without a sure signal the
+    /// install kind must be `unknown`, never a guess such as `nsis`.
+    #[test]
+    fn unpatched_binary_reports_unknown_bundle_kind() {
+        if std::env::var_os("APPIMAGE").is_none() {
+            assert_eq!(detect_desktop_bundle_kind(), ("unknown", false));
+        }
+    }
+
+    #[test]
+    fn sure_signals_keep_their_install_kind() {
+        use tauri::utils::config::BundleType;
+        // Store identity wins over any bundle marker.
+        assert_eq!(bundle_kind_from_signals(true, Some(BundleType::Nsis), false), ("msix", false));
+        assert_eq!(bundle_kind_from_signals(true, None, false), ("msix", false));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::Nsis), false), ("nsis", true));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::Msi), false), ("msi", false));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::App), false), ("macos", true));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::Dmg), false), ("macos", true));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::AppImage), false), ("appimage", true));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::Deb), false), ("deb", false));
+        assert_eq!(bundle_kind_from_signals(false, Some(BundleType::Rpm), false), ("deb", false));
+        assert_eq!(bundle_kind_from_signals(false, None, true), ("appimage", true));
+    }
+
+    #[test]
+    fn missing_bundle_marker_is_unknown_not_nsis() {
+        assert_eq!(bundle_kind_from_signals(false, None, false), ("unknown", false));
     }
 }
