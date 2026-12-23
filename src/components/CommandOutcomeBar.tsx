@@ -3,7 +3,7 @@ import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
-import { commandHistoryLine } from '@core/commandDisplay';
+import { commandOutcomeText } from '@core/commandOutcomeText';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -92,7 +92,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         data-testid="command-outcome-bar"
         data-outcome-cmd={outcome.cmd}
       >
-        {commandHistoryLine(outcome.summary, uiLang)}
+        {commandOutcomeText(outcome.cmd, outcome.summary, uiLang)}
         {outcome.zero && !outcome.gapPoints?.length && ` ${guidance}`}
       </div>
     );
@@ -121,7 +121,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         </span>
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
-        <span className="command-outcome-summary">{commandHistoryLine(outcome.summary, lang)}</span>
+        <span className="command-outcome-summary">{commandOutcomeText(outcome.cmd, outcome.summary, lang)}</span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
             <button

@@ -1,6 +1,7 @@
 import { trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { runnerResultLine } from './runnerResultText';
 import { historyRestLine, openedDetails } from './historyRestText';
+import { catalogPrompt } from './commandPromptText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -123,10 +124,18 @@ function polylinePrompt(prompt: string, options: readonly CommandChoice[] | unde
   return `PLINE ${parts.join(' · ')}`;
 }
 
-export function commandPrompt(
-  { prompt, promptDa, options }: { prompt: string; promptDa?: string; options?: readonly CommandChoice[] },
-  lang: AppLanguage,
-): string {
+type PromptState = { prompt: string; promptDa?: string; options?: readonly CommandChoice[] };
+
+/**
+ * The prompt of the active command step in the UI language. The texts written for Danish, Turkish and Chinese
+ * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
+ */
+export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  const shown = builtInPrompt(state, lang);
+  return shown === state.prompt ? catalogPrompt(state.prompt, lang) ?? shown : shown;
+}
+
+function builtInPrompt({ prompt, promptDa, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   const pline = polylinePrompt(prompt, options, lang);
   if (pline) return pline;
