@@ -250,6 +250,7 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'COPYCLIP: No objects selected.',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'CUTCLIP: No unlocked objects selected.',
+  'BOLTHOLES: Select at least one circle.',
   'PASTE: Switch to Model Space to paste geometry.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'Zoomed to window.',

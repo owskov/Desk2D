@@ -10,8 +10,9 @@ import debt from './trBiCatalogDebt.json';
 // This check finds every such text in src/ — direct trBi() calls and local wrappers such as
 // `const tr = (en, dk) => trBi(en, dk, uiLang)` — so new ones cannot be added. Put the phrase in all 13
 // catalogs (src/locales/ui/*.json); for a text with a value, use trFmt() with `{v0}` placeholders.
-// trBiCatalogDebt.json lists the texts that were already missing when the check was added. Remove an entry
-// when it is translated; never add one.
+// trBiCatalogDebt.json lists the texts that may stay untranslated for now. Each file on it is a named exception
+// with a reason and a translation card (director's decision, integration beta.37: the Preview features Academy
+// Mode and AI script help). Remove an entry when it is translated; add one only as such an approved exception.
 
 const SOURCES = import.meta.glob(['/src/**/*.ts', '/src/**/*.tsx', '!/src/**/*.test.ts', '!/src/**/*.d.ts'], {
   query: '?raw',
@@ -82,6 +83,7 @@ function untranslated(file: string, source: string, catalogs: ReadonlyArray<Reco
 }
 
 const KNOWN = debt.entries as Record<string, string[]>;
+const EXCEPTIONS = debt.exceptions as Record<string, { card: string; reason: string }>;
 const known = (t: UntranslatedTrBi) => KNOWN[t.file]?.includes(t.text) ?? false;
 const fileOf = (globKey: string) => globKey.replace(/^\//, '');
 
@@ -128,6 +130,14 @@ describe('trBi texts have a key in every UI catalog', () => {
     }
     const report = fresh.map(t => `${t.file}:${t.line} ${t.template ? 'template string (use trFmt with {v0})' : 'missing in a UI catalog'}: ${t.text}`);
     expect(report, 'Add these phrases to all 13 src/locales/ui/*.json catalogs').toEqual([]);
+  });
+
+  it('names a reason and a translation card for every file on the debt list', () => {
+    expect(Object.keys(EXCEPTIONS).sort()).toEqual(Object.keys(KNOWN).sort());
+    for (const [file, { card, reason }] of Object.entries(EXCEPTIONS)) {
+      expect(card, file).toMatch(/^[a-z0-9-]+$/);
+      expect(reason.trim().length, file).toBeGreaterThan(20);
+    }
   });
 
   it('keeps the debt list to files that still exist', () => {

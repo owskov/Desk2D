@@ -5393,6 +5393,7 @@
   "Merged {count} objects into 1 polyline ({gaps} had a gap).": "Samlede {count} objekter til 1 polylinje ({gaps} med mellemrum blev ikke samlet).",
   "Merged {count} objects into {polylines} polylines ({gaps} had a gap).": "Samlede {count} objekter til {polylines} polylinjer ({gaps} med mellemrum blev ikke samlet).",
   "JOIN: No touching endpoints found among selected objects.": "JOIN: Ingen af de valgte objekter har endepunkter, der rører hinanden.",
+  "BOLTHOLES: Select at least one circle.": "BOLTHOLES: Vælg mindst én cirkel.",
   "No touching endpoints found among selected objects.": "Ingen af de valgte objekter har endepunkter, der rører hinanden.",
   "EXPLODE: Selected object(s) cannot be exploded further.": "EXPLODE: De valgte objekter kan ikke opløses yderligere.",
   "EXPLODE: Exploded 1 object into {entities} entities.": "EXPLODE: Opløste 1 objekt til {entities} objekter.",

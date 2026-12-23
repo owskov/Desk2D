@@ -71,6 +71,13 @@ describe('Undo/Redo and plot history lines (#284)', () => {
     expect(commandHistoryLine('UNDO: My macro', 'da')).toBe('Fortrudt: My macro');
   });
 
+  it('shows the BOLTHOLES empty-selection line in the UI language, with the same Danish as before', () => {
+    const line = 'BOLTHOLES: Select at least one circle.';
+    expect(commandHistoryLine(line, 'da')).toBe('BOLTHOLES: Vælg mindst én cirkel.');
+    expect(commandHistoryLine(line, 'de')).toBe('BOLTHOLES: Wählen Sie mindestens einen Kreis.');
+    expect(commandHistoryLine(line, 'en')).toBe(line);
+  });
+
   it('keeps the UNDO command name and its keywords in the UNDO command results', () => {
     expect(commandHistoryLine('UNDO: Reverted 3 operation(s).', 'da')).toBe('UNDO: Fortrød 3 handling(er).');
     expect(commandHistoryLine('UNDO Control set to NONE.', 'de')).toBe('UNDO Control auf NONE gesetzt.');
