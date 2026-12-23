@@ -116,6 +116,21 @@ async function readClientLine(page, shot) {
   return { line, stale, staleText };
 }
 
+/** Poll the page's Service Worker registration (waitForFunction cannot await an async predicate). */
+async function waitForSw(page, want, timeoutMs = 30000) {
+  const deadline = Date.now() + timeoutMs;
+  let seen = null;
+  while (Date.now() < deadline) {
+    seen = await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      return { controller: Boolean(navigator.serviceWorker.controller), waiting: Boolean(reg?.waiting), installing: Boolean(reg?.installing) };
+    });
+    if (want(seen)) return seen;
+    await page.waitForTimeout(250);
+  }
+  throw new Error(`Service Worker did not reach the expected state: ${JSON.stringify(seen)}`);
+}
+
 async function openApp(context, url) {
   const page = await context.newPage();
   const guards = await attachDesk2dPageGuards(page);
@@ -203,17 +218,14 @@ async function main() {
       const reg = await navigator.serviceWorker.getRegistration();
       await reg.update();
     });
-    await oldPage.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration())?.waiting), null, { timeout: 30000, polling: 250 });
+    await waitForSw(oldPage, (s) => s.waiting);
     results.webAStale = await readClientLine(oldPage, '2-web-build-A-with-B-downloaded');
     assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);
 
     // The user closes the old window; the next visit runs build B.
     await oldPage.close();
     const { page: newPage } = await openApp(webContext, webUrl);
-    await newPage.waitForFunction(async () => {
-      const reg = await navigator.serviceWorker.getRegistration();
-      return Boolean(navigator.serviceWorker.controller && reg && !reg.waiting);
-    }, null, { timeout: 20000, polling: 250 });
+    await waitForSw(newPage, (s) => s.controller && !s.waiting && !s.installing);
     results.webB = await readClientLine(newPage, '4-web-build-B-after-reload');
     await webContext.close();
 
