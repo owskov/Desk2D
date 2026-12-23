@@ -2,6 +2,7 @@ import { danishBoltHolesLine } from './boltHolesDisplay';
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
+import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -433,6 +434,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (roomTag) return roomTag;
   const pdfClip = pdfClipText(line, lang);
   if (pdfClip !== null) return pdfClip;
+  const laserClean = laserCleanHistoryLine(line, lang);
+  if (laserClean) return laserClean;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);

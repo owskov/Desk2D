@@ -16,6 +16,8 @@ import {
   cloneLaserProfile,
   laserWritable,
   getDefaultLaserProfile,
+  laserCleanupConfigKey,
+  planLaserCleanupApply,
   sanitizeLaserProfile,
   summarizeLaserCounts,
   writeLaserDxf,
@@ -24,6 +26,8 @@ import {
   type LaserCleanupResult,
   type LaserRuleId,
 } from '../libs/laser/laserCleanup';
+import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
+import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
 
 const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
@@ -39,10 +43,18 @@ interface DrawingSourceData {
   scopeIds: string[] | null;
 }
 
+/** What Apply to Drawing leaves for the user to check: selected and shown after the studio closes. */
+export interface LaserCleanupLeftovers {
+  /** Drawing ids of the open contours and overlapping objects (after the apply). */
+  ids: string[];
+  /** Free ends of the open contours. */
+  openEnds: Point2D[];
+}
+
 export interface LaserCleanupDialogProps {
   doc: CadDocument;
   selectedIds: Set<string>;
-  onApplyDoc: (updater: (d: CadDocument) => CadDocument, logMsg: string) => void;
+  onApplyDoc: (updater: (d: CadDocument) => CadDocument, logMsg: string, leftovers: LaserCleanupLeftovers) => void;
   onDownload: (blob: Blob, fileName: string) => void;
   onLog: (msg: string) => void;
   onClose: () => void;
@@ -404,7 +416,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
   const profileKey = JSON.stringify(profile);
   // Only what changes the cleanup result: saving the same settings as a named profile (new id/name,
   // builtIn false) must not re-process the batch and wipe the review marks.
-  const configKey = JSON.stringify({ ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort() });
+  const configKey = laserCleanupConfigKey(profile, removedLayers);
 
   const operation = useMemo<BatchOperation<LaserItemResult>>(
     () => ({
@@ -538,15 +550,21 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           const r = item.result.res;
           const unitCorrection = item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits;
           const bridgeOnly = r.joinedCreated.filter((e) => e.type === 'line').length;
-          const joinedTxt =
-            r.joinedSources.length > 0
-              ? `, joined ${r.joinedSources.length} segment(s) into contours`
-              : bridgeOnly > 0
-                ? `, closed ${bridgeOnly} gap(s) with bridge line(s)`
-                : '';
+          // Ids fixed before the apply, so what is left (open contours, double cuts) can be selected after it.
+          const plan = planLaserCleanupApply(r);
+          const ids = [...new Set([...plan.openIds, ...plan.overlapIds])];
           onApplyDoc(
-            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r),
-            `LASERCLEAN: Removed ${r.removedTotal} ${r.removedTotal === 1 ? 'object' : 'objects'}${joinedTxt}.${unitCorrection ? ' Corrected the source unit declaration to mm.' : ''} Undo with Ctrl+Z.`,
+            (d) => applyLaserCleanupToDocument(unitCorrection && d.settings.unsupportedSourceUnits ? withCorrectedUnits(d) : d, r, plan.childIds),
+            laserCleanApplySummary({
+              removed: r.removedTotal,
+              joined: r.joinedSources.length,
+              bridged: bridgeOnly,
+              unitsCorrected: Boolean(unitCorrection),
+              open: r.openContours,
+              overlaps: r.overlaps,
+              selected: ids.length > 0,
+            }),
+            { ids, openEnds: r.preview.openEnds },
           );
           // The studio closes itself when Apply discards no other batch work.
         },

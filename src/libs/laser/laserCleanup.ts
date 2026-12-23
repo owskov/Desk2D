@@ -410,6 +410,10 @@ export interface LaserCleanupResult {
   joinedSources: CadEntity[];
   /** New entities created by joining/normalising (added to the drawing on apply). */
   joinedCreated: CadEntity[];
+  /** Objects in `kept` that are still to check after Apply: open contours, and overlaps (cut twice). */
+  leftovers: { open: CadEntity[]; overlapping: CadEntity[] };
+  /** Kept source object → id of the top-level drawing object it came from (block children too). */
+  keptSourceIds: ReadonlyMap<CadEntity, string>;
   rules: Record<LaserRuleId, boolean>;
   preview: LaserPreview;
 }
@@ -1933,6 +1937,8 @@ interface JoinOutcome {
   consumed: CadEntity[];
   /** Entities created here (joined / normalised polylines). */
   created: CadEntity[];
+  /** Output entities (in `entities`) that make up the open contours. */
+  openEntities: CadEntity[];
 }
 
 /** A sweep within 1e-6 rad of a full turn is a full ellipse — the same threshold as the DXF parser,
@@ -2152,7 +2158,15 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
   const keepSources = (chain: Array<{ p: Piece; rev: boolean }>) => {
     for (const c of chain) out.push(c.p.src);
   };
+  const openEntities: CadEntity[] = [];
+  /** Emit one chain and remember which output objects belong to it when it stays open. */
   const emit = (chain: Array<{ p: Piece; rev: boolean }>, startNode: number, endNode: number, isClosed: boolean) => {
+    const openBefore = open;
+    const outBefore = out.length;
+    emitChain(chain, startNode, endNode, isClosed);
+    if (open > openBefore) openEntities.push(...out.slice(outBefore));
+  };
+  const emitChain = (chain: Array<{ p: Piece; rev: boolean }>, startNode: number, endNode: number, isClosed: boolean) => {
     const start = startOf(chain[0]);
     const tail = endOf(chain[chain.length - 1]);
     if (!isClosed) {
@@ -2269,25 +2283,27 @@ function joinContours(entities: CadEntity[], tol: number, doJoin: boolean, eps =
     const { chain, endNode } = walk(i, false, startNode);
     emit(chain, startNode, endNode, endNode === startNode);
   }
-  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created };
+  return { entities: out, closed, open, openEnds, joinedSegments: doJoin ? joinedSegments : 0, maxGap, nanoJoins: doJoin ? nanoJoins : 0, junctionPaths, consumed, created, openEntities };
 }
 
 /**
  * Collinear partially overlapping straight segments — loose lines AND straight polyline segments
  * (so overlaps are still found after joining). Exact duplicates are handled separately.
  */
-function countOverlaps(entities: CadEntity[], tol: number): number {
-  const groups = new Map<string, Array<[number, number]>>();
-  const segs: Array<[Point2D, Point2D]> = [];
+function countOverlaps(entities: CadEntity[], tol: number): { count: number; entities: CadEntity[] } {
+  const groups = new Map<string, Array<[number, number, CadEntity]>>();
+  const segs: Array<[Point2D, Point2D, CadEntity]> = [];
+  /** Objects taking part in an overlap (both sides), in first-seen order. */
+  const involved = new Set<CadEntity>();
   for (const e of entities) {
-    if (e.type === 'line') segs.push([e.p1, e.p2]);
+    if (e.type === 'line') segs.push([e.p1, e.p2, e]);
     else if (e.type === 'polyline') {
       const v = e.vertices;
       const n = e.closed ? v.length : v.length - 1;
-      for (let i = 0; i < n; i++) if (!v[i].bulge) segs.push([v[i], v[(i + 1) % v.length]]);
+      for (let i = 0; i < n; i++) if (!v[i].bulge) segs.push([v[i], v[(i + 1) % v.length], e]);
     }
   }
-  for (const [p1, p2] of segs) {
+  for (const [p1, p2, ent] of segs) {
     const e = { p1, p2 };
     const dx = e.p2.x - e.p1.x;
     const dy = e.p2.y - e.p1.y;
@@ -2304,7 +2320,7 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
     const t1 = ux * e.p1.x + uy * e.p1.y;
     const t2 = ux * e.p2.x + uy * e.p2.y;
     const arr = groups.get(k) ?? [];
-    arr.push([Math.min(t1, t2), Math.max(t1, t2)]);
+    arr.push([Math.min(t1, t2), Math.max(t1, t2), ent]);
     groups.set(k, arr);
   }
   let overlaps = 0;
@@ -2312,22 +2328,30 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
     if (arr.length < 2) continue;
     arr.sort((a, b) => a[0] - b[0]);
     let end = arr[0][1];
+    let endOwner = arr[0][2];
     for (let i = 1; i < arr.length; i++) {
-      if (arr[i][0] < end - tol) overlaps += 1;
-      end = Math.max(end, arr[i][1]);
+      if (arr[i][0] < end - tol) {
+        overlaps += 1;
+        involved.add(endOwner);
+        involved.add(arr[i][2]);
+      }
+      if (arr[i][1] > end) {
+        end = arr[i][1];
+        endOwner = arr[i][2];
+      }
     }
   }
   // Curved spans on the same circle (circle vs. arcs vs. bulge segments): coincident arcs are cut twice.
   const t = Math.max(tol, 1e-6);
-  const arcs = new Map<string, { r: number; list: Array<{ s: number; sweep: number }> }>();
-  const addSpan = (k: string, r: number, st: number, sweep: number) => {
+  const arcs = new Map<string, { r: number; list: Array<{ s: number; sweep: number; e: CadEntity }> }>();
+  const addSpan = (k: string, r: number, st: number, sweep: number, e: CadEntity) => {
     const g = arcs.get(k) ?? { r, list: [] };
-    g.list.push({ s: ((st % TWO_PI) + TWO_PI) % TWO_PI, sweep: Math.min(sweep, TWO_PI) });
+    g.list.push({ s: ((st % TWO_PI) + TWO_PI) % TWO_PI, sweep: Math.min(sweep, TWO_PI), e });
     arcs.set(k, g);
   };
-  const addArc = (c: Point2D, r: number, st: number, sweep: number) => {
+  const addArc = (c: Point2D, r: number, st: number, sweep: number, e: CadEntity) => {
     if (r <= t) return;
-    addSpan(`${Math.round(c.x / t)},${Math.round(c.y / t)},${Math.round(r / t)}`, r, st, sweep);
+    addSpan(`${Math.round(c.x / t)},${Math.round(c.y / t)},${Math.round(r / t)}`, r, st, sweep, e);
   };
   /** Ellipse spans in a canonical frame (major ≥ minor, axis angle in [0, π)) — parameters shifted to match. */
   const addEllipse = (e: EllipseEntity) => {
@@ -2347,23 +2371,23 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
     }
     const st = (e.startAngle ?? 0) + shift;
     if (Math.abs(major - minor) <= t) {
-      addArc(e.center, major, st + rot, sweep); // a circle drawn as an ellipse
+      addArc(e.center, major, st + rot, sweep, e); // a circle drawn as an ellipse
       return;
     }
-    addSpan(`E${Math.round(e.center.x / t)},${Math.round(e.center.y / t)},${Math.round(major / t)},${Math.round(minor / t)},${Math.round(rot * 1e6)}`, major, st, sweep);
+    addSpan(`E${Math.round(e.center.x / t)},${Math.round(e.center.y / t)},${Math.round(major / t)},${Math.round(minor / t)},${Math.round(rot * 1e6)}`, major, st, sweep, e);
   };
   for (const e of entities) {
-    if (e.type === 'circle') addArc(e.center, e.radius, 0, TWO_PI);
+    if (e.type === 'circle') addArc(e.center, e.radius, 0, TWO_PI, e);
     else if (e.type === 'ellipse') addEllipse(e);
     else if (e.type === 'arc') {
       const { s: st, sweep } = arcCcw(e);
-      addArc(e.center, e.radius, st, sweep);
+      addArc(e.center, e.radius, st, sweep, e);
     } else if (e.type === 'polyline') {
       const v = e.vertices;
       const n = e.closed ? v.length : v.length - 1;
       for (let i = 0; i < n; i++) {
         const g = v[i].bulge ? bulgeArcGeom(v[i], v[(i + 1) % v.length], v[i].bulge!) : null;
-        if (g) addArc(g.c, g.r, g.s, g.sweep);
+        if (g) addArc(g.c, g.r, g.s, g.sweep, e);
       }
     }
   }
@@ -2378,21 +2402,27 @@ function countOverlaps(entities: CadEntity[], tol: number): number {
         // Overlap when either span starts strictly inside the other, or both are full circles.
         if ((a.sweep >= TWO_PI - ELLIPSE_FULL_EPS && b.sweep >= TWO_PI - ELLIPSE_FULL_EPS) || inside(a, b.s + minAng / 2) || inside(b, a.s + minAng / 2)) {
           overlaps += 1;
+          involved.add(a.e);
+          involved.add(b.e);
           break;
         }
       }
   }
   // Splines have no span model: identical ones (same duplicate signature, incl. knots / weights) are
   // reported even when the Duplicates rule is off and both stay in the output.
-  const splineKeys = new Set<string>();
+  const splineKeys = new Map<string, CadEntity>();
   for (const e of entities) {
     if (e.type !== 'spline') continue;
     const k = duplicateKey(e, tol);
     if (!k) continue;
-    if (splineKeys.has(k)) overlaps += 1;
-    else splineKeys.add(k);
+    const first = splineKeys.get(k);
+    if (first) {
+      overlaps += 1;
+      involved.add(first);
+      involved.add(e);
+    } else splineKeys.set(k, e);
   }
-  return overlaps;
+  return { count: overlaps, entities: [...involved] };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2437,6 +2467,7 @@ export function cleanDocumentForLaser(
   const counts = emptyLaserCounts();
   const keptRaw: CadEntity[] = [];
   const keptBySource = new Map<string, CadEntity[]>();
+  const keptSourceIds = new Map<CadEntity, string>();
   const removedBySource = new Map<string, number>();
   const sourceExploded = new Set<string>();
   for (const it of flat) {
@@ -2446,6 +2477,7 @@ export function cleanDocumentForLaser(
       removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
     } else {
       keptRaw.push(it.e);
+      keptSourceIds.set(it.e, it.sourceId);
       const arr = keptBySource.get(it.sourceId) ?? [];
       arr.push(it.e);
       keptBySource.set(it.sourceId, arr);
@@ -2469,7 +2501,8 @@ export function cleanDocumentForLaser(
   }
   // Coincidence is a geometric fact, independent of the join tolerance: two parallel cuts 0.2 mm
   // apart are never "cut twice".
-  const overlaps = countOverlaps(joined.entities, 0.001 / mmPerUnit(units));
+  const overlapScan = countOverlaps(joined.entities, 0.001 / mmPerUnit(units));
+  const overlaps = overlapScan.count;
   const removedTotal = Object.values(counts).reduce((s, n) => s + n, 0);
 
   const warnings: string[] = [];
@@ -2580,6 +2613,8 @@ export function cleanDocumentForLaser(
     partialInserts,
     joinedSources: joined.consumed,
     joinedCreated: joined.created,
+    leftovers: { open: joined.openEntities, overlapping: overlapScan.entities },
+    keptSourceIds,
     rules,
     preview: {
       bbox,
@@ -2857,7 +2892,20 @@ export function summarizeLaserCounts(counts: LaserCounts): string {
  * Apply a cleanup result to the open drawing: delete fully removed objects, replace partly kept
  * block references by their kept (world-space) children. Kept objects are untouched (same ids).
  */
-export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserCleanupResult): CadDocument {
+/**
+ * Everything in the profile and batch-layer removals that changes the cleanup result. The studio
+ * re-processes every file when it changes (a profile switch); output layer/colour only change the file
+ * written, and saving the same settings under a new name changes nothing.
+ */
+export function laserCleanupConfigKey(profile: LaserCleanupProfile, removedLayers: ReadonlySet<string> = new Set()): string {
+  return JSON.stringify({ ...profile, id: '', name: '', builtIn: false, output: { format: profile.output.format }, removedLayers: [...removedLayers].sort() });
+}
+
+/**
+ * Apply a cleanup result to the drawing. `childIds` (from planLaserCleanupApply) fixes the ids of the
+ * block children that partly kept references are exploded into, so the caller knows them in advance.
+ */
+export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserCleanupResult, childIds?: ReadonlyMap<CadEntity, string>): CadDocument {
   const removed = new Set(result.removedTopLevelIds);
   const consumed = new Set(result.joinedSources);
   const consumedIds = new Set(result.joinedSources.map((e) => e.id));
@@ -2866,7 +2914,7 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
     if (removed.has(e.id)) continue;
     const partial = result.partialInserts[e.id];
     if (partial) {
-      for (const c of partial) if (!consumed.has(c)) entities.push({ ...c, id: createId() } as CadEntity);
+      for (const c of partial) if (!consumed.has(c)) entities.push({ ...c, id: childIds?.get(c) ?? createId() } as CadEntity);
       continue;
     }
     // Merged into a joined polyline (same as the "After" preview) — the polyline is added below.
@@ -2878,6 +2926,24 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   const present = new Set(doc.entities.map((e) => e.id));
   for (const k of result.joinedCreated) if (!present.has(k.id)) entities.push({ ...k } as CadEntity);
   return { ...doc, entities };
+}
+
+/**
+ * Ids for an Apply to Drawing, fixed before it runs: the new ids of exploded block children, and the
+ * ids the leftover open contours and overlaps will have in the drawing, so they can be selected after.
+ */
+export function planLaserCleanupApply(result: LaserCleanupResult): { childIds: Map<CadEntity, string>; openIds: string[]; overlapIds: string[] } {
+  const childIds = new Map<CadEntity, string>();
+  for (const kept of Object.values(result.partialInserts)) for (const c of kept) childIds.set(c, createId());
+  const idOf = (e: CadEntity): string => {
+    const child = childIds.get(e);
+    if (child) return child;
+    // Created by joining: added with its own id. Otherwise the object itself, or the block reference
+    // that stays in the drawing around it.
+    return result.keptSourceIds.get(e) ?? e.id;
+  };
+  const ids = (list: CadEntity[]) => [...new Set(list.map(idOf))];
+  return { childIds, openIds: ids(result.leftovers.open), overlapIds: ids(result.leftovers.overlapping) };
 }
 
 export type { ArcEntity, EllipseEntity, SplineEntity };

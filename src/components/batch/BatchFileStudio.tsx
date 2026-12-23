@@ -84,6 +84,23 @@ export interface BatchProcessResult<R> {
   error?: string;
 }
 
+/** Progress of the item being processed, shown under "Processing…" (both parts optional). */
+export interface BatchProgress {
+  /** 0 … 1 for the progress bar. */
+  fraction?: number;
+  /** Short localized status, e.g. "Step 8 of 12 · Stencil bridges". */
+  text?: string;
+}
+
+export interface BatchProcessContext {
+  /**
+   * Aborted when the result is no longer wanted: the user pressed Stop, the settings or the item changed, the item
+   * was removed or the studio closed. A process that honours it should stop and reject (the outcome is discarded).
+   */
+  signal: AbortSignal;
+  reportProgress: (p: BatchProgress) => void;
+}
+
 export interface BatchSaveFile {
   fileName: string;
   bytes: Uint8Array;
@@ -146,7 +163,9 @@ export interface BatchOperation<R> {
    * the batch is unsaved again) and a Save in progress / an open overwrite question is cancelled.
    */
   outputKey?: string;
-  process: (item: BatchItem<R>) => Promise<BatchProcessResult<R>>;
+  process: (item: BatchItem<R>, ctx: BatchProcessContext) => Promise<BatchProcessResult<R>>;
+  /** Show a Stop button while an item is processing (only for a `process` that honours `ctx.signal`). */
+  stoppable?: boolean;
   columns: readonly BatchColumn<R>[];
   renderPreview: (
     item: BatchItem<R>,
@@ -442,7 +461,30 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const rules = operation.rules ?? [];
 
   // ---- processing queue (one item at a time, yields to the UI between items) ----
-  const bumpRev = (id: string) => revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1);
+  /** The run in flight: its item, abort controller, and whether the user stopped it. */
+  const runRef = useRef<{ id: string; ctrl: AbortController; stoppedByUser: boolean } | null>(null);
+  const [runProgress, setRunProgress] = useState<(BatchProgress & { id: string }) | null>(null);
+  /** The running item's result is no longer wanted (settings/item changed, removed, studio closed): stop it. */
+  const abortRun = (id: string) => {
+    const run = runRef.current;
+    if (run && run.id === id && !run.ctrl.signal.aborted) run.ctrl.abort();
+  };
+  const bumpRev = (id: string) => {
+    revRef.current.set(id, (revRef.current.get(id) ?? 0) + 1);
+    abortRun(id);
+  };
+  const stopRun = () => {
+    const run = runRef.current;
+    if (!run || run.ctrl.signal.aborted) return;
+    run.stoppedByUser = true;
+    run.ctrl.abort();
+  };
+  useEffect(
+    () => () => {
+      runRef.current?.ctrl.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (busyRef.current) return;
@@ -452,13 +494,28 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     busyRef.current = true;
     const rev = revRef.current.get(next.id) ?? 0;
     setItems((prev) => prev.map((it) => (it.id === next.id ? { ...it, status: 'processing' } : it)));
+    const ctrl = new AbortController();
+    const current = { id: next.id, ctrl, stoppedByUser: false };
+    runRef.current = current;
+    setRunProgress(null);
     const run = async () => {
       await new Promise((r) => setTimeout(r, 0));
       let outcome: BatchProcessResult<R>;
       try {
-        outcome = await opRef.current.process(next);
+        if (ctrl.signal.aborted) throw new Error('aborted');
+        outcome = await opRef.current.process(next, {
+          signal: ctrl.signal,
+          reportProgress: (p) => {
+            if (runRef.current === current && !ctrl.signal.aborted) setRunProgress({ id: next.id, ...p });
+          },
+        });
       } catch (err) {
         outcome = { error: err instanceof Error ? err.message : String(err) };
+      }
+      if (current.stoppedByUser) outcome = { error: __tr("Stopped by you — nothing was changed.") };
+      if (runRef.current === current) {
+        runRef.current = null;
+        setRunProgress(null);
       }
       busyRef.current = false;
       setItems((prev) =>
@@ -1102,6 +1159,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   };
 
   const removeItem = (id: string) => {
+    abortRun(id);
     const idx = visible.findIndex((v) => v.id === id);
     setItems((prev) => prev.filter((it) => it.id !== id));
     revRef.current.delete(id);
@@ -2207,7 +2265,29 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {!selected ? (
               <div className="bfs-preview-empty bfs-dim">{__tr("Select a file to see before / after.")}</div>
             ) : selected.status === 'queued' || selected.status === 'processing' ? (
-              <div className="bfs-preview-empty bfs-dim">{trFmt("Processing {v0}…", { v0: selected.fileName }, props.uiLang)}</div>
+              <div className="bfs-preview-empty bfs-dim" data-testid="bfs-processing">
+                <div>{trFmt("Processing {v0}…", { v0: selected.fileName }, props.uiLang)}</div>
+                {selected.status === 'processing' && runProgress?.id === selected.id && (
+                  <div className="bfs-progress" data-testid="bfs-progress">
+                    {runProgress.fraction !== undefined && (
+                      <progress
+                        className="bfs-progress-bar"
+                        max={1}
+                        value={runProgress.fraction}
+                        aria-label={runProgress.text ?? __tr("processing")}
+                      />
+                    )}
+                    {runProgress.text && <div className="bfs-progress-text">{runProgress.text}</div>}
+                  </div>
+                )}
+                {selected.status === 'processing' && operation.stoppable && (
+                  <div className="bfs-empty-actions">
+                    <button type="button" className="mini-btn" data-testid="bfs-stop-processing" onClick={stopRun}>
+                      {__tr("Abort")}
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : selected.status === 'error' ? (
               <div className="bfs-preview-empty">
                 <div className="bfs-err-text" data-testid="bfs-preview-error">
