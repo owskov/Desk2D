@@ -108,7 +108,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     summary: 'Preview paper size, scale, dimensions and holes, add a hole table, fill in material and drawing number, and create a complete sheet in Paper Space.',
     duration: '0:49',
     keywords: ['working drawing', 'workingdrawing', 'sheet', 'hole table', 'paper space', 'title block', 'arbejdstegning', 'hultabel', 'tegningshoved', 'ark'],
-    relatedCommands: [],
+    relatedCommands: ['SMARTDIM', 'LAYOUT', 'PLOT'],
     articleIds: ['dimensions-annotation', 'layouts-plotting-pdf'],
   }),
   commandFilm({

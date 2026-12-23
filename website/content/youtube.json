@@ -1694,7 +1694,7 @@
       "posterSm": "/media/yt-t4-workingdrawing-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": [],
+      "commands": ["SMARTDIM", "LAYOUT", "PLOT"],
       "en": {
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
