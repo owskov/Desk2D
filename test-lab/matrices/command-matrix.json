@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "3035215147b91f6eb5d38e758d523f2c2ed3d9c76a063e1e0fe76c4ddaf8160a",
-    "featureRegistry.ts": "0e3fed7cc336469d15f649e8019b7699c122fadd60f48e318b13ddb607e76180"
+    "commands.ts": "e9d99e22607f305ed0f6db6d2e5f5513686f64b52f82e985605fb63d94b8e742",
+    "featureRegistry.ts": "84f6489874bd4f137c2474c4cf15a482974f32c9acbff4ce5159b8f14a0b4114"
   },
   "cleanGroups": [
     {
@@ -126,13 +126,20 @@
       "id": "ai_laser_studio",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "academy_mode",
+      "graduated": false,
+      "previewCommands": [
+        "ACADEMY"
+      ]
     }
   ],
-  "generatedAt": "2026-12-23T02:44:56.494Z",
+  "generatedAt": "2026-12-23T07:11:12.072Z",
   "totals": {
-    "declared": 295,
-    "v1Active": 292,
-    "v2Active": 295,
+    "declared": 296,
+    "v1Active": 293,
+    "v2Active": 296,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -140,7 +147,7 @@
       "annotate": 35,
       "blocks": 22,
       "inquiry": 14,
-      "view": 22,
+      "view": 23,
       "settings": 31,
       "layers": 16,
       "file": 34,
@@ -149,7 +156,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 237,
+      "L1": 238,
       "L2": 32,
       "L3": 23
     }
@@ -5916,6 +5923,34 @@
         "VP"
       ],
       "label": "Tiled Viewports",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "ACADEMY",
+      "aliases": [
+        "ACADEMYMODE",
+        "LEARNINGMODE"
+      ],
+      "label": "Academy Mode",
       "category": "view",
       "v1Active": true,
       "v2Active": true,
