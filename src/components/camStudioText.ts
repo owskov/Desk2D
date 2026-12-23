@@ -8,8 +8,16 @@ type Vars = Record<string, string | number>;
 const f = (key: string, vars: Vars, lang: AppLanguage) => trFmt(key, vars, lang);
 
 export const camMovedBordersText = (n: number, lang: AppLanguage) => n === 1
-  ? f('Moved 1 border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.', {}, lang)
-  : f('Moved {v0} border outline(s) to layer DEFPOINTS (never cut). The parts inside are now parts.', { v0: n }, lang);
+  ? f('Moved 1 border outline to layer DEFPOINTS (never cut). The parts inside are now parts.', {}, lang)
+  : f('Moved {v0} border outlines to layer DEFPOINTS (never cut). The parts inside are now parts.', { v0: n }, lang);
+
+/** History line of "Move to DEFPOINTS" in CNC / CAM Studio. Logged in English; commandHistoryLine translates it. */
+export const camBordersMovedLog = (n: number) =>
+  `CNC / CAM: moved ${n} sheet border ${n === 1 ? 'outline' : 'outlines'} to layer DEFPOINTS — the parts inside are cut as parts again.`;
+
+/** History line of step 3 (kerf toolpaths). Logged in English; commandHistoryLine translates it. */
+export const camKerfCompLog = (outer: number, holes: number, width: number, units: string, layer: string) =>
+  `KERFCOMP: ${outer} outer + ${holes} hole ${outer + holes === 1 ? 'toolpath' : 'toolpaths'} offset by ±${(width / 2).toFixed(3)} ${units} on layer ${layer}.`;
 
 export const camInterferenceText = (n: number, lang: AppLanguage) =>
   f('{v0} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).', { v0: n }, lang);
@@ -18,8 +26,9 @@ export const camStaleKerfText = (n: number, lang: AppLanguage) => n === 1
   ? f('1 kerf toolpath is out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.', {}, lang)
   : f('{v0} kerf toolpaths are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.', { v0: n }, lang);
 
-export const camMissingKerfText = (n: number, lang: AppLanguage) =>
-  f('{v0} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.', { v0: n }, lang);
+export const camMissingKerfText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 outline has no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.', {}, lang)
+  : f('{v0} outlines have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.', { v0: n }, lang);
 
 /** Lower-case clause; it is shown after "Parts are" / "the bit would". */
 export const camOnTheLineText = (dia: number, units: string, lang: AppLanguage) =>
@@ -62,52 +71,68 @@ export const camGcodeExportedText = (post: string, format: string, paths: number
   const vars = { v0: post, v1: format, v2: camToolpathCountText(paths, passes, lang), v3: arcs };
   if (arcs === 0) return f('Exported {v0} G-code ({v1}): {v2}.', vars, lang);
   return arcs === 1
-    ? f('Exported {v0} G-code ({v1}): {v2}, 1 G2/G3 arc move(s).', vars, lang)
-    : f('Exported {v0} G-code ({v1}): {v2}, {v3} G2/G3 arc move(s).', vars, lang);
+    ? f('Exported {v0} G-code ({v1}): {v2}, 1 G2/G3 arc move.', vars, lang)
+    : f('Exported {v0} G-code ({v1}): {v2}, {v3} G2/G3 arc moves.', vars, lang);
 };
 
-export const camSkippedNarrowText = (n: number, lang: AppLanguage) =>
-  f('{v0} outline(s) narrower than the cutter are NOT in the file.', { v0: n }, lang);
+export const camSkippedNarrowText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 outline narrower than the cutter is NOT in the file.', {}, lang)
+  : f('{v0} outlines narrower than the cutter are NOT in the file.', { v0: n }, lang);
 
 /** G-code export message. */
-export const camDrilledText = (n: number, cycle: string, lang: AppLanguage) =>
-  f('{v0} round hole(s) the bit size (±0.5 %) are drilled ({v1}).', { v0: n, v1: cycle }, lang);
+export const camDrilledText = (n: number, cycle: string, lang: AppLanguage) => n === 1
+  ? f('1 round hole the bit size (±0.5 %) is drilled ({v1}).', { v1: cycle }, lang)
+  : f('{v0} round holes the bit size (±0.5 %) are drilled ({v1}).', { v0: n, v1: cycle }, lang);
 
-/** Same English as camDrilledText, but the cut-scope summary words it differently in Danish (context key). */
+/** Same English as camDrilledText, but the cut-scope summary words the plural differently in Danish (context key). */
 export const camScopeDrilledText = (n: number, cycle: string, lang: AppLanguage) => n === 1
-  ? f('1 round hole(s) the bit size (±0.5 %) are drilled ({v1}).', { v1: cycle }, lang)
-  : trFmt('{v0} round hole(s) the bit size (±0.5 %) are drilled ({v1}).', { v0: n, v1: cycle }, lang, 'camScope');
+  ? f('1 round hole the bit size (±0.5 %) is drilled ({v1}).', { v1: cycle }, lang)
+  : trFmt('{v0} round holes the bit size (±0.5 %) are drilled ({v1}).', { v0: n, v1: cycle }, lang, 'camScope');
 
 export const camExportBlockedText = (reason: string, lang: AppLanguage) => f('Export blocked: {v0}', { v0: reason }, lang);
 
 export const camCutFileExportedText = (paths: number, kind: string, kerf: boolean, units: string, skipped: number, lang: AppLanguage) => {
   const vars = {
     v0: paths, v1: kind, v2: units,
-    v3: skipped > 0 ? f('; {v0} outline(s) narrower than the cutter are NOT in the file', { v0: skipped }, lang) : '',
+    v3: skipped === 0 ? ''
+      : skipped === 1 ? f('; 1 outline narrower than the cutter is NOT in the file', {}, lang)
+        : f('; {v0} outlines narrower than the cutter are NOT in the file', { v0: skipped }, lang),
   };
   if (paths === 1) {
     return kerf
-      ? f('Exported 1 cut path(s) as {v1} (kerf-compensated toolpaths) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang)
-      : f('Exported 1 cut path(s) as {v1} (on the line — apply step 3 first for a true-size cut) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang);
+      ? f('Exported 1 cut path as {v1} (kerf-compensated toolpaths) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang)
+      : f('Exported 1 cut path as {v1} (on the line — apply step 3 first for a true-size cut) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang);
   }
   return kerf
-    ? f('Exported {v0} cut path(s) as {v1} (kerf-compensated toolpaths) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang)
-    : f('Exported {v0} cut path(s) as {v1} (on the line — apply step 3 first for a true-size cut) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang);
+    ? f('Exported {v0} cut paths as {v1} (kerf-compensated toolpaths) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang)
+    : f('Exported {v0} cut paths as {v1} (on the line — apply step 3 first for a true-size cut) in {v2}{v3}. Load it in your laser / plasma software.', vars, lang);
 };
 
-export const camNoToolpathsText = (n: number, width: number, units: string, lang: AppLanguage) =>
-  f('No toolpaths made: {v0} outline(s) are narrower than the {v1} {v2} cutter. Use a smaller cutter, or widen them.', { v0: n, v1: width, v2: units }, lang);
+export const camNoToolpathsText = (n: number, width: number, units: string, lang: AppLanguage) => n === 1
+  ? f('No toolpaths made: 1 outline is narrower than the {v1} {v2} cutter. Use a smaller cutter, or widen it.', { v1: width, v2: units }, lang)
+  : f('No toolpaths made: {v0} outlines are narrower than the {v1} {v2} cutter. Use a smaller cutter, or widen them.', { v0: n, v1: width, v2: units }, lang);
 
 /** The three kerf notes start with a space: they follow another sentence. */
 export const camExactFitNote = (n: number, lang: AppLanguage) =>
-  ` ${f('{v0} outline(s) with a slot, notch or hole exactly the cutter width are cut as an exact fit.', { v0: n }, lang)}`;
+  ` ${n === 1
+    ? f('1 outline with a slot, notch or hole exactly the cutter width is cut as an exact fit.', {}, lang)
+    : f('{v0} outlines with a slot, notch or hole exactly the cutter width are cut as an exact fit.', { v0: n }, lang)}`;
 
-export const camTooNarrowNote = (n: number, drills: boolean, lang: AppLanguage) => ` ${drills
-  ? f('{v0} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them (round holes the bit size, ±0.5 %, are drilled).', { v0: n }, lang)
-  : f('{v0} outline(s) are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them.', { v0: n }, lang)}`;
+export const camTooNarrowNote = (n: number, drills: boolean, lang: AppLanguage) => {
+  if (n === 1) {
+    return ` ${drills
+      ? f('1 outline is narrower than the cutter and gets no toolpath — it is left out of the cut. Use a smaller cutter for it (round holes the bit size, ±0.5 %, are drilled).', {}, lang)
+      : f('1 outline is narrower than the cutter and gets no toolpath — it is left out of the cut. Use a smaller cutter for it.', {}, lang)}`;
+  }
+  return ` ${drills
+    ? f('{v0} outlines are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them (round holes the bit size, ±0.5 %, are drilled).', { v0: n }, lang)
+    : f('{v0} outlines are narrower than the cutter and get no toolpath — they are left out of the cut. Use a smaller cutter for them.', { v0: n }, lang)}`;
+};
 
 export const camRoundedNote = (n: number, lang: AppLanguage) =>
-  ` ${f('{v0} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).', { v0: n }, lang)}`;
+  ` ${n === 1
+    ? f('1 outline has an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).', {}, lang)
+    : f('{v0} outlines have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).', { v0: n }, lang)}`;
 
 export const camKerfRemovedText = (n: number, width: number, units: string, lang: AppLanguage) => n === 1
   ? f('Removed 1 earlier kerf path — no outline in scope fits the {v1} {v2} cutter.', { v1: width, v2: units }, lang)

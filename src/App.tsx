@@ -399,7 +399,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts } from '@core/commandDisplay';
+import { drawingCounts, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -6478,7 +6478,7 @@ export const App: React.FC = () => {
           });
         } else {
           openToolPanel('purge');
-          appendLogs([`> PURGE`, `PURGE: Found ${preview.removedLayers.length} unused layer(s) and ${preview.removedBlocks.length} unused block(s) — review in panel.`]);
+          appendLogs([`> PURGE`, `PURGE: ${purgeFoundText(preview.removedLayers.length, preview.removedBlocks.length)}`]);
         }
         return;
       }

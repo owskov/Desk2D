@@ -268,6 +268,14 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
   [/^Removed (\d+) unused layers? and (\d+) unused blocks?\.$/, (m) => purgeRemovedKey(Number(m[1]), Number(m[2])), ['v0', 'v1']],
+  [/^Found (\d+) unused layers? and (\d+) unused blocks? — review in panel\.$/, (m) => purgeFoundKey(Number(m[1]), Number(m[2])), ['v0', 'v1']],
+  // CNC / CAM Studio (camBordersMovedLog, camKerfCompLog).
+  [/^CNC \/ CAM: moved (\d+) sheet border outlines? to layer DEFPOINTS — the parts inside are cut as parts again\.$/,
+    (m) => m[1] === '1' ? 'CNC / CAM: moved 1 sheet border outline to layer DEFPOINTS — the parts inside are cut as parts again.'
+      : 'CNC / CAM: moved {v0} sheet border outlines to layer DEFPOINTS — the parts inside are cut as parts again.', ['v0']],
+  [/^KERFCOMP: (\d+) outer \+ (\d+) hole toolpaths? offset by ±(\d+\.\d+) (\S+) on layer (\S+)\.$/,
+    (m) => Number(m[1]) + Number(m[2]) === 1 ? 'KERFCOMP: {v0} outer + {v1} hole toolpath offset by ±{v2} {v3} on layer {v4}.'
+      : 'KERFCOMP: {v0} outer + {v1} hole toolpaths offset by ±{v2} {v3} on layer {v4}.', ['v0', 'v1', 'v2', 'v3', 'v4']],
 ];
 
 /** Catalog key of the PURGE result: 1 has its own wording for both the layer and the block count. */
@@ -282,6 +290,19 @@ function purgeRemovedKey(layers: number, blocks: number): string {
  */
 export function purgeRemovedText(layers: number, blocks: number, lang: AppLanguage = 'en'): string {
   return trFmt(purgeRemovedKey(layers, blocks), { v0: layers, v1: blocks }, lang, 'log');
+}
+
+/** Catalog key of the line PURGE logs when it opens the Purge panel. */
+function purgeFoundKey(layers: number, blocks: number): string {
+  if (layers === 1) {
+    return blocks === 1 ? 'Found 1 unused layer and 1 unused block — review in panel.' : 'Found 1 unused layer and {v1} unused blocks — review in panel.';
+  }
+  return blocks === 1 ? 'Found {v0} unused layers and 1 unused block — review in panel.' : 'Found {v0} unused layers and {v1} unused blocks — review in panel.';
+}
+
+/** "Found 7 unused layers and 1 unused block — review in panel." Logged in English after "PURGE: "; the history shows it in the UI language. */
+export function purgeFoundText(layers: number, blocks: number, lang: AppLanguage = 'en'): string {
+  return trFmt(purgeFoundKey(layers, blocks), { v0: layers, v1: blocks }, lang, 'log');
 }
 
 function inCatalog(key: string): boolean {
