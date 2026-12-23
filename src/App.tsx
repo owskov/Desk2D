@@ -326,6 +326,8 @@ import {
   syncAssociativeDimensions,
   syncAssociativeHatches,
   dimensionValueMustBePositive,
+  makeDimensionDriving,
+  sketchDimensionConstraint,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
@@ -7281,6 +7283,48 @@ export const App: React.FC = () => {
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
+  // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
+  // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
+  const handleSketchDimValue = useCallback(
+    (dimId: string, expression: string): boolean | string => {
+      const expr = expression.trim();
+      const link = sketchDimensionConstraint(doc, dimId);
+      if (link) {
+        const num = Number(expr);
+        const res = handleUpdateConstraint(link.id, {
+          expression: expr,
+          targetValue: Number.isFinite(num) ? num : undefined,
+          parameterName: undefined,
+        });
+        return res === true ? true : typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang);
+      }
+      if (currentTab.beditSession) {
+        return trBi("Parametric constraints are not available inside Block Editor (BEDIT).", "Bindinger er ikke tilgængelige i blok-editoren (BEDIT).", uiLang);
+      }
+      if (doc.activeTraceId) return paramMsg('pickTrace', undefined, uiLang);
+      const trial = makeDimensionDriving(doc, dimId, expr, uiLang);
+      if (trial.status === 'failed') {
+        const msg = trial.message ?? paramMsg('dcBadOrConflict', undefined, uiLang);
+        appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
+        return msg;
+      }
+      commitDocChange(
+        (d) => {
+          const res = makeDimensionDriving(d, dimId, expr, uiLang);
+          return res.status === 'failed' ? d : res.doc;
+        },
+        true,
+        { skipConstraintSolve: true },
+      );
+      const made = sketchDimensionConstraint(trial.doc, dimId);
+      appendLogs([
+        paramMsg('sdMadeDriving', { what: made ? constraintKindName(made.kind, uiLang) : '', v: expr }, uiLang),
+      ]);
+      return true;
+    },
+    [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, handleUpdateConstraint],
+  );
+
   const handleDeleteConstraint = useCallback(
     (constraintId: string) => {
       if (currentTab.beditSession) {
@@ -9957,6 +10001,7 @@ export const App: React.FC = () => {
           }}
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
+          onSketchDimValue={isFeatureEnabled('parametric_constraints', showPreviewFeatures) ? handleSketchDimValue : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
           onShowHiddenConstraints={(ids: string[]) => {

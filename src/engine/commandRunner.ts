@@ -176,6 +176,13 @@ import {
   tryStartV4Command,
 } from './v4Commands';
 import { tryComputeCursorFreeCamPreview } from './camCommands';
+import {
+  tryComputeSketchDimPreview,
+  tryHandleSketchDimInput,
+  tryHandleSketchDimPoint,
+  tryStartSketchDim,
+  type SketchDimPayload,
+} from './sketchDimCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
 import {
   tryHandleV5CommandInput,
@@ -230,6 +237,8 @@ export interface ActiveCommandState {
   points: Point2D[];
   /** Polyline vertices accumulated so far (with optional bulge) */
   polyVerts?: PolylineVertex[];
+  /** SKETCHDIM: picked edge, orientation, dimension-line point and the last value error (sketchDimCommands.ts). */
+  sketchDim?: SketchDimPayload;
   /** Sub-mode (e.g., circle: 'CR'|'CD'|'2P'|'3P', pline: 'line'|'arc', arc: '3P'|'CSE', xline: '2P'|'H'|'V'|'A') */
   mode?: string;
   /** Entity IDs captured during command (e.g., first line for fillet, source entity for offset/matchprop) */
@@ -934,6 +943,9 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (DIRECT_GEOM_CONSTRAINT_NAMES.has(state.name) && state.mode === 'PICK') {
     return true;
   }
+  // SKETCHDIM: the edge pick uses the raw click (a corner snap would hide which edge was meant); the dimension line
+  // placement (PLACE) snaps like any point.
+  if (state.name === 'SKETCHDIM' && state.mode !== 'PLACE') return true;
   if (
     DIRECT_DIM_CONSTRAINT_NAMES.has(state.name) &&
     (state.mode === 'PICK' || state.mode === 'PICK_OR_VALUE')
@@ -1356,6 +1368,8 @@ export function startCommand(
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
   if (powerStart) return powerStart;
+  const sketchDimStart = tryStartSketchDim(name, doc, selectedIds);
+  if (sketchDimStart) return sketchDimStart;
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   const v4Start = tryStartV4Command(name, doc, selectedIds);
@@ -3108,6 +3122,8 @@ export function handleCommandPoint(
 
   const bxPt = tryHandleBlockXrefPoint(state, worldPt, doc, pickTol);
   if (bxPt) return bxPt;
+  const sketchDimPt = tryHandleSketchDimPoint(state, worldPt, doc, pickTol);
+  if (sketchDimPt) return sketchDimPt;
   const v3Pt = tryHandleV3CommandPoint(state, worldPt, doc, pickTol);
   if (v3Pt) return v3Pt;
   const v4Pt = tryHandleV4CommandPoint(state, worldPt, doc, pickTol, pointMeta);
@@ -5448,6 +5464,8 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
+  if (sketchDimIn) return sketchDimIn;
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
@@ -7781,6 +7799,8 @@ export function computeCommandPreview(
   }
   const powerPrev = tryComputePowerEditPreview(state, cursor, doc);
   if (powerPrev) return powerPrev;
+  const sketchDimPrev = tryComputeSketchDimPreview(state, cursor, doc, viewZoom);
+  if (sketchDimPrev) return sketchDimPrev;
   // Cursor-independent previews (GEOMDOCTOR "Apply?", ARCTEXT / STROKEFONT / DIMAUTOSPACE options) stay visible while
   // the mouse is over the Ribbon or the command-line chips.
   if (!cursor) {

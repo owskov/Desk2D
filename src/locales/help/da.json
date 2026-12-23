@@ -821,6 +821,34 @@
         "Træk i greb på bundne former for at se sammenhængende linjer og buer følge med i realtid."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Skitsemål: tegn groft, sæt mål på bagefter (SKETCHDIM)",
+      "summary": "Tegn en grov kontur, klik på en kant, placér målet, og skriv længden: målet styrer geometrien. Drevne mål vises i parentes.",
+      "keywords": [
+        "skitse",
+        "skitsemål",
+        "sketchdim",
+        "drivende",
+        "drevet",
+        "mål",
+        "inventor",
+        "parametrisk",
+        "længde",
+        "reference"
+      ],
+      "steps": [
+        "Slå Vis forhåndsvisning / eksperimentelle funktioner til under Indstillinger, åbn fanen Parametrisk, og klik på Skitsemål (eller skriv SKETCHDIM).",
+        "Tegn først formen groft med LINE, PLINE eller RECTANG. Målene behøver ikke at passe.",
+        "Klik på en linje eller en lige polylinjekant. Et mål følger markøren: klik, hvor mållinjen skal ligge (OSNAP virker). Justeret, Vandret og Lodret på kommandolinjen skifter, hvad der måles.",
+        "Skriv længden i feltet i målet, og tryk Enter: geometrien ændres med det samme. Enter uden ny værdi beholder den nuværende længde. Esc annullerer det mål, du er i gang med.",
+        "Dobbeltklik på et mål senere for at skrive en ny værdi. Ctrl+Z fortryder ét mål eller én ændring ad gangen.",
+        "Når andre regler allerede bestemmer en længde, bliver målet drevet: det vises i parentes og viser kun længden. Markér et mål, og tryk Delete for at fjerne det sammen med dets regel."
+      ],
+      "tips": [
+        "Markér én linje, før du klikker på Skitsemål, for at gå direkte til at placere dens mål. Markér én polylinje for kun at kunne vælge dens kanter.",
+        "DWG- og DXF-filer får den beregnede geometri og målene som almindelige mål. De drivende regler gemmes i .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2D Nesting-studie (NEST)",
       "summary": "Pak lukkede 2D-emner på råplader med batch-import af flere filer, Excel-lignende emnetabel, åreretning-/rotationsstyring og DXF-eksport pr. plade.",

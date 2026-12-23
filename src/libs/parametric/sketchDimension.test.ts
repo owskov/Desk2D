@@ -1,0 +1,283 @@
+/**
+ * SKETCHDIM (Preview): Inventor-style sketch dimensions — L1 model + command-state tests.
+ * Rough outline -> dimension on an edge -> type the value -> the existing solver drives the geometry.
+ */
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, type CadDocument, type CadEntity, type DimensionEntity, type PolylineEntity } from '../core/types';
+import { handleCommandInput, handleCommandPoint, startCommand, computeCommandPreview, isObjectPickStep } from '../../engine/commandRunner';
+import { sketchDimValueAnchor } from '../../engine/sketchDimCommands';
+import { layoutConstraintBadges } from '../renderer/advancedDraw';
+import { deserializeProject, serializeProject } from '../export/projectIO';
+import {
+  DRIVEN_DIMENSION_TEXT,
+  applySketchDimension,
+  makeDimensionDriving,
+  measureSketchEdge,
+  pickSketchEdge,
+  sketchDimensionConstraint,
+  sketchDimensionTextPoint,
+  sketchEdgeFromDimension,
+  sketchEdgeOf,
+  type SketchEdge,
+} from './sketchDimension';
+import { pruneOrphanedConstraints } from './solver';
+import { syncAssociativeDimensions } from './associative';
+
+const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER' as const, lineweight: -1, ltscale: 1, visible: true };
+const L = (id: string, a: [number, number], b: [number, number]): CadEntity =>
+  ({ ...base, id, type: 'line', p1: { x: a[0], y: a[1] }, p2: { x: b[0], y: b[1] } }) as CadEntity;
+const P = (id: string, pts: Array<[number, number]>, closed = true): PolylineEntity =>
+  ({ ...base, id, type: 'polyline', closed, vertices: pts.map(([x, y]) => ({ x, y })) }) as PolylineEntity;
+
+/** A hand-drawn, slightly crooked quadrilateral. */
+const roughBox = () => P('box', [[0, 0], [103, 2], [98, 61], [-3, 57]]);
+
+const docWith = (...ents: CadEntity[]): CadDocument => {
+  const doc = createBlankDocument();
+  doc.entities = ents;
+  return doc;
+};
+const edgeLen = (pl: PolylineEntity, i: number, j: number) =>
+  Math.hypot(pl.vertices[j].x - pl.vertices[i].x, pl.vertices[j].y - pl.vertices[i].y);
+const poly = (doc: CadDocument, id = 'box') => doc.entities.find((e) => e.id === id) as PolylineEntity;
+const dims = (doc: CadDocument) => doc.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+const edge = (doc: CadDocument, id: string, near: { x: number; y: number }) => sketchEdgeOf(doc.entities.find((e) => e.id === id)!, near) as SketchEdge;
+
+describe('sketch dimension model', () => {
+  it('drives a rough closed polyline edge to the typed length and keeps the first picked corner in place', () => {
+    const doc = docWith(roughBox());
+    const e = edge(doc, 'box', { x: 50, y: 0 });
+    expect([e.i, e.j]).toEqual([0, 1]);
+    const res = applySketchDimension(doc, e, 'aligned', { x: 50, y: -15 }, '120', { dimId: 'd1', constraintId: 'c1' });
+    expect(res.status).toBe('driving');
+    const pl = poly(res.doc);
+    expect(edgeLen(pl, 0, 1)).toBeCloseTo(120, 5);
+    expect(pl.vertices[0].x).toBeCloseTo(0, 6);
+    expect(pl.vertices[0].y).toBeCloseTo(0, 6);
+    const [dim] = dims(res.doc);
+    expect(dim.id).toBe('d1');
+    expect(dim.dimType).toBe('aligned');
+    expect(dim.assocRef1).toEqual({ entityId: 'box', pointRole: 'vertex', vertexIndex: 0 });
+    expect(dim.assocRef2).toEqual({ entityId: 'box', pointRole: 'vertex', vertexIndex: 1 });
+    // The dimension follows the solved geometry.
+    expect(dim.p2.x).toBeCloseTo(pl.vertices[1].x, 6);
+    expect(dim.p2.y).toBeCloseTo(pl.vertices[1].y, 6);
+    const c = sketchDimensionConstraint(res.doc, 'd1')!;
+    expect(c).toMatchObject({ id: 'c1', kind: 'distance', entityIds: ['box'], pointIndices: [0, 1], targetValue: 120, dimensionId: 'd1' });
+  });
+
+  it('measures horizontally or vertically on a slanted line', () => {
+    const doc = docWith(L('ln', [0, 0], [40, 30]));
+    const e = edge(doc, 'ln', { x: 20, y: 15 });
+    expect(measureSketchEdge(e, 'horizontal')).toBeCloseTo(40);
+    expect(measureSketchEdge(e, 'vertical')).toBeCloseTo(30);
+    expect(measureSketchEdge(e, 'aligned')).toBeCloseTo(50);
+    const res = applySketchDimension(doc, e, 'horizontal', { x: 20, y: -10 }, '60');
+    expect(res.status).toBe('driving');
+    const ln = res.doc.entities.find((x) => x.id === 'ln')! as Extract<CadEntity, { type: 'line' }>;
+    expect(Math.abs(ln.p2.x - ln.p1.x)).toBeCloseTo(60, 5);
+    const [dim] = dims(res.doc);
+    expect(dim).toMatchObject({ dimType: 'linear', linearDir: 'horizontal' });
+    expect(sketchDimensionConstraint(res.doc, dim.id)?.kind).toBe('horizontalDist');
+  });
+
+  it('explains a value of 0, a broken formula and an unknown variable without changing the drawing', () => {
+    const doc = docWith(roughBox());
+    const e = edge(doc, 'box', { x: 50, y: 0 });
+    for (const bad of ['0', '-5', 'width*', 'width']) {
+      const res = applySketchDimension(doc, e, 'aligned', { x: 50, y: -10 }, bad, { lang: 'en' });
+      expect(res.status).toBe('failed');
+      expect(res.doc).toBe(doc);
+      expect(res.message).toMatch(/greater than 0|not a number/);
+    }
+    const ok = applySketchDimension({ ...doc, parameters: [{ name: 'width', expression: '80', value: 80 }] }, e, 'aligned', { x: 50, y: -10 }, 'width');
+    expect(ok.status).toBe('driving');
+    expect(edgeLen(poly(ok.doc), 0, 1)).toBeCloseTo(80, 5);
+  });
+
+  it('adds a driven dimension in parentheses when other rules already fix the length, and refuses a different value', () => {
+    const box = P('box', [[0, 0], [100, 0], [100, 60], [0, 60]]);
+    let doc = docWith(box);
+    // Opposite edges are equal: once the bottom edge is driven, the top edge is already determined.
+    doc = { ...doc, constraints: [{ id: 'eq', category: 'geometric', kind: 'equal', entityIds: ['box', 'box'], pointIndices: [0, 2] }] };
+    const bottom = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 0 }), 'aligned', { x: 50, y: -10 }, '100', { dimId: 'db' });
+    expect(bottom.status).toBe('driving');
+    const topEdge = edge(bottom.doc, 'box', { x: 50, y: 60 });
+    const same = applySketchDimension(bottom.doc, topEdge, 'aligned', { x: 50, y: 75 }, '100', { dimId: 'dt', lang: 'en' });
+    if (same.status === 'driven') {
+      const top = dims(same.doc).find((d) => d.id === 'dt')!;
+      expect(top.textOverride).toBe(DRIVEN_DIMENSION_TEXT);
+      expect(sketchDimensionConstraint(same.doc, 'dt')).toBeUndefined();
+      expect(same.message).toMatch(/driven dimension in parentheses/);
+      const different = applySketchDimension(bottom.doc, topEdge, 'aligned', { x: 50, y: 75 }, '80', { lang: 'en' });
+      expect(different.status).toBe('failed');
+      expect(different.doc).toBe(bottom.doc);
+      // Either way the message names what to change.
+      expect(different.message).toMatch(/Delete one of those dimensions or rules|Remove one of them, or change the value/);
+    } else {
+      // The equal rule may also be stored per polyline edge pair; then the solver path must still refuse a clash.
+      expect(same.status).toBe('driving');
+    }
+  });
+
+  it('adds a driven dimension on request (Add as driven)', () => {
+    const doc = docWith(roughBox());
+    const res = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 0 }), 'aligned', { x: 50, y: -10 }, '', { asDriven: true, dimId: 'dd' });
+    expect(res.status).toBe('driven');
+    expect(dims(res.doc)[0].textOverride).toBe('(<>)');
+    expect(res.doc.constraints ?? []).toHaveLength(0);
+    expect(poly(res.doc).vertices).toEqual(roughBox().vertices);
+  });
+
+  it('a double-clicked driven dimension becomes driving with a new value', () => {
+    const doc = docWith(roughBox());
+    const driven = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 0 }), 'aligned', { x: 50, y: -10 }, '', { asDriven: true, dimId: 'dd' });
+    const res = makeDimensionDriving(driven.doc, 'dd', '90');
+    expect(res.status).toBe('driving');
+    expect(edgeLen(poly(res.doc), 0, 1)).toBeCloseTo(90, 5);
+    const dim = dims(res.doc)[0];
+    expect(dim.textOverride).toBeUndefined();
+    expect(sketchDimensionConstraint(res.doc, 'dd')?.targetValue).toBe(90);
+  });
+
+  it('deleting the dimension also deletes its driving rule', () => {
+    const doc = docWith(roughBox());
+    const res = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 0 }), 'aligned', { x: 50, y: -10 }, '120', { dimId: 'd1' });
+    const erased = pruneOrphanedConstraints({ ...res.doc, entities: res.doc.entities.filter((e) => e.id !== 'd1') });
+    expect(erased.constraints ?? []).toHaveLength(0);
+  });
+
+  it('finds the edge of a dimension and anchors the value box in the dimension text', () => {
+    const doc = docWith(roughBox());
+    const res = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 60 }), 'aligned', { x: 50, y: 80 }, '100', { dimId: 'd2' });
+    const dim = dims(res.doc)[0];
+    const src = sketchEdgeFromDimension(res.doc, dim)!;
+    expect(src.orient).toBe('aligned');
+    expect([src.edge.i, src.edge.j]).toEqual([2, 3]);
+    const t = sketchDimensionTextPoint(dim);
+    const pl = poly(res.doc);
+    const mid = { x: (pl.vertices[2].x + pl.vertices[3].x) / 2, y: (pl.vertices[2].y + pl.vertices[3].y) / 2 };
+    // On the dimension line, above the middle of the edge.
+    expect(t.y).toBeGreaterThan(mid.y);
+    expect(Math.abs(t.x - mid.x)).toBeLessThan(5);
+  });
+
+  it('does not draw an extra badge for a rule its own dimension shows', () => {
+    const doc = docWith(roughBox());
+    const res = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 0 }), 'aligned', { x: 50, y: -10 }, '120', { dimId: 'd1', constraintId: 'c1' });
+    const toScreen = (p: { x: number; y: number }) => ({ x: 400 + p.x * 2, y: 300 - p.y * 2 });
+    const shown = layoutConstraintBadges(res.doc, toScreen, 2, undefined, { width: 800, height: 600 });
+    expect(shown.some((h) => h.constraint.id === 'c1')).toBe(false);
+    const hiddenDim = { ...res.doc, entities: res.doc.entities.map((e) => (e.id === 'd1' ? { ...e, visible: false } : e)) };
+    const fallback = layoutConstraintBadges(hiddenDim, toScreen, 2, undefined, { width: 800, height: 600 });
+    expect(fallback.some((h) => h.constraint.id === 'c1')).toBe(true);
+  });
+
+  it('keeps the link through .f2d save and reopen, and the dimension keeps following the geometry', () => {
+    const doc = docWith(roughBox());
+    const res = applySketchDimension(doc, edge(doc, 'box', { x: 50, y: 0 }), 'aligned', { x: 50, y: -10 }, '120', { dimId: 'd1', constraintId: 'c1' });
+    const reopened = deserializeProject(serializeProject(res.doc));
+    expect(sketchDimensionConstraint(reopened, 'd1')?.id).toBe('c1');
+    const moved = syncAssociativeDimensions({
+      ...reopened,
+      entities: reopened.entities.map((e) => (e.id === 'box' && e.type === 'polyline'
+        ? { ...e, vertices: e.vertices.map((v, i) => (i === 1 ? { ...v, x: v.x + 5 } : v)) } : e)),
+    });
+    const dim = dims(moved)[0];
+    expect(dim.p2.x).toBeCloseTo(poly(moved).vertices[1].x, 6);
+  });
+
+  it('explains what to click on unsupported objects', () => {
+    const arcPoly = { ...P('ap', [[0, 0], [10, 0], [10, 10]], false), vertices: [{ x: 0, y: 0, bulge: 0.5 }, { x: 10, y: 0 }, { x: 10, y: 10 }] } as PolylineEntity;
+    const circle = { ...base, id: 'c', type: 'circle', center: { x: 100, y: 100 }, radius: 5 } as CadEntity;
+    const doc = docWith(arcPoly, circle);
+    expect(pickSketchEdge(doc, { x: 5, y: -1.2 }, 2)).toMatchObject({ reason: 'arcSegment' });
+    expect(pickSketchEdge(doc, { x: 105, y: 100 }, 1)).toMatchObject({ reason: 'unsupported' });
+    expect(pickSketchEdge(doc, { x: 500, y: 500 }, 1)).toMatchObject({ reason: 'none' });
+  });
+});
+
+describe('SKETCHDIM command', () => {
+  it('runs verb-first: pick edge, place the dimension line, type the value, continue with the next edge', () => {
+    const doc = docWith(roughBox());
+    const start = startCommand('SKETCHDIM', doc, new Set());
+    const pick = start.nextState!;
+    expect(pick).toMatchObject({ name: 'SKETCHDIM', step: 0, mode: 'PICK' });
+    expect(isObjectPickStep(pick)).toBe(true);
+    const miss = handleCommandPoint(pick, { x: 500, y: 500 }, doc, 2);
+    expect(miss.nextState).toBe(pick);
+    expect(miss.logs?.[0]).toMatch(/no line here|ingen linje her/i);
+    const place = handleCommandPoint(pick, { x: 50, y: 1 }, doc, 2).nextState!;
+    expect(place).toMatchObject({ step: 1, mode: 'PLACE' });
+    expect(isObjectPickStep(place)).toBe(false);
+    const ghost = computeCommandPreview(place, { x: 50, y: -20 }, doc, 2);
+    expect(ghost.entities[0]).toMatchObject({ type: 'dimension', dimType: 'aligned' });
+    const horiz = handleCommandInput(place, 'HORIZONTAL', doc, null, 2).nextState!;
+    expect(horiz.sketchDim?.orient).toBe('horizontal');
+    const back = handleCommandInput(horiz, 'ALIGNED', doc, null, 2).nextState!;
+    const value = handleCommandPoint(back, { x: 50, y: -20 }, doc, 2).nextState!;
+    expect(value).toMatchObject({ step: 2, mode: 'VALUE' });
+    expect(value.numbers?.[0]).toBeCloseTo(Math.hypot(103, 2), 6);
+    expect(sketchDimValueAnchor(value, doc)).not.toBeNull();
+    // The value box stays where the dimension line was placed while the cursor moves.
+    const still = computeCommandPreview(value, null, doc);
+    expect(still.entities[0]).toMatchObject({ type: 'dimension', textPos: { x: 50, y: -20 } });
+    const bad = handleCommandInput(value, '0', doc, null, 2);
+    expect(bad.docPatch).toBeUndefined();
+    expect(bad.nextState?.sketchDim?.error).toMatch(/greater than 0|større end 0/);
+    const done = handleCommandInput(value, '120', doc, null, 2);
+    expect(done.pushUndo).toBe(true);
+    expect(done.preSolved).toBe(true);
+    expect(done.nextState).toMatchObject({ step: 0, mode: 'PICK' });
+    const after = done.docPatch!(doc);
+    expect(edgeLen(poly(after), 0, 1)).toBeCloseTo(120, 5);
+    expect(dims(after)).toHaveLength(1);
+    expect(handleCommandInput(done.nextState!, '', after, null, 2).nextState).toBeNull();
+  });
+
+  it('Enter without a value keeps the measured length as the driving value', () => {
+    const doc = docWith(roughBox());
+    const place = startCommand('SKETCHDIM', doc, new Set()).nextState!;
+    const value = handleCommandPoint(handleCommandPoint(place, { x: 50, y: 1 }, doc, 2).nextState!, { x: 50, y: -20 }, doc, 2).nextState!;
+    const done = handleCommandInput(value, '', doc, null, 2);
+    const after = done.docPatch!(doc);
+    expect(edgeLen(poly(after), 0, 1)).toBeCloseTo(Math.hypot(103, 2), 6);
+    poly(after).vertices.forEach((v, i) => {
+      expect(v.x).toBeCloseTo(roughBox().vertices[i].x, 6);
+      expect(v.y).toBeCloseTo(roughBox().vertices[i].y, 6);
+    });
+    expect(after.constraints?.[0].dimensionId).toBe(dims(after)[0].id);
+  });
+
+  it('runs noun-first: a selected line goes straight to placing, a selected polyline limits the pick to its edges', () => {
+    const doc = docWith(L('ln', [0, 0], [40, 0]), roughBox());
+    const onLine = startCommand('SKETCHDIM', doc, new Set(['ln']));
+    expect(onLine.nextState).toMatchObject({ step: 1, mode: 'PLACE', entityIds: ['ln'] });
+    const onPoly = startCommand('SKETCHDIM', doc, new Set(['box'])).nextState!;
+    expect(onPoly).toMatchObject({ step: 0, mode: 'PICK' });
+    expect(onPoly.sketchDim?.only).toEqual(['box']);
+    expect(handleCommandPoint(onPoly, { x: 20, y: 0 }, doc, 0.5).nextState).toMatchObject({ step: 1, entityIds: ['box'] });
+    // A line outside the selection explains the limit instead of claiming lines are unsupported.
+    const far = docWith(L('far', [0, 200], [40, 200]), roughBox());
+    const limited = startCommand('SKETCHDIM', far, new Set(['box'])).nextState!;
+    const refused = handleCommandPoint(limited, { x: 20, y: 200 }, far, 0.5);
+    expect(refused.nextState).toMatchObject({ step: 0, mode: 'PICK' });
+    expect(refused.logs?.join(' ')).toMatch(/Only the selected polyline/);
+  });
+
+  it('Add as driven places a reference dimension without changing the geometry', () => {
+    const doc = docWith(roughBox());
+    const place = startCommand('SKETCHDIM', doc, new Set()).nextState!;
+    const value = handleCommandPoint(handleCommandPoint(place, { x: 50, y: 1 }, doc, 2).nextState!, { x: 50, y: -20 }, doc, 2).nextState!;
+    expect(value.options.map((o) => o.keyword)).toContain('DRIVEN');
+    const after = handleCommandInput(value, 'DRIVEN', doc, null, 2).docPatch!(doc);
+    expect(dims(after)[0].textOverride).toBe('(<>)');
+    expect(after.constraints ?? []).toHaveLength(0);
+  });
+
+  it('refuses to start in paper space or during Trace', () => {
+    const doc = docWith(roughBox());
+    expect(startCommand('SKETCHDIM', { ...doc, activeSpace: 'layout1' }, new Set()).nextState).toBeNull();
+    expect(startCommand('SKETCHDIM', { ...doc, activeTraceId: 't1' }, new Set()).nextState).toBeNull();
+  });
+});

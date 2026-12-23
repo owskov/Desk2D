@@ -777,6 +777,34 @@
         "Trascina i grip sulle forme vincolate per osservare linee e archi collegati adattarsi in tempo reale."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Quote di schizzo: disegna a grandi linee, poi quota (SKETCHDIM)",
+      "summary": "Disegna un contorno approssimativo, fai clic su un lato, posiziona la quota e digita la lunghezza: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
+      "keywords": [
+        "schizzo",
+        "quota di schizzo",
+        "sketchdim",
+        "comando",
+        "condotta",
+        "quota",
+        "inventor",
+        "parametrico",
+        "lunghezza",
+        "riferimento"
+      ],
+      "steps": [
+        "Attiva Mostra funzioni in anteprima / sperimentali nelle Impostazioni, apri la scheda Parametrico e fai clic su Quota schizzo (oppure digita SKETCHDIM).",
+        "Disegna prima la forma a grandi linee con LINE, PLINE o RECTANG. Le misure non devono essere esatte.",
+        "Fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
+        "Digita la lunghezza nella casella della quota e premi Invio: la geometria cambia subito. Invio senza un nuovo valore mantiene la lunghezza attuale. Esc annulla la quota in corso.",
+        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta.",
+        "Quando altre regole fissano già una lunghezza, la quota è condotta: è mostrata tra parentesi e riporta solo la lunghezza. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
+      ],
+      "tips": [
+        "Seleziona una linea prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona una polilinea per poter scegliere solo i suoi lati.",
+        "I file DWG e DXF ricevono la geometria calcolata e le quote come quote normali. Le regole di comando vengono salvate nel file .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "Studio Nesting 2D su foglio (NEST)",
       "summary": "Disponi parti 2D chiuse su fogli di materiale con importazione batch multi-file, tabella parti stile Excel, controlli di venatura/rotazione ed esportazione DXF per singolo foglio.",

@@ -813,6 +813,34 @@
         "Dra i grepp på villkorsstyrda former för att se anslutna linjer och bågar följa med i realtid."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Skissmått: rita grovt, måttsätt sedan (SKETCHDIM)",
+      "summary": "Rita en grov kontur, klicka på en kant, placera måttet och skriv längden: måttet styr geometrin. Drivna mått visas inom parentes.",
+      "keywords": [
+        "skiss",
+        "skissmått",
+        "sketchdim",
+        "styrande",
+        "drivet",
+        "mått",
+        "inventor",
+        "parametrisk",
+        "längd",
+        "referens"
+      ],
+      "steps": [
+        "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
+        "Rita först formen grovt med LINE, PLINE eller RECTANG. Måtten behöver inte stämma.",
+        "Klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
+        "Skriv längden i rutan i måttet och tryck Enter: geometrin ändras direkt. Enter utan nytt värde behåller den nuvarande längden. Esc avbryter måttet du håller på med.",
+        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget.",
+        "När andra regler redan bestämmer en längd blir måttet drivet: det visas inom parentes och visar bara längden. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
+      ],
+      "tips": [
+        "Markera en linje innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera en polylinje för att bara kunna välja dess kanter.",
+        "DWG- och DXF-filer får den beräknade geometrin och måtten som vanliga mått. De styrande reglerna sparas i .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2D-nästlingsstudio (NEST)",
       "summary": "Packa slutna 2D-detaljer på råplåt/skivor med batchimport av flera filer, Excel-liknande detaljtabell, styrning av fiberriktning/rotation och DXF-export per ark.",

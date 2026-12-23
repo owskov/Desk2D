@@ -211,6 +211,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'GCCOLLINEAR', aliases: ['GCCOL'], label: 'Collinear', category: 'parametric', description: 'Constrain two lines collinear directly on canvas' },
   { name: 'GCSYMMETRIC', aliases: ['GCSY'], label: 'Symmetric', category: 'parametric', description: 'Constrain two objects symmetric about an axis line' },
   { name: 'GCSMOOTH', aliases: ['GCSM'], label: 'Smooth', category: 'parametric', description: 'Constrain two curves tangent-continuous (G1 smooth)' },
+  { name: 'SKETCHDIM', aliases: ['SDIM'], label: 'Sketch Dimension', category: 'parametric', description: 'Click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry' },
   { name: 'DCDISTANCE', aliases: ['DCD', 'DCLINEAR'], label: 'Dist Constraint', category: 'parametric', description: 'Drive length or distance between features with value or formula' },
   { name: 'DCHORIZ', aliases: ['DCH'], label: 'Horiz Dist', category: 'parametric', description: 'Drive horizontal distance (dX) with value or formula' },
   { name: 'DCVERT', aliases: ['DCV'], label: 'Vert Dist', category: 'parametric', description: 'Drive vertical distance (dY) with value or formula' },

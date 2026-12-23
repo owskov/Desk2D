@@ -1408,6 +1408,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             </div>
             <div className="ribbon-group">
               <div className="ribbon-group-body">
+                <ToolBtn
+                  cmd="SKETCHDIM"
+                  label={L('Sketch Dim', 'Skitsemål')}
+                  icon="DIMALIGNED"
+                  large
+                  desc={L(
+                    'Click a line or polyline edge, place the dimension and type the length: the geometry follows. Double-click the dimension later to change it.',
+                    'Klik på en linje eller polylinjekant, placér målet, og skriv længden: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
+                  )}
+                />
                 <div className="ribbon-col">
                   <ToolBtn cmd="DCDISTANCE" label={kn('distance')} icon="DIMLINEAR" desc={kh('distance')} />
                   <ToolBtn cmd="DCHORIZ" label={kn('horizontalDist')} icon="DIMLINEAR" desc={kh('horizontalDist')} />

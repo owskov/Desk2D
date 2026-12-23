@@ -56,7 +56,15 @@ import {
   type LiveInferenceResult,
   exactValueText,
   dimensionValueMustBePositive,
+  isDrivenDimension,
+  measureSketchEdge,
+  refreshSketchEdge,
+  sketchDimensionConstraint,
+  sketchDimensionTextPoint,
+  sketchEdgeFromDimension,
 } from '@parametric/index';
+import { sketchDimValueAnchor } from '../engine/sketchDimCommands';
+import { SketchDimValueBox } from './SketchDimValueBox';
 import {
   BADGE_FONT_SANS,
   computeTiledViewportRects,
@@ -167,6 +175,11 @@ interface CadCanvasProps {
     patch: { expression?: string; targetValue?: number; parameterName?: string },
   ) => boolean | string | void;
   onDeleteConstraint?: (constraintId: string) => void;
+  /**
+   * SKETCHDIM (Preview, parametric group on): a double-clicked dimension on one line / polyline edge gets a value box
+   * in its text; Enter calls this. `true` = applied, a string = the reason it could not be applied.
+   */
+  onSketchDimValue?: (dimId: string, expression: string) => boolean | string;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -236,6 +249,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onDynamicGripCommit,
   onUpdateConstraint,
   onDeleteConstraint,
+  onSketchDimValue,
   constraintFocusRequest,
   onSelectedConstraintChange,
   onShowHiddenConstraints,
@@ -326,6 +340,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [badgeEditError, setBadgeEditError] = useState<string | null>(null);
   const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
+  /** SKETCHDIM: the dimension whose value box is open after a double-click. */
+  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null } | null>(null);
+  // A started command, a deleted dimension or a switched-off Preview closes the value box.
+  const sketchDimEditGone =
+    sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !doc.entities.some((x) => x.id === sketchDimEdit.dimId));
+  useEffect(() => {
+    if (sketchDimEditGone) setSketchDimEdit(null);
+  }, [sketchDimEditGone]);
   const quickDimInputRef = useRef<HTMLInputElement>(null);
 
   // Tiled Model Space VPORTS active pane + secondary pane cameras
@@ -2023,6 +2045,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
     if (activeGrip) {
+      // SKETCHDIM: the first click of a double-click on a selected dimension picks its text grip; the second
+      // click (no movement) opens the dimension's value box instead of committing an unchanged grip move.
+      if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model' && !activeCommand) {
+        const gripDim = doc.entities.find((x) => x.id === activeGrip.entityId);
+        const gripSp = paneWorldToScreen(activeGrip.point, targetPane);
+        if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
+            sketchEdgeFromDimension(doc, gripDim)) {
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          setSnap(null);
+          trackedPoints.current = [];
+          setSelectedConstraintHit(null);
+          setSketchDimEdit({ dimId: gripDim.id, error: null });
+          return;
+        }
+      }
       finishGripMove(activeGrip, wp, paneCam);
       return;
     }
@@ -2157,6 +2195,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setSelectionBox(null);
       return;
     }
+
+    // SKETCHDIM (Preview): double-click a dimension on one line / polyline edge to type its value in place.
+    if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
+      const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
+      const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
+      if (dimHit?.type === 'dimension' && sketchEdgeFromDimension(doc, dimHit)) {
+        setSelectedConstraintHit(null);
+        setSketchDimEdit({ dimId: dimHit.id, error: null });
+        onSelectChange(new Set([dimHit.id]));
+        return;
+      }
+    }
+    setSketchDimEdit(null);
 
     // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
     const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
@@ -3310,6 +3361,91 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ))}
         </div>
       )}
+
+      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc cancels. */}
+      {doc.activeSpace === 'model' && activeCommand?.name === 'SKETCHDIM' && activeCommand.step === 2 && (() => {
+        const sd = activeCommand.sketchDim;
+        const anchor = sketchDimValueAnchor(activeCommand, doc);
+        if (!sd || !anchor) return null;
+        const s = paneWorldToScreen(anchor, getActivePane());
+        const placedEdge = sd.edge ? refreshSketchEdge(doc, sd.edge) ?? sd.edge : null;
+        const edgeSp = placedEdge
+          ? paneWorldToScreen({ x: (placedEdge.p.x + placedEdge.q.x) / 2, y: (placedEdge.p.y + placedEdge.q.y) / 2 }, getActivePane())
+          : null;
+        const label = paramMsg(
+          sd.orient === 'horizontal' ? 'sdChipHorizontal' : sd.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
+          undefined,
+          uiLang,
+        );
+        return (
+          <SketchDimValueBox
+            key={`place:${sd.edge?.entityId}:${sd.place?.x}:${sd.place?.y}:${sd.orient}`}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            awayFrom={edgeSp}
+            initialValue={(sd.measured ?? 0).toFixed(doc.settings.precision)}
+            label={label}
+            hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
+            error={sd.error}
+            ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
+            onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
+            onCancel={onCancelCommand}
+            testId="sketch-dim-place-box"
+          />
+        );
+      })()}
+
+      {/* SKETCHDIM value box on a double-clicked dimension: a new value drives the geometry. */}
+      {sketchDimEdit && onSketchDimValue && !activeCommand && doc.activeSpace === 'model' && (() => {
+        const dim = doc.entities.find((x) => x.id === sketchDimEdit.dimId);
+        if (!dim || dim.type !== 'dimension') return null;
+        const source = sketchEdgeFromDimension(doc, dim);
+        if (!source) return null;
+        const link = sketchDimensionConstraint(doc, dim.id);
+        const measured = measureSketchEdge(source.edge, source.orient).toFixed(doc.settings.precision);
+        const initial = link
+          ? link.expression?.trim() || link.parameterName?.trim() || (link.targetValue !== undefined ? String(link.targetValue) : measured)
+          : measured;
+        const s = paneWorldToScreen(sketchDimensionTextPoint(dim), getActivePane());
+        const edgeSp = paneWorldToScreen(
+          { x: (source.edge.p.x + source.edge.q.x) / 2, y: (source.edge.p.y + source.edge.q.y) / 2 },
+          getActivePane(),
+        );
+        const hintKey = link ? 'sdBoxHintDriving' : isDrivenDimension(dim) ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
+        const label = paramMsg(
+          source.orient === 'horizontal' ? 'sdChipHorizontal' : source.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
+          undefined,
+          uiLang,
+        );
+        return (
+          <SketchDimValueBox
+            key={`edit:${dim.id}`}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            awayFrom={edgeSp}
+            initialValue={initial}
+            label={label}
+            hint={paramMsg(hintKey, undefined, uiLang)}
+            error={sketchDimEdit.error}
+            ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
+            onSubmit={(v, edited) => {
+              if (!edited && link) {
+                setSketchDimEdit(null);
+                return;
+              }
+              const res = onSketchDimValue(dim.id, v || initial);
+              if (res === true) setSketchDimEdit(null);
+              else setSketchDimEdit({ dimId: dim.id, error: typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang) });
+            }}
+            onCancel={() => setSketchDimEdit(null)}
+            testId="sketch-dim-edit-box"
+          />
+        );
+      })()}
 
       {/* Interactive Inline Constraint Badge Editor / Delete Popover (dynamically anchored across pan/zoom!) */}
       {selectedConstraintHit && doc.activeSpace === 'model' && (() => {
