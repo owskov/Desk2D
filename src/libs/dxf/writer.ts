@@ -46,6 +46,7 @@ import {
   computeMLineOutlineSegments,
   DimensionEntity,
   DimStyle,
+  DimStyleOverrides,
   documentBBox,
   effectiveLinearRotation,
   getToleranceDisplayRows,
@@ -497,6 +498,44 @@ const GRADIENT_DXF_NAMES: Record<string, string> = {
   spherical: 'SPHERICAL',
   cylindrical: 'CYLINDER',
 };
+
+/** DimStyle override field → [DSTYLE dimvar code, XDATA value code]. */
+const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[keyof DimStyleOverrides, number, number]> = [
+  ['textHeight', 140, 1040], // DIMTXT
+  ['arrowSize', 41, 1040], // DIMASZ
+  ['extOffset', 42, 1040], // DIMEXO
+  ['extExtend', 44, 1040], // DIMEXE
+  ['roundOff', 45, 1040], // DIMRND
+  ['linearFactor', 144, 1040], // DIMLFAC
+  ['zeroSuppression', 78, 1070], // DIMZIN
+  ['precision', 271, 1070], // DIMDEC
+  ['unitFormat', 277, 1070], // DIMLUNIT
+];
+
+/** Standard AutoCAD per-dimension `ACAD`/`DSTYLE` override XDATA: DIMSCALE, style overrides and kept unknown entries. */
+function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
+  const entries: Array<[number, number, string | number]> = [];
+  if (e.dimScale !== undefined && Number.isFinite(e.dimScale) && e.dimScale > 0) entries.push([40, 1040, e.dimScale]);
+  const ov = e.styleOverrides;
+  if (ov) {
+    for (const [field, dimvar, valueCode] of DSTYLE_OVERRIDE_CODES) {
+      const v = ov[field];
+      if (v !== undefined && Number.isFinite(v)) entries.push([dimvar, valueCode, valueCode === 1070 ? Math.round(v) : v]);
+    }
+  }
+  for (const [dimvar, valueCode, raw] of e.dstyleUnmapped ?? []) {
+    if (valueCode >= 1000 && valueCode !== 1001 && valueCode !== 1002 && valueCode !== 1005) entries.push([dimvar, valueCode, raw]);
+  }
+  if (entries.length === 0) return;
+  b.pair(1001, 'ACAD');
+  b.pair(1000, 'DSTYLE');
+  b.pair(1002, '{');
+  for (const [dimvar, valueCode, value] of entries) {
+    b.pair(1070, dimvar);
+    b.pair(valueCode, value);
+  }
+  b.pair(1002, '}');
+}
 
 function emitDxfGradientColor(b: DxfBuilder, value: number, hex: string): void {
   b.pair(463, value);
@@ -1429,15 +1468,7 @@ function* writeEntity(
           b.pair(100, 'AcDbRotatedDimension');
         }
       }
-      if (e.dimScale !== undefined && Number.isFinite(e.dimScale) && e.dimScale > 0) {
-        // Standard AutoCAD per-dimension DSTYLE override XDATA (DXF code 40 = DIMSCALE)
-        b.pair(1001, 'ACAD');
-        b.pair(1000, 'DSTYLE');
-        b.pair(1002, '{');
-        b.pair(1070, 40);
-        b.pair(1040, e.dimScale);
-        b.pair(1002, '}');
-      }
+      writeDimensionDstyleXdata(b, e);
       break;
     }
 
