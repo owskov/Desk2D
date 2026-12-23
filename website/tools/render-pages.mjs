@@ -2273,7 +2273,7 @@ export function renderNestingPage({ t, config, vars, youtubeData = { videos: [] 
     ? `<a class="btn ${cls}" href="${esc(demoUrl)}" target="_blank" rel="noopener" data-track-event="cta_launch_app" data-track-label="${esc(label)}">${APP_ICON} ${esc(page.ctaOpen)}<span class="sr-only"> ${esc(page.ctaOpenNewTab)}</span></a>`
     : `<a class="btn ${cls}" href="${esc(home)}#download">${DL_ICON} ${esc(t.hero.ctaDownload)}</a>`);
   const watchVideo = firstVideo
-    ? `<a class="btn btn--quiet" href="${esc(firstVideoHref)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="${esc(firstVideo.id)}">${esc(page.ctaVideo)}<span class="sr-only"> ${esc(page.ctaVideoNewTab)}</span></a>`
+    ? `<a class="btn btn--quiet" href="${esc(firstVideoHref)}" target="_blank" rel="noopener" data-track-event="youtube_click" data-track-label="${esc(firstVideo.id)}">${esc(page.ctaVideo)} (${esc(firstVideo.duration)})<span class="sr-only"> ${esc(page.ctaVideoNewTab)}</span></a>`
     : '';
   const cta = (label) => `
         <aside class="page-cta">

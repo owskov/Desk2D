@@ -11,7 +11,7 @@
   "ctaBody": "2D Nesting is part of the standard Desk2D workspace. Open the app, open a DXF and choose Output → 2D Nesting.",
   "ctaOpen": "Open Desk2D in your browser",
   "ctaOpenNewTab": "(opens in a new tab)",
-  "ctaVideo": "Watch the 1-minute nesting video",
+  "ctaVideo": "Watch the nesting video",
   "ctaVideoNewTab": "(opens YouTube in a new tab)",
   "whatTitle": "What 2D Nesting does",
   "whatIntro": "2D Nesting (command NEST) packs flat parts onto one or more sheets, so you can cut them with less leftover material.",
@@ -35,12 +35,12 @@
   "steps": [
     "Open Desk2D in your browser.",
     "Click Open and choose your DXF, or drag the file onto the window.",
-    "On the Output tab, click 2D Nesting. You can also type NEST in the command line.",
+    "On the Output tab, click 2D Nesting. The 2D True-Shape Nesting Studio opens. You can also type NEST in the command line.",
     "Check the parts list, set the quantity of each part, then choose the sheet size, gap and margin. The preview updates on its own.",
     "Click Export Sheet DXF. If the job needs more than one sheet, pick each sheet and export it."
   ],
   "videoTitle": "See it in a video",
-  "videoIntro": "The 1-minute video shows the steps above. The in-depth video covers the options one by one.",
+  "videoIntro": "The short video shows the steps above. The in-depth video covers the options one by one.",
   "videoIds": ["minute-nest", "deep-nestdeep"],
   "faqTitle": "Good to know",
   "faq": [
