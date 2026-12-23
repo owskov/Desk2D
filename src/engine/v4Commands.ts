@@ -571,6 +571,12 @@ export function tryStartV4Command(
 
     case 'NEST':
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
+    case 'FINGERBOX':
+      return {
+        nextState: null,
+        openDialog: 'fingerBox',
+        logs: ['FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.'],
+      };
     case 'LASERCLEAN':
       return {
         nextState: null,

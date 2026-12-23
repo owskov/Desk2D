@@ -1016,6 +1016,38 @@
         "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser."
       ]
     },
+    "finger-joint-box": {
+      "title": "Boîte à assemblage à doigts pour laser et CNC (FINGERBOX)",
+      "summary": "Créez les 5 ou 6 plaques d’une boîte à doigts à partir de sa cote intérieure ou extérieure, de l’épaisseur du matériau, du trait de coupe (kerf) et de la largeur des doigts. Les plaques sont des contours fermés et compensés, disposés sans chevauchement et prêts pour NEST et l’export DXF.",
+      "keywords": [
+        "boîte",
+        "assemblage à doigts",
+        "doigt",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "trait de coupe",
+        "contreplaqué",
+        "mdf",
+        "couvercle"
+      ],
+      "steps": [
+        "Ouvrez Sortie -> Générateur boîtes (ou tapez FINGERBOX / BOXGEN).",
+        "Choisissez si la cote est intérieure (l’espace dans la boîte) ou extérieure, puis saisissez largeur (X), profondeur (Y) et hauteur (Z).",
+        "Saisissez l’épaisseur du matériau, le trait de coupe (la largeur enlevée par le faisceau ou la fraise, p. ex. 0,15 mm pour un laser CO2 dans du contreplaqué de 3 mm) et la largeur des doigts. Chaque bord reçoit un nombre impair de doigts égaux proches de cette largeur ; le résumé indique les largeurs réelles.",
+        "Cochez Avec couvercle pour une boîte fermée de 6 plaques, ou décochez pour une boîte ouverte de 5 plaques. L’aperçu se met à jour pendant la saisie ; une valeur qui ne convient pas est marquée en rouge avec un message indiquant quoi changer.",
+        "Cliquez sur Placer sur le canevas →, déplacez la souris et cliquez pour placer les plaques (OSNAP fonctionne, ou tapez x,y). Échap ou ‹ Retour à la boîte de dialogue revient avec vos valeurs. Une seule annulation (Ctrl+Z) supprime toutes les plaques.",
+        "Les plaques placées restent sélectionnées : ouvrez NEST pour les imbriquer sur votre feuille ou exportez en DXF/SVG pour le laser."
+      ],
+      "tips": [
+        "Les contours incluent déjà le trait de coupe : les doigts sont dessinés un trait de coupe plus larges et les encoches un trait plus étroites, si bien qu’après la découpe les deux font exactement la largeur des doigts. Réglez le décalage de kerf de votre logiciel laser sur 0.",
+        "Mesurez le trait de coupe par une coupe d’essai : découpez un carré de 20 mm, mesurez-le et utilisez 20 moins la mesure. Un assemblage trop lâche demande un trait de coupe plus grand, un assemblage trop serré un plus petit.",
+        "Pour une fraiseuse CNC, ajoutez des dégagements d’angle avec Dog-bones (DOGBONE) pour que les angles carrés des encoches s’emboîtent.",
+        "Les plaques sont des polylignes fermées sur le calque courant."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "Flux CNC / Laser : Nettoyer → Dégagements d'angle → Trait de coupe → G-code (Aperçu)",
       "summary": "Préparez des contours de pièces fermés pour une fraiseuse CNC, un laser ou un découpeur plasma en quatre étapes, puis simulez la trajectoire d'outil et exportez le G-code. Chaque étape agit sur la sélection, ou sur l'ensemble du dessin si rien n'est sélectionné.",

@@ -132,7 +132,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       data-number-input=""
       className={className}
       value={draft}
-      aria-invalid={invalid || undefined}
+      aria-invalid={invalid ? true : rest['aria-invalid']}
       data-number-invalid={bad ? '' : undefined}
       title={
         bad

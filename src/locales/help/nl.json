@@ -987,6 +987,38 @@
         "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning."
       ]
     },
+    "finger-joint-box": {
+      "title": "Doos met vingerverbindingen voor laser en CNC (FINGERBOX)",
+      "summary": "Maak de 5 of 6 platen van een doos met vingerverbindingen op basis van de binnen- of buitenmaat, materiaaldikte, snedebreedte (kerf) en vingerbreedte. De platen zijn gesloten, gecompenseerde contouren, zonder overlap neergelegd en klaar voor NEST en DXF-export.",
+      "keywords": [
+        "doos",
+        "vingerverbinding",
+        "vinger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snedebreedte",
+        "multiplex",
+        "mdf",
+        "deksel"
+      ],
+      "steps": [
+        "Open Uitvoer -> Dozengenerator (of typ FINGERBOX / BOXGEN).",
+        "Kies of de maat de binnenmaat (de ruimte in de doos) of de buitenmaat is, en voer breedte (X), diepte (Y) en hoogte (Z) in.",
+        "Voer de materiaaldikte, de snedebreedte (wat de laserstraal of frees wegneemt, bijv. 0,15 mm voor een CO2-laser in 3 mm multiplex) en de vingerbreedte in. Elke rand krijgt een oneven aantal gelijke vingers dicht bij die breedte; het overzicht toont de werkelijke breedtes.",
+        "Vink Met deksel aan voor een gesloten doos met 6 platen, of uit voor een open doos met 5 platen. De voorvertoning werkt bij terwijl u typt; een waarde die niet werkt wordt rood gemarkeerd met een melding wat u moet wijzigen.",
+        "Klik op Op canvas plaatsen →, beweeg de muis en klik om de platen te plaatsen (OSNAP werkt, of typ x,y). Esc of ‹ Terug naar dialoog brengt u terug met uw waarden. Eén keer Ongedaan maken (Ctrl+Z) verwijdert alle platen.",
+        "De geplaatste platen blijven geselecteerd: open NEST om ze op uw plaat te nesten, of exporteer DXF/SVG voor de laser."
+      ],
+      "tips": [
+        "De contouren bevatten de snedebreedte al: vingers worden één snedebreedte breder en sleuven één snedebreedte smaller getekend, zodat beide na het snijden precies de vingerbreedte zijn. Zet de kerf-offset in uw lasersoftware op 0.",
+        "Meet de snedebreedte met een proefsnede: snijd een vierkant van 20 mm, meet het en gebruik 20 min de gemeten maat. Een te losse verbinding vraagt een grotere snedebreedte, een te strakke een kleinere.",
+        "Voeg voor een CNC-frees hoekvrijdraaiingen toe met Dog-bones (DOGBONE), zodat de vierkante sleufhoeken passen.",
+        "De platen zijn gesloten polylijnen op de huidige laag."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "CNC / Laser-workflow: Opschonen → Hoekuitsparingen (Dogbone) → Zaagsnede (Kerf) → G-code (Voorvertoning)",
       "summary": "Bereid gesloten onderdeelcontouren in vier stappen voor op een frees, laser- of plasmasnijder, simuleer daarna het gereedschapspad en exporteer G-code. Elke stap werkt op de selectie, of op de hele tekening als er niets is geselecteerd.",

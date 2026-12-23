@@ -138,6 +138,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'dxf_laser_cleanup',
   'ai_laser',
   'ai_laser_studio',
+  'laser_box_maker',
 ]);
 
 const ALLOWED_USAGE_OPEN_FORMATS = new Set([
@@ -177,6 +178,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'dynamic-parametric-constraints',
   '2d-sheet-nesting',
   'engrave-file-name',
+  'finger-joint-box',
   'dxf-laser-cleanup',
   'cnc-cam-workflow',
   'v5-studio-production-tools',
@@ -200,7 +202,7 @@ const ALLOWED_USAGE_COMMANDS = new Set([
   'DIVIDE', 'DOFCHECK', 'DOGBONE', 'DONUT', 'DRAWORDER', 'DUPLICATETAB', 'DWGCOMPARE', 'DWGOUT',
   'DWGOUTMODERN', 'DXFOUT', 'DYNBLOCKEDITOR', 'DYNMODE', 'ELLIPSE', 'ELLIPSEARC', 'ENGRAVETEXT',
   'ERASE', 'ETRANSMIT', 'EXPLODE', 'EXPORTALLPDF', 'EXTEND', 'FEEDBACK', 'FENCE', 'FIELD',
-  'FILLET', 'FILLETRAD', 'FIND', 'FLATTEN', 'GCCOINCIDENT', 'GCCOLLINEAR', 'GCCONCENTRIC',
+  'FILLET', 'FILLETRAD', 'FIND', 'FINGERBOX', 'FLATTEN', 'GCCOINCIDENT', 'GCCOLLINEAR', 'GCCONCENTRIC',
   'GCEQUAL', 'GCFIX', 'GCHORIZONTAL', 'GCODEOUT', 'GCPARALLEL', 'GCPERPENDICULAR', 'GCSMOOTH',
   'GCSYMMETRIC', 'GCTANGENT', 'GCVERTICAL', 'GEAR', 'GEOMCONSTRAINT', 'GEOMDOCTOR', 'GOTOURL',
   'GRADIENT', 'GRANULARUNDO', 'GRAPHSCR', 'GRID', 'GROUP', 'HATCH', 'HATCHLEAKS', 'HELP',

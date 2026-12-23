@@ -930,6 +930,38 @@
         "¿Un solo dibujo con muchas piezas? Divídelo primero con Dividir piezas (SPLITPARTS), guarda las piezas como archivos DXF y suelta esos archivos en Limpieza láser."
       ]
     },
+    "finger-joint-box": {
+      "title": "Caja con uniones de dedos para láser y CNC (FINGERBOX)",
+      "summary": "Cree las 5 o 6 placas de una caja con uniones de dedos a partir de su medida interior o exterior, el espesor del material, el ancho de corte (kerf) y el ancho de dedo. Las placas son contornos cerrados y compensados, dispuestos sin solaparse y listos para NEST y exportar a DXF.",
+      "keywords": [
+        "caja",
+        "unión de dedos",
+        "dedo",
+        "fingerbox",
+        "boxgen",
+        "láser",
+        "cnc",
+        "kerf",
+        "ancho de corte",
+        "contrachapado",
+        "mdf",
+        "tapa"
+      ],
+      "steps": [
+        "Abra Salida -> Generador cajas (o escriba FINGERBOX / BOXGEN).",
+        "Elija si la medida es la interior (el espacio dentro de la caja) o la exterior, e introduzca ancho (X), profundidad (Y) y altura (Z).",
+        "Introduzca el espesor del material, el ancho de corte (lo que elimina el haz láser o la fresa, p. ej. 0,15 mm para un láser CO2 en contrachapado de 3 mm) y el ancho de dedo. Cada borde recibe un número impar de dedos iguales cercanos a ese ancho; el resumen muestra los anchos reales.",
+        "Marque Con tapa para una caja cerrada de 6 placas o desmárquelo para una caja abierta de 5 placas. La vista previa se actualiza al escribir; un valor que no funciona se marca en rojo con un mensaje que indica qué cambiar.",
+        "Haga clic en Colocar en el lienzo →, mueva el ratón y haga clic para colocar las placas (OSNAP funciona, o escriba x,y). Esc o ‹ Volver al cuadro de diálogo vuelve con sus valores. Un Deshacer (Ctrl+Z) elimina todas las placas.",
+        "Las placas colocadas quedan seleccionadas: abra NEST para anidarlas en su hoja o exporte DXF/SVG para el láser."
+      ],
+      "tips": [
+        "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",
+        "Mida el ancho de corte con un corte de prueba: corte un cuadrado de 20 mm, mídalo y use 20 menos la medida obtenida. Una unión demasiado floja necesita más ancho de corte; una demasiado apretada, menos.",
+        "Para una fresadora CNC, añada alivios de esquina con Dog-bones (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
+        "Las placas son polilíneas cerradas en la capa actual."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "Flujo CNC / Láser: Limpiar → Alivios Dogbone → Ancho de corte → G-code (Preliminar)",
       "summary": "Prepara contornos cerrados de piezas para fresadora CNC, láser o plasma en cuatro pasos, simula la trayectoria y exporta G-code. Cada paso actúa sobre la selección o sobre todo el dibujo si no hay nada seleccionado.",

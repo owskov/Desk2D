@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Preview: Box Maker (`FINGERBOX`, Output → CNC, Laser & Nesting) generates the 5 or 6 plates of a finger-joint box for laser or CNC from inside or outside size, material thickness, kerf and finger width. The dialog shows a live preview and the outside and inside sizes. Invalid values get a message that jumps to the field. The plates are closed, kerf-compensated outlines laid out without overlap, placed on the canvas with a ghost and object snap, removed with one Undo and ready for 2D Nesting and DXF export.
+
+### Fixed
+
+- Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
+
 ## [1.0.0-beta.36] - 2026-12-23
 
 ### Changed

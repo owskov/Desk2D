@@ -1094,6 +1094,7 @@ export interface CommandActionResult {
     | 'dataLink'
     | 'nesting'
     | 'laserClean'
+    | 'fingerBox'
     | 'aiToLaser'
     | 'engrave'
     | 'superhatch'
