@@ -7767,10 +7767,16 @@ export function prepareAiForLaser(
     );
   }
   if (floatingIslandsAfter > 0) {
+    // With bridges already on, telling the user to enable them is no help: say the bridges could not hold these.
+    const bridging = options.floatingIslands === 'bridge';
     warnings.push(
       da
-        ? `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} falder ud ved skæring — aktivér "Auto stensil-broer" eller flyt øer til SCORE/ENGRAVE.`
-        : `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`,
+        ? bridging
+          ? `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} holdes ikke af de automatiske stensil-broer og falder ud ved skæring — se markeringerne, og flyt dem til SCORE/ENGRAVE eller tegn selv en bro.`
+          : `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} falder ud ved skæring — aktivér "Auto stensil-broer" eller flyt øer til SCORE/ENGRAVE.`
+        : bridging
+          ? `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} could not be held by the automatic stencil bridges and will drop out when cut — see the marked spots, and move them to SCORE/ENGRAVE or draw a bridge yourself.`
+          : `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`,
     );
   }
   if (narrowBridgesCount > 0) {

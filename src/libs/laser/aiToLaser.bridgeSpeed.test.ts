@@ -97,9 +97,25 @@ const GOLDEN: ReadonlyArray<readonly [string, string, string, number, number]> =
 const BUDGET_MS: Record<string, number> = { 'rows-60': 20_000, 'grid-260': 40_000, 'ring-150': 60_000, 'grid-400': 90_000 };
 
 const ID = /^[a-z]+_[0-9a-z]+_[0-9a-z]+$/;
+/**
+ * The one intended difference from beta.35 (User Test r1): with bridges on, the leftover-island warning no longer
+ * says to enable bridges. Map that sentence back to the beta.35 wording, so the hash still proves that everything
+ * else (geometry, bridges, statistics, other messages) is identical.
+ */
+const NEW_ISLAND_WARNING =
+  / could not be held by the automatic stencil bridges and will drop out when cut — see the marked spots, and move them to SCORE\/ENGRAVE or draw a bridge yourself\.$/;
+const OLD_ISLAND_WARNING = ' will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.';
 function canon(v: unknown): string {
   return JSON.stringify(v, (k, x) =>
-    k === 'id' ? undefined : typeof x === 'string' && ID.test(x) ? '<id>' : x instanceof Set || x instanceof Map ? [...x] : x,
+    k === 'id'
+      ? undefined
+      : typeof x === 'string'
+        ? ID.test(x)
+          ? '<id>'
+          : x.replace(NEW_ISLAND_WARNING, OLD_ISLAND_WARNING)
+        : x instanceof Set || x instanceof Map
+          ? [...x]
+          : x,
   );
 }
 async function sha256(s: string): Promise<string> {
@@ -130,6 +146,19 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
       expect(ms).toBeLessThan(budget);
     }, (heavy ? BUDGET_MS[fixture] : 5_000) * 3 + 30_000);
   }
+
+  it('with bridges on, leftover islands are reported as not held by the bridges, not as "enable bridges"', () => {
+    const fx = buildStencilFixture(specByName.get('grid-12')!);
+    for (const lang of ['en', 'da'] as const) {
+      const on = prepareAiForLaser(fx.doc, OPTION_SETS['ailaser-auto'](), null, lang);
+      expect(on.stats.floatingIslandsAfter).toBeGreaterThan(0);
+      const w = on.warnings.find((x) => /SCORE\/ENGRAVE/.test(x) && /(island|øer|ø )/.test(x))!;
+      expect(w).toMatch(lang === 'da' ? /holdes ikke af de automatiske stensil-broer/ : /could not be held by the automatic stencil bridges/);
+      expect(w).not.toMatch(/Auto stencil bridges|Auto stensil-broer/);
+    }
+    const off = prepareAiForLaser(fx.doc, { ...OPTION_SETS['ailaser-auto'](), floatingIslands: 'warn' });
+    expect(off.warnings.some((x) => x.includes('enable "Auto stencil bridges"'))).toBe(true);
+  });
 
   it('reports progress up to the end, with most of the range in the bridge step', () => {
     const fx = buildStencilFixture(specByName.get('m-grid-16')!);
