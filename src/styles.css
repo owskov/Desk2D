@@ -1083,9 +1083,14 @@ body {
   width: max-content;
   max-width: calc(100% - 24px);
 }
-.canvas-banner-stack.split-vports {
+.canvas-banner-stack.split-vports,
+.canvas-banner-stack.dock-bottom {
   top: auto;
   bottom: 10px;
+}
+/* FILLET: the picked line runs under the top place, so the instruction waits at the bottom. */
+.dock-bottom > .drafting-prompt.fillet-prompt:only-child {
+  transform: translateY(8px);
 }
 
 .canvas-command-banner {
