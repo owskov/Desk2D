@@ -338,6 +338,8 @@
   "AI agent disconnected": "AI-agent afbrudt",
   "AI agent working": "AI-agent arbejder",
   "AI Chat": "AI-chat",
+  "AI Script": "AI-script",
+  "Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)": "Beskriv et script med dine egne ord: en lokal AI skriver det i Script Console, du kontrollerer det og klikker på Kør (AISCRIPT)",
   "AI Chat (AICHAT)": "AI-chat (AICHAT)",
   "AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.": "AI-chat er eksperimentel. Slå Preview til, og vælg AI i topbjælken. Din valgte AI-klient kan modtage tekst, billeder og tegningsdata.",
   "AI client": "AI-klient",
@@ -4393,5 +4395,17 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punkt. Klik på en linje, polylinje, bue, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markér kildeobjekt(er) og en gyldig stikurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Mønsteret findes ikke længere.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer).",
+  "Command-line input, one command per line — exactly what you would type. No loops or variables.": "Input til kommandolinjen, én kommando pr. linje – præcis det, du ville skrive. Ingen løkker eller variabler.",
+  "Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).": "Klassisk CAD-LISP: løkker, beregninger og dine egne kommandoer med (defun c:NAME …).",
+  "Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.": "Almindelig JavaScript med et cad.*-API. Kører isoleret: ingen internet, filer eller andre data. Stopper efter 10 s.",
+  "Run LISP": "Kør LISP",
+  "Run JavaScript": "Kør JavaScript",
+  "Row of 6 holes": "Række med 6 huller",
+  "Rectangle + circle": "Rektangel + cirkel",
+  "Bolt circle": "Boltcirkel",
+  "New command: number selected holes": "Ny kommando: nummerér valgte huller",
+  "Flange with 6 holes": "Flange med 6 huller",
+  "Number selected holes": "Nummerér valgte huller",
+  "Example \"{name}\" inserted. Press {run}.": "Eksemplet »{name}« er indsat. Klik på {run}."
 }

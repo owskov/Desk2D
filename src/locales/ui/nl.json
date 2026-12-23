@@ -4356,5 +4356,19 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Geen curve op dat punt — klik op een lijn, polylijn, boog, cirkel of spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecteer bronobject(en) en een geldige padcurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: De reeks bestaat niet meer.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items).",
+  "Command-line input, one command per line — exactly what you would type. No loops or variables.": "Opdrachtregelinvoer, één opdracht per regel – precies wat u zou typen. Geen lussen of variabelen.",
+  "Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).": "Klassieke CAD-LISP: lussen, berekeningen en uw eigen opdrachten met (defun c:NAME …).",
+  "Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.": "Gewoon JavaScript met een cad.*-API. Draait geïsoleerd: geen internet, bestanden of andere gegevens. Stopt na 10 s.",
+  "Run LISP": "LISP uitvoeren",
+  "Run JavaScript": "JavaScript uitvoeren",
+  "Row of 6 holes": "Rij van 6 gaten",
+  "Rectangle + circle": "Rechthoek + cirkel",
+  "Bolt circle": "Boutcirkel",
+  "New command: number selected holes": "Nieuwe opdracht: geselecteerde gaten nummeren",
+  "Flange with 6 holes": "Flens met 6 gaten",
+  "Number selected holes": "Geselecteerde gaten nummeren",
+  "Example \"{name}\" inserted. Press {run}.": "Voorbeeld ‘{name}’ ingevoegd. Klik op {run}.",
+  "AI Script": "AI-script",
+  "Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)": "Beschrijf een script in uw eigen woorden: een lokale AI schrijft het in de scriptconsole, u controleert het en klikt op Uitvoeren (AISCRIPT)"
 }

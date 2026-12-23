@@ -280,6 +280,14 @@ function isDottedPair(v: LispValue): v is LispDottedPair {
   return typeof v === 'object' && v !== null && '__pair' in v;
 }
 
+/**
+ * Commands whose first prompt is "Select objects:". Only for these does a selection keyword typed right after the
+ * command (P, L, ALL, or a selection set in LISP) replace the PICKFIRST objects; elsewhere such a letter can be an option (PDFCLIP P = page).
+ */
+export const OBJECTS_FIRST_COMMANDS: ReadonlySet<string> = new Set([
+  'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MIRROR', 'ERASE', 'STRETCH', 'ARRAY', 'CHPROP', 'CHANGE', 'EXPLODE',
+]);
+
 function isSelectionSet(v: LispValue): v is LispSelectionSet {
   return typeof v === 'object' && v !== null && '__ss' in v;
 }
@@ -1315,7 +1323,15 @@ function runLispCommand(args: LispValue[], ctx: RuntimeCtx): LispValue {
         ctx.activeCmd = res.nextState;
         continue;
       }
-      const res = startCommand(resolvedCmd, ctx.doc, ctx.selection);
+      let res = startCommand(resolvedCmd, ctx.doc, ctx.selection);
+      // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the code passes its
+      // own selection right after the command name (`(command "MOVE" ss "" p1 p2)`), ask for it instead.
+      if (ctx.selection.size > 0 && OBJECTS_FIRST_COMMANDS.has(resolvedCmd) && res.nextState?.mode !== 'SELECT' && ai + 1 < args.length) {
+        const nxt = args[ai + 1];
+        if (isSelectionSet(nxt) || (typeof nxt === 'string' && ctx.doc.entities.some((e) => e.id === nxt))) {
+          res = startCommand(resolvedCmd, ctx.doc, new Set<string>());
+        }
+      }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyCmdResult(res, ctx, resolvedCmd);
       ctx.activeCmd = res.nextState;

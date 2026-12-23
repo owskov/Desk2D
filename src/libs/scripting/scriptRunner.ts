@@ -24,6 +24,7 @@ import {
   LispEnv,
   runAutoLisp,
   UndoControlMode,
+  OBJECTS_FIRST_COMMANDS,
 } from './lisp';
 
 export interface CadScriptResult {
@@ -924,7 +925,21 @@ export function runCadScript(
         commandsExecuted++;
         continue;
       }
-      const res = startCommand(cmdName, currentDoc, selection);
+      let res = startCommand(cmdName, currentDoc, selection);
+      // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the script names its
+      // own selection right after the command (`MOVE P`, `ERASE L`, `COPY ALL`), ask for it instead.
+      const nextSel = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+      if (
+        selection.size > 0 &&
+        OBJECTS_FIRST_COMMANDS.has(cmdName) &&
+        res.nextState?.mode !== 'SELECT' &&
+        nextSel &&
+        !nextSel.quoted &&
+        !nextSel.isLisp &&
+        /^(P|PREVIOUS|L|LAST|ALL)$/i.test(nextSel.value.trim())
+      ) {
+        res = startCommand(cmdName, currentDoc, new Set<string>());
+      }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyResult(res, cmdName);
       if (unknown) {

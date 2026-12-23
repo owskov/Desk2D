@@ -4356,5 +4356,19 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No hay ninguna curva en ese punto — haga clic en una línea, polilínea, arco, círculo o spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Seleccione los objetos de origen y una curva de camino válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: La matriz ya no existe.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz actualizada ({count} elementos)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz actualizada ({count} elementos).",
+  "Command-line input, one command per line — exactly what you would type. No loops or variables.": "Entrada de la línea de comandos, un comando por línea: exactamente lo que escribiría. Sin bucles ni variables.",
+  "Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).": "LISP de CAD clásico: bucles, cálculos y sus propios comandos con (defun c:NAME …).",
+  "Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.": "JavaScript normal con una API cad.*. Se ejecuta aislado: sin internet, archivos ni otros datos. Se detiene tras 10 s.",
+  "Run LISP": "Ejecutar LISP",
+  "Run JavaScript": "Ejecutar JavaScript",
+  "Row of 6 holes": "Fila de 6 agujeros",
+  "Rectangle + circle": "Rectángulo + círculo",
+  "Bolt circle": "Círculo de pernos",
+  "New command: number selected holes": "Nuevo comando: numerar los agujeros seleccionados",
+  "Flange with 6 holes": "Brida con 6 agujeros",
+  "Number selected holes": "Numerar los agujeros seleccionados",
+  "Example \"{name}\" inserted. Press {run}.": "Ejemplo «{name}» insertado. Pulse {run}.",
+  "AI Script": "Script con IA",
+  "Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)": "Describa un script con sus propias palabras: una IA local lo escribe en la consola de scripts, usted lo revisa y pulsa Ejecutar (AISCRIPT)"
 }

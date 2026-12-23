@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "507912f29f60dd707f4b8bcd0da7086dc86afe12d7cd9b0372b9ec98b832a7e4",
-    "featureRegistry.ts": "04ec93d33acaaa134abc9cbcbd4c3a809af040a1ff8f8cc9aa97cc98efc300c7"
+    "commands.ts": "3035215147b91f6eb5d38e758d523f2c2ed3d9c76a063e1e0fe76c4ddaf8160a",
+    "featureRegistry.ts": "0e3fed7cc336469d15f649e8019b7699c122fadd60f48e318b13ddb607e76180"
   },
   "cleanGroups": [
     {
@@ -128,11 +128,11 @@
       "previewCommands": []
     }
   ],
-  "generatedAt": "2026-12-22T00:17:24.618Z",
+  "generatedAt": "2026-12-23T02:44:56.494Z",
   "totals": {
-    "declared": 294,
+    "declared": 295,
     "v1Active": 292,
-    "v2Active": 294,
+    "v2Active": 295,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -145,10 +145,10 @@
       "layers": 16,
       "file": 34,
       "parametric": 24,
-      "express": 21
+      "express": 22
     },
     "byMaturity": {
-      "L0": 2,
+      "L0": 3,
       "L1": 237,
       "L2": 32,
       "L3": 23
@@ -6237,6 +6237,33 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L0",
+        "l1Engine": false,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "AISCRIPT",
+      "aliases": [
+        "SCRIPTAI"
+      ],
+      "label": "AI Script",
+      "category": "express",
+      "v1Active": false,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"

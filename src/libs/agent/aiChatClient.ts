@@ -170,6 +170,16 @@ export function loadAiSettings(defaultVoiceLang?: string): AiAssistantSettings {
   }
 }
 
+/** True once the user has saved AI provider settings in AI Chat or the Script Console on this computer. */
+export function hasStoredAiSettings(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return Boolean(window.localStorage.getItem(SETTINGS_STORAGE_KEY));
+  } catch {
+    return false;
+  }
+}
+
 export function saveAiSettings(settings: AiAssistantSettings): void {
   if (typeof window === 'undefined') return;
   try {
@@ -284,6 +294,61 @@ interface OpenAiChatResponse {
     };
   }>;
   error?: { message?: string };
+}
+
+export type ChatCompletionMessage = OpenAiMessage;
+export type ChatCompletionReply = NonNullable<NonNullable<OpenAiChatResponse['choices']>[number]['message']>;
+
+/**
+ * One POST to an OpenAI-compatible `/chat/completions` endpoint. Shared by AI Chat and the Script
+ * Console's AI script help so both use the same provider settings, key handling and error texts.
+ */
+export async function requestChatCompletion(opts: {
+  baseUrl: string;
+  model: string;
+  messages: readonly ChatCompletionMessage[];
+  tools?: unknown[];
+  temperature?: number;
+  apiKey?: string;
+  signal?: AbortSignal;
+  fetchImpl?: typeof fetch;
+}): Promise<ChatCompletionReply> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (opts.apiKey?.trim()) headers.Authorization = `Bearer ${opts.apiKey.trim()}`;
+  const fetcher = opts.fetchImpl ?? fetch;
+  const resp = await fetcher(`${opts.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      model: opts.model,
+      messages: opts.messages,
+      ...(opts.tools ? { tools: opts.tools, tool_choice: 'auto' } : {}),
+      temperature: opts.temperature ?? 0.2,
+    }),
+    signal: opts.signal,
+  });
+
+  if (!resp.ok) {
+    const errBody = await resp.text().catch(() => '');
+    let errDetail = errBody.slice(0, 300);
+    try {
+      const parsedErr = JSON.parse(errBody) as { error?: { message?: string } };
+      if (parsedErr.error?.message) errDetail = parsedErr.error.message;
+    } catch {
+      // use raw snippet
+    }
+    throw new Error(`AI endpoint HTTP ${resp.status}: ${errDetail || resp.statusText}`);
+  }
+
+  const payload = (await resp.json()) as OpenAiChatResponse;
+  if (payload.error?.message) {
+    throw new Error(payload.error.message);
+  }
+  const msg = payload.choices?.[0]?.message;
+  if (!msg) {
+    throw new Error('AI endpoint returned an empty response (no choices).');
+  }
+  return msg;
 }
 
 export interface RunAiTurnOptions {
@@ -419,51 +484,19 @@ export async function runAiAssistantTurn(options: RunAiTurnOptions): Promise<Run
     messages.push({ role: 'user', content: options.userPrompt });
   }
 
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-  };
-  if (options.apiKey?.trim()) {
-    headers.Authorization = `Bearer ${options.apiKey.trim()}`;
-  }
-
-  const fetcher = options.fetchImpl ?? fetch;
   const maxRounds = Math.max(1, Math.min(12, options.maxToolRounds ?? 8));
   const toolTraces: AiToolTrace[] = [];
 
   for (let round = 0; round < maxRounds; round++) {
-    const resp = await fetcher(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model,
-        messages,
-        tools,
-        tool_choice: 'auto',
-        temperature: 0.2,
-      }),
+    const msg = await requestChatCompletion({
+      baseUrl,
+      model,
+      messages,
+      tools,
+      apiKey: options.apiKey,
       signal: options.signal,
+      fetchImpl: options.fetchImpl,
     });
-
-    if (!resp.ok) {
-      const errBody = await resp.text().catch(() => '');
-      let errDetail = errBody.slice(0, 300);
-      try {
-        const parsedErr = JSON.parse(errBody) as { error?: { message?: string } };
-        if (parsedErr.error?.message) errDetail = parsedErr.error.message;
-      } catch {
-        // use raw snippet
-      }
-      throw new Error(`AI endpoint HTTP ${resp.status}: ${errDetail || resp.statusText}`);
-    }
-
-    const payload = (await resp.json()) as OpenAiChatResponse;
-    if (payload.error?.message) {
-      throw new Error(payload.error.message);
-    }
-    const msg = payload.choices?.[0]?.message;
-    if (!msg) {
-      throw new Error('AI endpoint returned an empty response (no choices).');
-    }
 
     const rawCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     if (rawCalls.length === 0) {

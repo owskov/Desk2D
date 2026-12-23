@@ -4402,5 +4402,19 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH：该点处没有曲线——请单击直线、多段线、圆弧、圆或样条曲线。",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH：请选择源对象和有效的路径曲线。",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT：该阵列已不存在。",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。"
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。",
+  "Command-line input, one command per line — exactly what you would type. No loops or variables.": "命令行输入，每行一条命令，与您手动输入的完全相同。不支持循环或变量。",
+  "Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).": "经典 CAD LISP：循环、计算，以及用 (defun c:NAME …) 定义您自己的命令。",
+  "Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.": "带有 cad.* API 的普通 JavaScript。隔离运行：无法访问互联网、文件或其他数据。10 秒后停止。",
+  "Run LISP": "运行 LISP",
+  "Run JavaScript": "运行 JavaScript",
+  "Row of 6 holes": "一排 6 个孔",
+  "Rectangle + circle": "矩形 + 圆",
+  "Bolt circle": "螺栓孔圆",
+  "New command: number selected holes": "新命令：为所选孔编号",
+  "Flange with 6 holes": "带 6 个孔的法兰",
+  "Number selected holes": "为所选孔编号",
+  "Example \"{name}\" inserted. Press {run}.": "已插入示例“{name}”。请点击{run}。",
+  "AI Script": "AI 脚本",
+  "Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)": "用您自己的话描述脚本：本地 AI 会在脚本控制台中编写它，您检查后点击“运行”（AISCRIPT）"
 }

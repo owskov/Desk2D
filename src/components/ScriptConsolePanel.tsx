@@ -15,12 +15,38 @@ import {
   type UndoControlMode,
 } from '@scripting/index';
 import { useUiI18n } from './UiLanguageContext';
+import { trBi } from '@core/i18n';
+
+// AI script help (AISCRIPT) exists only in builds with AI support; the browser edition compiles it out.
+const SCRIPT_AI_COMPILED =
+  (typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) ||
+  (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true);
+const ScriptAiAssist = SCRIPT_AI_COMPILED ? React.lazy(() => import('./ScriptAiAssist')) : null;
 
 export type ScriptLang = 'lisp' | 'scr' | 'js';
+
+/** Set while the editor holds code written by AI script help (AISCRIPT). */
+export interface ScriptAiMeta {
+  /** What the editor held before the suggestion: Discard restores it. */
+  previous: ScriptBuffer;
+  /** The user's own description. */
+  request: string;
+  explanation: string;
+  risks: Array<{ id: string; detail: string }>;
+  otherLanguage?: string;
+  /** The user changed the AI's code by hand: the explanation describes the original suggestion. */
+  edited?: boolean;
+  /** The language the user asked in, when the AI answered in this tab's language instead. */
+  movedFrom?: ScriptLang;
+  fixedError?: boolean;
+  /** Shown as a suggestion, not run yet. */
+  pending: boolean;
+}
 
 export interface ScriptBuffer {
   code: string;
   fileName?: string;
+  ai?: ScriptAiMeta;
 }
 
 type UndoMeta = { undoGroupStarts?: number[]; undoMarks?: number[]; undoControl?: UndoControlMode; undoAuto?: boolean };
@@ -64,6 +90,10 @@ export interface ScriptConsolePanelProps {
   onOpenHelp: (articleId: string) => void;
   /** `forResult`: closed to show a script result (narrow screens), not by the user. */
   onClose: (forResult?: boolean) => void;
+  /** Show AI script help (desktop, Preview features and AI enabled). */
+  aiAssist?: boolean;
+  /** Increases each time AISCRIPT is started. */
+  aiOpenSignal?: number;
 }
 
 export function commitScriptMutationAndReportSuccess(params: {
@@ -78,6 +108,10 @@ export function commitScriptMutationAndReportSuccess(params: {
   onCommitDoc: ScriptConsolePanelProps['onCommitDoc'];
   onUpdateUndoMeta: ScriptConsolePanelProps['onUpdateUndoMeta'];
   onRunSuccess?: () => void;
+  /** AI-written code: the whole run is ONE undo step, whatever UNDO commands or settings the code uses. */
+  singleUndoStep?: boolean;
+  /** Needed with `singleUndoStep`: the drawing before the run. */
+  baseDoc?: CadDocument;
 }): void {
   const {
     hasError,
@@ -91,8 +125,24 @@ export function commitScriptMutationAndReportSuccess(params: {
     onCommitDoc,
     onUpdateUndoMeta,
     onRunSuccess,
+    singleUndoStep,
+    baseDoc,
   } = params;
   const notifySuccess = hasError ? undefined : onRunSuccess;
+  if (singleUndoStep) {
+    // Ignore the script's own undo stacks and marks: commit the end result as one step on the host history.
+    if (docChanged || (hostHistoryMutated && baseDoc !== undefined && nextDoc !== baseDoc)) {
+      onCommitDoc(() => nextDoc, true, {
+        preFinalized: true,
+        onOutcome: (applied, rejected) => {
+          if (applied && !rejected) notifySuccess?.();
+        },
+      });
+      return;
+    }
+    notifySuccess?.();
+    return;
+  }
   if (hostHistoryMutated && undoStack && redoStack) {
     onApplyScriptHistory(nextDoc, undoStack, redoStack, undoMeta, (applied, rejected) => {
       if (applied && !rejected) notifySuccess?.();
@@ -113,6 +163,7 @@ export function commitScriptMutationAndReportSuccess(params: {
   notifySuccess?.();
 }
 
+/** `intro` (the hint under the tabs) and `run` are English catalog keys: show them with `tr()`. */
 export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; help: string; intro: string; run: string }> = {
   scr: {
     tab: 'Script (.scr)',
@@ -137,6 +188,7 @@ export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; he
   },
 };
 
+/** Each `label` is an English catalog key: show it with `tr()`. */
 export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: string }>> = {
   scr: [
     {
@@ -225,8 +277,9 @@ function errorLineOf(msg: string): number | null {
 }
 
 export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => {
-  const { tr } = useUiI18n();
+  const { tr, trFmt } = useUiI18n();
   const { lang, buffers, doc, selectedIds } = props;
+  const aiOn = Boolean(props.aiAssist && ScriptAiAssist);
   const buf = buffers[lang];
   const info = SCRIPT_LANG_INFO[lang];
   // Output belongs to the language that produced it: a JavaScript result that arrives after switching to the
@@ -244,6 +297,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const [jsBusy, setJsBusy] = useState(false);
   const [startupNames, setStartupNames] = useState<string[]>(() => readStartupLisp().map((f) => f.name));
   const [startupMsg, setStartupMsg] = useState<string | null>(null);
+  const { lang: uiLang } = useUiI18n();
+  // The last failed run of AI code, so the error can go back to the AI with one click.
+  const [aiError, setAiError] = useState<{ lang: ScriptLang; message: string; drawingChanged: boolean } | null>(null);
+  const buffersRef = useRef(buffers);
+  buffersRef.current = buffers;
   const taRef = useRef<HTMLTextAreaElement>(null);
   const pendingFile = useRef<{ lang: ScriptLang; buffer: ScriptBuffer } | null>(null);
   useLayoutEffect(() => {
@@ -323,24 +381,32 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const inStartup = isInStartup(startupName);
 
   // `fileName` null = a new unnamed buffer (e.g. an example), so it never overwrites a startup copy of the previous file.
-  const setCode = (code: string, fileName: string | null | undefined = buf.fileName) =>
-    props.onBufferChange(lang, { code, fileName: fileName ?? undefined });
+  // Editing AI code keeps it marked as AI code (one undo step, no file actions); an example replaces it.
+  const setCode = (code: string, fileName: string | null | undefined = buf.fileName, keepAi = true) =>
+    props.onBufferChange(lang, {
+      code,
+      fileName: fileName ?? undefined,
+      ...(keepAi && buf.ai ? { ai: code === buf.code ? buf.ai : { ...buf.ai, edited: true } } : {}),
+    });
 
-  const focusLine = (line: number | null) => {
+  const focusLine = (line: number | null, focus = true) => {
     const ta = taRef.current;
     if (!ta || !line) return;
     const [s, e] = lineRange(ta.value, line);
-    ta.focus();
+    if (focus) ta.focus();
     ta.setSelectionRange(s, e);
     const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
     ta.scrollTop = Math.max(0, (line - 3) * lh);
   };
 
-  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current) => {
+  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current, drawingChanged = false) => {
     setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    const aiCode = Boolean(buffersRef.current[forLang].ai);
+    if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
-    // Only mark the error line when that language's code is the one in the editor.
-    if (forLang === langNowRef.current) focusLine(errorLineOf(msg));
+    // Only mark the error line when that language's code is the one in the editor. For AI code the keyboard
+    // goes to "Send error to AI" instead, so Ctrl+Z undoes the drawing rather than editor text.
+    if (forLang === langNowRef.current) focusLine(errorLineOf(msg), !aiCode);
   };
 
   /** Scripts change Model Space geometry: refuse in Paper Space with a 1-step remedy (same rule as the command line). */
@@ -370,9 +436,40 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
   };
 
+  /** A run of AI code: the suggestion counts as approved, and an old AI error no longer applies. */
+  const markAiRun = () => {
+    if (!buf.ai) return;
+    if (aiError?.lang === lang) setAiError(null);
+    if (buf.ai.pending) props.onBufferChange(lang, { ...buf, ai: { ...buf.ai, pending: false } });
+  };
+
+  /** File, export and UNDO requests from AI code are listed instead of carried out. */
+  const runHostActionsFor = (
+    actions: Array<{ action: string; doc?: CadDocument; keepDirty?: boolean }>,
+    aiCode: boolean,
+    lines: OutputLine[],
+  ) => {
+    if (!aiCode) {
+      for (const ha of actions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
+      return;
+    }
+    if (!actions.length) return;
+    const names = [...new Set(actions.map((a) => a.action.replace(/^command:/, '').toUpperCase()))].join(', ');
+    lines.push({
+      kind: 'info',
+      text: trBi(
+        `Skipped for an AI script: ${names}. Run it yourself if you need it.`,
+        `Sprunget over for et AI-script: ${names}. Kør det selv, hvis du har brug for det.`,
+        uiLang,
+      ),
+    });
+  };
+
   // LISP and .scr guard Paper Space per command in their engines (PLOT, -LAYER, MSPACE… still work on a layout).
   const runLisp = (codeOverride?: string, label = 'LISP') => {
     const code = codeOverride ?? buf.code;
+    const aiCode = Boolean(buf.ai);
+    markAiRun();
     const res = runAutoLisp(code, doc, props.lispEnv, props.hostHistory, { selection: selectedIds });
     if (res.error) {
       reportError(codeOverride ? `${label}: ${res.error}` : res.error, res.output);
@@ -393,14 +490,16 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       onCommitDoc: props.onCommitDoc,
       onUpdateUndoMeta: props.onUpdateUndoMeta,
       onRunSuccess: props.onRunSuccess,
+      singleUndoStep: aiCode,
+      baseDoc: doc,
     });
     const cmdMap: Record<string, string> = {};
     for (const c of res.registeredCommands) cmdMap[c.toUpperCase()] = c;
     props.onRegisterLispCommands(cmdMap, res.env as Map<string, unknown>);
     const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
-    for (const ha of hostActions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
     const diff = diffDrawing(doc, res.doc);
     const lines: OutputLine[] = res.output.map((t) => ({ kind: 'info', text: t }));
+    runHostActionsFor(hostActions, aiCode, lines);
     lines.push({ kind: 'ok', text: `${label} finished: ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` });
     const registered = res.registeredCommands.map((c) => c.toUpperCase());
     if (registered.length) {
@@ -428,7 +527,10 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const runNewCommand = (name: string) => runLisp(`(c:${name})`, name);
 
   const runScr = () => {
+    const aiCode = Boolean(buf.ai);
+    markAiRun();
     const res = runCadScript(buf.code, doc, props.hostHistory, props.lispEnv, selectedIds, props.aliases);
+    const skipped: OutputLine[] = [];
     const undoMeta = res.undoMetaMutated
       ? { undoGroupStarts: res.undoGroupStarts, undoMarks: res.undoMarks, undoControl: res.undoControl, undoAuto: res.undoAuto }
       : undefined;
@@ -445,6 +547,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         onCommitDoc: props.onCommitDoc,
         onUpdateUndoMeta: props.onUpdateUndoMeta,
         onRunSuccess: props.onRunSuccess,
+        singleUndoStep: aiCode,
+        baseDoc: doc,
       });
       if (res.lispEnv) {
         const cmdMap: Record<string, string> = {};
@@ -452,12 +556,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         props.onRegisterLispCommands(cmdMap, res.lispEnv as Map<string, unknown>);
       }
       const hostActions = res.requestedHostActions ?? (res.requestedActions ?? []).map((a) => ({ action: a, doc: res.doc, keepDirty: false }));
-      for (const ha of hostActions) props.onRunHostAction(ha.action, ha.doc, ha.keepDirty);
+      runHostActionsFor(hostActions, aiCode, skipped);
     }
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
       const errText = `${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`;
-      reportError(errText, res.logs.slice(-6));
+      reportError(errText, [...res.logs.slice(-6), ...skipped.map((l) => l.text)], langNowRef.current, res.commandsExecuted > 0 && res.doc !== doc);
       // Partial result before the error: show it. On narrow screens the dock steps aside like after a
       // successful run, so the error also goes to the command log where it stays readable.
       const touched = [...diff.created, ...diff.changedIds];
@@ -471,6 +575,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const lines: OutputLine[] = [
       { kind: 'ok', text: `Script finished: ${res.commandsExecuted} command(s), ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` },
       ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
+      ...skipped,
     ];
     setOutput(lines);
     props.onLog([lines[0].text]);
@@ -483,6 +588,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       reportError(ps);
       return;
     }
+    markAiRun();
     const jobId = ++jobRef.current;
     const snapDoc = doc;
     jsAbortRef.current?.abort();
@@ -519,6 +625,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         }
         const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
         const succeed = (resultDoc: CadDocument) => {
+          if (mountedRef.current) setAiError((e) => (e?.lang === 'js' ? null : e));
           if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }], 'js');
           props.onLog([summary]);
           props.onRunSuccess?.();
@@ -630,6 +737,40 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     setStartupMsg(`"${startupName}" now loads in every drawing (its commands only — it never changes a drawing on open).`);
   };
 
+  const applyAiProposal = (target: ScriptLang, code: string, meta: Omit<ScriptAiMeta, 'previous' | 'pending'>) => {
+    const current = buffersRef.current[target];
+    // Discard goes back to what the user had before AI started, also after "Send error to AI". Once the user
+    // has changed the code by hand, that edited code is their work: a new suggestion can be discarded back to it.
+    const previous = current.ai && !current.ai.edited ? current.ai.previous : { code: current.code, fileName: current.fileName };
+    props.onBufferChange(target, { code, ai: { ...meta, previous, pending: true } });
+    setAiError((e) => (e?.lang === target ? null : e));
+    if (target !== langNowRef.current) {
+      prevLangRef.current = target;
+      props.onLangChange(target);
+    }
+    if (target === 'lisp') {
+      setNewCommands([]);
+      setStartupMsg(null);
+    }
+    setOutput([{ kind: 'info', text: trBi('AI suggestion is in the editor. Check it, then click Run, Edit or Discard.', 'AI-forslaget står i editoren. Kontrollér det, og klik så på Kør, Ret eller Kassér.', uiLang) }], target);
+  };
+  // Edit keeps the suggestion open (Run / Discard stay available) and puts the cursor in the code.
+  const editAiProposal = () => {
+    const ta = taRef.current;
+    if (ta) {
+      ta.focus();
+      ta.setSelectionRange(0, 0);
+      ta.scrollTop = 0;
+    }
+  };
+  const discardAiProposal = () => {
+    if (!buf.ai) return;
+    props.onBufferChange(lang, buf.ai.previous);
+    if (aiError?.lang === lang) setAiError(null);
+    setOutput([{ kind: 'info', text: trBi('AI suggestion discarded. Your earlier code is back.', 'AI-forslaget er kasseret. Din tidligere kode er tilbage.', uiLang) }]);
+    taRef.current?.focus({ preventScroll: true });
+  };
+
   return (
     <aside
       className="cad-dock-panel right-dock script-dock"
@@ -671,7 +812,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             </button>
           ))}
         </div>
-        <p className="prop-hint script-intro">{info.intro}</p>
+        <p className="prop-hint script-intro">{tr(info.intro)}</p>
         <div className="mini-row script-toolbar">
           <button type="button" className="mini-btn" onClick={() => fileRef.current?.click()} data-testid="script-load">
             {tr("Load…")}
@@ -694,23 +835,43 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             onChange={(e) => {
               const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
               if (ex) {
-                setCode(ex.code, null);
+                setCode(ex.code, null, false);
                 if (lang === 'lisp') {
                   setNewCommands([]);
                   setStartupMsg(null);
                 }
-                setOutput([{ kind: 'info', text: `Example "${ex.label}" inserted. Press ${info.run}.` }]);
+                setOutput([{ kind: 'info', text: trFmt('Example "{name}" inserted. Press {run}.', { name: tr(ex.label), run: tr(info.run) }) }]);
               }
             }}
           >
             <option value="">{tr("Example…")}</option>
             {SCRIPT_EXAMPLES[lang].map((ex, i) => (
               <option key={ex.label} value={i}>
-                {ex.label}
+                {tr(ex.label)}
               </option>
             ))}
           </select>
         </div>
+        {aiOn && ScriptAiAssist && (
+          <React.Suspense fallback={null}>
+            <ScriptAiAssist
+              lang={lang}
+              buffer={buf}
+              doc={doc}
+              selectedIds={selectedIds}
+              openSignal={props.aiOpenSignal ?? 0}
+              busy={jsBusy}
+              lastError={aiError}
+              onProposal={applyAiProposal}
+              onRun={() => {
+                if (!jsBusy) run();
+              }}
+              onEdit={editAiProposal}
+              onDiscard={discardAiProposal}
+              onOpenHelp={props.onOpenHelp}
+            />
+          </React.Suspense>
+        )}
         {buf.fileName && <div className="prop-hint script-file-name">{tr("File:")} {buf.fileName}</div>}
         <div className="script-editor">
           <div className="script-gutter" ref={gutterRef} aria-hidden="true">
@@ -749,8 +910,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           </label>
           <span className="prop-hint" data-testid="script-selection-info">
             {selCount
-              ? `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`
-              : 'Nothing selected (select objects first if the code should work on them).'}
+              ? trBi(
+                  `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`,
+                  `${selCount} valgt${selCount === 1 ? '' : 'e'} objekt${selCount === 1 ? '' : 'er'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'bruges af MOVE/ERASE …'}`,
+                  uiLang,
+                )
+              : trBi('Nothing selected (select objects first if the code should work on them).', 'Intet valgt (vælg objekter først, hvis koden skal arbejde på dem).', uiLang)}
           </span>
         </div>
         <div className="mini-row">
@@ -764,7 +929,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               : 'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.'}
             onClick={run}
           >
-            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : info.run}
+            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : tr(info.run)}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>
