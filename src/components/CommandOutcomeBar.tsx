@@ -55,6 +55,11 @@ function withoutCmdPrefix(text: string, cmd: string): string {
   return m ? text.slice(cmd.length + m[0].length) : text;
 }
 
+/** The bar's own icon already shows ⚠ for a warning: the summary must not repeat it ("⚠ … ⚠ Left in the drawing"). */
+export function withoutRepeatedWarnSign(text: string, tone: CommandOutcomeBanner['tone']): string {
+  return tone === 'warn' ? text.replace(/\s*⚠\uFE0F?\s*/g, ' ').trim() : text;
+}
+
 /**
  * Compact, non-focus-stealing feedback strip anchored above the Command Line.
  * Replaces silent "black box" execution for OVERKILL, PURGE, JOIN, FLATTEN, BURST, AUDIT, etc.
@@ -128,7 +133,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         </span>
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
-        <span className="command-outcome-summary">{withoutCmdPrefix(commandHistoryLine(outcome.summary, lang), outcome.cmd)}</span>
+        <span className="command-outcome-summary">{withoutRepeatedWarnSign(withoutCmdPrefix(commandHistoryLine(outcome.summary, lang), outcome.cmd), outcome.tone)}</span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
             <button
