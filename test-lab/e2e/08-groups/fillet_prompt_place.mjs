@@ -48,6 +48,19 @@ export default {
         }
         return false;
       };
+      // Visible marking: overlay-canvas ink (alpha) around a world point, read from the actual pixels.
+      const ink = async (wx, wy) => {
+        const pos = await worldToPagePoint(page, wx, wy);
+        return page.evaluate(([x, y]) => {
+          const canvas = document.querySelector('[data-testid="cad-overlay-canvas"]');
+          const r = canvas.getBoundingClientRect();
+          const sx = canvas.width / r.width, sy = canvas.height / r.height;
+          const data = canvas.getContext('2d').getImageData(Math.round((x - r.left) * sx) - 2, Math.round((y - r.top) * sy) - 2, 5, 5).data;
+          let max = 0;
+          for (let i = 3; i < data.length; i += 4) max = Math.max(max, data[i]);
+          return max;
+        }, [pos.x, pos.y]);
+      };
       try {
         await ctx.startBlankViaRibbon(page);
         for (const input of ['LINE', '0,0', '150,0', '150,100', '0,100', 'C']) await ctx.submitCli(page, input);
@@ -74,6 +87,7 @@ export default {
           await park();
           await shot('2-top-edge-picked');
           assert(!(await covers(...topEdge)), 'The instruction covers the picked top edge');
+          assert(await ink(30, 100) > 0 && await ink(0, 30) === 0, 'The picked top edge is not marked (or the unpicked left edge is)');
           assert(/second line/i.test(await prompt.innerText()), 'Missing second-line instruction');
           return 'the top place covered the top edge; after the pick the instruction leaves it visible';
         });
@@ -89,6 +103,7 @@ export default {
           await park();
           await shot('3-first-corner');
           assert(await page.getByTestId('canvas-banner-stack').getAttribute('data-fillet-slot') === null, 'The instruction did not return to its top place');
+          assert(await ink(75, 100) === 0, 'The marking stayed after the pair was done');
           return `arc R${arcs[0].radius}; instruction back at the top for the next pair`;
         });
 

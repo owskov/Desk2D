@@ -1215,6 +1215,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
     }
+    // FILLET: show the first picked line as selected while the user aims for the second.
+    if (!stretchOverlay && activeCommand?.name === 'FILLET' && activeCommand.entityIds?.length) {
+      stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
+    }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
       selectedIds,
