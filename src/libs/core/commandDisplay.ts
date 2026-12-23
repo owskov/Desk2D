@@ -114,8 +114,8 @@ export function findBlocksText(text: string, lang: AppLanguage): string | null {
   if ((m = /^FINDBLOCKS: Only lines, polylines, arcs, circles, ellipses and points can be compared\. Left out: (\d+)\. Press Enter to search with the rest, or pick other objects\.$/.exec(text))) {
     return trFmt('FINDBLOCKS: Only lines, polylines, arcs, circles, ellipses and points can be compared. Left out: {count}. Press Enter to search with the rest, or pick other objects.', { count: m[1] }, lang);
   }
-  if ((m = /^FINDBLOCKS: Block "(.*)" created — copies found: (\d+), inserts: (\d+)\.$/s.exec(text))) {
-    return trFmt('FINDBLOCKS: Block "{name}" created — copies found: {found}, inserts: {inserts}.', { name: m[1], found: m[2], inserts: m[3] }, lang);
+  if ((m = /^FINDBLOCKS: Block "(.*)" created — inserts: (\d+) \(your selection \+ copies found: (\d+)\)\.$/s.exec(text))) {
+    return trFmt('FINDBLOCKS: Block "{name}" created — inserts: {inserts} (your selection + copies found: {found}).', { name: m[1], inserts: m[2], found: m[3] }, lang);
   }
   if ((m = /^FINDBLOCKS: Block "(.*)" already exists\. Type another name\.$/s.exec(text))) {
     return trFmt('FINDBLOCKS: Block "{name}" already exists. Type another name.', { name: m[1] }, lang);
@@ -376,6 +376,7 @@ function arrayUndoHistoryLine(line: string, lang: AppLanguage): string | null {
   else if ((m = /^Rectangular Array \((\d+)×(\d+)\)$/.exec(label))) text = trFmt('Rectangular Array ({rows}×{cols})', { rows: m[1], cols: m[2] }, lang);
   else if (label === 'Path Array (1 copy)') text = trUi('Path Array (1 copy)', lang);
   else if ((m = /^Path Array \((\d+) copies\)$/.exec(label))) text = trFmt('Path Array ({count} copies)', { count: m[1] }, lang);
+  else if ((m = /^Find Blocks "(.*)" \((\d+)\)$/s.exec(label))) text = trFmt('Find Blocks "{name}" ({count})', { name: m[1], count: m[2] }, lang);
   return text === null ? null : 'UNDO: ' + text;
 }
 

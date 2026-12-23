@@ -4410,7 +4410,7 @@
   "FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ \" : ; ? * | = `. Type another name.": "FINDBLOCKS: Blok adı boş olamaz, * ile başlayamaz ve < > / \\ \" : ; ? * | = ` içeremez. Başka bir ad yazın.",
   "FINDBLOCKS: Block \"{name}\" already exists. Type another name.": "FINDBLOCKS: \"{name}\" bloğu zaten var. Başka bir ad yazın.",
   "FINDBLOCKS: Block \"{name}\" could not be created. Type another name.": "FINDBLOCKS: \"{name}\" bloğu oluşturulamadı. Başka bir ad yazın.",
-  "FINDBLOCKS: Block \"{name}\" created — copies found: {found}, inserts: {inserts}.": "FINDBLOCKS: \"{name}\" bloğu oluşturuldu — bulunan kopyalar: {found}, eklemeler: {inserts}.",
+  "FINDBLOCKS: Block \"{name}\" created — inserts: {inserts} (your selection + copies found: {found}).": "FINDBLOCKS: \"{name}\" bloğu oluşturuldu — eklemeler: {inserts} (seçiminiz + bulunan kopyalar: {found}).",
   "FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.": "FINDBLOCKS: Seçilen nesnelerin bazıları kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılıyor. Başka nesneler seçin ya da önce bu bağlantıları kaldırın.",
   "FINDBLOCKS: Copies found: {count} (highlighted). Block name <{name}> or [Tolerance]:": "FINDBLOCKS: Bulunan kopyalar: {count} (vurgulandı). Blok adı <{name}> veya [Tolerans]:",
   "FINDBLOCKS: Enter the tolerance in drawing units <{tol}>:": "FINDBLOCKS: Toleransı çizim birimlerinde girin <{tol}>:",
@@ -4422,5 +4422,6 @@
   "FINDBLOCKS: Select at least one visible object on an unlocked layer.": "FINDBLOCKS: Kilitli olmayan bir katmanda en az bir görünür nesne seçin.",
   "FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:": "FINDBLOCKS: Tekrarlanan geometrinin bir kopyasını çizim alanında seçin (tıklama veya W/C penceresi), ardından Enter tuşuna basın:",
   "FINDBLOCKS: Switch to the Model tab to find repeated geometry.": "FINDBLOCKS: Tekrarlanan geometriyi bulmak için Model sekmesine geçin.",
-  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS: Pozitif bir sayı yazın, örneğin 0.001."
+  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS: Pozitif bir sayı yazın, örneğin 0.001.",
+  "Find Blocks \"{name}\" ({count})": "Blokları bul \"{name}\" ({count})"
 }

@@ -4365,7 +4365,7 @@
   "FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ \" : ; ? * | = `. Type another name.": "FINDBLOCKS: Een bloknaam mag niet leeg zijn, niet met * beginnen en geen < > / \\ \" : ; ? * | = ` bevatten. Typ een andere naam.",
   "FINDBLOCKS: Block \"{name}\" already exists. Type another name.": "FINDBLOCKS: Blok \"{name}\" bestaat al. Typ een andere naam.",
   "FINDBLOCKS: Block \"{name}\" could not be created. Type another name.": "FINDBLOCKS: Blok \"{name}\" kon niet worden gemaakt. Typ een andere naam.",
-  "FINDBLOCKS: Block \"{name}\" created — copies found: {found}, inserts: {inserts}.": "FINDBLOCKS: Blok \"{name}\" gemaakt — gevonden kopieën: {found}, invoegingen: {inserts}.",
+  "FINDBLOCKS: Block \"{name}\" created — inserts: {inserts} (your selection + copies found: {found}).": "FINDBLOCKS: Blok \"{name}\" gemaakt — invoegingen: {inserts} (je selectie + gevonden kopieën: {found}).",
   "FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.": "FINDBLOCKS: Beperkingen, associatieve maten, arceringen of reeksen gebruiken enkele van de geselecteerde objecten. Selecteer andere objecten of verwijder eerst die koppelingen.",
   "FINDBLOCKS: Copies found: {count} (highlighted). Block name <{name}> or [Tolerance]:": "FINDBLOCKS: Gevonden kopieën: {count} (gemarkeerd). Bloknaam <{name}> of [Tolerantie]:",
   "FINDBLOCKS: Enter the tolerance in drawing units <{tol}>:": "FINDBLOCKS: Voer de tolerantie in tekeneenheden in <{tol}>:",
@@ -4377,5 +4377,6 @@
   "FINDBLOCKS: Select at least one visible object on an unlocked layer.": "FINDBLOCKS: Selecteer minstens één zichtbaar object op een niet-vergrendelde laag.",
   "FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:": "FINDBLOCKS: Selecteer één kopie van de herhaalde geometrie op het tekenvlak (klik, of W/C-venster) en druk op Enter:",
   "FINDBLOCKS: Switch to the Model tab to find repeated geometry.": "FINDBLOCKS: Ga naar het tabblad Model om herhaalde geometrie te zoeken.",
-  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS: Typ een positief getal, bijvoorbeeld 0,001."
+  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS: Typ een positief getal, bijvoorbeeld 0,001.",
+  "Find Blocks \"{name}\" ({count})": "Blokken zoeken \"{name}\" ({count})"
 }

@@ -918,6 +918,8 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
+  // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
+  if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 

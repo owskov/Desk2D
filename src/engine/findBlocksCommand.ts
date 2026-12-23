@@ -152,7 +152,7 @@ function convertStep(state: ActiveCommandState, doc: CadDocument, rawName: strin
     return { nextState: state, logs: [`FINDBLOCKS: Block "${name}" could not be created. Type another name.`] };
   }
   const found = result.matches.length;
-  const summary = `FINDBLOCKS: Block "${name}" created — copies found: ${found}, inserts: ${out.insertIds.length}.`;
+  const summary = `FINDBLOCKS: Block "${name}" created — inserts: ${out.insertIds.length} (your selection + copies found: ${found}).`;
   const win = boundsOfEntities(out.doc, out.insertIds);
   return {
     nextState: null,

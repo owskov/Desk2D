@@ -153,7 +153,21 @@ export default {
           assert(JSON.stringify((await getActiveDoc(page)).entities) === after, 'Redo must restore the inserts');
           await key('Control+z');
           await unchanged('Second Undo');
-          return 'Window pick, Tolerance chip, Create Block chip: 3 inserts, mirrored copy kept, outcome bar, one Undo/Redo';
+
+          // User Test r1: Space in a typed block name must stay part of the name, not act as Enter.
+          await key('Escape');
+          await windowSelect(-3, -3, 33, 23);
+          await findBlocksButton();
+          await page.keyboard.type('Part A');
+          await waitRaf(page);
+          assert((await state()).activeCommand?.mode === 'FINDBLOCKS_NAME', 'Space must not end the name step');
+          await key('Enter');
+          const named = await getActiveDoc(page);
+          assert(named.blocks['Part A']?.entities.length === 3 && !named.blocks.Part, `Typed name with a space: ${Object.keys(named.blocks)}`);
+          assert(named.entities.filter((e) => e.type === 'insert' && e.blockName === 'Part A').length === 3, 'Expected 3 inserts of "Part A"');
+          await key('Control+z');
+          await unchanged('Undo after typed name');
+          return 'Window pick, Tolerance chip, Create Block chip: 3 inserts, mirrored copy kept, outcome bar, one Undo/Redo; typed name with a space';
         });
 
         await recordStep('Find Blocks', 'Mirrored copy only', `Actionable 0 found ${w}`, async () => {

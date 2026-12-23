@@ -4365,7 +4365,7 @@
   "FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ \" : ; ? * | = `. Type another name.": "FINDBLOCKS : Un nom de bloc ne peut pas être vide, commencer par * ni contenir < > / \\ \" : ; ? * | = `. Saisissez un autre nom.",
   "FINDBLOCKS: Block \"{name}\" already exists. Type another name.": "FINDBLOCKS : Le bloc \"{name}\" existe déjà. Saisissez un autre nom.",
   "FINDBLOCKS: Block \"{name}\" could not be created. Type another name.": "FINDBLOCKS : Impossible de créer le bloc \"{name}\". Saisissez un autre nom.",
-  "FINDBLOCKS: Block \"{name}\" created — copies found: {found}, inserts: {inserts}.": "FINDBLOCKS : Bloc \"{name}\" créé — copies trouvées : {found}, insertions : {inserts}.",
+  "FINDBLOCKS: Block \"{name}\" created — inserts: {inserts} (your selection + copies found: {found}).": "FINDBLOCKS : Bloc \"{name}\" créé — insertions : {inserts} (votre sélection + copies trouvées : {found}).",
   "FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.": "FINDBLOCKS : Des contraintes, cotes associatives, hachures ou réseaux utilisent certains des objets sélectionnés. Sélectionnez d'autres objets, ou supprimez d'abord ces liens.",
   "FINDBLOCKS: Copies found: {count} (highlighted). Block name <{name}> or [Tolerance]:": "FINDBLOCKS : Copies trouvées : {count} (en surbrillance). Nom du bloc <{name}> ou [Tolérance] :",
   "FINDBLOCKS: Enter the tolerance in drawing units <{tol}>:": "FINDBLOCKS : Saisissez la tolérance en unités de dessin <{tol}> :",
@@ -4377,5 +4377,6 @@
   "FINDBLOCKS: Select at least one visible object on an unlocked layer.": "FINDBLOCKS : Sélectionnez au moins un objet visible sur un calque non verrouillé.",
   "FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:": "FINDBLOCKS : Sélectionnez une copie de la géométrie répétée dans la zone de dessin (clic ou fenêtre W/C), puis appuyez sur Enter :",
   "FINDBLOCKS: Switch to the Model tab to find repeated geometry.": "FINDBLOCKS : Passez à l'onglet Modèle pour rechercher la géométrie répétée.",
-  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS : Saisissez un nombre positif, par exemple 0,001."
+  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS : Saisissez un nombre positif, par exemple 0,001.",
+  "Find Blocks \"{name}\" ({count})": "Trouver les blocs \"{name}\" ({count})"
 }

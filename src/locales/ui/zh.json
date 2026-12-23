@@ -4411,7 +4411,7 @@
   "FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ \" : ; ? * | = `. Type another name.": "FINDBLOCKS：块名不能为空，不能以 * 开头，也不能包含 < > / \\ \" : ; ? * | = `。请输入其他名称。",
   "FINDBLOCKS: Block \"{name}\" already exists. Type another name.": "FINDBLOCKS：块“{name}”已存在。请输入其他名称。",
   "FINDBLOCKS: Block \"{name}\" could not be created. Type another name.": "FINDBLOCKS：无法创建块“{name}”。请输入其他名称。",
-  "FINDBLOCKS: Block \"{name}\" created — copies found: {found}, inserts: {inserts}.": "FINDBLOCKS：已创建块“{name}”——找到的副本：{found}，插入：{inserts}。",
+  "FINDBLOCKS: Block \"{name}\" created — inserts: {inserts} (your selection + copies found: {found}).": "FINDBLOCKS：已创建块“{name}”— 插入：{inserts}（您的选择 + 找到的副本：{found}）。",
   "FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.": "FINDBLOCKS：约束、关联标注、图案填充或阵列正在使用部分选定对象。请选择其他对象，或先删除这些关联。",
   "FINDBLOCKS: Copies found: {count} (highlighted). Block name <{name}> or [Tolerance]:": "FINDBLOCKS：找到的副本：{count}（已高亮）。块名 <{name}> 或 [公差(T)]：",
   "FINDBLOCKS: Enter the tolerance in drawing units <{tol}>:": "FINDBLOCKS：输入以图形单位表示的公差 <{tol}>：",
@@ -4423,5 +4423,6 @@
   "FINDBLOCKS: Select at least one visible object on an unlocked layer.": "FINDBLOCKS：至少选择一个位于未锁定图层上的可见对象。",
   "FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:": "FINDBLOCKS：在画布上选择重复几何图形的一个副本（单击或 W/C 窗口），然后按 Enter：",
   "FINDBLOCKS: Switch to the Model tab to find repeated geometry.": "FINDBLOCKS：切换到“模型”选项卡以查找重复几何图形。",
-  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS：请输入正数，例如 0.001。"
+  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS：请输入正数，例如 0.001。",
+  "Find Blocks \"{name}\" ({count})": "查找块 \"{name}\" ({count})"
 }

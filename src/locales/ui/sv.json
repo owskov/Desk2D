@@ -4365,7 +4365,7 @@
   "FINDBLOCKS: A block name cannot be empty, start with * or contain < > / \\ \" : ; ? * | = `. Type another name.": "FINDBLOCKS: Ett blocknamn får inte vara tomt, börja med * eller innehålla < > / \\ \" : ; ? * | = `. Skriv ett annat namn.",
   "FINDBLOCKS: Block \"{name}\" already exists. Type another name.": "FINDBLOCKS: Blocket \"{name}\" finns redan. Skriv ett annat namn.",
   "FINDBLOCKS: Block \"{name}\" could not be created. Type another name.": "FINDBLOCKS: Blocket \"{name}\" kunde inte skapas. Skriv ett annat namn.",
-  "FINDBLOCKS: Block \"{name}\" created — copies found: {found}, inserts: {inserts}.": "FINDBLOCKS: Blocket \"{name}\" har skapats — hittade kopior: {found}, infogningar: {inserts}.",
+  "FINDBLOCKS: Block \"{name}\" created — inserts: {inserts} (your selection + copies found: {found}).": "FINDBLOCKS: Blocket \"{name}\" har skapats — infogningar: {inserts} (ditt urval + hittade kopior: {found}).",
   "FINDBLOCKS: Constraints, associative dimensions, hatches or arrays use some of the selected objects. Select other objects, or remove those links first.": "FINDBLOCKS: Villkor, associativa måttsättningar, skrafferingar eller matriser använder några av de markerade objekten. Välj andra objekt eller ta först bort de kopplingarna.",
   "FINDBLOCKS: Copies found: {count} (highlighted). Block name <{name}> or [Tolerance]:": "FINDBLOCKS: Hittade kopior: {count} (markerade). Blocknamn <{name}> eller [Tolerans]:",
   "FINDBLOCKS: Enter the tolerance in drawing units <{tol}>:": "FINDBLOCKS: Ange toleransen i ritningsenheter <{tol}>:",
@@ -4377,5 +4377,6 @@
   "FINDBLOCKS: Select at least one visible object on an unlocked layer.": "FINDBLOCKS: Välj minst ett synligt objekt på ett olåst lager.",
   "FINDBLOCKS: Select one copy of the repeated geometry on the canvas (click, or W/C window), then press Enter:": "FINDBLOCKS: Välj en kopia av den upprepade geometrin på ritytan (klicka, eller W/C-fönster) och tryck på Enter:",
   "FINDBLOCKS: Switch to the Model tab to find repeated geometry.": "FINDBLOCKS: Byt till fliken Modell för att hitta upprepad geometri.",
-  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS: Skriv ett positivt tal, till exempel 0,001."
+  "FINDBLOCKS: Type a positive number, for example 0.001.": "FINDBLOCKS: Skriv ett positivt tal, till exempel 0,001.",
+  "Find Blocks \"{name}\" ({count})": "Hitta block \"{name}\" ({count})"
 }

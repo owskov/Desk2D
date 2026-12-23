@@ -4,7 +4,7 @@ import { commandHistoryLine, commandOptionLabel, commandPrompt } from '../libs/c
 import { getFeatureForCommand, isCommandInPreview, isCommandVisibleInUi } from '../libs/core/featureRegistry';
 import { RIBBON_COMMAND_LOCATIONS } from '../libs/core/commandHints';
 import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, type AppLanguage } from '../libs/core/i18n';
-import { handleCommandInput, startCommand, type ActiveCommandState, type CommandActionResult } from './commandRunner';
+import { handleCommandInput, isCommandTextStep, startCommand, type ActiveCommandState, type CommandActionResult } from './commandRunner';
 
 /** A small asymmetric part: an L-shaped outline, a hole and a slot line, placed at (dx, dy) and turned by rot°. */
 function part(doc: CadDocument, dx: number, dy: number, rot = 0): string[] {
@@ -72,7 +72,7 @@ describe('FINDBLOCKS command', () => {
     expect(done.pushUndo).toBe(true);
     expect(done.undoLabel).toBe('Find Blocks "Block_1" (3)');
     expect(done.outcome).toMatchObject({ cmd: 'FINDBLOCKS', tone: 'success' });
-    expect(done.logs).toEqual(['FINDBLOCKS: Block "Block_1" created — copies found: 2, inserts: 3.']);
+    expect(done.logs).toEqual(['FINDBLOCKS: Block "Block_1" created — inserts: 3 (your selection + copies found: 2).']);
     const after = apply(doc, done);
     expect(after.entities.map((e) => e.type)).toEqual(['insert', 'insert', 'insert']);
     expect([...done.selection!]).toEqual(after.entities.map((e) => e.id));
@@ -134,6 +134,22 @@ describe('FINDBLOCKS command', () => {
   });
 });
 
+describe('FINDBLOCKS block name step (User Test r1)', () => {
+  it('treats the name as free text, so Space is part of the name and a bad name is refused whole', () => {
+    const { doc, seed } = drawing();
+    const found = startCommand('FINDBLOCKS', doc, new Set(seed));
+    expect(isCommandTextStep(found.nextState!)).toBe(true);
+    const tol = handleCommandInput(found.nextState!, 'T', doc, null, 1);
+    expect(isCommandTextStep(tol.nextState!)).toBe(false);
+    const bad = handleCommandInput(found.nextState!, 'Stuhl 1/2*', doc, null, 1);
+    expect(bad.docPatch).toBeUndefined();
+    expect(bad.nextState?.mode).toBe('FINDBLOCKS_NAME');
+    expect(bad.logs?.[0]).toMatch(/cannot be empty, start with \* or contain/);
+    const spaced = handleCommandInput(found.nextState!, 'Chair 1', doc, null, 1);
+    expect(apply(doc, spaced).blocks['Chair 1']?.entities).toHaveLength(3);
+  });
+});
+
 describe('FINDBLOCKS text in every UI language', () => {
   beforeAll(async () => {
     for (const lang of SUPPORTED_APP_LANGUAGES) await loadAppLanguage(lang);
@@ -146,7 +162,7 @@ describe('FINDBLOCKS text in every UI language', () => {
     'FINDBLOCKS: Enter the tolerance in drawing units <0.001>:',
   ];
   const logs = [
-    'FINDBLOCKS: Block "Door 90" created — copies found: 12, inserts: 13.',
+    'FINDBLOCKS: Block "Door 90" created — inserts: 13 (your selection + copies found: 12).',
     'FINDBLOCKS: Block "Door 90" already exists. Type another name.',
     'FINDBLOCKS: Block "Door 90" could not be created. Type another name.',
     'FINDBLOCKS: Only lines, polylines, arcs, circles, ellipses and points can be compared. Left out: 2. Press Enter to search with the rest, or pick other objects.',
@@ -179,6 +195,10 @@ describe('FINDBLOCKS text in every UI language', () => {
       expect(created).toContain('Door 90');
       expect(created).toContain('12');
       expect(created).toContain('13');
+      // User Test r1: the Undo line after Find Blocks stayed English in Danish.
+      const undo = commandHistoryLine('UNDO: Find Blocks "Door 90" (13)', lang);
+      expect(undo, `${lang} undo`).not.toBe('UNDO: Find Blocks "Door 90" (13)');
+      expect(undo.startsWith('UNDO: ') && undo.includes('"Door 90"') && undo.includes('(13)'), undo).toBe(true);
       if (lang !== 'da') expect(commandOptionLabel('Tolerance', 'FINDBLOCKS', lang)).not.toBe('Tolerance');
       expect(commandOptionLabel('Create Block', 'FINDBLOCKS', lang)).not.toBe('Create Block');
     });
