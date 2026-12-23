@@ -3,7 +3,7 @@ import type { Point2D } from '@geom/index';
 import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
-import { commandHistoryLine } from '@core/commandDisplay';
+import { commandHistoryLine, commandOutcomeDetail } from '@core/commandDisplay';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -184,7 +184,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
       </div>
       {showDetails && outcome.details && outcome.details.length > 0 && (
         <div className="command-outcome-details" data-testid="outcome-details-list">
-          {outcome.details.join(' · ')}
+          {outcome.details.map((d) => commandOutcomeDetail(outcome.cmd, d, lang)).join(' · ')}
         </div>
       )}
     </div>

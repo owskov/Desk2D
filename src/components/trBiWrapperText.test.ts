@@ -35,14 +35,14 @@ for (const n of counts) {
     `${n} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).`,
     `Fræseren rammer et naboemne ved ${n} omrids. Flyt emnerne mindst én fræserbredde fra hinanden.`));
   add(`stale ${n}`, (l) => cam.camStaleKerfText(n, l), (l) => pick(l,
-    `${n} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.`,
-    `Omridset er ændret for ${n} kompenserede baner. Beregn banerne igen i trin 3.`));
+    `${n} kerf toolpath${n === 1 ? ' is' : 's are'} out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.`,
+    `Omridset er ændret for ${n} ${n === 1 ? 'kompenseret bane' : 'kompenserede baner'}. Beregn banerne igen i trin 3.`));
   add(`missing ${n}`, (l) => cam.camMissingKerfText(n, l), (l) => pick(l,
     `${n} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.`,
     `Der mangler kompenserede baner til ${n} omrids. Beregn banerne igen i trin 3.`));
   add(`drill cycle ${n}`, (l) => cam.camChooseDrillCycleText(n, l), (l) => pick(l,
-    `The selection holds ${n} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them.`,
-    `Der er valgt ${n} borepunkter. Vælg en borecyklus (G81 eller G83) i trin 4.`));
+    `The selection holds ${n} drill point${n === 1 ? ': choose a Drill cycle (G81 / G83) in step 4 to drill it' : 's: choose a Drill cycle (G81 / G83) in step 4 to drill them'}.`,
+    `Der er valgt ${n} ${n === 1 ? 'borepunkt' : 'borepunkter'}. Vælg en borecyklus (G81 eller G83) i trin 4.`));
   add(`skipped ${n}`, (l) => cam.camSkippedNarrowText(n, l), (l) => pick(l,
     `${n} outline(s) narrower than the cutter are NOT in the file.`,
     `${n} omrids er smallere end fræseren og er udeladt.`));
@@ -97,8 +97,10 @@ for (const n of counts) {
   add(`reference layer ${n}`, (l) => cam.camReferenceLayerText(n, '0', l), (l) => pick(l,
     `${n} closed outline${n === 1 ? '' : 's'} on layer 0`, `${n} lukkede omrids på laget 0`));
   add(`hidden kerf ${n}`, (l) => cam.camHiddenKerfText(n, 'CAM_KERF', l), (l) => pick(l,
-    `${n} kerf toolpath(s) are on a hidden CAM_KERF layer and are ignored — show the layer to use them.`,
-    `${n} kompenserede baner er skjult på laget CAM_KERF. Vis laget for at bruge dem.`));
+    (n === 1 ? '1 kerf toolpath is on a hidden CAM_KERF layer and is ignored — show the layer to use it.'
+      : `${n} kerf toolpaths are on a hidden CAM_KERF layer and are ignored — show the layer to use them.`),
+    n === 1 ? '1 kompenseret bane er skjult på laget CAM_KERF. Vis laget for at bruge den.'
+      : `${n} kompenserede baner er skjult på laget CAM_KERF. Vis laget for at bruge dem.`));
 }
 const onTheLineMsg = (l: Bi) => pick(l,
   `cut ON the line: parts come out ${toolDiaDoc} ${units} smaller and holes ${toolDiaDoc} ${units} bigger — apply step 3 for the Ø${toolDiaDoc} ${units} bit first for true-size parts`,
@@ -147,13 +149,17 @@ add('move border', (l) => cam.camMoveBorderText('300 × 200', 'at 0,0', l), (l) 
 for (const holes of [0, 1, 2]) for (const parts of [0, 1, 2]) for (const routerOnly of [false, true]) {
   if (holes + parts === 0) continue;
   const skip = holes + parts;
+  const one = skip === 1;
+  const holesText = holes === 1 ? '1 hole or slot' : `${holes} holes or slots`;
+  const partsText = parts === 1 ? '1 part with a narrow notch' : `${parts} parts with a narrow notch`;
+  const pron = one ? 'it' : 'them';
   add(`too small ${holes} ${parts} ${routerOnly}`, (l) => cam.camTooSmallText(holes, parts, routerOnly, toolDiaDoc, units, l), (l) => pick(l,
-    `${skip - parts > 0 ? `${skip - parts} hole(s)/slot(s)` : ''}${parts > 0 ? `${skip - parts > 0 ? ' and ' : ''}${parts} part(s) with a narrow notch` : ''} are narrower than ${routerOnly
-      ? `the Ø${toolDiaDoc} ${units} router bit and are left out of the G-code (a laser / plasma file still includes them)`
-      : 'the cutter and are NOT cut'} — use a smaller bit, or widen them in the drawing.`,
+    `${holes > 0 && parts > 0 ? `${holesText} and ${partsText}` : holes > 0 ? holesText : partsText} ${one ? 'is' : 'are'} narrower than ${routerOnly
+      ? `the Ø${toolDiaDoc} ${units} router bit and ${one ? 'is' : 'are'} left out of the G-code (a laser / plasma file still includes ${pron})`
+      : `the cutter and ${one ? 'is' : 'are'} NOT cut`} — use a smaller bit, or widen ${pron} in the drawing.`,
     `${skip} omrids har en åbning eller udskæring, der er for smal til værktøjet. ${routerOnly
-      ? 'De udelades fra G-koden og medtages i laser- eller plasmafilen.'
-      : 'De udelades fra skærejobbet.'} Brug et mindre værktøj, eller gør åbningerne bredere på tegningen.`));
+      ? `${one ? 'Det' : 'De'} udelades fra G-koden og medtages i laser- eller plasmafilen.`
+      : `${one ? 'Det' : 'De'} udelades fra skærejobbet.`} Brug et mindre værktøj, eller gør ${one ? 'åbningen' : 'åbningerne'} bredere på tegningen.`));
 }
 add('kerf layer hint', (l) => cam.camKerfLayerHintText('CAM_KERF', l), (l) => pick(l,
   'Toolpaths go on CAM_KERF. Reapplying replaces the toolpaths and keeps your outlines.',

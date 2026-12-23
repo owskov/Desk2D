@@ -14,8 +14,9 @@ export const camMovedBordersText = (n: number, lang: AppLanguage) => n === 1
 export const camInterferenceText = (n: number, lang: AppLanguage) =>
   f('{v0} outlines are closer than the cutter to a neighbour — the cutter would cut into them. Move the parts at least one cutter width apart (e.g. nest them with that spacing).', { v0: n }, lang);
 
-export const camStaleKerfText = (n: number, lang: AppLanguage) =>
-  f('{v0} kerf toolpath(s) are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.', { v0: n }, lang);
+export const camStaleKerfText = (n: number, lang: AppLanguage) => n === 1
+  ? f('1 kerf toolpath is out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.', {}, lang)
+  : f('{v0} kerf toolpaths are out of date (the outline changed after step 3, e.g. dog-bones added). Apply step 3 again.', { v0: n }, lang);
 
 export const camMissingKerfText = (n: number, lang: AppLanguage) =>
   f('{v0} outline(s) have no kerf toolpath while the others do (the scope changed after step 3). Apply step 3 again.', { v0: n }, lang);
@@ -36,8 +37,9 @@ export const camFileKerfWidthText = (widths: string, kerf: number, units: string
 export const camCompensationNoteText = (comp: string, lang: AppLanguage) =>
   f('The preview shows the programmed contour before {v0}. The CNC controller calculates the cutter-centre path using its tool table. Check the diameter there before cutting.', { v0: comp }, lang);
 
-export const camChooseDrillCycleText = (n: number, lang: AppLanguage) =>
-  f('The selection holds {v0} drill point(s): choose a Drill cycle (G81 / G83) in step 4 to drill them.', { v0: n }, lang);
+export const camChooseDrillCycleText = (n: number, lang: AppLanguage) => n === 1
+  ? f('The selection holds 1 drill point: choose a Drill cycle (G81 / G83) in step 4 to drill it.', {}, lang)
+  : f('The selection holds {v0} drill points: choose a Drill cycle (G81 / G83) in step 4 to drill them.', { v0: n }, lang);
 
 /** "3 toolpaths, 2 passes". */
 export const camToolpathCountText = (paths: number, passes: number, lang: AppLanguage) =>
@@ -160,32 +162,54 @@ export const camReferenceLayerText = (n: number, layer: string, lang: AppLanguag
   : f('{v0} closed outlines on layer {v1}', { v0: n, v1: layer }, lang);
 
 /**
- * Outlines too narrow for the cutter: `holes` holes or slots and `parts` parts with a narrow notch. The Danish
- * sentence gives only their total and leaves out the bit size, so Danish keeps its inline wording.
+ * Outlines too narrow for the cutter: `holes` holes or slots and `parts` parts with a narrow notch. With only one kind
+ * the count picks the singular or plural sentence; with both, each count is a singular/plural part (context
+ * `camTooSmall::`) of a plural sentence. The Danish sentence gives only their total and leaves out the bit size, so
+ * Danish keeps its inline wording.
  */
 export const camTooSmallText = (holes: number, parts: number, routerOnly: boolean, dia: number, units: string, lang: AppLanguage) => {
   if (lang === 'da') {
+    const one = holes + parts === 1;
     return `${holes + parts} omrids har en åbning eller udskæring, der er for smal til værktøjet. ${routerOnly
-      ? 'De udelades fra G-koden og medtages i laser- eller plasmafilen.'
-      : 'De udelades fra skærejobbet.'} Brug et mindre værktøj, eller gør åbningerne bredere på tegningen.`;
+      ? `${one ? 'Det' : 'De'} udelades fra G-koden og medtages i laser- eller plasmafilen.`
+      : `${one ? 'Det' : 'De'} udelades fra skærejobbet.`} Brug et mindre værktøj, eller gør ${one ? 'åbningen' : 'åbningerne'} bredere på tegningen.`;
   }
   const vars = { v0: holes, v1: parts, v2: dia, v3: units };
-  if (routerOnly) {
-    return holes > 0 && parts > 0
-      ? f('{v0} hole(s)/slot(s) and {v1} part(s) with a narrow notch are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang)
-      : parts > 0
-        ? f('{v1} part(s) with a narrow notch are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang)
-        : f('{v0} hole(s)/slot(s) are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
+  if (holes > 0 && parts > 0) {
+    const both = {
+      ...vars,
+      v0: holes === 1 ? trFmt('1 hole or slot', {}, lang, 'camTooSmall') : trFmt('{v0} holes or slots', { v0: holes }, lang, 'camTooSmall'),
+      v1: parts === 1
+        ? trFmt('1 part with a narrow notch', {}, lang, 'camTooSmall')
+        : trFmt('{v0} parts with a narrow notch', { v0: parts }, lang, 'camTooSmall'),
+    };
+    return routerOnly
+      ? f('{v0} and {v1} are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', both, lang)
+      : f('{v0} and {v1} are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', both, lang);
   }
-  return holes > 0 && parts > 0
-    ? f('{v0} hole(s)/slot(s) and {v1} part(s) with a narrow notch are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang)
-    : parts > 0
-      ? f('{v1} part(s) with a narrow notch are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang)
-      : f('{v0} hole(s)/slot(s) are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
+  if (routerOnly) {
+    if (parts > 0) {
+      return parts === 1
+        ? f('1 part with a narrow notch is narrower than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
+        : f('{v1} parts with a narrow notch are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
+    }
+    return holes === 1
+      ? f('1 hole or slot is narrower than the Ø{v2} {v3} router bit and is left out of the G-code (a laser / plasma file still includes it) — use a smaller bit, or widen it in the drawing.', vars, lang)
+      : f('{v0} holes or slots are narrower than the Ø{v2} {v3} router bit and are left out of the G-code (a laser / plasma file still includes them) — use a smaller bit, or widen them in the drawing.', vars, lang);
+  }
+  if (parts > 0) {
+    return parts === 1
+      ? f('1 part with a narrow notch is narrower than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
+      : f('{v1} parts with a narrow notch are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
+  }
+  return holes === 1
+    ? f('1 hole or slot is narrower than the cutter and is NOT cut — use a smaller bit, or widen it in the drawing.', vars, lang)
+    : f('{v0} holes or slots are narrower than the cutter and are NOT cut — use a smaller bit, or widen them in the drawing.', vars, lang);
 };
 
-export const camHiddenKerfText = (n: number, layer: string, lang: AppLanguage) =>
-  f('{v0} kerf toolpath(s) are on a hidden {v1} layer and are ignored — show the layer to use them.', { v0: n, v1: layer }, lang);
+export const camHiddenKerfText = (n: number, layer: string, lang: AppLanguage) => n === 1
+  ? f('1 kerf toolpath is on a hidden {v1} layer and is ignored — show the layer to use it.', { v1: layer }, lang)
+  : f('{v0} kerf toolpaths are on a hidden {v1} layer and are ignored — show the layer to use them.', { v0: n, v1: layer }, lang);
 
 export const camKerfLayerHintText = (layer: string, lang: AppLanguage) =>
   f('Toolpaths go on {v0}. Reapplying replaces the toolpaths and keeps your outlines.', { v0: layer }, lang);
