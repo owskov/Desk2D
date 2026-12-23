@@ -96,14 +96,11 @@ export function detectHardwareCapabilities(): CadWorkerTelemetry {
     typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
       ? Math.max(1, navigator.hardwareConcurrency)
       : 1;
-  let webgl2Supported = false;
-  if (typeof document !== 'undefined') {
-    try {
-      webgl2Supported = Boolean(document.createElement('canvas').getContext('webgl2'));
-    } catch {
-      webgl2Supported = false;
-    }
-  }
+  // Detect WebGL2 from the global constructor only. Desk2D renders with Canvas 2D, so creating a
+  // throw-away WebGL context here would allocate a GPU context nobody uses. On macOS machines whose
+  // GPU stack drops it (e.g. GPU-less Intel VMs), WebKit then logs "WebGL: context lost." as a
+  // console error.
+  const webgl2Supported = typeof globalThis.WebGL2RenderingContext === 'function';
   return {
     workerSupported,
     workerActive: sharedWorker !== null,
