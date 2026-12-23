@@ -37,6 +37,7 @@ import {
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { aiLaserApplySummary, plural } from './aiLaserSummary';
 
 interface AiLaserItemResult {
   res: AiLaserResult;
@@ -201,10 +202,6 @@ function previewFrame(r: AiLaserResult, fit: PreviewFit) {
   return { baseW: w + pad * 2, baseH: h + pad * 2, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2 };
 }
 
-function plural(n: number, enOne: string, enMany: string, daOne: string, daMany: string, da: boolean): string {
-  if (da) return `${n} ${n === 1 ? daOne : daMany}`;
-  return `${n} ${n === 1 ? enOne : enMany}`;
-}
 
 const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
   if (e.key === 'Enter') e.currentTarget.blur();
@@ -1135,9 +1132,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const scopeIds =
             item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
           const append = item.source.kind !== 'custom';
-          const summary = da
-            ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
-            : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
+          const summary = aiLaserApplySummary(s, da);
           onApplyDoc(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
