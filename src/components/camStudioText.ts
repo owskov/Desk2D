@@ -107,12 +107,25 @@ export const camTooNarrowNote = (n: number, drills: boolean, lang: AppLanguage) 
 export const camRoundedNote = (n: number, lang: AppLanguage) =>
   ` ${f('{v0} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).', { v0: n }, lang)}`;
 
-export const camKerfRemovedText = (n: number, width: number, units: string, lang: AppLanguage) =>
-  f('Removed {v0} earlier kerf path(s) — no outline in scope fits the {v1} {v2} cutter.', { v0: n, v1: width, v2: units }, lang);
+export const camKerfRemovedText = (n: number, width: number, units: string, lang: AppLanguage) => n === 1
+  ? f('Removed 1 earlier kerf path — no outline in scope fits the {v1} {v2} cutter.', { v1: width, v2: units }, lang)
+  : f('Removed {v0} earlier kerf paths — no outline in scope fits the {v1} {v2} cutter.', { v0: n, v1: width, v2: units }, lang);
 
-export const camKerfReadyText = (layer: string, outer: number, holes: number, replaced: number, lang: AppLanguage) => replaced > 0
-  ? f('Kerf toolpaths ready on layer {v0}: {v1} outer and {v2} hole(s), {v3} earlier path(s) replaced. Step 4 now cuts these paths.', { v0: layer, v1: outer, v2: holes, v3: replaced }, lang)
-  : f('Kerf toolpaths ready on layer {v0}: {v1} outer and {v2} hole(s). Step 4 now cuts these paths.', { v0: layer, v1: outer, v2: holes }, lang);
+/** One count of the kerf summary: the singular key for 1, the plural key for every other count (0 too). */
+const kerfCount = (n: number, one: string, many: string, lang: AppLanguage) =>
+  n === 1 ? trFmt(one, {}, lang, 'camKerf') : trFmt(many, { v0: n }, lang, 'camKerf');
+
+export const camKerfReadyText = (layer: string, outer: number, holes: number, replaced: number, lang: AppLanguage) => {
+  const vars = {
+    v0: layer,
+    v1: kerfCount(outer, '1 outer', '{v0} outer', lang),
+    v2: kerfCount(holes, '1 hole', '{v0} holes', lang),
+    v3: replaced > 0 ? kerfCount(replaced, '1 earlier path replaced', '{v0} earlier paths replaced', lang) : '',
+  };
+  return replaced > 0
+    ? f('Kerf toolpaths ready on layer {v0}: {v1} and {v2}, {v3}. Step 4 now cuts these paths.', vars, lang)
+    : f('Kerf toolpaths ready on layer {v0}: {v1} and {v2}. Step 4 now cuts these paths.', vars, lang);
+};
 
 /** Ends with a space: more text follows on the same line. */
 export const camSelectedDrillPointsText = (n: number, cycle: string, lang: AppLanguage) =>

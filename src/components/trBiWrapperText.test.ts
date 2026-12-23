@@ -68,15 +68,19 @@ for (const n of counts) {
   add(`rounded ${n}`, (l) => cam.camRoundedNote(n, l), (l) => pick(l,
     ` ${n} outline(s) have an inside corner, step or curve the cutter cannot follow exactly — it comes out at the cutter radius (DOGBONE for square inside corners).`,
     ` Værktøjets radius afrunder hjørner eller kurver i ${n} omrids. Brug Fræsehjørner til indvendige hjørner, hvor et firkantet stykke skal passe.`));
+  // The two kerf messages below now word 1 in the singular (oversaet-cam-smaafejl), so they no longer read exactly
+  // as the old inline text when a count is 1.
   add(`kerf removed ${n}`, (l) => cam.camKerfRemovedText(n, 3, units, l), (l) => pick(l,
-    `Removed ${n} earlier kerf path(s) — no outline in scope fits the 3 ${units} cutter.`,
-    `Fjernede ${n} tidligere baner. Ingen omrids passer til værktøjet på 3 ${units}.`));
+    `Removed ${n} earlier kerf ${n === 1 ? 'path' : 'paths'} — no outline in scope fits the 3 ${units} cutter.`,
+    `Fjernede ${n} tidligere ${n === 1 ? 'bane' : 'baner'}. Ingen omrids passer til værktøjet på 3 ${units}.`));
   for (const replaced of [0, n]) {
     add(`kerf ready ${n} ${replaced}`, (l) => cam.camKerfReadyText('CAM_KERF', n, n + 1, replaced, l), (l) => pick(l,
-      `Kerf toolpaths ready on layer CAM_KERF: ${n} outer and ${n + 1} hole(s)${
-        replaced > 0 ? `, ${replaced} earlier path(s) replaced` : ''
+      `Kerf toolpaths ready on layer CAM_KERF: ${n} outer and ${n + 1} holes${
+        replaced > 0 ? `, ${replaced} earlier ${replaced === 1 ? 'path' : 'paths'} replaced` : ''
       }. Step 4 now cuts these paths.`,
-      `Trin 4 bruger banerne på laget CAM_KERF, ${n} yderbaner og ${n + 1} hulbaner${replaced > 0 ? `. Erstatter ${replaced} tidligere baner` : ''}.`));
+      `Trin 4 bruger banerne på laget CAM_KERF, ${n} ${n === 1 ? 'yderbane' : 'yderbaner'} og ${n + 1} hulbaner${
+        replaced > 0 ? `. Erstatter ${replaced} tidligere ${replaced === 1 ? 'bane' : 'baner'}` : ''
+      }.`));
   }
   add(`drill points ${n}`, (l) => cam.camSelectedDrillPointsText(n, 'G81', l), (l) => pick(l,
     `The selection holds ${n} drill point(s) — they are drilled with the G81 cycle. `,
