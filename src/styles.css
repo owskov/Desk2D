@@ -6517,6 +6517,14 @@ body {
 }
 .drawing-open-notice ul { margin: 0; padding-left: 18px; }
 .drawing-open-notice .sw-update-banner__actions { flex-wrap: wrap; }
+/* F-040: one compact card for every file that did not open, so two problems never take half the
+   canvas at 1280x800. Each line names its file; the supported types line is smaller. */
+.file-open-notice { gap: 4px; padding: 6px 10px; }
+.file-open-notice .sw-update-banner__text { line-height: 1.3; }
+.file-open-notice ul { padding-left: 16px; }
+.file-open-notice__name { font-weight: 600; }
+.file-open-notice__types { font-size: 12px; }
+.file-open-notice .sw-update-banner__btn { padding: 3px 10px; }
 
 /* The drawing error stays a full-width card above the history. The F2 drawer and the
    shared tools open above it with a shorter height, so neither covers the card. */

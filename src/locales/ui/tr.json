@@ -4428,5 +4428,9 @@
   "An error occurred while saving/exporting: {v0}": "Kaydetme/dışa aktarma sırasında hata oluştu: {v0}",
   "An error occurred unexpectedly: {v0}": "Beklenmeyen bir hata oluştu: {v0}",
   "What I was doing:": "Yaptığım işlem:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} açıldı (nesneler: {count}, katmanlar: {layers}){details}."
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} açıldı (nesneler: {count}, katmanlar: {layers}){details}.",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Bu bir 3B modeldir. Onu oluşturan programdan bir 2B çizimi DXF veya DWG olarak dışa aktarın, ardından o dosyayı açın.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Bu bir çizim çıktısı (plot) dosyasıdır. Çizimi onu oluşturan programdan DXF, DWG veya PDF olarak dışa aktarın, ardından o dosyayı açın.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Bu bir çizimse, onu oluşturan programdan DXF, DWG, PDF veya SVG olarak dışa aktarın, ardından o dosyayı açın.",
+  "Try again with a complete copy of the original.": "Orijinalin eksiksiz bir kopyasıyla yeniden deneyin."
 }

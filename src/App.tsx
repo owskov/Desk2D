@@ -5,8 +5,8 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
-import { UnsupportedFileNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
-import { classifyOpenFile } from './libs/core/openFileType';
+import { FileOpenNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
+import { classifyOpenFile, withOpenProblem, withoutOpenProblem } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -7154,6 +7154,7 @@ export const App: React.FC = () => {
       setCliHistoryExpanded(false);
     } else {
       setDrawingFailures(failures => failures.length ? [] : failures);
+      setUnsupportedOpens(files => files.length ? [] : files);
     }
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
@@ -7466,10 +7467,13 @@ export const App: React.FC = () => {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
           recordUsageFriction('import_unsupported_type');
-          setUnsupportedOpens(prev => [...prev, refused]);
+          setUnsupportedOpens(prev => withOpenProblem(prev, refused));
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
+        // Opening a listed file again takes its line off the notice; a new failure adds it back (F-040).
+        setUnsupportedOpens(prev => withoutOpenProblem(prev, file.name));
+        setDrawingFailures(prev => withoutOpenProblem(prev, file.name));
         if (nativeDxf || lower.endsWith('.dxf')) {
           // Don't let two very large buffers claim the same available memory.
           if (file.size > DXF_CONFIRM_BYTES) {
@@ -7736,7 +7740,7 @@ export const App: React.FC = () => {
         recordUsageFriction(failKey);
         if (/\.(f2d|json|f2dt|dwt)$/i.test(failLower)) {
           const failure = drawingFailure(file.name, err);
-          setDrawingFailures(prev => [...prev, failure]);
+          setDrawingFailures(prev => withOpenProblem(prev, failure));
           setFailedOpenFile(openedSource);
           recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
           appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
@@ -7780,7 +7784,6 @@ export const App: React.FC = () => {
               rescanNeeded = false;
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
-                if (items.length) { setDrawingFailures([]); setUnsupportedOpens([]); }
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
                   if (item.error === 'too-large' && typeof item.size === 'number') {
@@ -9248,8 +9251,6 @@ export const App: React.FC = () => {
           ]);
         }
         if (files.length > 0) {
-          setDrawingFailures([]);
-          setUnsupportedOpens([]);
           void (async () => {
             for (const file of files) {
               markDirectFile(file);
@@ -9306,8 +9307,6 @@ export const App: React.FC = () => {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
-            setDrawingFailures([]);
-            setUnsupportedOpens([]);
             void (async () => {
               for (const f of files) {
                 await loadImportedFile(f);
@@ -9493,8 +9492,6 @@ export const App: React.FC = () => {
               const file = /\.dxf$/i.test(name) ? source : new File([
                 await readDxfFile(source, new AbortController().signal, () => {})
               ], name);
-              setDrawingFailures([]);
-              setUnsupportedOpens([]);
               await loadImportedFile(file, {protectExisting: true});
             } finally {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
@@ -9610,7 +9607,6 @@ export const App: React.FC = () => {
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
                 title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
                 onClick={() => {
-                  if (i !== safeIdx) { setDrawingFailures([]); setUnsupportedOpens([]); }
                   setActiveTabIdx(i);
                   clearAllCommands();
                 }}
@@ -10452,22 +10448,22 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (<>
-          {unsupportedOpens.length > 0 && (
-            <UnsupportedFileNotice files={unsupportedOpens} lang={uiLang} close={() => setUnsupportedOpens([])}
-              openFile={() => fileInputRef.current?.click()} />
-          )}
-          {drawingFailures.length > 0 && (
-          <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])}
-            report={() => {
-              const da = uiLang === 'da';
-              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
-              setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
-                : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
-              openModal('feedback', 'bug');
-            }} />
-          )}
-        </>)}
+        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (() => {
+          const reportFailures = () => {
+            const da = uiLang === 'da';
+            const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
+            setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
+              : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
+            openModal('feedback', 'bug');
+          };
+          // One card for refused types and damaged drawings together (F-040); damaged drawings alone keep their card.
+          return unsupportedOpens.length > 0
+            ? <FileOpenNotice refused={unsupportedOpens} failures={drawingFailures} lang={uiLang}
+              close={() => { setUnsupportedOpens([]); setDrawingFailures([]); }}
+              openAnother={() => { setUnsupportedOpens([]); fileInputRef.current?.click(); }}
+              report={reportFailures} />
+            : <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])} report={reportFailures} />;
+        })()}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}

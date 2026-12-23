@@ -4383,5 +4383,9 @@
   "An error occurred while saving/exporting: {v0}": "Se produjo un error al guardar o exportar: {v0}",
   "An error occurred unexpectedly: {v0}": "Se produjo un error inesperado: {v0}",
   "What I was doing:": "Lo que estaba haciendo:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} abierto (objetos: {count}, capas: {layers}){details}."
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} abierto (objetos: {count}, capas: {layers}){details}.",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Es un modelo 3D. Exporte un dibujo 2D como DXF o DWG desde el programa que lo creó y luego abra ese archivo.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Es un archivo de trazado. Exporte el dibujo como DXF, DWG o PDF desde el programa que lo creó y luego abra ese archivo.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Si es un dibujo, expórtelo como DXF, DWG, PDF o SVG desde el programa que lo creó y luego abra ese archivo.",
+  "Try again with a complete copy of the original.": "Inténtelo de nuevo con una copia completa del original."
 }

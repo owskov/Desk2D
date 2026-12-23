@@ -4383,5 +4383,9 @@
   "An error occurred while saving/exporting: {v0}": "Ett fel uppstod vid sparande/export: {v0}",
   "An error occurred unexpectedly: {v0}": "Ett oväntat fel uppstod: {v0}",
   "What I was doing:": "Det här gjorde jag:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "Öppnade {file} (objekt: {count}, lager: {layers}){details}."
+  "Opened {file} ({count} entities, {layers} layers){details}.": "Öppnade {file} (objekt: {count}, lager: {layers}){details}.",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Det här är en 3D-modell. Exportera en 2D-ritning som DXF eller DWG från programmet som skapade den och öppna sedan den filen.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Det här är en plottfil. Exportera ritningen som DXF, DWG eller PDF från programmet som skapade den och öppna sedan den filen.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Om det här är en ritning, exportera den som DXF, DWG, PDF eller SVG från programmet som skapade den och öppna sedan den filen.",
+  "Try again with a complete copy of the original.": "Försök igen med en fullständig kopia av originalet."
 }
