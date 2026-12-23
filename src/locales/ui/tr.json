@@ -4401,5 +4401,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: O noktada eğri yok — bir çizgi, çoklu çizgi, yay, daire veya spline eğrisine tıklayın.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Kaynak nesneleri ve geçerli bir yol eğrisi seçin.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Dizi artık mevcut değil.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe).",
+  "Abort": "Durdur",
+  "Step {v0} of {v1}": "Adım {v0} / {v1}",
+  "Stopped by you — nothing was changed.": "Sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi."
 }

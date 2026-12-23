@@ -4356,5 +4356,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurva vid den punkten — klicka på en linje, polylinje, båge, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markera källobjekt och en giltig bankurva.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finns inte längre.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt).",
+  "Abort": "Avbryt",
+  "Step {v0} of {v1}": "Steg {v0} av {v1}",
+  "Stopped by you — nothing was changed.": "Avbrutet av dig – inget ändrades."
 }
