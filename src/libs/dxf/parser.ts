@@ -3670,9 +3670,10 @@ function* parseDxfCore(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
-      author: 'Desk2D',
-      drawingNumber: `DWG-${String(index + 1).padStart(3, '0')}`,
-      revision: 'A',
+      // No demo title-block text on imported sheets (the user fills in their own).
+      author: '',
+      drawingNumber: '',
+      revision: '',
       paperEntities: [],
     };
   };

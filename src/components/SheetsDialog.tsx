@@ -290,9 +290,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       monochrome: false,
       showTitleBlock: true,
       title: '',
-      author: 'Desk2D User',
-      drawingNumber: `DWG-${String(doc.layouts.length + 1).padStart(3, '0')}`,
-      revision: 'A',
+      author: '',
+      drawingNumber: '',
+      revision: '',
     };
     onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
     setSelId(nl.id);

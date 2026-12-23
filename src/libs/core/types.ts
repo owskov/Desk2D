@@ -1379,9 +1379,10 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
-      author: 'Desk2D User',
-      drawingNumber: 'DWG-001',
-      revision: 'A',
+      // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.
+      author: '',
+      drawingNumber: '',
+      revision: '',
     },
     {
       id: 'layout-2',
@@ -1392,9 +1393,10 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       monochrome: true,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
-      author: 'Desk2D User',
-      drawingNumber: 'DWG-002',
-      revision: 'A',
+      // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.
+      author: '',
+      drawingNumber: '',
+      revision: '',
     },
   ];
 }

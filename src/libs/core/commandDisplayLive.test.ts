@@ -105,7 +105,8 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
     const prompt = 'FILLET (R=25) Select second line or arc:';
     expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
     expect(commandPrompt({ prompt }, 'de')).toBe(prompt);
-    expect(commandHistoryLine('FILLET: Applied radius 25.', 'de')).toBe('FILLET: Applied radius 25.');
+    // Since #297 the result line itself comes from the catalog in every language; only the live texts stay da/tr/zh.
+    expect(commandHistoryLine('FILLET: Applied radius 25.', 'de')).toBe('FILLET: Radius 25 angewendet.');
     expect(liveCommandText(prompt, 'de', 'prompt')).toBeNull();
     expect(liveCommandText('FILLETRAD: Enter new fillet radius:', 'tr', 'prompt')).toBeNull();
     expect(trUi('Polyline', 'de', 'option')).toBe(trUi('Polyline', 'de'));

@@ -3,6 +3,7 @@ import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
+import { runnerResultLine } from './runnerResultText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -267,6 +268,25 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.',
   'The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.',
   'Could not paste here. See the command history.',
+  'UNDO Group is disabled while UNDO Control is NONE.',
+  'UNDO Group started.',
+  'UNDO Group ended.',
+  'UNDO End: No active UNDO group to end.',
+  'UNDO Mark is disabled while UNDO Control is NONE.',
+  'UNDO Mark placed.',
+  'UNDO Back: Already at mark.',
+  // JOIN and the edit commands next to it (#290). The command name stays.
+  'JOIN: No touching endpoints found among selected objects.',
+  'No touching endpoints found among selected objects.',
+  'EXPLODE: Selected object(s) cannot be exploded further.',
+  'UNGROUP: Selected objects are not in a group.',
+  'UNISOLATEOBJECTS: All hidden objects restored.',
+  'DRAWORDER: Select objects first.',
+  'DRAWORDER: Brought selected object(s) to front.',
+  'DRAWORDER: Sent selected object(s) to back.',
+  'ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -291,6 +311,39 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+  // UNDO command results (#284). The command name, its options and keywords (ALL/ONE/NONE, ON/OFF) stay.
+  [/^UNDO: Expected positive integer step count, got (".*")\.$/s, 'UNDO: Expected positive integer step count, got {input}.', ['input']],
+  [/^UNDO: Reverted (\d+) operation\(s\)\.$/, 'UNDO: Reverted {count} operation(s).', ['count']],
+  [/^UNDO Back: Reverted (\d+) operation\(s\) to mark\.$/, 'UNDO Back: Reverted {count} operation(s) to mark.', ['count']],
+  [/^UNDO Back: Reverted (\d+) operation\(s\) \(no mark set — reverted to start of history\)\.$/,
+    'UNDO Back: Reverted {count} operation(s) (no mark set — reverted to start of history).', ['count']],
+  [/^UNDO Control: Unrecognized mode (".*")\. Use ALL, ONE, or NONE\.$/s, 'UNDO Control: Unrecognized mode {input}. Use ALL, ONE, or NONE.', ['input']],
+  [/^UNDO Control set to (\S+)\.$/, 'UNDO Control set to {mode}.', ['mode']],
+  [/^UNDO Auto: Unrecognized mode (".*")\. Use ON or OFF\.$/s, 'UNDO Auto: Unrecognized mode {input}. Use ON or OFF.', ['input']],
+  [/^UNDO Auto set to (\S+)\.$/, 'UNDO Auto set to {mode}.', ['mode']],
+  [/^UNDO: Unrecognized option (".*")\.$/s, 'UNDO: Unrecognized option {input}.', ['input']],
+  // The file name stays as written; paper size and orientation come from the sheet.
+  [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}).`, ['file', 'paper']],
+  // JOIN and edit command results (#290). The English "object(s)" lines get a singular and a plural key.
+  // Since #297 the English JOIN line itself says "1 polyline" / "2 polylines"; older "polyline(s)" lines still match.
+  [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,
+    (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
+    ['count', 'polylines']],
+  [/^Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?(?: \((\d+) had a gap\))?\.$/,
+    (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
+    ['count', 'polylines', 'gaps']],
+  [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
+    (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
+    ['count', 'entities']],
+  [/^ERASE: Deleted (\d+) object\(s\)\. \(Type OOPS to restore\.\)$/,
+    (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)'), ['count']],
+  [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
+  [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
+    (m) => (m[1] === '1' ? 'UNGROUP: Ungrouped 1 group.' : 'UNGROUP: Ungrouped {count} groups.'), ['count']],
+  [/^ISOLATEOBJECTS: Isolated (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore all\.$/,
+    (m) => `ISOLATEOBJECTS: Isolated ${m[1] === '1' ? '1 object' : '{count} objects'}. Run UNISOLATEOBJECTS to restore all.`, ['count']],
+  [/^HIDEOBJECTS: Hid (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore\.$/,
+    (m) => `HIDEOBJECTS: Hid ${m[1] === '1' ? '1 object' : '{count} objects'}. Run UNISOLATEOBJECTS to restore.`, ['count']],
 ];
 
 // Floor-plan tools in every UI language (#255): MLINE, WALLOPENING, ROOMTAG, PLACEBLOCK and symbol placement.
@@ -407,6 +460,47 @@ function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray
   return null;
 }
 
+// Fixed Undo labels (#284). Names users gave (sheets, blocks, layer states, styles, words, files) go into the
+// {placeholders} unchanged. A label not listed here keeps its own text; only the UNDO prefix is translated.
+const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
+  [/^Polar Array \((\d+) items\)$/, 'Polar Array ({count} items)', ['count']],
+  [/^Edit Array \((\d+) items\)$/, 'Edit Array ({count} items)', ['count']],
+  [/^Rectangular Array \((\d+)×(\d+)\)$/, 'Rectangular Array ({rows}×{cols})', ['rows', 'cols']],
+  [/^Path Array \(1 copy\)$/, 'Path Array (1 copy)', []],
+  [/^Path Array \((\d+) copies\)$/, 'Path Array ({count} copies)', ['count']],
+  [/^Sheet (".*") \(([^()]+)\)$/s, 'Sheet {name} ({paper})', ['name', 'paper']],
+  [/^(Create|Delete) Block (".*")$/s, (m) => `${m[1]} Block {name}`, ['', 'name']],
+  [/^(Save|Restore|Delete) Layer State (.+)$/s, (m) => `${m[1]} Layer State {name}`, ['', 'name']],
+  [/^Import redlines \((.*)\)$/s, 'Import redlines ({name})', ['name']],
+  [/^(Hatch|Gradient) \(bridged (\S+) (\S+) gap\)$/, (m) => `${m[1]} (bridged {gap} {unit} gap)`, ['', 'gap', 'unit']],
+  [/^Clean & prepare$/, 'Clean & prepare', []],
+  [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
+  [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
+  [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
+  [/^Purge \((\d+) unused\)$/, 'Purge ({count} unused)', ['count']],
+  [/^Join \((\d+) → (\d+)\)$/, 'Join ({from} → {to})', ['from', 'to']],
+  [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
+  [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
+];
+
+function fillCatalogTemplate(
+  line: string,
+  templates: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]>,
+  lang: AppLanguage,
+  vars: (name: string, value: string) => string = (_, value) => value,
+): string | null {
+  for (const [re, template, names] of templates) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const key = typeof template === 'string' ? template : template(m);
+    if (!inCatalog(key)) return null;
+    const values: Record<string, string> = {};
+    names.forEach((name, i) => { if (name) values[name] = vars(name, m[i + 1]); });
+    return trFmt(key, values, lang, 'log');
+  }
+  return null;
+}
+
 function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
 }
@@ -415,16 +509,7 @@ function inCatalog(key: string): boolean {
 export function catalogHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (CATALOG_HISTORY_LINES.has(line)) return trUi(line, lang, 'log');
-  for (const [re, template, names] of CATALOG_HISTORY_TEMPLATES) {
-    const m = re.exec(line);
-    if (!m) continue;
-    const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
-    const vars: Record<string, string> = {};
-    names.forEach((name, i) => { vars[name] = m[i + 1]; });
-    return trFmt(key, vars, lang, 'log');
-  }
-  return null;
+  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang);
 }
 
 // Translate only known application messages. Never substitute words in user commands or filenames.
@@ -448,8 +533,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
-  const undoArray = arrayUndoHistoryLine(line, lang);
-  if (undoArray) return undoArray;
+  const undo = undoRedoHistoryLine(line, lang);
+  if (undo) return undo;
   // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
   const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
   if (plan) return plan;
@@ -466,18 +551,17 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   return line;
 }
 
-// "UNDO: <label>" for the Array undo labels set in App.tsx. The command word stays; the label is translated.
-function arrayUndoHistoryLine(line: string, lang: AppLanguage): string | null {
+// Undo/Redo history lines (#284): "UNDO", "REDO" and "UNDO: <label>". The prefix is translated, and so is a
+// fixed label from UNDO_LABEL_TEMPLATES. Names in the label and unknown labels are copied unchanged.
+function undoRedoHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (line === 'UNDO' || line === 'REDO') return trUi(line, lang, 'history');
   if (!line.startsWith('UNDO: ')) return null;
   const label = line.slice('UNDO: '.length);
-  let m: RegExpExecArray | null;
-  let text: string | null = null;
-  if ((m = /^Polar Array \((\d+) items\)$/.exec(label))) text = trFmt('Polar Array ({count} items)', { count: m[1] }, lang);
-  else if ((m = /^Edit Array \((\d+) items\)$/.exec(label))) text = trFmt('Edit Array ({count} items)', { count: m[1] }, lang);
-  else if ((m = /^Rectangular Array \((\d+)×(\d+)\)$/.exec(label))) text = trFmt('Rectangular Array ({rows}×{cols})', { rows: m[1], cols: m[2] }, lang);
-  else if (label === 'Path Array (1 copy)') text = trUi('Path Array (1 copy)', lang);
-  else if ((m = /^Path Array \((\d+) copies\)$/.exec(label))) text = trFmt('Path Array ({count} copies)', { count: m[1] }, lang);
-  return text === null ? null : 'UNDO: ' + text;
+  const preExport = /^Pre-Export: (.*)$/s.exec(label);
+  // The Pre-Export category title is application text, so it is translated when the catalog has it.
+  const text = preExport ? trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang)
+    : fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang) ?? label;
+  return trFmt('UNDO: {label}', { label: text }, lang, 'log');
 }
 
 function danishMviewLine(line: string): string {

@@ -103,7 +103,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 
@@ -3668,11 +3668,13 @@ function renderPaperSpaceLayout(
     const w1 = c2 - c1;
     const w2 = c3 - c2;
     const w3 = sx + margin + tbW - c3;
-    cell(c1, tbY, w1, 'DWG NO.', layout.drawingNumber || 'DWG-001');
-    cell(c1, tbY + halfRow, w1, 'AUTHOR', layout.author || 'Desk2D');
+    // Same fields as the PDF: no demo author/number/revision on the sheet.
+    const fields = clearDemoTitleFields(layout);
+    cell(c1, tbY, w1, 'DWG NO.', fields.drawingNumber || '');
+    cell(c1, tbY + halfRow, w1, 'AUTHOR', fields.author || '');
     cell(c2, tbY, w2, 'SCALE', sheetScaleLabel(layout));
     cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
-    cell(c3, tbY, w3, 'SHEET', `${layout.paperSize} REV ${layout.revision || 'A'}`);
+    cell(c3, tbY, w3, 'SHEET', fields.revision ? `${layout.paperSize} REV ${fields.revision}` : layout.paperSize);
     cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));
   }
   ctx.restore();
