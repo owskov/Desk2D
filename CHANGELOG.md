@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With "Hold inner islands via neighbours" off, AI → Laser reports the right number of bridged islands in the dialog, the note, the command summary and the ZIP report. The cut geometry is unchanged.
 - The error report form names the attached Desk2D .f2d copy.
 - The status bar shows a focused layout tab in full.
+- "Start blank next time" next to the drawing tabs explains what it does, confirms the choice and offers "Keep the sample" to undo it, in all 13 UI languages.
 - WebKit (Safari, macOS): the Nesting hardware probe no longer creates an unused WebGL context.
 
 ### Security
