@@ -145,12 +145,17 @@ describe('F-040 one compact notice with a next step for every refused file', () 
 
   it('has the new texts in every UI language', () => {
     for (const lang of OTHER_LANGS) {
+      // Three lines each, so every line is shown in full (from four lines on the rest is folded).
       const plain = text(html({
-        refused: [{ name: 'housing.step', zip: false }, { name: 'plot.plt', zip: false }, { name: 'notes.txt', zip: false }],
+        refused: [{ name: 'housing.step', zip: false }, { name: 'plot.plt', zip: false }],
         failures: [plate],
+      }, lang)) + text(html({
+        refused: [{ name: 'notes.txt', zip: false }, { name: 'a.zip', zip: true }, { name: 'b.step', zip: false }],
+      }, lang)) + text(html({
+        refused: [{ name: 'a.step', zip: false }, { name: 'b.plt', zip: false }, { name: 'c.txt', zip: false }, { name: 'd.zip', zip: true }],
       }, lang));
       for (const english of ['This is a 3D model', 'This is a plot file', 'If this is a drawing', 'Try again with a complete copy',
-        'Could not open', 'Open another file']) {
+        'Could not open', 'Open another file', 'More files', 'Show all']) {
         expect(plain, `${lang}: ${english}`).not.toContain(english);
       }
       expect(plain, lang).toMatch(/DXF/);
@@ -184,6 +189,23 @@ describe('User Test bank-f-040-02: many files stay compact', () => {
     expect(items).toHaveLength(2);
     const plain = (items[0] ?? '').replace(/<[^>]+>/g, '');
     expect(plain).toBe('housing.step, plan.ifc — This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.');
-    expect(markup).toContain('<ul tabindex="0">');
+    expect(markup).not.toContain('data-testid="file-open-more"');
+  });
+
+  it('shows the first two lines of many in full and names the rest on one visible line with Show all', () => {
+    const markup = renderToStaticMarkup(createElement(FileOpenNotice, {
+      refused: [{ name: 'housing.step', zip: false }, { name: 'plan.ifc', zip: false }, { name: 'plot.plt', zip: false },
+        { name: 'notes.txt', zip: false }, { name: 'Batch Export.zip', zip: true }],
+      failures: [{ name: 'Plate-copy.f2d', template: false, reason: 'json' }], lang: 'en',
+      close: () => {}, openAnother: () => {}, report: () => {},
+    }));
+    const items = (markup.match(/<li[^>]*>.*?<\/li>/g) ?? []).map(li => li.replace(/<[^>]+>/g, ''));
+    expect(items).toEqual([
+      'Plate-copy.f2d — The file may be incomplete. Try again with a complete copy of the original.',
+      'housing.step, plan.ifc — This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.',
+      'More files: plot.plt, notes.txt, Batch Export.zip Show all',
+    ]);
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).not.toMatch(/tabindex|overflow/);
   });
 });

@@ -43,6 +43,7 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
   report: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const total = refused.length + failures.length;
   // Files with the same next step share one line, so six files never need six long lines (User Test bank-f-040-02).
   const groups: { hint: string; zip: boolean; names: string[] }[] = [];
@@ -52,6 +53,17 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
     if (group) group.names.push(f.name);
     else groups.push({ hint, zip: f.zip, names: [f.name] });
   }
+  // Damaged drawings first: they carry the error report. From four lines on, only the first two are shown in
+  // full and one visible line names the rest with a Show all button (User Test bank-f-040-02: no hidden scrolling).
+  const items = [
+    ...failures.map(f => ({
+      key: 'f' + f.name, testid: 'drawing-open-line', names: [f.name],
+      text: failureReason(f, lang) + ' ' + trUi('Try again with a complete copy of the original.', lang) +
+        (expanded ? ' (' + technicalDetail(f, lang) + ')' : ''),
+    })),
+    ...groups.map(g => ({ key: 'r' + g.hint, testid: g.zip ? 'unsupported-file-zip' : 'unsupported-file-line', names: g.names, text: g.hint })),
+  ];
+  const shown = items.length > 3 ? 2 : items.length;
   const single = total === 1 && refused.length === 1 ? refused[0] : null;
   const title = single
     ? trFmt('Cannot open "{v0}": Desk2D does not support this file type.', { v0: single.name }, lang)
@@ -70,21 +82,22 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
         <strong>{title}</strong>
         {single
           ? <div data-testid={single.zip ? 'unsupported-file-zip' : undefined}>{refusedFileHint(single, lang)}</div>
-          : <ul tabIndex={0}>
-            {/* Damaged drawings first: they carry the error report and must not scroll out of view. */}
-            {failures.map(f => (
-              <li key={'f' + f.name} data-testid="drawing-open-line">
-                <bdi className="file-open-notice__name">{f.name}</bdi> — {failureReason(f, lang)}{' '}
-                {trUi('Try again with a complete copy of the original.', lang)}
-                {expanded && ' (' + technicalDetail(f, lang) + ')'}
+          : <ul>
+            {(showAll ? items : items.slice(0, shown)).map(item => (
+              <li key={item.key} data-testid={item.testid}>
+                {item.names.map((name, i) => <span key={name}>{i > 0 && ', '}<bdi className="file-open-notice__name">{name}</bdi></span>)}
+                {' — '}{item.text}
               </li>
             ))}
-            {groups.map(g => (
-              <li key={'r' + g.hint} data-testid={g.zip ? 'unsupported-file-zip' : 'unsupported-file-line'}>
-                {g.names.map((name, i) => <span key={name}>{i > 0 && ', '}<bdi className="file-open-notice__name">{name}</bdi></span>)}
-                {' — '}{g.hint}
+            {items.length > shown && (
+              <li className="file-open-notice__more" data-testid="file-open-more">
+                {!showAll && trFmt('More files: {v0}', { v0: items.slice(shown).flatMap(i => i.names).join(', ') }, lang) + ' '}
+                <button type="button" className="file-open-notice__toggle" aria-expanded={showAll}
+                  data-testid="file-open-show-all" onClick={() => setShowAll(!showAll)}>
+                  {showAll ? trUi('Show less', lang) : trUi('Show all', lang)}
+                </button>
               </li>
-            ))}
+            )}
           </ul>}
         {refused.length > 0 && (
           <div className="file-open-notice__types">{trFmt('Supported file types: {v0}.', { v0: OPENABLE_FILE_TYPES_LABEL }, lang)}</div>

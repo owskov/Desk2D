@@ -111,18 +111,28 @@ export default {
           const box = await notice.getByRole('button', { name }).boundingBox();
           assert(box && box.y + box.height <= card.y + card.height + 1, `${name} must stay visible without scrolling`);
         }
-        const list = notice.locator('ul');
-        const scroll = await list.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, tab: el.tabIndex }));
-        assert(scroll.sh <= scroll.ch || scroll.tab === 0, 'A list that scrolls must be reachable by keyboard');
-        const damagedInView = await list.evaluate((el) => {
-          const li = el.querySelector('[data-testid="drawing-open-line"]');
-          const a = el.getBoundingClientRect(), b = li?.getBoundingClientRect();
-          return !!b && b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
-        });
-        assert(damagedInView, 'The damaged drawing (with its error report) must be visible without scrolling the list');
+        // User Test R2: nothing may hide in a scroll area without a cue. The rest is named on a visible line.
+        const more = notice.getByTestId('file-open-more');
+        assert(await more.isVisible(), 'The folded files must be named on a visible line');
+        const moreText = (await more.innerText()).replace(/\s+/g, ' ');
+        for (const name of ['notes.txt', 'Batch Export.zip']) assert(moreText.includes(name), `${name} must be named on the visible line: ${moreText}`);
+        const overflow = await notice.evaluate((el) => [...el.querySelectorAll('ul, [role="alert"]')].some(x => x.scrollHeight > x.clientHeight + 1));
+        assert(!overflow, 'The folded card must not scroll');
+        const showAll = notice.getByTestId('file-open-show-all');
+        await notice.getByRole('button', { name: 'Andere Datei öffnen…' }).focus();
+        let reached = false;
+        for (let i = 0; i < 6 && !reached; i++) {
+          await page.keyboard.press('Shift+Tab');
+          reached = await showAll.evaluate((el) => el === document.activeElement);
+        }
+        assert(reached, 'Show all must be reachable with the keyboard');
+        await page.keyboard.press('Enter');
+        const all = (await notice.getByRole('alert').innerText()).replace(/\s+/g, ' ');
+        for (const name of ['plot.plt', 'notes.txt', 'Batch Export.zip — Dies ist ein ZIP-Archiv']) assert(all.includes(name), `Show all must list ${name}: ${all}`);
+        assert(await showAll.getAttribute('aria-expanded') === 'true', 'The toggle must report that the list is expanded');
         await page.keyboard.press('Escape');
         await notice.waitFor({ state: 'detached', timeout: 3000 });
-        return `5 lines (STEP and IFC share one), card ${Math.round(card.height)} px, canvas ${Math.round(left)}/${Math.round(fullCanvas)} px`;
+        return `2 lines + 1 named rest line, card ${Math.round(card.height)} px, canvas ${Math.round(left)}/${Math.round(fullCanvas)} px; Show all by keyboard`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

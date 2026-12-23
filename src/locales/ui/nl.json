@@ -4387,5 +4387,7 @@
   "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Dit is een 3D-model. Exporteer een 2D-tekening als DXF of DWG vanuit het programma waarmee het is gemaakt en open daarna dat bestand.",
   "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Dit is een plotbestand. Exporteer de tekening als DXF, DWG of PDF vanuit het programma waarmee het is gemaakt en open daarna dat bestand.",
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Als dit een tekening is, exporteer deze dan als DXF, DWG, PDF of SVG vanuit het programma waarmee het is gemaakt en open daarna dat bestand.",
-  "Try again with a complete copy of the original.": "Probeer het opnieuw met een volledige kopie van het origineel."
+  "Try again with a complete copy of the original.": "Probeer het opnieuw met een volledige kopie van het origineel.",
+  "More files: {v0}": "Meer bestanden: {v0}",
+  "Show less": "Minder tonen"
 }

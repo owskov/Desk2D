@@ -4387,5 +4387,7 @@
   "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Il s'agit d'un modèle 3D. Exportez un dessin 2D au format DXF ou DWG depuis le programme qui l'a créé, puis ouvrez ce fichier.",
   "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Il s'agit d'un fichier de traçage. Exportez le dessin au format DXF, DWG ou PDF depuis le programme qui l'a créé, puis ouvrez ce fichier.",
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "S'il s'agit d'un dessin, exportez-le au format DXF, DWG, PDF ou SVG depuis le programme qui l'a créé, puis ouvrez ce fichier.",
-  "Try again with a complete copy of the original.": "Réessayez avec une copie complète de l'original."
+  "Try again with a complete copy of the original.": "Réessayez avec une copie complète de l'original.",
+  "More files: {v0}": "Autres fichiers : {v0}",
+  "Show less": "Afficher moins"
 }
