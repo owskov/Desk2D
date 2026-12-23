@@ -1881,6 +1881,8 @@ export function tryStartV3Command(
       return { nextState: null, exportAction: 'oops' };
     case 'MEASUREGEOM':
       return { nextState: null, exportAction: 'toggleQuickMeasure' };
+    case 'ACADEMY':
+      return { nextState: null, exportAction: 'toggleAcademy' };
     case 'LAYUNISO':
       return { nextState: null, exportAction: 'layUniso' };
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- F1 Help lists the published one-minute command videos (MOVE, CHAMFER, EXTEND, OFFSET, COPY and more) and the newer task videos, so searching for a command, also in Danish (for example "flyt", "affasning" or "forlæng"), finds its video. desk2d.com/videos/ lists the command videos too.
+- F1 Help and desk2d.com/videos/ list the 64 public task videos (for example a stair railing with DIVIDE, a spur gear for CNC, a fire evacuation plan or System 32 shelf pin holes), with self-hosted posters and desk2d.com/v/ links. Danish search words find them too (for example "gelænder", "tandhjul" or "flugtvejsplan"). Two videos that show Preview tools appear only with Preview features on.
+- Academy Mode (Preview, off by default): turn it on under Settings → Show Preview / Experimental Features or with View → Academy (ACADEMY). When you start a command from the Ribbon or the command line, a slim column docked beside the drawing (never on top of it) shows that command's short guide video, for example the LINE video for LINE. Commands without a guide of their own show a neutral note. The column shows only the self-hosted poster and title; the video opens on YouTube in your browser when you click it. Fold the column to a slim strip, or close it with ✕ or Esc once no command is running. The command keeps the keyboard and works as before.
+
 ## [1.0.0-beta.36] - 2026-12-23
 
 ### Changed
