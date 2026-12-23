@@ -242,6 +242,35 @@ export function isDefaultLayoutName(name: string): boolean {
 }
 
 /**
+ * An auto-named sheet carries its paper size in the name ("Layout 1 (A3)"). When the sheet is
+ * printed on another paper size, the name follows it ("Layout 1 (A4)") so the PDF footer and the
+ * sheet tab never claim the wrong sheet. A name the user typed is returned unchanged.
+ */
+export function autoLayoutNameForPaper(name: string, paperSize: string): string {
+  const m = /^(layout\s*\d+)\s*\(([^)]*)\)$/i.exec(name.trim());
+  if (!m || !(m[2].trim() in PAPER_SIZES_MM) || m[2].trim() === paperSize) return name;
+  return `${m[1]} (${paperSize})`;
+}
+
+/** Demo title-block values older Desk2D versions wrote into every new or imported sheet. */
+const DEMO_AUTHORS = new Set(['Desk2D User', 'Desk2D']);
+
+/**
+ * Title-block fields without Desk2D's old demo text: a sheet whose author is still the demo
+ * author ("Desk2D User") gets an empty author, and its untouched demo drawing number
+ * ("DWG-001" …) and revision "A" are cleared with it. Fields the user changed stay as they are.
+ */
+export function clearDemoTitleFields<T extends Pick<LayoutConfig, 'author' | 'drawingNumber' | 'revision'>>(layout: T): T {
+  if (!DEMO_AUTHORS.has((layout.author ?? '').trim())) return layout;
+  return {
+    ...layout,
+    author: '',
+    drawingNumber: /^DWG-\d{3}$/.test((layout.drawingNumber ?? '').trim()) ? '' : layout.drawingNumber,
+    revision: (layout.revision ?? '').trim() === 'A' ? '' : layout.revision,
+  };
+}
+
+/**
  * True for an untouched auto-created sheet (Desk2D adds "Layout 1 (A3)" + "Layout 2 (A4)" to every
  * new or imported drawing): default name & title, no viewports and nothing drawn on the paper.
  */
@@ -254,6 +283,8 @@ export function isPristineDefaultLayout(layout: LayoutConfig): boolean {
     (layout.viewports?.length ?? 0) === 0 &&
     (layout.paperEntities?.length ?? 0) === 0 &&
     (!sizeInName || sizeInName === layout.paperSize) &&
+    // The name follows the paper (autoLayoutNameForPaper), so a resized auto sheet is still "yours".
+    (layout.id === 'layout-1' ? ['A3', 'ArchD'].includes(layout.paperSize) : layout.id === 'layout-2' ? ['A4', 'Letter'].includes(layout.paperSize) : true) &&
     layout.orientation === 'landscape' &&
     (layout.scale ?? 0) === 0 &&
     layout.showTitleBlock !== false &&
