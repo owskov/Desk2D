@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On narrow desktops (1000–1260 px) with many layout tabs, the status controls stay in view and only the layout tab strip scrolls. Escape in a reopened Quick setup returns focus to the Welcome button, and a focused Home scroll button pages with the arrow keys.
 - The CLI PNG preview accepts a finished image when headless Chrome hangs, retries once and reports why rasterization failed instead of claiming that no browser was found.
 - Test lab: the symbol library workflow stays valid at 1280 and 1920 px, and symbol deletion is deterministic.
+### Fixed
+
+- Room Tag (ROOMTAG) finds a room across its door openings, whether the opening is a gap between wall lines, an MLINE gap or a Wall Opening cut. Openings up to 1200 mm are closed along the wall face (Opening width… / W changes it), the area stops at the wall face, the tag also shows the perimeter, and the closed openings are marked in green. When a room cannot be closed, the gap or the open wall ends are marked on the drawing with a Zoom button, an open area, a wall band or a column is never tagged, and every Room Tag prompt and message, and the default room name, is shown in the app language.
 
 ## [1.0.0-beta.35] - 2026-12-22
 

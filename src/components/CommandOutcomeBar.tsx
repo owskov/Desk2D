@@ -4,6 +4,7 @@ import type { AppLanguage, CadEntity } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { commandHistoryLine } from '@core/commandDisplay';
+import { roomTagSummary } from '@core/roomTagMessages';
 
 export interface CommandOutcomeAction {
   label: string;
@@ -121,7 +122,9 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         </span>
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
-        <span className="command-outcome-summary">{commandHistoryLine(outcome.summary, lang)}</span>
+        <span className="command-outcome-summary">
+          {outcome.cmd === 'ROOMTAG' ? roomTagSummary(outcome.summary, lang) : commandHistoryLine(outcome.summary, lang)}
+        </span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
             <button
