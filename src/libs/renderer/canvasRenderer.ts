@@ -176,6 +176,8 @@ export interface RenderOverlayState {
   selectionBox: SelectionBoxState | null;
   snap: SnapResult | null;
   snapLabel?: string;
+  /** Shows a dynamic-block grip name (e.g. "Door Width") in the UI language. */
+  gripLabel?: (name: string) => string;
   cursorScreen: Point2D | null;
   cursorWorld: Point2D | null;
   basePoint: Point2D | null;
@@ -1629,7 +1631,10 @@ function renderModelPaneOverlay(
       }
       if (e.type === 'insert') {
         const dynGrips = getDynamicBlockGrips(e, doc);
-        if (dynGrips.length > 0) drawDynamicBlockGrips(ctx, dynGrips, toScreen);
+        if (dynGrips.length > 0) {
+          const label = overlay.gripLabel;
+          drawDynamicBlockGrips(ctx, label ? dynGrips.map((g) => ({ ...g, label: label(g.label) })) : dynGrips, toScreen);
+        }
       }
     }
   }

@@ -1221,6 +1221,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       selectionBox: effectiveSelectionBox,
       snap,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
+      gripLabel: (name) => __tr(name, 'dynamicParam'),
       cursorScreen,
       cursorWorld,
       basePoint: activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null,
