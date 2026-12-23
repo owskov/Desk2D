@@ -440,6 +440,7 @@ import {
   payloadFromDocument,
   readPasteEventData,
   isOwnCopyOnClipboard,
+  choosePasteSource,
   ownCopyClipboardText,
   type ExternalPasteContent,
   type ExternalPasteText,
@@ -5887,13 +5888,27 @@ export const App: React.FC = () => {
       appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
       return;
     }
-    if (!clipboard || clipboard.entities.length === 0) {
-      // The Paste button and PASTE command cannot read the system clipboard without a browser prompt.
-      showPasteHelp('unknown');
+    const own = clipboard && clipboard.entities.length > 0 ? clipboard : null;
+    const ownText = ownCopyTextRef.current;
+    // Desk2D's own copy with no mark on the system clipboard: nothing newer can be told apart, paste it (no prompt).
+    if (own && ownText === null) {
+      pasteClipboardPayload(own);
       return;
     }
-    pasteClipboardPayload(clipboard);
-  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, pasteClipboardPayload]);
+    // The Paste menu, ribbon button and PASTE command read the system clipboard (the browser may ask once).
+    let reading: Promise<string>;
+    try {
+      reading = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject(new Error('no clipboard'));
+    } catch (err) {
+      reading = Promise.reject(err);
+    }
+    void reading.then((t) => t, () => null).then((text) => {
+      const choice = choosePasteSource(text, Boolean(own), ownText);
+      if (choice.use === 'own' && own) pasteClipboardPayload(own);
+      else if (choice.use === 'text') pasteExternalText(choice.kind, choice.text);
+      else showPasteHelp(choice.use === 'help' ? choice.content : 'unknown');
+    });
+  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, pasteClipboardPayload, pasteExternalText]);
 
   // Ctrl+V lets the browser deliver the system clipboard as a paste event when Desk2D's own clipboard is empty,
   // or when Desk2D marked the system clipboard with its own copy (then newer content from another program wins).

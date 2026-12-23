@@ -4414,5 +4414,12 @@
   "Open file…": "Dosya aç…",
   "Pasted {count} object(s).": "{count} nesne yapıştırıldı.",
   "Pasted {count} object(s) into active Trace.": "{count} nesne etkin Trace içine yapıştırıldı.",
-  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D nesneleri ({count}). Bunları Desk2D içinde Ctrl+V ile yapıştırın."
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D nesneleri ({count}). Bunları Desk2D içinde Ctrl+V ile yapıştırın.",
+  "COPYCLIP: No objects selected.": "COPYCLIP: Seçili nesne yok.",
+  "COPYCLIP: Block fields have unique names. Use Add Field to create another field.": "COPYCLIP: Blok alanlarının adları benzersizdir. Başka bir alan oluşturmak için Alan ekle komutunu kullanın.",
+  "CUTCLIP: No unlocked objects selected.": "CUTCLIP: Kilitsiz seçili nesne yok.",
+  "PASTE: Switch to Model Space to paste geometry.": "PASTE: Geometri yapıştırmak için Model alanına geçin.",
+  "Copied {count} object(s) to clipboard.": "{count} nesne panoya kopyalandı.",
+  "Cut {count} object(s) to clipboard.": "{count} nesne panoya kesildi.",
+  "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "TRACE modu etkin: temel çizim korunuyor (salt okunur). Temel geometriyi kesmek için TRACE modundan çıkın."
 }

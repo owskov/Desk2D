@@ -30,6 +30,15 @@ export default {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+V');
       };
+      const menuPaste = async () => {
+        // A user right-clicks the drawing and chooses Paste.
+        const viewport = page.locator('[data-testid="cad-viewport"]');
+        const box = await viewport.boundingBox();
+        await page.mouse.click(box.x + box.width - 40, box.y + box.height / 2);
+        await page.keyboard.press('Escape');
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
+        await page.locator('.cad-context-menu button, [class*="context-menu"] button', { hasText: /^Paste/ }).first().click();
+      };
       const expectNotice = async (re, why) => {
         await notice.waitFor({ state: 'visible', timeout: 4000 }).catch(() => undefined);
         const text = (await notice.isVisible()) ? await notice.innerText() : '';
@@ -104,6 +113,17 @@ export default {
         return 'Rectangle and circle pasted; one Undo removes them';
       });
 
+      await recordStep('Paste from the menu', 'Right-click > Paste', 'DXF text on the system clipboard, nothing copied in Desk2D', async () => {
+        await setSystemClipboard(DXF);
+        await menuPaste();
+        await expectNotice(/Pasted 2 objects from DXF text/i, 'Right-click Paste with DXF text');
+        assert(await count() === 2, `Expected 2 pasted objects, got ${await count()}`);
+        await page.getByTestId('ribbon-undo').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 0, null, { timeout: 4000 });
+        await closeNotice();
+        return 'Right-click Paste pasted the DXF text like Ctrl+V; one Undo removes it';
+      });
+
       await recordStep('Own Copy/Paste unchanged', 'Ctrl+C, Ctrl+V', 'Desk2D copy, nothing newer copied elsewhere', async () => {
         await submitCli(page, 'LINE');
         await submitCli(page, '0,0');
@@ -126,7 +146,12 @@ export default {
         assert(!(await notice.isVisible()) || !/clipboard/i.test(await notice.innerText()), 'No external-paste message for an own paste');
         const cli = await page.getByTestId('cli-input').inputValue();
         assert(cli === '', `The clipboard text must not land in the command line, got "${cli}"`);
-        return 'Ctrl+V pasted the Desk2D copy, offset as before';
+        await menuPaste();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 3, null, { timeout: 4000 });
+        assert(!(await notice.isVisible()) || !/clipboard/i.test(await notice.innerText()), 'No external-paste message for an own paste from the menu');
+        await page.getByTestId('ribbon-undo').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
+        return 'Ctrl+V and right-click Paste pasted the Desk2D copy, offset as before';
       });
 
       await recordStep('Newer copy in another program wins', 'Ctrl+C in Desk2D, copy elsewhere, Ctrl+V', 'DXF text, then other content', async () => {
@@ -142,7 +167,14 @@ export default {
         await expectNotice(/another program.*DXF.*open the file/i, 'Other content copied after the Desk2D copy');
         assert(await count() === 2, 'The old Desk2D copy must not be pasted instead');
         await closeNotice();
-        return 'DXF text copied later was pasted (one Undo removes it); later foreign content got the message, not the old Desk2D objects';
+        await setSystemClipboard(DXF);
+        await menuPaste();
+        await expectNotice(/Pasted 2 objects from DXF text/i, 'Right-click Paste with DXF text copied after the Desk2D copy');
+        assert(await count() === 4, `Right-click Paste: expected the 2 DXF objects, got ${await count() - 2}`);
+        await page.getByTestId('ribbon-undo').click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
+        await closeNotice();
+        return 'DXF text copied later was pasted with Ctrl+V and with right-click Paste (one Undo each); later foreign content got the message, not the old Desk2D objects';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

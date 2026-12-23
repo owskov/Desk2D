@@ -4369,5 +4369,12 @@
   "Open file…": "Bestand openen…",
   "Pasted {count} object(s).": "{count} object(en) geplakt.",
   "Pasted {count} object(s) into active Trace.": "{count} object(en) geplakt in de actieve Trace.",
-  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-objecten ({count}). Plak ze in Desk2D met Ctrl+V."
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-objecten ({count}). Plak ze in Desk2D met Ctrl+V.",
+  "COPYCLIP: No objects selected.": "COPYCLIP: geen objecten geselecteerd.",
+  "COPYCLIP: Block fields have unique names. Use Add Field to create another field.": "COPYCLIP: blokvelden hebben unieke namen. Gebruik Veld toevoegen om nog een veld te maken.",
+  "CUTCLIP: No unlocked objects selected.": "CUTCLIP: geen ontgrendelde objecten geselecteerd.",
+  "PASTE: Switch to Model Space to paste geometry.": "PASTE: schakel over naar Modelruimte om geometrie te plakken.",
+  "Copied {count} object(s) to clipboard.": "{count} object(en) naar het klembord gekopieerd.",
+  "Cut {count} object(s) to clipboard.": "{count} object(en) naar het klembord geknipt.",
+  "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "TRACE-modus actief: basistekening is beveiligd (alleen-lezen). Sluit Trace om basisgeometrie te knippen."
 }

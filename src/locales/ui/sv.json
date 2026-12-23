@@ -4369,5 +4369,12 @@
   "Open file…": "Öppna fil…",
   "Pasted {count} object(s).": "Klistrade in {count} objekt.",
   "Pasted {count} object(s) into active Trace.": "Klistrade in {count} objekt i den aktiva Trace.",
-  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-objekt ({count}). Klistra in dem i Desk2D med Ctrl+V."
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-objekt ({count}). Klistra in dem i Desk2D med Ctrl+V.",
+  "COPYCLIP: No objects selected.": "COPYCLIP: Inga objekt är markerade.",
+  "COPYCLIP: Block fields have unique names. Use Add Field to create another field.": "COPYCLIP: Blockfält har unika namn. Använd Lägg till fält för att skapa ett nytt fält.",
+  "CUTCLIP: No unlocked objects selected.": "CUTCLIP: Inga olåsta objekt är markerade.",
+  "PASTE: Switch to Model Space to paste geometry.": "PASTE: Byt till Modellrymd för att klistra in geometri.",
+  "Copied {count} object(s) to clipboard.": "Kopierade {count} objekt till urklipp.",
+  "Cut {count} object(s) to clipboard.": "Klippte ut {count} objekt till urklipp.",
+  "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "TRACE-läge aktivt: grundritningen är skyddad (skrivskyddad). Avsluta Trace för att klippa ut grundgeometri."
 }

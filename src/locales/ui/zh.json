@@ -4415,5 +4415,12 @@
   "Open file…": "打开文件…",
   "Pasted {count} object(s).": "已粘贴 {count} 个对象。",
   "Pasted {count} object(s) into active Trace.": "已将 {count} 个对象粘贴到活动 Trace 中。",
-  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D 对象（{count} 个）。请在 Desk2D 中按 Ctrl+V 粘贴。"
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D 对象（{count} 个）。请在 Desk2D 中按 Ctrl+V 粘贴。",
+  "COPYCLIP: No objects selected.": "COPYCLIP：未选择任何对象。",
+  "COPYCLIP: Block fields have unique names. Use Add Field to create another field.": "COPYCLIP：块字段名称唯一。请使用“添加字段”创建另一个字段。",
+  "CUTCLIP: No unlocked objects selected.": "CUTCLIP：未选择任何未锁定的对象。",
+  "PASTE: Switch to Model Space to paste geometry.": "PASTE：请切换到模型空间以粘贴几何图形。",
+  "Copied {count} object(s) to clipboard.": "已将 {count} 个对象复制到剪贴板。",
+  "Cut {count} object(s) to clipboard.": "已将 {count} 个对象剪切到剪贴板。",
+  "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "TRACE 模式已激活：基础图纸受保护（只读）。退出跟踪以剪切基础图形。"
 }

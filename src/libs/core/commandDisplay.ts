@@ -213,6 +213,11 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  'COPYCLIP: No objects selected.',
+  'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
+  'CUTCLIP: No unlocked objects selected.',
+  'PASTE: Switch to Model Space to paste geometry.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'Zoomed to window.',
   'Zoomed All.',
   'Zoomed to drawing extents.',
@@ -240,6 +245,8 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
   [/^Pasted (\d+) object\(s\)\.$/, 'Pasted {count} object(s).', ['count']],
+  [/^Copied (\d+) object\(s\) to clipboard\.$/, 'Copied {count} object(s) to clipboard.', ['count']],
+  [/^Cut (\d+) object\(s\) to clipboard\.$/, 'Cut {count} object(s) to clipboard.', ['count']],
   [/^Pasted (\d+) object\(s\) into active Trace\.$/, 'Pasted {count} object(s) into active Trace.', ['count']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],

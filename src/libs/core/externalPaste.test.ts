@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  choosePasteSource,
   classifyClipboardText,
   externalPasteDoneMessage,
   externalPasteFailedMessage,
@@ -160,5 +161,50 @@ describe('external paste (system clipboard when Desk2D’s own clipboard is empt
     }
     expect(commandHistoryLine('Pasted 3 object(s).', 'da')).toBe('Indsatte 3 objekt(er).');
     expect(commandHistoryLine('Pasted 3 object(s).', 'de')).toBe('3 Objekt(e) eingefügt.');
+  });
+  it('lets Paste from the menu choose like Ctrl+V: Desk2D’s copy unless something newer was copied elsewhere', () => {
+    const own = ownCopyClipboardText(2, 'en');
+    // Nothing copied in Desk2D.
+    expect(choosePasteSource(DXF, false, null)).toEqual({ use: 'text', kind: 'dxf', text: DXF });
+    expect(choosePasteSource(SVG, false, null)).toEqual({ use: 'text', kind: 'svg', text: SVG });
+    expect(choosePasteSource('Object copied in another CAD program', false, null)).toEqual({ use: 'help', content: 'foreign' });
+    expect(choosePasteSource('', false, null)).toEqual({ use: 'help', content: 'unknown' });
+    expect(choosePasteSource(null, false, null)).toEqual({ use: 'help', content: 'unknown' });
+    // Desk2D's own copy is still on the system clipboard, or the clipboard is empty or unreadable.
+    expect(choosePasteSource(own, true, own)).toEqual({ use: 'own' });
+    expect(choosePasteSource(`${own}\r\n`, true, own)).toEqual({ use: 'own' });
+    expect(choosePasteSource('', true, own)).toEqual({ use: 'own' });
+    expect(choosePasteSource(null, true, own)).toEqual({ use: 'own' });
+    // Newer content from another program wins over Desk2D's older copy.
+    expect(choosePasteSource(DXF, true, own)).toEqual({ use: 'text', kind: 'dxf', text: DXF });
+    expect(choosePasteSource('Object copied in another CAD program', true, own)).toEqual({ use: 'help', content: 'foreign' });
+    // Desk2D could not mark the system clipboard: nothing newer can be told apart, keep the earlier behaviour.
+    expect(choosePasteSource(DXF, true, null)).toEqual({ use: 'own' });
+  });
+
+  it('shows the copy, cut and paste history lines in every UI language', async () => {
+    const lines = [
+      'COPYCLIP: No objects selected.',
+      'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
+      'CUTCLIP: No unlocked objects selected.',
+      'PASTE: Switch to Model Space to paste geometry.',
+      'Copied 3 object(s) to clipboard.',
+      'Cut 3 object(s) to clipboard.',
+      'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
+    ];
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      if (lang === 'en') continue;
+      await loadAppLanguage(lang);
+      for (const line of lines) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).not.toBe(line);
+        expect(shown).not.toMatch(/\{count\}/);
+        if (/\d/.test(line)) expect(shown).toContain('3');
+        // The command word stays: it is what the user types.
+        const cmd = /^(COPYCLIP|CUTCLIP|PASTE):/.exec(line);
+        if (cmd) expect(shown.startsWith(cmd[1])).toBe(true);
+      }
+    }
+    expect(commandHistoryLine('COPYCLIP: No objects selected.', 'da')).toBe('COPYCLIP: Ingen objekter er markeret.');
   });
 });

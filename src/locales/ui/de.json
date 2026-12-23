@@ -4369,5 +4369,12 @@
   "Open file…": "Datei öffnen…",
   "Pasted {count} object(s).": "{count} Objekt(e) eingefügt.",
   "Pasted {count} object(s) into active Trace.": "{count} Objekt(e) in den aktiven Trace eingefügt.",
-  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-Objekte ({count}). Fügen Sie sie in Desk2D mit Strg+V ein."
+  "Desk2D objects ({count}). Paste them in Desk2D with Ctrl+V.": "Desk2D-Objekte ({count}). Fügen Sie sie in Desk2D mit Strg+V ein.",
+  "COPYCLIP: No objects selected.": "COPYCLIP: Keine Objekte ausgewählt.",
+  "COPYCLIP: Block fields have unique names. Use Add Field to create another field.": "COPYCLIP: Blockfelder haben eindeutige Namen. Verwenden Sie Feld hinzufügen, um ein weiteres Feld zu erstellen.",
+  "CUTCLIP: No unlocked objects selected.": "CUTCLIP: Keine entsperrten Objekte ausgewählt.",
+  "PASTE: Switch to Model Space to paste geometry.": "PASTE: Wechseln Sie in den Modellbereich, um Geometrie einzufügen.",
+  "Copied {count} object(s) to clipboard.": "{count} Objekt(e) in die Zwischenablage kopiert.",
+  "Cut {count} object(s) to clipboard.": "{count} Objekt(e) in die Zwischenablage ausgeschnitten.",
+  "TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.": "TRACE-Modus aktiv: Basiszeichnung ist geschützt (schreibgeschützt). Trace beenden, um Basisgeometrie auszuschneiden."
 }
