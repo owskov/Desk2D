@@ -73,7 +73,8 @@ export const ISOLINK_TEXT = {
   refusedNotOriginal: 'ISOLINK: Not removed — none of those objects is an original of this view.',
   refusedLastOriginal: 'ISOLINK: Not removed — a linked view needs at least one original. Choose Break link, or delete the view.',
 
-  blocked: 'ISOLINK: This iso view is linked to its originals, so the edit of the view was undone. Edit the originals instead, or choose Switch projection, Add/remove originals, Select view or Break link (Power Edit tab > Linked Iso View).',
+  blocked: 'ISOLINK: Edit undone — this iso view follows its originals. Edit the originals instead, or select the view and choose Switch projection, Add/remove originals or Break link (Power Edit tab > Linked Iso View).',
+  copyPlain: 'ISOLINK: {n|copied object is|copied objects are} ordinary geometry — only the original iso view stays linked.',
   sourcesDeleted: 'ISOLINK: All originals of a linked iso view were deleted, so the view was removed too (Ctrl+Z restores both).',
   viewDeleted: 'ISOLINK: Linked iso view deleted. Its originals are unchanged.',
   originalsDropped: 'ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.',

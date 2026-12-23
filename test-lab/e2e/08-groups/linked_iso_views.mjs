@@ -151,7 +151,7 @@ export default {
           assert(members(after).length === members(before).length && Math.hypot(elAfter.center.x - el.center.x, elAfter.center.y - el.center.y) < 1e-6,
             'view edit was undone, not half-applied');
           const s = await summary();
-          assert(s.lastLogs.some((l) => /linked to its originals/.test(l)), 'clear explanation in the history');
+          assert(s.lastLogs.some((l) => /Edit undone — this iso view follows its originals/.test(l)), 'clear explanation in the history');
           assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'MANAGE', 'actions offered right away (no dead end)');
           const prompt = await page.locator('#cli-prompt').innerText();
           assert(/Edit undone/.test(prompt), `the reason is in the prompt bar: "${prompt}"`);
@@ -190,7 +190,7 @@ export default {
           const after = await doc();
           assert(after.entities.length === before.entities.length, `no stray fillet arc (${before.entities.length} -> ${after.entities.length})`);
           assert(JSON.stringify(members(after)) === JSON.stringify(members(before)), 'view unchanged');
-          assert((await summary()).lastLogs.some((l) => /linked to its originals/.test(l)), 'explained');
+          assert((await summary()).lastLogs.some((l) => /Edit undone — this iso view follows its originals/.test(l)), 'explained');
           await esc();
           return 'FILLET on the view is undone completely (no arc left), with the explanation';
         });

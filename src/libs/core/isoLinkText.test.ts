@@ -58,6 +58,10 @@ describe('ISOLINK texts in every UI language', () => {
     expect(commandPrompt({ prompt: isoLinkText('managePrompt', { mode: 'Iso Top', n: 1 }) }, 'da'))
       .toBe('ISOLINK (Iso top-visning, 1 original):');
     expect(commandHistoryLine(isoLinkText('blocked'), 'da')).toContain('fanen Udvidet > Linket iso-visning');
+    expect(commandHistoryLine(isoLinkText('blocked'), 'da')).not.toContain('Vælg visning');
+    expect(commandHistoryLine(isoLinkText('copyPlain', { n: 8 }), 'da'))
+      .toBe('ISOLINK: 8 kopierede objekter er almindelig geometri — kun den oprindelige iso-visning er stadig linket.');
+    expect(commandHistoryLine(isoLinkText('copyPlain', { n: 5 }), 'pl')).toMatch(/^ISOLINK: 5 skopiowanych obiektów jest/);
     expect(commandHistoryLine(isoLinkText('broken', { n: 6 }), 'da')).toMatch(/^ISOLINK: Linket er brudt — visningens 6 objekter/);
     for (const label of [...ISOLINK_MODE_NAMES, 'Switch projection', 'Add originals', 'Remove originals', 'Select originals', 'Select view', 'Break link', 'Beside originals']) {
       for (const lang of LANGS) expect(UI_TRANSLATIONS[lang]?.[`option::${label}`], `${lang} ${label}`).toBeTruthy();

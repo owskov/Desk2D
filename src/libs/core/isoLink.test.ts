@@ -299,6 +299,9 @@ describe('ISOLINK — editing the view itself', () => {
     const res = commit(doc, (d) => ({ ...d, entities: [...d.entities, { ...translateEntity(src, 0, 100), id: 'copy1' }] }));
     expect(byId(res.doc, 'copy1').isoLinkId).toBeUndefined();
     expect(members(res.doc, link.id)).toHaveLength(6);
+    expect(res.warnings).toContain('ISOLINK: 1 copied object is ordinary geometry — only the original iso view stays linked.');
+    // an edit that copies nothing says nothing about copies
+    expect(commit(doc, (d) => ({ ...d })).warnings.some((w) => w.includes('copied'))).toBe(false);
   });
 });
 

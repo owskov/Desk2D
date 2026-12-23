@@ -476,6 +476,7 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
 
   const entities: CadEntity[] = [];
   const emitted = new Set<string>();
+  let copies = 0;
   for (const e of next.entities) {
     if (dropped.has(e.id)) continue;
     const lid = e.isoLinkId;
@@ -494,10 +495,12 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       continue;
     }
     // A copy of a member, or a member of a link that no longer exists: a free object.
+    if (known.has(lid) && !isIsoLinkMember(e)) copies++;
     const free = { ...e } as CadEntity;
     delete free.isoLinkId;
     entities.push(free);
   }
+  if (copies > 0) warnings.push(isoLinkText('copyPlain', { n: copies }));
   for (const [lid, rep] of replace) if (!emitted.has(lid)) entities.push(...rep);
   const outLinks = links.filter((l) => resultLinks.has(l.id)).map((l) => resultLinks.get(l.id)!);
   return {
