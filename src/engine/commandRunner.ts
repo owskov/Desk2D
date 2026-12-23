@@ -1192,6 +1192,14 @@ function sameRoundedVertices(a: readonly PolylineVertex[], b: readonly PolylineV
     a.every((v, i) => sameFilletPoint(v, b[i]) && Math.abs((v.bulge ?? 0) - (b[i].bulge ?? 0)) <= FILLET_SAME_TOL);
 }
 const sameFilletLine = (a: LineEntity, b: LineEntity) => sameFilletPoint(a.p1, b.p1) && sameFilletPoint(a.p2, b.p2);
+/** True for an arc that sweeps (almost) a full circle or nothing at all. */
+function degenerateFilletSweep(a: Extract<CadEntity, { type: 'arc' }>): boolean {
+  const raw = a.clockwise ? a.startAngle - a.endAngle : a.endAngle - a.startAngle;
+  if (Math.abs(raw) >= 2 * Math.PI - 1e-6) return true;
+  const sweep = ((raw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return sweep < 1e-9 || sweep > 2 * Math.PI - 1e-6;
+}
+
 /** Start and end point of an arc in counter-clockwise order. */
 function filletArcEnds(x: Extract<CadEntity, { type: 'arc' }>): [Point2D, Point2D] {
   const s = { x: x.center.x + x.radius * Math.cos(x.startAngle), y: x.center.y + x.radius * Math.sin(x.startAngle) };
@@ -4619,8 +4627,9 @@ export function handleCommandPoint(
         const clickArc = first.type === 'arc' ? state.clickPoints![0] : worldPt;
         const lineOnly = lineEnt as LineEntity;
         const arcOnly = arcEnt as Extract<CadEntity, { type: 'arc' }>;
-        // R=0 on a fillet arc and one of its lines (either pick order): make that corner sharp, as with both lines.
-        const otherLine = radius === 0 ? findFilletArcOtherLine(doc, lineOnly, arcOnly) : null;
+        // A fillet arc and one of its lines (either pick order) stand for that corner between two lines: R=0 makes
+        // it sharp and another radius replaces the old rounding, exactly as when both lines are picked.
+        const otherLine = findFilletArcOtherLine(doc, lineOnly, arcOnly);
         if (otherLine) {
           if (isEntityLocked(otherLine, doc)) {
             return { nextState: filletFirstPick(state, radius), logs: ['FILLET: Object is on a locked layer.'] };
@@ -4644,7 +4653,8 @@ export function handleCommandPoint(
             };
           }
         }
-        if (!res) {
+        // A line ending on the arc can yield a full-circle (or empty) arc: never commit that to the cut path.
+        if (!res || [res.updatedArc, res.filletArc].some((a) => a && degenerateFilletSweep(a))) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: [`FILLET: Cannot apply radius ${radius} between selected line and arc.`],

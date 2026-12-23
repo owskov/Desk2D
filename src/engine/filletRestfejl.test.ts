@@ -252,6 +252,41 @@ describe('N4/N5: FILLET R=0 between a line and an arc', () => {
   });
 });
 
+describe('UT r1 F1: FILLET R>0 on a fillet arc and one of its lines', () => {
+  const rounded = () => fillet(plateDoc(), 20, { x: 75, y: 0 }, { x: 150, y: 50 }).doc;
+  const arcMid = { x: 130 + 20 * Math.SQRT1_2, y: 20 - 20 * Math.SQRT1_2 };
+
+  it('replaces the old rounding with the new radius in either pick order, in one undo step', () => {
+    for (const r of [8, 30]) {
+      for (const [p1, p2] of [[arcMid, { x: 75, y: 0 }], [{ x: 150, y: 50 }, arcMid], [arcMid, { x: 150, y: 50 }], [{ x: 75, y: 0 }, arcMid]]) {
+        const { result, doc } = fillet(rounded(), r, p1, p2);
+        expect(result.pushUndo).toBe(true);
+        expect(result.logs?.[0]).toMatch(new RegExp(`^FILLET: Applied radius ${r}`));
+        expect(arcs(doc).map((a) => a.radius)).toEqual([r]);
+        expect(sweep(arcs(doc)[0])).toBeCloseTo(Math.PI / 2, 9);
+        expect(line('b')(doc).p2.x).toBeCloseTo(150 - r, 9);
+        expect(line('r')(doc).p1.y).toBeCloseTo(r, 9);
+        expect(line('b')(doc).p1).toEqual({ x: 0, y: 0 });
+        expect(line('r')(doc).p2).toEqual({ x: 150, y: 100 });
+      }
+    }
+  });
+
+  it('never leaves a full-circle arc for a line that meets a free arc at its end', () => {
+    const d = createBlankDocument();
+    d.entities = [
+      { ...makeBaseProps(d), id: 'b', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 140, y: 0 } },
+      { ...makeBaseProps(d), id: 'a', type: 'arc', center: { x: 140, y: 10 }, radius: 10, startAngle: -Math.PI / 2, endAngle: Math.PI / 2, clockwise: false },
+    ];
+    for (const [p1, p2] of [[{ x: 75, y: 0 }, { x: 150, y: 10 }], [{ x: 150, y: 10 }, { x: 75, y: 0 }], [{ x: 139, y: 0 }, { x: 147, y: 3 }]] as const) {
+      for (const r of [3, 8, 30]) {
+        const { doc } = fillet(d, r, p1, p2);
+        for (const a of arcs(doc)) expect(sweep(a), `R=${r} ${JSON.stringify(p1)}`).toBeLessThan(2 * Math.PI - 1e-3);
+      }
+    }
+  });
+});
+
 describe('S1/S2: FILLET R=0 messages and undo steps between two lines', () => {
   it('S1: R=0 on an already sharp corner changes nothing and adds no undo step', () => {
     const d = createBlankDocument();

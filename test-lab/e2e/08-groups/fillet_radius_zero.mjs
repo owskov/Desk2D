@@ -155,7 +155,22 @@ export default {
             await key('Control+z');
             assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(rounded.entities), `${label}: one Undo must restore the arc`);
           }
-          return 'With R=0, arc then line and line then arc both remove the fillet arc and extend the lines to (500,0) in one undo step; Undo restores the arc';
+          // A new radius picked on the arc and one of its lines replaces the old rounding (User Test r1 F1).
+          for (const [label, order] of [['Arc first', [arcPt, [440, 0]]], ['Line first', [[500, 50], arcPt]]]) {
+            const before = await depth();
+            await startFillet();
+            await setRadius(5);
+            const logs = await pickPair(order[0], order[1]);
+            const d = await getActiveDoc(page);
+            assert(logs.some((l) => /Applied radius 5/i.test(l)), `${label} R=5: missing "Applied radius 5" (got ${logs.join(' | ')})`);
+            assert(arcs(d).length === 1 && Math.abs(arcs(d)[0].radius - 5) < 1e-6, `${label} R=5: must leave one R=5 arc (got ${arcs(d).map((a) => a.radius).join(', ')})`);
+            assert(near(otherEnd(lineFrom(d, 400, 0), 400, 0), 495, 0) && near(otherEnd(lineFrom(d, 500, 80), 500, 80), 500, 5),
+              `${label} R=5: lines must end at the R=5 tangent points`);
+            assert((await depth()) === before + 1, `${label} R=5: must be exactly one undo step`);
+            await key('Control+z');
+            assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(rounded.entities), `${label} R=5: one Undo must restore the R=10 arc`);
+          }
+          return 'With R=0, arc then line and line then arc both remove the fillet arc and extend the lines to (500,0) in one undo step; R=5 on the arc and a line replaces the R=10 rounding in either order; Undo restores the arc';
         });
 
         await ctx.recordStep('FILLET R=0 on parallel lines', 'Ribbon > Home > Fillet > R=0', `Verb-first, mouse, ${viewport.width}`, async () => {
