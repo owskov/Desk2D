@@ -1,5 +1,5 @@
 import { resolveDrawingFileFormat, type CadDocument, type CadEntity, type DefaultDrawingFormat } from '@core/index';
-import { trBi, type AppLanguage } from '@core/i18n';
+import { trBi, trFmt, type AppLanguage } from '@core/i18n';
 import type { BatchTabSource } from './batchFileOps';
 
 export type HiddenDwgExportMode = 'show-all' | 'visible-only';
@@ -117,11 +117,10 @@ export function firstHiddenDwg(tabs: readonly BatchTabSource[], fallback: Defaul
 }
 
 export function hiddenDwgWarning(name: string, count: number, lang: AppLanguage) {
-  return trBi(
-    `“${name}” has ${count} hidden object${count === 1 ? '' : 's'}. Saving as DWG would omit hidden objects, but block definitions can remain in the file. Nothing was saved.`,
-    `“${name}” har ${count} skjult${count === 1 ? ' objekt' : 'e objekter'}. DWG ville udelade de skjulte objekter, men blokdefinitioner kan blive i filen. Intet er gemt.`,
-    lang,
-  );
+  return trFmt(count === 1
+    ? '“{v0}” has {v1} hidden object. Saving as DWG would omit hidden objects, but block definitions can remain in the file. Nothing was saved.'
+    : '“{v0}” has {v1} hidden objects. Saving as DWG would omit hidden objects, but block definitions can remain in the file. Nothing was saved.',
+  { v0: name, v1: count }, lang);
 }
 
 export function hiddenDwgOptions(lang: AppLanguage) {
@@ -139,16 +138,15 @@ export function hiddenDwgExportTitle(lang: AppLanguage) {
 export function hiddenDwgExportMessage(items: ReadonlyArray<HiddenDwgItem>, lang: AppLanguage) {
   if (items.length === 1) {
     const { name, count } = items[0];
-    return trBi(
-      `“${name}” has ${count} hidden object${count === 1 ? '' : 's'}. DWG cannot store per-object hidden state. Nothing has been exported yet.`,
-      `“${name}” har ${count} skjult${count === 1 ? ' objekt' : 'e objekter'}. DWG kan ikke gemme skjult tilstand pr. objekt. Intet er eksporteret endnu.`,
-      lang,
-    );
+    return trFmt(count === 1
+      ? '“{v0}” has {v1} hidden object. DWG cannot store per-object hidden state. Nothing has been exported yet.'
+      : '“{v0}” has {v1} hidden objects. DWG cannot store per-object hidden state. Nothing has been exported yet.',
+    { v0: name, v1: count }, lang);
   }
   const total = items.reduce((sum, item) => sum + item.count, 0);
-  return trBi(
-    `${items.length} selected drawings have ${total} hidden objects in total. DWG cannot store per-object hidden state. Nothing has been exported yet.`,
-    `${items.length} valgte tegninger har i alt ${total} skjulte objekter. DWG kan ikke gemme skjult tilstand pr. objekt. Intet er eksporteret endnu.`,
+  return trFmt(
+    '{v0} selected drawings have {v1} hidden objects in total. DWG cannot store per-object hidden state. Nothing has been exported yet.',
+    { v0: items.length, v1: total },
     lang,
   );
 }
