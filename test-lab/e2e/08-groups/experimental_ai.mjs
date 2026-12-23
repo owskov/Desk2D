@@ -64,7 +64,7 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-probe').filter({ hasText: /"workshop-coder" is installed/ }).waitFor();
           await id('script-ai-save').click();
           await id('script-ai-request').waitFor();
-          assert(await id('script-ai-request').evaluate((el) => el === document.activeElement), 'Description not focused after Save');
+          assert(await focusLands(page, 'script-ai-request'), 'Description not focused after Save');
           assert(requests.length === 0, 'Setup must not ask the AI anything');
           return 'Guidance with working buttons, cloud address refused, local provider tested and saved';
         });
@@ -121,7 +121,7 @@ async function runAiScriptWorkflow(ctx) {
             `Shown error not sent back as data: ${shownError} / ${fixReq.at(-1).content}`);
           assert((await id('script-editor').inputValue()).includes('(list 0 0) 10)'), 'Corrected code not in the editor');
           await id('script-ai-edit').click();
-          assert(await id('script-editor').evaluate((el) => el === document.activeElement), 'Edit did not put the cursor in the editor');
+          assert(await focusLands(page, 'script-editor'), 'Edit did not put the cursor in the editor');
           await page.keyboard.type('; checked\n');
           assert((await id('script-editor').inputValue()).startsWith('; checked'), 'Typing after Edit did not change the code');
           // Edit keeps Run / Discard; Discard goes back to the code from before AI, also after a fix round.
@@ -194,7 +194,7 @@ async function runAiScriptWorkflow(ctx) {
           assert(await id('script-ai-proposal').count() === 0, 'Prose answer shown as a suggestion');
           assert(await id('script-editor').inputValue() === editorBefore, 'Prose answer put into the editor');
           await id('script-ai-change').click();
-          assert(await id('script-ai-request').evaluate((el) => el === document.activeElement), 'Change description does not focus the description');
+          assert(await focusLands(page, 'script-ai-request'), 'Change description does not focus the description');
           // JavaScript asked for in the LISP tab goes to the JavaScript tab and runs there.
           answer = () => 'Numbering needs a loop, so this is JavaScript.\n```javascript\ncad.log("moved tab");\n```';
           await id('script-ai-request').fill('Number the holes');
@@ -231,6 +231,13 @@ async function runAiScriptWorkflow(ctx) {
       } finally { await context.close(); }
     }
   } finally { await server.close(); }
+}
+
+/** Focus is moved in a requestAnimationFrame: give it a moment under load instead of checking instantly. */
+async function focusLands(page, testId) {
+  return page
+    .waitForFunction((t) => document.activeElement?.getAttribute('data-testid') === t, testId, { timeout: 3000 })
+    .then(() => true, () => false);
 }
 
 export default {
