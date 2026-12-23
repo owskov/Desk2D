@@ -53,7 +53,7 @@
       {
         "heading": "Salve como F2D",
         "paragraphs": [
-          "Pressione <kbd>Esc</kbd>. No canto superior esquerdo, escolha <strong>Arquivo</strong> → <strong>Salvar como…</strong>. O DWG pode já estar selecionado. Para o seu arquivo de trabalho, escolha o cartão <strong lang=\"en\">Desk2D Project</strong> (.F2D).",
+          "Pressione <kbd>Esc</kbd>. No canto superior esquerdo, escolha <strong>Arquivo</strong> → <strong>Salvar como…</strong>. Em um desenho novo, o cartão <strong lang=\"en\">Desk2D Project</strong> (.F2D) já vem selecionado. Se não estiver, escolha-o para o seu arquivo de trabalho.",
           "Confira se o nome no botão termina em <code>.f2d</code> e clique nele (por exemplo, <strong>Salvar Drawing1.f2d</strong>). Se uma janela para salvar abrir, escolha uma pasta e salve."
         ]
       },
