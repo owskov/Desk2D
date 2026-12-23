@@ -1313,6 +1313,11 @@ export function syncSwUpdateToAppUpdater(swState: SwUpdateState): void {
   });
 }
 
+/** True once the Portable ZIP loopback launcher has answered `/__file-associations` (not a guess from the host name). */
+export function isLoopbackLauncherConfirmed(): boolean {
+  return loopbackLauncherReady;
+}
+
 export function notifyLoopbackLauncherAvailable(supported: boolean): void {
   const prev = loopbackLauncherReady;
   loopbackLauncherReady = Boolean(supported);

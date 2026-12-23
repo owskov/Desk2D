@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,6 +43,9 @@ function stampSwCacheVersion(): Plugin {
       if (swSrc.includes('__FREE2DCAD_BUILD_ASSETS__')) {
         swSrc = swSrc.replace(/'__FREE2DCAD_BUILD_ASSETS__'/g, JSON.stringify(builtAssets));
       }
+
+      // Same build ID as the page bundle, so a running page can tell when its Service Worker comes from another build.
+      swSrc = swSrc.replace(/__DESK2D_BUILD_ID__/g, desk2dBuildId);
 
       if (swSrc.includes('__FREE2DCAD_SW_VERSION__')) {
         const hash = crypto
@@ -156,6 +160,30 @@ const appVersion: string = (() => {
 })();
 
 /**
+ * Build ID shown in the client line of feedback reports and diagnostics: the first 12 hex digits of the
+ * git commit the bundle is built from, plus `+dirty` when tracked files differ from that commit.
+ * `DESK2D_BUILD_COMMIT` (a 7-40 digit hex SHA) is used instead of git when set, e.g. for builds from the
+ * GPL source archive, which has no `.git`. Without either the ID is `unknown` — it is never invented.
+ */
+function resolveBuildId(): string {
+  const fromEnv = String(process.env.DESK2D_BUILD_COMMIT ?? '').trim().toLowerCase();
+  if (fromEnv) {
+    if (!/^[0-9a-f]{7,40}$/.test(fromEnv)) {
+      throw new Error('Build refused: DESK2D_BUILD_COMMIT must be a 7-40 digit hexadecimal git commit SHA.');
+    }
+    return fromEnv.slice(0, 12);
+  }
+  const git = (args: string[]) => spawnSync('git', args, { cwd: __dirname, encoding: 'utf8', windowsHide: true });
+  const head = git(['rev-parse', 'HEAD']);
+  const sha = head.status === 0 ? head.stdout.trim().toLowerCase() : '';
+  if (!/^[0-9a-f]{40}$/.test(sha)) return 'unknown';
+  const status = git(['status', '--porcelain', '--untracked-files=no']);
+  const dirty = status.status !== 0 || status.stdout.trim() !== '';
+  return `${sha.slice(0, 12)}${dirty ? '+dirty' : ''}`;
+}
+const desk2dBuildId: string = process.env.VITEST ? 'test' : resolveBuildId();
+
+/**
  * Eliminates the two Emscripten embind `newFunc(Function, ...)` dynamic-code-generation helpers inside
  * `@mlightcad/libredwg-web/wasm/libredwg-web.js` (`craftInvokerFunction` and `__emval_get_method_caller`)
  * by replacing them with pure JS closure invokers (equivalent to Emscripten `-sDYNAMIC_EXECUTION=0`).
@@ -201,6 +229,7 @@ export default defineConfig({
     __FREE2DCAD_ENABLE_AI__: JSON.stringify(enableAiBuild),
     __DESK2D_ENABLE_MCP__: JSON.stringify(enableMcpBuild),
     __FREE2DCAD_APP_VERSION__: JSON.stringify(appVersion),
+    __DESK2D_BUILD_ID__: JSON.stringify(desk2dBuildId),
     __FREE2DCAD_TEST_HOOKS__: JSON.stringify(enableTestHooks),
     __FREE2DCAD_MUTANT_HARNESS__: JSON.stringify(enableMutantHarness),
   },

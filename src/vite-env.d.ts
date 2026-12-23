@@ -12,5 +12,7 @@ declare const __FREE2DCAD_ENABLE_AI__: boolean;
  */
 declare const __DESK2D_ENABLE_MCP__: boolean;
 declare const __FREE2DCAD_APP_VERSION__: string;
+/** First 12 hex digits of the build's git commit (`+dirty` when tracked files differed), or `unknown`. */
+declare const __DESK2D_BUILD_ID__: string;
 declare const __FREE2DCAD_TEST_HOOKS__: boolean;
 declare const __FREE2DCAD_MUTANT_HARNESS__: boolean;

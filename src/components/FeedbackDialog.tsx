@@ -4,6 +4,7 @@ import {
   BUG_CATEGORIES,
   CadDocument,
   CapturedSourceFile,
+  collectClientIdentity,
   collectDiagnosticSnapshot,
   DefaultDrawingFormat,
   deriveReportTitle,
@@ -21,13 +22,19 @@ import {
   formatFeedbackSummaryMarkdown,
   formatUi,
   getDiagnosticErrors,
+  getLastSwBuildStatus,
   guessPreviewImageMime,
+  isStaleSwStatus,
   mightBeCapturedSourceFile,
   MAX_FEEDBACK_EXTRA_FILES,
   MAX_FEEDBACK_UPLOAD_BYTES,
+  probeSwBuildStatus,
   readClipboardImagesViaAsyncApi,
+  readShowPreviewFeatures,
   sameCapturedBytes,
   submitFeedbackMultipart,
+  type SwBuildStatus,
+  toClientIdentityDiagnostics,
   tUi,
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
@@ -134,6 +141,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  // One-line client ID (version, build, channel, Preview, Service Worker state); no personal data.
+  const [swStatus, setSwStatus] = useState<SwBuildStatus>(() => getLastSwBuildStatus());
+  const [clientCopy, setClientCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const clientCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientLineRef = useRef<HTMLElement>(null);
 
   // Discard guard: Esc, a backdrop click or ✕ ask "Discard your feedback?" before throwing away typed input.
   // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
@@ -258,6 +270,69 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     }, durationMs);
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    void probeSwBuildStatus().then((next) => {
+      if (alive) setSwStatus(next);
+    });
+    return () => {
+      alive = false;
+      if (clientCopyTimerRef.current) clearTimeout(clientCopyTimerRef.current);
+    };
+  }, []);
+
+  // Preview cannot change while this modal is open, so it is read once.
+  const showPreviewFeatures = useMemo(() => readShowPreviewFeatures(), []);
+  const clientInfo = useMemo(
+    () => toClientIdentityDiagnostics(collectClientIdentity({ showPreviewFeatures, sw: swStatus })),
+    [showPreviewFeatures, swStatus],
+  );
+  const clientStale = isStaleSwStatus(clientInfo.sw);
+
+  const handleCopyClientLine = async () => {
+    const text = clientInfo.line;
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      // Fallback for browsers without the async clipboard (e.g. plain-http intranet hosts).
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        ok = false;
+      }
+    }
+    if (!mountedRef.current) return;
+    if (!ok && clientLineRef.current) {
+      // Leave the line selected so Ctrl+C works at once.
+      const range = document.createRange();
+      range.selectNodeContents(clientLineRef.current);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    setClientCopy(ok ? 'copied' : 'failed');
+    if (clientCopyTimerRef.current) clearTimeout(clientCopyTimerRef.current);
+    clientCopyTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setClientCopy('idle');
+      clientCopyTimerRef.current = null;
+    }, ok ? 2500 : 6000);
+  };
+
   const diagnostics = useMemo(
     () =>
       collectDiagnosticSnapshot({
@@ -271,8 +346,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         // Format/size only (no bytes): the failed-open file in the global dialog, the tab's original from a tool.
         sourceFile: feedbackDiagnosticsSourceFile({ fromTool: Boolean(context), sourceFile, failedOpenFile }),
         uiContext: context,
+        client: clientInfo,
       }),
-    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context],
+    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context, clientInfo],
   );
 
   const drawingView = useMemo(
@@ -792,6 +868,43 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   ) — <em>{t('feedback.diag.noGeometry')}</em>
                 </span>
               </label>
+
+              <div className="feedback-client-row" data-testid="feedback-client-id">
+                <span className="feedback-client-label" id="feedback-client-label">{t('feedback.client.label')}</span>
+                <code
+                  ref={clientLineRef}
+                  className="feedback-client-line"
+                  data-testid="feedback-client-line"
+                  aria-labelledby="feedback-client-label"
+                  aria-describedby="feedback-client-hint"
+                >
+                  {clientInfo.line}
+                </code>
+                <button
+                  type="button"
+                  className="feedback-client-copy"
+                  data-testid="feedback-client-copy"
+                  aria-label={t('feedback.client.copyAria')}
+                  onClick={() => void handleCopyClientLine()}
+                >
+                  {clientCopy === 'copied' ? `✓ ${t('feedback.client.copied')}` : t('feedback.client.copy')}
+                </button>
+                <span className="feedback-client-hint" id="feedback-client-hint">{t('feedback.client.hint')}</span>
+                <span
+                  className={`feedback-client-status${clientCopy === 'copied' ? ' feedback-client-status--sr' : ''}`}
+                  role="status"
+                  aria-live="polite"
+                  data-testid="feedback-client-copy-status"
+                >
+                  {clientCopy === 'copied' ? t('feedback.client.copied') : clientCopy === 'failed' ? t('feedback.client.copyFailed') : ''}
+                </span>
+              </div>
+              {clientStale && (
+                <p className="feedback-client-stale" role="status" data-testid="feedback-client-stale">
+                  <span className="feedback-client-stale__icon" aria-hidden="true">!</span>
+                  {t('feedback.client.stale')}
+                </p>
+              )}
 
               {/* A file that failed to open has no tab, so it is offered on its own (not as a "version" of this drawing). */}
               {failedOpenFile && failedOpenView && (
