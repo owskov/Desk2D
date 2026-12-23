@@ -73,9 +73,11 @@ describe('B1: FILLET R=0 on an already rounded corner between two loose lines', 
   });
 
   it('also removes older fillet arcs of the same corner left behind by an earlier re-round (UT r1 N2)', () => {
-    // R=10, then R=20 on the same corner leaves the R=10 arc behind (R>0 behaviour, unchanged); R=0 removes both.
+    // Before fillet-restfejl-01 (N1), R=10 then R=20 on the same corner left the R=10 arc behind. Such drawings
+    // still exist, so build that state by hand: the R=20 result plus the remembered R=10 arc. R=0 removes both.
+    const withLeftover = (doc: CadDocument, older: CadDocument) => ({ ...doc, entities: [...doc.entities, ...arcs(older)] });
     const r10 = filletLines(cornerDoc(10), 10).doc;
-    const r20 = filletLines(r10, 20).doc;
+    const r20 = withLeftover(filletLines(r10, 20).doc, r10);
     expect(arcs(r20)).toHaveLength(2);
     const { result, doc } = filletLines(r20, 0);
     expect(result.logs).toEqual(['FILLET: Sharp corner created.']);
@@ -84,7 +86,8 @@ describe('B1: FILLET R=0 on an already rounded corner between two loose lines', 
     expect(h.p2).toEqual({ x: 630, y: 150 });
     expect(v.p2).toEqual({ x: 630, y: 150 });
 
-    const thrice = filletLines(filletLines(filletLines(cornerDoc(10), 10).doc, 30).doc, 5).doc;
+    const r30 = withLeftover(filletLines(r10, 30).doc, r10);
+    const thrice = withLeftover(filletLines(r30, 5).doc, r30);
     expect(arcs(thrice)).toHaveLength(3);
     expect(arcs(filletLines(thrice, 0).doc)).toHaveLength(0);
   });
@@ -114,11 +117,11 @@ describe('B1: FILLET R=0 on an already rounded corner between two loose lines', 
     expect(arcs(doc).map((a) => a.id)).toEqual(['other']);
   });
 
-  it('leaves R>0 re-fillet unchanged (old arc kept, new arc added)', () => {
+  it('R>0 re-fillet replaces the old arc (changed by fillet-restfejl-01 N1, was: old arc kept)', () => {
     const rounded = filletLines(cornerDoc(25), 25).doc;
     const { result, doc } = filletLines(rounded, 10);
     expect(result.logs?.[0]).toMatch(/^FILLET: Applied radius 10/);
-    expect(arcs(doc)).toHaveLength(2);
+    expect(arcs(doc).map((a) => a.radius)).toEqual([10]);
   });
 });
 

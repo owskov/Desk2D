@@ -399,6 +399,29 @@ export function findCornerFilletArcs(
 }
 
 /**
+ * FILLET R=0 with a line and an arc: when the arc is the fillet of a corner between `line` and another line
+ * (found by memory or by geometry, as in findCornerFilletArcs), returns that other line, so the corner can be
+ * made sharp. Only lines with an end point on one of the arc's end points are candidates.
+ */
+export function findFilletArcOtherLine(doc: CadDocument, line: LineEntity, arc: ArcEntity): LineEntity | null {
+  const { start, end } = arcEndpoints(arc);
+  const tol = Math.max(1e-6, arc.radius * 1e-6);
+  const touches = (p: Point2D) => dist(p, start) <= tol || dist(p, end) <= tol;
+  if (!touches(line.p1) && !touches(line.p2)) return null;
+  const mem = arc.filletMemory?.kind === 'fillet' ? arc.filletMemory : null;
+  const remembered = mem ? (mem.line1Id === line.id ? mem.line2Id : mem.line2Id === line.id ? mem.line1Id : null) : null;
+  const candidates = doc.entities.filter(
+    (e): e is LineEntity =>
+      e.type === 'line' && e.id !== line.id && (e.id === remembered || touches(e.p1) || touches(e.p2)),
+  );
+  for (const other of candidates) {
+    if (!intersectInfiniteLines(line.p1, line.p2, other.p1, other.p2)) continue;
+    if (findCornerFilletArcs(doc, line, other).some((a) => a.id === arc.id)) return other;
+  }
+  return null;
+}
+
+/**
  * FR-006: Smart CHAMFER between two lines that remembers the original intersection corner.
  */
 export function smartChamferTwoLines(

@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punktet — klikk på en linje, polylinje, bue, sirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Velg kildeobjekt(er) og en gyldig banekurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finnes ikke lenger.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: Hjørnet er allerede skarpt — ingenting er endret.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: Linjene er parallelle — det finnes ikke noe hjørne å gjøre skarpt.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: Linjen og buen møtes allerede — ingenting er endret.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: Hjørnet har allerede radius {radius} — ingenting er endret.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): Hjørnene har allerede radius {radius} — polylinjen er uendret."
 }

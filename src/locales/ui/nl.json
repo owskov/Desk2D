@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Geen curve op dat punt — klik op een lijn, polylijn, boog, cirkel of spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecteer bronobject(en) en een geldige padcurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: De reeks bestaat niet meer.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: De hoek is al scherp — niets gewijzigd.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: De lijnen zijn evenwijdig — er is geen hoek om scherp te maken.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: De lijn en de boog komen al samen — niets gewijzigd.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: De hoek heeft al straal {radius} — niets gewijzigd.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): De hoeken hebben al straal {radius} — polylijn ongewijzigd."
 }

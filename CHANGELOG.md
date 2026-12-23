@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - FILLET with radius 0 on a corner that is already rounded removes the old fillet arc (also arcs left behind by an earlier re-round of that corner) and extends both lines to the sharp corner, in one undo step. FILLET Polyline with radius 0 makes every rounded (tangent fillet) corner of the polyline sharp again instead of reporting that radius 0 is too large; slot ends and other arcs stay.
+- FILLET with a new radius on a corner that is already rounded replaces the old fillet arc in one undo step, both between two lines and with the Polyline option, instead of leaving the old arc behind or reporting that the radius is too large. A corner whose new radius does not fit keeps its rounding.
+- FILLET with radius 0 on a line and its fillet arc, picked in either order, makes the corner sharp instead of doing nothing or turning the arc into a full circle.
+- FILLET adds no undo step when nothing changes (a corner that is already sharp or already has the radius) and says so, and radius 0 on parallel lines says that the lines are parallel instead of that the radius is too large. The new messages are in all 13 languages.
 
 ## [1.0.0-beta.36] - 2026-12-23
 

@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nenhuma curva nesse ponto — clique em uma linha, polilinha, arco, círculo ou spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecione os objetos de origem e uma curva de caminho válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: A matriz não existe mais.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: O canto já é vivo — nada foi alterado.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: As linhas são paralelas — não há canto para tornar vivo.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: A linha e o arco já se encontram — nada foi alterado.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: O canto já tem raio {radius} — nada foi alterado.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): Os cantos já têm raio {radius} — polilinha inalterada."
 }

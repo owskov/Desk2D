@@ -4405,5 +4405,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH：该点处没有曲线——请单击直线、多段线、圆弧、圆或样条曲线。",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH：请选择源对象和有效的路径曲线。",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT：该阵列已不存在。",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。"
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: 该角已是尖角——未做任何更改。",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: 两条直线相互平行——没有可恢复为尖角的角。",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: 直线与圆弧已经相接——未做任何更改。",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: 该角的半径已是 {radius}——未做任何更改。",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): 各角的半径已是 {radius}——多段线未更改。"
 }

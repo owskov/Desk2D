@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurva vid den punkten — klicka på en linje, polylinje, båge, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markera källobjekt och en giltig bankurva.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finns inte längre.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen uppdaterades ({count} objekt).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: Hörnet är redan skarpt — inget har ändrats.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: Linjerna är parallella — det finns inget hörn att göra skarpt.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: Linjen och bågen möts redan — inget har ändrats.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: Hörnet har redan radien {radius} — inget har ändrats.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): Hörnen har redan radien {radius} — polylinjen är oförändrad."
 }

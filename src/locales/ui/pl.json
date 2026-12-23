@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: W tym miejscu nie ma krzywej — kliknij linię, polilinię, łuk, okrąg lub splajn.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Zaznacz obiekty źródłowe i prawidłową krzywą ścieżki.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Szyk już nie istnieje.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count})."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count}).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: Narożnik jest już ostry — nic nie zmieniono.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: Linie są równoległe — nie ma narożnika do wyostrzenia.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: Linia i łuk już się stykają — nic nie zmieniono.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: Narożnik ma już promień {radius} — nic nie zmieniono.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): Narożniki mają już promień {radius} — polilinia bez zmian."
 }

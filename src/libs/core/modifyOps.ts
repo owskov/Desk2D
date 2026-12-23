@@ -25,6 +25,7 @@ import {
   extendSegmentByParams,
   filletPolylineVertices,
   sharpenPolylineFilletVertices,
+  refilletPolylineVertices,
   intersectPrimitives,
   isBBoxValid,
   mergeCollinearSegments,
@@ -2016,6 +2017,14 @@ export function sharpenPolylineEntity(pl: PolylineEntity): { polyline: PolylineE
   const copy = cloneEntity(pl);
   copy.vertices = res.vertices;
   return { polyline: copy, sharpened: res.sharpened };
+}
+
+/** AutoCAD FILLET Polyline with R>0: rounds every corner, replacing old corner fillets with the new radius. */
+export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number } {
+  const res = refilletPolylineVertices(pl.vertices, pl.closed, radius);
+  const copy = cloneEntity(pl);
+  copy.vertices = res.vertices;
+  return { polyline: copy, replaced: res.replaced };
 }
 
 /** AutoCAD LENGTHEN (Delta / Percent / Total) on Lines & Arcs */

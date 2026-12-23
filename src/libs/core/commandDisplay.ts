@@ -245,6 +245,9 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
+  'FILLET: The corner is already sharp — nothing changed.',
+  'FILLET: The lines are parallel — there is no corner to make sharp.',
+  'FILLET: The line and arc already meet — nothing changed.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -265,6 +268,9 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+  [/^FILLET: The corner already has radius (\S+) — nothing changed\.$/, 'FILLET: The corner already has radius {radius} — nothing changed.', ['radius']],
+  [/^FILLET \(Polyline\): The corners already have radius (\S+) — polyline unchanged\.$/,
+    'FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.', ['radius']],
 ];
 
 function inCatalog(key: string): boolean {

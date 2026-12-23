@@ -4356,5 +4356,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Select source object(s) and a valid path curve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: The array no longer exists.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: The corner is already sharp — nothing changed.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: The lines are parallel — there is no corner to make sharp.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: The line and arc already meet — nothing changed.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: The corner already has radius {radius} — nothing changed.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged."
 }

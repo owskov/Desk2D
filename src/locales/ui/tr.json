@@ -4404,5 +4404,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: O noktada eğri yok — bir çizgi, çoklu çizgi, yay, daire veya spline eğrisine tıklayın.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Kaynak nesneleri ve geçerli bir yol eğrisi seçin.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Dizi artık mevcut değil.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: Köşe zaten keskin — hiçbir şey değiştirilmedi.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: Çizgiler paralel — keskinleştirilecek köşe yok.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: Çizgi ve yay zaten birleşiyor — hiçbir şey değiştirilmedi.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: Köşenin yarıçapı zaten {radius} — hiçbir şey değiştirilmedi.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polyline): Köşelerin yarıçapı zaten {radius} — çoklu çizgi değiştirilmedi."
 }

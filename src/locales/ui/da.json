@@ -4396,5 +4396,10 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punkt. Klik på en linje, polylinje, bue, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markér kildeobjekt(er) og en gyldig stikurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Mønsteret findes ikke længere.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer).",
+  "FILLET: The corner is already sharp — nothing changed.": "FILLET: Hjørnet er allerede skarpt. Intet er ændret.",
+  "FILLET: The lines are parallel — there is no corner to make sharp.": "FILLET: Linjerne er parallelle. Der er intet hjørne at gøre skarpt.",
+  "FILLET: The line and arc already meet — nothing changed.": "FILLET: Linjen og buen mødes allerede. Intet er ændret.",
+  "FILLET: The corner already has radius {radius} — nothing changed.": "FILLET: Hjørnet har allerede radius {radius}. Intet er ændret.",
+  "FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.": "FILLET (Polylinje): Hjørnerne har allerede radius {radius}. Polylinjen er uændret."
 }
