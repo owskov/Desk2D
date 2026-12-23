@@ -66,16 +66,38 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const tr = (text: string, ctx?: string) => trUi(text, uiLang, ctx);
   const s = doc.settings;
 
-  // Only when the layout tab strip scrolls (more layouts than fit): keep the active tab in view.
-  useEffect(() => {
+  // Only when the layout tab strip scrolls (more layouts than fit): show the tab in full, beside the pinned
+  // Model tab and with room for its focus ring. Browsers leave an already partly visible tab cut off on focus.
+  const revealTab = (tab: HTMLElement | null | undefined) => {
     const strip = tabsRef.current;
-    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
-    const active = strip.querySelector<HTMLElement>('.space-tab.active');
-    if (!active) return;
+    const model = strip?.firstElementChild;
+    if (!strip || !tab || strip.scrollWidth <= strip.clientWidth) return;
+    if (tab === model) {
+      strip.scrollLeft = 0;
+      return;
+    }
+    // Focus ring: 2 px outline 1 px outside the tab. Model also covers 3 px beside it (styles.css).
+    const ring = 4;
     const box = strip.getBoundingClientRect();
-    const tab = active.getBoundingClientRect();
-    if (tab.left < box.left) strip.scrollLeft -= box.left - tab.left + 4;
-    else if (tab.right > box.right) strip.scrollLeft += tab.right - box.right + 4;
+    const left = Math.max(box.left + ring, (model?.getBoundingClientRect().right ?? box.left) + 3 + ring);
+    const right = box.right - ring;
+    const r = tab.getBoundingClientRect();
+    if (r.left < left) strip.scrollLeft -= left - r.left;
+    else if (r.right > right) strip.scrollLeft += r.right - right;
+  };
+  // The focused tab while the keyboard is in the strip, otherwise the active one.
+  const keepTabInView = () => {
+    const strip = tabsRef.current;
+    const focused = document.activeElement;
+    revealTab(strip?.contains(focused) && focused instanceof HTMLElement
+      ? focused
+      : strip?.querySelector<HTMLElement>('.space-tab.active'));
+  };
+  useEffect(() => {
+    keepTabInView();
+    window.addEventListener('resize', keepTabInView);
+    return () => window.removeEventListener('resize', keepTabInView);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.activeSpace, doc.layouts.length, uiLang]);
 
   useEffect(() => {
@@ -212,6 +234,22 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           const el = e.currentTarget;
           if (el.scrollWidth <= el.clientWidth || e.deltaX !== 0) return;
           el.scrollLeft += e.deltaY;
+        }}
+        onFocus={(e) => revealTab(e.target)}
+        onBlur={(e) => {
+          // Keyboard focus left the strip: bring the active tab back into view.
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            revealTab(e.currentTarget.querySelector<HTMLElement>('.space-tab.active'));
+          }
+        }}
+        onKeyDown={(e) => {
+          // Left and Right arrows move between the layout tabs, like Tab and Shift+Tab.
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+          const list = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('.space-tab'));
+          const next = list[list.indexOf(e.target as HTMLElement) + (e.key === 'ArrowLeft' ? -1 : 1)];
+          if (!next) return;
+          e.preventDefault();
+          next.focus();
         }}
       >
         <button

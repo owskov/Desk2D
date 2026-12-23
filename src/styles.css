@@ -11598,3 +11598,30 @@ div.ribbon-smart-wide {
     color: var(--text-main);
   }
 }
+/* From 1000 px every status bar label stays on one line (also at 1920 with many long layouts). The coordinates and
+   the toggles keep their width; only the layout tabs scroll (wheel, Tab, arrow keys). Model stays pinned at the start,
+   and StatusBar.tsx shows the focused or active tab in full beside it. The padding keeps the focus ring inside the strip. */
+@media (min-width: 1000px) {
+  .cad-statusbar .status-coords,
+  .cad-statusbar .status-toggles { flex: none; }
+  .cad-statusbar .st-btn { white-space: nowrap; }
+  .cad-statusbar .space-tabs {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 3px;
+    margin-inline: -3px;
+  }
+  .cad-statusbar .space-tabs::-webkit-scrollbar { display: none; }
+  .cad-statusbar .space-tab { flex: none; white-space: nowrap; }
+  .cad-statusbar .space-tab[data-testid="space-tab-model"] {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    /* Tabs that scroll under Model stay hidden in the padding and the gap beside it. */
+    box-shadow: -4px 0 0 var(--bg-topbar), 2px 0 0 var(--bg-topbar);
+  }
+  /* The focused tab and its ring are drawn above Model, also next to it at the start of the strip. */
+  .cad-statusbar .space-tab:not([data-testid="space-tab-model"]):focus-visible { position: relative; z-index: 2; }
+}
