@@ -24,6 +24,7 @@ import {
 import { mmPerUnit } from '@core/v4SymbolLibrary';
 import { renderCadScene, screenToWorld, viewportFitBox, worldToScreen } from '@renderer/canvasRenderer';
 import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export/index';
+import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
 import { PdfExportButton } from './PdfExportButton';
 import { useUiI18n } from './UiLanguageContext';
@@ -363,6 +364,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       const m = err instanceof Error ? err.message : String(err);
       setPublishResult(`PUBLISH failed: ${m}`);
       onLog([`PUBLISH failed: ${m}`]);
+      notePdfExportOutcome('failed');
     }
   };
 

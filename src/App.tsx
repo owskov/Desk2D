@@ -74,6 +74,13 @@ import {
   DEFAULT_DRAWING_FORMAT_STORAGE_KEY,
   DefaultDrawingFormat,
   DesktopNudgeController,
+  disableResultFeedback,
+  markResultFeedbackAnswered,
+  markResultFeedbackShown,
+  notePdfExportOutcome,
+  onResultFeedbackTask,
+  recordResultFeedbackTask,
+  RESULT_FEEDBACK_PENDING_TTL_MS,
   deleteAutosaveSlot,
   deleteLargeAutosaveIdb,
   getAppUpdateState,
@@ -414,6 +421,7 @@ import { appendHistory } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
+import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
 import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
@@ -2295,6 +2303,48 @@ export const App: React.FC = () => {
     setDesktopNudgeVisible(false);
   }, []);
 
+  // Voluntary result feedback after a PDF export (F-020). Rare, non-blocking, never during a dialog or error help.
+  const [resultFeedbackPendingAt, setResultFeedbackPendingAt] = useState<number | null>(null);
+  const [resultFeedbackVisible, setResultFeedbackVisible] = useState(false);
+  useEffect(
+    () =>
+      onResultFeedbackTask((_task, outcome) => {
+        if (recordResultFeedbackTask(outcome)) setResultFeedbackPendingAt((prev) => prev ?? Date.now());
+      }),
+    [],
+  );
+  const handleCloseResultFeedback = useCallback((reason: ResultFeedbackCloseReason) => {
+    if (reason === 'never') disableResultFeedback();
+    else if (reason === 'sent') markResultFeedbackAnswered();
+    setResultFeedbackVisible(false);
+  }, []);
+  useEffect(() => {
+    if (resultFeedbackPendingAt === null || resultFeedbackVisible) return;
+    // Show a short moment after the export, and only when nothing else needs the user: no open dialog,
+    // confirmation or error help, and not together with the desktop-app suggestion.
+    const tryShow = () => {
+      if (Date.now() - resultFeedbackPendingAt > RESULT_FEEDBACK_PENDING_TTL_MS) {
+        setResultFeedbackPendingAt(null);
+        return;
+      }
+      const busy =
+        dialog !== null ||
+        desktopNudgeVisible ||
+        (typeof document !== 'undefined' &&
+          !!document.querySelector('dialog[open], [aria-modal="true"], [role="alertdialog"]'));
+      if (busy) return;
+      markResultFeedbackShown();
+      setResultFeedbackPendingAt(null);
+      setResultFeedbackVisible(true);
+    };
+    const first = window.setTimeout(tryShow, 1500);
+    const poll = window.setInterval(tryShow, 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(poll);
+    };
+  }, [resultFeedbackPendingAt, resultFeedbackVisible, dialog, desktopNudgeVisible]);
+
   useEffect(() => {
     const ctrl = desktopNudgeRef.current;
     if (!ctrl || !ctrl.canTriggerNow()) return;
@@ -3930,6 +3980,8 @@ export const App: React.FC = () => {
     async (blob: Blob, filename: string, formatHint?: string, workflowId?: UsageWorkflowId | string | null, origin?: SaveOrigin, example = tabsRef.current.find(t=>t.tabId===currentTabIdRef.current)?.example) => {
       const res = await downloadBlobFile(blob, filename, { origin, renewActivation: origin?.choose ? renewActivation : undefined });
       progressExport(res,formatHint??filename,!!example);
+      // A cancelled save dialog is not a finished export.
+      if (/\.pdf$/i.test(filename) && !res.cancelled) notePdfExportOutcome(res.saved ? 'ok' : 'failed');
       if (res.saved) {
         recordUsageFileExport(formatHint ?? filename);
         if (workflowId) recordUsageWorkflowDone(workflowId);
@@ -4546,7 +4598,13 @@ export const App: React.FC = () => {
   const handleExportPdf = useCallback(
     (layout: LayoutConfig) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
-      const pdfBytes = exportDocumentToPdf(exportableDoc, layout);
+      let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
+      try {
+        pdfBytes = exportDocumentToPdf(exportableDoc, layout);
+      } catch (err) {
+        notePdfExportOutcome('failed');
+        throw err;
+      }
       const pdfNotices = summarizePdfExportSimplifications(exportableDoc);
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
@@ -4952,7 +5010,10 @@ export const App: React.FC = () => {
           result.fileName,
           result.fileName,
           'batchExport',
-        );
+        ).then((res) => {
+          // A merged PDF is reported by downloadBlobWithUsage; a PDF ZIP is still a PDF export.
+          if (format === 'pdf-zip' && !res.cancelled) notePdfExportOutcome(res.saved ? 'ok' : 'failed');
+        });
         setDialog(null);
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
         appendLogs([
@@ -4962,6 +5023,7 @@ export const App: React.FC = () => {
         return true;
       } catch (err) {
         appendLogs([`Batch export error: ${(err as Error).message}`]);
+        if (format.startsWith('pdf')) notePdfExportOutcome('failed');
         return false;
       }
     },
@@ -10808,6 +10870,10 @@ export const App: React.FC = () => {
           uiLang={uiLang}
           onDismiss={handleDismissDesktopNudge}
         />
+      )}
+
+      {resultFeedbackVisible && !desktopNudgeVisible && (
+        <ResultFeedbackPrompt uiLang={uiLang} onClose={handleCloseResultFeedback} />
       )}
 
       {/* Modal Dialogs */}
