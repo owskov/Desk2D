@@ -2513,10 +2513,9 @@ const UnitsModal: React.FC<{
           <StartupFields value={startupDraft} onChange={setStartupDraft}/>
         </details>}
         <ProgressSettings
-          da={uiLang === 'da'}
+          lang={uiLang}
           basic={usageCounterEnabled}
           onChangeBasic={onSaveUsageCounterEnabled}
-          basicLabel={uiLang !== 'da' && uiLang !== 'en' ? tUi('settings.updates.usageCounterToggle', uiLang) : undefined}
           basicDetails={tUi('settings.updates.usageCounterDesc', uiLang)}
         />
         <div className="span-2 prop-section-title">{__tr("New Drawing & File Defaults")}</div>
