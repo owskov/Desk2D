@@ -11,6 +11,7 @@ import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { LabSuiteRunner, assert } from '../harness/runner.mjs';
 import { verifyBuildManifestArtifacts } from '../scripts/build-profiles.mjs';
 import { appendHistoryEntry, readAppVersionInfo } from '../harness/historyLedger.mjs';
+import { checkFeedbackClientIdDialog } from './feedback-client-id.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -2235,9 +2236,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
     });
 
-    // 7.27 AI script help (AISCRIPT): absent from the browser edition; in the AI build labelled, inside the dock at
+    // 7.27 One-line client ID in the Feedback dialog (body in feedback-client-id.mjs so parallel branches do not collide here).
+    await runner.test('7.27 Feedback client ID: one copyable line (EN/DA), fits 1280x720 & 900x700, keyboard Copy announced, AA contrast, same line in diagnostics', async () =>
+      checkFeedbackClientIdDialog({ browser, baseUrl: srv.baseUrl, assert }));
+    // 7.28 AI script help (AISCRIPT): absent from the browser edition; in the AI build labelled, inside the dock at
     // 1280x720, keyboard-first, and Esc stops a running request before it ever closes the console.
-    await runner.test('7.27 AI script help: absent in the browser edition; labelled, fits 1280x720, keyboard focus & Esc order in the AI build', async () => {
+    await runner.test('7.28 AI script help: absent in the browser edition; labelled, fits 1280x720, keyboard focus & Esc order in the AI build', async () => {
       const notes = [];
       {
         const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });

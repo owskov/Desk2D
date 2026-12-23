@@ -1,6 +1,8 @@
 const CACHE_PREFIX = 'free2dcad-offline-';
 const SCOPE_MARKER = `${CACHE_PREFIX}scope:`;
 const CACHE_VERSION = '__FREE2DCAD_SW_VERSION__';
+// Stamped at Vite build time with the same build ID as the page bundle (`__DESK2D_BUILD_ID__` in vite.config.ts)
+const BUILD_ID = '__DESK2D_BUILD_ID__';
 // Stamped at Vite build time with every emitted `.js` & `.css` chunk under `./assets/`
 const RAW_BUILD_ASSETS = '__FREE2DCAD_BUILD_ASSETS__';
 const BUILD_PRECACHE_ASSETS = Array.isArray(RAW_BUILD_ASSETS) ? RAW_BUILD_ASSETS : [];
@@ -378,6 +380,10 @@ async function shouldSkipWaitingOnInstall() {
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'DESK2D_SKIP_WAITING') {
     self.skipWaiting();
+  }
+  // A page asks which build this worker belongs to (client line in feedback reports). Fixed fields only.
+  if (event.data && event.data.type === 'DESK2D_GET_BUILD_ID' && event.ports && event.ports[0]) {
+    event.ports[0].postMessage({ type: 'DESK2D_BUILD_ID', buildId: BUILD_ID, cacheVersion: CACHE_VERSION });
   }
 });
 
