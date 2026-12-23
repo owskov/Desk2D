@@ -4414,7 +4414,7 @@
   "history::UNDO": "Geri alındı.",
   "history::REDO": "Yinelendi.",
   "UNDO: {label}": "Geri alındı: {label}",
-  "Sheet {name} ({paper})": "Pafta {name} ({paper})",
+  "Sheet {name} ({paper})": "Sayfa {name} ({paper})",
   "Create Block {name}": "{name} bloğunu oluştur",
   "Delete Block {name}": "{name} bloğunu sil",
   "Save Layer State {name}": "{name} katman durumunu kaydet",

@@ -4369,7 +4369,7 @@
   "history::UNDO": "Deshecho.",
   "history::REDO": "Rehecho.",
   "UNDO: {label}": "Deshecho: {label}",
-  "Sheet {name} ({paper})": "Plano {name} ({paper})",
+  "Sheet {name} ({paper})": "Hoja {name} ({paper})",
   "Create Block {name}": "Crear bloque {name}",
   "Delete Block {name}": "Eliminar bloque {name}",
   "Save Layer State {name}": "Guardar estado de capas {name}",

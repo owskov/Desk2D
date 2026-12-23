@@ -4369,7 +4369,7 @@
   "history::UNDO": "Rückgängig gemacht.",
   "history::REDO": "Wiederholt.",
   "UNDO: {label}": "Rückgängig: {label}",
-  "Sheet {name} ({paper})": "Plan {name} ({paper})",
+  "Sheet {name} ({paper})": "Blatt {name} ({paper})",
   "Create Block {name}": "Block {name} erstellen",
   "Delete Block {name}": "Block {name} löschen",
   "Save Layer State {name}": "Layerstatus {name} speichern",

@@ -25,7 +25,7 @@ beforeAll(async () => {
 describe('Undo/Redo and plot history lines (#284)', () => {
   it('translates the UNDO prefix and the sheet label in German and Danish, keeping the sheet name', () => {
     const line = 'UNDO: Sheet "Layout 1 (A4)" (A4)';
-    expect(commandHistoryLine(line, 'de')).toBe('Rückgängig: Plan "Layout 1 (A4)" (A4)');
+    expect(commandHistoryLine(line, 'de')).toBe('Rückgängig: Blatt "Layout 1 (A4)" (A4)');
     expect(commandHistoryLine(line, 'da')).toBe('Fortrudt: Ark "Layout 1 (A4)" (A4)');
     expect(commandHistoryLine(line, 'en')).toBe(line);
   });
