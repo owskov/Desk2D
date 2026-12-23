@@ -4488,5 +4488,11 @@
   "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Nesne kilitli bir katmanda.",
   "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Bu ölçü bağlantılı bir izo görünüm üzerinde; bu yüzden parçanın gerçek uzunluğunu değil, çizilen (izdüşüm) uzunluğu gösterir.",
   "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Bağlantılı izo görünümler düz çizgi olarak yazılır — bağlantı yalnızca Desk2D dosyasında (.f2d) kalır.",
-  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Bağlantılı izo görünüm de güncellendi — silinen {n|} orijinali artık göstermiyor."
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Bağlantılı izo görünüm de güncellendi — silinen {n|} orijinali artık göstermiyor.",
+  "isolink::ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.": "ISOLINK: Yeni nesne bağlantılı izo görünümde değil — dahil etmek için görünümü seçip Orijinal ekle’yi seçin.",
+  "Linked iso view": "Bağlantılı izo görünüm",
+  "Projection": "İzdüşüm",
+  "Originals": "Orijinaller",
+  "Follows its originals: edit those, and move or delete the whole view freely.": "Orijinallerini izler: onları düzenleyin; görünümün tamamını serbestçe taşıyıp silebilirsiniz.",
+  "Switch projection, originals or break link…": "İzdüşümü, orijinalleri değiştir veya bağlantıyı kopar…"
 }

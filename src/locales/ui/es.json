@@ -4443,5 +4443,11 @@
   "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: El objeto está en una capa bloqueada.",
   "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Esta cota está en una vista iso vinculada, así que muestra la longitud dibujada (proyectada), no la longitud real de la pieza.",
   "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Las vistas iso vinculadas se escriben como líneas normales — el vínculo solo se conserva en el archivo de Desk2D (.f2d).",
-  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: La vista iso vinculada también se actualizó — {n|original eliminado ya no se muestra|originales eliminados ya no se muestran}."
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: La vista iso vinculada también se actualizó — {n|original eliminado ya no se muestra|originales eliminados ya no se muestran}.",
+  "isolink::ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.": "ISOLINK: El objeto nuevo no está en la vista iso vinculada — seleccione la vista y elija Añadir originales para incluirlo.",
+  "Linked iso view": "Vista iso vinculada",
+  "Projection": "Proyección",
+  "Originals": "Originales",
+  "Follows its originals: edit those, and move or delete the whole view freely.": "Sigue a sus originales: edítelos y mueva o elimine la vista completa libremente.",
+  "Switch projection, originals or break link…": "Cambiar proyección, originales o romper vínculo…"
 }

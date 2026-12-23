@@ -4443,5 +4443,11 @@
   "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Objektet ligger på et låst lag.",
   "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Dette målet ligger på en koblet iso-visning, så det viser den tegnede (projiserte) lengden, ikke delens sanne lengde.",
   "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Koblede iso-visninger skrives som vanlige linjer — koblingen beholdes bare i Desk2D-filen (.f2d).",
-  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Den koblede iso-visningen ble også oppdatert — {n|slettet original vises|slettede originaler vises} ikke lenger."
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Den koblede iso-visningen ble også oppdatert — {n|slettet original vises|slettede originaler vises} ikke lenger.",
+  "isolink::ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.": "ISOLINK: Det nye objektet er ikke med i den koblede iso-visningen — velg visningen og velg Legg til originaler for å ta det med.",
+  "Linked iso view": "Koblet iso-visning",
+  "Projection": "Projeksjon",
+  "Originals": "Originaler",
+  "Follows its originals: edit those, and move or delete the whole view freely.": "Følger originalene sine: rediger dem, og flytt eller slett hele visningen fritt.",
+  "Switch projection, originals or break link…": "Bytt projeksjon, originaler eller bryt kobling…"
 }

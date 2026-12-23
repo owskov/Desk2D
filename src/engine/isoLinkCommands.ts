@@ -16,6 +16,7 @@ import {
   commitIsoLink,
   entityBBox,
   getIsoLink,
+  ISOLINK_MODE_LABEL,
   isoLinkMemberIds,
   isoLinkOfEntity,
   isoLinkText,
@@ -38,10 +39,6 @@ const MODES: Record<string, Projection2DMode> = {
   CYLINDER: 'cylinder', CYL: 'cylinder',
 };
 
-export const ISOLINK_MODE_LABEL: Record<Projection2DMode, string> = {
-  'iso-top': 'Iso Top', 'iso-left': 'Iso Left', 'iso-right': 'Iso Right', dimetric: 'Dimetric',
-  cabinet: 'Cabinet', cavalier: 'Cavalier', cylinder: 'Cylinder',
-};
 
 const MODE_CHIPS: CommandOptionChip[] = [
   { label: 'Iso Top', keyword: 'TOP' },

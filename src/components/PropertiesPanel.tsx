@@ -19,6 +19,9 @@ import {
   GDT_SYMBOL_CHAR,
   GdtSymbol,
   getEntityMetrics,
+  isIsoLinkMember,
+  isoLinkOfEntity,
+  ISOLINK_MODE_LABEL,
   isEntityLocked,
   LinetypeName,
   sanitizeCustomProperties,
@@ -26,6 +29,7 @@ import {
   normalizeHyperlinkUrl,
   stretchParamAxis,
 } from '@core/index';
+import { commandOptionLabel } from '@core/commandDisplay';
 import { evaluateTableFormulas, exportTableToCsv } from '@scripting/index';
 import { isCamPartCandidate, isContourInsideAnother } from '@cam/index';
 import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -118,6 +122,8 @@ interface PropertiesPanelProps {
   dockControls?: React.ReactNode;
   /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
   showCutListMeta?: boolean;
+  /** Start a command on the current selection (the link actions of a selected linked iso view). */
+  onRunCommand?: (name: string) => void;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -151,6 +157,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   dockFlyout = false,
   dockControls,
   showCutListMeta = false,
+  onRunCommand,
 }) => {
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
@@ -189,6 +196,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     [doc.entities, selectedIds],
   );
   const single = selected.length === 1 ? selected[0] : null;
+  // The selection is (part of) one linked iso view: say so and offer its actions.
+  const isoLinkView = useMemo(() => {
+    const link = selected.length > 0 ? isoLinkOfEntity(doc, selected[0]) : undefined;
+    return link && selected.every((e) => isIsoLinkMember(e, link.id)) ? link : undefined;
+  }, [doc, selected]);
   const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
   const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
   const prec = doc.settings.precision;
@@ -459,6 +471,19 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
             </div>
 
+            {isoLinkView && (
+              <div className="prop-section" data-testid="isolink-properties">
+                <div className="prop-section-title">{tr("Linked iso view")}</div>
+                <div className="prop-kv"><span>{tr("Projection")}</span><strong>{commandOptionLabel(ISOLINK_MODE_LABEL[isoLinkView.mode], 'ISOLINK', uiLang)}</strong></div>
+                <div className="prop-kv"><span>{tr("Originals")}</span><strong>{isoLinkView.sourceIds.length}</strong></div>
+                <p className="prop-hint">{tr("Follows its originals: edit those, and move or delete the whole view freely.")}</p>
+                {onRunCommand && (
+                  <button type="button" className="mini-btn" data-testid="isolink-properties-actions" onClick={() => onRunCommand('ISOLINK')}>
+                    {tr("Switch projection, originals or break link…")}
+                  </button>
+                )}
+              </div>
+            )}
             {wire && (
               <div className="prop-kv" data-testid="wire-properties">
                 <strong>{wire.number}</strong>

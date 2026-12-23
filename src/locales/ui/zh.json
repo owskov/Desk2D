@@ -4489,5 +4489,11 @@
   "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK：对象位于锁定的图层上。",
   "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK：此标注位于链接的等轴测视图上，因此显示的是绘制（投影）长度，而不是零件的真实长度。",
   "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK：链接的等轴测视图将写为普通直线 — 链接仅保留在 Desk2D 文件（.f2d）中。",
-  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK：链接的等轴测视图也已更新 — 不再显示已删除的 {n|} 个原始对象。"
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK：链接的等轴测视图也已更新 — 不再显示已删除的 {n|} 个原始对象。",
+  "isolink::ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.": "ISOLINK：新对象不在链接的等轴测视图中 — 请选择该视图并选择“添加原始对象”将其包含进来。",
+  "Linked iso view": "链接的等轴测视图",
+  "Projection": "投影",
+  "Originals": "原始对象",
+  "Follows its originals: edit those, and move or delete the whole view freely.": "跟随其原始对象：请编辑原始对象；整个视图可自由移动或删除。",
+  "Switch projection, originals or break link…": "切换投影、原始对象或断开链接…"
 }

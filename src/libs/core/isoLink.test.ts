@@ -422,3 +422,54 @@ describe('ISOLINK — one view picks as one unit, and the side effects are expla
     expect(commit(doc, (d) => ({ ...d, entities: [...d.entities, onOriginal] })).warnings).toEqual([]);
   });
 });
+
+describe('ISOLINK — a blocked edit of the view leaves nothing behind; new objects get a hint', () => {
+  const along = (l: LineEntity, t: number) => pt(l.p1.x + (l.p2.x - l.p1.x) * t, l.p1.y + (l.p2.y - l.p1.y) * t);
+
+  it('FILLET on two lines of the view is undone completely: no stray arc, the view is unchanged', () => {
+    const { doc, link } = linked();
+    const m1 = byId(doc, isoMemberId(link.id, 'b', 0)) as LineEntity;
+    const m2 = byId(doc, isoMemberId(link.id, 'r', 0)) as LineEntity;
+    const f = filletTwoLines(m1, m2, 5, along(m1, 0.9), along(m2, 0.1))!;
+    expect(f.arc).not.toBeNull();
+    const arc = { ...makeBaseProps(doc), ...f.arc!, id: 'strayArc' } as CadEntity;
+    const res = commit(doc, (d) => ({
+      ...d,
+      entities: [...d.entities.map((e) => (e.id === m1.id ? f.updated1 : e.id === m2.id ? f.updated2 : e)), arc],
+    }));
+    expect(res.blockedLinkId).toBe(link.id);
+    expect(res.doc.entities.some((e) => e.id === 'strayArc')).toBe(false);
+    expect(res.doc.entities).toHaveLength(doc.entities.length);
+    expect(members(res.doc, link.id)).toEqual(members(doc, link.id));
+  });
+
+  it('TRIM / BREAK on a view line is undone completely: the extra piece goes too', () => {
+    const { doc, link } = linked();
+    const m1 = byId(doc, isoMemberId(link.id, 'b', 0)) as LineEntity;
+    const half = { ...m1, p2: along(m1, 0.4) } as CadEntity;
+    const piece = { ...m1, id: 'piece2', p1: along(m1, 0.6) } as CadEntity;
+    const res = commit(doc, (d) => ({ ...d, entities: [...d.entities.map((e) => (e.id === m1.id ? half : e)), piece] }));
+    expect(res.blockedLinkId).toBe(link.id);
+    expect(res.doc.entities.some((e) => e.id === 'piece2')).toBe(false);
+    expect(members(res.doc, link.id)).toEqual(members(doc, link.id));
+  });
+
+  it('a COPY of a view line (view unchanged) is still kept as a free object', () => {
+    const { doc, link } = linked();
+    const m1 = byId(doc, isoMemberId(link.id, 'b', 0));
+    const res = commit(doc, (d) => ({ ...d, entities: [...d.entities, { ...translateEntity(m1, 0, 100), id: 'copy9' }] }));
+    expect(res.blockedLinkId).toBeUndefined();
+    const copy = byId(res.doc, 'copy9');
+    expect(copy).toBeDefined();
+    expect(copy.isoLinkId).toBeUndefined();
+  });
+
+  it('a new hole drawn inside a linked part gets a hint to use Add originals; one drawn elsewhere does not', () => {
+    const { doc } = linked();
+    const hole = { ...makeBaseProps(doc), id: 'h3', type: 'circle', center: pt(50, 40), radius: 3 } as CadEntity;
+    const inside = commit(doc, (d) => ({ ...d, entities: [...d.entities, hole] }));
+    expect(inside.warnings).toEqual([isoLinkText('notInView')]);
+    const far = { ...hole, id: 'h4', center: pt(500, 500) } as CadEntity;
+    expect(commit(doc, (d) => ({ ...d, entities: [...d.entities, far] })).warnings).toEqual([]);
+  });
+});

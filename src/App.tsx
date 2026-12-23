@@ -9772,6 +9772,7 @@ export const App: React.FC = () => {
             }
             onSelectIds={setSelectedIds}
             onClose={closePropsPanel}
+            onRunCommand={(name) => runCommandByName(name)}
             dockSide={sidePanelLayout.props.side}
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}

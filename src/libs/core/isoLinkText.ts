@@ -1,3 +1,4 @@
+import type { Projection2DMode } from '@geom/index';
 import { trUi, type AppLanguage } from './i18n';
 
 /**
@@ -78,10 +79,17 @@ export const ISOLINK_TEXT = {
   originalsDropped: 'ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.',
   dimOnView: 'ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.',
   exportPlain: 'ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.',
+  notInView: 'ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.',
   cycle: 'ISOLINK: Two linked iso views use each other as originals, so they are not updated. Break one of the links.',
 } as const;
 
 export type IsoLinkTextId = keyof typeof ISOLINK_TEXT;
+
+/** Projection name of a link as shown in ISOLINK texts and the Properties panel (same words as its option chips). */
+export const ISOLINK_MODE_LABEL: Record<Projection2DMode, string> = {
+  'iso-top': 'Iso Top', 'iso-left': 'Iso Left', 'iso-right': 'Iso Right', dimetric: 'Dimetric',
+  cabinet: 'Cabinet', cavalier: 'Cavalier', cylinder: 'Cylinder',
+};
 
 /** Projection names as shown in ISOLINK texts (same words as its option chips). */
 export const ISOLINK_MODE_NAMES = ['Iso Top', 'Iso Left', 'Iso Right', 'Dimetric', 'Cabinet', 'Cavalier', 'Cylinder'] as const;

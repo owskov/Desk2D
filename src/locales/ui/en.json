@@ -4443,5 +4443,11 @@
   "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Object is on a locked layer.",
   "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.",
   "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.",
-  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown."
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.",
+  "isolink::ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.": "ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.",
+  "Linked iso view": "Linked iso view",
+  "Projection": "Projection",
+  "Originals": "Originals",
+  "Follows its originals: edit those, and move or delete the whole view freely.": "Follows its originals: edit those, and move or delete the whole view freely.",
+  "Switch projection, originals or break link…": "Switch projection, originals or break link…"
 }

@@ -163,6 +163,31 @@ export default {
           return 'Grip edit of a view line reverted; prompt bar says why; Switch projection in two clicks';
         });
 
+        await recordStep('Linked Iso View', 'FILLET two lines of the view', `Blocked, nothing left behind (${tag})`, async () => {
+          await esc();
+          const before = await doc();
+          const lines = members(before).filter((e) => e.type === 'line');
+          assert(lines.length === 2, 'two view lines');
+          const at = (l, t) => [l.p1.x + (l.p2.x - l.p1.x) * t, l.p1.y + (l.p2.y - l.p1.y) * t];
+          const shared = (q) => lines[1 - lines.indexOf(q)];
+          const near = (l) => {
+            const o = shared(l);
+            const d1 = Math.min(Math.hypot(l.p1.x - o.p1.x, l.p1.y - o.p1.y), Math.hypot(l.p1.x - o.p2.x, l.p1.y - o.p2.y));
+            const d2 = Math.min(Math.hypot(l.p2.x - o.p1.x, l.p2.y - o.p1.y), Math.hypot(l.p2.x - o.p2.x, l.p2.y - o.p2.y));
+            return d1 < d2 ? 0.2 : 0.8; // click near the shared corner
+          };
+          for (const c of ['FILLET', 'R', '4']) await submitCli(page, c);
+          await clickWorld(...at(lines[0], near(lines[0])));
+          await clickWorld(...at(lines[1], near(lines[1])));
+          await waitRaf(page);
+          const after = await doc();
+          assert(after.entities.length === before.entities.length, `no stray fillet arc (${before.entities.length} -> ${after.entities.length})`);
+          assert(JSON.stringify(members(after)) === JSON.stringify(members(before)), 'view unchanged');
+          assert((await summary()).lastLogs.some((l) => /linked to its originals/.test(l)), 'explained');
+          await esc();
+          return 'FILLET on the view is undone completely (no arc left), with the explanation';
+        });
+
         await recordStep('Linked Iso View', 'Select view > Linked Iso View', `Noun-First Break link + Undo (${tag})`, async () => {
           await esc();
           const before = await doc();

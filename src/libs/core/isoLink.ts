@@ -348,6 +348,8 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   }
   const added = prevById ? next.entities.filter((e) => !prevById.has(e.id) && !e.isoLinkId && ADOPTABLE.has(e.type)) : [];
   const taken = new Set<string>();
+  /** Objects a blocked edit of a view created (FILLET arcs, TRIM / BREAK pieces): removed with the edit. */
+  const dropped = new Set<string>();
   const warnings: string[] = [];
   let blockedLinkId: string | undefined;
   const { ordered, cyclic } = sortLinks(links, byId);
@@ -395,6 +397,11 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       if (!moved) {
         warnings.push(ISOLINK_MSG.blocked);
         blockedLinkId ??= link.id;
+        const touched = prevMembers.filter((m) => byId.get(m.id) !== m).map((m) => m.id);
+        for (const e of next.entities) {
+          if (!prevById!.has(e.id) && e.isoLinkId === link.id && !isIsoLinkMember(e)) dropped.add(e.id);
+        }
+        for (const id of adoptDerived(touched, added, prevById!, byId, prev!, taken)) dropped.add(id);
       }
     }
 
@@ -440,6 +447,23 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       }
     }
   }
+  // A new object drawn inside a linked part is not in its view by itself: say how to include it.
+  const free = added.filter((e) => !taken.has(e.id));
+  if (free.length > 0) {
+    const boxes = [...resultLinks.values()].map((l) => {
+      let bb = emptyBBox();
+      for (const id of l.sourceIds) {
+        const e = byId.get(id);
+        if (e) bb = bboxUnion(bb, entityBBox(e, next));
+      }
+      return bb;
+    });
+    const inside = free.some((e) => {
+      const c = bboxCenter(entityBBox(e, next));
+      return boxes.some((bb) => isBBoxValid(bb) && c.x > bb.minX && c.x < bb.maxX && c.y > bb.minY && c.y < bb.maxY);
+    });
+    if (inside) warnings.push(isoLinkText('notInView'));
+  }
   if (cyclic.size > 0) {
     warnings.push(ISOLINK_MSG.cycle);
     for (const l of links) if (cyclic.has(l.id)) resultLinks.set(l.id, l);
@@ -448,11 +472,12 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
   const linksChanged = removed.size > 0 || links.some((l) => resultLinks.get(l.id) !== l);
   const known = new Set(resultLinks.keys());
   const stray = next.entities.some((e) => e.isoLinkId && (!isIsoLinkMember(e) || !known.has(e.isoLinkId)) && !removed.has(e.isoLinkId));
-  if (replace.size === 0 && !linksChanged && !stray) return { doc: next, warnings, blockedLinkId };
+  if (replace.size === 0 && !linksChanged && !stray && dropped.size === 0) return { doc: next, warnings, blockedLinkId };
 
   const entities: CadEntity[] = [];
   const emitted = new Set<string>();
   for (const e of next.entities) {
+    if (dropped.has(e.id)) continue;
     const lid = e.isoLinkId;
     if (!lid) {
       entities.push(e);
