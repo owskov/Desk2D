@@ -1,5 +1,6 @@
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { runnerResultLine } from './runnerResultText';
+import { historyRestLine, openedDetails } from './historyRestText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -369,7 +370,7 @@ function inCatalog(key: string): boolean {
 export function catalogHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (CATALOG_HISTORY_LINES.has(line)) return trUi(line, lang, 'log');
-  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang);
+  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang) ?? historyRestLine(line, lang);
 }
 
 // Translate only known application messages. Never substitute words in user commands or filenames.
@@ -390,11 +391,11 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   const undo = undoRedoHistoryLine(line, lang);
   if (undo) return undo;
   if (lang === 'da') return danishHistoryLine(line);
-  // #252: the "Opened" line after a drawing opens. Bracketed import details (version, blocks) are not translated yet.
+  // #252: the "Opened" line after a drawing opens; #308: with its bracketed import details (version, blocks …).
   const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
   if (opened) {
     return trFmt('Opened {file} ({count} entities, {layers} layers){details}.',
-      { file: opened[1], count: opened[2], layers: opened[3], details: opened[4] }, lang);
+      { file: opened[1], count: opened[2], layers: opened[3], details: openedDetails(opened[4], lang) }, lang);
   }
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
@@ -691,15 +692,9 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/,
-    (_, file, count, layers, details: string) => {
+    (_, file, count, layers, details: string) =>
       // DWG details read "[AC1015, 2 blocks]"; DXF details start with the count: "[1 blocks, 3 skipped unsupported (…)]".
-      const info = details.replace(/(, |\[)(\d+) blocks?\b/g, (_, lead, n) => `${lead}${n} ${n === '1' ? 'blok' : 'blokke'}`)
-        .replace(' paper space', ' i papirrum')
-        .replace(/(\d+) skipped unsupported \(/, (_, n) => `${n} ${n === '1' ? 'ikke-understøttet objekt' : 'ikke-understøttede objekter'} sprunget over (`)
-        .replace(' skipped non-2D/proxy', ' ikke-2D- eller proxyobjekter sprunget over')
-        .replace('partial recovery error ', 'delvis gendannelse med fejlkode ');
-      return `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${info}.`;
-    });
+      `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${openedDetails(details, 'da')}.`);
   if (/^AI Assistant updated drawing \([^)]+\)\.$/.test(line)) return 'AI-assistenten opdaterede tegningen.';
   if (/^(RECTANG|CIRCLE) created \(.+\)\.$/.test(line)) return line.replace(' created ', ' oprettet ');
   if (line.startsWith('PLINE ')) return line

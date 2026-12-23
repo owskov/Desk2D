@@ -7,9 +7,9 @@ import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 // Lines with a count get a singular and a plural key.
 
 type Fill = (value: string, lang: AppLanguage) => string;
-type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[], Readonly<Record<string, Fill>>?];
+export type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[], Readonly<Record<string, Fill>>?];
 
-const NUM = '(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
+export const NUM = '(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
 const re = (source: string, flags = '') => new RegExp(`^${source}$`, flags);
 const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
 
@@ -258,7 +258,7 @@ function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
 }
 
-function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
+export function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
   for (const [pattern, template, names, fills] of templates) {
     const m = pattern.exec(line);
     if (!m) continue;
