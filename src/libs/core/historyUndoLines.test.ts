@@ -273,7 +273,8 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     expect(runnerSentences()).toEqual(expect.arrayContaining([
       'MOVE: Selected all 2 unlocked visible object(s). Press Enter to continue.', 'MOVE: 2 object(s) in previous selection.',
       'MOVE: Placed 2 point node(s).', 'MOVE: Locked layer "2".', 'Regenerating model... done.', 'UCS reset to World (0, 0, 0°).',
-      'LINE closed.', '-LAYER finished.', 'CIRCLE created (R=2).', 'PLINE created (2 vertices).', 'Selected 2 objects.',
+      // SELECTALL's "Selected {count} objects." is written with historyLineCount now (historyCommandFiles guard).
+      'LINE closed.', '-LAYER finished.', 'CIRCLE created (R=2).', 'PLINE created (2 vertices).',
       'DIMLINEAR created.', 'TEXT created: "Room 1" [Standard].',
     ]));
     expect(runnerSentences().length).toBeGreaterThanOrEqual(290);
