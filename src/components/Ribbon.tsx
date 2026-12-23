@@ -407,7 +407,7 @@ interface RibbonProps {
 }
 
 /** Home may narrow its tool rows to this share of their width before it shows scroll buttons. */
-const HOME_MIN_FIT = 0.86;
+const HOME_MIN_FIT = 0.8;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
