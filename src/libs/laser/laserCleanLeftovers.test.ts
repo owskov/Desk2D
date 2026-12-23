@@ -110,7 +110,7 @@ describe('Laser Clean Apply summary line', () => {
   it('shows the stored English line in Danish in the command history', () => {
     const line = laserCleanApplySummary(parts({ removed: 5, joined: 4, open: 2, overlaps: 1, selected: true }));
     expect(commandHistoryLine(line, 'da')).toBe(
-      'LASERCLEAN: Fjernede 5 objekter. Samlede 4 segment(er) til konturer. ⚠ Tilbage i tegningen: 2 åben(ne) kontur(er), 1 overlappende linje(r)/bue(r). De er markeret, så du kan finde dem — Esc fjerner markeringen. Fortryd med Ctrl+Z.',
+      'LASERCLEAN: Fjernede 5 objekter. Samlede 4 segmenter til konturer. ⚠ Tilbage i tegningen: 2 åbne konturer, 1 overlappende linje/bue. De er markeret, så du kan finde dem — Esc fjerner markeringen. Fortryd med Ctrl+Z.',
     );
     expect(commandHistoryLine(line, 'en')).toBe(line);
   });

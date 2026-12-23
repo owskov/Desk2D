@@ -297,6 +297,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
 ]);
 
 const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
+  // Download from Laser Clean and the other studios. The file name stays as written.
+  [/^Exported (".+")\.$/s, 'Exported {file}.', ['file']],
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
   [/^Pasted (\d+) object\(s\)\.$/, 'Pasted {count} object(s).', ['count']],

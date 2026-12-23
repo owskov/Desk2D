@@ -5,6 +5,7 @@
  * the same sentences in the UI language, so the line is shown in all 13 languages.
  */
 import { trFmt, trUi, type AppLanguage } from '../core/i18n';
+import { LC_SUMMARY, laserCleanLogLine, lcCount, lcText } from './laserCleanText';
 
 export interface LaserCleanApplyParts {
   removed: number;
@@ -31,18 +32,30 @@ const S_LEFT = '⚠ Left in the drawing: {open} open contour(s), {overlaps} over
 const S_SELECTED = 'They are selected so you can find them — Esc clears the selection.';
 const S_UNDO = 'Undo with Ctrl+Z.';
 
-/** Every sentence the line can contain (the locale catalogs must translate each of them). */
-export const LASER_CLEAN_SUMMARY_KEYS: readonly string[] = [S_REMOVED_ONE, S_REMOVED, S_JOINED, S_BRIDGED, S_UNITS, S_CLEAN, S_LEFT, S_SELECTED, S_UNDO];
+/** Every whole-sentence key of the line (the locale catalogs must translate each of them). */
+export const LASER_CLEAN_SUMMARY_KEYS: readonly string[] = [S_REMOVED_ONE, S_REMOVED, S_UNITS, S_CLEAN, S_SELECTED, S_UNDO];
 
+/**
+ * The Apply line. English keeps the "(s)" wording that MCP, the log and `parseLaserCleanApplySummary` read;
+ * the other languages get their own wording for 1 and for more (laserClean:: keys).
+ */
 export function laserCleanApplySummary(p: LaserCleanApplyParts, lang: AppLanguage = 'en'): string {
+  const en = lang === 'en';
   const parts = [p.removed === 1 ? trUi(S_REMOVED_ONE, lang) : trFmt(S_REMOVED, { count: p.removed }, lang)];
-  if (p.joined > 0) parts.push(trFmt(S_JOINED, { count: p.joined }, lang));
-  else if (p.bridged > 0) parts.push(trFmt(S_BRIDGED, { count: p.bridged }, lang));
+  if (p.joined > 0) parts.push(en ? trFmt(S_JOINED, { count: p.joined }) : lcCount(p.joined, ...LC_SUMMARY.joined, lang));
+  else if (p.bridged > 0) parts.push(en ? trFmt(S_BRIDGED, { count: p.bridged }) : lcCount(p.bridged, ...LC_SUMMARY.bridged, lang));
   if (p.unitsCorrected) parts.push(trUi(S_UNITS, lang));
   // Never let the studio close on "done" while open contours or double cuts are still there.
   if (p.open === 0 && p.overlaps === 0) parts.push(trUi(S_CLEAN, lang));
   else {
-    parts.push(trFmt(S_LEFT, { open: p.open, overlaps: p.overlaps }, lang));
+    if (en) parts.push(trFmt(S_LEFT, { open: p.open, overlaps: p.overlaps }));
+    else {
+      const items = [
+        p.open > 0 ? lcCount(p.open, ...LC_SUMMARY.open, lang) : '',
+        p.overlaps > 0 ? lcCount(p.overlaps, ...LC_SUMMARY.overlaps, lang) : '',
+      ].filter(Boolean);
+      parts.push('⚠ ' + lcText(LC_SUMMARY.left, lang, { items: items.join(', ') }));
+    }
     if (p.selected) parts.push(trUi(S_SELECTED, lang));
   }
   parts.push(trUi(S_UNDO, lang));
@@ -72,9 +85,10 @@ export function parseLaserCleanApplySummary(line: string): LaserCleanApplyParts 
   };
 }
 
-/** The summary line in `lang`, or null when `line` is not a Laser Clean Apply summary. */
+/** A LASERCLEAN history line (Apply summary, open, profile saved/deleted) in `lang`, or null for any other line. */
 export function laserCleanHistoryLine(line: string, lang: AppLanguage): string | null {
-  if (lang === 'en' || !line.startsWith('LASERCLEAN: Removed ')) return null;
+  if (lang === 'en' || !line.startsWith('LASERCLEAN: ')) return null;
+  if (!line.startsWith('LASERCLEAN: Removed ')) return laserCleanLogLine(line, lang);
   const parts = parseLaserCleanApplySummary(line);
   return parts ? laserCleanApplySummary(parts, lang) : null;
 }

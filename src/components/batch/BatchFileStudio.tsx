@@ -28,7 +28,7 @@ import {
   type BatchStatusFilter,
 } from '../../libs/batch/batchModel';
 import { useUiI18n } from '../UiLanguageContext';
-import { trFmt } from '@core/i18n';
+import { trFmt, trUi, type AppLanguage as StudioLanguage } from '@core/i18n';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface BatchColumn<R> {
@@ -294,6 +294,13 @@ const STATUS_LABEL_DA: Record<string, string> = {
   error: 'Fejl',
 };
 
+/** Status pill text: Danish keeps its own table, every other language takes the batch:: catalog keys. */
+function statusLabels(lang: StudioLanguage | undefined): Record<string, string> {
+  if (lang === 'da') return STATUS_LABEL_DA;
+  if (!lang || lang === 'en') return STATUS_LABEL_EN;
+  return Object.fromEntries(Object.entries(STATUS_LABEL_EN).map(([k, v]) => [k, trUi(v, lang, 'batch')]));
+}
+
 /** Recursively read dropped directories (Chromium/Edge/Firefox `webkitGetAsEntry`). */
 async function collectDroppedSources(dt: DataTransfer): Promise<BatchSource[]> {
   type Entry = {
@@ -357,9 +364,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   operationRef.current = operation;
   const da = props.uiLang === 'da';
   const titleId = useId();
-  const STATUS_LABEL = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
-  const countFiles = (n: number) => (da ? countLabel(n, 'fil', 'filer') : countLabel(n, 'file', 'files'));
-  const countErrors = (n: number) => (da ? countLabel(n, 'fejl', 'fejl') : countLabel(n, 'error', 'errors'));
+  const STATUS_LABEL = statusLabels(props.uiLang);
+  // "1 file" / "3 files" in the UI language (batch:: keys, one wording for 1 and one for more).
+  const countFiles = (n: number) => trFmt(n === 1 ? '1 file' : '{count} files', { count: n }, props.uiLang, 'batch');
+  const countErrors = (n: number) => trFmt(n === 1 ? '1 error' : '{count} errors', { count: n }, props.uiLang, 'batch');
   const [items, setItems] = useState<BatchItem<R>[]>(() =>
     props.initialSources && props.initialSources.length > 0
       ? appendBatchSources<R>([], props.initialSources).items
@@ -1819,7 +1827,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const rowActionsRef = useRef({ pick, patchItem, setNote, setFields, removeItem });
   rowActionsRef.current = { pick, patchItem, setNote, setFields, removeItem };
   const tableRows = useMemo(() => {
-    const statusMap = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
+    const statusMap = STATUS_LABEL;
     const applyLabel = operation.applyToDrawing?.label ?? (__tr("Apply"));
     return visible.map((it) => {
       const isSel = it.id === selectedId;
@@ -1964,7 +1972,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         </tr>
       );
     });
-  }, [visible, selectedId, orderIndex, operation, da]);
+  }, [visible, selectedId, orderIndex, operation, da, props.uiLang]);
 
   return (
     <div
@@ -2137,8 +2145,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       </th>
                       {headerCell('#', '#', __tr("Original order"), 'right')}
                       {headerCell('file', __tr("File"))}
-                      {headerCell('status', 'Status')}
-                      {headerCell('note', 'Note')}
+                      {headerCell('status', __tr('Status', 'batch'))}
+                      {headerCell('note', __tr('Note', 'batch'))}
                       {headerCell('warnings', __tr("Warnings"))}
                       {operation.columns.map((c) =>
                         c.sortable === false ? (
