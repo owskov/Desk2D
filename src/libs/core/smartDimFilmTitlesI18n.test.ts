@@ -6,7 +6,7 @@ import { pickAcademyFilm } from './academyMode';
 import { commandHistoryLine, commandOptionLabel, commandPrompt } from './commandDisplay';
 import { getVisibleHelpVideos } from './helpContent';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
-import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, loadHelpLocale, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, loadHelpLocale, trUi, type AppLanguage } from './i18n';
 import { SMARTDIM_CATALOG_KEYS } from './smartDimDisplay';
 import partDimensionsSource from './partDimensions.ts?raw';
 
@@ -62,6 +62,7 @@ describe('SMARTDIM in the app languages', () => {
     expect(preview.prompt).toBe('Preview · all visible · auto · 7 dimensions · 10 centre lines');
     expect(commandPrompt(preview, 'da')).toBe('Forhåndsvisning · alt synligt · auto · 7 mål · 10 centerlinjer');
     const datum = smartDimInput(preview, 'BASELINE', doc).nextState!;
+    expect(trUi('From datum', 'da', 'option')).toBe('Fra nulpunkt');
     expect(commandPrompt(datum, 'da')).toMatch(/^Forhåndsvisning · alt synligt · Fra nulpunkt · \d+ mål · 10 centerlinjer$/);
     const applied = smartDimInput(preview, 'APPLY', doc).logs![0];
     expect(applied).toBe('Smart Dimension: 7 dimensions, 10 centre lines. Check references and other features. Ctrl+Z undoes.');
@@ -71,7 +72,11 @@ describe('SMARTDIM in the app languages', () => {
       expect(commandPrompt(pick, lang), lang).not.toMatch(/Click objects|choose Done/);
       expect(commandPrompt(preview, lang), lang).not.toMatch(/Preview|all visible|dimensions|centre/);
       expect(commandHistoryLine(applied, lang), lang).not.toMatch(/dimensions|centre|Check references/);
-      for (const label of ['From datum', 'Chain']) expect(commandOptionLabel(label, 'SMARTDIM', lang), `${lang} ${label}`).not.toBe(label);
+      for (const label of ['From datum', 'Chain']) {
+        // CommandBar uses commandOptionLabel, and trUi(label, 'option') for Danish.
+        expect(commandOptionLabel(label, 'SMARTDIM', lang), `${lang} ${label}`).not.toBe(label);
+        expect(trUi(label, lang, 'option'), `${lang} ${label}`).toBe(commandOptionLabel(label, 'SMARTDIM', lang));
+      }
     }
     // SMARTDIM's own select step: Done with nothing selected, then All.
     const empty = handleCommandInput({ ...pick, entityIds: [] }, 'DONE', doc, null, 0.1);
