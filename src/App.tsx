@@ -433,6 +433,7 @@ import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import { trBi } from '@core/i18n';
+import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
@@ -7696,10 +7697,7 @@ export const App: React.FC = () => {
           return;
         }
         if (err instanceof DxfImportTooLargeError) {
-          const tooLarge =
-            uiLang === 'da'
-              ? `"${file.name}" er for stor til at åbne på denne enhed: den kræver mere hukommelse, end appen kan bruge. Intet er ændret. Luk andre åbne tegninger (eller genstart Desk2D), og prøv igen. Åbner den stadig ikke, så del tegningen op, fjern ubrugte blokke/lag (PURGE) eller eksportér kun det nødvendige område/lag.`
-              : err.message;
+          const tooLarge = dxfTooLargeText(file.name, err.message, uiLang);
           recordUsageFriction('import_failed_dxf');
           setFileNotice(tooLarge);
           // The message already names the file and is localized, so it is logged as-is (no English prefix).
@@ -10459,9 +10457,7 @@ export const App: React.FC = () => {
                     data-testid="error-report-banner"
                   >
                     <span className="sw-update-banner__text">
-                      {uiLang === 'da'
-                        ? `Fejl${errorReportOffer.source === 'import' ? ' ved åbning af en fil' : errorReportOffer.source === 'export' ? ' ved gem/eksport' : ''}. Send en fejlrapport? Du kan gennemgå den, før du sender.`
-                        : `Error${errorReportOffer.source === 'import' ? ' while opening a file' : errorReportOffer.source === 'export' ? ' while saving/exporting' : ''}. Send an error report? You can review it before sending.`}
+                      {errorReportOfferText(errorReportOffer.source, uiLang)}
                     </span>
                     <div className="sw-update-banner__actions">
                       <button
@@ -10474,7 +10470,7 @@ export const App: React.FC = () => {
                           openModal('feedback', 'bug');
                         }}
                       >
-                        {trBi("Review & send…", "Se og send…", uiLang)}
+                        {trUi("Review & send…", uiLang)}
                       </button>
                       <button
                         type="button"
@@ -10482,7 +10478,7 @@ export const App: React.FC = () => {
                         data-testid="error-report-dismiss"
                         onClick={() => setErrorReportOffer(null)}
                       >
-                        {trBi("Not now", "Ikke nu", uiLang)}
+                        {trUi("Not now", uiLang)}
                       </button>
                       <button
                         type="button"
@@ -10493,7 +10489,7 @@ export const App: React.FC = () => {
                           setErrorReportOffer(null);
                         }}
                       >
-                        {trBi("Don't ask again", "Spørg ikke igen", uiLang)}
+                        {trUi("Don't ask again", uiLang)}
                       </button>
                     </div>
                   </div>
