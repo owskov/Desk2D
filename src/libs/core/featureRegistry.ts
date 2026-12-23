@@ -529,7 +529,7 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
   annotate: {
     id: 'annotate',
     labelEn: 'Annotate',
-    labelDa: 'Annotation',
+    labelDa: 'Noter',
     summaryEn: 'Text, Dimensions, Leaders, Tables',
     summaryDa: 'Tekst, Mål, Henvisninger, Tabeller',
   },

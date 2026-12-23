@@ -165,7 +165,7 @@ export default {
       assert((await getActiveDoc(page)).entities.length === 2,'One Undo did not restore both lines');
       await cli('RECTANG','0,0','100,50');
       await cli('RECTANG','200,0','300,50');
-      await clickRibbonTab(page,'Annotation');
+      await clickRibbonTab(page,'Noter');
       await page.locator('.cad-tool-btn').filter({hasText:'Arbejdstegning'}).first().click();
       await capture('recovery');
       await page.locator('.modal-card').getByText('Vælg emne',{exact:true}).click();
