@@ -134,4 +134,16 @@ describe('trBi texts have a key in every UI catalog', () => {
     const files = new Set(Object.keys(SOURCES).map(fileOf));
     for (const file of Object.keys(KNOWN)) expect(files.has(file), file).toBe(true);
   });
+
+  it('keeps only texts that are still missing on the debt list', () => {
+    const catalogs = [enUi as Record<string, string>, ...SUPPORTED_APP_LANGUAGES.filter(l => l !== 'en').map(l => UI_TRANSLATIONS[l])];
+    const fixed: string[] = [];
+    for (const [key, source] of Object.entries(SOURCES)) {
+      const file = fileOf(key);
+      if (!KNOWN[file]) continue;
+      const missing = new Set(untranslated(file, source, catalogs).map(t => t.text));
+      fixed.push(...KNOWN[file].filter(text => !missing.has(text)).map(text => `${file}: ${text}`));
+    }
+    expect(fixed, 'Remove these translated texts from trBiCatalogDebt.json').toEqual([]);
+  });
 });
