@@ -433,6 +433,7 @@ import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import { trBi } from '@core/i18n';
+import { unsupportedOpenFileMessage } from '@core/openableFiles';
 
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
@@ -7457,6 +7458,14 @@ export const App: React.FC = () => {
       try {
         const lower = file.name.toLowerCase();
         const nativeDxf = 'token' in file;
+        // e.g. an IFC export from a plan generator: say what to do instead of a JSON parse error.
+        const unsupported = nativeDxf ? null : unsupportedOpenFileMessage(file.name, uiLang);
+        if (unsupported) {
+          recordUsageFriction('import_failed_other');
+          setFileNotice(unsupported);
+          appendLogs([unsupported]);
+          return;
+        }
         if (nativeDxf || lower.endsWith('.dxf')) {
           // Don't let two very large buffers claim the same available memory.
           if (file.size > DXF_CONFIRM_BYTES) {
