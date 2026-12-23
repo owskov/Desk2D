@@ -64,7 +64,8 @@ function buildRef(ref) {
   fs.mkdirSync(src, { recursive: true });
   const tar = path.join(root, 'source.tar');
   git(['archive', '--format=tar', '-o', tar, sha]);
-  const untar = spawnSync('tar', ['-xf', tar, '-C', src], { encoding: 'utf8' });
+  // Relative paths: GNU tar would read "C:" in an absolute Windows path as a remote host.
+  const untar = spawnSync('tar', ['-xf', 'source.tar', '-C', 'src'], { cwd: root, encoding: 'utf8' });
   assert(untar.status === 0, `tar failed: ${untar.stderr}`);
   fs.rmSync(tar);
   fs.symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(src, 'node_modules'), 'junction');
@@ -100,6 +101,8 @@ function assertProductionBundle(build) {
 async function readClientLine(page, shot) {
   await page.getByTestId('ribbon-feedback').click();
   await page.getByTestId('feedback-client-id').waitFor({ timeout: 5000 });
+  // The line is final once the dialog's local Service Worker / launcher questions have been answered.
+  await page.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 5000 });
   const line = (await page.getByTestId('feedback-client-line').innerText()).trim();
   const stale = await page.getByTestId('feedback-client-stale').isVisible().catch(() => false);
   const staleText = stale ? (await page.getByTestId('feedback-client-stale').innerText()).trim() : '';
@@ -221,8 +224,7 @@ async function main() {
         try { localStorage.setItem('desk2d_show_preview_features_v1', '1'); } catch { /* ignore */ }
       });
       const { page } = await openApp(portableContext, `${launcher.baseUrl}/`);
-      // The app asks the launcher (/__file-associations) on start; only its answer makes the channel "Portable".
-      await page.waitForTimeout(1500);
+      // Only the launcher's own answer on /__file-associations makes the channel "Portable".
       results.portableB = await readClientLine(page, '3-portable-build-B-preview-on');
       await portableContext.close();
     }

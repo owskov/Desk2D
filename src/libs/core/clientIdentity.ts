@@ -95,6 +95,44 @@ export function resolveInstallChannel(input: {
   return 'unknown';
 }
 
+let portableLauncherSeen = false;
+
+/**
+ * Ask the Portable ZIP launcher whether it is there, with the same local, same-origin request the app uses at
+ * start-up (`GET /__file-associations`). Only its JSON answer counts; a plain web server on localhost does not.
+ * Only the `supported` flag is read; nothing from the answer is kept or reported.
+ */
+export async function probePortableLauncher(opts: {
+  runtime?: string;
+  fetchFn?: (url: string, init?: RequestInit) => Promise<Response>;
+  timeoutMs?: number;
+} = {}): Promise<boolean> {
+  const runtime = opts.runtime ?? detectRuntimeMode();
+  if (runtime !== 'desktop-loopback') return false;
+  if (portableLauncherSeen || isLoopbackLauncherConfirmed()) return true;
+  const fetchFn = opts.fetchFn ?? (typeof fetch === 'function' ? fetch : null);
+  if (!fetchFn) return false;
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 1500) : null;
+  try {
+    const res = await fetchFn('/__file-associations', { cache: 'no-store', signal: ctrl?.signal });
+    if (!res.ok || !(res.headers.get('content-type') || '').toLowerCase().includes('application/json')) return false;
+    const body = (await res.json()) as { supported?: unknown } | null;
+    portableLauncherSeen = Boolean(body && typeof body === 'object' && typeof body.supported === 'boolean');
+    return portableLauncherSeen;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Test-only reset of the remembered launcher answer and Service Worker state. */
+export function resetClientIdentityForTests(): void {
+  portableLauncherSeen = false;
+  lastSwStatus = { state: 'unknown' };
+}
+
 function currentInstallChannel(): ClientChannel {
   const runtime = detectRuntimeMode();
   let bundleKind: string | null = null;
@@ -106,7 +144,7 @@ function currentInstallChannel(): ClientChannel {
   return resolveInstallChannel({
     runtime,
     bundleKind,
-    launcherConfirmed: isLoopbackLauncherConfirmed(),
+    launcherConfirmed: portableLauncherSeen || isLoopbackLauncherConfirmed(),
     protocol: typeof window !== 'undefined' ? window.location?.protocol ?? null : null,
   });
 }

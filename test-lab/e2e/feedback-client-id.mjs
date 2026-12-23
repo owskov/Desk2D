@@ -90,6 +90,7 @@ export async function checkFeedbackClientIdDialog({ browser, baseUrl, assert }) 
       await page.getByTestId('ribbon-feedback').click();
       const row = page.getByTestId('feedback-client-id');
       await row.waitFor({ timeout: 4000 });
+      await page.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 3000 });
       const t = TEXT[lang];
       const line = (await page.getByTestId('feedback-client-line').innerText()).trim();
       assert(CLIENT_LINE_RE.test(line), `${lang}: unexpected client line "${line}"`);

@@ -13,7 +13,9 @@ import {
   formatFeedbackSummaryMarkdown,
   isStaleSwStatus,
   normalizeBuildId,
+  probePortableLauncher,
   probeSwBuildStatus,
+  resetClientIdentityForTests,
   resolveInstallChannel,
   setDiagnosticClientLineProvider,
   toClientIdentityDiagnostics,
@@ -64,7 +66,10 @@ const UNIX_USER_DIR = ['', 'home', 'alice', 'x'].join('/');
 const LINE_RE =
   /^Desk2D (?:\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?|unknown) · build (?:[0-9a-f]{7,40}(?:\+dirty)?|test|unknown) · channel (?:Store|NSIS|MSI|Portable|Web|DEB|AppImage|macOS|unknown) · profile (?:v1-clean|desktop-agent|v2-ai) · Preview (?:on|off) · groups \d+\/\d+ · (?:SW (?:none|current|unknown)|OLD CODE RUNNING: (?:newer build [0-9a-f+dirtyunknown]+ downloaded \(SW waiting\)|build [0-9a-f+dirtyunknown]+ is active \(SW active\)))$/;
 
-afterEach(() => setDiagnosticClientLineProvider(null));
+afterEach(() => {
+  setDiagnosticClientLineProvider(null);
+  resetClientIdentityForTests();
+});
 
 describe('client ID line: install channel from existing signals only', () => {
   it('maps the native bundle kind and never guesses', () => {
@@ -91,6 +96,30 @@ describe('client ID line: install channel from existing signals only', () => {
 
   it('is unknown in a non-browser process (no window, no native shell)', () => {
     expect(collectClientIdentity({ showPreviewFeatures: false }).channel).toBe('unknown');
+  });
+});
+
+describe('client ID line: Portable launcher confirmation', () => {
+  const answer = (body: string, contentType = 'application/json; charset=utf-8', status = 200) =>
+    async () => new Response(body, { status, headers: { 'content-type': contentType } });
+
+  it('accepts only the launcher JSON answer on a loopback page', async () => {
+    expect(await probePortableLauncher({ runtime: 'desktop-loopback', fetchFn: answer('{"supported":true,"items":[]}') })).toBe(true);
+  });
+
+  it('does not treat another localhost server as the launcher', async () => {
+    expect(await probePortableLauncher({ runtime: 'desktop-loopback', fetchFn: answer('<!doctype html>', 'text/html') })).toBe(false);
+    expect(await probePortableLauncher({ runtime: 'desktop-loopback', fetchFn: answer('{"ok":true}') })).toBe(false);
+    expect(await probePortableLauncher({ runtime: 'desktop-loopback', fetchFn: answer('Not Found', 'text/plain', 404) })).toBe(false);
+    expect(await probePortableLauncher({ runtime: 'desktop-loopback', fetchFn: async () => { throw new Error('offline'); } })).toBe(false);
+  });
+
+  it('never asks outside a loopback page', async () => {
+    let calls = 0;
+    const fetchFn = async () => { calls++; return new Response('{"supported":true}', { headers: { 'content-type': 'application/json' } }); };
+    expect(await probePortableLauncher({ runtime: 'web', fetchFn })).toBe(false);
+    expect(await probePortableLauncher({ runtime: 'tauri', fetchFn })).toBe(false);
+    expect(calls).toBe(0);
   });
 });
 

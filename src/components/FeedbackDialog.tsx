@@ -28,6 +28,7 @@ import {
   mightBeCapturedSourceFile,
   MAX_FEEDBACK_EXTRA_FILES,
   MAX_FEEDBACK_UPLOAD_BYTES,
+  probePortableLauncher,
   probeSwBuildStatus,
   readClipboardImagesViaAsyncApi,
   readShowPreviewFeatures,
@@ -144,6 +145,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   // One-line client ID (version, build, channel, Preview, Service Worker state); no personal data.
   const [swStatus, setSwStatus] = useState<SwBuildStatus>(() => getLastSwBuildStatus());
   const [clientCopy, setClientCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  // 'checking' until the Service Worker and the Portable launcher have answered (a few milliseconds locally).
+  const [clientProbe, setClientProbe] = useState<'checking' | 'ready'>('checking');
+  const [launcherSeen, setLauncherSeen] = useState(false);
   const clientCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clientLineRef = useRef<HTMLElement>(null);
 
@@ -270,27 +274,38 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     }, durationMs);
   }, []);
 
+  // Local questions only: a message to this page's own Service Worker and, on a loopback page, the launcher's
+  // same-origin status endpoint. Nothing leaves the device.
+  const refreshClientProbes = useCallback(async () => {
+    const [sw, launcher] = await Promise.all([probeSwBuildStatus(), probePortableLauncher()]);
+    if (mountedRef.current) {
+      setSwStatus(sw);
+      setLauncherSeen(launcher);
+      setClientProbe('ready');
+    }
+    return sw;
+  }, []);
+
   useEffect(() => {
-    let alive = true;
-    void probeSwBuildStatus().then((next) => {
-      if (alive) setSwStatus(next);
-    });
+    void refreshClientProbes();
     return () => {
-      alive = false;
       if (clientCopyTimerRef.current) clearTimeout(clientCopyTimerRef.current);
     };
-  }, []);
+  }, [refreshClientProbes]);
 
   // Preview cannot change while this modal is open, so it is read once.
   const showPreviewFeatures = useMemo(() => readShowPreviewFeatures(), []);
   const clientInfo = useMemo(
     () => toClientIdentityDiagnostics(collectClientIdentity({ showPreviewFeatures, sw: swStatus })),
-    [showPreviewFeatures, swStatus],
+    // launcherSeen is read inside collectClientIdentity (it can turn the channel into Portable).
+    [showPreviewFeatures, swStatus, launcherSeen],
   );
   const clientStale = isStaleSwStatus(clientInfo.sw);
 
   const handleCopyClientLine = async () => {
-    const text = clientInfo.line;
+    // Copy what is true now: ask the Service Worker again (a newer build may have arrived meanwhile).
+    const sw = await refreshClientProbes();
+    const text = toClientIdentityDiagnostics(collectClientIdentity({ showPreviewFeatures, sw })).line;
     let ok = false;
     try {
       if (navigator.clipboard?.writeText) {
@@ -869,7 +884,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 </span>
               </label>
 
-              <div className="feedback-client-row" data-testid="feedback-client-id">
+              <div className="feedback-client-row" data-testid="feedback-client-id" data-state={clientProbe}>
                 <span className="feedback-client-label" id="feedback-client-label">{t('feedback.client.label')}</span>
                 <code
                   ref={clientLineRef}

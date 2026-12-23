@@ -66,6 +66,7 @@ export default {
           await mouseClick(page, page.getByTestId('ribbon-feedback'));
           const row = page.getByTestId('feedback-client-id');
           await row.waitFor({ timeout: 4000 });
+          await page.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 3000 });
           const line = (await page.getByTestId('feedback-client-line').innerText()).trim();
           assert(CLIENT_LINE_RE.test(line), `Unexpected client line "${line}"`);
           assert(line.includes(`· ${tag} ·`), `Client line must show "${tag}": ${line}`);
