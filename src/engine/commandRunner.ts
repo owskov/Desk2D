@@ -2000,15 +2000,15 @@ export function startCommand(
           cmd: 'JOIN',
           summary:
             unjoined.length > 0
-              ? `Merged ${consumedIds.size} objects into ${joined.length} polyline(s) (${unjoined.length} had a gap).`
-              : `Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`,
+              ? `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'} (${unjoined.length} had a gap).`
+              : `Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`,
           tone: 'success',
           scope: 'selection',
           changedIds: joined.map((e) => e.id),
           gapPoints,
         },
         selection: new Set(joined.map((e) => e.id)),
-        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} polyline(s).`],
+        logs: [`JOIN: Merged ${consumedIds.size} objects into ${joined.length} ${joined.length === 1 ? 'polyline' : 'polylines'}.`],
       };
     }
 
