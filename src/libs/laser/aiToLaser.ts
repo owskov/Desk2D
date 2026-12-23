@@ -7720,8 +7720,14 @@ export function prepareAiForLaser(
                 const iIdx = islandIdxs[k];
                 replaced.add(iIdx);
                 retireTag(hierarchy[iIdx].entity, hierarchy[iIdx].bbox);
-                // With `holdInnerIslands` only islands that got a bridge count; off = beta.35 (every island in the hole).
-                if (options.holdInnerIslands !== true || directHeld[k] === 1) islandsBridged++;
+                // Only islands that are held count as bridged (laser-broer-optaelling): beta.35 counted every island in
+                // the hole, so "12 bridged" showed while 2 stayed loose. With `holdInnerIslands` off, an island that a
+                // neighbour's bridge overlaps hangs on that bridge, exactly as the on path marks it above.
+                if (
+                  directHeld[k] === 1 ||
+                  (options.holdInnerIslands !== true && overlapsAnyRect(hierarchy[iIdx], bridgeRects))
+                )
+                  islandsBridged++;
               }
               for (const loop of bridgedLoops) {
                 if (loop.length < 3) continue;
