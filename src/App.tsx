@@ -7519,6 +7519,9 @@ export const App: React.FC = () => {
     } else if (academyDockOpenRef.current) {
       // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
       closeAcademyPanelRef.current();
+    } else if (toolPanel?.id === 'calc') {
+      // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
+      closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     } else {

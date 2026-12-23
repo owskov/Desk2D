@@ -87,6 +87,37 @@ export default {
           return 'Esc closes QuickCalc first and keeps LINE; the next Esc cancels LINE';
         });
 
+        // User Test R1 F1: after a click in the drawing or on the command line, Esc did nothing at all.
+        await ctx.recordStep('QuickCalc', 'Calc > click drawing / command line > Esc', `Esc outside the panel closes it when idle (${viewport.width})`, async () => {
+          const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+          await homeBtn.click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
+          await waitRaf(page);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Esc after a click in the drawing must close QuickCalc');
+          await homeBtn.click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          await page.getByTestId('cli-input').click();
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'Esc on the empty command line must close QuickCalc');
+          // A running command is cancelled first; the next Esc closes QuickCalc.
+          await homeBtn.click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          await ctx.clickRibbonTool(page, /^Line$/i);
+          await waitRaf(page);
+          assert((await state()).activeCommand?.name === 'LINE', 'LINE must be running');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert(!(await state()).activeCommand && (await panel.count()) === 1, 'Esc outside QuickCalc cancels LINE first and keeps QuickCalc');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 0 && !(await pressed(homeBtn)), 'The next Esc closes QuickCalc');
+          return 'Esc in the drawing or on the command line closes QuickCalc when nothing else is running; a command is cancelled first';
+        });
+
         await ctx.recordStep('QuickCalc', 'Panel ✕', `✕ closes and releases the button (${viewport.width})`, async () => {
           await homeBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
