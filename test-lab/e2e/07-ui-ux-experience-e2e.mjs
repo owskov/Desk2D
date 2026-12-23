@@ -1226,6 +1226,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           originalLabel: labelText('feedback-opt-original'),
           originalFile: orig?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
           currentFile: document.querySelector('[data-testid="feedback-opt-drawing"]')?.closest('label')?.querySelector('code')?.textContent?.trim() ?? null,
+          copyNote: document.querySelector('[data-testid="feedback-drawing-copy-note"]')?.textContent?.trim() ?? null,
+          activeTab: document.querySelector('.doc-tab.active')?.textContent?.trim() ?? '',
           originalInGroup: Boolean(orig && g?.contains(orig)),
           originalDescribedBy: orig?.getAttribute('aria-describedby') ?? null,
           originalHint: document.querySelector('[data-testid="feedback-original-hint"]')?.textContent?.trim() ?? null,
@@ -1258,6 +1260,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           `Blank drawing should show a single "Your drawing" option: ${JSON.stringify(single)}`);
         assert(single.originalLabel === null, 'No "original file" option without an opened source file');
         assert(/as it looks in Desk2D now/i.test(single.currentLabel ?? ''), `Current drawing label unclear: ${single.currentLabel}`);
+        // bank-f-039: name the file really attached (a fresh Desk2D .f2d copy) and say it is not the tab's own file.
+        assert(/^drawing-.+\.f2d$/.test(single.currentFile ?? ''), `Current drawing must show the attached file name: ${single.currentFile}`);
+        const singleTabName = /([^\s]+\.(?:dwg|dxf|f2d))/i.exec(single.activeTab)?.[1] ?? '';
+        assert(singleTabName && (single.copyNote ?? '').includes(`“${singleTabName}”`) && /Desk2D file \(\.f2d\)/.test(single.copyNote ?? ''),
+          `Single option must say it is a Desk2D .f2d copy of the tab's file: ${JSON.stringify(single)}`);
         assert(/another file/i.test(single.attachBtn ?? ''), `Extra-file button must read "another file": ${single.attachBtn}`);
         await closeFeedback(page);
 
@@ -1311,7 +1318,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await openFeedback(page);
         await page.getByTestId('feedback-opt-original').waitFor({ timeout: 8000 });
         const dxfTab = await readGroup(page);
-        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'r12-ac1009-sample.f2d',
+        assert(dxfTab.originalFile === 'r12-ac1009-sample.dxf' && dxfTab.currentFile === 'drawing-r12-ac1009-sample.f2d',
           `Switching back to the DXF tab must pair it with its own DXF, not the DWG: ${JSON.stringify(dxfTab)}`);
         await closeFeedback(page);
         await page.locator('.cad-doc-tabs-actions .doc-tab-add:not(.doc-tab-menu-btn)').click();

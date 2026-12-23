@@ -301,6 +301,8 @@ interface DialogsProps {
   theme?: 'dark' | 'light';
   activeCommandName?: string | null;
   lastOpenedSourceFile?: CapturedSourceFile | null;
+  /** File name shown on the active drawing tab, for the feedback dialog's "your drawing" option. */
+  activeTabFileName?: string | null;
   /** The most recent file whose import failed (offered as an opt-in feedback attachment). */
   failedOpenFile?: CapturedSourceFile | null;
   onFailedOpenReported?: () => void;
@@ -795,6 +797,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             defaultSaveFormat={props.defaultDrawingFormat}
             activeCommand={props.activeCommandName ?? null}
             sourceFile={props.lastOpenedSourceFile ?? null}
+            tabFileName={props.activeTabFileName ?? null}
             failedOpenFile={props.failedOpenFile ?? null}
             onFailedOpenReported={props.onFailedOpenReported}
             uiLang={props.uiLang ?? 'en'}

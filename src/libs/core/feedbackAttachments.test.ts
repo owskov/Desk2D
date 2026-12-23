@@ -5,11 +5,14 @@ import {
   describeFeedbackFailedOpen,
   enforceCapturedSourceBudget,
   feedbackDiagnosticsSourceFile,
+  feedbackCurrentDrawingFileName,
   feedbackFileExtension,
   mightBeCapturedSourceFile,
   sameCapturedBytes,
 } from './feedbackAttachments';
 import { formatUi, UI_TRANSLATIONS } from './i18n';
+import { createBlankDocument } from './types';
+import { buildFeedbackZipBundle } from '@export/index';
 
 const dwg = (over: Partial<CapturedSourceFile> = {}): CapturedSourceFile => ({
   name: 'plate 12 x 40.dwg',
@@ -26,7 +29,7 @@ describe('describeFeedbackDrawingAttachments (feedback dialog "Your drawing" blo
     expect(v.mode).toBe('single');
     expect(v.heading).toBe('Your drawing');
     expect(v.intro).toBeNull();
-    expect(v.currentFileName).toBe('Drawing1.f2d');
+    expect(v.currentFileName).toBe('drawing-Drawing1.f2d');
     expect(v.currentLabel).toBe('Attach your drawing as it looks in Desk2D now');
     expect(v.currentDetail).toBe('12 entities');
     expect(v.originalLabel).toBeNull();
@@ -39,7 +42,7 @@ describe('describeFeedbackDrawingAttachments (feedback dialog "Your drawing" blo
     expect(v.heading).toMatch(/2 versions of the same drawing/);
     expect(v.intro).toMatch(/same drawing/i);
     expect(v.currentLabel).toBe('As it looks in Desk2D now (with your edits)');
-    expect(v.currentFileName).toBe('plate 12 x 40.f2d');
+    expect(v.currentFileName).toBe('drawing-plate_12_x_40.f2d');
     expect(v.originalFileName).toBe('plate 12 x 40.dwg');
     expect(v.originalExt).toBe('DWG');
     expect(v.originalLabel).toBe('The original file you opened (unchanged DWG)');
@@ -72,7 +75,7 @@ describe('describeFeedbackDrawingAttachments (feedback dialog "Your drawing" blo
 
   it('falls back to a generic word when the original has no extension', () => {
     const v = describeFeedbackDrawingAttachments({ docName: '', entityCount: 0, sourceFile: dwg({ name: 'plan' }) });
-    expect(v.currentFileName).toBe('Drawing1.f2d');
+    expect(v.currentFileName).toBe('drawing-drawing.f2d');
     expect(v.originalExt).toBeNull();
     expect(v.originalLabel).toBe('The original file you opened (unchanged file)');
   });
@@ -235,5 +238,62 @@ describe('feedback i18n keys', () => {
   it('formatUi fills placeholders and keeps unknown ones', () => {
     expect(formatUi('max {max} files, {other}', { max: 4 })).toBe('max 4 files, {other}');
     expect(formatUi('{constructor} {toString}', {})).toBe('{constructor} {toString}');
+  });
+});
+
+// bank-f-039: "Review error report…" on the sample tab "Studio_FloorPlan.dwg" offered "(Studio_FloorPlan.f2d)", a
+// name that is neither the tab's file nor what the report really attaches (a fresh Desk2D .f2d copy).
+describe('current drawing option names the file that is really attached (bank-f-039)', () => {
+  const meta = {
+    kind: 'bug' as const,
+    category: 'dwg-dxf-import' as const,
+    title: 't',
+    description: 'd',
+    source: 'in-app' as const,
+    includeDiagnostics: false,
+    attachedFiles: [],
+    createdAt: '2026-12-23T00:00:00.000Z',
+  };
+  const attachedName = (docName: string) =>
+    buildFeedbackZipBundle({ meta, diagnostics: null, currentDoc: { ...createBlankDocument('x', 'mm'), name: docName } }).includedFiles
+      .map((f) => f.name)
+      .find((n) => n.endsWith('.f2d'));
+
+  it.each(['Studio_FloorPlan', 'plate 12 x 40', 'Plan.dwg', ''])('shows the bundle file name for %j', (docName) => {
+    const v = describeFeedbackDrawingAttachments({ docName, entityCount: 3, sourceFile: null });
+    expect(v.currentFileName).toBe(feedbackCurrentDrawingFileName(docName));
+  });
+
+  it('matches the name buildFeedbackZipBundle writes into the report', () => {
+    expect(feedbackCurrentDrawingFileName('Studio_FloorPlan')).toBe('drawing-Studio_FloorPlan.f2d');
+    expect(attachedName('Studio_FloorPlan')).toBe('drawing-Studio_FloorPlan.f2d');
+    expect(attachedName('plate 12 x 40')).toBe(feedbackCurrentDrawingFileName('plate 12 x 40'));
+  });
+
+  it('says it is a Desk2D .f2d copy, not the tab\'s own file (sample tab Studio_FloorPlan.dwg)', () => {
+    const v = describeFeedbackDrawingAttachments({
+      docName: 'Studio_FloorPlan',
+      entityCount: 40,
+      sourceFile: null,
+      tabFileName: 'Studio_FloorPlan.dwg',
+    });
+    expect(v.currentFileName).toBe('drawing-Studio_FloorPlan.f2d');
+    expect(v.currentFileName).not.toBe('Studio_FloorPlan.f2d');
+    expect(v.currentNote).toBe('A new Desk2D file (.f2d) made from what you see — not your “Studio_FloorPlan.dwg” file.');
+    const da = describeFeedbackDrawingAttachments({
+      docName: 'Studio_FloorPlan',
+      entityCount: 40,
+      sourceFile: null,
+      tabFileName: 'Studio_FloorPlan.dwg',
+      lang: 'da',
+    });
+    expect(da.currentNote).toBe('En ny Desk2D-fil (.f2d) lavet ud fra det, du ser — ikke din fil “Studio_FloorPlan.dwg”.');
+  });
+
+  it('adds no note without a tab file name, and the two-versions view keeps its original-file row instead', () => {
+    expect(describeFeedbackDrawingAttachments({ docName: 'x', entityCount: 1, sourceFile: null }).currentNote).toBeNull();
+    const two = describeFeedbackDrawingAttachments({ docName: 'plate 12 x 40', entityCount: 1, sourceFile: dwg(), tabFileName: 'plate 12 x 40.dwg' });
+    expect(two.currentNote).toBeNull();
+    expect(two.currentFileName).toBe('drawing-plate_12_x_40.f2d');
   });
 });

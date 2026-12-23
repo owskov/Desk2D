@@ -1960,6 +1960,7 @@
   "feedback.diag.inspect": "Inspecter les métadonnées exactes de diagnostic avant l'envoi",
   "feedback.diag.noGeometry": "aucune géométrie ni aucun texte du dessin",
   "feedback.diag.title": "Diagnostics techniques",
+  "feedback.drawing.copyNote": "Un nouveau fichier Desk2D (.f2d) créé à partir de ce que vous voyez — pas votre fichier « {name} ».",
   "feedback.drawing.current": "Tel qu'il apparaît actuellement dans Desk2D (avec vos modifications)",
   "feedback.drawing.currentPart": "Cette pièce telle qu'elle apparaît actuellement dans Desk2D",
   "feedback.drawing.currentSingle": "Joindre votre dessin tel qu'il apparaît actuellement dans Desk2D",

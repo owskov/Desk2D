@@ -1960,6 +1960,7 @@
   "feedback.diag.inspect": "Granska exakt diagnostikmetadata före sändning",
   "feedback.diag.noGeometry": "ingen ritningsgeometri eller text",
   "feedback.diag.title": "Teknisk diagnostik",
+  "feedback.drawing.copyNote": "En ny Desk2D-fil (.f2d) skapad utifrån det du ser — inte din fil ”{name}”.",
   "feedback.drawing.current": "Som den ser ut i Desk2D nu (med dina ändringar)",
   "feedback.drawing.currentPart": "Denna detalj som den ser ut i Desk2D nu",
   "feedback.drawing.currentSingle": "Bifoga din ritning som den ser ut i Desk2D nu",

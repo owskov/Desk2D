@@ -1,4 +1,10 @@
-import { type CapturedSourceFile, formatBytes, MAX_CAPTURED_SOURCE_BYTES, MAX_FEEDBACK_UPLOAD_BYTES } from './diagnostics';
+import {
+  type CapturedSourceFile,
+  formatBytes,
+  MAX_CAPTURED_SOURCE_BYTES,
+  MAX_FEEDBACK_UPLOAD_BYTES,
+  sanitizeAttachmentFilename,
+} from './diagnostics';
 import { type AppLanguage, formatUi, tUi } from './i18n';
 
 /**
@@ -18,8 +24,14 @@ export interface FeedbackDrawingAttachmentView {
   heading: string;
   /** Short line under the heading (not for 'single'). */
   intro: string | null;
+  /** The exact name of the attached file: a fresh Desk2D .f2d copy (see feedbackCurrentDrawingFileName). */
   currentFileName: string;
   currentLabel: string;
+  /**
+   * 'single' only: says the attachment is a new Desk2D .f2d file, not the file named on the tab (e.g. the sample's
+   * "Studio_FloorPlan.dwg"). The other modes show the original file as its own row, so they need no note.
+   */
+  currentNote: string | null;
   currentDetail: string;
   originalFileName: string | null;
   /** Upper-case extension of the original file, e.g. "DWG"; null when unknown. */
@@ -31,6 +43,16 @@ export interface FeedbackDrawingAttachmentView {
   originalAvailable: boolean;
   /** Line under "+ Attach another file": other files only, or how to add an original that was not kept. */
   extraHint: string;
+}
+
+/**
+ * File name of "your drawing as it looks in Desk2D now" inside the report. The report deliberately attaches a fresh
+ * Desk2D project copy (.f2d, lossless and editable) rather than re-exporting DWG/DXF; the untouched original is a
+ * separate opt-in. The dialog and buildFeedbackZipBundle both use this, so the form names what is really sent.
+ */
+export function feedbackCurrentDrawingFileName(docName: string | null | undefined): string {
+  const stem = sanitizeAttachmentFilename(docName || 'drawing', 'drawing').replace(/\.(f2d|dwg|dxf)$/i, '');
+  return `drawing-${stem}.f2d`;
 }
 
 export function feedbackFileExtension(name: string): string | null {
@@ -59,21 +81,25 @@ export function describeFeedbackDrawingAttachments(input: {
   docName: string | null | undefined;
   entityCount: number;
   sourceFile: CapturedSourceFile | null | undefined;
+  /** File name shown on the drawing's tab (e.g. "Studio_FloorPlan.dwg"); used to say the attachment is not it. */
+  tabFileName?: string | null;
   lang?: AppLanguage;
 }): FeedbackDrawingAttachmentView {
   const lang = input.lang ?? 'en';
-  const currentFileName = `${(input.docName || '').trim() || 'Drawing1'}.f2d`;
+  const currentFileName = feedbackCurrentDrawingFileName(input.docName);
   const entityWord = tUi(input.entityCount === 1 ? 'feedback.drawing.entity' : 'feedback.drawing.entities', lang);
   const currentDetail = `${input.entityCount} ${entityWord}`;
   const src = input.sourceFile ?? null;
 
   if (!src) {
+    const tabFileName = (input.tabFileName || '').trim();
     return {
       mode: 'single',
       heading: tUi('feedback.drawing.headingSingle', lang),
       intro: null,
       currentFileName,
       currentLabel: tUi('feedback.drawing.currentSingle', lang),
+      currentNote: tabFileName ? formatUi(tUi('feedback.drawing.copyNote', lang), { name: tabFileName }) : null,
       currentDetail,
       originalFileName: null,
       originalExt: null,
@@ -100,6 +126,7 @@ export function describeFeedbackDrawingAttachments(input: {
     intro: tUi(split ? 'feedback.drawing.introSplit' : 'feedback.drawing.introTwo', lang),
     currentFileName,
     currentLabel: tUi(split ? 'feedback.drawing.currentPart' : 'feedback.drawing.current', lang),
+    currentNote: null,
     currentDetail,
     originalFileName: src.name,
     originalExt: ext,

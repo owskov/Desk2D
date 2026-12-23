@@ -1954,6 +1954,7 @@
   "feedback.diag.inspect": "发送前检查确切的诊断元数据",
   "feedback.diag.noGeometry": "不含图纸几何图形或文字",
   "feedback.diag.title": "技术诊断",
+  "feedback.drawing.copyNote": "根据您当前所见新建的 Desk2D 文件（.f2d）——不是您的“{name}”文件。",
   "feedback.drawing.current": "Desk2D 中的当前状态（含您的编辑）",
   "feedback.drawing.currentPart": "此零件在 Desk2D 中的当前状态",
   "feedback.drawing.currentSingle": "附加您的图纸在 Desk2D 中的当前状态",
