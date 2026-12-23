@@ -598,7 +598,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       const isY = param.axis === 'y';
                       return (
                         <div className="prop-row" key={param.id}>
-                          <label>{param.name}</label>
+                          <label>{tr(param.name, 'dynamicParam')}</label>
                           <input
                             type="checkbox"
                             checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
@@ -628,7 +628,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
-                            `${param.name}${openingSize ? '' : ' offset'} (${doc.settings.units})`,
+                            `${tr(param.name, 'dynamicParam')}${openingSize ? '' : ' offset'} (${doc.settings.units})`,
                             openingSize ? shown : stretch,
                             (v) =>
                               updateSingle((c) => {

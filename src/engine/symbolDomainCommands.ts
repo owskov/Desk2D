@@ -22,6 +22,7 @@ import {
   PolylineEntity,
   readAppLanguage,
   resolveCommandName,
+  trUi,
 } from '@core/index';
 import {
   autoNumberWireNets,
@@ -93,7 +94,11 @@ function useDecimalComma(): boolean {
 }
 
 function defaultRoomName(): string {
-  return useDecimalComma() ? 'Rum' : 'Room';
+  try {
+    return trUi('Room', readAppLanguage(), 'roomTag');
+  } catch {
+    return 'Room';
+  }
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;

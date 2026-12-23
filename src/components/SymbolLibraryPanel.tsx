@@ -14,6 +14,7 @@ import {
   splitSymbolNameAndSize,
   symbolUnitScale,
   toggleFavoriteSymbolId,
+  trFmt,
 } from '@core/index';
 import {
   METRIC_FASTENER_TABLE,
@@ -363,7 +364,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           >
             {[50, 75, 100, 125, 150, 200].map((p) => (
               <option key={p} value={p}>
-                {p === 100 ? '100% (real size)' : `${p}%`}
+                {p === 100 ? tr('100% (real size)') : `${p}%`}
               </option>
             ))}
           </select>
@@ -545,7 +546,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   onClose,
   onRunCommand,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   return ((
   <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
@@ -559,7 +560,8 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         <>
           <div className="symbol-palette-status-text">
             {tr("Placing")} <strong>{placing.blockName}</strong>
-            {placing.count > 0 ? ` · ${placing.count} placed` : ''} · {placing.rotDeg}°{placing.flipped ? ' · flipped' : ''}
+            {placing.count > 0 ? ` · ${trFmt('{count} placed', { count: String(placing.count) }, lang, 'symbolPalette')}` : ''} · {placing.rotDeg}°
+            {placing.flipped ? ` · ${tr('flipped', 'symbolPalette')}` : ''}
           </div>
           <div className="symbol-palette-actions">
             <button type="button" className="mini-btn" onClick={() => onRotate(90)} title={tr("Rotate 90° (R)")} aria-label={tr("Rotate 90 degrees (R)")}>

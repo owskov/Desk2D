@@ -285,6 +285,7 @@ const FLOOR_PLAN_PROMPTS: ReadonlyArray<TextTemplate> = [
 const FLOOR_PLAN_LOGS: ReadonlyArray<TextTemplate> = [
   ...[
     'MLINE created.',
+    'TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.',
     'MLINE: Wall width must be a positive number.',
     'WALLOPENING: That wall no longer exists.',
     'WALLOPENING: That wall is on a hidden or locked layer.',

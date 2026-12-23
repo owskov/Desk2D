@@ -1,8 +1,9 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startCommand } from '../../engine/commandRunner';
 import { commandHistoryLine, commandOptionLabel, commandPrompt } from './commandDisplay';
 import { createBlankDocument } from './index';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
+import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi, type AppLanguage } from './i18n';
+import { STANDARD_SYMBOL_LIBRARY } from './symbolLibrary';
 
 const others = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
 
@@ -55,6 +56,7 @@ describe('floor-plan command texts', () => {
     expect(commandHistoryLine('PLACEBLOCK: Done (2 placed).', 'da')).toBe('PLACEBLOCK · Afsluttet (2 placeret).');
     expect(commandHistoryLine('WALLOPENING: Done (2 openings).', 'en')).toBe('WALLOPENING: Done (2 openings).');
     // Lines with extra notes are left as they are rather than half translated.
+    expect(commandHistoryLine('TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.', 'es')).toBe('TOOLPALETTES: Biblioteca de símbolos abierta.');
     const noted = 'ROOMTAG: Tagged "A" — 9 m². Note: layer A-ROOM is off — turn it on (Layers) to see the result. Type the next room name or click another room.';
     expect(commandHistoryLine(noted, 'es')).toBe(noted);
   });
@@ -64,5 +66,34 @@ describe('floor-plan command texts', () => {
     expect(commandOptionLabel('Zero', 'MLINE', 'es')).toBe('Centro');
     expect(commandOptionLabel('Name…', 'ROOMTAG', 'es')).toBe('Nombre…');
     expect(commandOptionLabel('Done (Enter)', 'WALLOPENING', 'zh')).toBe('完成 (Enter)');
+    expect(commandOptionLabel('Rotate +90° (R)', 'PLACEBLOCK', 'es')).toBe('Girar +90° (R)');
+    expect(commandOptionLabel('Angle…', 'PLACEBLOCK', 'es')).toBe('Ángulo…');
+    expect(commandOptionLabel('Scale…', 'PLACEBLOCK', 'fr')).toBe('Échelle…');
+    expect(commandOptionLabel('Rotate +90° (R)', 'PLACEBLOCK', 'en')).toBe('Rotate +90° (R)');
+  });
+
+  it('names the door grips of the built-in symbols in every UI language', () => {
+    const names = new Set(STANDARD_SYMBOL_LIBRARY.flatMap((item) => (item.block.dynamicParams ?? []).map((p) => p.name)));
+    expect(names.size).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(trUi(name, 'en', 'dynamicParam')).toBe(name);
+      for (const lang of others) expect(trUi(name, lang, 'dynamicParam'), `${name} ${lang}`).not.toBe(name);
+    }
+    expect(trUi('Door Width', 'es', 'dynamicParam')).toBe('Ancho de puerta');
+  });
+});
+
+describe('ROOMTAG default room name', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const startIn = (lang: string) => {
+    vi.stubGlobal('window', { localStorage: { getItem: () => lang, setItem: () => undefined } });
+    return startCommand('ROOMTAG', createBlankDocument(), new Set()).nextState!.prompt;
+  };
+
+  it('uses the UI language for the room name typed by nobody', () => {
+    expect(startIn('es')).toContain('"Estancia"');
+    expect(startIn('fr')).toContain('"Pièce"');
+    expect(startIn('da')).toContain('"Rum"');
+    expect(startIn('en')).toContain('"Room"');
   });
 });
