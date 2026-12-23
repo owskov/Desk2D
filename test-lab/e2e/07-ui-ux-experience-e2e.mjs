@@ -2227,6 +2227,123 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(failures.length === 0, `Horizontal wheel check failed in ${failures.length} of 7 cases: ${failures.join(' | ')}`);
       return `no back navigation in 7 cases; ${notes.join('; ')}`;
     });
+
+    // 7.27 CAM Studio step 3 "Cutter" select. A closed native <select> cuts its text without an ellipsis: in Chinese
+    // the router option read "铣床：第 4 步刀具 Ø3 mr" at 1280 px, and German and Polish lost even more. Every option
+    // must fit the closed select at 1280 and 1024 px.
+    await runner.test('7.27 CAM Studio step 3 Cutter select shows every option in full at 1280 & 1024 px (zh, de, pl, en, da)', async () => {
+      const LANGS = ['zh', 'de', 'pl', 'en', 'da'];
+      const failures = [];
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          await submitCli(page, 'RECTANG');
+          await submitCli(page, '20,20');
+          await submitCli(page, '620,420');
+          for (const code of LANGS) {
+            await submitCli(page, `LANGUAGE ${code}`);
+            await page.waitForFunction(
+              (c) => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith(c),
+              code.toUpperCase(),
+              { timeout: 5000 },
+            );
+            await submitCli(page, 'GCODEOUT');
+            const select = page.locator('section[aria-labelledby="cam-step-3"] select').first();
+            await select.waitFor({ timeout: 8000 });
+            await select.scrollIntoViewIfNeeded();
+            const m = await select.evaluate((sel) => {
+              const cs = getComputedStyle(sel);
+              const probe = document.createElement('span');
+              probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;
+              document.body.appendChild(probe);
+              // The menulist arrow is drawn inside the padding box (about 16 px at this font size).
+              const avail = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
+              const options = [...sel.options].map((o) => {
+                probe.textContent = o.text;
+                return { text: o.text, w: Math.round(probe.getBoundingClientRect().width) };
+              });
+              probe.remove();
+              const r = sel.getBoundingClientRect();
+              const card = sel.closest('section').getBoundingClientRect();
+              return { avail: Math.round(avail), options, inside: r.left >= card.left - 0.5 && r.right <= card.right + 0.5 && r.right <= innerWidth };
+            });
+            const cut = m.options.filter((o) => o.w > m.avail);
+            if (cut.length || !m.inside) failures.push(`${viewport.width}/${code}: ${JSON.stringify({ avail: m.avail, cut, inside: m.inside })}`);
+            notes.push(`${viewport.width}/${code} ${Math.max(...m.options.map((o) => o.w))}/${m.avail}`);
+            await page.keyboard.press('Escape');
+            await select.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          assert(guards.telemetry.pageErrors.length === 0, `Unexpected page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      assert(failures.length === 0, `CAM Studio step 3 Cutter select clips its text:\n${failures.join('\n')}`);
+      return `widest option / room (px): ${notes.join(', ')}`;
+    });
+
+    // 7.28 CAM Studio step 4 "Bit" and "Machine" selects. In a 150 px grid column the closed select cut the bit name
+    // ("T8: 1/4" (6.35mm) 2F Flat En…") in every language and the translated GRBL option in zh, de and pl, at both
+    // 1280 and 1024 px. Every option of both selects must fit the closed select.
+    await runner.test('7.28 CAM Studio step 4 Bit and Machine selects show every option in full at 1280 & 1024 px (zh, de, pl, en, da)', async () => {
+      const LANGS = ['zh', 'de', 'pl', 'en', 'da'];
+      const failures = [];
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 800 }, { width: 1024, height: 768 }]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          await submitCli(page, 'RECTANG');
+          await submitCli(page, '20,20');
+          await submitCli(page, '620,420');
+          for (const code of LANGS) {
+            await submitCli(page, `LANGUAGE ${code}`);
+            await page.waitForFunction(
+              (c) => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith(c),
+              code.toUpperCase(),
+              { timeout: 5000 },
+            );
+            await submitCli(page, 'GCODEOUT');
+            const card = page.locator('section[aria-labelledby="cam-step-4"]');
+            await card.locator('select').first().waitFor({ timeout: 8000 });
+            await card.scrollIntoViewIfNeeded();
+            const selects = await card.evaluate((section) => {
+              const cr = section.getBoundingClientRect();
+              // The first two selects of the step 4 card are Bit and Machine (the Advanced ones sit in <details>).
+              return [...section.querySelectorAll('select')].slice(0, 2).map((sel) => {
+                const cs = getComputedStyle(sel);
+                const probe = document.createElement('span');
+                probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;
+                document.body.appendChild(probe);
+                // The menulist arrow is drawn inside the padding box (about 16 px at this font size).
+                const avail = sel.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
+                const options = [...sel.options].map((o) => {
+                  probe.textContent = o.text;
+                  return { text: o.text, w: Math.round(probe.getBoundingClientRect().width) };
+                });
+                probe.remove();
+                const r = sel.getBoundingClientRect();
+                return { avail: Math.round(avail), options, inside: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 && r.right <= innerWidth };
+              });
+            });
+            assert(selects.length === 2, `${viewport.width}/${code}: expected the Bit and Machine selects in step 4, found ${selects.length}`);
+            selects.forEach((m, i) => {
+              const name = i === 0 ? 'Bit' : 'Machine';
+              const cut = m.options.filter((o) => o.w > m.avail);
+              if (cut.length || !m.inside) failures.push(`${viewport.width}/${code} ${name}: ${JSON.stringify({ avail: m.avail, cut, inside: m.inside })}`);
+              notes.push(`${viewport.width}/${code} ${name} ${Math.max(...m.options.map((o) => o.w))}/${m.avail}`);
+            });
+            await page.keyboard.press('Escape');
+            await card.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          assert(guards.telemetry.pageErrors.length === 0, `Unexpected page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      assert(failures.length === 0, `CAM Studio step 4 Bit/Machine select clips its text:\n${failures.join('\n')}`);
+      return `widest option / room (px): ${notes.join(', ')}`;
+    });
   } finally {
     await browser.close();
     await srv.close();

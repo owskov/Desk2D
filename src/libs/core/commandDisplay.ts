@@ -245,6 +245,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
+  // PURGE typed on the command line: its outcome bar shows the same catalog text as the Purge panel.
+  'No unused layers or blocks found.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -265,6 +267,7 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+  [/^Removed (\d+) unused layer\(s\) and (\d+) unused block\(s\)\.$/, 'Removed {v0} unused layer(s) and {v1} unused block(s).', ['v0', 'v1']],
 ];
 
 function inCatalog(key: string): boolean {
@@ -294,6 +297,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
+  const purge = purgeHistoryLine(line, lang);
+  if (purge) return purge;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
@@ -309,6 +314,26 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
   return line;
+}
+
+// "PURGE: <result>" logged by PURGE and the Purge panel. The command word stays; the result is the catalog text.
+function purgeHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (!line.startsWith('PURGE: ')) return null;
+  const result = catalogHistoryLine(line.slice('PURGE: '.length), lang);
+  return result === null ? null : 'PURGE: ' + result;
+}
+
+/**
+ * One entry of a command outcome's Details list in the UI language. PURGE lists "Layer: <name>" and
+ * "Block: <name>"; the label is translated and the user's layer or block name is shown as it is.
+ */
+export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLanguage): string {
+  if (lang === 'en' || cmd !== 'PURGE') return detail;
+  const m = /^(Layer|Block): (.*)$/s.exec(detail);
+  if (!m) return detail;
+  return m[1] === 'Layer'
+    ? trFmt('Layer: {v0}', { v0: m[2] }, lang, 'purge')
+    : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
 }
 
 // "UNDO: <label>" for the Array undo labels set in App.tsx. The command word stays; the label is translated.

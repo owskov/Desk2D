@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { type AppLanguage, type CadDocument, trBi } from '@core/index';
+import { type AppLanguage, type CadDocument, trBi, trFmt } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
 import {
@@ -78,26 +78,22 @@ async function sha256Short(text: string): Promise<string | null> {
   }
 }
 
-type Translate = (en: string, da: string) => string;
-
-function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, t: Translate, extension: '.dwg' | '.dwt' = '.dwg'): string[] {
+function dwgNotes(report: Omit<DwgR2000WriteReport, 'bytes'>, lang: AppLanguage, extension: '.dwg' | '.dwt' = '.dwg'): string[] {
   const { kept, trimmed, dropped } = report.layoutViewports;
   const notes: string[] = [];
-  if (kept) notes.push(t(
-    `Desk2D reopens ${kept} saved viewports from the ${extension} file. Other CAD programs show the sheets from this file without these viewports.`,
-    `Desk2D genåbner ${kept} gemte viewports fra ${extension}-filen. Andre CAD-programmer viser arkene fra denne fil uden disse viewports.`,
+  if (kept) notes.push(trFmt(
+    'Desk2D reopens {v0} saved viewports from the {v1} file. Other CAD programs show the sheets from this file without these viewports.',
+    { v0: kept, v1: extension }, lang,
   ));
-  if (trimmed || dropped) notes.push(t(
-    `Viewport export limits: ${dropped} omitted, ${trimmed} saved without layer settings.`,
-    `Grænser for viewport-eksport: ${dropped} udeladt, ${trimmed} gemt uden lagindstillinger.`,
+  if (trimmed || dropped) notes.push(trFmt(
+    'Viewport export limits: {v0} omitted, {v1} saved without layer settings.', { v0: dropped, v1: trimmed }, lang,
   ));
   const simplified = Object.entries(report.simplified).map(([type, count]) => `${type} (${count})`).join(', ');
   const skipped = Object.entries(report.skippedByType).map(([type, count]) => `${type} (${count})`).join(', ');
-  if (simplified) notes.push(t(`Written as basic geometry: ${simplified}.`, `Skrevet som grundgeometri: ${simplified}.`));
-  if (skipped) notes.push(t(`Omitted objects: ${skipped}.`, `Udeladte objekter: ${skipped}.`));
-  if (report.blockMetaDropped.length) notes.push(t(
-    `Desk2D block settings omitted: ${report.blockMetaDropped.join(', ')}.`,
-    `Desk2D-blokindstillinger udeladt: ${report.blockMetaDropped.join(', ')}.`,
+  if (simplified) notes.push(trFmt('Written as basic geometry: {v0}.', { v0: simplified }, lang));
+  if (skipped) notes.push(trFmt('Omitted objects: {v0}.', { v0: skipped }, lang));
+  if (report.blockMetaDropped.length) notes.push(trFmt(
+    'Desk2D block settings omitted: {v0}.', { v0: report.blockMetaDropped.join(', ') }, lang,
   ));
   return notes;
 }
@@ -189,12 +185,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: [
             t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
             ...(pkg.hiddenOmittedFromDwg > 0
-              ? [t(
-                  `DWG omits ${pkg.hiddenOmittedFromDwg} hidden object(s) (hidden-only block definitions removed).`,
-                  `DWG udelader ${pkg.hiddenOmittedFromDwg} skjult(e) objekt(er) (blokdefinitioner kun brugt af dem er fjernet).`,
-                )]
+              ? [trFmt('DWG omits {v0} hidden object(s) (hidden-only block definitions removed).', { v0: pkg.hiddenOmittedFromDwg }, uiLang)]
               : []),
-            ...dwgNotes(pkg.dwgReport, t),
+            ...dwgNotes(pkg.dwgReport, uiLang),
           ],
         });
         onLog([
@@ -234,7 +227,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           rows,
           notes: [
             t('Open a template with File › Open: it becomes a NEW drawing with the template\'s layers and styles.', 'Åbn en skabelon med Filer › Åbn: den bliver en NY tegning med skabelonens lag og stile.'),
-            ...dwgNotes(report, t, '.dwt'),
+            ...dwgNotes(report, uiLang, '.dwt'),
             ...(includeF2dt ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
@@ -297,12 +290,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           notes: [
             ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
             ...(omittedCount > 0
-              ? [t(
-                  `Omitted ${omittedCount} hidden object(s) (hidden-only block definitions removed).`,
-                  `Udelod ${omittedCount} skjult(e) objekt(er) (blokdefinitioner kun brugt af dem er fjernet).`,
-                )]
+              ? [trFmt('Omitted {v0} hidden object(s) (hidden-only block definitions removed).', { v0: omittedCount }, uiLang)]
               : []),
-            ...dwgNotes(out.report, t),
+            ...dwgNotes(out.report, uiLang),
             ...(out.dxfText ? [MULTI_DOWNLOAD_NOTE()] : []),
           ],
         });
@@ -418,10 +408,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         </div>
         {needsDwgGuard && (
           <div role="note" className="file-action-notice warning" style={{ marginTop: 8 }}>
-            {t(
-              `${hiddenCount} hidden object${hiddenCount === 1 ? '' : 's'} in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.`,
-              `${hiddenCount} skjult${hiddenCount === 1 ? ' objekt' : 'e objekter'} i Model Space. Du vælger, om alle objekter skal vises, eller om kun synlige objekter skal eksporteres, før DWG-filen skrives.`,
-            )}
+            {trFmt(hiddenCount === 1
+              ? '{v0} hidden object in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.'
+              : '{v0} hidden objects in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.',
+            { v0: hiddenCount }, uiLang)}
           </div>
         )}
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
