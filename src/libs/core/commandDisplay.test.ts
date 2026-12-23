@@ -167,10 +167,10 @@ describe('Array undo log', () => {
 
   it('shows the Danish undo text for Array and Edit Array', async () => {
     await loadAppLanguage('da');
-    expect(commandHistoryLine('UNDO: Polar Array (8 items)', 'da')).toBe('UNDO: Polært mønster (8 elementer)');
-    expect(commandHistoryLine('UNDO: Edit Array (6 items)', 'da')).toBe('UNDO: Redigér mønster (6 elementer)');
-    expect(commandHistoryLine('UNDO: Rectangular Array (3×4)', 'da')).toBe('UNDO: Rektangulært mønster (3×4)');
-    expect(commandHistoryLine('UNDO: Path Array (1 copy)', 'da')).toBe('UNDO: Stimønster (1 kopi)');
+    expect(commandHistoryLine('UNDO: Polar Array (8 items)', 'da')).toBe('Fortrudt: Polært mønster (8 elementer)');
+    expect(commandHistoryLine('UNDO: Edit Array (6 items)', 'da')).toBe('Fortrudt: Redigér mønster (6 elementer)');
+    expect(commandHistoryLine('UNDO: Rectangular Array (3×4)', 'da')).toBe('Fortrudt: Rektangulært mønster (3×4)');
+    expect(commandHistoryLine('UNDO: Path Array (1 copy)', 'da')).toBe('Fortrudt: Stimønster (1 kopi)');
   });
 
   it('translates every Array undo label in all UI languages and keeps English and other lines unchanged', async () => {
@@ -178,7 +178,8 @@ describe('Array undo log', () => {
       await loadAppLanguage(lang);
       for (const line of lines) {
         const shown = commandHistoryLine(line, lang);
-        expect(shown.startsWith('UNDO: ')).toBe(true);
+        // #284: the UNDO prefix is translated too; English keeps it.
+        expect(shown.startsWith('UNDO: ')).toBe(lang === 'en');
         if (lang === 'en') expect(shown).toBe(line);
         else expect(shown).not.toBe(line);
         const numbers = line.match(/\d+/g) ?? [];
@@ -186,7 +187,7 @@ describe('Array undo log', () => {
         expect(shown).not.toMatch(/[{}]/);
       }
     }
-    expect(commandHistoryLine('UNDO: Move', 'da')).toBe('UNDO: Move');
+    expect(commandHistoryLine('UNDO: Move', 'da')).toBe('Fortrudt: Move');
     expect(commandHistoryLine('> UNDO: Polar Array (8 items)', 'da')).toBe('> UNDO: Polar Array (8 items)');
   });
 });

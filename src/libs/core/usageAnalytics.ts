@@ -102,6 +102,7 @@ export type UsageFrictionKey =
   | 'import_failed_svg'
   | 'import_failed_pdf'
   | 'import_failed_other'
+  | 'import_unsupported_type'
   | 'cli_unknown_cmd'
   | 'command_rejected';
 export type UsageEntitySizeBucket = 'empty' | 'xs' | 's' | 'm' | 'l' | 'xl';
@@ -322,6 +323,7 @@ export const ALLOWED_USAGE_FRICTION_KEYS: ReadonlySet<UsageFrictionKey> = new Se
   'import_failed_svg',
   'import_failed_pdf',
   'import_failed_other',
+  'import_unsupported_type',
   'cli_unknown_cmd',
   'command_rejected',
 ]);
