@@ -22,12 +22,14 @@ const UI_FILES: Record<string, ((text: string) => boolean) | null> = {
   'components/V3Dialogs.tsx': null, 'engine/annotatePlacement.ts': null, 'components/DataLinkDialog.tsx': null,
   // UT R3: the warnings and notes of the laser cleanup, which the batch studio shows in the UI language.
   'libs/laser/laserCleanup.ts': null,
+  // UT final check: the read warnings of the shared file loader of the studios.
+  'components/nestingFileLoader.ts': null,
   'engine/commandRunner.ts': (text) =>
     /^(HATCH: Filled|BOUNDARY: |PLACEBLOCK: Click on the canvas or type|Selected \$\{|AUDIT: Selected|BLOCK: Selected)/.test(text),
 };
 const ALL_FILES = [...FILES, ...Object.keys(UI_FILES)];
 // The files whose `warnings.push(...)` / `notes.push(...)` texts the batch studio shows.
-const STUDIO_TEXT_FILES = new Set(['libs/laser/laserCleanup.ts', 'components/LaserCleanupDialog.tsx']);
+const STUDIO_TEXT_FILES = new Set(['libs/laser/laserCleanup.ts', 'components/LaserCleanupDialog.tsx', 'components/nestingFileLoader.ts']);
 const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
 type NodeFs = { readFileSync: (path: string, enc: 'utf8') => string };
 const sources: Record<string, string> = {};
@@ -66,6 +68,11 @@ const EXTRA_SOURCES: Record<string, (src: string) => string[]> = {
     return [...src.slice(start, src.indexOf('};', start)).matchAll(new RegExp(`: ${LITERAL}`, 'g'))].map((m) => m[1]);
   },
   'components/LaserCleanupDialog.tsx': (src) => [new RegExp(`id: 'laser-clean',\\s*title: ${LITERAL}`).exec(src)?.[1] ?? 'laser-clean title'],
+  // UT final check: the unit names of the unsupported-units reason.
+  'libs/dxf/declaredUnits.ts': (src) => {
+    const start = src.indexOf('const UNIT_NAMES');
+    return [...src.slice(start, src.indexOf('};', start)).matchAll(new RegExp(`: ${LITERAL}`, 'g'))].map((m) => m[1]);
+  },
   // UT R3: the removed-per-category summary of the laser cleanup uses the rule labels in lower case.
   'libs/laser/laserCleanup.ts': (src) => {
     const start = src.indexOf('export const LASER_RULES');

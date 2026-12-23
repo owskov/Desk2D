@@ -9,6 +9,8 @@ import { createPlaceEntitiesCommandState, handlePlaceEntitiesPoint } from './ann
 import { handleCommandPoint, startCommand } from './commandRunner';
 import { cleanDocumentForLaser, getDefaultLaserProfile, laserCountsText, parseDxfForLaser } from '../libs/laser/laserCleanup';
 import { makeSheetMetalDrawing } from '../../test-lab/fixtures/synthetic-laser-dxf.mjs';
+import { parseDxf, unsupportedInsunitsReason } from '@dxf/index';
+import { declaredUnitsReasonText, importUnitsNoteLine } from '../components/nestingFileLoader';
 
 // oversaet-rest-kommandoer-01: the history lines of the command files in the UI language, with real singular
 // and plural forms, while English stays as it was written.
@@ -231,6 +233,32 @@ describe('command-file history lines in the UI language (oversaet-rest-kommandoe
       const none = { ...res.counts };
       for (const k of Object.keys(none) as (keyof typeof none)[]) none[k] = 0;
       expect(renderHistoryText(laserCountsText(none), lang), lang).not.toBe('nothing removed');
+    }
+  });
+  it('shows the unsupported-units reason and the units notes of the readers in the UI language (UT final check)', () => {
+    const codes = [3, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 99];
+    for (const format of ['DXF', 'DWG']) {
+      for (const code of codes) {
+        const reason = unsupportedInsunitsReason(code, format)!;
+        const text = declaredUnitsReasonText(reason);
+        // The pattern must keep matching the readers' text: a change there falls back to English here.
+        expect(typeof text, reason).not.toBe('string');
+        expect(String(text)).toBe(reason);
+        for (const lang of LANGS) {
+          const shown = renderHistoryText(text as Exclude<typeof text, string | number>, lang);
+          expect(shown, `${lang}: ${reason}`).not.toBe(reason);
+          expect(shown).toContain(`$INSUNITS ${code}`);
+        }
+      }
+    }
+    const noUnits = parseDxf('0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n5\n21\n0\n0\nENDSEC\n0\nEOF\n', 'p.dxf');
+    const notes = [noUnits.settings.importUnitsNote ?? '', 'Units not declared by INSUNITS — read as inches from LUNITS; check the size before cutting.',
+      'The DWG does not declare units — read as millimetres; check the size before cutting.'];
+    expect(notes[0]).toMatch(/does not declare units/);
+    for (const note of notes) {
+      const line = importUnitsNoteLine(note);
+      expect(line).toBe(note);
+      for (const lang of LANGS) expect(writtenHistoryLine(line, lang), `${lang}: ${note}`).not.toBeNull();
     }
   });
 });

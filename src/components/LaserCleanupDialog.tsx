@@ -7,7 +7,7 @@ import type { CadDocument } from '@core/index';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText, writtenHistoryLine } from '@core/historyMessage';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
-import { parseExternalCadFileForNesting } from './nestingFileLoader';
+import { declaredUnitsReasonText, importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   BUILTIN_LASER_PROFILES,
   LASER_RULES,
@@ -326,7 +326,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
         const { importUnitsNote, unsupportedSourceUnits } = data.doc.settings;
-        parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNote] : [] };
+        parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNoteLine(importUnitsNote)] : [] };
       } else {
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true });
@@ -338,7 +338,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       }
       if (!('error' in parsed)) parsedCache.current.set(item.id, parsed);
     }
-    if ('error' in parsed) return { error: historyLine('Could not read file: {error}', { error: historyPart(parsed.error) }) };
+    if ('error' in parsed) return { error: historyLine('Could not read file: {error}', { error: declaredUnitsReasonText(parsed.error) }) };
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
     const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
@@ -346,7 +346,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if (badUnits && !correctUnits) {
       return {
         result: { sourceLayers: collectLaserSourceLayers(parsed.doc, scope) } satisfies LaserItemResult,
-        error: historyLine('{reason} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.', { reason: historyPart(badUnits) }),
+        error: historyLine('{reason} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.', { reason: declaredUnitsReasonText(badUnits) }),
       };
     }
     const res = cleanDocumentForLaser(correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
