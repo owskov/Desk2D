@@ -434,6 +434,62 @@ export default {
         return `selection of ${sel} → ${removed} removed, rest untouched, Undo restores`;
       });
 
+      // 3b — What Apply leaves: open contours and overlaps are counted, selected and shown; a profile switch re-runs.
+      const leftoverDxf = buildDxf({
+        layers: [{ name: 'KONTUR' }, { name: 'TEKST' }],
+        entities: [
+          { t: 'LINE', layer: 'KONTUR', a: [0, 0], b: [120, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [120, 0], b: [120, 60] },
+          { t: 'LINE', layer: 'KONTUR', a: [120, 60], b: [0, 60] },
+          { t: 'LINE', layer: 'KONTUR', a: [0, 60], b: [0, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [15, 15], b: [15, 40] }, // open U
+          { t: 'LINE', layer: 'KONTUR', a: [15, 15], b: [40, 15] },
+          { t: 'LINE', layer: 'KONTUR', a: [40, 15], b: [40, 40] },
+          { t: 'LINE', layer: 'KONTUR', a: [55, 45], b: [80, 45] }, // overlapping pair (cut twice)
+          { t: 'LINE', layer: 'KONTUR', a: [65, 45], b: [95, 45] },
+          { t: 'CIRCLE', layer: 'KONTUR', c: [95, 22], r: 3.4 },
+          { t: 'ARC', layer: 'KONTUR', c: [95, 22], r: 4, s: 0, e: 270 }, // ¾ thread arc: geometry rule only
+          { t: 'TEXT', layer: 'TEKST', p: [5, 52], h: 3, text: 'POS 7' },
+        ],
+      });
+      const nLeft = await loadDrawing('synthetic_leftovers.dxf', leftoverDxf);
+      await recordStep('DXF Laser Cleanup', 'Studio > Profile + Apply to Drawing', 'Leftover open contours/overlaps reported, selected and shown; profile switch re-runs', async () => {
+        await ctx.submitCli(page, 'ZE');
+        await waitRaf(page);
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const read = async () => ({ open: Number(await cell(rows.first(), 'open').innerText()), thread: Number(await cell(rows.first(), 'thread').innerText()) });
+        const std = await read();
+        assert(std.open === 3 && std.thread === 1, `Standard: ${JSON.stringify(std)}`);
+        await page.locator('[data-testid="laser-profile"]').selectOption('names-only');
+        await waitAllProcessed(1);
+        const cons = await read();
+        assert(cons.open === 4 && cons.thread === 0, `Conservative keeps the thread arc as an open cut: ${JSON.stringify(cons)}`);
+        await page.locator('[data-testid="laser-profile"]').selectOption('standard');
+        await waitAllProcessed(1);
+        const back = await read();
+        assert(back.open === std.open && back.thread === std.thread, `back to Standard: ${JSON.stringify(back)}`);
+        await page.locator('[data-testid="bfs-apply-drawing"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 4000 });
+        await waitRaf(page);
+        const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        const line = s.lastLogs[s.lastLogs.length - 1] ?? '';
+        assert(line.includes('⚠ Left in the drawing: 3 open contour(s), 1 overlapping line(s)/arc(s).') && line.includes('They are selected'), `log line: ${line}`);
+        assert(s.selectionIds.length === 3, `leftovers selected: ${s.selectionIds.length}`);
+        const bar = page.locator('[data-testid="command-outcome-bar"]');
+        await bar.waitFor({ state: 'visible', timeout: 3000 });
+        assert((await bar.getAttribute('data-outcome-cmd')) === 'LASERCLEAN', 'result bar is the Laser Clean one');
+        const zoom0 = s.camera.zoom;
+        await page.locator('[data-testid="outcome-zoom-btn"]').click();
+        await waitRaf(page);
+        const cam = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().camera);
+        assert(cam.x !== s.camera.x || cam.y !== s.camera.y || cam.zoom !== zoom0, 'Show moves the view to the leftovers');
+        await capture('leftovers');
+        await page.locator('[data-testid="outcome-undo-btn"]').click();
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nLeft, { timeout: 4000 });
+        return `Standard open ${std.open} → Conservative ${cons.open} → Standard ${back.open}; Apply reported 3 open + 1 overlap, selected 3, Show zoomed, Undo restored ${nLeft}`;
+      });
+
       // 4 — 100-file batch: list, keyboard browsing, before/after, notes, search/filter/sort, exception, exclude, Save.
       const batch = makeSyntheticBatch(100);
       const batchDir = path.join(tmp, 'batch');
