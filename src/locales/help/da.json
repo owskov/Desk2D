@@ -1073,7 +1073,7 @@
         "Slå Indstillinger -> Vis Preview / Eksperimentelle funktioner til, åbn fanen Udvidet, og klik på Linket iso-visning i gruppen Avanceret tegning under Iso-projektion (eller skriv ISOLINK).",
         "Markér originalerne først, eller klik først på knappen, klik på originalerne på tegnefladen, og tryk Enter.",
         "Vælg en projektion (Iso top, Iso venstre, Iso højre, Dimetrisk, Kabinet, Kavaler eller Cylinder). Visningen følger musen: klik for at placere den, eller tryk Enter for at lægge den ved siden af originalerne.",
-        "Ret originalerne som normalt: visningen opdateres i samme fortryd-trin. Stykker fra Trim, Bryd eller Afrunding bliver automatisk originaler. Vil du flytte hele visningen, så vælg Vælg visning (næste trin) og derefter Flyt; den forbliver linket.",
+        "Ret originalerne som normalt: visningen opdateres i samme fortryd-trin. Stykker fra Trim, Bryd eller Afrunding bliver automatisk originaler. Vil du flytte hele visningen, så klik på en af dens linjer (det vælger hele visningen) og brug Flyt; den forbliver linket.",
         "Klik på en vilkårlig linje i visningen og derefter på Linket iso-visning (eller start Linket iso-visning og klik på visningen) for at vælge Skift projektion, Tilføj originaler (fx et nyt hul), Fjern originaler, Vælg originaler, Vælg visning eller Bryd link.",
         "Retter du kun en del af en linket visning, fortrydes det med en besked, og de samme valg vises. Bryd link gør visningen til almindelig geometri."
       ],

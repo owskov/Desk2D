@@ -27,6 +27,8 @@ import {
   selectionUnitKey,
   setIsoLinkProjection,
   stretchEntity,
+  switchIsoLinkProjection,
+  isoLinkBounds,
   syncIsoLinks,
   translateEntity,
   trimEntityAtPoint,
@@ -471,5 +473,34 @@ describe('ISOLINK — a blocked edit of the view leaves nothing behind; new obje
     expect(inside.warnings).toEqual([isoLinkText('notInView')]);
     const far = { ...hole, id: 'h4', center: pt(500, 500) } as CadEntity;
     expect(commit(doc, (d) => ({ ...d, entities: [...d.entities, far] })).warnings).toEqual([]);
+  });
+});
+
+describe('ISOLINK — switching projection keeps the view beside its originals', () => {
+  const overlap = (a: { minX: number; maxX: number; minY: number; maxY: number }, b: typeof a) =>
+    a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+
+  it('a view placed just right of the part never lands on it after a switch, for every projection', () => {
+    // Placed close beside the part (gap 10): taller / wider projections would reach back over it.
+    const { doc, link } = linked(plate(), SOURCES, 'iso-top', pt(0, 0));
+    const b0 = isoLinkBounds(doc, link.id)!;
+    const shift = b0.sources.maxX + 10 - b0.view.minX;
+    const placed = syncIsoLinks(doc, { ...doc, entities: doc.entities.map((e) => (isIsoLinkMember(e, link.id) ? translateEntity(e, shift, 0) : e)) }).doc;
+    for (const mode of ['iso-left', 'iso-right', 'dimetric', 'cabinet', 'cavalier', 'cylinder'] as const) {
+      const next = switchIsoLinkProjection(placed, link.id, mode);
+      const b = isoLinkBounds(next, link.id)!;
+      expect(getIsoLink(next, link.id)!.mode).toBe(mode);
+      expect(overlap(b.view, b.sources), mode).toBe(false);
+      expect(b.view.minX, mode).toBeGreaterThan(b.sources.maxX); // still on the right-hand side
+      expect(syncIsoLinks(next, next).doc).toBe(next); // members are already up to date
+    }
+  });
+
+  it('a view far from the part keeps its centre', () => {
+    const { doc, link } = linked();
+    const before = isoLinkBounds(doc, link.id)!.view;
+    const after = isoLinkBounds(switchIsoLinkProjection(doc, link.id, 'iso-left'), link.id)!.view;
+    expect((after.minX + after.maxX) / 2).toBeCloseTo((before.minX + before.maxX) / 2, 6);
+    expect((after.minY + after.maxY) / 2).toBeCloseTo((before.minY + before.maxY) / 2, 6);
   });
 });

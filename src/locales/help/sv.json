@@ -1072,7 +1072,7 @@
         "Slå på Inställningar -> Visa förhandsversion / experimentella funktioner, öppna fliken Snabbredigering och klicka på Länkad iso-vy i gruppen Kraftritning under Iso-projektion (eller skriv ISOLINK).",
         "Markera originalen först, eller klicka först på knappen, klicka på originalen på ritytan och tryck Enter.",
         "Välj en projektion (Iso topp, Iso vänster, Iso höger, Dimetrisk, Kabinett, Kavaljer eller Cylinder). Vyn följer musen: klicka för att placera den, eller tryck Enter för att lägga den bredvid originalen.",
-        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Bitar från Trimma, Bryt eller Avrunda blir automatiskt original. För att flytta hela vyn väljer du Markera vy (nästa steg) och sedan Flytta; den förblir länkad.",
+        "Redigera originalen som vanligt: vyn uppdateras i samma ångra-steg. Bitar från Trimma, Bryt eller Avrunda blir automatiskt original. För att flytta hela vyn klickar du på någon av dess linjer (det markerar hela vyn) och använder Flytta; den förblir länkad.",
         "Klicka på valfri linje i vyn och sedan på Länkad iso-vy (eller starta Länkad iso-vy och klicka på vyn) för att välja Byt projektion, Lägg till original (till exempel ett nytt hål), Ta bort original, Markera original, Markera vy eller Bryt länk.",
         "Redigerar du bara en del av en länkad vy ångras det med ett meddelande och samma val visas. Bryt länk gör vyn till vanlig geometri."
       ],

@@ -123,7 +123,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
 } from '@core/index';
-import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, selectionUnitKey, type TableEntity } from '@core/index';
+import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, selectionUnitKey, isIsoLinkMember, isoLinkText, type TableEntity } from '@core/index';
 import { overkillScope, overkillSummary } from '@core/commandDisplay';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
@@ -1930,7 +1930,13 @@ export function startCommand(
         }
       }
       if (removeIds.size === 0) {
-        return { nextState: null, logs: ['EXPLODE: Selected object(s) cannot be exploded further.'] };
+        return {
+          nextState: null,
+          logs: [
+            'EXPLODE: Selected object(s) cannot be exploded further.',
+            ...(selEntities.some((e) => isIsoLinkMember(e)) ? [isoLinkText('explodeHint')] : []),
+          ],
+        };
       }
       return {
         nextState: null,
@@ -3974,7 +3980,7 @@ export function handleCommandPoint(
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit || isEntityLocked(hit, doc)) return { nextState: state };
       const res = explodeEntity(hit, doc);
-      if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
+      if (!res) return { nextState: state, logs: ['Cannot explode this entity type.', ...(isIsoLinkMember(hit) ? [isoLinkText('explodeHint')] : [])] };
       return {
         nextState: null,
         docPatch: (d) =>

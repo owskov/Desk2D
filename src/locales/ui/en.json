@@ -4449,5 +4449,5 @@
   "Projection": "Projection",
   "Originals": "Originals",
   "Follows its originals: edit those, and move or delete the whole view freely.": "Follows its originals: edit those, and move or delete the whole view freely.",
-  "Switch projection, originals or break link…": "Switch projection, originals or break link…"
+  "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines."
 }

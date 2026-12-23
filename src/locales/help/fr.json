@@ -1128,7 +1128,7 @@
         "Activez Paramètres -> Afficher les fonctions en aperçu / expérimentales, ouvrez l’onglet Édition avancée et cliquez sur Vue iso liée dans le groupe Dessin avancé, sous Projection iso (ou tapez ISOLINK).",
         "Sélectionnez d’abord les originaux, ou cliquez d’abord sur le bouton, cliquez sur les originaux dans le dessin et appuyez sur Entrée.",
         "Choisissez une projection (Iso dessus, Iso gauche, Iso droite, Dimétrique, Cabinet, Cavalière ou Cylindre). La vue suit la souris : cliquez pour la placer, ou appuyez sur Entrée pour la mettre à côté des originaux.",
-        "Modifiez les originaux comme d’habitude : la vue est mise à jour dans la même étape d’annulation. Les morceaux créés par Ajuster, Couper ou Raccord deviennent automatiquement des originaux. Pour déplacer toute la vue, choisissez Sélectionner la vue (étape suivante), puis Déplacer ; elle reste liée.",
+        "Modifiez les originaux comme d’habitude : la vue est mise à jour dans la même étape d’annulation. Les morceaux créés par Ajuster, Couper ou Raccord deviennent automatiquement des originaux. Pour déplacer toute la vue, cliquez sur l’une de ses lignes (cela sélectionne toute la vue) et utilisez Déplacer ; elle reste liée.",
         "Cliquez sur une ligne quelconque de la vue, puis sur Vue iso liée (ou lancez Vue iso liée et cliquez sur la vue) pour Changer de projection, Ajouter des originaux (par exemple un nouveau trou), Retirer des originaux, Sélectionner les originaux, Sélectionner la vue ou Rompre le lien.",
         "Si vous ne modifiez qu’une partie d’une vue liée, la modification est annulée avec un message et les mêmes choix apparaissent. Rompre le lien transforme la vue en géométrie ordinaire."
       ],

@@ -1064,7 +1064,7 @@
         "Slå på Innstillinger -> Vis Preview / eksperimentelle funksjoner, åpne fanen Avansert redigering og klikk Koblet iso-visning i gruppen Avansert tegning under Isoprojeksjon (eller skriv ISOLINK).",
         "Merk originalene først, eller klikk først på knappen, klikk på originalene på tegneflaten og trykk Enter.",
         "Velg en projeksjon (Iso topp, Iso venstre, Iso høyre, Dimetrisk, Kabinett, Kavaler eller Sylinder). Visningen følger musen: klikk for å plassere den, eller trykk Enter for å legge den ved siden av originalene.",
-        "Rediger originalene som vanlig: visningen oppdateres i samme angre-trinn. Biter fra Trim, Bryt eller Avrunding blir automatisk originaler. For å flytte hele visningen velger du Velg visning (neste trinn) og deretter Flytt; den forblir koblet.",
+        "Rediger originalene som vanlig: visningen oppdateres i samme angre-trinn. Biter fra Trim, Bryt eller Avrunding blir automatisk originaler. For å flytte hele visningen klikker du på en av linjene (det velger hele visningen) og bruker Flytt; den forblir koblet.",
         "Klikk på en hvilken som helst linje i visningen og deretter på Koblet iso-visning (eller start Koblet iso-visning og klikk på visningen) for å velge Bytt projeksjon, Legg til originaler (f.eks. et nytt hull), Fjern originaler, Velg originaler, Velg visning eller Bryt kobling.",
         "Redigerer du bare en del av en koblet visning, angres det med en melding, og de samme valgene vises. Bryt kobling gjør visningen til vanlig geometri."
       ],

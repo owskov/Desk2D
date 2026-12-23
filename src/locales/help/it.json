@@ -1027,7 +1027,7 @@
         "Attiva Impostazioni -> Mostra funzioni di anteprima / sperimentali, apri la scheda Modifica Pro e fai clic su Vista iso collegata nel gruppo Disegno avanzato, sotto Proiezione iso (oppure digita ISOLINK).",
         "Seleziona prima gli originali, oppure fai clic prima sul pulsante, fai clic sugli originali nell’area di disegno e premi Invio.",
         "Scegli una proiezione (Iso alto, Iso sinistra, Iso destra, Dimetrica, Cabinet, Cavaliera o Cilindro). La vista segue il mouse: fai clic per posizionarla, oppure premi Invio per metterla accanto agli originali.",
-        "Modifica gli originali come al solito: la vista si aggiorna nello stesso passo di annullamento. I pezzi creati da Taglia, Spezza o Raccorda diventano automaticamente originali. Per spostare l’intera vista scegli Seleziona vista (passo successivo) e poi Sposta; resta collegata.",
+        "Modifica gli originali come al solito: la vista si aggiorna nello stesso passo di annullamento. I pezzi creati da Taglia, Spezza o Raccorda diventano automaticamente originali. Per spostare l’intera vista fai clic su una qualsiasi delle sue linee (seleziona tutta la vista) e usa Sposta; resta collegata.",
         "Fai clic su una linea qualsiasi della vista e poi su Vista iso collegata (oppure avvia Vista iso collegata e fai clic sulla vista) per Cambia proiezione, Aggiungi originali (ad esempio un nuovo foro), Rimuovi originali, Seleziona originali, Seleziona vista o Interrompi collegamento.",
         "Se modifichi solo una parte di una vista collegata, la modifica viene annullata con un messaggio e compaiono le stesse scelte. Interrompi collegamento trasforma la vista in geometria normale."
       ],

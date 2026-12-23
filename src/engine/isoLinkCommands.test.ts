@@ -25,7 +25,7 @@ import {
   type ActiveCommandState,
   type CommandActionResult,
 } from './commandRunner';
-import { isoLinkBlockedManage } from './isoLinkCommands';
+import { isoLinkAction, isoLinkBlockedManage } from './isoLinkCommands';
 
 function add(doc: CadDocument, e: Partial<CadEntity> & { id: string; type: CadEntity['type'] }): CadEntity {
   const ent = { ...makeBaseProps(doc), ...e } as CadEntity;
@@ -305,5 +305,42 @@ describe('ISOLINK — clearer actions (UX round)', () => {
     expect(doc.isoLinks).toBeUndefined();
     expect(doc.entities.map((e) => e.id).sort()).toEqual(['b', 'h1', 'r']);
     expect(res.warnings.join(' ')).toMatch(/Linked iso view deleted\. Its originals are unchanged\./);
+  });
+});
+
+describe('ISOLINK — result stays visible; actions from the Properties panel; Explode hint', () => {
+  it('placing and switching ask the canvas to show part and view together (only when clipped)', () => {
+    const doc = plate();
+    let res = startCommand('ISOLINK', doc, new Set(['b', 'r', 'h1']));
+    res = input(res.nextState!, '', doc);
+    const placed = input(res.nextState!, '', doc); // Enter = beside the originals
+    const z = placed.zoomAction as { window: [{ x: number; y: number }, { x: number; y: number }]; onlyIfClipped: boolean };
+    expect(z.onlyIfClipped).toBe(true);
+    const after = apply(doc, placed);
+    const xs = after.entities.flatMap((e) => (e.type === 'line' ? [e.p1.x, e.p2.x] : []));
+    expect(z.window[0].x).toBeLessThanOrEqual(Math.min(...xs));
+    expect(z.window[1].x).toBeGreaterThanOrEqual(Math.max(...xs));
+    const linkId = after.isoLinks![0].id;
+    const sw = isoLinkAction(after, linkId, 'SWITCH')!;
+    expect(sw.nextState?.mode).toBe('SWITCH');
+    const left = input(sw.nextState!, 'LEFT', after);
+    expect(left.zoomAction).toBeDefined();
+    expect(left.undoLabel).toBe('Switch iso projection');
+  });
+
+  it('the Properties panel actions run the same ISOLINK steps (Break link in one click)', () => {
+    const doc = placeLinked(plate());
+    const linkId = doc.isoLinks![0].id;
+    const res = isoLinkAction(doc, linkId, 'BREAK')!;
+    expect(apply(doc, res).isoLinks).toBeUndefined();
+    expect(isoLinkAction(doc, 'gone', 'BREAK')).toBeNull();
+  });
+
+  it('EXPLODE on a linked view points to Break link', () => {
+    const doc = placeLinked(plate());
+    const ids = isoLinkMemberIds(doc, doc.isoLinks![0].id);
+    const res = startCommand('EXPLODE', doc, new Set(ids));
+    expect(res.logs?.join(' ')).toMatch(/choose Break link/);
+    expect(commandHistoryLine(res.logs!.find((l) => l.startsWith('ISOLINK'))!, 'da')).toMatch(/vælg Bryd link/);
   });
 });

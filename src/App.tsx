@@ -355,7 +355,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
-import { isoLinkBlockedManage } from './engine/isoLinkCommands';
+import { isoLinkAction, isoLinkBlockedManage } from './engine/isoLinkCommands';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -401,7 +401,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts } from '@core/commandDisplay';
+import { commandHistoryLine, drawingCounts } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -1604,6 +1604,8 @@ export const App: React.FC = () => {
   const pendingIsoLinkManageRef = useRef<{ tabId: string; result: CommandActionResult } | null>(null);
   /** Late-bound `applyActionResult` (the ISOLINK actions are shown from the commit-settle effect declared before it). */
   const applyActionResultRef = useRef<((res: CommandActionResult, preserveActiveCommand?: boolean, suppressResume?: boolean) => void) | null>(null);
+  /** ISOLINK: show a note as a short banner too (the command log scrolls away), in the UI language. */
+  const isoLinkNoticeRef = useRef<((line: string) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -2537,6 +2539,8 @@ export const App: React.FC = () => {
       }
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
+    const dimOnView = isoLinkText('dimOnView');
+    if (allWarnings.includes(dimOnView)) isoLinkNoticeRef.current?.(dimOnView);
     // ISOLINK: after an edit of a linked view was undone, show its 1-click actions (never over a running command).
     const isoManage = pendingIsoLinkManageRef.current;
     pendingIsoLinkManageRef.current = null;
@@ -6740,6 +6744,7 @@ export const App: React.FC = () => {
   );
   runCommandByNameRef.current = runCommandByName;
   applyActionResultRef.current = applyActionResult;
+  isoLinkNoticeRef.current = (line) => setFileNotice(commandHistoryLine(line, uiLang));
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   const handleCliSubmit = useCallback(
@@ -9772,7 +9777,10 @@ export const App: React.FC = () => {
             }
             onSelectIds={setSelectedIds}
             onClose={closePropsPanel}
-            onRunCommand={(name) => runCommandByName(name)}
+            onIsoLinkAction={(linkId, keyword) => {
+              const res = isoLinkAction(doc, linkId, keyword);
+              if (res) applyActionResult(res, false, true);
+            }}
             dockSide={sidePanelLayout.props.side}
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}

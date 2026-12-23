@@ -1061,7 +1061,7 @@
         "Ative Definições -> Mostrar funcionalidades de pré-visualização / experimentais, abra o separador Edição avançada e clique em Vista iso ligada no grupo Desenho avançado, por baixo de Projeção isométrica (ou escreva ISOLINK).",
         "Selecione primeiro os originais, ou clique primeiro no botão, clique nos originais na área de desenho e prima Enter.",
         "Escolha uma projeção (Iso topo, Iso esquerda, Iso direita, Dimétrica, Gabinete, Cavaleira ou Cilindro). A vista segue o rato: clique para a colocar, ou prima Enter para a pôr ao lado dos originais.",
-        "Edite os originais como habitualmente: a vista é atualizada no mesmo passo de desfazer. As peças criadas por Aparar, Quebrar ou Concordância passam automaticamente a originais. Para mover a vista inteira, escolha Selecionar vista (passo seguinte) e depois Mover; continua ligada.",
+        "Edite os originais como habitualmente: a vista é atualizada no mesmo passo de desfazer. As peças criadas por Aparar, Quebrar ou Concordância passam automaticamente a originais. Para mover a vista inteira, clique numa das suas linhas (isso seleciona a vista inteira) e use Mover; continua ligada.",
         "Clique em qualquer linha da vista e depois em Vista iso ligada (ou inicie Vista iso ligada e clique na vista) para Trocar projeção, Adicionar originais (por exemplo um furo novo), Remover originais, Selecionar originais, Selecionar vista ou Quebrar ligação.",
         "Se editar só uma parte de uma vista ligada, a edição é desfeita com uma mensagem e aparecem as mesmas opções. Quebrar ligação transforma a vista em geometria normal."
       ],

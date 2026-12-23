@@ -25,7 +25,8 @@ import {
   pickBestEntity,
   previewIsoLink,
   removeIsoLinkSources,
-  setIsoLinkProjection,
+  isoLinkBounds,
+  switchIsoLinkProjection,
   translateEntity,
   type CadDocument,
   type CadEntity,
@@ -158,6 +159,22 @@ function placeState(state: ActiveCommandState, doc: CadDocument, mode: Projectio
   };
 }
 
+/** Show the originals and the view together (only when one of them is off screen). */
+function revealLink(doc: CadDocument, linkId: string): CommandActionResult['zoomAction'] {
+  const b = isoLinkBounds(doc, linkId);
+  if (!b || !isBBoxValid(b.sources) || !isBBoxValid(b.view)) return undefined;
+  const bb = bboxUnion(b.sources, b.view);
+  const m = Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY, 1) * 0.08;
+  return { window: [{ x: bb.minX - m, y: bb.minY - m }, { x: bb.maxX + m, y: bb.maxY + m }], onlyIfClipped: true };
+}
+
+/** One of the link actions (Switch projection, Add / Remove originals, Select …, Break link) started from the Properties panel. */
+export function isoLinkAction(doc: CadDocument, linkId: string, keyword: string): CommandActionResult | null {
+  const link = getIsoLink(doc, linkId);
+  if (!link) return null;
+  return handleIsoLinkInput(isoLinkManageState(doc, link), keyword, doc, null);
+}
+
 function commitPlace(state: ActiveCommandState, doc: CadDocument, offset: Point2D): CommandActionResult {
   const mode = (state.pendingText as Projection2DMode | undefined) ?? 'iso-top';
   const radius = mode === 'cylinder' ? state.numbers?.[0] : undefined;
@@ -170,6 +187,7 @@ function commitPlace(state: ActiveCommandState, doc: CadDocument, offset: Point2
     pushUndo: true,
     undoLabel: 'Linked iso view',
     selection: new Set(made.memberIds),
+    zoomAction: revealLink(made.doc, made.link.id),
     logs: [
       isoLinkText('placed', { mode: ISOLINK_MODE_LABEL[mode], n: made.link.sourceIds.length }),
     ],
@@ -383,12 +401,13 @@ export function handleIsoLinkInput(
 }
 
 function switchResult(doc: CadDocument, link: IsoLinkDef, mode: Projection2DMode, radius: number | undefined): CommandActionResult {
-  const nextDoc = setIsoLinkProjection(doc, link.id, mode, radius);
+  const nextDoc = switchIsoLinkProjection(doc, link.id, mode, radius);
   return {
     nextState: null,
-    docPatch: (d) => (d === doc ? nextDoc : setIsoLinkProjection(d, link.id, mode, radius)),
+    docPatch: (d) => (d === doc ? nextDoc : switchIsoLinkProjection(d, link.id, mode, radius)),
     pushUndo: true,
     undoLabel: 'Switch iso projection',
+    zoomAction: revealLink(nextDoc, link.id),
     selection: new Set(isoLinkMemberIds(nextDoc, link.id)),
     logs: [isoLinkText('switched', { mode: ISOLINK_MODE_LABEL[mode] })],
   };

@@ -1029,7 +1029,7 @@
         "Włącz Ustawienia -> Pokaż funkcje podglądu / eksperymentalne, otwórz kartę Szybka edycja i kliknij Połączony widok izo w grupie Rysowanie Power, pod Rzut izometryczny (albo wpisz ISOLINK).",
         "Najpierw zaznacz oryginały albo najpierw kliknij przycisk, kliknij oryginały na rysunku i naciśnij Enter.",
         "Wybierz rzutowanie (Izo góra, Izo lewo, Izo prawo, Dimetryczne, Gabinetowe, Kawalerskie lub Walec). Widok podąża za myszą: kliknij, aby go umieścić, lub naciśnij Enter, aby położyć go obok oryginałów.",
-        "Edytuj oryginały jak zwykle: widok aktualizuje się w tym samym kroku cofania. Części powstałe przez Utnij, Przerwij lub Zaokrąglenie automatycznie stają się oryginałami. Aby przesunąć cały widok, wybierz Zaznacz widok (następny krok), a potem Przesuń; pozostaje połączony.",
+        "Edytuj oryginały jak zwykle: widok aktualizuje się w tym samym kroku cofania. Części powstałe przez Utnij, Przerwij lub Zaokrąglenie automatycznie stają się oryginałami. Aby przesunąć cały widok, kliknij dowolną jego linię (to zaznacza cały widok) i użyj Przesuń; pozostaje połączony.",
         "Kliknij dowolną linię widoku, a potem Połączony widok izo (albo uruchom Połączony widok izo i kliknij widok), aby wybrać Zmień rzut, Dodaj oryginały (na przykład nowy otwór), Usuń oryginały, Zaznacz oryginały, Zaznacz widok lub Zerwij połączenie.",
         "Edycja tylko części połączonego widoku jest cofana z komunikatem i pojawiają się te same opcje. Zerwij połączenie zamienia widok w zwykłą geometrię."
       ],

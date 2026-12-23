@@ -122,8 +122,8 @@ interface PropertiesPanelProps {
   dockControls?: React.ReactNode;
   /** Show the woodworking "Cut list part" fields (CNC / CAM preview group enabled). */
   showCutListMeta?: boolean;
-  /** Start a command on the current selection (the link actions of a selected linked iso view). */
-  onRunCommand?: (name: string) => void;
+  /** Run one of the link actions (ISOLINK keyword) of the selected linked iso view. */
+  onIsoLinkAction?: (linkId: string, keyword: string) => void;
 }
 
 const HATCH_PATTERNS: HatchPatternName[] = [
@@ -157,7 +157,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   dockFlyout = false,
   dockControls,
   showCutListMeta = false,
-  onRunCommand,
+  onIsoLinkAction,
 }) => {
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
@@ -450,7 +450,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
           <>
             <div className="prop-selection-header">
               <strong>
-                {single ? single.type.toUpperCase() : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
+                {isoLinkView
+                  ? `${tr("Linked iso view")} (${selected.length})`
+                  : single ? single.type.toUpperCase() : trFmt("Selection ({v0})", { v0: selected.length }, uiLang)}
               </strong>
               {selected.length > 1 && (
                 <select
@@ -477,10 +479,14 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-kv"><span>{tr("Projection")}</span><strong>{commandOptionLabel(ISOLINK_MODE_LABEL[isoLinkView.mode], 'ISOLINK', uiLang)}</strong></div>
                 <div className="prop-kv"><span>{tr("Originals")}</span><strong>{isoLinkView.sourceIds.length}</strong></div>
                 <p className="prop-hint">{tr("Follows its originals: edit those, and move or delete the whole view freely.")}</p>
-                {onRunCommand && (
-                  <button type="button" className="mini-btn" data-testid="isolink-properties-actions" onClick={() => onRunCommand('ISOLINK')}>
-                    {tr("Switch projection, originals or break link…")}
-                  </button>
+                {onIsoLinkAction && (
+                  <div className="prop-actions" data-testid="isolink-properties-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                    {([['Switch projection', 'SWITCH'], ['Add originals', 'ADD'], ['Remove originals', 'REMOVE'], ['Select originals', 'ORIGINALS'], ['Break link', 'BREAK']] as const).map(([label, kw]) => (
+                      <button key={kw} type="button" className="mini-btn" data-isolink-action={kw} onClick={() => onIsoLinkAction(isoLinkView.id, kw)}>
+                        {commandOptionLabel(label, 'ISOLINK', uiLang)}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             )}

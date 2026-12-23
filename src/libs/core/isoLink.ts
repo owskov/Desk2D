@@ -605,6 +605,59 @@ export function setIsoLinkProjection(doc: CadDocument, linkId: string, mode: Pro
   return withLink(doc, next);
 }
 
+function bboxOfEntities(entities: readonly CadEntity[], doc: CadDocument) {
+  let bb = emptyBBox();
+  for (const e of entities) {
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return bb;
+}
+
+type Box = ReturnType<typeof emptyBBox>;
+const overlaps = (a: Box, b: Box) => a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+
+/** World box of a link's originals and of its view (for zooming to both). */
+export function isoLinkBounds(doc: CadDocument, linkId: string): { sources: Box; view: Box } | undefined {
+  const link = getIsoLink(doc, linkId);
+  if (!link) return undefined;
+  const ids = new Set(link.sourceIds);
+  return {
+    sources: bboxOfEntities(doc.entities.filter((e) => ids.has(e.id)), doc),
+    view: bboxOfEntities(doc.entities.filter((e) => isIsoLinkMember(e, linkId)), doc),
+  };
+}
+
+/**
+ * Switch projection from the ISOLINK actions: the new view keeps the centre of the old one, and if it would now
+ * overlap the originals (a taller or wider projection) it is pushed clear on the side it was on.
+ */
+export function switchIsoLinkProjection(doc: CadDocument, linkId: string, mode: Projection2DMode, cylinderRadius?: number): CadDocument {
+  const link = getIsoLink(doc, linkId);
+  if (!link) return doc;
+  const switched = setIsoLinkProjection(doc, linkId, mode, cylinderRadius);
+  const before = isoLinkBounds(doc, linkId);
+  const after = isoLinkBounds(switched, linkId);
+  if (!before || !after || !isBBoxValid(before.view) || !isBBoxValid(after.view) || !isBBoxValid(before.sources)) return switched;
+  const src = before.sources;
+  const bc = bboxCenter(before.view);
+  const ac = bboxCenter(after.view);
+  let dx = bc.x - ac.x;
+  let dy = bc.y - ac.y;
+  if (!overlaps(before.view, src)) {
+    const moved = { minX: after.view.minX + dx, maxX: after.view.maxX + dx, minY: after.view.minY + dy, maxY: after.view.maxY + dy };
+    if (overlaps(moved, src)) {
+      const sc = bboxCenter(src);
+      const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
+      if (Math.abs(bc.x - sc.x) >= Math.abs(bc.y - sc.y)) dx += bc.x >= sc.x ? src.maxX + gap - moved.minX : src.minX - gap - moved.maxX;
+      else dy += bc.y >= sc.y ? src.maxY + gap - moved.minY : src.minY - gap - moved.maxY;
+    }
+  }
+  if (dx === 0 && dy === 0) return switched;
+  const next = getIsoLink(switched, linkId)!;
+  return withLink(switched, { ...next, placementOffset: { x: next.placementOffset.x + dx, y: next.placementOffset.y + dy } });
+}
+
 export interface IsoLinkSourceChange {
   doc: CadDocument;
   changed: number;

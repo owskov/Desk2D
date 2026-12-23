@@ -79,6 +79,7 @@ export const ISOLINK_TEXT = {
   originalsDropped: 'ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.',
   dimOnView: 'ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.',
   exportPlain: 'ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.',
+  explodeHint: 'ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.',
   notInView: 'ISOLINK: The new object is not in the linked iso view — select the view and choose Add originals to include it.',
   cycle: 'ISOLINK: Two linked iso views use each other as originals, so they are not updated. Break one of the links.',
 } as const;
