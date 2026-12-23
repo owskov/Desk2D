@@ -474,7 +474,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             {/* GENERAL PROPERTIES */}
             {anyLocked && (
               <div className="prop-hint" style={{ color: 'var(--amber)', marginBottom: 6 }}>
-                🔒 {allLocked ? 'Selected object is on a locked layer (read-only).' : 'Some selected objects are on locked layers and will be skipped.'}
+                🔒 {allLocked ? tr('Selected object is on a locked layer (read-only).') : tr('Some selected objects are on locked layers and will be skipped.')}
               </div>
             )}
             <div className="prop-section">
@@ -598,7 +598,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       const isY = param.axis === 'y';
                       return (
                         <div className="prop-row" key={param.id}>
-                          <label>{param.name}</label>
+                          <label>{tr(param.name, 'dynamicParam')}</label>
                           <input
                             type="checkbox"
                             checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
@@ -628,7 +628,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       return (
                         <React.Fragment key={param.id}>
                           {numField(
-                            `${param.name}${openingSize ? '' : ' offset'} (${doc.settings.units})`,
+                            `${tr(param.name, 'dynamicParam')}${openingSize ? '' : ' offset'} (${doc.settings.units})`,
                             openingSize ? shown : stretch,
                             (v) =>
                               updateSingle((c) => {

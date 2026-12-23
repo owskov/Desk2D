@@ -45,7 +45,9 @@ import {
   entityBBox,
   isEntityVisible,
   createId,
+  DimensionEntity,
   DimStyle,
+  DimStyleOverrides,
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
@@ -902,39 +904,85 @@ function extractDxfDimPostSuffix(raw: string): string {
   return trimmed;
 }
 
-function parseDimScaleFromXdata(pairs: DxfPair[]): number | undefined {
-  let inDstyle = false;
-  let depth = 0;
-  for (let i = 0; i < pairs.length; i++) {
+/** DSTYLE dimvar code → DimStyle field Desk2D applies per dimension. */
+const DSTYLE_OVERRIDE_FIELDS: Record<number, keyof DimStyleOverrides> = {
+  140: 'textHeight', // DIMTXT
+  41: 'arrowSize', // DIMASZ
+  42: 'extOffset', // DIMEXO
+  44: 'extExtend', // DIMEXE
+  271: 'precision', // DIMDEC
+  144: 'linearFactor', // DIMLFAC
+  45: 'roundOff', // DIMRND
+  277: 'unitFormat', // DIMLUNIT
+  78: 'zeroSuppression', // DIMZIN
+};
+
+function dstyleOverrideValue(field: keyof DimStyleOverrides, raw: string): number | undefined {
+  const v = Number(raw);
+  if (!Number.isFinite(v)) return undefined;
+  switch (field) {
+    case 'textHeight':
+    case 'arrowSize':
+      return v > 0 ? v : undefined;
+    case 'extOffset':
+    case 'extExtend':
+    case 'roundOff':
+      return v >= 0 ? v : undefined;
+    case 'linearFactor':
+      return Math.abs(v) > 1e-9 ? v : undefined;
+    case 'precision':
+      return Number.isInteger(v) && v >= 0 && v <= 8 ? v : undefined;
+    case 'unitFormat':
+      return Number.isInteger(v) && v >= 1 && v <= 6 ? v : undefined;
+    case 'zeroSuppression':
+      return Number.isInteger(v) && v >= 0 ? v : undefined;
+  }
+}
+
+/**
+ * Read a DIMENSION's `ACAD`/`DSTYLE` XDATA override list (`1070 <dimvar>` followed by its value). DIMSCALE
+ * becomes `dimScale`, values Desk2D's style carries become `styleOverrides`, and the rest is kept verbatim so
+ * a DXF save writes it back. Handle values (1005) are dropped: they point at records whose handles change on save.
+ */
+export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<DimensionEntity, 'dimScale' | 'styleOverrides' | 'dstyleUnmapped'> {
+  let app = '';
+  let start = -1;
+  for (let i = 0; i < pairs.length && start < 0; i++) {
     const p = pairs[i];
-    if (p.code === 1001) {
-      inDstyle = false;
-      depth = 0;
-      continue;
-    }
-    if (p.code === 1000 && p.value.toUpperCase() === 'DSTYLE') {
-      inDstyle = true;
-      depth = 0;
-      continue;
-    }
-    if (!inDstyle) continue;
+    if (p.code === 1001) app = p.value.trim().toUpperCase();
+    else if (app === 'ACAD' && p.code === 1000 && p.value.trim().toUpperCase() === 'DSTYLE') start = i;
+  }
+  if (start < 0) return {};
+  const out: Pick<DimensionEntity, 'dimScale' | 'styleOverrides' | 'dstyleUnmapped'> = {};
+  let depth = 0;
+  for (let i = start + 1; i < pairs.length; i++) {
+    const p = pairs[i];
+    if (p.code === 1001) break;
     if (p.code === 1002) {
-      if (p.value === '{') depth++;
-      else if (p.value === '}') {
-        depth = Math.max(0, depth - 1);
-        if (depth === 0) inDstyle = false;
-      }
+      if (p.value.trim() === '{') depth++;
+      else if (p.value.trim() === '}' && --depth <= 0) break;
       continue;
     }
-    if (depth > 0 && p.code === 1070 && parseInt(p.value, 10) === 40) {
-      const next = pairs[i + 1];
-      if (next && next.code === 1040) {
-        const sc = parseFloat(next.value);
-        if (Number.isFinite(sc) && sc > 0) return sc;
-      }
+    if (depth !== 1 || p.code !== 1070) continue;
+    const next = pairs[i + 1];
+    if (!next || next.code < 1000 || next.code === 1001 || next.code === 1002) continue;
+    i++;
+    const dimvar = parseInt(p.value, 10);
+    if (!Number.isFinite(dimvar)) continue;
+    if (dimvar === 40) {
+      const sc = parseFloat(next.value);
+      if (Number.isFinite(sc) && sc > 0 && out.dimScale === undefined) out.dimScale = sc;
+      continue;
+    }
+    const field = DSTYLE_OVERRIDE_FIELDS[dimvar];
+    const value = field ? dstyleOverrideValue(field, next.value) : undefined;
+    if (field && value !== undefined) {
+      (out.styleOverrides ??= {})[field] = value;
+    } else if (next.code !== 1005) {
+      (out.dstyleUnmapped ??= []).push([dimvar, next.code, next.value]);
     }
   }
-  return undefined;
+  return out;
 }
 
 function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
@@ -1433,7 +1481,13 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const weights: number[] = [];
       let curFit: Point2D | null = null;
       let curCtrl: Point2D | null = null;
+      // Start (12, 22) and end (13, 23) tangents of a fit-point spline, when the file gives them.
+      const tan = { sx: NaN, sy: NaN, ex: NaN, ey: NaN };
       for (const p of pairs) {
+        if (p.code === 12) tan.sx = parseFloat(p.value);
+        else if (p.code === 22) tan.sy = parseFloat(p.value);
+        else if (p.code === 13) tan.ex = parseFloat(p.value);
+        else if (p.code === 23) tan.ey = parseFloat(p.value);
         if (p.code === 40) {
           const kv = parseFloat(p.value);
           if (Number.isFinite(kv)) knots.push(kv);
@@ -1473,6 +1527,11 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         };
       }
       if (fitPts.length >= 2) {
+        if (!closed && fitLoopCloses(fitPts, tan)) {
+          // The last fit point repeats the first and the ends run on smoothly (or no end tangents are given):
+          // a closed loop. Kept open, it would show a corner where the ends meet.
+          return { ...base, type: 'spline', points: fitPts.slice(0, -1), closed: true, mode: 'fit', degree };
+        }
         return { ...base, type: 'spline', points: fitPts, closed, mode: 'fit', degree };
       }
       return null;
@@ -1812,10 +1871,9 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const rawOverride = str(1, '').trim();
       const textOverride = rawOverride && rawOverride !== '<>' ? decodeAutoCadText(rawOverride) : undefined;
       const styleName = decodeDxfSymbolName(str(3, '').trim()) || undefined;
-      const dimScale = parseDimScaleFromXdata(pairs);
       const dimExtra = {
         ...(styleName ? { styleName } : {}),
-        ...(dimScale !== undefined ? { dimScale } : {}),
+        ...parseDxfDimensionDstyle(pairs),
       };
       const hasCode = (c: number) => pairs.some((p) => p.code === c);
 
@@ -3612,9 +3670,10 @@ function* parseDxfCore(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
-      author: 'Desk2D',
-      drawingNumber: `DWG-${String(index + 1).padStart(3, '0')}`,
-      revision: 'A',
+      // No demo title-block text on imported sheets (the user fills in their own).
+      author: '',
+      drawingNumber: '',
+      revision: '',
       paperEntities: [],
     };
   };
@@ -4055,4 +4114,29 @@ export async function parseDxfBytesAsync(
       throw err;
     }
   }
+}
+
+/**
+ * Whether an open fit-point spline is really a closed loop: at least 4 distinct fit points, the last one on the
+ * first (relative to the loop size), and either no end tangents or start and end tangents pointing the same way.
+ */
+function fitLoopCloses(pts: readonly Point2D[], tan: { sx: number; sy: number; ex: number; ey: number }): boolean {
+  if (pts.length < 5) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const size = Math.max(maxX - minX, maxY - minY);
+  const a = pts[0];
+  const b = pts[pts.length - 1];
+  if (!(size > 0) || Math.hypot(a.x - b.x, a.y - b.y) > size * 1e-9) return false;
+  const hasStart = Number.isFinite(tan.sx) && Number.isFinite(tan.sy) && Math.hypot(tan.sx, tan.sy) > 0;
+  const hasEnd = Number.isFinite(tan.ex) && Number.isFinite(tan.ey) && Math.hypot(tan.ex, tan.ey) > 0;
+  if (!hasStart && !hasEnd) return true;
+  if (!hasStart || !hasEnd) return false;
+  const cos = (tan.sx * tan.ex + tan.sy * tan.ey) / (Math.hypot(tan.sx, tan.sy) * Math.hypot(tan.ex, tan.ey));
+  return cos > 0.9999;
 }

@@ -1484,12 +1484,16 @@ export function deleteConstraintsForEntities(doc: CadDocument, entityIds?: reado
   return constraints.length === previous.length ? doc : { ...doc, constraints };
 }
 
-/** Remove constraints whose referenced entities no longer exist in `doc.entities`. */
+/**
+ * Remove constraints whose referenced entities no longer exist in `doc.entities` — and sketch-dimension rules whose
+ * dimension was deleted (the dimension and its driving rule are one object for the user).
+ */
 export function pruneOrphanedConstraints(doc: CadDocument): CadDocument {
   const previous = doc.constraints ?? [];
   if (previous.length === 0) return doc;
   const liveIds = new Set(doc.entities.map(e => e.id));
-  const constraints = previous.filter(c => c.entityIds.length > 0 && c.entityIds.every(id => liveIds.has(id)));
+  const constraints = previous.filter(c =>
+    c.entityIds.length > 0 && c.entityIds.every(id => liveIds.has(id)) && (!c.dimensionId || liveIds.has(c.dimensionId)));
   return constraints.length === previous.length ? doc : { ...doc, constraints };
 }
 

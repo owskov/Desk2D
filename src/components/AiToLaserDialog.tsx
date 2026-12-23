@@ -11,14 +11,16 @@ import {
   type BatchItemApi,
   type BatchOperation,
   type BatchPreviewViewport,
+  type BatchProcessContext,
 } from './batch/BatchFileStudio';
+import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
+import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
   AI_LASER_PRESETS,
   applyAiLaserToDocument,
   getAiLaserPreset,
-  prepareAiForLaser,
   writeAiLaserOutput,
   type AiLaserCurveMode,
   type AiLaserIslandMode,
@@ -36,6 +38,7 @@ import {
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { aiLaserApplySummary, plural } from './aiLaserSummary';
 
 interface AiLaserItemResult {
   res: AiLaserResult;
@@ -200,10 +203,6 @@ function previewFrame(r: AiLaserResult, fit: PreviewFit) {
   return { baseW: w + pad * 2, baseH: h + pad * 2, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2 };
 }
 
-function plural(n: number, enOne: string, enMany: string, daOne: string, daMany: string, da: boolean): string {
-  if (da) return `${n} ${n === 1 ? daOne : daMany}`;
-  return `${n} ${n === 1 ? enOne : enMany}`;
-}
 
 const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
   if (e.key === 'Enter') e.currentTarget.blur();
@@ -617,7 +616,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const uiLangRef = useRef(uiLang);
   uiLangRef.current = uiLang;
 
-  const process = useCallback(async (item: BatchItem<AiLaserItemResult>) => {
+  const process = useCallback(async (item: BatchItem<AiLaserItemResult>, ctx: BatchProcessContext) => {
     const isDa = uiLangRef.current === 'da';
     let parsed: { doc: CadDocument; warnings: string[] } | { error: string } | undefined = parsedCache.current.get(item.id);
     if (!parsed) {
@@ -628,7 +627,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm');
         parsed = !res.ok
-          ? { error: res.error }
+          ? { error: readerUnitsMessage(res.error, uiLangRef.current) }
           : res.doc.entities.length === 0
             ? {
                 error: tr("No editable vector paths were found in this file. In Adobe Illustrator, re-save with \"Create PDF Compatible File\" enabled (or export SVG / DXF)."),
@@ -665,8 +664,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     };
 
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
-    const res = prepareAiForLaser(parsed.doc, effectiveOpts, scopeIds ? new Set(scopeIds) : null, uiLangRef.current);
-    return { result: { res }, warnings: [...parsed.warnings, ...res.warnings] };
+    // F-031: runs in a worker, so a heavy drawing (many islands to bridge) never freezes the app; Stop ends it.
+    const lang = uiLangRef.current;
+    const res = await prepareAiForLaserAsync(parsed.doc, effectiveOpts, scopeIds, lang, {
+      signal: ctx.signal,
+      onProgress: (p) => {
+        const stepText = trFmt("Step {v0} of {v1}", { v0: p.step, v1: p.steps }, lang);
+        ctx.reportProgress({ fraction: p.fraction, text: p.step === 8 ? `${stepText} · ${tr("Stencil bridges")}` : stepText });
+      },
+    });
+    return { result: { res }, warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings] };
   }, []);
 
   const columns = useMemo<BatchColumn<AiLaserItemResult>[]>(() => {
@@ -1020,6 +1027,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       defaultSuffix: '_laser',
       downloadOnly: true,
       directSingleFileDownload: true,
+      stoppable: true,
       quietAddSuccess: true,
       previewZoomPan: true,
       previewResetKey: `${fit}:${fitNonce}`,
@@ -1070,7 +1078,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ],
       process,
       columns,
-      itemVerb: tr("prepared"),
+      itemVerb: 'prepared',
       canSave: (item) => Boolean(item.result && item.result.res.allEntities.length > 0),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
@@ -1125,9 +1133,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
           const scopeIds =
             item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
           const append = item.source.kind !== 'custom';
-          const summary = da
-            ? `AILASER: Klargjorde ${plural(s.cutCount, 'skærekontur', 'skærekonturer', 'skærekontur', 'skærekonturer', true)}, ${plural(s.scoreCount, 'ridsebane', 'ridsebaner', 'ridsebane', 'ridsebaner', true)} og ${plural(s.engraveCount, 'graveringsbane', 'graveringsbaner', 'graveringsbane', 'graveringsbaner', true)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', true)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', true)}). Fortryd med Ctrl+Z.`
-            : `AILASER: Prepared ${plural(s.cutCount, 'cut contour', 'cut contours', 'skærekontur', 'skærekonturer', false)}, ${plural(s.scoreCount, 'score path', 'score paths', 'ridsebane', 'ridsebaner', false)}, and ${plural(s.engraveCount, 'engrave path', 'engrave paths', 'graveringsbane', 'graveringsbaner', false)} (${plural(s.islandsBridged, 'bridged island', 'bridged islands', 'brobygget ø', 'brobyggede øer', false)}, ${plural(s.arcsFitted, 'arc fitted', 'arcs fitted', 'bue tilpasset', 'buer tilpasset', false)}). Undo with Ctrl+Z.`;
+          const summary = aiLaserApplySummary(s, da);
           onApplyDoc(
             (d) => applyAiLaserToDocument(d, r, { scopeIds: scopeIds ? new Set(scopeIds) : null, append }),
             summary,
@@ -1314,6 +1320,18 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     <option value="1">1</option>
                     <option value="2">2</option>
                   </select>
+                </label>
+                <label
+                  className="laser-rule"
+                  title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="ailaser-hold-inner-islands"
+                    checked={options.holdInnerIslands === true}
+                    onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
+                  />
+                  <span>{tr("Hold inner islands via neighbours")}</span>
                 </label>
               </>
             )}

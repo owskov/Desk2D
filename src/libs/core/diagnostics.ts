@@ -9,10 +9,11 @@
  * - Reports are exported or submitted ONLY when the user explicitly clicks Download, Copy, or Send.
  */
 
-import type { AppLanguage } from './i18n';
+import { trFmt, trUi, type AppLanguage } from './i18n';
 import { CadDocument } from './types';
 import { DefaultDrawingFormat } from './appPreferences';
 import { downloadBlob } from './fileDownload';
+import type { ClientIdentityDiagnostics } from './clientIdentity';
 
 export type DiagnosticEventKind = 'error' | 'unhandledrejection' | 'react-boundary' | 'info';
 
@@ -34,6 +35,8 @@ export interface LocalDiagnosticReport {
     viewport: { width: number; height: number; dpr: number } | null;
     isTauri: boolean;
   };
+  /** One-line client ID (version, build, channel, Preview, Service Worker state) — see `clientIdentity.ts`. */
+  client?: string;
   error: {
     name: string;
     message: string;
@@ -48,7 +51,23 @@ export const MAX_DIAGNOSTIC_EVENTS = 40;
 const MAX_FIELD_CHARS = 4000;
 
 const eventRing: DiagnosticEvent[] = [];
+let clientLineProvider: (() => string) | null = null;
 let globalHandlersInstalled = false;
+
+/** Lets the app supply the one-line client ID for local crash reports without an import cycle. */
+export function setDiagnosticClientLineProvider(provider: (() => string) | null): void {
+  clientLineProvider = provider;
+}
+
+function readClientLine(): string | undefined {
+  if (!clientLineProvider) return undefined;
+  try {
+    const line = truncateInline(String(clientLineProvider() ?? ''), 240);
+    return line || undefined;
+  } catch {
+    return undefined;
+  }
+}
 let uninstallGlobalHandlers: (() => void) | null = null;
 
 /**
@@ -253,6 +272,7 @@ export function buildLocalDiagnosticReport(
   const sanitizedCompStack = componentStack
     ? sanitizeDiagnosticText(componentStack, MAX_FIELD_CHARS)
     : undefined;
+  const clientLine = readClientLine();
 
   return {
     schema: 'Desk2D-LocalDiagnostics-v1',
@@ -271,6 +291,7 @@ export function buildLocalDiagnosticReport(
         : null,
       isTauri: hasWindow && '__TAURI_INTERNALS__' in window,
     },
+    ...(clientLine ? { client: clientLine } : {}),
     error: errorInfo
       ? {
           ...errorInfo,
@@ -419,6 +440,8 @@ export interface DiagnosticSnapshot {
     version: string;
     buildProfile: 'v1-clean' | 'desktop-agent' | 'v2-ai';
     runtime: 'tauri' | 'desktop-loopback' | 'web' | 'unknown';
+    /** One-line client ID and its fields (no personal data) — see `clientIdentity.ts`. */
+    client?: ClientIdentityDiagnostics;
   };
   environment: {
     userAgent: string;
@@ -647,13 +670,13 @@ export function buildErrorReportDescription(
       : entry.source === 'export' ? 'ved gemning eller eksport' : 'i programmet';
     return `Der opstod en fejl ${where}: ${detail.replace(/^Error opening /, 'Kunne ikke åbne ')}\n\nDet gjorde jeg: `;
   }
-  const where =
-    entry.source === 'import'
-      ? 'while opening/importing a file'
-      : entry.source === 'export'
-        ? 'while saving/exporting'
-        : 'unexpectedly';
-  return `An error occurred ${where}: ${detail}\n\nWhat I was doing: `;
+  // Other UI languages (#252): the same English sentences, translated through the locale catalogs.
+  const what = entry.source === 'import'
+    ? trFmt('An error occurred while opening/importing a file: {v0}', { v0: detail }, lang)
+    : entry.source === 'export'
+      ? trFmt('An error occurred while saving/exporting: {v0}', { v0: detail }, lang)
+      : trFmt('An error occurred unexpectedly: {v0}', { v0: detail }, lang);
+  return what + '\n\n' + trUi('What I was doing:', lang) + ' ';
 }
 
 export function recordDiagnosticCommand(command: string, outcome?: string): void {
@@ -738,6 +761,7 @@ export function collectDiagnosticSnapshot(opts: {
   activeCommand: string | null;
   sourceFile?: CapturedSourceFile | null;
   uiContext?: FeedbackToolContext | null;
+  client?: ClientIdentityDiagnostics | null;
 }): DiagnosticSnapshot {
   const { doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile } = opts;
   const uiContext = sanitizeFeedbackToolContext(opts.uiContext);
@@ -769,6 +793,7 @@ export function collectDiagnosticSnapshot(opts: {
       version,
       buildProfile: enableAi ? 'v2-ai' : typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__ ? 'desktop-agent' : 'v1-clean',
       runtime: detectRuntimeMode(),
+      ...(opts.client ? { client: opts.client } : {}),
     },
     environment: {
       userAgent: nav?.userAgent ? truncateInline(sanitizeDiagnosticText(nav.userAgent, 400), 220) : 'unknown',
@@ -837,6 +862,7 @@ export function formatFeedbackSummaryMarkdown(
   if (diagnostics) {
     lines.push('## Technical Diagnostics (Privacy-Safe Metadata)');
     lines.push(`- **Desk2D:** v${diagnostics.app.version} (${diagnostics.app.buildProfile}, ${diagnostics.app.runtime})`);
+    if (diagnostics.app.client?.line) lines.push(`- **Client:** \`${truncateInline(diagnostics.app.client.line.replace(/`/g, "'"), 240)}\``);
     lines.push(`- **Environment:** ${diagnostics.environment.platform} · ${diagnostics.environment.viewport} @ ${diagnostics.environment.dpr}x · ${diagnostics.environment.theme} theme`);
     lines.push(`- **User-Agent:** ${diagnostics.environment.userAgent}`);
     lines.push(
@@ -875,6 +901,7 @@ export function buildCrashReportMeta(report: LocalDiagnosticReport, nowIso = new
     '',
     `Error: ${errName}: ${errMsg}`,
     `Runtime: ${report.runtime.isTauri ? 'desktop (Tauri)' : 'browser'} · ${truncateInline(report.runtime.platform, 40)} · ${truncateInline(report.runtime.language, 20)}`,
+    ...(report.client ? [`Client: ${truncateInline(report.client, 240)}`] : []),
   ].join('\n');
   return {
     kind: 'bug',
@@ -915,6 +942,8 @@ export async function submitFeedbackMultipart(opts: {
   diagnostics: DiagnosticSnapshot | LocalDiagnosticReport | null;
   bundleZip?: { name: string; bytes: Uint8Array } | null;
   timeoutMs?: number;
+  /** 'omit' sends no cookies at all (result feedback must carry no cookie or id). Default: browser default. */
+  credentials?: RequestCredentials;
 }): Promise<FeedbackSubmitResult> {
   const endpoint = opts.endpoint || resolveFeedbackEndpoint();
   const form = new FormData();
@@ -941,6 +970,7 @@ export async function submitFeedbackMultipart(opts: {
       method: 'POST',
       body: form,
       signal: controller?.signal,
+      ...(opts.credentials ? { credentials: opts.credentials } : {}),
     });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     let payload: Record<string, unknown> | null = null;

@@ -56,7 +56,16 @@ import {
   type LiveInferenceResult,
   exactValueText,
   dimensionValueMustBePositive,
+  isDrivenDimension,
+  measureSketchEdge,
+  refreshSketchEdge,
+  sketchDimensionConstraint,
+  sketchDimensionGripTarget,
+  sketchDimensionTextPoint,
+  sketchEdgeFromDimension,
 } from '@parametric/index';
+import { sketchDimValueAnchor } from '../engine/sketchDimCommands';
+import { SketchDimValueBox } from './SketchDimValueBox';
 import {
   BADGE_FONT_SANS,
   computeTiledViewportRects,
@@ -167,6 +176,11 @@ interface CadCanvasProps {
     patch: { expression?: string; targetValue?: number; parameterName?: string },
   ) => boolean | string | void;
   onDeleteConstraint?: (constraintId: string) => void;
+  /**
+   * SKETCHDIM (Preview, parametric group on): a double-clicked dimension on one line / polyline edge gets a value box
+   * in its text; Enter calls this. `true` = applied, a string = the reason it could not be applied.
+   */
+  onSketchDimValue?: (dimId: string, expression: string) => boolean | string;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -236,6 +250,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onDynamicGripCommit,
   onUpdateConstraint,
   onDeleteConstraint,
+  onSketchDimValue,
   constraintFocusRequest,
   onSelectedConstraintChange,
   onShowHiddenConstraints,
@@ -249,7 +264,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onRunCommand,
   canvasRefExternal,
 }) => {
-  const { tr: __tr } = useUiI18n();
+  const { tr: __tr, localeRev } = useUiI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sceneSnapshotRef = useRef<HTMLCanvasElement | null>(null);
@@ -326,6 +341,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [badgeEditError, setBadgeEditError] = useState<string | null>(null);
   const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
+  /** SKETCHDIM: the dimension whose value box is open after a double-click. */
+  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null } | null>(null);
+  // The double-click that opened the edit selected the dimension. Closing the edit ends that selection too, so the
+  // next plain click does not add to it (User Test R3).
+  const closeSketchDimEdit = () => {
+    setSketchDimEdit(null);
+    onSelectChange(new Set());
+  };
+  // A started command, a deleted dimension or a switched-off Preview closes the value box.
+  const sketchDimEditGone =
+    sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !doc.entities.some((x) => x.id === sketchDimEdit.dimId));
+  useEffect(() => {
+    if (sketchDimEditGone) setSketchDimEdit(null);
+  }, [sketchDimEditGone]);
   const quickDimInputRef = useRef<HTMLInputElement>(null);
 
   // Tiled Model Space VPORTS active pane + secondary pane cameras
@@ -345,6 +374,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   camRef.current = doc.camera;
   const onCamChangeRef = useRef(onCameraChange);
   onCamChangeRef.current = onCameraChange;
+  const tiledVportsRef = useRef(doc.tiledVports);
+  tiledVportsRef.current = doc.tiledVports;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useEffect(() => {
@@ -836,10 +867,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let resizeBase: { width: number; height: number; zoom: number; applied: number } | undefined;
     let windowWidth = window.innerWidth;
     let windowHeight = window.innerHeight;
+    // The Academy column (Preview) docks right of the canvas. Measured only when the canvas size changes.
+    const academyDockWidth = () =>
+      el.closest('.cad-workspace')?.querySelector<HTMLElement>(':scope > .academy-dock')?.offsetWidth ?? 0;
+    let academyWidth = academyDockWidth();
     const update = (rect: DOMRect) => {
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
       const windowResized = windowWidth !== window.innerWidth || windowHeight !== window.innerHeight;
+      const nextAcademyWidth = prev ? academyDockWidth() : academyWidth;
+      const academyResized = nextAcademyWidth !== academyWidth;
+      academyWidth = nextAcademyWidth;
       // When the command dock wraps, keep the same world point at the top of the canvas.
       // Dock width changes only move the screen centre. Scaling on every shrink
       // loses zoom because the unchanged height caps the scale on expansion.
@@ -861,7 +899,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width !== prev.width) {
         const cur = camRef.current;
         const placing = el.closest('.cad-workspace')?.querySelector(':scope > .symbol-palette');
-        if (placing && !paletteFit && next.width < prev.width) {
+        if (academyResized) {
+          // Opening, folding or closing the Academy column keeps every point of the drawing where it was on
+          // screen (the column only covers or reveals the canvas's right edge), instead of re-centring it.
+          // The main camera drives pane 0, which is half the width in the side-by-side layouts (computeTiledViewportRects).
+          const half = tiledVportsRef.current === '2v' || tiledVportsRef.current === '4';
+          const paneDelta = half ? Math.floor(next.width / 2) - Math.floor(prev.width / 2) : next.width - prev.width;
+          const anchored = { ...cur, x: cur.x + paneDelta / (2 * cur.zoom) };
+          camRef.current = anchored;
+          onCamChangeRef.current(anchored);
+        } else if (placing && !paletteFit && next.width < prev.width) {
           const fitted = Math.max(MIN_CAMERA_ZOOM, cur.zoom * next.width / prev.width);
           paletteFit = { zoom: cur.zoom, fitted };
           onCamChangeRef.current({ ...cur, zoom: fitted });
@@ -1227,6 +1274,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       // The typed target supersedes the cursor direction until the draft is cleared.
       snap: typedReference === null ? snap : null,
       snapLabel: snap?.label ? __tr(snap.label, 'snap') : undefined,
+      gripLabel: (name) => __tr(name, 'dynamicParam'),
+      uiLang,
       cursorScreen,
       cursorWorld,
       basePoint: activeGrip ? activeGrip.point : activeCommand?.basePoint ?? null,
@@ -1361,6 +1410,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activePaneIdx,
       paneCameras,
       paperView,
+      uiLang,
     });
 
     // Capture crisp bitmap snapshot for instant 120 FPS pan/zoom preview on large drawings
@@ -1406,6 +1456,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     paperView,
     canvasRefExternal,
     isHeavySingleModel,
+    uiLang,
+    localeRev, // a lazily loaded language redraws the PDF underlay labels once its texts arrive
   ]);
 
   // PASS 2: Lightweight Overlay Render Effect (RAF-coalesced) — crosshair, hover, grips, snap, rubberband, box select
@@ -1524,9 +1576,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
+  // A sketch dimension's end grip drags the geometry it measures (App onGripCommit), so that geometry must not snap
+  // to itself either. Worked out once per grip and drawing, not on every mouse move.
+  const sketchGripExclude = useRef<{ doc: CadDocument; entityId: string; gripId: string; ids: Set<string> } | null>(null);
+  const gripSnapExclude = (grip: ActiveGripState): Set<string> => {
+    const c = sketchGripExclude.current;
+    if (c && c.doc === doc && c.entityId === grip.entityId && c.gripId === grip.gripId) return c.ids;
+    const via = sketchDimensionGripTarget(doc, grip.entityId, grip.gripId);
+    const ids = via ? new Set([grip.entityId, via.entityId]) : new Set([grip.entityId]);
+    sketchGripExclude.current = { doc, entityId: grip.entityId, gripId: grip.gripId, ids };
+    return ids;
+  };
   const gripSnap = (grip: ActiveGripState, wp: Point2D, zoom: number) =>
     resolveSnap(wp, buildSnapDoc(doc), zoom, grip.point,
-      trackedPoints.current, new Set([grip.entityId]), hoveredLineRef.current);
+      trackedPoints.current, gripSnapExclude(grip), hoveredLineRef.current);
 
   const finishGripMove = (grip: ActiveGripState, wp: Point2D, paneCam: CameraState) => {
     // Both click placement and drag-release use the event's pane/camera and a fresh snap.
@@ -2023,6 +2086,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
     if (activeGrip) {
+      // SKETCHDIM: the first click of a double-click on a selected dimension picks its text grip; the second
+      // click (no movement) opens the dimension's value box instead of committing an unchanged grip move.
+      if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model' && !activeCommand) {
+        const gripDim = doc.entities.find((x) => x.id === activeGrip.entityId);
+        const gripSp = paneWorldToScreen(activeGrip.point, targetPane);
+        if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
+            sketchEdgeFromDimension(doc, gripDim)) {
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          setSnap(null);
+          trackedPoints.current = [];
+          setSelectedConstraintHit(null);
+          setSketchDimEdit({ dimId: gripDim.id, error: null });
+          return;
+        }
+      }
       finishGripMove(activeGrip, wp, paneCam);
       return;
     }
@@ -2157,6 +2236,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setSelectionBox(null);
       return;
     }
+
+    // SKETCHDIM (Preview): double-click a dimension on one line / polyline edge to type its value in place.
+    if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
+      const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
+      const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
+      if (dimHit?.type === 'dimension' && sketchEdgeFromDimension(doc, dimHit)) {
+        setSelectedConstraintHit(null);
+        setSketchDimEdit({ dimId: dimHit.id, error: null });
+        onSelectChange(new Set([dimHit.id]));
+        return;
+      }
+    }
+    setSketchDimEdit(null);
 
     // Interactive Constraint Badge click: edit dimensional value inline OR select/delete geometric constraint!
     const badgeHit = findConstraintBadgeAtScreen(sp, targetPane);
@@ -3310,6 +3402,91 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ))}
         </div>
       )}
+
+      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc cancels. */}
+      {doc.activeSpace === 'model' && activeCommand?.name === 'SKETCHDIM' && activeCommand.step === 2 && (() => {
+        const sd = activeCommand.sketchDim;
+        const anchor = sketchDimValueAnchor(activeCommand, doc);
+        if (!sd || !anchor) return null;
+        const s = paneWorldToScreen(anchor, getActivePane());
+        const placedEdge = sd.edge ? refreshSketchEdge(doc, sd.edge) ?? sd.edge : null;
+        const edgeSp = placedEdge
+          ? paneWorldToScreen({ x: (placedEdge.p.x + placedEdge.q.x) / 2, y: (placedEdge.p.y + placedEdge.q.y) / 2 }, getActivePane())
+          : null;
+        const label = paramMsg(
+          sd.orient === 'horizontal' ? 'sdChipHorizontal' : sd.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
+          undefined,
+          uiLang,
+        );
+        return (
+          <SketchDimValueBox
+            key={`place:${sd.edge?.entityId}:${sd.place?.x}:${sd.place?.y}:${sd.orient}`}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            awayFrom={edgeSp}
+            initialValue={(sd.measured ?? 0).toFixed(doc.settings.precision)}
+            label={label}
+            hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
+            error={sd.error}
+            ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
+            onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
+            onCancel={onCancelCommand}
+            testId="sketch-dim-place-box"
+          />
+        );
+      })()}
+
+      {/* SKETCHDIM value box on a double-clicked dimension: a new value drives the geometry. */}
+      {sketchDimEdit && onSketchDimValue && !activeCommand && doc.activeSpace === 'model' && (() => {
+        const dim = doc.entities.find((x) => x.id === sketchDimEdit.dimId);
+        if (!dim || dim.type !== 'dimension') return null;
+        const source = sketchEdgeFromDimension(doc, dim);
+        if (!source) return null;
+        const link = sketchDimensionConstraint(doc, dim.id);
+        const measured = measureSketchEdge(source.edge, source.orient).toFixed(doc.settings.precision);
+        const initial = link
+          ? link.expression?.trim() || link.parameterName?.trim() || (link.targetValue !== undefined ? String(link.targetValue) : measured)
+          : measured;
+        const s = paneWorldToScreen(sketchDimensionTextPoint(dim), getActivePane());
+        const edgeSp = paneWorldToScreen(
+          { x: (source.edge.p.x + source.edge.q.x) / 2, y: (source.edge.p.y + source.edge.q.y) / 2 },
+          getActivePane(),
+        );
+        const hintKey = link ? 'sdBoxHintDriving' : isDrivenDimension(dim) ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
+        const label = paramMsg(
+          source.orient === 'horizontal' ? 'sdChipHorizontal' : source.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
+          undefined,
+          uiLang,
+        );
+        return (
+          <SketchDimValueBox
+            key={`edit:${dim.id}`}
+            x={s.x}
+            y={s.y}
+            width={size.width}
+            height={size.height}
+            awayFrom={edgeSp}
+            initialValue={initial}
+            label={label}
+            hint={paramMsg(hintKey, undefined, uiLang)}
+            error={sketchDimEdit.error}
+            ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
+            onSubmit={(v, edited) => {
+              if (!edited && link) {
+                closeSketchDimEdit();
+                return;
+              }
+              const res = onSketchDimValue(dim.id, v || initial);
+              if (res === true) closeSketchDimEdit();
+              else setSketchDimEdit({ dimId: dim.id, error: typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang) });
+            }}
+            onCancel={closeSketchDimEdit}
+            testId="sketch-dim-edit-box"
+          />
+        );
+      })()}
 
       {/* Interactive Inline Constraint Badge Editor / Delete Popover (dynamically anchored across pan/zoom!) */}
       {selectedConstraintHit && doc.activeSpace === 'model' && (() => {

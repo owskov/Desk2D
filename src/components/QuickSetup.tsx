@@ -65,10 +65,9 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (!outside(e)) {
-          e.stopImmediatePropagation();
-          if (manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
-        }
+        // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
+        e.stopImmediatePropagation();
+        if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
       }
       else if (outside(e) && e.key !== 'Tab') onDismiss('outside');
@@ -89,8 +88,8 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
       {__DESK2D_ENABLE_MCP__ && <p className="quick-ai-hint">{tr('To use AI Chat, go to Settings → Show Preview / Experimental Features.')}</p>}
       <StartupFields compact value={value} onChange={onChange} />
       {usageCounterEnabled
-        ? <ProgressSettings da={lang==='da'} onDisableUsage={onDisableUsage} />
-        : <p className="progress-status" role="status">{lang === 'da' ? 'Brugsstatistik er slået fra. Du kan slå den til i Indstillinger.' : 'Usage statistics are off. You can turn them on in Settings.'}</p>}
+        ? <ProgressSettings lang={lang} onDisableUsage={onDisableUsage} />
+        : <p className="progress-status" role="status">{trUi('Usage statistics are off. You can turn them on in Settings.', lang, 'usage')}</p>}
     </div>
     <div className="quick-actions">
       <button className="btn-secondary" onClick={manual ? () => onDismiss('cancel') : onSkip}>{manual ? tr('Cancel') : tr('Skip')}</button>

@@ -1,4 +1,9 @@
+import { danishBoltHolesLine } from './boltHolesDisplay';
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { roomTagText } from './roomTagMessages';
+import { pdfClipText } from './pdfClipText';
+import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
+import { runnerResultLine } from './runnerResultText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -99,6 +104,10 @@ export function commandOptionLabel(label: string, command: string, lang: AppLang
 
 export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
+  const roomTag = roomTagText(prompt, lang);
+  if (roomTag) return roomTag;
+  const pdfClip = pdfClipText(prompt, lang);
+  if (pdfClip !== null) return pdfClip;
   if (lang === 'da' && promptDa) return promptDa;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';
@@ -108,6 +117,8 @@ export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?:
       (_, name, count, scale, angle) => `PLACEBLOCK ${name} (${count ? `${count} placeret · ` : ''}skala ${scale}, vinkel ${angle}) — Klik for at placere · R drejer 90° · F spejler · Esc/Enter afslutter:`)
     .replace(/^PLACEBLOCK: Enter rotation angle in degrees </, 'PLACEBLOCK: Angiv drejevinkel i grader <')
     .replace(/^PLACEBLOCK: Enter uniform scale factor </, 'PLACEBLOCK: Angiv fælles skalafaktor <');
+  const plan = floorPlanText(prompt, lang, FLOOR_PLAN_PROMPTS, 'prompt');
+  if (plan) return plan;
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
   // These pick instructions include the command prefix in the translation key.
@@ -236,6 +247,12 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  'COPYCLIP: No objects selected.',
+  'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
+  'CUTCLIP: No unlocked objects selected.',
+  'BOLTHOLES: Select at least one circle.',
+  'PASTE: Switch to Model Space to paste geometry.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'Zoomed to window.',
   'Zoomed All.',
   'Zoomed to drawing extents.',
@@ -245,6 +262,34 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
+  // Paste with nothing in Desk2D's own clipboard (externalPaste.ts).
+  'Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.',
+  'Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.',
+  'Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.',
+  'The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.',
+  'The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.',
+  'Could not paste here. See the command history.',
+  'UNDO Group is disabled while UNDO Control is NONE.',
+  'UNDO Group started.',
+  'UNDO Group ended.',
+  'UNDO End: No active UNDO group to end.',
+  'UNDO Mark is disabled while UNDO Control is NONE.',
+  'UNDO Mark placed.',
+  'UNDO Back: Already at mark.',
+  // JOIN and the edit commands next to it (#290). The command name stays.
+  'JOIN: No touching endpoints found among selected objects.',
+  'No touching endpoints found among selected objects.',
+  'EXPLODE: Selected object(s) cannot be exploded further.',
+  'UNGROUP: Selected objects are not in a group.',
+  'UNISOLATEOBJECTS: All hidden objects restored.',
+  'DRAWORDER: Select objects first.',
+  'DRAWORDER: Brought selected object(s) to front.',
+  'DRAWORDER: Sent selected object(s) to back.',
+  'ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.',
+  // PURGE typed on the command line: its outcome bar shows the same catalog text as the Purge panel.
+  'No unused layers or blocks found.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -253,8 +298,14 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
 ]);
 
 const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
+  // Download from Laser Clean and the other studios. The file name stays as written.
+  [/^Exported (".+")\.$/s, 'Exported {file}.', ['file']],
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
+  [/^Pasted (\d+) object\(s\)\.$/, 'Pasted {count} object(s).', ['count']],
+  [/^Copied (\d+) object\(s\) to clipboard\.$/, 'Copied {count} object(s) to clipboard.', ['count']],
+  [/^Cut (\d+) object\(s\) to clipboard\.$/, 'Cut {count} object(s) to clipboard.', ['count']],
+  [/^Pasted (\d+) object\(s\) into active Trace\.$/, 'Pasted {count} object(s) into active Trace.', ['count']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
@@ -265,7 +316,231 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
+  // UNDO command results (#284). The command name, its options and keywords (ALL/ONE/NONE, ON/OFF) stay.
+  [/^UNDO: Expected positive integer step count, got (".*")\.$/s, 'UNDO: Expected positive integer step count, got {input}.', ['input']],
+  [/^UNDO: Reverted (\d+) operation\(s\)\.$/, 'UNDO: Reverted {count} operation(s).', ['count']],
+  [/^UNDO Back: Reverted (\d+) operation\(s\) to mark\.$/, 'UNDO Back: Reverted {count} operation(s) to mark.', ['count']],
+  [/^UNDO Back: Reverted (\d+) operation\(s\) \(no mark set — reverted to start of history\)\.$/,
+    'UNDO Back: Reverted {count} operation(s) (no mark set — reverted to start of history).', ['count']],
+  [/^UNDO Control: Unrecognized mode (".*")\. Use ALL, ONE, or NONE\.$/s, 'UNDO Control: Unrecognized mode {input}. Use ALL, ONE, or NONE.', ['input']],
+  [/^UNDO Control set to (\S+)\.$/, 'UNDO Control set to {mode}.', ['mode']],
+  [/^UNDO Auto: Unrecognized mode (".*")\. Use ON or OFF\.$/s, 'UNDO Auto: Unrecognized mode {input}. Use ON or OFF.', ['input']],
+  [/^UNDO Auto set to (\S+)\.$/, 'UNDO Auto set to {mode}.', ['mode']],
+  [/^UNDO: Unrecognized option (".*")\.$/s, 'UNDO: Unrecognized option {input}.', ['input']],
+  // The file name stays as written; paper size and orientation come from the sheet.
+  [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}).`, ['file', 'paper']],
+  // JOIN and edit command results (#290). The English "object(s)" lines get a singular and a plural key.
+  // Since #297 the English JOIN line itself says "1 polyline" / "2 polylines"; older "polyline(s)" lines still match.
+  [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,
+    (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
+    ['count', 'polylines']],
+  [/^Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?(?: \((\d+) had a gap\))?\.$/,
+    (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
+    ['count', 'polylines', 'gaps']],
+  [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
+    (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
+    ['count', 'entities']],
+  [/^ERASE: Deleted (\d+) object\(s\)\. \(Type OOPS to restore\.\)$/,
+    (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)'), ['count']],
+  [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
+  [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
+    (m) => (m[1] === '1' ? 'UNGROUP: Ungrouped 1 group.' : 'UNGROUP: Ungrouped {count} groups.'), ['count']],
+  [/^ISOLATEOBJECTS: Isolated (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore all\.$/,
+    (m) => `ISOLATEOBJECTS: Isolated ${m[1] === '1' ? '1 object' : '{count} objects'}. Run UNISOLATEOBJECTS to restore all.`, ['count']],
+  [/^HIDEOBJECTS: Hid (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore\.$/,
+    (m) => `HIDEOBJECTS: Hid ${m[1] === '1' ? '1 object' : '{count} objects'}. Run UNISOLATEOBJECTS to restore.`, ['count']],
+  [/^Removed (\d+) unused layers? and (\d+) unused blocks?\.$/, (m) => purgeRemovedKey(Number(m[1]), Number(m[2])), ['v0', 'v1']],
+  [/^Found (\d+) unused layers? and (\d+) unused blocks? — review in panel\.$/, (m) => purgeFoundKey(Number(m[1]), Number(m[2])), ['v0', 'v1']],
+  // CNC / CAM Studio (camBordersMovedLog, camKerfCompLog).
+  [/^CNC \/ CAM: moved (\d+) sheet border outlines? to layer DEFPOINTS — the parts inside are cut as parts again\.$/,
+    (m) => m[1] === '1' ? 'CNC / CAM: moved 1 sheet border outline to layer DEFPOINTS — the parts inside are cut as parts again.'
+      : 'CNC / CAM: moved {v0} sheet border outlines to layer DEFPOINTS — the parts inside are cut as parts again.', ['v0']],
+  [/^KERFCOMP: (\d+) outer \+ (\d+) hole toolpaths? offset by ±(\d+\.\d+) (\S+) on layer (\S+)\.$/,
+    (m) => Number(m[1]) + Number(m[2]) === 1 ? 'KERFCOMP: {v0} outer + {v1} hole toolpath offset by ±{v2} {v3} on layer {v4}.'
+      : 'KERFCOMP: {v0} outer + {v1} hole toolpaths offset by ±{v2} {v3} on layer {v4}.', ['v0', 'v1', 'v2', 'v3', 'v4']],
 ];
+
+/** Catalog key of the PURGE result: 1 has its own wording for both the layer and the block count. */
+function purgeRemovedKey(layers: number, blocks: number): string {
+  if (layers === 1) return blocks === 1 ? 'Removed 1 unused layer and 1 unused block.' : 'Removed 1 unused layer and {v1} unused blocks.';
+  return blocks === 1 ? 'Removed {v0} unused layers and 1 unused block.' : 'Removed {v0} unused layers and {v1} unused blocks.';
+}
+
+/**
+ * "Removed 2 unused layers and 1 unused block." The PURGE command and the Purge panel log it in English and show
+ * it in the UI language (commandHistoryLine gives the same text).
+ */
+export function purgeRemovedText(layers: number, blocks: number, lang: AppLanguage = 'en'): string {
+  return trFmt(purgeRemovedKey(layers, blocks), { v0: layers, v1: blocks }, lang, 'log');
+}
+
+/** Catalog key of the line PURGE logs when it opens the Purge panel. */
+function purgeFoundKey(layers: number, blocks: number): string {
+  if (layers === 1) {
+    return blocks === 1 ? 'Found 1 unused layer and 1 unused block — review in panel.' : 'Found 1 unused layer and {v1} unused blocks — review in panel.';
+  }
+  return blocks === 1 ? 'Found {v0} unused layers and 1 unused block — review in panel.' : 'Found {v0} unused layers and {v1} unused blocks — review in panel.';
+}
+
+/** "Found 7 unused layers and 1 unused block — review in panel." Logged in English after "PURGE: "; the history shows it in the UI language. */
+export function purgeFoundText(layers: number, blocks: number, lang: AppLanguage = 'en'): string {
+  return trFmt(purgeFoundKey(layers, blocks), { v0: layers, v1: blocks }, lang, 'log');
+}
+
+// Floor-plan tools in every UI language (#255): MLINE, WALLOPENING, ROOMTAG, PLACEBLOCK and symbol placement.
+// Only exact application texts match. Room and block names, numbers and [option keywords] are copied unchanged.
+type TextTemplate = readonly [RegExp, string, readonly string[]];
+const exact = (text: string): TextTemplate => [new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`), text, []];
+const MLINE_JUSTIFY: Readonly<Record<string, string>> = { zero: 'Zero', top: 'Top', bottom: 'Bottom' };
+const FLOOR_PLAN_PROMPTS: ReadonlyArray<TextTemplate> = [
+  [/^MLINE \(Width=([^,]+), Justify=(\w+)\) Specify start point or \[Width\/Scale\/Justify\]:$/,
+    'MLINE (Width={width}, Justify={just}) Specify start point or [Width/Scale/Justify]:', ['width', 'just']],
+  [/^MLINE \(W=([^,]+), (\w+)\) Specify next point or \[Close\/Undo\] \(Enter to finish\):$/,
+    'MLINE (W={width}, {just}) Specify next point or [Close/Undo] (Enter to finish):', ['width', 'just']],
+  [/^MLINE Choose justification \[Top\/Zero\/Bottom\] \(current=(\w+)\):$/, 'MLINE Choose justification [Top/Zero/Bottom] (current={just}):', ['just']],
+  exact('MLINE Enter wall width (scale):'),
+  [/^WALLOPENING \((\d+) cut\): Click a door\/window \(the nearest wall is found automatically\) or a wall first · Enter\/Esc = done:$/,
+    'WALLOPENING ({count} cut): Click a door/window (the nearest wall is found automatically) or a wall first · Enter/Esc = done:', ['count']],
+  ...[
+    'WALLOPENING: Click a door/window (the nearest wall is found automatically) or a wall first · Enter/Esc = done:',
+    'WALLOPENING: Click the wall FACE line to cut (several parallel lines here) · Esc = cancel:',
+    'WALLOPENING: Click the OTHER face line of this wall · Esc = cancel:',
+    'WALLOPENING: No wall near the selected door/window — click the wall to cut:',
+    'WALLOPENING: No wall near this door/window — now click the wall to cut:',
+    'WALLOPENING: Now click the door/window to set into this wall:',
+    'WALLOPENING: Click the door/window for a fixed cut. Use MLINE for an opening that follows the door:',
+  ].map(exact),
+  [/^ROOMTAG: Type the room name <(.*)>:$/s, 'ROOMTAG: Type the room name <{name}>:', ['name']],
+  [/^ROOMTAG: Type the room name for the entire outline <(.*)>:$/s, 'ROOMTAG: Type the room name for the entire outline <{name}>:', ['name']],
+  [/^ROOMTAG "(.*)" \((\d+) tagged\): Click inside a room · type a new name \(e\.g\. Kitchen\) or N · Enter\/Esc = done:$/s,
+    'ROOMTAG "{name}" ({count} tagged): Click inside a room · type a new name (e.g. Kitchen) or N · Enter/Esc = done:', ['name', 'count']],
+  [/^ROOMTAG "(.*)": Click inside a room · type a new name \(e\.g\. Kitchen\) or N · Enter\/Esc = done:$/s,
+    'ROOMTAG "{name}": Click inside a room · type a new name (e.g. Kitchen) or N · Enter/Esc = done:', ['name']],
+  [/^PLACEBLOCK "(.*)" \((\d+) placed · scale (.+), rot (.+?)°\) — Click to place · R rotate 90° · F flip · Esc\/Enter done:$/s,
+    'PLACEBLOCK "{name}" ({count} placed · scale {scale}, rot {rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:', ['name', 'count', 'scale', 'rot']],
+  [/^PLACEBLOCK "(.*)" \(scale (.+), rot (.+?)°\) — Click to place · R rotate 90° · F flip · Esc\/Enter done:$/s,
+    'PLACEBLOCK "{name}" (scale {scale}, rot {rot}°) — Click to place · R rotate 90° · F flip · Esc/Enter done:', ['name', 'scale', 'rot']],
+  [/^PLACEBLOCK: Enter rotation angle in degrees <(.+)>:$/, 'PLACEBLOCK: Enter rotation angle in degrees <{rot}>:', ['rot']],
+  [/^PLACEBLOCK: Enter uniform scale factor <(.+)>:$/, 'PLACEBLOCK: Enter uniform scale factor <{scale}>:', ['scale']],
+];
+const FLOOR_PLAN_LOGS: ReadonlyArray<TextTemplate> = [
+  ...[
+    'MLINE created.',
+    'TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.',
+    'MLINE: Wall width must be a positive number.',
+    'WALLOPENING: That wall no longer exists.',
+    'WALLOPENING: That wall is on a hidden or locked layer.',
+    'WALLOPENING: That door/window is on a locked layer — unlock it first.',
+    'WALLOPENING: Door/window centred in the MLINE wall and opening cut (it follows the door on MOVE and closes on delete).',
+    'WALLOPENING: This door/window already has its opening.',
+    'WALLOPENING: This door/window already has its opening — click another door or window.',
+    'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.',
+    'WALLOPENING: Only one wall line found — cut that line. Tip: draw walls with MLINE for openings that follow the door.',
+    'WALLOPENING: Click a wall (MLINE, LINE or PLINE).',
+    'WALLOPENING: Click the other face line of the wall (or Esc).',
+    'WALLOPENING: Click a door or window symbol.',
+    'WALLOPENING: That is not a door or window — click a door or window symbol (or a wall).',
+    'WALLOPENING: Click a door/window symbol (or a wall). Draw walls with MLINE for openings that follow the door.',
+    'WALLOPENING: Could not align the door/window to that wall.',
+    'WALLOPENING: Could not cut that LINE/PLINE wall.',
+    'WALLOPENING: The door/window is wider than the straight wall piece here (corner or wall end) — move it along the wall first.',
+    'WALLOPENING: That line is not a parallel wall face within 80 cm along the door — click the OTHER face line of this wall.',
+    'WALLOPENING: Several parallel lines run along this door — click the wall face line to cut.',
+    'WALLOPENING: The door/window is past the end of this wall line — click the wall line it sits on, or move it along the wall.',
+    'WALLOPENING: The other wall line does not run past the whole door/window here — check the wall at this spot.',
+    'ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).',
+    'ROOMTAG: No closed room found here. Click inside an area closed by walls/lines (check for gaps).',
+    'ROOMTAG: The selection is not a closed room outline — click inside the room instead (any area closed by walls/lines).',
+    'ROOMTAG: Nothing tagged. The selected outline is not a closed room.',
+    'PLACEBLOCK: Switch to Model Space before placing blocks or symbols.',
+    'PLACEBLOCK: Skipped — OSNAP pulled this click onto an identical symbol already there. Zoom in, or press F3 to turn OSNAP off.',
+    'PLACEBLOCK: Kept current rotation.',
+    'PLACEBLOCK: Kept current scale.',
+    'PLACEBLOCK: Cancelled.',
+    'PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.',
+    'SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).',
+    'SYMBOLS: Switch to Model Space before placing symbols on canvas.',
+  ].map(exact),
+  [/^WALLOPENING: Done \((\d+) openings?\)\.$/, 'WALLOPENING: Done (openings: {count}).', ['count']],
+  [/^ROOMTAG: Done \((\d+) room tags?\)\.$/, 'ROOMTAG: Done (room tags: {count}).', ['count']],
+  [/^ROOMTAG: Room name set to "(.*)"\. Click inside the room\.$/s, 'ROOMTAG: Room name set to "{name}". Click inside the room.', ['name']],
+  [/^ROOMTAG: Tagged "([^"]*)" — ((?:(?!\. )[^"])+?)\. Type the next room name or click another room\.$/s,
+    'ROOMTAG: Tagged "{name}" — {area}. Type the next room name or click another room.', ['name', 'area']],
+  [/^ROOMTAG: (\d+) room outlines? selected — type the room name and press Enter\.$/,
+    'ROOMTAG: Room outlines selected: {count} — type the room name and press Enter.', ['count']],
+  [/^PLACEBLOCK: Click on the canvas to place "(.*)" \(R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
+    'PLACEBLOCK: Click on the canvas to place "{name}" (R rotate 90° · F flip · Esc/Enter done).', ['name']],
+  [/^PLACEBLOCK: Placed (".*"(?: \S+)?) at \((-?[\d.]+), (-?[\d.]+)\), rot (.+?)°, scale (.+)\.$/s,
+    'PLACEBLOCK: Placed {name} at ({x}, {y}), rot {rot}°, scale {scale}.', ['name', 'x', 'y', 'rot', 'scale']],
+  [/^PLACEBLOCK: Done \((\d+) placed\)\.$/, 'PLACEBLOCK: Done (placed: {count}).', ['count']],
+  [/^PLACEBLOCK: Done \((\d+) placed\) — starting (.+)\.$/, 'PLACEBLOCK: Done (placed: {count}) — starting {next}.', ['count', 'next']],
+  [/^PLACEBLOCK: Block "(.*)" no longer exists in drawing\.$/s, 'PLACEBLOCK: Block "{name}" no longer exists in drawing.', ['name']],
+  [/^PLACEBLOCK: (?:Rotation set to|Rotated to) (.+?)°\.$/, 'PLACEBLOCK: Rotation set to {rot}°.', ['rot']],
+  [/^PLACEBLOCK: Scale set to (.+)\.$/, 'PLACEBLOCK: Scale set to {scale}.', ['scale']],
+  [/^PLACEBLOCK: Finished placing (\d+) "(.*)" instance\(s\)\.$/s, 'PLACEBLOCK: Finished placing {count} "{name}" instance(s).', ['count', 'name']],
+  [/^PLACEBLOCK: Flipped horizontally \(scale (.+)\)\.$/, 'PLACEBLOCK: Flipped horizontally (scale {scale}).', ['scale']],
+  [/^SYMBOLS: Click on the canvas to place "(.*)" \(live preview & OSNAP · R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
+    'SYMBOLS: Click on the canvas to place "{name}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).', ['name']],
+  [/^SYMBOLS: Now placing "(.*)" — keep clicking on the canvas \(R rotate 90° · F flip · Esc\/Enter done\)\.$/s,
+    'SYMBOLS: Now placing "{name}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).', ['name']],
+];
+
+function floorPlanText(text: string, lang: AppLanguage, templates: ReadonlyArray<TextTemplate>, ctx: 'prompt' | 'log'): string | null {
+  if (lang === 'en') return null;
+  for (const [re, key, names] of templates) {
+    const m = re.exec(text);
+    if (!m) continue;
+    if (!inCatalog(key)) return null;
+    const vars: Record<string, string> = {};
+    names.forEach((name, i) => {
+      const value = m[i + 1] ?? '';
+      vars[name] = name === 'just' && MLINE_JUSTIFY[value] ? trUi(MLINE_JUSTIFY[value], lang, 'option') : value;
+    });
+    return trFmt(key, vars, lang, ctx);
+  }
+  return null;
+}
+
+// Fixed Undo labels (#284). Names users gave (sheets, blocks, layer states, styles, words, files) go into the
+// {placeholders} unchanged. A label not listed here keeps its own text; only the UNDO prefix is translated.
+const UNDO_LABEL_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
+  [/^Polar Array \((\d+) items\)$/, 'Polar Array ({count} items)', ['count']],
+  [/^Edit Array \((\d+) items\)$/, 'Edit Array ({count} items)', ['count']],
+  [/^Rectangular Array \((\d+)×(\d+)\)$/, 'Rectangular Array ({rows}×{cols})', ['rows', 'cols']],
+  [/^Path Array \(1 copy\)$/, 'Path Array (1 copy)', []],
+  [/^Path Array \((\d+) copies\)$/, 'Path Array ({count} copies)', ['count']],
+  [/^Sheet (".*") \(([^()]+)\)$/s, 'Sheet {name} ({paper})', ['name', 'paper']],
+  [/^(Create|Delete) Block (".*")$/s, (m) => `${m[1]} Block {name}`, ['', 'name']],
+  [/^(Save|Restore|Delete) Layer State (.+)$/s, (m) => `${m[1]} Layer State {name}`, ['', 'name']],
+  [/^Import redlines \((.*)\)$/s, 'Import redlines ({name})', ['name']],
+  [/^(Hatch|Gradient) \(bridged (\S+) (\S+) gap\)$/, (m) => `${m[1]} (bridged {gap} {unit} gap)`, ['', 'gap', 'unit']],
+  [/^Clean & prepare$/, 'Clean & prepare', []],
+  [/^(Section Style|Text Style|Apply Text Style|Dim Style|Active Dim Style|Apply Dim Style): (.*)$/s, (m) => `${m[1]}: {name}`, ['', 'name']],
+  [/^Spell: (".*") → (".*")$/s, 'Spell: {from} → {to}', ['from', 'to']],
+  [/^Overkill \((\d+)\)$/, 'Overkill ({count})', ['count']],
+  [/^Purge \((\d+) unused\)$/, 'Purge ({count} unused)', ['count']],
+  [/^Join \((\d+) → (\d+)\)$/, 'Join ({from} → {to})', ['from', 'to']],
+  [/^Flatten \((\d+)\)$/, 'Flatten ({count})', ['count']],
+  [/^Burst \((\d+) blocks?\)$/, (m) => (m[1] === '1' ? 'Burst (1 block)' : 'Burst ({count} blocks)'), ['count']],
+];
+
+function fillCatalogTemplate(
+  line: string,
+  templates: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]>,
+  lang: AppLanguage,
+  vars: (name: string, value: string) => string = (_, value) => value,
+): string | null {
+  for (const [re, template, names] of templates) {
+    const m = re.exec(line);
+    if (!m) continue;
+    const key = typeof template === 'string' ? template : template(m);
+    if (!inCatalog(key)) return null;
+    const values: Record<string, string> = {};
+    names.forEach((name, i) => { if (name) values[name] = vars(name, m[i + 1]); });
+    return trFmt(key, values, lang, 'log');
+  }
+  return null;
+}
 
 function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
@@ -275,25 +550,29 @@ function inCatalog(key: string): boolean {
 export function catalogHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (CATALOG_HISTORY_LINES.has(line)) return trUi(line, lang, 'log');
-  for (const [re, template, names] of CATALOG_HISTORY_TEMPLATES) {
-    const m = re.exec(line);
-    if (!m) continue;
-    const key = typeof template === 'string' ? template : template(m);
-    if (!inCatalog(key)) return null;
-    const vars: Record<string, string> = {};
-    names.forEach((name, i) => { vars[name] = m[i + 1]; });
-    return trFmt(key, vars, lang, 'log');
-  }
-  return null;
+  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang);
 }
 
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const roomTag = roomTagText(line, lang);
+  if (roomTag) return roomTag;
+  const pdfClip = pdfClipText(line, lang);
+  if (pdfClip !== null) return pdfClip;
+  const laserClean = laserCleanHistoryLine(line, lang);
+  if (laserClean) return laserClean;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
+  // Floor-plan lines (#255) before the command-runner templates (#297), which cover some of the same
+  // PLACEBLOCK/MLINE lines: one translation per line, #255's (integration beta.37).
+  // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
+  const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
+  if (plan) return plan;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
+  const purge = purgeHistoryLine(line, lang);
+  if (purge) return purge;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);
@@ -302,27 +581,52 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
       line === 'Settings: Preview / Experimental Features DISABLED (showing verified Core 2D Drafting UI only).') {
     return trUi(line, lang);
   }
-  const undoArray = arrayUndoHistoryLine(line, lang);
-  if (undoArray) return undoArray;
+  const undo = undoRedoHistoryLine(line, lang);
+  if (undo) return undo;
   if (lang === 'da') return danishHistoryLine(line);
+  // #252: the "Opened" line after a drawing opens. Bracketed import details (version, blocks) are not translated yet.
+  const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
+  if (opened) {
+    return trFmt('Opened {file} ({count} entities, {layers} layers){details}.',
+      { file: opened[1], count: opened[2], layers: opened[3], details: opened[4] }, lang);
+  }
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
   return line;
 }
 
-// "UNDO: <label>" for the Array undo labels set in App.tsx. The command word stays; the label is translated.
-function arrayUndoHistoryLine(line: string, lang: AppLanguage): string | null {
+// "PURGE: <result>" logged by PURGE and the Purge panel. The command word stays; the result is the catalog text.
+function purgeHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (!line.startsWith('PURGE: ')) return null;
+  const result = catalogHistoryLine(line.slice('PURGE: '.length), lang);
+  return result === null ? null : 'PURGE: ' + result;
+}
+
+/**
+ * One entry of a command outcome's Details list in the UI language. PURGE lists "Layer: <name>" and
+ * "Block: <name>"; the label is translated and the user's layer or block name is shown as it is.
+ */
+export function commandOutcomeDetail(cmd: string, detail: string, lang: AppLanguage): string {
+  if (lang === 'en' || cmd !== 'PURGE') return detail;
+  const m = /^(Layer|Block): (.*)$/s.exec(detail);
+  if (!m) return detail;
+  return m[1] === 'Layer'
+    ? trFmt('Layer: {v0}', { v0: m[2] }, lang, 'purge')
+    : trFmt('Block: {v0}', { v0: m[2] }, lang, 'purge');
+}
+
+// Undo/Redo history lines (#284): "UNDO", "REDO" and "UNDO: <label>". The prefix is translated, and so is a
+// fixed label from UNDO_LABEL_TEMPLATES. Names in the label and unknown labels are copied unchanged.
+function undoRedoHistoryLine(line: string, lang: AppLanguage): string | null {
+  if (line === 'UNDO' || line === 'REDO') return trUi(line, lang, 'history');
   if (!line.startsWith('UNDO: ')) return null;
   const label = line.slice('UNDO: '.length);
-  let m: RegExpExecArray | null;
-  let text: string | null = null;
-  if ((m = /^Polar Array \((\d+) items\)$/.exec(label))) text = trFmt('Polar Array ({count} items)', { count: m[1] }, lang);
-  else if ((m = /^Edit Array \((\d+) items\)$/.exec(label))) text = trFmt('Edit Array ({count} items)', { count: m[1] }, lang);
-  else if ((m = /^Rectangular Array \((\d+)×(\d+)\)$/.exec(label))) text = trFmt('Rectangular Array ({rows}×{cols})', { rows: m[1], cols: m[2] }, lang);
-  else if (label === 'Path Array (1 copy)') text = trUi('Path Array (1 copy)', lang);
-  else if ((m = /^Path Array \((\d+) copies\)$/.exec(label))) text = trFmt('Path Array ({count} copies)', { count: m[1] }, lang);
-  return text === null ? null : 'UNDO: ' + text;
+  const preExport = /^Pre-Export: (.*)$/s.exec(label);
+  // The Pre-Export category title is application text, so it is translated when the catalog has it.
+  const text = preExport ? trFmt('Pre-Export: {title}', { title: trUi(preExport[1], lang) }, lang)
+    : fillCatalogTemplate(label, UNDO_LABEL_TEMPLATES, lang) ?? label;
+  return trFmt('UNDO: {label}', { label: text }, lang, 'log');
 }
 
 function danishMviewLine(line: string): string {
@@ -453,6 +757,8 @@ function danishOverkillSummary(text: string): string | null {
 export function danishHistoryLine(line: string): string {
   const message = messages.get(line);
   if (message) return message;
+  const boltHoles = danishBoltHolesLine(line);
+  if (boltHoles) return boltHoles;
   const overkill = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/.exec(line);
   if (overkill) {
     const text = danishOverkillSummary(overkill[3]);
@@ -480,10 +786,13 @@ export function danishHistoryLine(line: string): string {
   if (mirrored) return `MIRROR: Spejlede ${objects(mirrored[1])}${mirrored[2] ? ' (originalerne er slettet)' : ''}.`;
   if (line.startsWith('DIST: Distance = ')) return line.replace(/^DIST: Distance = (.+) \| Angle = (.+) \| dX = (.+) \| dY = (.+)$/,
     'DIST: Afstand = $1 | Vinkel = $2 | dX = $3 | dY = $4');
-  // Only the ON/OFF form here; other "Invalid input" lines (e.g. PDFCLIP) have their own rules below.
+  // Only the ON/OFF form here; PDFCLIP lines are translated in pdfClipText before this point.
   const onOff = /^Invalid input (".*") for (\w+) \(use ON or OFF\)\.$/.exec(line);
   if (onOff) return `Ugyldigt input ${onOff[1]} til ${onOff[2]} (brug ON eller OFF).`;
   if (line === LIST_REPORT_HEADER || line.startsWith('  ')) return danishListLine(line);
+  // Same wording as the "N objekter valgt — klik på flere" prompt above.
+  const picked = /^(\w+): (\d+) object\(s\) selected\.$/.exec(line);
+  if (picked) return `${picked[1]}: ${objects(picked[2])} valgt.`;
   const all = /^(\w+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/.exec(line);
   if (all) return `${all[1]}: Valgte alle ${all[2]} ulåste, synlige ${all[2] === '1' ? 'objekt' : 'objekter'}. Tryk Enter for at fortsætte.`;
   const compared = /^DWGCOMPARE: (".*") \((newer|older)\) compared with (".*"): (?:(\d+) removed, (\d+) added, (\d+) moved, (\d+) unchanged\.|(Move matching incomplete\. Run Compare again with fewer objects\.))$/.exec(line);
@@ -622,38 +931,9 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));
-  if (line.startsWith('PDFCLIP') || line.endsWith(' for PDFCLIP.')) return danishPdfClipLine(line);
   if (line.startsWith('Desk2D v')) return line.replace(/^(Desk2D v\S+) — Strictly 2D CAD Studio: .+$/, '$1 — 2D CAD med lag, blokke, målsætning og præcisionstegning.');
   if (line.startsWith('Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command')) {
     return 'Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).';
   }
-  return line;
-}
-
-const pdfClipMessages = new Map([
-  ['PDFCLIP: Make a PDF underlay visible and unlock or thaw its layer, then try again.', 'PDFCLIP: Gør et PDF-underlag synligt, og lås eller tø dets lag op. Prøv derefter igen.'],
-  ['PDFCLIP: No PDF underlay in this drawing. Attach one with PDFATTACH.', 'PDFCLIP: Tegningen har intet PDF-underlag. Vedhæft et med PDFATTACH.'],
-  ['PDFCLIP: No selectable PDF underlay there. Click on or inside a PDF underlay.', 'PDFCLIP: Her er intet PDF-underlag, der kan vælges. Klik på eller inden i et PDF-underlag.'],
-  ['PDFCLIP: That PDF underlay is on a locked layer. Unlock the layer, then click it again.', 'PDFCLIP: Dette PDF-underlag ligger på et låst lag. Lås laget op, og klik derefter på det igen.'],
-  ['PDFCLIP: Click a PDF underlay in the drawing, or press Esc to cancel.', 'PDFCLIP: Klik på et PDF-underlag i tegningen, eller tryk Esc for at afbryde.'],
-  ['PDFCLIP: Missing target PDF underlay.', 'PDFCLIP: PDF-underlaget mangler.'],
-  ['PDFCLIP: Applied rectangular clipping boundary to PDF underlay.', 'PDFCLIP: Rektangulær afskæring anvendt på PDF-underlaget.'],
-  ['PDFCLIP: Target PDF underlay no longer exists.', 'PDFCLIP: PDF-underlaget findes ikke længere.'],
-]);
-
-// PDF names and the typed text stay as written; only the surrounding message is translated.
-function danishPdfClipLine(line: string): string {
-  const fixed = pdfClipMessages.get(line);
-  if (fixed) return fixed;
-  const rules: Array<[RegExp, string]> = [
-    [/^PDFCLIP: Pick 2 corners to clip (".*"), type OFF to remove clip, NEXT\/PREV, or PAGE <n> \(1\.\.(\d+)\)\.$/, 'PDFCLIP: Klik 2 hjørner for at afskære $1, skriv OFF for at fjerne afskæringen, NEXT/PREV eller PAGE <n> (1..$2).'],
-    [/^PDFCLIP: (".*") is already on page (\d+)\/(\d+)\.$/, 'PDFCLIP: $1 viser allerede side $2/$3.'],
-    [/^PDFCLIP: Switched (".*") to page (\d+)\/(\d+)\.$/, 'PDFCLIP: $1 viser nu side $2/$3.'],
-    [/^PDFCLIP: (".*") has no clipping boundary\.$/, 'PDFCLIP: $1 har ingen afskæring.'],
-    [/^PDFCLIP: Removed clipping boundary from (".*")\.$/, 'PDFCLIP: Afskæringen er fjernet fra $1.'],
-    [/^PDFCLIP: Page number out of range \(valid: 1–(\d+)\)\.$/, 'PDFCLIP: Sidenummeret findes ikke (gyldigt: 1–$1).'],
-    [/^Invalid input (".*") for PDFCLIP\.$/, 'Ugyldigt input $1 til PDFCLIP.'],
-  ];
-  for (const [pattern, danish] of rules) if (pattern.test(line)) return line.replace(pattern, danish);
   return line;
 }

@@ -49,14 +49,14 @@ function makeMemoryStorage(): PreferenceStorageLike & { map: Map<string, string>
 }
 
 describe('appPreferences & NEW / OPTIONS commands', () => {
-  it('defaults to dwg when storage is empty, missing, or invalid', () => {
+  it('defaults to lossless f2d when storage is empty, missing, or invalid (owner choice A, 23/12)', () => {
     const store = makeMemoryStorage();
-    expect(DEFAULT_DRAWING_FORMAT_FALLBACK).toBe('dwg');
-    expect(readDefaultDrawingFormat(null)).toBe('dwg');
-    expect(readDefaultDrawingFormat(store)).toBe('dwg');
+    expect(DEFAULT_DRAWING_FORMAT_FALLBACK).toBe('f2d');
+    expect(readDefaultDrawingFormat(null)).toBe('f2d');
+    expect(readDefaultDrawingFormat(store)).toBe('f2d');
 
     store.setItem(DEFAULT_DRAWING_FORMAT_STORAGE_KEY, 'pdf');
-    expect(readDefaultDrawingFormat(store)).toBe('dwg');
+    expect(readDefaultDrawingFormat(store)).toBe('f2d');
 
     const throwingStore: PreferenceStorageLike = {
       getItem: () => {
@@ -66,8 +66,26 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
         throw new Error('QuotaExceededError');
       },
     };
-    expect(readDefaultDrawingFormat(throwingStore)).toBe('dwg');
+    expect(readDefaultDrawingFormat(throwingStore)).toBe('f2d');
     expect(writeDefaultDrawingFormat('dxf', throwingStore)).toBe('dxf');
+  });
+
+  it('keeps a default format the user chose in Settings, including dwg', () => {
+    for (const chosen of ['dwg', 'dxf', 'f2d'] as const) {
+      const store = makeMemoryStorage();
+      store.setItem(DEFAULT_DRAWING_FORMAT_STORAGE_KEY, chosen);
+      expect(readDefaultDrawingFormat(store)).toBe(chosen);
+    }
+  });
+
+  it('gives a new drawing an .f2d name and save format, while opened DWG/DXF files keep theirs', () => {
+    const fallback = readDefaultDrawingFormat(makeMemoryStorage());
+    const newName = formatDrawingFileName('Drawing1', fallback);
+    expect(newName).toBe('Drawing1.f2d');
+    expect(resolveDrawingFileFormat(newName, fallback)).toBe('f2d');
+    expect(resolveDrawingFileFormat(undefined, fallback)).toBe('f2d');
+    expect(resolveDrawingFileFormat('Customer.dwg', fallback)).toBe('dwg');
+    expect(resolveDrawingFileFormat('Customer.dxf', fallback)).toBe('dxf');
   });
 
   it('persists and normalizes dwg, dxf, and f2d default formats', () => {
@@ -84,7 +102,7 @@ describe('appPreferences & NEW / OPTIONS commands', () => {
     expect(normalizeDefaultDrawingFormat('.DXF')).toBe('dxf');
     expect(normalizeDefaultDrawingFormat('  .DWG ')).toBe('dwg');
     expect(normalizeDefaultDrawingFormat('F2D')).toBe('f2d');
-    expect(normalizeDefaultDrawingFormat(undefined)).toBe('dwg');
+    expect(normalizeDefaultDrawingFormat(undefined)).toBe('f2d');
   });
 
   it('resolves save format from tab filename and falls back to configured default', () => {

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { createToleranceEntity, GDT_SYMBOL_CHAR, getToleranceDisplayRows, normalizeAppLanguage, trBi, type CadDocument, type GdtSymbol, type ToleranceEntity } from '@core/index';
+import { createToleranceEntity, GDT_SYMBOL_CHAR, getToleranceDisplayRows, normalizeAppLanguage, trBi, trFmt, type CadDocument, type GdtSymbol, type ToleranceEntity } from '@core/index';
 import { annotationLayerFor, placementBlockedReason, type PlaceEntitiesRequest } from '../engine/annotatePlacement';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
@@ -32,6 +32,7 @@ export const ToleranceBuilder: React.FC<Props> = ({ doc, uiLang, onClose, onStar
   const { tr: __tr } = useUiI18n();
   const da = uiLang === 'da';
   const tr = (en: string, dk: string) => trBi(en, dk, normalizeAppLanguage(uiLang));
+  const fmt = (en: string, n: number) => trFmt(en, { v0: n }, normalizeAppLanguage(uiLang));
   const draft = useDialogDraft<Draft>('TOLERANCE');
   const newRow = (): Row => ({ symbol: 'position', diameterSymbol: true, toleranceValue: doc.settings.units === 'in' ? '0.002' : doc.settings.units === 'm' ? '0.001' : '0.05', materialCondition: 'M', datum1: 'A', datum2: 'B' });
   const [rows, setRows] = useState<Row[]>(draft.rows?.length ? draft.rows : [newRow()]);
@@ -69,7 +70,7 @@ export const ToleranceBuilder: React.FC<Props> = ({ doc, uiLang, onClose, onStar
     </div>
     <div className="modal-body gdt-builder">
       <div className="gdt-preview" role="group" aria-label={tr('Frame preview', 'Forhåndsvisning af rammefelt')}>
-        {cells.map((items, i) => <button key={i} type="button" className={`gdt-preview-row${active === i ? ' active' : ''}`} aria-label={tr(`Edit row ${i + 1}`, `Rediger række ${i + 1}`)} aria-pressed={active === i} onClick={() => setActive(i)}>
+        {cells.map((items, i) => <button key={i} type="button" className={`gdt-preview-row${active === i ? ' active' : ''}`} aria-label={fmt('Edit row {v0}', i + 1)} aria-pressed={active === i} onClick={() => setActive(i)}>
           {items.map((value, j) => <span key={j}>{value || '\u00a0'}</span>)}
         </button>)}
       </div>
@@ -78,7 +79,7 @@ export const ToleranceBuilder: React.FC<Props> = ({ doc, uiLang, onClose, onStar
         {rows.length > 1 && <button type="button" className="mini-btn" onClick={() => { setRows(rows.filter((_, i) => i !== active)); setActive(Math.max(0, active - 1)); }}>{tr('Remove this row', 'Fjern denne række')}</button>}
       </div>
       <fieldset className="gdt-symbols">
-        <legend>{tr(`Characteristic symbol · row ${active + 1}`, `Geometrisk symbol · række ${active + 1}`)}</legend>
+        <legend>{fmt('Characteristic symbol · row {v0}', active + 1)}</legend>
         <div className="gdt-symbol-menu">
           {(Object.keys(GDT_SYMBOL_CHAR) as GdtSymbol[]).map((symbol) => <button type="button" key={symbol} className="mini-btn" aria-pressed={row.symbol === symbol} onClick={() => updateRow({ symbol })}>
             <span className="gdt-symbol">{GDT_SYMBOL_CHAR[symbol]}</span>{SYMBOL_NAMES[symbol][da ? 1 : 0]}
@@ -101,7 +102,7 @@ export const ToleranceBuilder: React.FC<Props> = ({ doc, uiLang, onClose, onStar
                 <option value="">{tr('None', 'Ingen')}</option>{DATUMS.map((d) => <option key={d}>{d}</option>)}
               </select>
             </label>
-            <label>{tr('Datum modifier', 'Referencebetingelse')}<select aria-label={tr(`Datum ${i + 1} modifier`, `Reference ${i + 1} betingelse`)} disabled={!letter} value={modifier} onChange={(e) => updateRow({ [key]: `${letter}${MC[e.target.value] ?? ''}` })}>
+            <label>{tr('Datum modifier', 'Referencebetingelse')}<select aria-label={fmt('Datum {v0} modifier', i + 1)} disabled={!letter} value={modifier} onChange={(e) => updateRow({ [key]: `${letter}${MC[e.target.value] ?? ''}` })}>
               {CONDITIONS.map((condition) => <option key={condition} value={condition}>{condition ? MC[condition] : tr('None', 'Ingen')}</option>)}
             </select></label>
           </div>;

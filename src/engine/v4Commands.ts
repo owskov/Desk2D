@@ -67,6 +67,7 @@ import {
   startSymbolDomainCommand,
 } from './symbolDomainCommands';
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
+import { handleNestRemnantInput, handleNestRemnantPoint, startNestRemnant } from './nestRemnantCommand';
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
@@ -571,6 +572,8 @@ export function tryStartV4Command(
 
     case 'NEST':
       return { nextState: null, openDialog: 'nesting', logs: ['NEST: Opened 2D True-Shape Nesting Studio.'] };
+    case 'NESTREMNANT':
+      return startNestRemnant(doc, selectedIds);
     case 'LASERCLEAN':
       return {
         nextState: null,
@@ -630,6 +633,8 @@ export function tryHandleV4CommandPoint(
 ): CommandActionResult | null {
   const camPt = tryHandleCamCommandPoint(state, worldPt, doc);
   if (camPt) return camPt;
+  const remnantPt = handleNestRemnantPoint(state, worldPt, doc, pickTol);
+  if (remnantPt) return remnantPt;
   switch (state.name) {
     case 'SYMOFFSET': {
       const ent = pickBestEntity(doc, worldPt, pickTol);
@@ -846,6 +851,8 @@ export function tryHandleV4CommandInput(
 ): CommandActionResult | null {
   const camIn = tryHandleCamCommandInput(state, rawInput, doc);
   if (camIn) return camIn;
+  const remnantIn = handleNestRemnantInput(state, rawInput);
+  if (remnantIn) return remnantIn;
   const domainIn = handleSymbolDomainInput(state, rawInput, doc);
   if (domainIn) return domainIn;
   const up = rawInput.trim().toUpperCase();

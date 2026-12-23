@@ -144,6 +144,22 @@ export interface DimStyle {
   annotative?: boolean;
 }
 
+/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
+export type DimStyleOverrides = Partial<
+  Pick<
+    DimStyle,
+    | 'textHeight'
+    | 'arrowSize'
+    | 'extOffset'
+    | 'extExtend'
+    | 'precision'
+    | 'linearFactor'
+    | 'roundOff'
+    | 'unitFormat'
+    | 'zeroSuppression'
+  >
+>;
+
 export interface OsnapModes {
   endpoint: boolean;
   midpoint: boolean;
@@ -547,6 +563,13 @@ export interface DimensionEntity extends BaseEntity {
   ordinateAxis?: 'x' | 'y';
   textOverride?: string;
   dimScale?: number;
+  /** Per-dimension style overrides (AutoCAD `ACAD`/`DSTYLE` XDATA) applied on top of the named style. */
+  styleOverrides?: DimStyleOverrides;
+  /**
+   * DSTYLE override entries Desk2D cannot apply (`[dimvar code, XDATA value code, raw value]`), written back
+   * unchanged on DXF save.
+   */
+  dstyleUnmapped?: Array<[number, number, string]>;
   /** Draw the diameter's radial extension to its external label. */
   diameterLeader?: boolean;
   styleName?: string;
@@ -939,6 +962,11 @@ export interface ParametricConstraint {
   targetValue?: number;
   /** Maps an angle measured at a joined corner back to the stored edge directions. */
   angleReference?: { direction: 1 | -1; offset: 0 | 180 };
+  /**
+   * Sketch dimension (SKETCHDIM): the associative DIMENSION entity that shows and edits this driving rule. Deleting
+   * that dimension deletes the rule (`pruneOrphanedConstraints`).
+   */
+  dimensionId?: string;
 }
 
 export interface UserParameter {
@@ -1356,9 +1384,10 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
-      author: 'Desk2D User',
-      drawingNumber: 'DWG-001',
-      revision: 'A',
+      // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.
+      author: '',
+      drawingNumber: '',
+      revision: '',
     },
     {
       id: 'layout-2',
@@ -1369,9 +1398,10 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       monochrome: true,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
-      author: 'Desk2D User',
-      drawingNumber: 'DWG-002',
-      revision: 'A',
+      // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.
+      author: '',
+      drawingNumber: '',
+      revision: '',
     },
   ];
 }

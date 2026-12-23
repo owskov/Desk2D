@@ -58,6 +58,8 @@ export function getCachedEllipsePoints(entity: EllipseEntity, steps: number): Po
       entity.startAngle !== undefined && entity.endAngle !== undefined
         ? sampleEllipticalArc(entity, s)
         : sampleEllipse(entity, s);
+    // Zoomed-in curves sample finely (up to 4608 steps); keep only the latest such level per ellipse.
+    if (s > 72) for (const k of entry.bySteps.keys()) if (k > 72) entry.bySteps.delete(k);
     entry.bySteps.set(s, pts);
   }
   return pts;

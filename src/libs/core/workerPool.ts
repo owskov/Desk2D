@@ -28,6 +28,8 @@ export interface DispatchWorkerOptions {
   allowFallbackOnError?: boolean;
   /** Use an isolated dedicated Worker for this job so cancelling/terminating it NEVER disrupts other in-flight jobs. */
   dedicatedWorker?: boolean;
+  /** Interim progress posted by jobs that report it (worker runs only; the main-thread fallback reports none). */
+  onProgress?: (progress: unknown) => void;
 }
 
 export interface CadWorkerTelemetry {
@@ -45,7 +47,15 @@ let workerCompletedTasks = 0;
 let lastTaskDurationMs = 0;
 let nextMsgId = 1;
 let sharedWorker: Worker | null = null;
-const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: ReturnType<typeof setTimeout> }>();
+const pending = new Map<
+  number,
+  {
+    resolve: (v: unknown) => void;
+    reject: (e: Error) => void;
+    timer?: ReturnType<typeof setTimeout>;
+    onProgress?: (progress: unknown) => void;
+  }
+>();
 
 function rejectAllPending(reason: 'cancelled' | 'worker_error', message: string): void {
   const entries = [...pending.values()];
@@ -64,6 +74,10 @@ function getOrCreateCadWorker(): Worker | null {
     w.onmessage = (ev: MessageEvent<CadWorkerResponse>) => {
       const entry = pending.get(ev.data.id);
       if (!entry) return;
+      if ('progress' in ev.data) {
+        entry.onProgress?.(ev.data.progress);
+        return;
+      }
       if (entry.timer) clearTimeout(entry.timer);
       pending.delete(ev.data.id);
       if (ev.data.ok) entry.resolve(ev.data.result);
@@ -96,14 +110,11 @@ export function detectHardwareCapabilities(): CadWorkerTelemetry {
     typeof navigator !== 'undefined' && typeof navigator.hardwareConcurrency === 'number'
       ? Math.max(1, navigator.hardwareConcurrency)
       : 1;
-  let webgl2Supported = false;
-  if (typeof document !== 'undefined') {
-    try {
-      webgl2Supported = Boolean(document.createElement('canvas').getContext('webgl2'));
-    } catch {
-      webgl2Supported = false;
-    }
-  }
+  // Detect WebGL2 from the global constructor only. Desk2D renders with Canvas 2D, so creating a
+  // throw-away WebGL context here would allocate a GPU context nobody uses. On macOS machines whose
+  // GPU stack drops it (e.g. GPU-less Intel VMs), WebKit then logs "WebGL: context lost." as a
+  // console error.
+  const webgl2Supported = typeof globalThis.WebGL2RenderingContext === 'function';
   return {
     workerSupported,
     workerActive: sharedWorker !== null,
@@ -189,6 +200,10 @@ export async function dispatchWorkerOrFallback<T>(
                 : undefined;
             w.onmessage = (ev: MessageEvent<CadWorkerResponse>) => {
               if (ev.data.id !== id) return;
+              if ('progress' in ev.data) {
+                if (!settled) opts.onProgress?.(ev.data.progress);
+                return;
+              }
               if (ev.data.ok) finishResolve(ev.data.result);
               else finishReject(new Error(ev.data.error));
             };
@@ -253,6 +268,7 @@ export async function dispatchWorkerOrFallback<T>(
                 reject(e);
               },
               timer,
+              onProgress: opts.onProgress,
             });
             try {
               w.postMessage({ ...req, id });

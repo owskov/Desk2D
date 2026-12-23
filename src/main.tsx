@@ -11,8 +11,10 @@ import {
   installGlobalDiagnosticHandlers,
   recordDiagnosticEvent,
   sanitizeDiagnosticText,
+  setDiagnosticClientLineProvider,
   submitFeedbackMultipart,
 } from './libs/core/diagnostics';
+import { collectClientIdentity, formatClientIdLine, probeSwBuildStatus } from './libs/core/clientIdentity';
 import { initServiceWorkerUpdates, setSwUpdateMode, setSwUpdateTelemetryConsent } from './libs/core/swUpdate';
 import {
   getDefaultAppUpdateMode,
@@ -25,6 +27,8 @@ import { readStartupPreferences } from './libs/core/startupPreferences';
 import './styles.css';
 
 installGlobalDiagnosticHandlers();
+// Crash reports carry the same one-line client ID as the feedback dialog (no personal data).
+setDiagnosticClientLineProvider(() => formatClientIdLine(collectClientIdentity()));
 
 interface AppErrorBoundaryState {
   hasError: boolean;
@@ -330,5 +334,7 @@ if (
       ),
     );
     initServiceWorkerUpdates();
+    // Remember the Service Worker build state for a later crash report (local message, no network).
+    window.setTimeout(() => void probeSwBuildStatus(), 5000);
   });
 }

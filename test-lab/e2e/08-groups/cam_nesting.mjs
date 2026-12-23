@@ -669,7 +669,7 @@ export default {
         // The laser / plasma file of the same scope holds exactly that one kerf toolpath, at drawing scale
         const [dxf] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-dxf"]').click()]);
         const dxfText = fs.readFileSync(await dxf.path(), 'utf8');
-        assert(/Exported 1 cut path\(s\) as DXF \(kerf-compensated toolpaths\)/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'DXF export outcome not shown');
+        assert(/Exported 1 cut path as DXF \(kerf-compensated toolpaths\)/.test(await page.locator('[data-testid="cam-status"]').innerText()), 'DXF export outcome not shown');
         assert(/CAM_KERF/.test(dxfText) && /298\.5/.test(dxfText), 'DXF does not contain the kerf toolpath at drawing scale');
         // Hand-off: step 2 closes the Studio and runs Dog-bones on the same part (straight to the bit prompt)
         await page.locator('[data-testid="cam-run-dogbone"]').click();

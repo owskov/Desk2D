@@ -37,6 +37,7 @@ import { createVerbFirstPickState, placementBlockedReason } from '../engine/anno
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { purgeRemovedText } from '@core/commandDisplay';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 
 export interface FindMatchItem {
@@ -772,12 +773,12 @@ export const PurgePanel: React.FC<PurgePanelProps> = ({
       ...preview.removedBlocks.map((b) => `Block: ${b}`),
     ];
     onLog([
-      `PURGE: Removed ${preview.removedLayers.length} unused layer(s) and ${preview.removedBlocks.length} unused block(s).`,
+      `PURGE: ${purgeRemovedText(preview.removedLayers.length, preview.removedBlocks.length)}`,
     ]);
     onPublishOutcome({
       cmd: 'PURGE',
       summary:
-        trFmt("Removed {v0} unused layer(s) and {v1} unused block(s).", { v0: preview.removedLayers.length, v1: preview.removedBlocks.length }, uiLang),
+        purgeRemovedText(preview.removedLayers.length, preview.removedBlocks.length, uiLang),
       tone: 'success',
       details,
     });

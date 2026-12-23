@@ -32,6 +32,7 @@ export type FeatureGroupId =
   | 'experimental_ai'
   | 'core_drafting'
   | 'nesting_2d'
+  | 'nesting_remnant'
   | 'parametric_constraints'
   | 'cam_nesting'
   | 'split_parts'
@@ -47,7 +48,9 @@ export type FeatureGroupId =
   | 'dxf_engrave_filename'
   | 'view_drafting_aids'
   | 'dxf_laser_cleanup'
-  | 'ai_laser_studio';
+  | 'ai_laser_studio'
+  | 'academy_mode'
+  | 'sketch_dimensions';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -102,7 +105,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       // Annotate
       'TEXT', 'MTEXT', 'DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS',
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
-      'CENTERMARK', 'CENTERLINE', 'LEADER', 'FIND', 'SMARTDIM',
+      'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM',
       // Basic Blocks
       'BLOCK', 'INSERT',
       // Inquiry & View
@@ -163,6 +166,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     ribbonTabs: ['tools', 'output'],
   },
   {
+    id: 'nesting_remnant',
+    label: 'Remnant Nesting',
+    summary: 'Nest parts inside a leftover plate: pick any closed outline on the canvas (skewed offcut, L-shape, sheet with holes) as the sheet, with edge margin, kerf, rotation and cut-outs kept free.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/nesting_remnant.mjs',
+    commands: ['NESTREMNANT'],
+    primaryCommands: ['NESTREMNANT'],
+    ribbonTabs: ['tools', 'output'],
+  },
+  {
     id: 'cam_nesting',
     label: 'CAM & CNC Fabrication',
     summary: 'Guided CNC workflow: geometry doctor, dog-bone corner reliefs, kerf offset, toolpath simulation & G-code export, plus a panel cut list.',
@@ -199,7 +214,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT',
     ],
     primaryCommands: ['TOOLPALETTES', 'WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'WIREREPORT', 'AUTOWIRENUM'],
-    ribbonTabs: ['insert', 'annotate'],
+    // Home › Floor Plan (Door / Window, Wall Opening, Room Tag), Insert › Symbol Library, Annotate › Wiring
+    ribbonTabs: ['home', 'insert', 'annotate'],
   },
   {
     id: 'advanced_blocks_xref',
@@ -270,12 +286,12 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? [{
     id: 'experimental_ai',
     label: 'AI Chat & Agent Connection',
-    summary: 'Use an installed AI client with Desk2D. Your provider may receive drawing data.',
+    summary: 'Use an installed AI client with Desk2D, or let a local AI write scripts in the Script Console. Your provider may receive drawing data.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
-    commands: ['AICHAT', 'AICONNECT'],
-    primaryCommands: ['AICHAT', 'AICONNECT'],
+    commands: ['AICHAT', 'AICONNECT', 'AISCRIPT'],
+    primaryCommands: ['AICHAT', 'AICONNECT', 'AISCRIPT'],
     ribbonTabs: ['tools'],
   } satisfies FeatureGroupSpec] : []),
   {
@@ -402,6 +418,29 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['AIIMPORT', 'AILASER'],
     primaryCommands: ['AIIMPORT', 'AILASER'],
     ribbonTabs: ['insert', 'tools'],
+  },  {
+    id: 'academy_mode',
+    label: 'Academy Mode (Command Videos)',
+    summary: 'While you work, a collapsible panel on the right shows the short guide video for the command you start from the Ribbon or the command line. Only the self-hosted poster is shown; YouTube opens in your browser when you click Play.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/academy_mode.mjs',
+    commands: ['ACADEMY'],
+    primaryCommands: ['ACADEMY'],
+    ribbonTabs: ['view'],
+  },
+  {
+    id: 'sketch_dimensions',
+    label: 'Sketch Dimensions (Inventor-style driving dimensions)',
+    summary: 'Draw roughly, click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/sketch_dimensions.mjs',
+    commands: ['SKETCHDIM'],
+    primaryCommands: ['SKETCHDIM'],
+    ribbonTabs: ['parametric'],
   },
 ];
 
@@ -515,7 +554,7 @@ export const RIBBON_TAB_DISPLAY_INFO: Readonly<Record<RibbonTabId, RibbonTabDisp
   annotate: {
     id: 'annotate',
     labelEn: 'Annotate',
-    labelDa: 'Annotation',
+    labelDa: 'Noter',
     summaryEn: 'Text, Dimensions, Leaders, Tables',
     summaryDa: 'Tekst, Mål, Henvisninger, Tabeller',
   },

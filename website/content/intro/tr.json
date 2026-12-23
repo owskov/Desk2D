@@ -53,7 +53,7 @@
       {
         "heading": "F2D olarak kaydedin",
         "paragraphs": [
-          "<kbd>Esc</kbd> tuşuna basın. Sol üstten <strong lang=\"en\">File</strong> → <strong lang=\"en\">Save As…</strong> yolunu izleyin. DWG seçili gelebilir. Çalışma dosyanız için <strong lang=\"en\">Desk2D Project</strong> (.F2D) kartını seçin.",
+          "<kbd>Esc</kbd> tuşuna basın. Sol üstten <strong lang=\"en\">File</strong> → <strong lang=\"en\">Save As…</strong> yolunu izleyin. Yeni bir çizimde <strong lang=\"en\">Desk2D Project</strong> (.F2D) kartı zaten seçilidir. Seçili değilse çalışma dosyanız için bu kartı seçin.",
           "Düğmedeki adın <code>.f2d</code> ile bittiğini kontrol edip tıklayın (örneğin <strong lang=\"en\">Save Drawing1.f2d</strong>). Kayıt penceresi açılırsa bir klasör seçip kaydedin."
         ]
       },

@@ -15,7 +15,6 @@ export interface ContextFeedbackButtonProps {
   toolId: string;
   /** The tool's name as shown in the tool itself (current UI language) — used for the button's label/tooltip. */
   toolLabel: string;
-  da?: boolean;
   /** Set when the tool works on a file loaded inside it rather than the drawing open in Desk2D (file name only). */
   workingFileName?: string | null;
 }
@@ -41,9 +40,10 @@ export function feedbackDialogToolLabel(toolId: string, fallback: string): strin
  * Small "⚑ Feedback" button for a tool dialog's header. Opens the feedback dialog on top of the tool,
  * pre-filled with which tool the user is in; the tool and its work stay open underneath.
  */
-export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ toolId, toolLabel, da = false, workingFileName = null }) => {
-  const { tr } = useUiI18n();
-  const name = da ? `Feedback om ${toolLabel}` : `Feedback on ${toolLabel}`;
+export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ toolId, toolLabel, workingFileName = null }) => {
+  const { tr, tFmt, trFmt } = useUiI18n();
+  // Same wording as the dialog's heading ("Feedback on <tool>"), in the UI language.
+  const name = tFmt('feedback.title.tool', { tool: toolLabel });
   return (
     <button
       type="button"
@@ -52,7 +52,7 @@ export const ContextFeedbackButton: React.FC<ContextFeedbackButtonProps> = ({ to
       data-feedback-tool={toolId}
       aria-haspopup="dialog"
       aria-label={name}
-      title={da ? `${name} — dit arbejde her forbliver åbent` : `${name} — your work here stays open`}
+      title={trFmt('Feedback on {tool} — your work here stays open', { tool: toolLabel })}
       onClick={(e) =>
         openContextFeedback({ toolId, toolLabel: feedbackDialogToolLabel(toolId, toolLabel) }, e.currentTarget, { workingFileName })
       }

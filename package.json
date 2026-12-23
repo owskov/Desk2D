@@ -1,6 +1,6 @@
 {
   "name": "desk2d",
-  "version": "1.0.0-beta.36",
+  "version": "1.0.0-beta.37",
   "private": false,
   "license": "GPL-3.0-or-later",
   "description": "Desk2D — Open-source strictly 2D CAD drafting studio with native DWG/DXF/SVG/Vector-PDF support and custom 2D geometry kernel.",
@@ -57,7 +57,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.3",
-    "vite": "^6.1.0",
-    "vitest": "^3.0.5"
+    "vite": "^6.4.0",
+    "vitest": "^5.1.2"
   }
 }
