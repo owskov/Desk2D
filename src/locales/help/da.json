@@ -1763,7 +1763,7 @@
     "export": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Send en tegning som DWG, DXF eller SVG",
-      "summary": "Eksportér din færdige tegning som binær DWG, laserklar DXF eller skarp SVG direkte fra fanen Output.",
+      "summary": "Eksportér din færdige tegning som binær DWG, laserklar DXF eller skarp SVG direkte fra fanen Eksport.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "eksport",
@@ -1986,7 +1986,7 @@
     "nest": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Nest emner på én plade og få mindre spild",
-      "summary": "Pak emner på en plade med minimalt spild med 2D Nesting (NEST) på fanen Output, tjek udnyttelsesgraden, og eksportér en ren DXF.",
+      "summary": "Pak emner på en plade med minimalt spild med 2D Nesting (NEST) på fanen Eksport, tjek udnyttelsesgraden, og eksportér en ren DXF.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "nest",
@@ -2028,7 +2028,7 @@
     "poweredit": {
       "categoryLabel": "Tegning & redigering",
       "title": "Ryd op i en leverandør-DXF med Avanceret redigering",
-      "summary": "Brug Hjem → Redigér → Kalibrér skala (CALIBRATE) til at sætte en kendt afstand i en leverandør-DXF. Avanceret redigering indeholder også SIMPLIFYCURVES til hakkede PDF-kurver og SLOT til et manglende langhul.",
+      "summary": "Brug Start → Redigér → Kalibrér skala (CALIBRATE) til at sætte en kendt afstand i en leverandør-DXF. Fanen Udvidet indeholder også SIMPLIFYCURVES til hakkede PDF-kurver og SLOT til et manglende langhul.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "power edit",

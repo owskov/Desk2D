@@ -2056,7 +2056,7 @@
     "poweredit": {
       "categoryLabel": "Rita och redigera",
       "title": "Städa upp en leverantörs-DXF med Power Edit-verktyg",
-      "summary": "Använd Hem → Redigera → PowerScale (CALIBRATE) för att ange ett känt avstånd i en leverantörs-DXF. Power Edit erbjuder även SIMPLIFYCURVES för hackiga PDF-kurvor och SLOT för ett saknat spårhål.",
+      "summary": "Använd Start → Redigera → PowerScale (CALIBRATE) för att ange ett känt avstånd i en leverantörs-DXF. Fliken Snabbredigering erbjuder även SIMPLIFYCURVES för hackiga PDF-kurvor och SLOT för ett saknat spårhål.",
       "langNote": "Ljud + undertexter på 9 språk",
       "keywords": [
         "power edit",

@@ -1960,7 +1960,7 @@
     "poweredit": {
       "categoryLabel": "Çizim ve düzenleme",
       "title": "Tedarikçiden gelen DXF dosyasını Power Edit araçlarıyla temizleyin",
-      "summary": "Tedarikçiden gelen bir DXF dosyasında bilinen bir mesafeyi ayarlamak için Ana → Düzenle → PowerScale (CALIBRATE) kullanın. Power Edit ayrıca pürüzlü PDF eğrileri için SIMPLIFYCURVES ve eksik bir montaj kanalı için SLOT sunar.",
+      "summary": "Tedarikçiden gelen bir DXF dosyasında bilinen bir mesafeyi ayarlamak için Ana → Düzenle → PowerScale (CALIBRATE) kullanın. Power Edit sekmesi ayrıca pürüzlü PDF eğrileri için SIMPLIFYCURVES ve eksik bir montaj kanalı için SLOT sunar.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
         "power edit",

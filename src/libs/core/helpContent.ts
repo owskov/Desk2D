@@ -1132,7 +1132,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     slug: 'poweredit',
     category: 'editing',
     title: 'Clean Up a Supplier DXF with Power Edit Tools',
-    summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. Power Edit also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
+    summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. The Power Edit tab also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
     duration: '1:18',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['power edit', 'poweredit', 'calibrate', 'simplifycurves', 'slot', 'cleanup', 'supplier', 'dxf', 'video', 'youtube', 'tutorial'],

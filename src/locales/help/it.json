@@ -1978,7 +1978,7 @@
     "poweredit": {
       "categoryLabel": "Disegno e modifica",
       "title": "Ripulire un DXF fornitore con gli strumenti Power Edit",
-      "summary": "Usa Home → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF ricevuto. Power Edit offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per asole di montaggio mancanti.",
+      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF ricevuto. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per asole di montaggio mancanti.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "power edit",

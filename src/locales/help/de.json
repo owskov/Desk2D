@@ -2086,7 +2086,7 @@
     "poweredit": {
       "categoryLabel": "Zeichnen & Bearbeiten",
       "title": "Eine Lieferanten-DXF mit Power-Edit-Werkzeugen bereinigen",
-      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Power Edit bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für fehlende Langlöcher.",
+      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Die Registerkarte „Power-Edit“ bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für fehlende Langlöcher.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "power edit",

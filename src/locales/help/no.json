@@ -2040,7 +2040,7 @@
     "poweredit": {
       "categoryLabel": "Tegning og redigering",
       "title": "Rydd opp i en leverandør-DXF med Power Edit-verktøy",
-      "summary": "Bruk Hjem → Endre → PowerScale (CALIBRATE) for å angi en kjent avstand i en leverandør-DXF. Power Edit tilbyr også SIMPLIFYCURVES for hakkete PDF-kurver og SLOT for et manglende monteringsspor.",
+      "summary": "Bruk Hjem → Endre → PowerScale (CALIBRATE) for å angi en kjent avstand i en leverandør-DXF. Fanen Avansert redigering tilbyr også SIMPLIFYCURVES for hakkete PDF-kurver og SLOT for et manglende monteringsspor.",
       "langNote": "Lyd + undertekster på 9 språk",
       "keywords": [
         "power edit",

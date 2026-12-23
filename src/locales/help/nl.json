@@ -2048,7 +2048,7 @@
     "poweredit": {
       "categoryLabel": "Tekenen & bewerken",
       "title": "Een leveranciers-DXF opschonen met Power Edit",
-      "summary": "Gebruik Start → Bewerken → PowerScale (CALIBRATE) om een bekende afstand in een leveranciers-DXF in te stellen. Power Edit biedt ook SIMPLIFYCURVES voor hoekige PDF-curven en SLOT voor een ontbrekende montagesleuf.",
+      "summary": "Gebruik Start → Bewerken → PowerScale (CALIBRATE) om een bekende afstand in een leveranciers-DXF in te stellen. Het tabblad Power Edit biedt ook SIMPLIFYCURVES voor hoekige PDF-curven en SLOT voor een ontbrekende montagesleuf.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "power edit",

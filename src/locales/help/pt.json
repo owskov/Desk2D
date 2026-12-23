@@ -2028,7 +2028,7 @@
     "poweredit": {
       "categoryLabel": "Desenho e edição",
       "title": "Limpar um DXF de fornecedor com ferramentas Power Edit",
-      "summary": "Use Início → Modificar → PowerScale (CALIBRATE) para definir uma distância conhecida em um DXF de fornecedor. O Power Edit também oferece SIMPLIFYCURVES para curvas serrilhadas de PDF e SLOT para um rasgo de fixação ausente.",
+      "summary": "Use Início → Modificar → PowerScale (CALIBRATE) para definir uma distância conhecida em um DXF de fornecedor. A aba Edição avançada também oferece SIMPLIFYCURVES para curvas serrilhadas de PDF e SLOT para um rasgo de fixação ausente.",
       "langNote": "Áudio + legendas em 9 idiomas",
       "keywords": [
         "power edit",

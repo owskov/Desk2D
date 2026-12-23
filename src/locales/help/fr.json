@@ -2093,7 +2093,7 @@
     "poweredit": {
       "categoryLabel": "Dessin et modification",
       "title": "Nettoyer un DXF fournisseur avec les outils Power Edit",
-      "summary": "Utilisez Accueil → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. Power Edit propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong.",
+      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "power edit",

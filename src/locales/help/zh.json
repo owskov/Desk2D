@@ -1960,7 +1960,7 @@
     "poweredit": {
       "categoryLabel": "绘图与编辑",
       "title": "使用 Power Edit 工具清理供应商 DXF",
-      "summary": "使用“主页 → 修改 → PowerScale (CALIBRATE)”在供应商 DXF 中设定已知距离。Power Edit 还提供 SIMPLIFYCURVES 用于处理锯齿状的 PDF 曲线，以及 SLOT 用于补画缺失的安装槽。",
+      "summary": "使用“主页 → 修改 → PowerScale (CALIBRATE)”在供应商 DXF 中设定已知距离。“增强编辑”选项卡还提供 SIMPLIFYCURVES 用于处理锯齿状的 PDF 曲线，以及 SLOT 用于补画缺失的安装槽。",
       "langNote": "9 种语言的音频 + 字幕",
       "keywords": [
         "power edit",
