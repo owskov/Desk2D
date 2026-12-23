@@ -5,10 +5,13 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
+import { UnsupportedFileNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
+import { classifyOpenFile } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
+import { placeOpenedTab } from '@core/startDrawingTab';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -1126,17 +1129,15 @@ export const App: React.FC = () => {
   );
   const initialTabId = useRef(tabs[0].tabId).current;
   const startupFile = useRef(false);
-  const directFiles = useRef(new WeakSet<File | DesktopDxf>());
-  const markDirectFile = useCallback((file: File | DesktopDxf) => {
-    directFiles.current.add(file);
+  // A file dropped or opened from the OS skips Quick setup (and the default-app prompt) on its way in.
+  const markDirectFile = useCallback(() => {
     startupFile.current = true;
     setWelcome(null);
   }, []);
-  const importTabs = useCallback((prev: DocTabState[], file: File | DesktopDxf, tab: DocTabState) => {
-    const first = prev[0];
-    const replace = directFiles.current.has(file) && prev.length === 1 && first.tabId === initialTabId &&
-      !first.dirty && !first.editRevision && !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length;
-    return replace ? [tab] : enforceCapturedSourceBudget([...prev, tab], prev.length);
+  // One rule for Open, drop and OS launch: the untouched start drawing gives way to the first file (bank-f-035).
+  const importTabs = useCallback((prev: DocTabState[], tab: DocTabState) => {
+    const next = placeOpenedTab(prev, tab, initialTabId);
+    return next.length === 1 ? next : enforceCapturedSourceBudget(next, prev.length);
   }, [initialTabId]);
   useEffect(() => {
     if (startupReady) return;
@@ -1154,6 +1155,8 @@ export const App: React.FC = () => {
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
+  // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
+  const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -5412,7 +5415,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
+          const next = importTabs(prev, makeFreshTab(res.doc, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -5440,7 +5443,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
+          const next = importTabs(prev, makeFreshTab(res.doc, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -7457,6 +7460,15 @@ export const App: React.FC = () => {
       try {
         const lower = file.name.toLowerCase();
         const nativeDxf = 'token' in file;
+        const openKind = nativeDxf ? 'supported' : classifyOpenFile(lower);
+        if (openKind !== 'supported') {
+          // Not a malfunction: say which types work instead of a parser error and an error-report offer.
+          const refused = { name: file.name, zip: openKind === 'zip' };
+          recordUsageFriction('import_unsupported_type');
+          setUnsupportedOpens(prev => [...prev, refused]);
+          appendLogs([unsupportedOpenLog(refused, uiLang)]);
+          return;
+        }
         if (nativeDxf || lower.endsWith('.dxf')) {
           // Don't let two very large buffers claim the same available memory.
           if (file.size > DXF_CONFIRM_BYTES) {
@@ -7492,7 +7504,7 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
+            const next = importTabs(prev, makeFreshTab(res.doc, file.name, openedSource, origin));
             setActiveTabIdx(next.length - 1);
             return next;
           });
@@ -7679,7 +7691,7 @@ export const App: React.FC = () => {
         }
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = importTabs(prev, file, makeFreshTab(opened, file.name, openedSource, origin));
+          const next = importTabs(prev, makeFreshTab(opened, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -7725,9 +7737,8 @@ export const App: React.FC = () => {
           const failure = drawingFailure(file.name, err);
           setDrawingFailures(prev => [...prev, failure]);
           setFailedOpenFile(openedSource);
-          recordDiagnosticError('import', technicalDetail(failure, false), undefined, { handled: true });
-          const prefix = uiLang === 'da' ? 'Kunne ikke åbne' : 'Could not open';
-          appendLogs([`${prefix} "${file.name}" — ${technicalDetail(failure, uiLang === 'da')}`]);
+          recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
+          appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
           return;
         }
         recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
@@ -7768,7 +7779,7 @@ export const App: React.FC = () => {
               rescanNeeded = false;
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
-                if (items.length) setDrawingFailures([]);
+                if (items.length) { setDrawingFailures([]); setUnsupportedOpens([]); }
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
                   if (item.error === 'too-large' && typeof item.size === 'number') {
@@ -7780,14 +7791,14 @@ export const App: React.FC = () => {
                   } else if (typeof item.token === 'number' && typeof item.size === 'number') {
                     const f: DesktopDxf = {name: item.name, size: item.size, token: item.token, invoke: tauriInvoke};
                     try {
-                      markDirectFile(f);
+                      markDirectFile();
                       await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
                     } finally {
                       await tauriInvoke('close_pending_dxf', {token: f.token}).catch(() => {});
                     }
                   } else if (Array.isArray(item.bytes)) {
                     const f = new File([new Uint8Array(item.bytes as number[])], item.name);
-                    markDirectFile(f);
+                    markDirectFile();
                     await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
                   }
                 }
@@ -7825,7 +7836,7 @@ export const App: React.FC = () => {
             const decodedName = decodeURIComponent(rawName);
             const buf = await res.arrayBuffer();
             const direct = new File([buf], decodedName);
-            markDirectFile(direct);
+            markDirectFile();
             await loadImportedFile(direct);
           })
           .catch(() => {
@@ -8301,7 +8312,7 @@ export const App: React.FC = () => {
           for (const h of handles) {
             try {
               const f = await h.getFile();
-              markDirectFile(f);
+              markDirectFile();
               await loadImportedFileRef.current(f);
             } catch {
               // ignore unreadable launch handle
@@ -9237,9 +9248,10 @@ export const App: React.FC = () => {
         }
         if (files.length > 0) {
           setDrawingFailures([]);
+          setUnsupportedOpens([]);
           void (async () => {
             for (const file of files) {
-              markDirectFile(file);
+              markDirectFile();
               await loadImportedFile(file, origins.get(file));
             }
           })();
@@ -9294,6 +9306,7 @@ export const App: React.FC = () => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
             setDrawingFailures([]);
+            setUnsupportedOpens([]);
             void (async () => {
               for (const f of files) {
                 await loadImportedFile(f);
@@ -9480,6 +9493,7 @@ export const App: React.FC = () => {
                 await readDxfFile(source, new AbortController().signal, () => {})
               ], name);
               setDrawingFailures([]);
+              setUnsupportedOpens([]);
               await loadImportedFile(file, {protectExisting: true});
             } finally {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
@@ -9595,7 +9609,7 @@ export const App: React.FC = () => {
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
                 title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
                 onClick={() => {
-                  if (i !== safeIdx) setDrawingFailures([]);
+                  if (i !== safeIdx) { setDrawingFailures([]); setUnsupportedOpens([]); }
                   setActiveTabIdx(i);
                   clearAllCommands();
                 }}
@@ -10437,16 +10451,22 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={drawingFailures.length > 0 && !dialog && (
-          <DrawingOpenNotice failures={drawingFailures} da={uiLang === 'da'} close={() => setDrawingFailures([])}
+        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (<>
+          {unsupportedOpens.length > 0 && (
+            <UnsupportedFileNotice files={unsupportedOpens} lang={uiLang} close={() => setUnsupportedOpens([])}
+              openFile={() => fileInputRef.current?.click()} />
+          )}
+          {drawingFailures.length > 0 && (
+          <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])}
             report={() => {
               const da = uiLang === 'da';
-              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, da)))].join(', ');
+              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
               setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
-                : buildErrorReportDescription({ source: 'import', message: details }));
+                : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
               openModal('feedback', 'bug');
             }} />
-        )}
+          )}
+        </>)}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
