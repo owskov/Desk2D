@@ -5,6 +5,7 @@ import { loadAppLanguage, type AppLanguage } from '@core/i18n';
 import { createBlankDocument, formatGeometryDoctorSummary, type CadDocument, type CadEntity, type GeometryDoctorReport } from '@core/index';
 import { paramMsg } from '@parametric/parametricText';
 import { doctorSummary } from './camCommands';
+import { createPlaceEntitiesCommandState, handlePlaceEntitiesPoint } from './annotatePlacement';
 import { handleCommandPoint, startCommand } from './commandRunner';
 
 // oversaet-rest-kommandoer-01: the history lines of the command files in the UI language, with real singular
@@ -161,6 +162,36 @@ describe('command-file history lines in the UI language (oversaet-rest-kommandoe
       'Omitted {count} hidden objects (hidden-only block definitions removed).');
     expect(renderHistoryText(omitted(2), 'da')).toBe('Udelod 2 skjulte objekter (blokdefinitioner kun brugt af dem er fjernet).');
     for (const lang of LANGS) expect(renderHistoryText(omitted(1), lang)).not.toMatch(COMBINED);
+  });
+
+  it('shows the lines UT R2 found in English in the UI language (ATTDEF, SELECTALL, BOUNDARY, DATALINK, DOFCHECK)', () => {
+    // ATTDEF: the key had a stray backslash in the catalog (`copy\\'s`), so the line stayed English.
+    const attdef = historyLine('ATTDEF: Added field "{tag}" to every "{name}" (default "{value}"). Edit a copy\'s value in Properties.',
+      { tag: 'SEAT', name: 'BLK1', value: '?' });
+    for (const lang of LANGS) expect(commandHistoryLine(attdef, lang), lang).not.toBe(attdef);
+    // SELECTALL: real English singular.
+    const one = startCommand('SELECTALL', drawing([line(0)]), new Set()).logs![0];
+    expect(one).toBe('Selected 1 object.');
+    expect(startCommand('SELECTALL', drawing([line(0), line(20)]), new Set()).logs![0]).toBe('Selected 2 objects.');
+    for (const lang of LANGS) expect(commandHistoryLine(one, lang), lang).not.toBe(one);
+    // BOUNDARY on empty canvas.
+    const doc = drawing([line(0)]);
+    const miss = handleCommandPoint(startCommand('BOUNDARY', doc, new Set()).nextState!, { x: 500, y: 500 }, doc, 0).logs![0];
+    expect(miss).toMatch(/^BOUNDARY: No enclosed region found at click point\./);
+    for (const lang of ['de', 'pl'] as AppLanguage[]) expect(commandHistoryLine(miss, lang), lang).not.toBe(miss);
+    // DATALINK: the canvas placement line with the linked-table noun.
+    const table = { id: 't1', type: 'text', layer: '0', color: 'BYLAYER', position: { x: 0, y: 0 }, text: 'x', height: 2.5, rotation: 0 } as unknown as CadEntity;
+    const state = createPlaceEntitiesCommandState({ label: 'DATALINK', entities: [table], anchor: { x: 0, y: 0 }, noun: 'linked table (4×2)' });
+    const placed = handlePlaceEntitiesPoint(state, { x: -56, y: 60.5 }, drawing()).logs![0];
+    expect(placed).toBe('DATALINK: Placed linked table (4×2) at (-56.00, 60.50).');
+    for (const lang of LANGS) {
+      const shown = commandHistoryLine(placed, lang);
+      expect(shown, lang).not.toBe(placed);
+      expect(shown).toContain('4×2');
+      expect(shown).not.toMatch(/linked table/);
+    }
+    // DOFCHECK in Polish: a form that is right for 1, 2–4 and 5 alike.
+    expect(paramMsg('dofSummary', { full: 0, under: 1, over: 0 }, 'pl')).toBe('W pełni określone: 0 · nadal swobodne: 1 · przewymiarowane: 0.');
   });
 
   it('writes the Geometry Doctor summary exactly as the report does in English', () => {

@@ -12,11 +12,16 @@ const FILES = [
   'engine/blockXrefCommands.ts', 'engine/symbolDomainCommands.ts', 'engine/sheetCommands.ts', 'engine/camCommands.ts',
 ];
 // The dialogs that write history lines through onLog / onApplyDoc. In the command runner only the lines of this task
-// (HATCH on picked loops, BOUNDARY and the PLACEBLOCK prompt) are checked: the rest has other owners.
+// (HATCH on picked loops, BOUNDARY, the PLACEBLOCK prompt, SELECTALL and the AUDIT / BLOCK selection lines) are
+// checked: the rest has other owners.
 const UI_FILES: Record<string, ((text: string) => boolean) | null> = {
   'components/SheetsDialog.tsx': null, 'components/V5Dialogs.tsx': null, 'components/PackageExportDialog.tsx': null,
   'components/batch/BatchFileStudio.tsx': null, 'components/LaserCleanupDialog.tsx': null,
-  'engine/commandRunner.ts': (text) => /^(HATCH: Filled|BOUNDARY: Created closed|PLACEBLOCK: Click on the canvas or type)/.test(text),
+  // UT R2: the xref, style and plot-style dialog, the placement step of TABLE / FIELD / TOLERANCE / DATALINK and
+  // the DATALINK dialog.
+  'components/V3Dialogs.tsx': null, 'engine/annotatePlacement.ts': null, 'components/DataLinkDialog.tsx': null,
+  'engine/commandRunner.ts': (text) =>
+    /^(HATCH: Filled|BOUNDARY: |PLACEBLOCK: Click on the canvas or type|Selected \$\{|AUDIT: Selected|BLOCK: Selected)/.test(text),
 };
 const ALL_FILES = [...FILES, ...Object.keys(UI_FILES)];
 const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
@@ -183,7 +188,8 @@ function historyLiterals(file: string) {
   const only = UI_FILES[file] ?? (() => true);
   return {
     lines: [...new Map(lines.filter((l) => (words(l) || (ui && l.dynamic)) && only(l.text)).map((l) => [`${l.line}:${l.text}`, l])).values()],
-    keys: [...new Map(keys.filter((k) => k.text.trim()).map((k) => [k.text, k])).values()],
+    // A key is looked up as the program sees it: `\'` in the source is a plain `'` at run time.
+    keys: [...new Map(keys.filter((k) => k.text.trim()).map((k) => ({ ...k, text: k.text.replace(/\\(['"\\])/g, '$1') })).map((k) => [k.text, k])).values()],
   };
 }
 

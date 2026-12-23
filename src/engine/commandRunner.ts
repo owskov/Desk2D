@@ -1446,7 +1446,7 @@ export function startCommand(
           )
           .map((e) => e.id),
       );
-      return { nextState: null, selection: ids, logs: [`Selected ${ids.size} objects.`] };
+      return { nextState: null, selection: ids, logs: [historyLineCount(ids.size, 'Selected 1 object.', 'Selected {count} objects.')] };
     }
     case 'QSELECT':
       return { nextState: null, openDialog: 'qselect' };
@@ -5103,8 +5103,9 @@ export function handleCommandPoint(
       const loops = detected.loops;
       if (!loops || loops.length === 0) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
-        const leakHint = gap ? ` Open gap near (${gap.x.toFixed(2)}, ${gap.y.toFixed(2)}).` : '';
-        const summary = `BOUNDARY: No enclosed region found at click point.${leakHint}`;
+        const summary = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
+          gap: gap ? historyPart(' Open gap near ({x}, {y}).', { x: gap.x.toFixed(2), y: gap.y.toFixed(2) }) : '',
+        });
         return {
           nextState: state,
           logs: [summary],
@@ -5506,7 +5507,8 @@ function handleCommandInputInner(
         selection: ids,
         executed: true,
         ...(win ? { zoomAction: { window: win } } : {}),
-        logs: [`AUDIT: Selected ${ids.size} broken object(s) — nothing deleted. Press Delete to remove them, or AUDIT again.`],
+        logs: [historyLineCount(ids.size, 'AUDIT: Selected 1 broken object — nothing deleted. Press Delete to remove it, or AUDIT again.',
+          'AUDIT: Selected {count} broken objects — nothing deleted. Press Delete to remove them, or AUDIT again.')],
       };
     }
     if (t === 'KEEP' || t === 'K' || t === 'N' || t === 'NO') {
@@ -5956,7 +5958,7 @@ function handleCommandInputInner(
           nextState: null,
           selection: chosen,
           openDialog: 'block',
-          logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
+          logs: [historyLineCount(chosen.size, 'BLOCK: Selected 1 object — enter block name and base point.', 'BLOCK: Selected {count} objects — enter block name and base point.')],
         };
       }
       if (state.name === 'LIST' && chosen.size === 0) {

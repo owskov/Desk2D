@@ -340,8 +340,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const da = props.uiLang === 'da';
   const titleId = useId();
   const STATUS_LABEL = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
-  const countFiles = (n: number) => (da ? countLabel(n, 'fil', 'filer') : countLabel(n, 'file', 'files'));
-  const countErrors = (n: number) => (da ? countLabel(n, 'fejl', 'fejl') : countLabel(n, 'error', 'errors'));
+  // Counts in the UI language with real singular and plural (UT R2: not only Danish and English).
+  const countFiles = (n: number) => renderHistoryText(historyCount(n, '1 file', '{count} files'), props.uiLang ?? 'en');
+  const countErrors = (n: number) => renderHistoryText(historyCount(n, '1 error', '{count} errors'), props.uiLang ?? 'en');
   const [items, setItems] = useState<BatchItem<R>[]>(() =>
     props.initialSources && props.initialSources.length > 0
       ? appendBatchSources<R>([], props.initialSources).items
@@ -988,7 +989,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
       if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
-      if (res.added.length > 0) parts.push(trFmt("Added {v0}.", { v0: countFiles(res.added.length) }, props.uiLang));
+      if (res.added.length > 0) parts.push(renderHistoryText(historyCount(res.added.length, 'Added 1 file.', 'Added {count} files.'), props.uiLang ?? 'en'));
       if (autoExcluded > 0)
         parts.push(
           opRef.current.saveCustomSources === false
