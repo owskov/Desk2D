@@ -47,7 +47,7 @@ describe('floor-plan command texts', () => {
     expect(commandHistoryLine('ROOMTAG: Room name set to "Oficina". Click inside the room.', 'es'))
       .toBe('ROOMTAG: Nombre de la estancia: "Oficina". Haga clic dentro de la estancia.');
     expect(commandHistoryLine('ROOMTAG: Tagged "Oficina" — 18.67 m². Type the next room name or click another room.', 'fr'))
-      .toBe('ROOMTAG: "Oficina" étiquetée — 18.67 m². Saisissez le nom de la pièce suivante ou cliquez dans une autre pièce.');
+      .toBe('ROOMTAG: Pièce "Oficina" étiquetée — 18.67 m². Saisissez le nom de la pièce suivante ou cliquez dans une autre pièce.'); // #258's ROOMTAG text wins over #255 (integration note)
     expect(commandHistoryLine('PLACEBLOCK: Placed "DOOR-SINGLE-90" at (2000.00, 0.00), rot 0°, scale 10.', 'es'))
       .toBe('PLACEBLOCK: "DOOR-SINGLE-90" colocado en (2000.00, 0.00), giro 0°, escala 10.');
     expect(commandHistoryLine('SYMBOLS: Click on the canvas to place "Puerta batiente simple" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).', 'es'))
@@ -58,7 +58,8 @@ describe('floor-plan command texts', () => {
     // Lines with extra notes are left as they are rather than half translated.
     expect(commandHistoryLine('TOOLPALETTES: Opened 2D CAD Symbol & Dynamic Block Library.', 'es')).toBe('TOOLPALETTES: Biblioteca de símbolos abierta.');
     const noted = 'ROOMTAG: Tagged "A" — 9 m². Note: layer A-ROOM is off — turn it on (Layers) to see the result. Type the next room name or click another room.';
-    expect(commandHistoryLine(noted, 'es')).toBe(noted);
+    // #258 translates the whole ROOMTAG line, note included (integration: 258's ROOMTAG text wins over #255).
+    expect(commandHistoryLine(noted, 'es')).toBe('ROOMTAG: Estancia "A" etiquetada — 9 m². Nota: la capa A-ROOM está desactivada — actívela (Capas) para ver el resultado. Escriba el nombre de la siguiente estancia o haga clic en otra estancia.');
   });
 
   it('labels the option chips in the UI language', () => {
