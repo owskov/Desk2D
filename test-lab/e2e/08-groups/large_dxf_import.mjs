@@ -49,6 +49,15 @@ export default {
       return Math.round((await page.evaluate(() => performance.memory.usedJSHeapSize)) / 1048576);
     };
     try {
+      // The tab counts below assume the start drawing stays open. An untouched start drawing gives way to the first
+      // opened file (8.G[open_start_drawing]), so work in a new drawing next to it, as a user who started drawing would.
+      const setup = page.locator('.quick-setup');
+      if (await setup.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
+        await setup.locator('.btn-secondary').click();
+        await setup.waitFor({ state: 'detached', timeout: 4000 });
+      }
+      await page.getByTestId('ribbon-new').click();
+      await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().tabCount === 2, null, { timeout: 4000 });
       const before = await summary();
       const baselineHeapMb = await heapAfterGcMb();
 
