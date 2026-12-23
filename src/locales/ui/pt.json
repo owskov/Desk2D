@@ -4356,5 +4356,19 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nenhuma curva nesse ponto — clique em uma linha, polilinha, arco, círculo ou spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecione os objetos de origem e uma curva de caminho válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: A matriz não existe mais.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens).",
+  "Command-line input, one command per line — exactly what you would type. No loops or variables.": "Entrada da linha de comandos, um comando por linha — exatamente o que escreveria. Sem ciclos nem variáveis.",
+  "Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).": "LISP CAD clássico: ciclos, cálculos e os seus próprios comandos com (defun c:NAME …).",
+  "Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.": "JavaScript normal com uma API cad.*. É executado isolado: sem internet, ficheiros ou outros dados. Para após 10 s.",
+  "Run LISP": "Executar LISP",
+  "Run JavaScript": "Executar JavaScript",
+  "Row of 6 holes": "Fila de 6 furos",
+  "Rectangle + circle": "Retângulo + círculo",
+  "Bolt circle": "Círculo de furação",
+  "New command: number selected holes": "Novo comando: numerar os furos selecionados",
+  "Flange with 6 holes": "Flange com 6 furos",
+  "Number selected holes": "Numerar os furos selecionados",
+  "Example \"{name}\" inserted. Press {run}.": "Exemplo «{name}» inserido. Clique em {run}.",
+  "AI Script": "Script com IA",
+  "Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)": "Descreva um script por palavras suas: uma IA local escreve-o na consola de scripts, você verifica-o e clica em Executar (AISCRIPT)"
 }

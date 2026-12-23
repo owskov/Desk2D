@@ -163,6 +163,7 @@ export function commitScriptMutationAndReportSuccess(params: {
   notifySuccess?.();
 }
 
+/** `intro` (the hint under the tabs) and `run` are English catalog keys: show them with `tr()`. */
 export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; help: string; intro: string; run: string }> = {
   scr: {
     tab: 'Script (.scr)',
@@ -187,8 +188,7 @@ export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; he
   },
 };
 
-const RUN_LABEL_DA: Record<ScriptLang, string> = { scr: 'Kør script', lisp: 'Kør LISP', js: 'Kør JavaScript' };
-
+/** Each `label` is an English catalog key: show it with `tr()`. */
 export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: string }>> = {
   scr: [
     {
@@ -277,7 +277,7 @@ function errorLineOf(msg: string): number | null {
 }
 
 export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => {
-  const { tr } = useUiI18n();
+  const { tr, trFmt } = useUiI18n();
   const { lang, buffers, doc, selectedIds } = props;
   const aiOn = Boolean(props.aiAssist && ScriptAiAssist);
   const buf = buffers[lang];
@@ -812,7 +812,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             </button>
           ))}
         </div>
-        <p className="prop-hint script-intro">{info.intro}</p>
+        <p className="prop-hint script-intro">{tr(info.intro)}</p>
         <div className="mini-row script-toolbar">
           <button type="button" className="mini-btn" onClick={() => fileRef.current?.click()} data-testid="script-load">
             {tr("Load…")}
@@ -840,14 +840,14 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
                   setNewCommands([]);
                   setStartupMsg(null);
                 }
-                setOutput([{ kind: 'info', text: `Example "${ex.label}" inserted. Press ${info.run}.` }]);
+                setOutput([{ kind: 'info', text: trFmt('Example "{name}" inserted. Press {run}.', { name: tr(ex.label), run: tr(info.run) }) }]);
               }
             }}
           >
             <option value="">{tr("Example…")}</option>
             {SCRIPT_EXAMPLES[lang].map((ex, i) => (
               <option key={ex.label} value={i}>
-                {ex.label}
+                {tr(ex.label)}
               </option>
             ))}
           </select>
@@ -929,7 +929,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               : 'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.'}
             onClick={run}
           >
-            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : trBi(info.run, RUN_LABEL_DA[lang], uiLang)}
+            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : tr(info.run)}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>

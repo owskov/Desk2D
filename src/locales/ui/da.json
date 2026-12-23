@@ -4395,5 +4395,17 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punkt. Klik på en linje, polylinje, bue, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markér kildeobjekt(er) og en gyldig stikurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Mønsteret findes ikke længere.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer).",
+  "Command-line input, one command per line — exactly what you would type. No loops or variables.": "Input til kommandolinjen, én kommando pr. linje – præcis det, du ville skrive. Ingen løkker eller variabler.",
+  "Classic CAD LISP: loops, maths and your own commands with (defun c:NAME …).": "Klassisk CAD-LISP: løkker, beregninger og dine egne kommandoer med (defun c:NAME …).",
+  "Normal JavaScript with a cad.* API. Runs isolated: no internet, files or other data. Stops after 10 s.": "Almindelig JavaScript med et cad.*-API. Kører isoleret: ingen internet, filer eller andre data. Stopper efter 10 s.",
+  "Run LISP": "Kør LISP",
+  "Run JavaScript": "Kør JavaScript",
+  "Row of 6 holes": "Række med 6 huller",
+  "Rectangle + circle": "Rektangel + cirkel",
+  "Bolt circle": "Boltcirkel",
+  "New command: number selected holes": "Ny kommando: nummerér valgte huller",
+  "Flange with 6 holes": "Flange med 6 huller",
+  "Number selected holes": "Nummerér valgte huller",
+  "Example \"{name}\" inserted. Press {run}.": "Eksemplet »{name}« er indsat. Klik på {run}."
 }
