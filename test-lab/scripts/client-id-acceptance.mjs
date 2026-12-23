@@ -212,7 +212,10 @@ async function main() {
     await oldPage.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 20000 });
     results.webA = await readClientLine(oldPage, '1-web-build-A');
 
-    // Deploy build B on the same origin; the browser fetches the new Service Worker while the old page stays open.
+    // Deploy build B on the same origin; the browser fetches the new Service Worker while the old page stays open
+    // with the Feedback dialog already open.
+    await oldPage.getByTestId('ribbon-feedback').click();
+    await oldPage.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 8000 });
     await srv.close();
     srv = await startStaticAppServer({ distDir: b.dist, port });
     await oldPage.evaluate(async () => {
@@ -220,6 +223,12 @@ async function main() {
       await reg.update();
     });
     await waitForSw(oldPage, (s) => s.waiting);
+    // The open dialog must switch to the warning on its own.
+    await oldPage.getByTestId('feedback-client-stale').waitFor({ timeout: 10000 });
+    results.webAStaleLive = { line: (await oldPage.getByTestId('feedback-client-line').innerText()).trim() };
+    await oldPage.screenshot({ path: path.join(OUT, '2a-web-build-A-dialog-open-when-B-arrives.png') });
+    await oldPage.keyboard.press('Escape');
+    await oldPage.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
     results.webAStale = await readClientLine(oldPage, '2-web-build-A-with-B-downloaded');
     assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.slice(0, 2).join(' | ')}`);
 
@@ -263,6 +272,7 @@ async function main() {
     assert(L.portableB !== L.webAStale, 'Old cached browser build and updated Portable installation must differ');
   }
   assert(L.webAStale !== L.webB, 'Old and new browser code with the same version must give different lines');
+  assert(L.webAStaleLive === L.webAStale, `A dialog left open must update when build B arrives: ${L.webAStaleLive}`);
   console.log(`PASS client ID acceptance -> ${OUT}`);
 }
 
