@@ -1,6 +1,6 @@
 import ribbonSource from '../../components/Ribbon.tsx?raw';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { HELP_ARTICLES, HELP_SHORTCUTS, POWER_EDIT_HELP_ARTICLE_ID } from './helpContent';
+import { HELP_ARTICLES, HELP_SHORTCUTS, HELP_VIDEO_TUTORIALS, POWER_EDIT_HELP_ARTICLE_ID } from './helpContent';
 import { getRibbonTabLabel, RIBBON_TAB_DISPLAY_INFO, type RibbonTabId } from './featureRegistry';
 import { getLocalizedPowerEditGroupTitle, POWER_EDIT_RIBBON_GROUPS } from './powerEditCatalog';
 import { getLoadedHelpLocale, loadAppLanguage, loadHelpLocale, trBi, trUi, type AppLanguage } from './i18n';
@@ -106,6 +106,17 @@ function mentionsLabel(local: string, label: string): boolean {
   return true;
 }
 
+/** The localized line names the tab as a word of its own: "Eksportér" is a verb, not the tab "Eksport". */
+function mentionsTab(local: string, label: string): boolean {
+  const latin = /[\p{Script=Latin}\p{N}]/u;
+  for (let i = local.indexOf(label); i >= 0; i = local.indexOf(label, i + 1)) {
+    const before = local.slice(0, i).slice(-1);
+    const after = local.slice(i + label.length).slice(0, 1);
+    if (!(latin.test(label.slice(0, 1)) && latin.test(before)) && !(latin.test(label.slice(-1)) && latin.test(after))) return true;
+  }
+  return false;
+}
+
 interface Pair { where: string; en: string; local: string }
 
 function alignedPairs(lang: AppLanguage): Pair[] {
@@ -138,7 +149,9 @@ function alignedPairs(lang: AppLanguage): Pair[] {
       add(`shortcut ${sc.keys}.context`, `${sc.context} tab`, tr?.context ?? sc.context);
     }
   }
-  // Video titles and summaries describe the published films and change only together with them.
+  // A video summary is Help text that sends the user to the Ribbon ("export straight from the Output tab"), so it
+  // must use the tab names shown on screen. Video titles are the published films' titles and stay as published.
+  for (const vid of HELP_VIDEO_TUTORIALS) add(`video ${vid.slug}.summary`, vid.summary, bundle?.videos?.[vid.slug]?.summary);
   return pairs;
 }
 
@@ -172,6 +185,11 @@ describe('F1 Help names the Ribbon tabs, groups and buttons that exist in each l
     expect(mentionsLabel('Öffnen Sie Ausgabe → Laser-Bereinigung', 'Laserrens')).toBe(false);
     expect(mentionsLabel('Knapparna: Hörnfrigångar (Dogbone), Kaplista', 'Hörnfrigång')).toBe(false);
     expect(mentionsLabel('Knapparna: Hörnfrigång, Kaplista', 'Hörnfrigång')).toBe(true);
+    expect(mentionsTab('Eksportér din tegning direkte fra fanen Output.', 'Eksport')).toBe(false);
+    expect(mentionsTab('Eksportér din tegning direkte fra fanen Eksport.', 'Eksport')).toBe(true);
+    expect(mentionsTab('eksporter rett fra Utdata-fanen.', 'Utdata')).toBe(true);
+    expect(mentionsTab('直接从“输出”选项卡导出', '输出')).toBe(true);
+    expect(englishTabMentions('The Power Edit tab also offers SIMPLIFYCURVES')).toEqual(['poweredit']);
     expect(ribbonButtonLabels().map((b) => b.en)).toEqual(expect.arrayContaining(['2D Nesting', 'Laser Clean']));
     expect(getRibbonTabLabel('output', 'da')).not.toBe('Output');
   });
@@ -183,7 +201,7 @@ describe('F1 Help names the Ribbon tabs, groups and buttons that exist in each l
     for (const { where, en, local } of alignedPairs(lang)) {
       for (const tab of englishTabMentions(en)) {
         const label = getRibbonTabLabel(tab, lang);
-        if (!local.includes(label)) problems.push(`${where}: tab "${label}" (en "${RIBBON_TAB_DISPLAY_INFO[tab].labelEn}") missing in: ${local}`);
+        if (!mentionsTab(local, label)) problems.push(`${where}: tab "${label}" (en "${RIBBON_TAB_DISPLAY_INFO[tab].labelEn}") missing in: ${local}`);
       }
       for (const g of groups) {
         if (!englishGroupMention(en, g.en)) continue;
