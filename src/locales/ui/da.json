@@ -338,6 +338,8 @@
   "AI agent disconnected": "AI-agent afbrudt",
   "AI agent working": "AI-agent arbejder",
   "AI Chat": "AI-chat",
+  "AI Script": "AI-script",
+  "Describe a script in your own words: a local AI writes it in the Script Console, you check it and click Run (AISCRIPT)": "Beskriv et script med dine egne ord: en lokal AI skriver det i Script Console, du kontrollerer det og klikker på Kør (AISCRIPT)",
   "AI Chat (AICHAT)": "AI-chat (AICHAT)",
   "AI Chat is experimental. Enable Preview, then choose AI on the top bar. Your chosen AI client may receive messages, images and drawing data.": "AI-chat er eksperimentel. Slå Preview til, og vælg AI i topbjælken. Din valgte AI-klient kan modtage tekst, billeder og tegningsdata.",
   "AI client": "AI-klient",

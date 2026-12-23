@@ -137,7 +137,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   APPLOAD: 'AppLoad',
   JSRUN: 'JsRun',
   ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__)) ? { AICHAT: 'AIChat' } : {}),
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: 'AIConnect' } : {}),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: 'AIConnect', AISCRIPT: 'AIScript' } : {}),
   ALIASEDIT: 'AliasEdit',
   TXTEXP: 'TxtExp',
   TCASE: 'TCase',
@@ -222,7 +222,12 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
         ],
       }
     : {}),
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }] } : {}),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? {
+        AICONNECT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }],
+        AISCRIPT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }],
+      }
+    : {}),
 
   // Home — Draw
   LINE: [{ location: 'home' }],

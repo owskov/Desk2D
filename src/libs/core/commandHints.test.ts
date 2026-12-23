@@ -594,7 +594,7 @@ describe('commandHints — CLI to Ribbon resolution & visibility gating', () => 
     expect(hasVisibleRibbonLocation('GCODEOUT', false, false, coreTabs)).toBe(false);
     expect(hasVisibleRibbonLocation('GCODEOUT', true, false, allTabs)).toBe(true);
 
-    for (const command of ['AICHAT', 'AICONNECT']) {
+    for (const command of ['AICHAT', 'AICONNECT', 'AISCRIPT']) {
       expect(hasVisibleRibbonLocation(command, false, true, allTabs)).toBe(false);
       expect(hasVisibleRibbonLocation(command, true, false, allTabs)).toBe(false);
       expect(hasVisibleRibbonLocation(command, true, true, allTabs)).toBe(true);

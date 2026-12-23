@@ -1337,6 +1337,8 @@ export const App: React.FC = () => {
   );
   // Scripts & Macros dock (APPLOAD / SCRIPT / JSRUN): docked beside the canvas so results stay visible.
   const [scriptConsole, setScriptConsole] = useState<{ open: boolean; lang: ScriptLang }>({ open: false, lang: 'lisp' });
+  // AISCRIPT: each start opens the console's AI script help and focuses the description.
+  const [scriptAiSignal, setScriptAiSignal] = useState(0);
   const [scriptBuffers, setScriptBuffers] = useState<Record<ScriptLang, ScriptBuffer>>(() => ({
     scr: { code: SCRIPT_EXAMPLES.scr[0].code },
     lisp: { code: SCRIPT_EXAMPLES.lisp[0].code },
@@ -6522,7 +6524,7 @@ export const App: React.FC = () => {
         'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
-        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT'] : []),
+        'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
@@ -6547,7 +6549,7 @@ export const App: React.FC = () => {
         appendLogs([`> ${upper}`, 'Opened Desk2D Software Update dialog and checked for updates.']);
         return;
       }
-      if (ENABLE_MCP && (resolved === 'AICHAT' || resolved === 'AICONNECT') && !aiEnabled) {
+      if (ENABLE_MCP && (resolved === 'AICHAT' || resolved === 'AICONNECT' || resolved === 'AISCRIPT') && !aiEnabled) {
         appendLogs([trBi("AI is experimental. Enable “Show Preview / Experimental Features” in desktop Settings.", "AI er eksperimentel. Slå “Show Preview / Experimental Features” til under Settings i desktopappen.", uiLang)]);
         return;
       }
@@ -6556,6 +6558,18 @@ export const App: React.FC = () => {
         emitAcceptedCliSpotlight('AICONNECT');
         setShowAgentConnect(true);
         appendLogs(['> AICONNECT', trBi('Opened Connect AI Agent. Check connection options for this edition.', 'Forbind AI-agent er åbnet. Se mulighederne for denne udgave.', uiLang)]);
+        return;
+      }
+      if (ENABLE_MCP && resolved === 'AISCRIPT') {
+        recordUsageCommand(resolved, effectiveSource);
+        emitAcceptedCliSpotlight('AISCRIPT');
+        openScriptConsole(scriptConsole.open ? scriptConsole.lang : 'lisp');
+        setScriptAiSignal((n) => n + 1);
+        appendLogs(['> AISCRIPT', trBi(
+          'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
+          'AI-hjælp til scripts er åbnet i Scripts & makroer. Beskriv opgaven; intet kører, før du klikker på Kør.',
+          uiLang,
+        )]);
         return;
       }
       if ((ENABLE_AI || LOCAL_CHAT) && resolved === 'AICHAT') {
@@ -6713,6 +6727,9 @@ export const App: React.FC = () => {
       stepConsoleAsideForResult,
       handleSelectLanguage,
       uiLang,
+      openScriptConsole,
+      scriptConsole.open,
+      scriptConsole.lang,
     ],
   );
   runCommandByNameRef.current = runCommandByName;
@@ -10346,6 +10363,8 @@ export const App: React.FC = () => {
             onRevealEntities={handleRevealEntities}
             onOpenHelp={(articleId) => openModal('help', articleId)}
             onClose={closeScriptConsole}
+            aiAssist={aiEnabled}
+            aiOpenSignal={scriptAiSignal}
           />
         )}
 

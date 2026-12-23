@@ -82,7 +82,8 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
             key.startsWith('Your AI provider may receive') ||
             key.startsWith('AI Provider') || key.startsWith('AI & Voice') ||
             key.startsWith('AI &amp; Voice') || key.startsWith('2D CAD AI &amp; Voice') ||
-            key.startsWith('Live Co-pilot Bridge')) {
+            key.startsWith('Live Co-pilot Bridge') ||
+            key.includes('AISCRIPT') || key === 'AI Script') {
           delete messages[key];
         }
       }
