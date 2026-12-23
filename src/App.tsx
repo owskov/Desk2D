@@ -12,6 +12,7 @@ import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
+import { placeOpenedTab } from '@core/startDrawingTab';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import {
@@ -1173,17 +1174,15 @@ export const App: React.FC = () => {
   );
   const initialTabId = useRef(tabs[0].tabId).current;
   const startupFile = useRef(false);
-  const directFiles = useRef(new WeakSet<File | DesktopDxf>());
-  const markDirectFile = useCallback((file: File | DesktopDxf) => {
-    directFiles.current.add(file);
+  // A file dropped or opened from the OS skips Quick setup (and the default-app prompt) on its way in.
+  const markDirectFile = useCallback(() => {
     startupFile.current = true;
     setWelcome(null);
   }, []);
-  const importTabs = useCallback((prev: DocTabState[], file: File | DesktopDxf, tab: DocTabState) => {
-    const first = prev[0];
-    const replace = directFiles.current.has(file) && prev.length === 1 && first.tabId === initialTabId &&
-      !first.dirty && !first.editRevision && !first.beditSession && !first.sourceFileName && !first.openedSourceFile && !first.undoStack.length;
-    return replace ? [tab] : enforceCapturedSourceBudget([...prev, tab], prev.length);
+  // One rule for Open, drop and OS launch: the untouched start drawing gives way to the first file (bank-f-035).
+  const importTabs = useCallback((prev: DocTabState[], tab: DocTabState) => {
+    const next = placeOpenedTab(prev, tab, initialTabId);
+    return next.length === 1 ? next : enforceCapturedSourceBudget(next, prev.length);
   }, [initialTabId]);
   useEffect(() => {
     if (startupReady) return;
@@ -5600,7 +5599,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
+          const next = importTabs(prev, makeFreshTab(res.doc, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -5628,7 +5627,7 @@ export const App: React.FC = () => {
         const canvas = canvasRef.current;
         res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
         setTabs((prev) => {
-          const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
+          const next = importTabs(prev, makeFreshTab(res.doc, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -7916,7 +7915,7 @@ export const App: React.FC = () => {
           const canvas = canvasRef.current;
           res.doc.camera = fitCameraForDoc(res.doc, canvas?.clientWidth || 900, canvas?.clientHeight || 600);
           setTabs((prev) => {
-            const next = importTabs(prev, file, makeFreshTab(res.doc, file.name, openedSource, origin));
+            const next = importTabs(prev, makeFreshTab(res.doc, file.name, openedSource, origin));
             setActiveTabIdx(next.length - 1);
             return next;
           });
@@ -8103,7 +8102,7 @@ export const App: React.FC = () => {
         }
         if (getAppUpdateState().status === 'installing') return;
         setTabs((prev) => {
-          const next = importTabs(prev, file, makeFreshTab(opened, file.name, openedSource, origin));
+          const next = importTabs(prev, makeFreshTab(opened, file.name, openedSource, origin));
           setActiveTabIdx(next.length - 1);
           return next;
         });
@@ -8200,14 +8199,14 @@ export const App: React.FC = () => {
                   } else if (typeof item.token === 'number' && typeof item.size === 'number') {
                     const f: DesktopDxf = {name: item.name, size: item.size, token: item.token, invoke: tauriInvoke};
                     try {
-                      markDirectFile(f);
+                      markDirectFile();
                       await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
                     } finally {
                       await tauriInvoke('close_pending_dxf', {token: f.token}).catch(() => {});
                     }
                   } else if (Array.isArray(item.bytes)) {
                     const f = new File([new Uint8Array(item.bytes as number[])], item.name);
-                    markDirectFile(f);
+                    markDirectFile();
                     await desktopOpenFileRef.current(f, item.origin_id ? { id: item.origin_id } : undefined);
                   }
                 }
@@ -8245,7 +8244,7 @@ export const App: React.FC = () => {
             const decodedName = decodeURIComponent(rawName);
             const buf = await res.arrayBuffer();
             const direct = new File([buf], decodedName);
-            markDirectFile(direct);
+            markDirectFile();
             await loadImportedFile(direct);
           })
           .catch(() => {
@@ -8721,7 +8720,7 @@ export const App: React.FC = () => {
           for (const h of handles) {
             try {
               const f = await h.getFile();
-              markDirectFile(f);
+              markDirectFile();
               await loadImportedFileRef.current(f);
             } catch {
               // ignore unreadable launch handle
@@ -9669,7 +9668,7 @@ export const App: React.FC = () => {
           setUnsupportedOpens([]);
           void (async () => {
             for (const file of files) {
-              markDirectFile(file);
+              markDirectFile();
               await loadImportedFile(file, origins.get(file));
             }
           })();
