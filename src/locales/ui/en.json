@@ -4356,5 +4356,14 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Select source object(s) and a valid path curve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: The array no longer exists.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).",
+  "Set dimension scale to {factor}": "Set dimension scale to {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Type the scale as 50 or 1:50 (0 = Fit to paper).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet."
 }

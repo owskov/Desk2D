@@ -4356,5 +4356,14 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Geen curve op dat punt — klik op een lijn, polylijn, boog, cirkel of spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecteer bronobject(en) en een geldige padcurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: De reeks bestaat niet meer.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reeks bijgewerkt ({count} items).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Maten worden bij {scale} te klein afgedrukt: tekst {text} mm, pijlen {arrow} mm (minimaal {min} mm).",
+  "Set dimension scale to {factor}": "Maatvoeringsschaal op {factor} zetten",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Maatvoeringsschaal op {factor} gezet. Ongedaan maken (Ctrl+Z) herstelt deze.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: de kleinste letterhoogte is {min} mm. De correctie zet de algemene maatvoeringsschaal zo dat tekst ongeveer {target} mm hoog wordt afgedrukt.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Overlappende maatteksten nu: {count}. De controle vóór export kan ze uit elkaar zetten.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Overlappende maatteksten na de correctie: {count}. De controle vóór export kan ze daarna uit elkaar zetten.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Maatvoeringsschaal op {factor} gezet zodat maten leesbaar zijn bij {scale}. Ongedaan maken herstelt deze.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Typ de schaal als 50 of 1:50 (0 = passend op papier).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Blad \"{name}\" opgeslagen ({paper}, {scale}). Ongedaan maken (Ctrl+Z) herstelt het vorige blad."
 }

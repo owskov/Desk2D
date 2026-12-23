@@ -4356,5 +4356,14 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punktet — klikk på en linje, polylinje, bue, sirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Velg kildeobjekt(er) og en gyldig banekurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finnes ikke lenger.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Mål skrives ut for små ved {scale}: tekst {text} mm, piler {arrow} mm (minst {min} mm).",
+  "Set dimension scale to {factor}": "Sett målskala til {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Målskala satt til {factor}. Angre (Ctrl+Z) gjenoppretter den.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: minste skrifthøyde er {min} mm. Rettingen setter målstilens samlede skala slik at teksten skrives ut omtrent {target} mm høy.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Overlappende måltekster nå: {count}. Kontroll før eksport kan spre dem.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Overlappende måltekster etter rettingen: {count}. Kontroll før eksport kan spre dem etterpå.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Målskala satt til {factor} slik at målene kan leses ved {scale}. Angre gjenoppretter den.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Skriv målestokken som 50 eller 1:50 (0 = tilpass til papir).",
+  "PLOT: Sheet \"{name}\" saved ({paper}, {scale}). Undo (Ctrl+Z) restores the previous sheet.": "PLOT: Arket \"{name}\" er lagret ({paper}, {scale}). Angre (Ctrl+Z) gjenoppretter det forrige arket."
 }
