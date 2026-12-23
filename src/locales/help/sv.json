@@ -80,7 +80,7 @@
       ],
       "steps": [
         "Skapa en tom ritning med + Ny, Ctrl+N (appläge), Alt+N (webbläge) eller kommandot NEW / QNEW.",
-        "I snabbinställningen väljer du exempelritning eller tom ritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över stänger den bara för den här sessionen. Använd Hem → Välkommen för att öppna den igen, eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
+        "I snabbinställningen väljer du exempelritning eller tom ritning, tema, språk och enheter. Den visas vid start tills du markerar ”Visa inte välkomstskärmen vid start” och bekräftar. Hoppa över och Esc behåller bara språket du valde och förkastar de andra valen. Använd Hem → Välkommen för att öppna den igen (där avbryter Esc utan att spara), eller Inställningar → Start och standardvärden. Avmarkera kryssrutan och spara för att visa den vid start igen. Standardenheten påverkar bara nya ritningar. Använd UNITS för den aktuella ritningen.",
         "Välj önskat standardfilformat (.dwg, .dxf eller .f2d) i Inställningar (⚙ Inställningar eller OPTIONS) → Standardfiltyp för ny ritning.",
         "Öppna befintliga filer med Ctrl+O, Öppna filer…, Infoga → PDF-import / SVG-import, eller genom att dra och släppa .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- eller rasterbilder direkt på ritytan.",
         "Importera Adobe Illustrator-filer (.ai) via Infoga → AI-import (AIIMPORT) eller dra-och-släpp.",

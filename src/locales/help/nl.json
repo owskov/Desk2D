@@ -85,7 +85,7 @@
       ],
       "steps": [
         "Maak een lege tekening met + Nieuw, Ctrl+N (App-modus), Alt+N (Webmodus) of de opdracht NEW / QNEW.",
-        "Met Snelle instelling kies je een voorbeeld- of lege tekening, thema, taal en eenheden. Dit scherm keert bij het opstarten terug totdat je “Welkomstscherm niet tonen bij opstarten” aanvinkt en bevestigt. Overslaan sluit het alleen voor deze sessie. Gebruik Start → Welkom om het opnieuw te openen, of Instellingen → Opstarten & standaardwaarden. Vink het vakje uit en sla op om het weer bij opstarten te tonen. De standaardeenheid geldt alleen voor nieuwe tekeningen. Gebruik UNITS voor de huidige tekening.",
+        "Met Snelle instelling kies je een voorbeeld- of lege tekening, thema, taal en eenheden. Dit scherm keert bij het opstarten terug totdat je “Welkomstscherm niet tonen bij opstarten” aanvinkt en bevestigt. Overslaan en Esc bewaren alleen de gekozen taal en verwerpen de andere keuzes. Gebruik Start → Welkom om het opnieuw te openen (daar annuleert Esc zonder op te slaan), of Instellingen → Opstarten & standaardwaarden. Vink het vakje uit en sla op om het weer bij opstarten te tonen. De standaardeenheid geldt alleen voor nieuwe tekeningen. Gebruik UNITS voor de huidige tekening.",
         "Kies je gewenste standaard bestandstype (.dwg, .dxf of .f2d) via Instellingen (⚙ Instellingen of OPTIONS) → Standaard bestandstype nieuwe tekening.",
         "Open bestaande bestanden met Ctrl+O, Bestanden openen…, Invoegen → PDF importeren / SVG importeren, of door .dwg-, .dxf-, .f2d-, .dwt-, .pdf-, .svg- of rasterafbeeldingen rechtstreeks naar het tekenveld te slepen.",
         "Importeer Adobe Illustrator (.ai)-ontwerpen via Invoegen → AI importeren (AIIMPORT) of via slepen en neerzetten.",
