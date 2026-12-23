@@ -153,6 +153,9 @@ describe('AI script help: reading the answer', () => {
     expect(parseScriptDraft('Here:\n```javascript\ncad.log(1);', 'js')).toMatchObject({ code: 'cad.log(1);\n', explanation: 'Here:' });
     expect(parseScriptDraft('```js\ncad.log(1)\n```', 'lisp').otherLanguage).toBe('js');
     expect(parseScriptDraft('```\n(princ)\n```', 'lisp').otherLanguage).toBeUndefined();
+    // Vendor-prefixed fence tags count as the same language.
+    expect(parseScriptDraft('```' + 'Auto' + 'LISP\n(princ)\n```', 'lisp').otherLanguage).toBeUndefined();
+    expect(parseScriptDraft('```' + 'auto' + 'cad\nLINE 0,0 1,0\n```', 'lisp').otherLanguage).toBe('auto' + 'cad');
   });
 
   it('refuses an empty answer', () => {

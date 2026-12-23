@@ -165,8 +165,8 @@ export interface ScriptDraft {
 }
 
 const FENCE_ALIASES: Record<string, ScriptAssistLang> = {
-  scr: 'scr', script: 'scr', autocad: 'scr',
-  lisp: 'lisp', lsp: 'lisp', autolisp: 'lisp', elisp: 'lisp', scheme: 'lisp', clojure: 'lisp',
+  scr: 'scr', script: 'scr', cad: 'scr',
+  lisp: 'lisp', lsp: 'lisp', elisp: 'lisp', scheme: 'lisp', clojure: 'lisp',
   js: 'js', javascript: 'js', mjs: 'js', ts: 'js', typescript: 'js',
 };
 
@@ -190,7 +190,8 @@ export function parseScriptDraft(content: string, lang: ScriptAssistLang): Scrip
   code = code.replace(/^\n+/, '').replace(/\s+$/, '');
   if (!code.trim()) throw new ScriptAssistError('empty', 'The AI answer did not contain a script.');
   explanation = clip(explanation.replace(/\s+/g, ' '), 400);
-  const tagged = tag ? FENCE_ALIASES[tag] : undefined;
+  // Vendor-prefixed tags ("auto…") name the same languages.
+  const tagged = tag ? FENCE_ALIASES[tag] ?? FENCE_ALIASES[tag.replace(/^auto/, '')] : undefined;
   return {
     lang,
     code: code + '\n',
