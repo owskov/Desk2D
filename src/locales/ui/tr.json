@@ -453,6 +453,8 @@
   "Auto place": "Otomatik yerleştir",
   "Auto Space": "Otomatik aralık",
   "Auto stencil bridges (tabs)": "Otomatik şablon köprüleri (tırnaklar)",
+  "Hold inner islands via neighbours": "İç adaları komşular üzerinden tut",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Deliğin kenarına ulaşamayan adalar, zaten tutulan komşu bir adaya köprü alır.",
   "Auto stencil bridges on floating islands": "Serbest adalarda otomatik şablon köprüleri",
   "Auto value": "Otomatik değer",
   "auto view": "otomatik görünüm",

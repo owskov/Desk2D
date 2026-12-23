@@ -456,6 +456,8 @@
   "Auto place": "Auto-Platzierung",
   "Auto Space": "Auto-Abstand",
   "Auto stencil bridges (tabs)": "Auto-Schablonenstege (Haltestege)",
+  "Hold inner islands via neighbours": "Innere Inseln über Nachbarn halten",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Inseln, die den Rand des Ausschnitts nicht erreichen, erhalten einen Steg zu einer benachbarten Insel, die bereits gehalten wird.",
   "Auto stencil bridges on floating islands": "Auto-Schablonenstege an losen Inseln",
   "Auto value": "Auto-Wert",
   "auto view": "Auto-Ansicht",

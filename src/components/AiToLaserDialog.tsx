@@ -1320,6 +1320,18 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     <option value="2">2</option>
                   </select>
                 </label>
+                <label
+                  className="laser-rule"
+                  title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="ailaser-hold-inner-islands"
+                    checked={options.holdInnerIslands === true}
+                    onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
+                  />
+                  <span>{tr("Hold inner islands via neighbours")}</span>
+                </label>
               </>
             )}
             <span className="laser-sep" aria-hidden="true" />

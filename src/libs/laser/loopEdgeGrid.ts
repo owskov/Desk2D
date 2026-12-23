@@ -189,13 +189,13 @@ export class LoopEdgeGrid {
    * points, returning true on the first hit. Walks the cells along p0 → p1 (samples ≤ cs/2 apart, each with its
    * 3 × 3 block: every point of the segment is within cs/4 of a sample, so its cell is in that block).
    */
-  segmentCrossesAny(p0: Point2D, p1: Point2D, cross: SegCross, skip = -1): boolean {
+  segmentCrossesAny(p0: Point2D, p1: Point2D, cross: SegCross, skip = -1, skip2 = -1): boolean {
     const st = this.nextStamp();
     const test = (flat: number): boolean => {
       if (this.stamp[flat] === st) return false;
       this.stamp[flat] = st;
       const li = this.loopOf[flat];
-      if (li === skip || this.loops[li].length < 3) return false;
+      if (li === skip || li === skip2 || this.loops[li].length < 3) return false;
       const [a, b] = this.edgePts(flat);
       return cross(p0, p1, a, b) !== null;
     };
@@ -231,7 +231,28 @@ export class LoopEdgeGrid {
    * One extra cell of margin on every side covers grazing (near-parallel) hits, whose computed t is least precise.
    */
   rayFirstHit(origin: Point2D, dir: Point2D, minT: number): number {
+    return this.rayScan(origin, dir, minT);
+  }
+
+  /** Loop index of the edge hit by the last `rayFirstHitLoop` call (-1 = no hit). */
+  hitLoop = -1;
+
+  /**
+   * `rayFirstHit`, and the index of the loop whose edge gives that first hit in `hitLoop` (-1 when nothing is hit).
+   * On equal distances the edge tested first wins, as in `rayFirstHit`.
+   */
+  rayFirstHitLoop(origin: Point2D, dir: Point2D, minT: number): number {
+    return this.rayScan(origin, dir, minT);
+  }
+
+  private done(bestT: number, bestFlat: number): number {
+    this.hitLoop = bestFlat >= 0 ? this.loopOf[bestFlat] : -1;
+    return bestT;
+  }
+
+  private rayScan(origin: Point2D, dir: Point2D, minT: number): number {
     let bestT = Infinity;
+    let bestLoop = -1;
     const test = (flat: number): void => {
       const [c, d] = this.edgePts(flat);
       const ex = d.x - c.x;
@@ -242,6 +263,7 @@ export class LoopEdgeGrid {
       const u = ((c.x - origin.x) * dir.y - (c.y - origin.y) * dir.x) / denom;
       if (t > minT && u >= -1e-6 && u <= 1 + 1e-6 && t < bestT) {
         bestT = t;
+        bestLoop = flat;
       }
     };
     for (const flat of this.large) test(flat);
@@ -254,7 +276,7 @@ export class LoopEdgeGrid {
       return o >= lo && o <= hi ? Infinity : -Infinity;
     };
     const tExit = Math.min(exitT(origin.x, dir.x, gx0, gx1), exitT(origin.y, dir.y, gy0, gy1));
-    if (!(tExit >= 0)) return bestT;
+    if (!(tExit >= 0)) return this.done(bestT, bestLoop);
     let r = this.cs * 2;
     let x0 = 0, x1 = -1, y0 = 0, y1 = -1;
     const st = this.nextStamp();
@@ -282,8 +304,8 @@ export class LoopEdgeGrid {
       x1 = cx1;
       y0 = cy0;
       y1 = cy1;
-      if (bestT <= r) return bestT;
-      if (r >= tExit) return bestT;
+      if (bestT <= r) return this.done(bestT, bestLoop);
+      if (r >= tExit) return this.done(bestT, bestLoop);
       r *= 2;
     }
   }

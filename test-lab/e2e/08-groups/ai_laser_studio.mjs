@@ -106,6 +106,50 @@ function buildSyntheticComplexAi(label = 'Art', { diffExtras = false, smoothOnly
   return Buffer.from(parts.join(''), 'latin1');
 }
 
+/**
+ * Synthetic stencil (laser-broer-indre-oeer): one sheet, one cut-out hole and 4 × 3 smooth irregular islands with
+ * the same formula and seed as `grid-12` in src/libs/laser/stencilFixtures.ts. The two middle islands cannot reach
+ * the hole edge, so without "Hold inner islands via neighbours" they stay loose. No external data.
+ */
+function buildInnerIslandsSvg() {
+  let a = 5 >>> 0;
+  const rand = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const cols = 4, rows = 3, nV = 120, pitch = 14, gap = 2.5, margin = 4;
+  const hx0 = 10, hy0 = 10;
+  const hx1 = hx0 + cols * pitch + margin * 2, hy1 = hy0 + rows * pitch + margin * 2;
+  const W = hx1 + 10, H = hy1 + 10;
+  const f = (n) => n.toFixed(4);
+  const loop = (pts) => 'M' + pts.map((p) => `${f(p.x)} ${f(H - p.y)}`).join(' L') + ' Z';
+  const rectPts = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  const paths = [loop(rectPts(0, 0, W, H)), loop(rectPts(hx0, hy0, hx1, hy1))];
+  const radius = (pitch - gap) / 2;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const cx = hx0 + margin + (c + 0.5) * pitch;
+      const cy = hy0 + margin + (r + 0.5) * pitch;
+      const lobes = 2 + Math.floor(rand() * 4);
+      const amp = 0.08 + rand() * 0.18;
+      const phase = rand() * Math.PI * 2;
+      const rot = rand() * Math.PI * 2;
+      const pts = [];
+      for (let i = 0; i < nV; i++) {
+        const t = rot + (i / nV) * Math.PI * 2;
+        const rr = radius * (1 - amp * (1 + Math.sin(lobes * t + phase)) * 0.5);
+        pts.push({ x: cx + rr * Math.cos(t), y: cy + rr * Math.sin(t) });
+      }
+      paths.push(loop(pts));
+    }
+  }
+  const body = paths.map((d) => `<path d="${d}" fill="none" stroke="#000" stroke-width="0.1"/>`).join('');
+  return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" width="${W}mm" height="${H}mm" viewBox="0 0 ${W} ${H}">${body}</svg>`, 'utf8');
+}
+
 export default {
   id: 'ai_laser_studio',
   title: 'AI -> Laser Studio (AILASER): Complex .ai Auto Repair, Stencil Bridges, Layer Roles, DXF/SVG Export & Apply/Undo',
@@ -912,6 +956,70 @@ export default {
           await page.setViewportSize({ width: 1280, height: 720 });
           await ctx.waitRaf(page);
           return `Show changes: counts ${JSON.stringify(counts)}, grey base vs coloured changes, dashed removed path, zoom ${z1}% centred on micro-gap (Before/After synced), cycle 1/2→2/2, Enter, chip hide/show, toggle off restores roles, no overflow at 1280/1920, light theme colours`;
+        },
+      );
+
+      await ctx.recordStep(
+        'AILASER Hold Inner Islands via Neighbours (laser-broer-indre-oeer)',
+        'Tools -> AI -> Laser -> drop InnerIslands.svg -> Islands 12->0 -> click "Hold inner islands via neighbours" off (12->2, warning) -> on again (12->0) -> Esc',
+        'AILASER',
+        async () => {
+          await ctx.clickRibbonTab(page, 'Tools');
+          await page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first().click();
+          const studio = page.locator('[data-testid="batch-file-studio"]');
+          await studio.waitFor({ state: 'visible', timeout: 5000 });
+          await page.locator('[data-testid="bfs-file-input"]').setInputFiles({
+            name: 'InnerIslands.svg',
+            mimeType: 'image/svg+xml',
+            buffer: buildInnerIslandsSvg(),
+          });
+          await page.locator('[data-testid="ailaser-ready-badge"]').waitFor({ state: 'visible', timeout: 15000 });
+          await ctx.waitRaf(page);
+          const islandsText = async () => {
+            const t = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
+            return (/(?:Islands|Øer):\s*(\d+)→(\d+)/.exec(t) || []).slice(1).map(Number);
+          };
+          const waitIslands = async (after) => {
+            await page.waitForFunction(
+              (want) => /(?:Islands|Øer):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '')?.[1] === String(want),
+              after,
+              { timeout: 15000 },
+            );
+          };
+          const hold = page.locator('[data-testid="ailaser-hold-inner-islands"]');
+          assert((await hold.count()) === 1, 'Missing "Hold inner islands via neighbours" checkbox next to the bridge options');
+          assert(await hold.isChecked(), '"Hold inner islands via neighbours" must be on by default (Auto preset)');
+          const label = page.locator('label', { has: hold });
+          const labelText = (await label.innerText()).trim();
+          assert(/Hold inner islands via neighbours|Hold indre øer via naboøer/.test(labelText), `Unexpected checkbox label "${labelText}"`);
+          const box = await label.boundingBox();
+          const sBox = await studio.boundingBox();
+          assert(box && sBox && box.x >= sBox.x && box.x + box.width <= sBox.x + sBox.width + 1 && box.y + box.height <= sBox.y + sBox.height + 1, `Checkbox label clipped at 1280: ${JSON.stringify({ box, sBox })}`);
+          await waitIslands(0);
+          const [before, onAfter] = await islandsText();
+          assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Islands ${before}->${onAfter}`);
+          // Mouse: switch it off, the two middle islands are loose again (beta.35 behaviour) and the warning says so.
+          await label.click();
+          await page.waitForFunction(() => {
+            const m = /(?:Islands|Øer):\s*\d+→(\d+)/.exec(document.querySelector('[data-testid="ailaser-scorebar"]')?.textContent || '');
+            return m && Number(m[1]) > 0;
+          }, null, { timeout: 15000 });
+          const [, offAfter] = await islandsText();
+          assert(!(await hold.isChecked()) && offAfter > 0, `Option off: expected loose islands again, got ${offAfter}`);
+          const offText = await studio.innerText();
+          assert(/could not be held by the automatic stencil bridges|holdes ikke af de automatiske stensil-broer/.test(offText), 'Option off: expected the "not held by the stencil bridges" warning');
+          await label.click();
+          await waitIslands(0);
+          assert(await hold.isChecked(), 'Option should be on again after the second click');
+          await page.keyboard.press('Escape');
+          const confirm = page.locator('[data-testid="bfs-confirm-discard"]');
+          if (await confirm.isVisible().catch(() => false)) await confirm.click();
+          else {
+            await confirm.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
+            if (await confirm.isVisible().catch(() => false)) await confirm.click();
+          }
+          await studio.waitFor({ state: 'detached', timeout: 5000 });
+          return `Inner islands: on by default ${before}->0, click off ${before}->${offAfter} with warning, click on ${before}->0, label inside the dialog at 1280, Esc closes`;
         },
       );
 

@@ -456,6 +456,8 @@
   "Auto place": "Auto place",
   "Auto Space": "Auto Space",
   "Auto stencil bridges (tabs)": "Auto stencil bridges (tabs)",
+  "Hold inner islands via neighbours": "Hold inner islands via neighbours",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.",
   "Auto stencil bridges on floating islands": "Auto stencil bridges on floating islands",
   "Auto value": "Auto value",
   "auto view": "auto view",

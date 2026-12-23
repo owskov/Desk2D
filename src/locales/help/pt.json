@@ -938,7 +938,7 @@
       ],
       "tips": [
         "Traços internos abertos dentro de formas fechadas (detalhes decorativos, nervuras, linhas de dobra) são direcionados automaticamente para SCORE, preservando todos os detalhes finos enquanto CUT permanece 100% fechado.",
-        "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte.",
+        "Ilhas internas soltas (profundidade ≥ 2 dentro de um recorte) são ancoradas automaticamente com pontes de estêncil (abas) opostas e limpas para que nada caia durante o corte. As ilhas que não alcançam a borda do furo recebem uma ponte para uma ilha vizinha que já está presa (Prender ilhas interiores pelas vizinhas, ativado por padrão).",
         "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
         "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
         "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos."

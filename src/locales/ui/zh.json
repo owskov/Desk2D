@@ -453,6 +453,8 @@
   "Auto place": "自动放置",
   "Auto Space": "自动间距",
   "Auto stencil bridges (tabs)": "自动镂空连接桥（连接片）",
+  "Hold inner islands via neighbours": "通过相邻岛保持内部岛",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "无法连到孔边缘的岛会获得一条连到已固定相邻岛的连接桥。",
   "Auto stencil bridges on floating islands": "在浮岛上自动添加镂空连接桥",
   "Auto value": "自动值",
   "auto view": "自动视图",

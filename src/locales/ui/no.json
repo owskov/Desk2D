@@ -456,6 +456,8 @@
   "Auto place": "Plasser automatisk",
   "Auto Space": "Auto-avstand",
   "Auto stencil bridges (tabs)": "Automatiske sjablongbroer (faner)",
+  "Hold inner islands via neighbours": "Hold indre øyer via naboøyer",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Øyer som ikke når kanten av hullet, får en bro til en naboøy som allerede holdes.",
   "Auto stencil bridges on floating islands": "Automatiske sjablongbroer på frittliggende øyer",
   "Auto value": "Automatisk verdi",
   "auto view": "automatisk visning",

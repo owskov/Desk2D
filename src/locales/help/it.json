@@ -909,7 +909,7 @@
       ],
       "tips": [
         "I tratti aperti interni alle forme chiuse (dettagli decorativi, nervature, linee di piega) vengono instradati automaticamente su SCORE, così non si perde alcun dettaglio fine mentre CUT rimane chiuso al 100%.",
-        "Le isole interne flottanti (profondità ≥ 2 dentro un foro ritagliato) vengono ancorate automaticamente con ponticelli stencil opposti e nitidi affinché nessun pezzo cada durante il taglio.",
+        "Le isole interne flottanti (profondità ≥ 2 dentro un foro ritagliato) vengono ancorate automaticamente con ponticelli stencil opposti e nitidi affinché nessun pezzo cada durante il taglio. Le isole che non raggiungono il bordo del foro ricevono un ponte verso un'isola vicina già trattenuta (Trattieni le isole interne tramite le vicine, attivo per impostazione predefinita).",
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",
         "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file."

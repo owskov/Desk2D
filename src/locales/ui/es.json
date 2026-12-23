@@ -456,6 +456,8 @@
   "Auto place": "Colocación auto.",
   "Auto Space": "Espaciar auto.",
   "Auto stencil bridges (tabs)": "Puentes de plantilla automáticos (pestañas)",
+  "Hold inner islands via neighbours": "Sujetar islas interiores mediante vecinas",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Las islas que no alcanzan el borde del hueco reciben un puente hacia una isla vecina que ya está sujeta.",
   "Auto stencil bridges on floating islands": "Puentes automáticos en islas flotantes",
   "Auto value": "Valor automático",
   "auto view": "vista auto.",
