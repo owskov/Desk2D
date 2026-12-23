@@ -35,7 +35,7 @@ import {
   camGcodeExportedText, camHiddenKerfText, camInterferenceText, camKerfLayerHintText, camKerfReadyText, camKerfRemovedText,
   camKerfWidthWrongText, camMakeKerfForBitText, camMissingKerfText, camMoveAllBordersText, camMoveBorderText,
   camMovedBordersText, camNoKerfOnTheLineText, camNoToolpathsText, camOnTheLineText, camPartsOnTheLineText,
-  camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeDrilledText, camSelectedDrillPointsText,
+  camReapplyForBitText, camReferenceLayerText, camRoundedNote, camScopeCountText, camScopeDrilledText, camScopeOutlinesText, camSelectedDrillPointsText,
   camSimulatedText, camSkippedNarrowText, camStaleKerfText, camTooNarrowNote, camTooSmallText,
 } from './camStudioText';
 
@@ -537,7 +537,6 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   };
 
   const selectedDrillPoints = doc.entities.filter((e) => e.type === 'point' && selectedIds.has(e.id) && isCamPartCandidate(doc, e)).length;
-  const holeLabel = (n: number) => tr(n === 1 ? 'hole' : 'holes', n === 1 ? 'hul' : 'huller');
   const openPathLabel = (n: number) => tr(n === 1 ? 'open path' : 'open paths', n === 1 ? 'åben bane' : 'åbne baner');
   const chooseDrillCycle = camChooseDrillCycleText(selectedDrillPoints, uiLang);
   const nothingToCut = () =>
@@ -773,7 +772,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   disabled={!hasSelection}
                   onChange={() => setScopeMode('selection')}
                 />
-                {tr('Selection', 'Markering')} ({scopeData.selParts.length} {tr('outline(s)', 'omrids')}{scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} ${openPathLabel(scopeData.selOpen.length)}` : ''})
+                {tr('Selection', 'Markering')} ({camScopeOutlinesText(scopeData.selParts.length, uiLang)}{scopeData.selOpen.length > 0 ? `, ${scopeData.selOpen.length} ${openPathLabel(scopeData.selOpen.length)}` : ''})
               </label>
               <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
                 <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
@@ -792,7 +791,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <>{camSelectedDrillPointsText(pointIds.length, camDrill, uiLang)}</>
               )}
               {effectiveMode === 'selection' && scopeData.addedHoles > 0 && <>{camAddedHolesText(scopeData.addedHoles, uiLang)}</>}
-              <strong>{partIds.length - holeCount}</strong> {tr('part outline(s)', 'emneomrids')}{holeCount > 0 ? <> + <strong>{holeCount}</strong> {holeLabel(holeCount)}</> : null}
+              {camScopeCountText(partIds.length - holeCount, holeCount, uiLang).split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part))}
               {kerfCount > 0 ? (
                 <>
                   {' '}· <strong>{kerfCount}</strong> {tr('cut on their kerf toolpath (layer', 'skæres langs kompenserede baner (lag')} {CAM_KERF_LAYER})

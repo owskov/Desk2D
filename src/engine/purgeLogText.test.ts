@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, purgeDocument } from '@core/index';
-import { commandHistoryLine, commandOutcomeDetail } from '@core/commandDisplay';
-import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from '@core/i18n';
+import { commandHistoryLine, commandOutcomeDetail, purgeRemovedText } from '@core/commandDisplay';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi, UI_TRANSLATIONS, type AppLanguage } from '@core/i18n';
 import { startCommand } from './commandRunner';
 
 // PURGE typed on the command line: the command history line ("PURGE: Removed …") and the outcome bar's Details
@@ -35,20 +35,20 @@ function purge(withUnused: boolean) {
 describe('PURGE command log and details in every UI language', () => {
   it('translates the command history line and keeps the command word', () => {
     const { log } = purge(true);
-    expect(log).toBe('PURGE: Removed 3 unused layer(s) and 1 unused block(s).');
+    expect(log).toBe('PURGE: Removed 3 unused layers and 1 unused block.');
     expect(commandHistoryLine(log, 'en')).toBe(log);
     for (const lang of OTHER_LANGS) {
       const shown = commandHistoryLine(log, lang);
-      expect(shown, lang).toBe(`PURGE: ${trFmt('Removed {v0} unused layer(s) and {v1} unused block(s).', { v0: 3, v1: 1 }, lang)}`);
+      expect(shown, lang).toBe(`PURGE: ${purgeRemovedText(3, 1, lang)}`);
       expect(shown, lang).not.toBe(log);
     }
   });
 
   it('translates the log line when nothing was purged', () => {
     const { log } = purge(false);
-    expect(log).toBe('PURGE: Removed 0 unused layer(s) and 0 unused block(s).');
+    expect(log).toBe('PURGE: Removed 0 unused layers and 0 unused blocks.');
     for (const lang of OTHER_LANGS) {
-      expect(commandHistoryLine(log, lang), lang).toBe(`PURGE: ${trFmt('Removed {v0} unused layer(s) and {v1} unused block(s).', { v0: 0, v1: 0 }, lang)}`);
+      expect(commandHistoryLine(log, lang), lang).toBe(`PURGE: ${purgeRemovedText(0, 0, lang)}`);
     }
   });
 

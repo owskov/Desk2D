@@ -267,8 +267,22 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAY: Polar center set to \((-?\d+(?:\.\d+)?), (-?\d+(?:\.\d+)?)\)\.$/, 'ARRAY: Polar center set to ({x}, {y}).', ['x', 'y']],
   [/^ARRAYPATH: Selected ([A-Z]+) on layer (.+) as path curve\.$/s, 'ARRAYPATH: Selected {type} on layer {layer} as path curve.', ['type', 'layer']],
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
-  [/^Removed (\d+) unused layer\(s\) and (\d+) unused block\(s\)\.$/, 'Removed {v0} unused layer(s) and {v1} unused block(s).', ['v0', 'v1']],
+  [/^Removed (\d+) unused layers? and (\d+) unused blocks?\.$/, (m) => purgeRemovedKey(Number(m[1]), Number(m[2])), ['v0', 'v1']],
 ];
+
+/** Catalog key of the PURGE result: 1 has its own wording for both the layer and the block count. */
+function purgeRemovedKey(layers: number, blocks: number): string {
+  if (layers === 1) return blocks === 1 ? 'Removed 1 unused layer and 1 unused block.' : 'Removed 1 unused layer and {v1} unused blocks.';
+  return blocks === 1 ? 'Removed {v0} unused layers and 1 unused block.' : 'Removed {v0} unused layers and {v1} unused blocks.';
+}
+
+/**
+ * "Removed 2 unused layers and 1 unused block." The PURGE command and the Purge panel log it in English and show
+ * it in the UI language (commandHistoryLine gives the same text).
+ */
+export function purgeRemovedText(layers: number, blocks: number, lang: AppLanguage = 'en'): string {
+  return trFmt(purgeRemovedKey(layers, blocks), { v0: layers, v1: blocks }, lang, 'log');
+}
 
 function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);

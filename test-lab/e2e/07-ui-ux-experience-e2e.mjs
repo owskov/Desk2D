@@ -2285,8 +2285,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
     // 7.28 CAM Studio step 4 "Bit" and "Machine" selects. In a 150 px grid column the closed select cut the bit name
     // ("T8: 1/4" (6.35mm) 2F Flat En…") in every language and the translated GRBL option in zh, de and pl, at both
-    // 1280 and 1024 px. Every option of both selects must fit the closed select.
-    await runner.test('7.28 CAM Studio step 4 Bit and Machine selects show every option in full at 1280 & 1024 px (zh, de, pl, en, da)', async () => {
+    // 1280 and 1024 px. Every option of both selects must fit the closed select. The two selects under "Advanced"
+    // (Radius compensation, Drill cycle) are measured too, with the GRBL machine's longest "not on GRBL/Marlin" options.
+    await runner.test('7.28 CAM Studio step 4 Bit, Machine and Advanced selects show every option in full at 1280 & 1024 px (zh, de, pl, en, da)', async () => {
       const LANGS = ['zh', 'de', 'pl', 'en', 'da'];
       const failures = [];
       const notes = [];
@@ -2306,11 +2307,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             await submitCli(page, 'GCODEOUT');
             const card = page.locator('section[aria-labelledby="cam-step-4"]');
             await card.locator('select').first().waitFor({ timeout: 8000 });
+            await card.locator('details > summary').click();
+            await card.locator('details select').first().waitFor({ timeout: 5000 });
             await card.scrollIntoViewIfNeeded();
             const selects = await card.evaluate((section) => {
               const cr = section.getBoundingClientRect();
-              // The first two selects of the step 4 card are Bit and Machine (the Advanced ones sit in <details>).
-              return [...section.querySelectorAll('select')].slice(0, 2).map((sel) => {
+              // The first two selects of the step 4 card are Bit and Machine, then the two Advanced ones in <details>.
+              return [...section.querySelectorAll('select')].slice(0, 4).map((sel) => {
                 const cs = getComputedStyle(sel);
                 const probe = document.createElement('span');
                 probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font};letter-spacing:${cs.letterSpacing}`;
@@ -2326,9 +2329,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
                 return { avail: Math.round(avail), options, inside: r.left >= cr.left - 0.5 && r.right <= cr.right + 0.5 && r.right <= innerWidth };
               });
             });
-            assert(selects.length === 2, `${viewport.width}/${code}: expected the Bit and Machine selects in step 4, found ${selects.length}`);
+            assert(selects.length === 4, `${viewport.width}/${code}: expected the Bit, Machine and two Advanced selects in step 4, found ${selects.length}`);
             selects.forEach((m, i) => {
-              const name = i === 0 ? 'Bit' : 'Machine';
+              const name = ['Bit', 'Machine', 'Radius compensation', 'Drill cycle'][i];
               const cut = m.options.filter((o) => o.w > m.avail);
               if (cut.length || !m.inside) failures.push(`${viewport.width}/${code} ${name}: ${JSON.stringify({ avail: m.avail, cut, inside: m.inside })}`);
               notes.push(`${viewport.width}/${code} ${name} ${Math.max(...m.options.map((o) => o.w))}/${m.avail}`);
@@ -2341,7 +2344,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await context.close();
         }
       }
-      assert(failures.length === 0, `CAM Studio step 4 Bit/Machine select clips its text:\n${failures.join('\n')}`);
+      assert(failures.length === 0, `CAM Studio step 4 select clips its text:\n${failures.join('\n')}`);
       return `widest option / room (px): ${notes.join(', ')}`;
     });
   } finally {

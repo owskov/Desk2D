@@ -83,8 +83,9 @@ for (const n of counts) {
       }.`));
   }
   add(`drill points ${n}`, (l) => cam.camSelectedDrillPointsText(n, 'G81', l), (l) => pick(l,
-    `The selection holds ${n} drill point(s) — they are drilled with the G81 cycle. `,
-    `De markerede borepunkter (${n}) bores med G81. `));
+    n === 1 ? 'The selection holds 1 drill point — it is drilled with the G81 cycle. '
+      : `The selection holds ${n} drill points — they are drilled with the G81 cycle. `,
+    n === 1 ? 'Det markerede borepunkt (1) bores med G81. ' : `De markerede borepunkter (${n}) bores med G81. `));
   add(`added holes ${n}`, (l) => cam.camAddedHolesText(n, l), (l) => pick(l,
     `The ${n} ${holeLabel(n, l)} inside the selected parts ${n === 1 ? 'is' : 'are'} included. `,
     `Valgte emner omfatter også ${n} ${holeLabel(n, l)}. `));

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, purgeDocument } from '@core/index';
-import { commandHistoryLine } from '@core/commandDisplay';
-import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trFmt, trUi, type AppLanguage } from '@core/i18n';
+import { commandHistoryLine, purgeRemovedText } from '@core/commandDisplay';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, trUi, type AppLanguage } from '@core/i18n';
 import { startCommand } from './commandRunner';
 
 // PURGE typed on the command line: the outcome bar (toast) shows commandHistoryLine(summary) in the UI language.
@@ -29,11 +29,11 @@ function purgeSummary(withUnused: boolean): string {
 describe('PURGE outcome message in every UI language', () => {
   it('translates the removed-count toast', () => {
     const summary = purgeSummary(true);
-    expect(summary).toBe('Removed 2 unused layer(s) and 1 unused block(s).');
+    expect(summary).toBe('Removed 2 unused layers and 1 unused block.');
     expect(commandHistoryLine(summary, 'en')).toBe(summary);
     for (const lang of OTHER_LANGS) {
       const shown = commandHistoryLine(summary, lang);
-      expect(shown, lang).toBe(trFmt('Removed {v0} unused layer(s) and {v1} unused block(s).', { v0: 2, v1: 1 }, lang));
+      expect(shown, lang).toBe(purgeRemovedText(2, 1, lang));
       expect(shown, lang).not.toBe(summary);
       expect(shown, lang).toContain('2');
       expect(shown, lang).toContain('1');

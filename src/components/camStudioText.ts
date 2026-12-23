@@ -130,8 +130,25 @@ export const camKerfReadyText = (layer: string, outer: number, holes: number, re
 };
 
 /** Ends with a space: more text follows on the same line. */
-export const camSelectedDrillPointsText = (n: number, cycle: string, lang: AppLanguage) =>
-  `${f('The selection holds {v0} drill point(s) — they are drilled with the {v1} cycle.', { v0: n, v1: cycle }, lang)} `;
+export const camSelectedDrillPointsText = (n: number, cycle: string, lang: AppLanguage) => `${n === 1
+  ? f('The selection holds 1 drill point — it is drilled with the {v1} cycle.', { v1: cycle }, lang)
+  : f('The selection holds {v0} drill points — they are drilled with the {v1} cycle.', { v0: n, v1: cycle }, lang)} `;
+
+/** "3 outlines" in the cut-scope "Selection (…)" choice. */
+export const camScopeOutlinesText = (n: number, lang: AppLanguage) => n === 1
+  ? trFmt('1 outline', {}, lang, 'camScope')
+  : trFmt('{v0} outlines', { v0: n }, lang, 'camScope');
+
+/** "3 part outlines + 2 holes" in the cut-scope summary of step 2. The holes are left out when there are none. */
+export const camScopeCountText = (parts: number, holes: number, lang: AppLanguage) => {
+  const outlines = parts === 1
+    ? trFmt('1 part outline', {}, lang, 'camScope')
+    : trFmt('{v0} part outlines', { v0: parts }, lang, 'camScope');
+  if (holes === 0) return outlines;
+  return `${outlines} + ${holes === 1
+    ? trFmt('1 hole', {}, lang, 'camScope')
+    : trFmt('{v0} holes', { v0: holes }, lang, 'camScope')}`;
+};
 
 /** Ends with a space: more text follows on the same line. */
 export const camAddedHolesText = (n: number, lang: AppLanguage) => `${n === 1
