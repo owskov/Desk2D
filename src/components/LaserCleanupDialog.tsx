@@ -26,6 +26,7 @@ import {
   type LaserRuleId,
 } from '../libs/laser/laserCleanup';
 import { laserCleanApplySummary } from '../libs/laser/laserCleanSummary';
+import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
@@ -355,7 +356,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       }
       if (!('error' in parsed)) parsedCache.current.set(item.id, parsed);
     }
-    if ('error' in parsed) return { error: lcText(LC_STUDIO.readError, l, { error: parsed.error }) };
+    if ('error' in parsed) return { error: lcText(LC_STUDIO.readError, l, { error: readerUnitsMessage(parsed.error, l) }) };
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
     const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
@@ -363,7 +364,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if (badUnits && !correctUnits) {
       return {
         result: { sourceLayers: collectLaserSourceLayers(parsed.doc, scope) } satisfies LaserItemResult,
-        error: `${badUnits} ${lcText(LC_STUDIO.unitsHint, l)}`,
+        error: `${readerUnitsMessage(badUnits, l)} ${lcText(LC_STUDIO.unitsHint, l)}`,
       };
     }
     const res = cleanDocumentForLaser(correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {

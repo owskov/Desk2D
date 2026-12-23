@@ -16,6 +16,7 @@ import {
 import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
+import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import {
   AI_LASER_PRESETS,
   applyAiLaserToDocument,
@@ -626,7 +627,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm');
         parsed = !res.ok
-          ? { error: res.error }
+          ? { error: readerUnitsMessage(res.error, uiLangRef.current) }
           : res.doc.entities.length === 0
             ? {
                 error: tr("No editable vector paths were found in this file. In Adobe Illustrator, re-save with \"Create PDF Compatible File\" enabled (or export SVG / DXF)."),
@@ -672,7 +673,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
         ctx.reportProgress({ fraction: p.fraction, text: p.step === 8 ? `${stepText} · ${tr("Stencil bridges")}` : stepText });
       },
     });
-    return { result: { res }, warnings: [...parsed.warnings, ...res.warnings] };
+    return { result: { res }, warnings: [...parsed.warnings.map((w) => readerUnitsMessage(w, lang)), ...res.warnings] };
   }, []);
 
   const columns = useMemo<BatchColumn<AiLaserItemResult>[]>(() => {
@@ -1077,7 +1078,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       ],
       process,
       columns,
-      itemVerb: tr("prepared"),
+      itemVerb: 'prepared',
       canSave: (item) => Boolean(item.result && item.result.res.allEntities.length > 0),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);

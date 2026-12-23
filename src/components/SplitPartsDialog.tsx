@@ -2101,7 +2101,6 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             <ContextFeedbackButton
               toolId="splitParts"
               toolLabel={tr("Split Parts")}
-              da={da}
               workingFileName={activeExtDoc?.fileName ?? null}
             />
             <button type="button" className="dock-close" onClick={requestClose} aria-label={tr("Close")}>

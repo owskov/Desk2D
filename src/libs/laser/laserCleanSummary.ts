@@ -5,6 +5,7 @@
  * the same sentences in the UI language, so the line is shown in all 13 languages.
  */
 import { trFmt, trUi, type AppLanguage } from '../core/i18n';
+import { readerUnitsHistoryLine } from '../dxf/unitsText';
 import { LC_SUMMARY, laserCleanLogLine, lcCount, lcText } from './laserCleanText';
 
 export interface LaserCleanApplyParts {
@@ -85,9 +86,11 @@ export function parseLaserCleanApplySummary(line: string): LaserCleanApplyParts 
   };
 }
 
-/** A LASERCLEAN history line (Apply summary, open, profile saved/deleted) in `lang`, or null for any other line. */
+/** A LASERCLEAN history line (Apply summary, open, profile saved/deleted) or the unsupported-units warning on open in `lang`, or null for any other line. */
 export function laserCleanHistoryLine(line: string, lang: AppLanguage): string | null {
-  if (lang === 'en' || !line.startsWith('LASERCLEAN: ')) return null;
+  if (lang === 'en') return null;
+  // Opening a drawing with unsupported declared units sends the user to Laser Cleanup.
+  if (!line.startsWith('LASERCLEAN: ')) return readerUnitsHistoryLine(line, lang);
   if (!line.startsWith('LASERCLEAN: Removed ')) return laserCleanLogLine(line, lang);
   const parts = parseLaserCleanApplySummary(line);
   return parts ? laserCleanApplySummary(parts, lang) : null;
