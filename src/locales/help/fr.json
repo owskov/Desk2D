@@ -1021,6 +1021,9 @@
       "summary": "Créez les 5 ou 6 plaques d’une boîte à doigts à partir de sa cote intérieure ou extérieure, de l’épaisseur du matériau, du trait de coupe (kerf) et de la largeur des doigts. Les plaques sont des contours fermés et compensés, disposés sans chevauchement et prêts pour NEST et l’export DXF.",
       "keywords": [
         "boîte",
+        "box maker",
+        "générateur boîtes",
+        "laserbox",
         "assemblage à doigts",
         "doigt",
         "fingerbox",

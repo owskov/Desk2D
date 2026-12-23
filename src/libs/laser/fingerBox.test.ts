@@ -330,4 +330,17 @@ describe('FINGERBOX engine — validation', () => {
     expect(big.ok).toBe(true);
     expect(big.warnings.map((w) => w.code)).toContain('kerf-large');
   });
+
+  it('states the typical kerf range in the drawing units (User Test r1 B2: inch range read "0.05–0.0118 in")', () => {
+    const inch = buildFingerBox({ ...defaultFingerBoxParams('in'), kerf: 0.05 }, 'in');
+    const w = inch.warnings.find((x) => x.code === 'kerf-large');
+    expect(w).toBeDefined();
+    expect(w!.values.typicalMin).toBeCloseTo(0.05 / 25.4, 6);
+    expect(w!.values.typicalMax).toBeCloseTo(0.3 / 25.4, 6);
+    expect(w!.values.typicalMin!).toBeLessThan(w!.values.typicalMax!);
+    expect(w!.values.kerf!).toBeGreaterThan(w!.values.typicalMax!);
+    const mm = buildFingerBox({ ...BASE, kerf: 0.8 }).warnings.find((x) => x.code === 'kerf-large');
+    expect(mm!.values.typicalMin).toBeCloseTo(0.05, 9);
+    expect(mm!.values.typicalMax).toBeCloseTo(0.3, 9);
+  });
 });

@@ -48,3 +48,24 @@ describe('F1 Help search in Turkish and Simplified Chinese', () => {
     expect(search('fillet', 'en').commands[0]?.name).toBe('FILLET');
   });
 });
+
+describe('F1 Help finds the Box Maker guide by its Ribbon name (User Test r1)', () => {
+  beforeAll(async () => {
+    await loadAppLanguage('da');
+    await loadHelpLocale('da');
+  });
+
+  it.each([
+    ['en', 'Box Maker'],
+    ['en', 'box maker'],
+    ['da', 'Æskegenerator'],
+    ['da', 'box maker'],
+  ] as const)('%s: "%s" finds the finger-joint box guide with Preview on', (lang, query) => {
+    const result = searchHelpContent(query, COMMAND_CATALOG, true, lang);
+    expect(result.articles.map((a) => a.id).slice(0, 3)).toContain('finger-joint-box');
+  });
+
+  it('keeps the guide hidden while Preview is off', () => {
+    expect(searchHelpContent('Box Maker', COMMAND_CATALOG, false, 'en').articles.map((a) => a.id)).not.toContain('finger-joint-box');
+  });
+});

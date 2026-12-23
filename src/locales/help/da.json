@@ -968,6 +968,9 @@
       "summary": "Lav de 5 eller 6 plader til en æske med fingersamlinger ud fra det indvendige eller udvendige mål, materialetykkelse, snitbredde (kerf) og fingerbredde. Pladerne er lukkede, kerf-kompenserede konturer, lagt ud uden overlap og klar til NEST og DXF-eksport.",
       "keywords": [
         "æske",
+        "box maker",
+        "æskegenerator",
+        "laserbox",
         "kasse",
         "fingersamling",
         "finger",

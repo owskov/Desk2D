@@ -958,6 +958,9 @@
       "summary": "Lag de 5 eller 6 platene til en eske med fingerskjøter ut fra innvendig eller utvendig mål, materialtykkelse, snittbredde (kerf) og fingerbredde. Platene er lukkede, kompenserte konturer, lagt ut uten overlapp og klare for NEST og DXF-eksport.",
       "keywords": [
         "eske",
+        "box maker",
+        "eskegenerator",
+        "laserbox",
         "kasse",
         "fingerskjøt",
         "finger",

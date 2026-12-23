@@ -929,6 +929,9 @@
       "summary": "İç veya dış ölçü, malzeme kalınlığı, kesim genişliği (kerf) ve parmak genişliğinden parmak geçmeli bir kutunun 5 veya 6 plakasını oluşturun. Plakalar telafi edilmiş kapalı konturlardır; üst üste binmeden yerleştirilir, NEST ve DXF dışa aktarma için hazırdır.",
       "keywords": [
         "kutu",
+        "box maker",
+        "kutu oluşturucu",
+        "laserbox",
         "parmak geçme",
         "parmak",
         "fingerbox",

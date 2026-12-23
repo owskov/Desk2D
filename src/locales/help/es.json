@@ -935,6 +935,9 @@
       "summary": "Cree las 5 o 6 placas de una caja con uniones de dedos a partir de su medida interior o exterior, el espesor del material, el ancho de corte (kerf) y el ancho de dedo. Las placas son contornos cerrados y compensados, dispuestos sin solaparse y listos para NEST y exportar a DXF.",
       "keywords": [
         "caja",
+        "box maker",
+        "generador cajas",
+        "laserbox",
         "unión de dedos",
         "dedo",
         "fingerbox",

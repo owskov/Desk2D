@@ -25,8 +25,9 @@ import { useUiI18n } from './UiLanguageContext';
 
 export const FINGER_BOX_DRAFT_KEY = 'FINGERBOX';
 
-/** Last values used in this session, so the next box starts from the previous one. */
-let lastParams: FingerBoxParams | null = null;
+/** Last values used in this session, so the next box starts from the previous one (only in the same drawing units:
+ *  100 mm must not reappear as 100 in after a unit switch — a drawing in other units starts from its own defaults). */
+let lastParams: { params: FingerBoxParams; units: CadDocument['settings']['units'] } | null = null;
 
 interface Props {
   doc: CadDocument;
@@ -40,7 +41,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
   const { tr, trFmt } = useUiI18n();
   const units = doc.settings.units;
   const draft = useDialogDraft<{ params: FingerBoxParams }>(FINGER_BOX_DRAFT_KEY);
-  const [params, setParams] = useState<FingerBoxParams>(() => draft.params ?? lastParams ?? defaultFingerBoxParams(units));
+  const [params, setParams] = useState<FingerBoxParams>(() => draft.params ?? (lastParams?.units === units ? lastParams.params : null) ?? defaultFingerBoxParams(units));
   const [placeError, setPlaceError] = useState('');
   const fieldRefs = useRef<Partial<Record<FingerBoxField, HTMLInputElement | null>>>({});
   const result = useMemo(() => buildFingerBox(params, units), [params, units]);
@@ -77,7 +78,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       case 'kerf-too-wide': return trFmt('Kerf is too wide for {finger} {unit} fingers — the slots would close. Use a kerf below {max} {unit} or wider fingers.', { finger: v('finger'), max: v('max'), unit: units });
       case 'too-many-fingers': return trFmt('Finger width is very small: that gives {count} fingers on one edge. Use at least {min} {unit}.', { count: i.values.count ?? 0, min: v('min'), unit: units });
       case 'fingers-narrow': return trFmt('Fingers are {finger} {unit} wide — narrower than the {thickness} {unit} material, so they may break. A finger width of about 2–3 × the material is common.', { finger: v('finger'), thickness: v('thickness'), unit: units });
-      case 'kerf-large': return trFmt('A kerf of {kerf} {unit} is unusually large for a laser (typical is 0.05–{typicalMax} {unit}). Check it with a test cut.', { kerf: v('kerf'), typicalMax: v('typicalMax'), unit: units });
+      case 'kerf-large': return trFmt('A kerf of {kerf} {unit} is unusually large for a laser (typical is {typicalMin}–{typicalMax} {unit}). Check it with a test cut.', { kerf: v('kerf'), typicalMin: v('typicalMin'), typicalMax: v('typicalMax'), unit: units });
     }
   };
 
@@ -108,7 +109,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       setPlaceError(tr('The current layer is hidden, frozen or locked. Make a visible, unlocked layer current (Layers panel), then try again.'));
       return;
     }
-    lastParams = params;
+    lastParams = { params, units };
     onStartPlaceEntities({
       label: 'FINGERBOX',
       entities,
@@ -147,6 +148,10 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
     </label>
   );
 
+  // Plate names are sized in drawing units, so they must fit the plate in any unit system and language:
+  // at most ~70 % of the plate width (≈0.6 em per character) and a quarter of its height.
+  const plateLabelSize = (w: number, h: number, name: string) => Math.max(Math.min(h * 0.25, (w * 0.7) / (0.6 * Math.max(name.length, 1))), Math.min(w, h) * 0.02);
+
   // Preview: all plates as they will be cut, scaled into the SVG box (y flipped: CAD y up).
   const preview = useMemo(() => {
     if (!result.ok) return null;
@@ -157,7 +162,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
       paths: result.plates.map((p) => {
         const pts = plateCutPathAt(p);
         const d = pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(3)} ${(H - q.y).toFixed(3)}`).join(' ') + ' Z';
-        return { id: p.id, d, cx: p.origin.x + p.width / 2, cy: H - (p.origin.y + p.height / 2), size: Math.min(p.width, p.height) };
+        return { id: p.id, d, cx: p.origin.x + p.width / 2, cy: H - (p.origin.y + p.height / 2), w: p.width, h: p.height };
       }),
     };
   }, [result]);
@@ -193,7 +198,7 @@ export const FingerBoxDialog: React.FC<Props> = ({ doc, onClose, onStartPlaceEnt
               {preview.paths.map((p) => (
                 <g key={p.id}>
                   <path d={p.d} className="fbox-plate" vectorEffect="non-scaling-stroke" />
-                  <text x={p.cx} y={p.cy} className="fbox-plate-label" fontSize={Math.max(p.size * 0.16, 1)} textAnchor="middle" dominantBaseline="middle">{plateName(p.id)}</text>
+                  <text x={p.cx} y={p.cy} className="fbox-plate-label" fontSize={plateLabelSize(p.w, p.h, plateName(p.id))} textAnchor="middle" dominantBaseline="middle">{plateName(p.id)}</text>
                 </g>
               ))}
             </svg>

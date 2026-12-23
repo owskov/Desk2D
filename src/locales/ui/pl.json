@@ -4371,7 +4371,7 @@
   "Kerf is too wide for {finger} {unit} fingers — the slots would close. Use a kerf below {max} {unit} or wider fingers.": "Szerokość cięcia jest za duża dla zębów {finger} {unit} — wpusty by się zamknęły. Użyj mniej niż {max} {unit} lub szerszych zębów.",
   "Finger width is very small: that gives {count} fingers on one edge. Use at least {min} {unit}.": "Szerokość zęba jest bardzo mała: daje to {count} zębów na jednej krawędzi. Użyj co najmniej {min} {unit}.",
   "Fingers are {finger} {unit} wide — narrower than the {thickness} {unit} material, so they may break. A finger width of about 2–3 × the material is common.": "Zęby mają {finger} {unit} — mniej niż materiał {thickness} {unit}, więc mogą pękać. Zwykle stosuje się ok. 2–3 × grubość.",
-  "A kerf of {kerf} {unit} is unusually large for a laser (typical is 0.05–{typicalMax} {unit}). Check it with a test cut.": "Szerokość cięcia {kerf} {unit} jest nietypowo duża dla lasera (zwykle 0,05–{typicalMax} {unit}). Sprawdź ją cięciem próbnym.",
+  "A kerf of {kerf} {unit} is unusually large for a laser (typical is {typicalMin}–{typicalMax} {unit}). Check it with a test cut.": "Szerokość cięcia {kerf} {unit} jest nietypowo duża dla lasera (zwykle {typicalMin}–{typicalMax} {unit}). Sprawdź ją cięciem próbnym.",
   "Fix the highlighted value first — the message under the preview says what to change.": "Najpierw popraw wyróżnioną wartość — komunikat pod podglądem mówi, co zmienić.",
   "The current layer is hidden, frozen or locked. Make a visible, unlocked layer current (Layers panel), then try again.": "Bieżąca warstwa jest ukryta, zamrożona lub zablokowana. Ustaw jako bieżącą widoczną, odblokowaną warstwę (panel Warstwy) i spróbuj ponownie.",
   "boxPlate::Bottom": "Dno",

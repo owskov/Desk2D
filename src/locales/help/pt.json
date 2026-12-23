@@ -955,6 +955,9 @@
       "summary": "Crie as 5 ou 6 placas de uma caixa com encaixes de dentes a partir da medida interna ou externa, espessura do material, largura do corte (kerf) e largura do dente. As placas são contornos fechados e compensados, dispostos sem sobreposição e prontos para NEST e exportação DXF.",
       "keywords": [
         "caixa",
+        "box maker",
+        "gerador caixas",
+        "laserbox",
         "encaixe de dentes",
         "dente",
         "fingerbox",

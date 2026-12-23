@@ -51,6 +51,21 @@ async function runWorkflow(ctx, page) {
     const v = ents.flatMap((e) => e.vertices);
     return { minX: Math.min(...v.map((p) => p.x)), minY: Math.min(...v.map((p) => p.y)), maxX: Math.max(...v.map((p) => p.x)), maxY: Math.max(...v.map((p) => p.y)) };
   };
+  // Every plate name must sit inside its own plate and never overlap another name (User Test r1 B1).
+  const labelsFit = () => page.evaluate(() => {
+    const groups = [...document.querySelectorAll('.modal-card .fbox-preview svg g')];
+    const boxes = groups.map((g) => ({ plate: g.querySelector('path').getBBox(), label: g.querySelector('text').getBBox(), name: g.querySelector('text').textContent }));
+    const bad = [];
+    for (const b of boxes) {
+      const tol = 1e-6 * Math.max(b.plate.width, b.plate.height);
+      if (b.label.x < b.plate.x - tol || b.label.y < b.plate.y - tol || b.label.x + b.label.width > b.plate.x + b.plate.width + tol || b.label.y + b.label.height > b.plate.y + b.plate.height + tol) bad.push(`${b.name} outside its plate`);
+    }
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i].label, c = boxes[j].label;
+      if (a.x < c.x + c.width && c.x < a.x + a.width && a.y < c.y + c.height && c.y < a.y + a.height) bad.push(`${boxes[i].name} overlaps ${boxes[j].name}`);
+    }
+    return { count: boxes.length, bad };
+  });
   const clicks = {};
 
   await startBlankViaRibbon(page);
@@ -216,10 +231,37 @@ async function runWorkflow(ctx, page) {
     await page.waitForFunction(() => document.querySelectorAll('.modal-card .fbox-plate').length === 6, null, { timeout: 4000 });
     const plateLabels = (await dialog().locator('.fbox-plate-label').allTextContents()).join(',');
     assert(/Bund/.test(plateLabels) && /Låg/.test(plateLabels), `Danish plate labels missing: ${plateLabels}`);
+    const daFit = await labelsFit();
+    assert(daFit.count === 6 && daFit.bad.length === 0, `Danish plate labels do not fit: ${daFit.bad.join('; ')}`);
     await page.keyboard.press('Escape');
     await waitForNoModal();
     await submitCli(page, 'LANGUAGE en');
     return 'Danish: "Æske med fingersamlinger (laser / CNC)", Materialetykkelse, Fingerbredde, plates Bund/Låg';
+  });
+
+  // 8. Inch drawing: starts from inch defaults (not 100 mm values as 100 in), labels fit small plates,
+  //    and the kerf warning names a typical range in inches (User Test r1 B1/B2).
+  await recordStep('FINGERBOX inches', 'UNITSWITCH in -> Output -> Box Maker', 'Imperial drawing', async () => {
+    await submitCli(page, 'UNITSWITCH');
+    await submitCli(page, 'in');
+    await page.keyboard.press('Escape');
+    assert((await getActiveDoc(page)).settings.units === 'in', 'UNITSWITCH did not switch the drawing to inches');
+    await openBoxMaker();
+    const w0 = await field(/^Width \(X\) \(in\)/).inputValue();
+    assert(w0 === '4', `Inch drawing should start from the 4 in default width, got "${w0}"`);
+    await field(/^Kerf/).fill('0.05');
+    await page.waitForSelector('.modal-card .fbox-warning', { timeout: 3000 });
+    const warn = (await dialog().locator('.fbox-warning').allTextContents()).join(' | ');
+    assert(/typical is 0\.002–0\.0118 in/.test(warn), `Kerf warning range not in inches: "${warn}"`);
+    const fit = await labelsFit();
+    assert(fit.count === 6 && fit.bad.length === 0, `Inch plate labels do not fit: ${fit.bad.join('; ')}`);
+    await screenshot('FINGERBOX inches dialog');
+    await dialog().locator('[data-cancel]').click();
+    await waitForNoModal();
+    await submitCli(page, 'UNITSWITCH');
+    await submitCli(page, 'mm');
+    await page.keyboard.press('Escape');
+    return 'Inch drawing: dialog starts at 4 × 3 × 2 in, plate labels fit inside their plates, kerf 0.05 in warns "typical is 0.002–0.0118 in"';
   });
 
   await page.keyboard.press('Escape');

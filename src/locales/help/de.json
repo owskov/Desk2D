@@ -985,6 +985,9 @@
       "summary": "Erzeugen Sie die 5 oder 6 Platten einer Box mit Fingerzinken aus Innen- oder Außenmaß, Materialstärke, Schnittspalt (Kerf) und Zinkenbreite. Die Platten sind geschlossene, kerf-kompensierte Konturen, überlappungsfrei angeordnet und bereit für NEST und DXF-Export.",
       "keywords": [
         "box",
+        "box maker",
+        "box-generator",
+        "laserbox",
         "kiste",
         "fingerzinken",
         "zinken",

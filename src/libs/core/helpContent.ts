@@ -661,7 +661,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
     title: 'Finger-Joint Box for Laser & CNC (FINGERBOX)',
     summary: 'Make the 5 or 6 plates of a finger-joint box from its inside or outside size, material thickness, kerf and finger width. The plates are closed, kerf-compensated outlines, laid out without overlap and ready for NEST and DXF export.',
-    keywords: ['box', 'finger joint', 'finger', 'fingerbox', 'boxgen', 'laser', 'cnc', 'kerf', 'plywood', 'mdf', 'tab', 'slot', 'joint', 'lid'],
+    keywords: ['box', 'box maker', 'finger joint', 'finger', 'fingerbox', 'boxgen', 'laserbox', 'laser', 'cnc', 'kerf', 'plywood', 'mdf', 'tab', 'slot', 'joint', 'lid'],
     steps: [
       'Open Output -> Box Maker (or type FINGERBOX / BOXGEN).',
       'Choose whether the size is the inside size (the space in the box) or the outside size, and enter width (X), depth (Y) and height (Z).',

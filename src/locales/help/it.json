@@ -926,6 +926,9 @@
       "summary": "Crea i 5 o 6 pannelli di una scatola con giunti a pettine dalla misura interna o esterna, dallo spessore del materiale, dalla larghezza di taglio (kerf) e dei denti. I pannelli sono contorni chiusi e compensati, disposti senza sovrapposizioni e pronti per NEST ed esportazione DXF.",
       "keywords": [
         "scatola",
+        "box maker",
+        "generatore scatole",
+        "laserbox",
         "giunto a pettine",
         "dente",
         "fingerbox",

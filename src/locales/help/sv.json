@@ -967,6 +967,9 @@
       "summary": "Skapa de 5 eller 6 skivorna till en låda med fingerskarvar utifrån inner- eller yttermått, materialtjocklek, snittbredd (kerf) och fingerbredd. Skivorna är slutna, kompenserade konturer, utlagda utan överlapp och klara för NEST och DXF-export.",
       "keywords": [
         "låda",
+        "box maker",
+        "lådgenerator",
+        "laserbox",
         "fingerskarv",
         "finger",
         "fingerbox",

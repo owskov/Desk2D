@@ -992,6 +992,9 @@
       "summary": "Maak de 5 of 6 platen van een doos met vingerverbindingen op basis van de binnen- of buitenmaat, materiaaldikte, snedebreedte (kerf) en vingerbreedte. De platen zijn gesloten, gecompenseerde contouren, zonder overlap neergelegd en klaar voor NEST en DXF-export.",
       "keywords": [
         "doos",
+        "box maker",
+        "dozengenerator",
+        "laserbox",
         "vingerverbinding",
         "vinger",
         "fingerbox",

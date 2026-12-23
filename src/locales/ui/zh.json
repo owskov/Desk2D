@@ -4417,7 +4417,7 @@
   "Kerf is too wide for {finger} {unit} fingers — the slots would close. Use a kerf below {max} {unit} or wider fingers.": "对于 {finger} {unit} 的指榫，切缝太宽——榫槽会闭合。请使用小于 {max} {unit} 的切缝或更宽的指榫。",
   "Finger width is very small: that gives {count} fingers on one edge. Use at least {min} {unit}.": "指榫宽度太小：一条边上会有 {count} 个指榫。请至少使用 {min} {unit}。",
   "Fingers are {finger} {unit} wide — narrower than the {thickness} {unit} material, so they may break. A finger width of about 2–3 × the material is common.": "指榫宽 {finger} {unit}，窄于 {thickness} {unit} 的材料，可能断裂。常用宽度约为材料厚度的 2–3 倍。",
-  "A kerf of {kerf} {unit} is unusually large for a laser (typical is 0.05–{typicalMax} {unit}). Check it with a test cut.": "{kerf} {unit} 的切缝对激光来说异常大（通常为 0.05–{typicalMax} {unit}）。请用试切检查。",
+  "A kerf of {kerf} {unit} is unusually large for a laser (typical is {typicalMin}–{typicalMax} {unit}). Check it with a test cut.": "{kerf} {unit} 的切缝对激光来说异常大（通常为 {typicalMin}–{typicalMax} {unit}）。请用试切检查。",
   "Fix the highlighted value first — the message under the preview says what to change.": "请先修正高亮的值——预览下方的提示说明了需要更改的内容。",
   "The current layer is hidden, frozen or locked. Make a visible, unlocked layer current (Layers panel), then try again.": "当前图层已隐藏、冻结或锁定。请将一个可见且未锁定的图层设为当前图层（图层面板），然后重试。",
   "boxPlate::Bottom": "底板",

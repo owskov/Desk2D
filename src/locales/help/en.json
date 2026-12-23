@@ -929,6 +929,8 @@
       "summary": "Make the 5 or 6 plates of a finger-joint box from its inside or outside size, material thickness, kerf and finger width. The plates are closed, kerf-compensated outlines, laid out without overlap and ready for NEST and DXF export.",
       "keywords": [
         "box",
+        "box maker",
+        "laserbox",
         "finger joint",
         "finger",
         "fingerbox",
