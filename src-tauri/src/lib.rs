@@ -6061,7 +6061,9 @@ mod tests {
 
     /// The test binary is never patched by the Tauri bundler, exactly like a dev build
     /// (`cargo run`, `tauri dev`, a bare target/release exe). Without a sure signal the
-    /// install kind must be `unknown`, never a guess such as `nsis`.
+    /// install kind must be `unknown`, never a guess such as `nsis`. Not on macOS: there
+    /// tauri-utils always reports `App` for the running binary, so it is always `macos`.
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn unpatched_binary_reports_unknown_bundle_kind() {
         if std::env::var_os("APPIMAGE").is_none() {
