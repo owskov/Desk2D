@@ -13,6 +13,7 @@ import {
   type FeatureGroupId,
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
+import { HELP_COMMAND_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
 import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
 
 export type HelpArticleCategory =
@@ -1284,6 +1285,9 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     articleIds: ['dxf-laser-cleanup'],
     requiresFeatures: ['dxf_laser_cleanup'],
   }),
+  // Command and task films kept in helpVideoCatalog.ts (in sync with website/content/youtube.json).
+  ...HELP_COMMAND_VIDEO_SPECS.map(makeVideo),
+  ...HELP_WORKFLOW_VIDEO_SPECS.map(makeVideo),
 ];
 
 export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
