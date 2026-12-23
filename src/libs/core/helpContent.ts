@@ -137,7 +137,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['start', 'overview', 'workspace', 'ribbon', 'ui', 'interface', 'beginner', 'intro', 'tabs', 'command line'],
     steps: [
       'Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.',
-      'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
+      'Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.',
       'Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.',
       'Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.',
       'Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.',
@@ -1201,7 +1201,7 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     slug: 'poweredit',
     category: 'editing',
     title: 'Clean Up a Supplier DXF with Power Edit Tools',
-    summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. Power Edit also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
+    summary: 'Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. The Power Edit tab also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.',
     duration: '1:18',
     langNote: 'Audio + subtitles in 9 languages',
     keywords: ['power edit', 'poweredit', 'calibrate', 'simplifycurves', 'slot', 'cleanup', 'supplier', 'dxf', 'video', 'youtube', 'tutorial'],
@@ -1425,7 +1425,7 @@ function adaptHelpLine(text: string, showPreviewFeatures: boolean): string {
   if (showPreviewFeatures) return text;
   const tabs = getVisibleRibbonTabs(false).map((t) => RIBBON_TAB_LABELS[t] ?? t);
   let out = text.replace(
-    /\(Home, Insert, Annotate, Parametric, View, Tools, Output\)/,
+    /\(Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output\)/,
     `(${tabs.join(', ')})`,
   );
   if (!isCommandVisibleInUi('ISOPLANE', false)) {
