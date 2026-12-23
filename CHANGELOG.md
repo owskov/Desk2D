@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- The developer test runner Vitest is upgraded from 3.2 to 5.1. This removes two critical and one moderate `npm audit` advisory in development-only dependencies (tinypool, @vitest/mocker). The app and its runtime dependencies are unchanged.
 ## [1.0.0-beta.36] - 2026-12-23
 
 ### Changed
