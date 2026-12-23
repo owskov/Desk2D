@@ -263,6 +263,7 @@ import {
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import { autosaveRevisionsOf, recordAutosavedRevisions, applyDrawingSave, canCloseSavedTabs, type DrawingSave } from '@core/tabSaveState';
 import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
+import { dwgOmittedText, duplicatePendingBlockText } from '@core/saveExportText';
 import {
   BatchExportFormat,
   BatchPdfConfig,
@@ -4372,7 +4373,7 @@ export const App: React.FC = () => {
             ? `Download started for “${fileName}”.`
             : trBi('Exported DWG copy · ', 'DWG-kopi gemt · ', uiLang) + fileName;
           const omitted = omittedCount > 0
-            ? [trBi(`DWG omits ${omittedCount} hidden object(s).`, `DWG-kopien udelader ${omittedCount} skjulte objekter.`, uiLang)]
+            ? [dwgOmittedText(omittedCount, uiLang)]
             : [];
           appendLogs([status, ...omitted, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           setFileNotice(warning || null);
@@ -5015,11 +5016,7 @@ export const App: React.FC = () => {
         // The copy is made from the drawing as it was before BEDIT: say so instead of dropping the block edit silently.
         ...(pendingBlock ? [`DUPLICATETAB: The copy excludes the unsaved edit of block "${pendingBlock}". Save the block (BSAVE), then duplicate again.`] : []),
       ]);
-      if (pendingBlock) setFileNotice(trBi(
-        `The copy does not include the unsaved edit of block "${pendingBlock}". Save the block (BSAVE), then duplicate again.`,
-        `Kopien er uden den ugemte ændring af blokken "${pendingBlock}". Gem blokken (BSAVE), og kopiér igen.`,
-        uiLang,
-      ));
+      if (pendingBlock) setFileNotice(duplicatePendingBlockText(pendingBlock, uiLang));
     },
     [safeIdx, defaultDrawingFormat, clearAllCommands, appendLogs, uiLang],
   );
