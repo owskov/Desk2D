@@ -100,15 +100,22 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
   en: {
     autoNone: 'No new constraints needed — the selection is already described (or nothing lines up exactly).',
     autoConflict: 'The found constraints conflict with existing constraints; nothing was added.',
-    autoApplied: 'Added {n} constraint(s) and solved ({implied} implied/duplicate ones skipped).',
+    autoApplied: 'Added {n} constraints and solved ({implied} implied/duplicate ones skipped).',
+    'autoApplied#n1': 'Added 1 constraint and solved ({implied} implied/duplicate ones skipped).',
     autoFloatingRounds:
-      '{n} circle(s) are not tied to the outline — Auto Constrain never guesses positions. Use Horizontal/Vertical Distance from an edge to the centre.',
+      '{n} circles are not tied to the outline — Auto Constrain never guesses positions. Use Horizontal/Vertical Distance from an edge to the centre.',
+    'autoFloatingRounds#n1':
+      '1 circle is not tied to the outline — Auto Constrain never guesses positions. Use Horizontal/Vertical Distance from an edge to the centre.',
     delPrompt:
       'DELCONSTRAINT: Click the objects whose constraints you want to remove (Enter when done) — or type ALL to delete all {n} constraints:',
     delNothing: 'DELCONSTRAINT: The drawing has no constraints.',
     delAllConfirmPrompt: 'DELCONSTRAINT: Delete ALL {n} constraints in the drawing? Type YES to confirm (Enter/Esc cancels):',
     delAllDone: 'DELCONSTRAINT: Deleted all {n} constraints (Ctrl+Z restores them).',
-    delSome: 'DELCONSTRAINT: Removed {n} constraint(s) from {m} object(s).',
+    'delAllDone#n1': 'DELCONSTRAINT: Deleted the only constraint (Ctrl+Z restores it).',
+    delSome: 'DELCONSTRAINT: Removed {n} constraints from {m} objects.',
+    'delSome#n1': 'DELCONSTRAINT: Removed 1 constraint from {m} objects.',
+    'delSome#m1': 'DELCONSTRAINT: Removed {n} constraints from 1 object.',
+    'delSome#n1m1': 'DELCONSTRAINT: Removed 1 constraint from 1 object.',
     delNone: 'DELCONSTRAINT: The selected objects have no constraints.',
     delCancelled: 'DELCONSTRAINT: Cancelled — nothing deleted.',
     conflictWith: 'Cannot satisfy this together with: {list}.',
@@ -145,7 +152,8 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     needEdge: '"{kind}" requires a Line or Polyline (you picked: {type}).',
     needEdgeOrRound: '"{kind}" requires lines, polylines, circles or arcs (you picked: {type}).',
     cannotApply: '"{kind}" cannot be applied to {type}.',
-    needCount: '"{kind}" needs at least {n} object(s).',
+    needCount: '"{kind}" needs at least {n} objects.',
+    'needCount#n1': '"{kind}" needs at least 1 object.',
     symAxis: 'The symmetry axis (3rd object) must be a line or polyline (you picked: {type}).',
     singleDist: '"{kind}" on one object needs a line, arc or polyline — or pick 2 objects.',
     equalMix: '"Equal" needs two circles/arcs or two lines — not a mix.',
@@ -159,7 +167,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     needValue: 'Type a value, a variable or a formula for this dimension.',
     valueUpdated: 'Updated {what} to {v} and solved.',
     removedOne: 'Removed "{what}".',
-    duplicateRule: '{what} already exists on these object(s).',
+    duplicateRule: '{what} already exists on the picked objects.',
     fixKept: 'The object was kept in place: it is locked with Fix.',
     peditPick: 'PEDIT: Select a polyline on the drawing.',
     peditReverse: 'Reverse',
@@ -169,7 +177,8 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     resolveAll: 'Re-solved: {ok}/{total} constraints satisfied.',
     collapseRejected: 'Edit rejected: constrained geometry cannot collapse to zero length or radius.',
     editRejected: 'Edit rejected: constrained geometry could not be satisfied.',
-    budgetSkipped: ' ({n} candidate(s) skipped after solve budget)',
+    budgetSkipped: ' ({n} candidates skipped after solve budget)',
+    'budgetSkipped#n1': ' (1 candidate skipped after solve budget)',
     pickTarget: '{label}: click {target} on the drawing ({n}/{min}):',
     pickReady: '{label}: {n} object(s) picked — click {target} or press Enter to apply:',
     tOnly: 'the object',
@@ -184,7 +193,8 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     pickAgain: '{label}: already picked — click another object.',
     pickInvalid: '{label}: {reason} Pick another object.',
     pickedType: '{label}: picked a {type}.',
-    pickApplied: '{label}: added to {n} object(s) and solved.',
+    pickApplied: '{label}: added to {n} objects and solved.',
+    'pickApplied#n1': '{label}: added to 1 object and solved.',
     pickHelp: 'Click the objects on the drawing; Enter applies, Esc cancels.',
     pickCancelled: 'Cancelled — drawing unchanged.',
     pickModel: 'Switch to Model Space before adding constraints.',
@@ -222,15 +232,22 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
   da: {
     autoNone: 'Ingen nye bindinger nødvendige — markeringen er allerede beskrevet (eller intet flugter præcist).',
     autoConflict: 'De fundne bindinger er i konflikt med eksisterende bindinger; intet blev tilføjet.',
-    autoApplied: 'Tilføjede {n} binding(er) og regnede om ({implied} overflødige/dubletter sprunget over).',
+    autoApplied: 'Tilføjede {n} bindinger og regnede om ({implied} overflødige/dubletter sprunget over).',
+    'autoApplied#n1': 'Tilføjede 1 binding og regnede om ({implied} overflødige/dubletter sprunget over).',
     autoFloatingRounds:
-      '{n} cirkel/cirkler er ikke bundet til omridset — Auto-bind gætter aldrig positioner. Brug Vandret/Lodret afstand fra en kant til centrum.',
+      '{n} cirkler er ikke bundet til omridset — Auto-bind gætter aldrig positioner. Brug Vandret/Lodret afstand fra en kant til centrum.',
+    'autoFloatingRounds#n1':
+      '1 cirkel er ikke bundet til omridset — Auto-bind gætter aldrig positioner. Brug Vandret/Lodret afstand fra en kant til centrum.',
     delPrompt:
       'DELCONSTRAINT: Klik på de objekter, hvis bindinger skal fjernes (Enter når du er færdig) — eller skriv ALLE for at slette alle {n} bindinger:',
     delNothing: 'DELCONSTRAINT: Tegningen har ingen bindinger.',
     delAllConfirmPrompt: 'DELCONSTRAINT: Slet ALLE {n} bindinger i tegningen? Skriv JA for at bekræfte (Enter/Esc fortryder):',
     delAllDone: 'DELCONSTRAINT: Slettede alle {n} bindinger (Ctrl+Z henter dem igen).',
-    delSome: 'DELCONSTRAINT: Fjernede {n} binding(er) fra {m} objekt(er).',
+    'delAllDone#n1': 'DELCONSTRAINT: Slettede den eneste binding (Ctrl+Z henter den igen).',
+    delSome: 'DELCONSTRAINT: Fjernede {n} bindinger fra {m} objekter.',
+    'delSome#n1': 'DELCONSTRAINT: Fjernede 1 binding fra {m} objekter.',
+    'delSome#m1': 'DELCONSTRAINT: Fjernede {n} bindinger fra 1 objekt.',
+    'delSome#n1m1': 'DELCONSTRAINT: Fjernede 1 binding fra 1 objekt.',
     delNone: 'DELCONSTRAINT: De valgte objekter har ingen bindinger.',
     delCancelled: 'DELCONSTRAINT: Fortrudt — intet slettet.',
     conflictWith: 'Kan ikke opfyldes sammen med: {list}.',
@@ -267,7 +284,8 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     needEdge: '"{kind}" kræver en linje eller polylinje (du valgte: {type}).',
     needEdgeOrRound: '"{kind}" kræver linjer, polylinjer, cirkler eller buer (du valgte: {type}).',
     cannotApply: '"{kind}" kan ikke bruges på {type}.',
-    needCount: '"{kind}" kræver mindst {n} objekt(er).',
+    needCount: '"{kind}" kræver mindst {n} objekter.',
+    'needCount#n1': '"{kind}" kræver mindst 1 objekt.',
     symAxis: 'Symmetriaksen (3. objekt) skal være en linje eller polylinje (du valgte: {type}).',
     singleDist: '"{kind}" på ét objekt kræver en linje, bue eller polylinje — eller vælg 2 objekter.',
     equalMix: '"Lige store" kræver to cirkler/buer eller to linjer — ikke en blanding.',
@@ -281,7 +299,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     needValue: 'Skriv en værdi, en variabel eller en formel for dette mål.',
     valueUpdated: 'Ændrede {what} til {v} og regnede om.',
     removedOne: 'Fjernede "{what}".',
-    duplicateRule: '{what} findes allerede på de(t) valgte objekt(er).',
+    duplicateRule: '{what} findes allerede på de valgte objekter.',
     fixKept: 'Objektet blev holdt på plads: det er låst med Fix.',
     peditPick: 'PEDIT: Vælg en polylinje på tegningen.',
     peditReverse: 'Vend retning',
@@ -292,6 +310,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     collapseRejected: 'Ændringen er afvist: bundet geometri må ikke klappe sammen til længde eller radius 0.',
     editRejected: 'Ændringen er afvist: bindingerne kunne ikke opfyldes.',
     budgetSkipped: ' ({n} forslag sprunget over pga. tidsgrænsen)',
+    'budgetSkipped#n1': ' (1 forslag sprunget over pga. tidsgrænsen)',
     pickTarget: '{label}: klik på {target} på tegningen ({n}/{min}):',
     pickReady: '{label}: {n} objekt(er) valgt — klik på {target} eller tryk Enter for at anvende:',
     tOnly: 'objektet',
@@ -306,7 +325,8 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     pickAgain: '{label}: allerede valgt — klik på et andet objekt.',
     pickInvalid: '{label}: {reason} Vælg et andet objekt.',
     pickedType: '{label}: valgte en {type}.',
-    pickApplied: '{label}: tilføjet på {n} objekt(er) og regnet om.',
+    pickApplied: '{label}: tilføjet på {n} objekter og regnet om.',
+    'pickApplied#n1': '{label}: tilføjet på 1 objekt og regnet om.',
     pickHelp: 'Klik på objekterne på tegningen; Enter anvender, Esc fortryder.',
     pickCancelled: 'Fortrudt — tegningen er uændret.',
     pickModel: 'Skift til modelrummet før du tilføjer bindinger.',
@@ -347,8 +367,20 @@ export function paramLang(lang?: AppLanguage): AppLanguage {
   return lang ?? readAppLanguage();
 }
 
-export function paramMsg(key: string, vars?: Record<string, string | number>, lang?: AppLanguage): string {
+/**
+ * The singular variant of a message when its count is 1 (oversaet-rest-kommandoer-01): `key#n1` for {n} = 1,
+ * `key#m1` for {m} = 1 and `key#n1m1` for both. Without such a variant the message itself is used.
+ */
+function countedKey(key: string, vars?: Record<string, string | number>): string {
+  if (!vars) return key;
+  const ones = ['n', 'm'].filter((name) => vars[name] !== undefined && Number(vars[name]) === 1);
+  const variant = ones.length ? `${key}#${ones.map((name) => `${name}1`).join('')}` : '';
+  return variant && MESSAGES.en[variant] ? variant : key;
+}
+
+export function paramMsg(messageKey: string, vars?: Record<string, string | number>, lang?: AppLanguage): string {
   const l = paramLang(lang);
+  const key = countedKey(messageKey, vars);
   const enBase = MESSAGES.en[key] ?? key;
   let text: string;
   if (l === 'en') {

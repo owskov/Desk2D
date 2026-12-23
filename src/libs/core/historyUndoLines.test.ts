@@ -288,7 +288,7 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   // Ratchet (#308): the history lines the other source files write (App, v3/v4/v5 commands, blocks, sheets …) that
   // German still shows in English. Lines translated when they are written (trFmt/trBi) count as done. Lower the
   // number when you translate more; it must never grow.
-  const REMAINING_ENGLISH = 612;
+  const REMAINING_ENGLISH = 186;
   it('does not add English history lines outside the command runner', () => {
     const lines = new Set(sourceFiles.filter(({ file }) => file !== 'engine/commandRunner.ts')
       .flatMap(({ text }) => text.split(/\blogs:\s*\[|appendLogs\(\[|writeLogs\(\[/).slice(1))

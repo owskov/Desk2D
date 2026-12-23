@@ -67,10 +67,20 @@ import {
   startSymbolDomainCommand,
 } from './symbolDomainCommands';
 import { tryComputeCamPreview, tryHandleCamCommandInput, tryHandleCamCommandPoint, tryStartCamCommand } from './camCommands';
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 /**
  * Start any Desk2D v4.0 command (FR-001 – FR-046). Returns `null` if handled by core/v3 runners.
  */
+
+/** The warning of updateAssociativeArray as a UI-language part (the count stays as a value). */
+function arrayWarningText(warning: string): HistoryText {
+  const attached = /^(\d+) dimension\(s\) or hatch\(es\) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed\.$/.exec(warning);
+  if (!attached) return historyPart(warning);
+  return historyCount(Number(attached[1]),
+    '1 dimension or hatch was attached to a copy that this update removes; it keeps its shape, and its link to that copy was removed.',
+    '{count} dimensions or hatches were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.');
+}
 export function tryStartV4Command(
   cmd: string,
   doc: CadDocument,
@@ -95,7 +105,7 @@ export function tryStartV4Command(
           numbers: [doc.settings.offsetDist],
           mode: 'NONE',
         },
-        logs: [`SYMOFFSET: Offsets to BOTH sides at ${doc.settings.offsetDist}. Type a distance, pick Line Caps / Arc Caps / Open, then click lines; Enter or Esc finishes.`],
+        logs: [historyLine('SYMOFFSET: Offsets to BOTH sides at {distance}. Type a distance, pick Line Caps / Arc Caps / Open, then click lines; Enter or Esc finishes.', { distance: doc.settings.offsetDist })],
       };
 
     // --- FR-002: Midpoint Line ---
@@ -127,7 +137,7 @@ export function tryStartV4Command(
           numbers: [doc.settings.slotWidth ?? (doc.settings.mlineWidth || 10)],
           mode: 'STRAIGHT',
         },
-        logs: [`SLOT: Width is ${doc.settings.slotWidth ?? (doc.settings.mlineWidth || 10)} (type W to change). Pick the first center, then the second center; type A for a curved arc slot.`],
+        logs: [historyLine('SLOT: Width is {width} (type W to change). Pick the first center, then the second center; type A for a curved arc slot.', { width: doc.settings.slotWidth ?? (doc.settings.mlineWidth || 10) })],
       };
 
     case 'SLOTEQUAL': {
@@ -297,7 +307,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, persistentSelection: next } }),
-        logs: [`PERSISTSEL: Rhino-style persistent selection is now ${next ? 'ON' : 'OFF'}.`],
+        logs: [next ? 'PERSISTSEL: Rhino-style persistent selection is now ON.' : 'PERSISTSEL: Rhino-style persistent selection is now OFF.'],
       };
     }
 
@@ -307,7 +317,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         selection: new Set(ids),
-        logs: [`SELLAYER: Selected ${ids.length} object(s) on layer "${doc.currentLayer}".`],
+        logs: [historyLineCount(ids.length, 'SELLAYER: Selected 1 object on layer "{layer}".', 'SELLAYER: Selected {count} objects on layer "{layer}".', { layer: doc.currentLayer })],
       };
     }
     case 'SELOPENCRV': {
@@ -315,7 +325,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         selection: new Set(ids),
-        logs: [`SELOPENCRV: Selected ${ids.length} open curve(s).`],
+        logs: [historyLineCount(ids.length, 'SELOPENCRV: Selected 1 open curve.', 'SELOPENCRV: Selected {count} open curves.')],
       };
     }
     case 'SELCLOSED': {
@@ -323,7 +333,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         selection: new Set(ids),
-        logs: [`SELCLOSED: Selected ${ids.length} closed curve(s).`],
+        logs: [historyLineCount(ids.length, 'SELCLOSED: Selected 1 closed curve.', 'SELCLOSED: Selected {count} closed curves.')],
       };
     }
     case 'SELDUPLICATES': {
@@ -331,7 +341,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         selection: new Set(ids),
-        logs: [`SELDUPLICATES: Selected ${ids.length} duplicate object(s).`],
+        logs: [historyLineCount(ids.length, 'SELDUPLICATES: Selected 1 duplicate object.', 'SELDUPLICATES: Selected {count} duplicate objects.')],
       };
     }
     case 'SELZERO': {
@@ -339,7 +349,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         selection: new Set(ids),
-        logs: [`SELZERO: Selected ${ids.length} zero-length degenerate object(s).`],
+        logs: [historyLineCount(ids.length, 'SELZERO: Selected 1 zero-length degenerate object.', 'SELZERO: Selected {count} zero-length degenerate objects.')],
       };
     }
 
@@ -349,7 +359,7 @@ export function tryStartV4Command(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, granularUndo: next } }),
-        logs: [`GRANULARUNDO: Undo/Redo ${next ? 'preserves' : 'reverts'} camera, active layer & OSNAP.`],
+        logs: [next ? 'GRANULARUNDO: Undo/Redo preserves camera, active layer & OSNAP.' : 'GRANULARUNDO: Undo/Redo reverts camera, active layer & OSNAP.'],
       };
     }
 
@@ -376,10 +386,9 @@ export function tryStartV4Command(
         logs: [
           leaks.length === 0
             ? 'HATCHLEAKS: No open boundary endpoints detected — all contours are tightly closed.'
-            : `HATCHLEAKS: Found ${leaks.length} open boundary endpoint(s): ${leaks
-                .slice(0, 6)
-                .map((p) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`)
-                .join(', ')}${leaks.length > 6 ? ' ...' : ''}`,
+            : historyLineCount(leaks.length, 'HATCHLEAKS: Found 1 open boundary endpoint: {points}', 'HATCHLEAKS: Found {count} open boundary endpoints: {points}', {
+              points: `${leaks.slice(0, 6).map((p) => `(${p.x.toFixed(2)}, ${p.y.toFixed(2)})`).join(', ')}${leaks.length > 6 ? ' ...' : ''}`,
+            }),
         ],
       };
     }
@@ -392,14 +401,15 @@ export function tryStartV4Command(
         openDialog: 'styles',
         dialogTab: 'section',
         ...(selectedIds.size > 0 ? { selection: new Set(selectedIds) } : {}),
-        logs: [`SECTIONSTYLE: Section styles — ${selectedIds.size} object(s) selected for assignment.`],
+        logs: [historyLineCount(selectedIds.size,
+          'SECTIONSTYLE: Section styles — 1 object selected for assignment.', 'SECTIONSTYLE: Section styles — {count} objects selected for assignment.')],
       };
 
     // --- FR-019: Parametric DOF Analysis ---
     case 'DOFCHECK': {
       const dof = analyzeParametricDof(doc);
       if ((doc.constraints?.length ?? 0) === 0) {
-        return { nextState: null, logs: [`DOFCHECK: ${paramMsg('dofNone')}`] };
+        return { nextState: null, logs: [historyLine('DOFCHECK: {message}', { message: paramMsg('dofNone') })] };
       }
       // Name WHICH objects are under/over-defined and mark them on the canvas (DOF colours are switched on).
       const byId = new Map(doc.entities.map((e) => [e.id, e]));
@@ -533,7 +543,9 @@ export function tryStartV4Command(
         openDialog: 'aiToLaser',
         logs: [
           selectedIds.size > 0
-            ? `AILASER: Preparing ${selectedIds.size} selected object(s) in AI → Laser Studio — review before/after, then Apply or Save.`
+            ? historyLineCount(selectedIds.size,
+              'AILASER: Preparing 1 selected object in AI → Laser Studio — review before/after, then Apply or Save.',
+              'AILASER: Preparing {count} selected objects in AI → Laser Studio — review before/after, then Apply or Save.')
             : 'AILASER: Opened AI → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
       };
@@ -565,7 +577,10 @@ export function tryStartV4Command(
         nextState: null,
         docPatch: res.simplifiedCount > 0 ? (d) => simplifyImportedMicroSegments(d, ids, 0.05).doc : undefined,
         pushUndo: res.simplifiedCount > 0,
-        logs: [`SIMPLIFYCURVES: Simplified ${res.simplifiedCount} polyline(s), saved ${res.verticesSaved} micro-vertices.`],
+        logs: [historyLineCount(res.simplifiedCount,
+          'SIMPLIFYCURVES: Simplified 1 polyline, saved {vertices}.', 'SIMPLIFYCURVES: Simplified {count} polylines, saved {vertices}.', {
+            vertices: historyCount(res.verticesSaved, '1 micro-vertex', '{count} micro-vertices'),
+          })],
       };
     }
 
@@ -577,7 +592,9 @@ export function tryStartV4Command(
         openDialog: 'laserClean',
         logs: [
           selectedIds.size > 0
-            ? `LASERCLEAN: Cleaning ${selectedIds.size} selected object(s) — review before/after, then Apply or Save.`
+            ? historyLineCount(selectedIds.size,
+              'LASERCLEAN: Cleaning 1 selected object — review before/after, then Apply or Save.',
+              'LASERCLEAN: Cleaning {count} selected objects — review before/after, then Apply or Save.')
             : 'LASERCLEAN: Opened DXF Laser Cleanup — add files or review the current drawing, then Save.',
         ],
       };
@@ -603,7 +620,17 @@ export function tryStartV4Command(
         executed: true,
         openDialog: 'preflight',
         logs: [
-          `PREEXPORTAUDIT: ${n('database')} drawing error(s), ${n('zeroLength')} zero-length object(s), ${n('zDrift')} object(s) with height (Z), ${n('openEnds')} loose line end(s), ${n('dimOverlap')} overlapping dimension text(s), ${n('stackedBlocks')} stacked block copy/copies, ${n('hidden')} hidden or non-printing object(s).`,
+          historyLine('PREEXPORTAUDIT: {counts}.', {
+            counts: historyJoin([
+              historyCount(n('database'), '1 drawing error', '{count} drawing errors'),
+              historyCount(n('zeroLength'), '1 zero-length object', '{count} zero-length objects'),
+              historyCount(n('zDrift'), '1 object with height (Z)', '{count} objects with height (Z)'),
+              historyCount(n('openEnds'), '1 loose line end', '{count} loose line ends'),
+              historyCount(n('dimOverlap'), '1 overlapping dimension text', '{count} overlapping dimension texts'),
+              historyCount(n('stackedBlocks'), '1 stacked block copy', '{count} stacked block copies'),
+              historyCount(n('hidden'), '1 hidden or non-printing object', '{count} hidden or non-printing objects'),
+            ]),
+          }),
         ],
       };
     }
@@ -642,7 +669,9 @@ export function tryHandleV4CommandPoint(
         nextState: { ...state, prompt: symOffsetPrompt(distVal, state.mode, true) },
         docPatch: (d) => ({ ...d, entities: [...d.entities, ...created] }),
         pushUndo: true,
-        logs: [`SYMOFFSET: Created ${created.length} object(s) at ±${distVal}. Click another line, or press Enter / Esc to finish.`],
+        logs: [historyLineCount(created.length,
+          'SYMOFFSET: Created 1 object at ±{distance}. Click another line, or press Enter / Esc to finish.',
+          'SYMOFFSET: Created {count} objects at ±{distance}. Click another line, or press Enter / Esc to finish.', { distance: distVal })],
       };
     }
 
@@ -658,7 +687,7 @@ export function tryHandleV4CommandPoint(
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, line] }),
         pushUndo: true,
-        logs: [`MIDLINE: Created symmetric line (total length ${(dist(line.p1, line.p2)).toFixed(2)}).`],
+        logs: [historyLine('MIDLINE: Created symmetric line (total length {length}).', { length: (dist(line.p1, line.p2)).toFixed(2) })],
       };
     }
 
@@ -675,7 +704,7 @@ export function tryHandleV4CommandPoint(
         }
         if (state.step === 1) {
           if (!validSlotRadius(dist(state.points[0], worldPt), width)) {
-            return { nextState: state, logs: [`SLOT (Arc): Radius must exceed half slot width (${(width * 0.5).toFixed(2)}).`] };
+            return { nextState: state, logs: [historyLine('SLOT (Arc): Radius must exceed half slot width ({half}).', { half: (width * 0.5).toFixed(2) })] };
           }
           return {
             nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt: slotPrompt('ARC', width, 2) },
@@ -691,7 +720,7 @@ export function tryHandleV4CommandPoint(
           nextState: null,
           docPatch: (d) => ({ ...d, settings: { ...d.settings, slotWidth: width }, entities: [...d.entities, slot] }),
           pushUndo: true,
-          logs: [`SLOT: Created curved arc slot (R=${midRadius.toFixed(2)}, width ${width}).`],
+          logs: [historyLine('SLOT: Created curved arc slot (R={radius}, width {width}).', { radius: midRadius.toFixed(2), width })],
         };
       }
       if (state.step === 0) {
@@ -705,7 +734,7 @@ export function tryHandleV4CommandPoint(
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, slotWidth: width }, entities: [...d.entities, slot] }),
         pushUndo: true,
-        logs: [`SLOT: Created parametric slot (width ${width}).`],
+        logs: [historyLine('SLOT: Created parametric slot (width {width}).', { width })],
       };
     }
 
@@ -803,7 +832,9 @@ export function tryHandleV4CommandPoint(
         docPatch: check.stretchedCount > 0 ? (d) => multiWindowStretch(d, windows, delta).doc : undefined,
         pushUndo: check.stretchedCount > 0,
         selection: doc.settings.persistentSelection ? new Set(affectedIds) : new Set(),
-        logs: [`MSTRETCH: Stretched ${check.stretchedCount} object(s) across ${windows.length} window(s).`],
+        logs: [historyLineCount(check.stretchedCount, 'MSTRETCH: Stretched 1 object across {windows}.', 'MSTRETCH: Stretched {count} objects across {windows}.', {
+          windows: historyCount(windows.length, '1 window', '{count} windows'),
+        })],
       };
     }
 
@@ -869,14 +900,15 @@ export function tryHandleV4CommandInput(
       if (up === 'LINE' || up === 'ARC' || up === 'NONE') {
         return {
           nextState: { ...state, mode: up, prompt: symOffsetPrompt(curDist, up, false) },
-          logs: [`SYMOFFSET: Ends set to ${up === 'NONE' ? 'open' : up === 'LINE' ? 'straight caps' : 'round caps'}. Click the line to offset.`],
+          logs: [up === 'NONE' ? 'SYMOFFSET: Ends set to open. Click the line to offset.'
+            : up === 'LINE' ? 'SYMOFFSET: Ends set to straight caps. Click the line to offset.' : 'SYMOFFSET: Ends set to round caps. Click the line to offset.'],
         };
       }
       const val = Number(rawInput.trim());
       if (Number.isFinite(val) && val > 0) {
         return {
           nextState: { ...state, numbers: [val], prompt: symOffsetPrompt(val, state.mode, false) },
-          logs: [`SYMOFFSET: Distance set to ${val} to each side. Click the line to offset.`],
+          logs: [historyLine('SYMOFFSET: Distance set to {distance} to each side. Click the line to offset.', { distance: val })],
         };
       }
       return { nextState: null, logs: ['SYMOFFSET finished.'] };
@@ -910,7 +942,7 @@ export function tryHandleV4CommandInput(
         nextState: null,
         docPatch: check.updatedCount > 0 ? (d) => equalizeSlotEntities(d, ids, w).doc : undefined,
         pushUndo: check.updatedCount > 0,
-        logs: [`SLOTEQUAL: Equalized ${check.updatedCount} slot(s) to width ${w}.`],
+        logs: [historyLineCount(check.updatedCount, 'SLOTEQUAL: Equalized 1 slot to width {width}.', 'SLOTEQUAL: Equalized {count} slots to width {width}.', { width: w })],
       };
     }
 
@@ -933,7 +965,7 @@ export function tryHandleV4CommandInput(
         if (check.unchanged) {
           return {
             nextState: null,
-            logs: [`FILLETRAD: Fillet already has radius ${newR}.`],
+            logs: [historyLine('FILLETRAD: Fillet already has radius {radius}.', { radius: newR })],
           };
         }
         if (check.updated) {
@@ -951,7 +983,7 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: check.updated ? (d) => updateSmartFilletRadius(d, fid, newR, resolvePairFast).doc : undefined,
           pushUndo: check.updated,
-          logs: [check.updated ? `FILLETRAD: Updated smart fillet radius to ${newR}.` : 'FILLETRAD: Could not rebuild fillet with that radius.'],
+          logs: [check.updated ? historyLine('FILLETRAD: Updated smart fillet radius to {radius}.', { radius: newR }) : 'FILLETRAD: Could not rebuild fillet with that radius.'],
         };
       }
       return null;
@@ -982,8 +1014,9 @@ export function tryHandleV4CommandInput(
           docPatch: check.itemCount > 0 && !check.error ? (d) => updateAssociativeArray(d, arrayId, patch).doc : undefined,
           pushUndo: check.itemCount > 0 && !check.error,
           logs: [
-            check.error ? `ARRAYEDIT: ${check.error}` : `ARRAYEDIT: Updated the array (${check.itemCount} items).`,
-            ...(!check.error && check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : []),
+            check.error ? historyLine('ARRAYEDIT: {reason}', { reason: historyPart(check.error) })
+              : historyLineCount(check.itemCount, 'ARRAYEDIT: Updated the array (1 item).', 'ARRAYEDIT: Updated the array ({count} items).'),
+            ...(!check.error && check.warning ? [historyLine('ARRAYEDIT: Note — {warning}', { warning: arrayWarningText(check.warning) })] : []),
           ],
         };
       }
@@ -1032,7 +1065,7 @@ export function tryHandleV4CommandInput(
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, hatchGapTolerance: val } }),
-        logs: [`HPGAPTOL set to ${val}.`],
+        logs: [historyLine('HPGAPTOL set to {value}.', { value: val })],
       };
     }
 
@@ -1059,7 +1092,9 @@ export function tryHandleV4CommandInput(
         nextState: null,
         docPatch: check.numberedCount > 0 ? (d) => autoNumberEntities(d, ids, opts).doc : undefined,
         pushUndo: check.numberedCount > 0,
-        logs: [`TCOUNT: Numbered ${check.numberedCount} object(s): ${check.labels.slice(0, 6).join(', ')}${check.labels.length > 6 ? '...' : ''}`],
+        logs: [historyLineCount(check.numberedCount, 'TCOUNT: Numbered 1 object: {labels}', 'TCOUNT: Numbered {count} objects: {labels}', {
+          labels: `${check.labels.slice(0, 6).join(', ')}${check.labels.length > 6 ? '...' : ''}`,
+        })],
       };
     }
 
@@ -1071,7 +1106,8 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: (d) => wsIds.reduce((acc, id) => refreshLiveWorksheet(acc, id), d),
           pushUndo: true,
-          logs: [`WORKSHEET: Refreshed ${wsIds.length} Live Worksheet(s) from drawing geometry.`],
+          logs: [historyLineCount(wsIds.length,
+            'WORKSHEET: Refreshed 1 Live Worksheet from drawing geometry.', 'WORKSHEET: Refreshed {count} Live Worksheets from drawing geometry.')],
         };
       }
       if (up === 'EDIT' && state.entityIds?.[0]) {
@@ -1101,7 +1137,7 @@ export function tryHandleV4CommandInput(
           pushUndo: Boolean(check.updatedEntityId),
           logs: [
             check.updatedEntityId
-              ? `WORKSHEET: Updated bound entity ${check.updatedEntityId} and refreshed worksheet.`
+              ? historyLine('WORKSHEET: Updated bound entity {id} and refreshed worksheet.', { id: check.updatedEntityId })
               : 'WORKSHEET: Cell edit did not match an editable bound entity/column.',
           ],
         };
@@ -1119,7 +1155,7 @@ export function tryHandleV4CommandInput(
         nextState: null,
         docPatch: (d) => switchDocumentUnits(d, unit, true).doc,
         pushUndo: true,
-        logs: [`UNITSWITCH: Converted drawing to "${unit}" (scale factor ${check.scaleFactor.toFixed(5)}).`],
+        logs: [historyLine('UNITSWITCH: Converted drawing to "{unit}" (scale factor {factor}).', { unit, factor: check.scaleFactor.toFixed(5) })],
       };
     }
 
@@ -1131,7 +1167,7 @@ export function tryHandleV4CommandInput(
         const viewports = layout?.viewports ?? [];
         const idx = Math.floor(Number(rawInput.trim())) - 1;
         if (!layout || !Number.isInteger(idx) || idx < 0 || idx >= viewports.length) {
-          return { nextState: state, logs: [`VPLAYER: Enter a valid viewport index from 1 to ${viewports.length}.`] };
+          return { nextState: state, logs: [historyLine('VPLAYER: Enter a valid viewport index from 1 to {count}.', { count: viewports.length })] };
         }
         return {
           nextState: {
@@ -1163,8 +1199,8 @@ export function tryHandleV4CommandInput(
         pushUndo: true,
         logs: [
           override === null
-            ? `VPLAYER: Cleared viewport override for layer "${layerRaw}".`
-            : `VPLAYER: Applied viewport override on layer "${layerRaw}".`,
+            ? historyLine('VPLAYER: Cleared viewport override for layer "{layer}".', { layer: layerRaw })
+            : historyLine('VPLAYER: Applied viewport override on layer "{layer}".', { layer: layerRaw }),
         ],
       };
     }
@@ -1181,7 +1217,9 @@ export function tryHandleV4CommandInput(
           nextState: null,
           docPatch: (d) => calibrateEntitiesBy2Points(d, ids, p1, p2, target).doc,
           pushUndo: true,
-          logs: [`CALIBRATE: Scaled ${check.calibratedCount} object(s) by factor ${check.scaleFactor.toFixed(5)}.`],
+          logs: [historyLineCount(check.calibratedCount, 'CALIBRATE: Scaled 1 object by factor {factor}.', 'CALIBRATE: Scaled {count} objects by factor {factor}.', {
+            factor: check.scaleFactor.toFixed(5),
+          })],
         };
       }
       return null;
