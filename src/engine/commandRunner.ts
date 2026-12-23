@@ -2628,6 +2628,7 @@ function polygonCenter(state: ActiveCommandState, sides: number): ActiveCommandS
 }
 
 // Update both command surfaces together after a point, a mode change or Undo.
+// Other languages build the prompt from these options, so each choice shows the key that works (commandDisplay).
 function polylineGuidance(count: number, mode: string | undefined) {
   const arc = mode === 'arc';
   const canClose = count >= 3;
@@ -2636,7 +2637,7 @@ function polylineGuidance(count: number, mode: string | undefined) {
   return {
     step: count,
     prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${toggle.label}${canClose ? '/Close' : ''}/Undo]${finish ? ' (Enter to finish)' : ''}:`,
-    promptDa: `PLINE Angiv ${arc ? 'buens endepunkt' : 'næste punkt'}, ${toggle.labelDa} [${toggle.keyword}]${canClose ? ', Luk [C]' : ''} eller Fortryd [U]${finish ? ' (Enter afslutter)' : ''}:`,
+    promptDa: undefined,
     options: [
       toggle,
       ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),

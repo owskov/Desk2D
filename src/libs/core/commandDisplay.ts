@@ -1,4 +1,4 @@
-import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -97,8 +97,37 @@ export function commandOptionLabel(label: string, command: string, lang: AppLang
   return hit === own ? trUi(label, lang, 'option') : hit;
 }
 
-export function commandPrompt({ prompt, promptDa }: { prompt: string; promptDa?: string }, lang: AppLanguage): string {
+export interface CommandChoice {
+  readonly label: string;
+  readonly labelDa?: string;
+  readonly keyword: string;
+}
+
+/** Text of an option chip. The PLINE prompt uses it too, so prompt and chip always use the same word. */
+export function commandChoiceLabel(opt: CommandChoice, command: string, lang: AppLanguage): string {
+  return lang === 'da' ? opt.labelDa ?? trUi(opt.label, lang, 'option') : commandOptionLabel(opt.label, command, lang);
+}
+
+const PLINE_STEP = /^PLINE (Specify next point|Specify arc endpoint) \[[^\]]*\]( \(Enter to finish\))?:$/;
+
+// The English [Arc/Close/Undo] list shows each key as the first letter. A translated word does not, e.g. Danish
+// "Luk" closes with C, and L is the Line toggle (#322). So translated prompts name each key: "Luk (C)".
+function polylinePrompt(prompt: string, options: readonly CommandChoice[] | undefined, lang: AppLanguage): string | null {
+  const step = PLINE_STEP.exec(prompt);
+  if (!step || !options?.length) return null;
+  const choices = options.map((opt) => `${commandChoiceLabel(opt, 'PLINE', lang)} (${opt.keyword})`).join(', ');
+  const parts = [tUi(step[1] === 'Specify next point' ? 'pline.prompt.next' : 'pline.prompt.arcEnd', lang), choices];
+  if (step[2]) parts.push(tUi('pline.prompt.finish', lang));
+  return `PLINE ${parts.join(' · ')}`;
+}
+
+export function commandPrompt(
+  { prompt, promptDa, options }: { prompt: string; promptDa?: string; options?: readonly CommandChoice[] },
+  lang: AppLanguage,
+): string {
   if (lang === 'en') return prompt;
+  const pline = polylinePrompt(prompt, options, lang);
+  if (pline) return pline;
   if (lang === 'da' && promptDa) return promptDa;
   if (lang === 'da' && prompt === 'BOUNDARY Pick internal point inside any enclosed region of lines/arcs/polylines:') {
     return 'BOUNDARY Klik inde i et lukket område af linjer, buer eller polylinjer:';

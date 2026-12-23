@@ -1,5 +1,5 @@
 import { useFieldHistory } from './useFieldHistory';
-import { commandOptionLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
+import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { localizeCommandMeta } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -644,7 +644,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label, 'option') : commandOptionLabel(opt.label, activeCommand.name, uiLang);
+              const label = commandChoiceLabel(opt, activeCommand.name, uiLang);
               return <button
                 key={opt.keyword}
                 type="button"
