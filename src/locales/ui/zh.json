@@ -2628,7 +2628,7 @@
   "Align objects using two pairs of points": "使用两对点对齐对象",
   "Navigate, UCS & Split View": "导航、UCS 和分屏",
   "Navigate & UCS": "导航和 UCS",
-  "Palettes, Trace & Visibility": "选项板、跟踪和可见性",
+  "Palettes, Trace & Visibility": "选项板、审阅跟踪和可见性",
   "Palettes & Visibility": "选项板和可见性",
   "DXF saves array members as separate objects. After reopening, you can only edit them individually. Save as .f2d to keep the array editable.": "DXF 会将阵列成员保存为独立对象。重新打开后，只能逐个编辑它们。另存为 .f2d 可保持阵列可编辑。",
   "No drafting profile": "无制图配置文件",
