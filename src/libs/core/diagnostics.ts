@@ -9,7 +9,7 @@
  * - Reports are exported or submitted ONLY when the user explicitly clicks Download, Copy, or Send.
  */
 
-import type { AppLanguage } from './i18n';
+import { trFmt, trUi, type AppLanguage } from './i18n';
 import { CadDocument } from './types';
 import { DefaultDrawingFormat } from './appPreferences';
 import { downloadBlob } from './fileDownload';
@@ -647,13 +647,13 @@ export function buildErrorReportDescription(
       : entry.source === 'export' ? 'ved gemning eller eksport' : 'i programmet';
     return `Der opstod en fejl ${where}: ${detail.replace(/^Error opening /, 'Kunne ikke åbne ')}\n\nDet gjorde jeg: `;
   }
-  const where =
-    entry.source === 'import'
-      ? 'while opening/importing a file'
-      : entry.source === 'export'
-        ? 'while saving/exporting'
-        : 'unexpectedly';
-  return `An error occurred ${where}: ${detail}\n\nWhat I was doing: `;
+  // Other UI languages (#252): the same English sentences, translated through the locale catalogs.
+  const what = entry.source === 'import'
+    ? trFmt('An error occurred while opening/importing a file: {v0}', { v0: detail }, lang)
+    : entry.source === 'export'
+      ? trFmt('An error occurred while saving/exporting: {v0}', { v0: detail }, lang)
+      : trFmt('An error occurred unexpectedly: {v0}', { v0: detail }, lang);
+  return what + '\n\n' + trUi('What I was doing:', lang) + ' ';
 }
 
 export function recordDiagnosticCommand(command: string, outcome?: string): void {

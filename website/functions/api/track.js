@@ -240,6 +240,7 @@ const ALLOWED_USAGE_FRICTION_KEYS = new Set([
   'import_failed_svg',
   'import_failed_pdf',
   'import_failed_other',
+  'import_unsupported_type',
   'cli_unknown_cmd',
   'command_rejected',
 ]);
