@@ -401,7 +401,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { commandHistoryLine, drawingCounts } from '@core/commandDisplay';
+import { drawingCounts } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -1604,8 +1604,6 @@ export const App: React.FC = () => {
   const pendingIsoLinkManageRef = useRef<{ tabId: string; result: CommandActionResult } | null>(null);
   /** Late-bound `applyActionResult` (the ISOLINK actions are shown from the commit-settle effect declared before it). */
   const applyActionResultRef = useRef<((res: CommandActionResult, preserveActiveCommand?: boolean, suppressResume?: boolean) => void) | null>(null);
-  /** ISOLINK: show a note as a short banner too (the command log scrolls away), in the UI language. */
-  const isoLinkNoticeRef = useRef<((line: string) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -2539,8 +2537,6 @@ export const App: React.FC = () => {
       }
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
-    const dimOnView = isoLinkText('dimOnView');
-    if (allWarnings.includes(dimOnView)) isoLinkNoticeRef.current?.(dimOnView);
     // ISOLINK: after an edit of a linked view was undone, show its 1-click actions (never over a running command).
     const isoManage = pendingIsoLinkManageRef.current;
     pendingIsoLinkManageRef.current = null;
@@ -6744,7 +6740,6 @@ export const App: React.FC = () => {
   );
   runCommandByNameRef.current = runCommandByName;
   applyActionResultRef.current = applyActionResult;
-  isoLinkNoticeRef.current = (line) => setFileNotice(commandHistoryLine(line, uiLang));
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   const handleCliSubmit = useCallback(
@@ -7157,7 +7152,7 @@ export const App: React.FC = () => {
         // Release the Radius target so the next line pick cannot silently become a two-object distance.
         const cancelRadius = activeCommand.name === 'DCRADIUS' && activeCommand.mode === 'VALUE' &&
           selectedIds.size === 1 && selectedIds.has(activeCommand.entityIds?.[0] ?? '');
-        if (cancelRadius || (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS'].includes(activeCommand.name))) {
+        if (cancelRadius || (selectedIds.size && ['COPY', 'OFFSET', 'EXPLODE', 'PLACEBLOCK', 'LINE', 'PLINE', 'CIRCLE', 'RECTANG', 'SLOT', 'CENTERMARK', 'STRETCH', 'MSTRETCH', 'ISOLATEOBJECTS', 'HIDEOBJECTS', 'ISOLINK'].includes(activeCommand.name))) {
           setSelectedIds(new Set());
         }
         const back = sheetCommandCancelResult(activeCommand);

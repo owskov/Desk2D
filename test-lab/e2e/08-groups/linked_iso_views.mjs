@@ -155,6 +155,13 @@ export default {
           assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'MANAGE', 'actions offered right away (no dead end)');
           const prompt = await page.locator('#cli-prompt').innerText();
           assert(/Edit undone/.test(prompt), `the reason is in the prompt bar: "${prompt}"`);
+          await page.keyboard.press('Escape'); // ONE Esc leaves the actions and lets go of the view
+          await waitRaf(page);
+          const left = await summary();
+          assert(!left.activeCommand && left.selectionIds.length === 0, 'one Esc ends the actions and clears the selection, so the next click starts fresh');
+          await clickWorld(...onEllipse(el));
+          await tool();
+          assert((await summary()).activeCommand?.mode === 'MANAGE', 'view actions again from the ribbon');
           await chip(/^Switch projection$/);
           await chip(/^Iso Left$/);
           const switched = await doc();

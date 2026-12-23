@@ -201,6 +201,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     const link = selected.length > 0 ? isoLinkOfEntity(doc, selected[0]) : undefined;
     return link && selected.every((e) => isIsoLinkMember(e, link.id)) ? link : undefined;
   }, [doc, selected]);
+  // A dimension attached to a linked iso view measures the drawn (projected) length: say so where it is edited.
+  const dimOnIsoView = useMemo(() => {
+    if (!single || single.type !== 'dimension') return false;
+    const byId = new Map(doc.entities.map((e) => [e.id, e]));
+    return [single.assocRef1, single.assocRef2, single.assocRef3].some((r) => {
+      const t = r && byId.get(r.entityId);
+      return !!t && isIsoLinkMember(t);
+    });
+  }, [doc, single]);
   const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
   const hasSelectedField = selected.some((entity) => blockEditorFields?.has(entity.id));
   const prec = doc.settings.precision;
@@ -473,6 +482,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               )}
             </div>
 
+            {dimOnIsoView && (
+              <p className="prop-hint" data-testid="isolink-dimension-note">
+                {tr("On a linked iso view: shows the drawn (projected) length, not the true length of the part.")}
+              </p>
+            )}
             {isoLinkView && (
               <div className="prop-section" data-testid="isolink-properties">
                 <div className="prop-section-title">{tr("Linked iso view")}</div>

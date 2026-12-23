@@ -4449,5 +4449,6 @@
   "Projection": "Rzut",
   "Originals": "Oryginały",
   "Follows its originals: edit those, and move or delete the whole view freely.": "Podąża za oryginałami: edytuj je, a cały widok przesuwaj lub usuwaj swobodnie.",
-  "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: To część połączonego widoku izo — wybierz Zerwij połączenie (Połączony widok izo), aby zamienić go na zwykłe linie."
+  "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: To część połączonego widoku izo — wybierz Zerwij połączenie (Połączony widok izo), aby zamienić go na zwykłe linie.",
+  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "Na połączonym widoku izo: pokazuje długość narysowaną (rzutowaną), a nie rzeczywistą długość części."
 }

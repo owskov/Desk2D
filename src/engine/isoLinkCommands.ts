@@ -312,7 +312,7 @@ export function handleIsoLinkInput(
   if (!link) return null;
 
   if (state.mode === 'MANAGE') {
-    if (!up || up === 'DONE' || up === 'D') return { nextState: null, logs: [isoLinkText('staysLinked')] };
+    if (!up || up === 'DONE' || up === 'D') return { nextState: null, selection: new Set(), logs: [isoLinkText('staysLinked')] };
     if (up === 'SWITCH' || up === 'S') {
       return {
         nextState: {

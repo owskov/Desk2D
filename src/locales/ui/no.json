@@ -4449,5 +4449,6 @@
   "Projection": "Projeksjon",
   "Originals": "Originaler",
   "Follows its originals: edit those, and move or delete the whole view freely.": "Følger originalene sine: rediger dem, og flytt eller slett hele visningen fritt.",
-  "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: Dette er en del av en koblet iso-visning — velg Bryt kobling (Koblet iso-visning) for å gjøre den om til vanlige linjer."
+  "isolink::ISOLINK: This is part of a linked iso view — choose Break link (Linked Iso View) to turn it into ordinary lines.": "ISOLINK: Dette er en del av en koblet iso-visning — velg Bryt kobling (Koblet iso-visning) for å gjøre den om til vanlige linjer.",
+  "On a linked iso view: shows the drawn (projected) length, not the true length of the part.": "På en koblet iso-visning: viser den tegnede (projiserte) lengden, ikke delens sanne lengde."
 }

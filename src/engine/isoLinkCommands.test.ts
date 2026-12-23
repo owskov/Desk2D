@@ -344,3 +344,13 @@ describe('ISOLINK — result stays visible; actions from the Properties panel; E
     expect(commandHistoryLine(res.logs!.find((l) => l.startsWith('ISOLINK'))!, 'da')).toMatch(/vælg Bryd link/);
   });
 });
+
+describe('ISOLINK — leaving the actions lets go of the view', () => {
+  it('Done / Enter ends the actions with an empty selection', () => {
+    const doc = placeLinked(plate());
+    const member = isoLinkMemberIds(doc, doc.isoLinks![0].id)[0];
+    const done = input(startCommand('ISOLINK', doc, new Set([member])).nextState!, '', doc);
+    expect(done.nextState).toBeNull();
+    expect(done.selection?.size).toBe(0);
+  });
+});
