@@ -2,6 +2,7 @@ import {
   CadDocument,
   CapturedSourceFile,
   DiagnosticSnapshot,
+  feedbackCurrentDrawingFileName,
   FeedbackReportMeta,
   formatFeedbackSummaryMarkdown,
   MAX_FEEDBACK_UPLOAD_BYTES,
@@ -57,8 +58,8 @@ export function buildFeedbackZipBundle(opts: BuildFeedbackBundleOptions): BuiltF
   const attachedMeta: FeedbackReportMeta['attachedFiles'] = [];
 
   if (opts.currentDoc) {
-    const stem = sanitizeAttachmentFilename(opts.currentDoc.name || 'drawing', 'drawing').replace(/\.(f2d|dwg|dxf)$/i, '');
-    const f2dName = `drawing-${stem}.f2d`;
+    // Same name the feedback dialog shows next to "your drawing" (bank-f-039).
+    const f2dName = feedbackCurrentDrawingFileName(opts.currentDoc.name);
     const f2dBytes = encoder.encode(serializeProject(opts.currentDoc));
     entries.push({ name: f2dName, data: f2dBytes });
     attachedMeta.push({ name: f2dName, size: f2dBytes.length, kind: 'current-drawing' });

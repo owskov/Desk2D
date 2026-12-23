@@ -7,6 +7,7 @@ import {
   suggestCommands,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
+import { isPdfClipInput } from '@core/pdfClipText';
 import {
   ActiveCommandState,
   applyDraftingToggle,
@@ -24,6 +25,7 @@ import {
   LispEnv,
   runAutoLisp,
   UndoControlMode,
+  OBJECTS_FIRST_COMMANDS,
 } from './lisp';
 
 export interface CadScriptResult {
@@ -924,7 +926,21 @@ export function runCadScript(
         commandsExecuted++;
         continue;
       }
-      const res = startCommand(cmdName, currentDoc, selection);
+      let res = startCommand(cmdName, currentDoc, selection);
+      // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the script names its
+      // own selection right after the command (`MOVE P`, `ERASE L`, `COPY ALL`), ask for it instead.
+      const nextSel = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+      if (
+        selection.size > 0 &&
+        OBJECTS_FIRST_COMMANDS.has(cmdName) &&
+        res.nextState?.mode !== 'SELECT' &&
+        nextSel &&
+        !nextSel.quoted &&
+        !nextSel.isLisp &&
+        /^(P|PREVIOUS|L|LAST|ALL)$/i.test(nextSel.value.trim())
+      ) {
+        res = startCommand(cmdName, currentDoc, new Set<string>());
+      }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyResult(res, cmdName);
       if (unknown) {
@@ -997,7 +1013,8 @@ export function runCadScript(
     }
 
     // AutoCAD `.scr` convention: single `POINT x,y` places 1 point and accepts the next command directly (`POINT 1,1\nPOINT 2,2`)!
-    if (curState.name === 'POINT' && !tok.quoted && token.trim() !== '') {
+    // PDFCLIP stays open after a page change, so `PDFCLIP NEXT` followed by a command works the same way.
+    if ((curState.name === 'POINT' || (curState.name === 'PDFCLIP' && !isPdfClipInput(token))) && !tok.quoted && token.trim() !== '') {
       const lookUp = token.trim().toUpperCase().replace(/^'?[_.]*/, '');
       const maybeCmd = resolveCommandName(token, aliases) ?? (aliases?.[lookUp] || lispEnv.has(`C:${lookUp}`) ? lookUp : null);
       if (maybeCmd) {

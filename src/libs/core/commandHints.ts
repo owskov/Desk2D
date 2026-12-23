@@ -69,6 +69,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   QSELECT: 'QSelect',
   CENTERMARK: 'CenterMark',
   CENTERLINE: 'CenterLine',
+  BOLTHOLES: 'BoltHoles',
   PDFIMPORT: 'PDFImport',
   PDFATTACH: 'PDFAttach',
   PDFCLIP: 'PDFClip',
@@ -137,7 +138,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   APPLOAD: 'AppLoad',
   JSRUN: 'JsRun',
   ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__)) ? { AICHAT: 'AIChat' } : {}),
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: 'AIConnect' } : {}),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: 'AIConnect', AISCRIPT: 'AIScript' } : {}),
   ALIASEDIT: 'AliasEdit',
   TXTEXP: 'TxtExp',
   TCASE: 'TCase',
@@ -166,6 +167,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   GCCOLLINEAR: 'GCCollinear',
   GCSYMMETRIC: 'GCSymmetric',
   GCSMOOTH: 'GCSmooth',
+  SKETCHDIM: 'SketchDim',
   DCDISTANCE: 'DCDistance',
   DCHORIZ: 'DCHoriz',
   DCVERT: 'DCVert',
@@ -181,6 +183,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   U: 'U',
   VPORTS: 'VPorts',
   ISOPLANE: 'IsoPlane',
+  ACADEMY: 'Academy',
   TEXTSCR: 'TextScr',
   GRAPHSCR: 'GraphScr',
   UNGROUP: 'Ungroup',
@@ -222,7 +225,12 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
         ],
       }
     : {}),
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? { AICONNECT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }] } : {}),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? {
+        AICONNECT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }],
+        AISCRIPT: [{ location: 'tools' as const, feature: 'experimental_ai' as const, requiresAi: true }],
+      }
+    : {}),
 
   // Home — Draw
   LINE: [{ location: 'home' }],
@@ -287,7 +295,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   QSELECT: [{ location: 'home' }],
 
   // Insert
-  TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }],
+  TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }, { location: 'home', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -323,8 +331,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DONUT: [{ location: 'insert' }],
 
   // Annotate
-  WALLOPENING: [{ location: 'annotate', feature: 'symbol_library' }],
-  ROOMTAG: [{ location: 'annotate', feature: 'symbol_library' }],
+  // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)
+  WALLOPENING: [{ location: 'home', feature: 'symbol_library' }],
+  ROOMTAG: [{ location: 'home', feature: 'symbol_library' }],
   WIRECONNECT: [{ location: 'annotate', feature: 'symbol_library' }],
   WIREREPORT: [{ location: 'annotate', feature: 'symbol_library' }],
   AUTOWIRENUM: [{ location: 'annotate', feature: 'symbol_library' }],
@@ -345,6 +354,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DIMJOGGED: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   CENTERMARK: [{ location: 'annotate' }],
   CENTERLINE: [{ location: 'annotate' }],
+  BOLTHOLES: [{ location: 'annotate' }],
   DIMSPACE: [{ location: 'annotate', feature: 'advanced_annotate_gdt' }],
   STYLE: [{ location: 'annotate', feature: 'annotation_styles_qa' }],
   SPELL: [{ location: 'annotate', feature: 'annotation_styles_qa' }],
@@ -374,6 +384,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   GCCOLLINEAR: [{ location: 'parametric', feature: 'parametric_constraints' }],
   GCSYMMETRIC: [{ location: 'parametric', feature: 'parametric_constraints' }],
   GCSMOOTH: [{ location: 'parametric', feature: 'parametric_constraints' }],
+  SKETCHDIM: [{ location: 'parametric', feature: 'sketch_dimensions' }],
   DCDISTANCE: [{ location: 'parametric', feature: 'parametric_constraints' }],
   DCHORIZ: [{ location: 'parametric', feature: 'parametric_constraints' }],
   DCVERT: [{ location: 'parametric', feature: 'parametric_constraints' }],
@@ -396,6 +407,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   REGEN: [{ location: 'view' }],
   PROPERTIES: [{ location: 'view' }],
   TRACE: [{ location: 'view', feature: 'compare_data_qa' }],
+  ACADEMY: [{ location: 'view', feature: 'academy_mode' }],
   ISOLATEOBJECTS: [{ location: 'view' }],
   HIDEOBJECTS: [{ location: 'view' }],
   UNISOLATEOBJECTS: [{ location: 'view' }],
@@ -414,6 +426,10 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   NEST: [
     { location: 'output', feature: 'nesting_2d' },
     { location: 'tools', feature: 'nesting_2d' },
+  ],
+  NESTREMNANT: [
+    { location: 'output', feature: 'nesting_remnant' },
+    { location: 'tools', feature: 'nesting_remnant' },
   ],
   AUDIT: [{ location: 'tools', feature: 'compare_data_qa' }],
   PREEXPORTAUDIT: [{ location: 'tools', feature: 'compare_data_qa' }],

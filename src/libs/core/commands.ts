@@ -89,6 +89,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIMBASELINE', aliases: ['DBA'], label: 'Baseline Dim', category: 'annotate', description: 'Chain stacked baseline dimension from last dimension' },
   { name: 'CENTERMARK', aliases: ['CM'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
   { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add bisector centerline between two lines' },
+  { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add center marks and a pitch circle to a pattern of holes in one step' },
   { name: 'LEADER', aliases: ['LE', 'MLEADER'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
   { name: 'FIND', aliases: ['REPLACE'], label: 'Find & Replace', category: 'annotate', description: 'Search and replace text across annotations, tables, and dimensions' },
 
@@ -211,6 +212,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'GCCOLLINEAR', aliases: ['GCCOL'], label: 'Collinear', category: 'parametric', description: 'Constrain two lines collinear directly on canvas' },
   { name: 'GCSYMMETRIC', aliases: ['GCSY'], label: 'Symmetric', category: 'parametric', description: 'Constrain two objects symmetric about an axis line' },
   { name: 'GCSMOOTH', aliases: ['GCSM'], label: 'Smooth', category: 'parametric', description: 'Constrain two curves tangent-continuous (G1 smooth)' },
+  { name: 'SKETCHDIM', aliases: ['SDIM'], label: 'Sketch Dimension', category: 'parametric', description: 'Click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry' },
   { name: 'DCDISTANCE', aliases: ['DCD', 'DCLINEAR'], label: 'Dist Constraint', category: 'parametric', description: 'Drive length or distance between features with value or formula' },
   { name: 'DCHORIZ', aliases: ['DCH'], label: 'Horiz Dist', category: 'parametric', description: 'Drive horizontal distance (dX) with value or formula' },
   { name: 'DCVERT', aliases: ['DCV'], label: 'Vert Dist', category: 'parametric', description: 'Drive vertical distance (dY) with value or formula' },
@@ -265,6 +267,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // VIEW, INQUIRY & ANALYSIS v3
   { name: 'VPORTS', aliases: ['VP'], label: 'Tiled Viewports', category: 'view', description: 'Cycle Model Space split-screen viewports (Single / 2V / 2H / 4)' },
+  { name: 'ACADEMY', aliases: ['ACADEMYMODE', 'LEARNINGMODE'], label: 'Academy Mode', category: 'view', description: 'Turn Academy Mode on or off: the short guide video for each command you start appears in a collapsible panel on the right (Preview)' },
   { name: 'MEASUREGEOM', aliases: ['MEA', 'QMEASURE'], label: 'Quick Measure', category: 'inquiry', description: 'Toggle dynamic hover distance & angle measurement overlay' },
   { name: 'DWGCOMPARE', aliases: ['COMPARE'], label: 'DWG Compare', category: 'inquiry', description: 'Visually compare current drawing with another DWG/DXF/F2D revision' },
   { name: 'DATAEXTRACTION', aliases: ['DX', 'ATTEXT'], label: 'Parts List (BOM)', category: 'inquiry', description: 'Parts list / BOM: grouped rows with quantities and attribute columns, as CSV or a table placed on the canvas' },
@@ -281,6 +284,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
     : []),
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
     ? [{ name: 'AICONNECT', aliases: ['MCP', 'MCPCONNECT', 'AGENT'], label: 'Connect AI Agent', category: 'express' as const, description: 'Connect a local AI app (T3 Code, Claude Code, Antigravity, Cursor, Codex) so it can work in Desk2D on this computer' }]
+    : []),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? [{ name: 'AISCRIPT', aliases: ['SCRIPTAI'], label: 'AI Script', category: 'express' as const, description: 'Describe a script or macro in your own words; a local AI writes it in the Script Console for you to check and run' }]
     : []),
   { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
   { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
@@ -339,6 +345,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'SAVEGIT', aliases: ['F2DGIT'], label: 'Save Canonical .f2d', category: 'file', description: 'Save deterministic sorted .f2d file for minimal Git diffs (FR-033)' },
   { name: 'KERFCOMP', aliases: ['KERF'], label: 'Kerf Offset', category: 'express', description: 'CNC step 3 — after dog-bones, before G-code: writes kerf toolpaths on layer CAM_KERF (outer outlines +½ kerf, holes −½ kerf; for a router the kerf is the bit diameter) so parts come out true to size (FR-037)' },
   { name: 'NEST', aliases: ['NESTING'], label: '2D Sheet Nesting', category: 'express', description: 'True-shape multi-sheet 2D nesting for minimal material waste (FR-038)' },
+  { name: 'NESTREMNANT', aliases: ['NESTREM', 'REMNANT'], label: 'Nest on Remnant', category: 'express', description: 'Preview: pick a closed outline on the canvas (a leftover plate, L-shaped offcut or sheet with holes) and nest parts inside it with margin, kerf and rotation' },
   { name: 'ENGRAVETEXT', aliases: ['ENGRAVE', 'ENGRAVENAME'], label: 'Engrave File Name', category: 'express', description: 'Engrave the file name or free text inside the part on an engraving layer / pen — open drawing or a batch of 100+ DXF files with before/after review' },
   { name: 'LASERCLEAN', aliases: ['DXFCLEAN', 'LASERPREP'], label: 'DXF Laser Cleanup', category: 'express', description: 'Clean DXF/DWG files for laser cutting (title block, text, dimensions, bend lines, countersinks, threads…), one drawing or a batch of 100+ files with before/after review' },
   { name: 'DOGBONE', aliases: ['TBONE'], label: 'Dog-Bone / T-Bone', category: 'express', description: 'CNC step 2 — router only, after Geometry Doctor: adds round bit-size reliefs to inside corners so square tabs and slots fit; auto picks pocket corners vs. outline inside corners (FR-039)' },

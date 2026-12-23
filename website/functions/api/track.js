@@ -120,7 +120,9 @@ const ALLOWED_ERROR_CODES = new Set([
 const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'core_drafting',
   'nesting_2d',
+  'nesting_remnant',
   'parametric_constraints',
+  'sketch_dimensions',
   'cam_nesting',
   'split_parts',
   'symbol_library',
@@ -138,6 +140,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'dxf_laser_cleanup',
   'ai_laser',
   'ai_laser_studio',
+  'academy_mode',
 ]);
 
 const ALLOWED_USAGE_OPEN_FORMATS = new Set([
@@ -175,7 +178,9 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'autosave-recovery',
   'desktop-associations-faq',
   'dynamic-parametric-constraints',
+  'sketch-dimensions',
   '2d-sheet-nesting',
+  'nesting-remnant',
   'engrave-file-name',
   'dxf-laser-cleanup',
   'cnc-cam-workflow',
@@ -184,12 +189,14 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'power-edit-tools',
   'ai-to-laser-studio',
   'ai-agent-connect',
+  'scripts-ai',
+  'academy-mode',
 ]);
 
 const ALLOWED_USAGE_COMMANDS = new Set([
-  '-LAYER', 'AICHAT', 'AICONNECT', 'AIIMPORT', 'AILASER', 'ALIASEDIT', 'ALIGN', 'APPLOAD', 'ARC', 'ARCTEXT',
+  '-LAYER', 'ACADEMY', 'AICHAT', 'AICONNECT', 'AIIMPORT', 'AILASER', 'AISCRIPT', 'ALIASEDIT', 'ALIGN', 'APPLOAD', 'ARC', 'ARCTEXT',
   'AREA', 'ARRAY', 'ARRAYEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'AUDIT', 'AUTOCONSTRAINT',
-  'AUTOWIRENUM', 'BATCHEXPORT', 'BCLOSE', 'BEDIT', 'BLEND', 'BLOCK', 'BOUNDARY', 'BREAK',
+  'AUTOWIRENUM', 'BATCHEXPORT', 'BCLOSE', 'BEDIT', 'BLEND', 'BLOCK', 'BOLTHOLES', 'BOUNDARY', 'BREAK',
   'BREAKATPOINT', 'BSAVE', 'BURST', 'CAL', 'CALIBRATE', 'CANNOSCALE', 'CENTERLINE', 'CENTERMARK',
   'CETRANSPARENCY', 'CHAMFER', 'CHECKUPDATE', 'CIRCLE', 'CLOSE', 'CLOSEALL', 'CLOSEOTHERS',
   'CONSTRAINTINFER', 'COPY', 'COPYCLIP', 'COUNT', 'CUTCLIP', 'CUTLIST', 'DATAEXTRACTION',
@@ -210,7 +217,8 @@ const ALLOWED_USAGE_COMMANDS = new Set([
   'LAYFRZ', 'LAYISO', 'LAYLCK', 'LAYMCUR', 'LAYMRG', 'LAYOFF', 'LAYON', 'LAYOUT', 'LAYTHW',
   'LAYULK', 'LAYUNISO', 'LEADER', 'LENGTHEN', 'LINE', 'LISP_RUN', 'LIST', 'LWT', 'MATCHPROP',
   'MEASURE', 'MEASUREGEOM', 'MIDLINE', 'MIRROR', 'MLEADERALIGN', 'MLINE', 'MOVE', 'MSPACE',
-  'MSTRETCH', 'MTEXT', 'MVIEW', 'NCOPY', 'NEST', 'NEW', 'OFFSET', 'OOPS', 'OPTIONS', 'ORTHO',
+  'MSTRETCH', 'MTEXT', 'MVIEW', 'NCOPY', 'NEST', 'NESTREMNANT', 'NEW', 'OFFSET', 'OOPS', 'OPTIONS',
+  'ORTHO',
   'OSNAP', 'OTRACK', 'OVERKILL', 'PAGESETUP', 'PAN', 'PARAMETERS', 'PASTECLIP', 'PDFATTACH',
   'PDFCLIP', 'PDFIMPORT', 'PEDIT', 'PERSISTSEL', 'PLACEBLOCK', 'PLINE', 'PLOT', 'PLOTSTYLE',
   'POINT', 'POLAR', 'POLYGON', 'PREEXPORTAUDIT', 'PROPERTIES', 'PSPACE', 'PUBLISH', 'PURE2D',
@@ -218,7 +226,7 @@ const ALLOWED_USAGE_COMMANDS = new Set([
   'RENAMEDWG', 'RESTORECORNER', 'REVCLOUD', 'REVERSE', 'ROOMTAG', 'ROTATE', 'SAVE', 'SAVEALL',
   'SAVEAS', 'SAVEGIT', 'SCALE', 'SCRIPT', 'SECTIONSTYLE', 'SELCLOSED', 'SELDUPLICATES', 'SELECT',
   'SELECTALL', 'SELECTSIMILAR', 'SELLAYER', 'SELOPENCRV', 'SELZERO', 'SHAREVIEWER', 'SHEETSET',
-  'SIMPLIFYCURVES', 'SKETCH', 'SLOT', 'SLOTEQUAL', 'SMARTDIM', 'SPELL', 'SPIRAL', 'SPLINE', 'SPLINECV',
+  'SIMPLIFYCURVES', 'SKETCH', 'SKETCHDIM', 'SLOT', 'SLOTEQUAL', 'SMARTDIM', 'SPELL', 'SPIRAL', 'SPLINE', 'SPLINECV',
   'SPLINEDIT', 'SPLITPARTS', 'STDPART', 'STRETCH', 'STROKEFONT', 'STYLE', 'SUBTRACT',
   'SUPERHATCH', 'SVGIMPORT', 'SVGOUT', 'SYMOFFSET', 'TABLE', 'TCASE', 'TCOUNT', 'TEMPLATE',
   'TEXT', 'TEXTSCR', 'TILEDPLOT', 'TOLERANCE', 'TOOLPALETTES', 'TRACE', 'TRIM', 'TXTEXP', 'UCS',
@@ -240,6 +248,7 @@ const ALLOWED_USAGE_FRICTION_KEYS = new Set([
   'import_failed_svg',
   'import_failed_pdf',
   'import_failed_other',
+  'import_unsupported_type',
   'cli_unknown_cmd',
   'command_rejected',
 ]);

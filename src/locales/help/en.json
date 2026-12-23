@@ -37,7 +37,7 @@
       ],
       "steps": [
         "Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.",
-        "Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.",
+        "Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.",
         "Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.",
         "Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.",
         "Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.",
@@ -80,8 +80,8 @@
       ],
       "steps": [
         "Create a blank drawing with + New, Ctrl+N (App Mode), Alt+N (Web Mode), or the NEW / QNEW command.",
-        "Quick setup lets you choose a sample or blank drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip only dismisses it for this session. Use Home → Welcome to reopen it, or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.",
-        "Choose your preferred default file type (.dwg, .dxf, or .f2d) in Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.",
+        "Quick setup lets you choose a sample or blank drawing, theme, language and units. It returns at startup until you select “Don’t show the welcome screen at startup” and confirm. Skip or Esc keeps only the language you chose and discards the other choices. Use Home → Welcome to reopen it (there, Esc cancels without saving), or Settings → Startup & defaults. Clear the checkbox and save to show it at startup again. The unit default only affects new drawings. Use UNITS for the current drawing.",
+        "New drawings are saved as lossless Desk2D files (.f2d), which keep dimensions and hatches. Opened DWG and DXF files keep their own format. To start new drawings as .dwg or .dxf instead, choose Settings (⚙ Settings or OPTIONS) -> Default New Drawing File Type.",
         "Open existing files with Ctrl+O, Open Files…, Insert → PDF Import / SVG Import, or by dragging and dropping .dwg, .dxf, .f2d, .dwt, .pdf, .svg, or raster images directly onto the canvas.",
         "Import Adobe Illustrator (.ai) artwork via Insert → AI Import (AIIMPORT) or drag-and-drop.",
         "On Windows, Ctrl+S can save a verified DXF, R2000 DWG or F2D in place. If conversion could discard data, use a new name. Ctrl+Shift+S opens Save As. File → Restore previous version opens a local backup in a new tab. Older copies are pruned on save after 30 days or when over the storage limit (4 GiB by default). Keep independent backups.",
@@ -439,15 +439,16 @@
         "wire",
         "wires",
         "csv",
-        "designation"
+        "designation",
+        "floor plan"
       ],
       "steps": [
-        "Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more.",
+        "Insert tab -> Symbol Library (TOOLPALETTES) opens a docked palette that stays open: pick a category or search, then click a symbol. It follows the cursor with live preview and OSNAP — click to stamp, keep clicking for more. Home -> Floor Plan -> Door / Window opens it directly on Doors & Windows; Wall (MLINE) in the same group draws walls as a double line (type W for the thickness).",
         "While placing, press R to rotate 90° (Shift+R the other way) and F to flip. Click another symbol in the palette to switch without stopping. Enter or Esc finishes; a second Esc closes the palette.",
         "Symbols are drawn at real size and converted to your drawing units automatically (a 90 cm door becomes 900 in a mm drawing). Each tile shows the size; use Size % for other sizes. Recent and ★ Favorites keep your common symbols one click away.",
-        "Annotate -> Rooms & Wiring -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.",
+        "Home -> Floor Plan -> Wall Opening (WALLOPENING): click a door or window placed on a wall — the wall is found automatically, the door is centred in it and a square opening is cut. On MLINE walls the opening follows the door on MOVE and closes when the door is deleted. Walls drawn with LINE/PLINE get a one-time cut of both faces; when several parallel lines run along the door you click the wall face and then the other face (parallel wall/cavity lines between the two faces are cut across the opening too). Room Tag measures to the wall faces: any line drawn from wall to wall (a partition, a worktop line) splits the room.",
         "DXF and DWG exports keep MLINE openings as fixed wall geometry. Keep a Desk2D .f2d project to keep the link between the wall and its door or window.",
-        "Annotate -> Room Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.",
+        "Home -> Floor Plan -> Room Tag (ROOMTAG): type a room name and click inside the room, or select a closed room outline first and type its name. The name and area are sized to the room and placed on layer A-ROOM. Keep clicking to tag more rooms. With automatic detection, visible boundary geometry such as a drawn column can reduce the measured area. Hide furniture and floor-pattern layers to exclude their geometry from detection. To measure the full area enclosed by a closed outline, select it and choose Use outline area before typing the name.",
         "Annotate -> Connect Wire (WIRECONNECT): pin ends light up under the cursor; click the first pin, then the second. A dashed preview shows the route. A pin can connect to several different pins. If the two pins already share a wire, the tool shows its number and lets you pick a different second pin. Wires get unique numbers (W001 …) shown on the drawing, on layer E-WIRE. Electrical symbols are designated automatically (F1, S1, H1 …).",
         "Annotate -> Wire List (WIREREPORT) shows every wire in a table with designations, lets you download a CSV, or places the list as a table on the drawing (click where it goes). Renumber (AUTOWIRENUM) renumbers W001… in drawing order."
       ],
@@ -469,6 +470,9 @@
         "angular",
         "radius",
         "diameter",
+        "bolt",
+        "pitch circle",
+        "center mark",
         "dimstyle",
         "style",
         "spell",
@@ -492,6 +496,7 @@
         "Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.",
         "Working Drawing → Drawing assistant compares the model with a previous open tab. Select up to ten example tabs to suggest common presentation settings. Review them, choose Use suggested style and save a named profile for reuse. Standards are prompts for local checks. Verify specifications and datum references with the designer.",
         "Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.",
+        "Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.",
         "Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).",
         "Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles).",
         "Check drawing annotations for typos with the live SPELL panel — click any flagged word to zoom to it on canvas, apply workshop suggestions, or add domain terms to your persistent custom dictionary.",
@@ -775,6 +780,33 @@
         "Drag grips on constrained shapes to watch connected lines and arcs flex in real time."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)",
+      "summary": "Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.",
+      "keywords": [
+        "sketch",
+        "sketchdim",
+        "driving",
+        "driven",
+        "dimension",
+        "inventor",
+        "parametric",
+        "length",
+        "reference"
+      ],
+      "steps": [
+        "Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).",
+        "Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.",
+        "Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.",
+        "Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.",
+        "Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.",
+        "When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule."
+      ],
+      "tips": [
+        "Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.",
+        "DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "2D Sheet Nesting Studio (NEST)",
       "summary": "Pack closed 2D parts onto stock sheets with multi-file batch import, an Excel-style parts spreadsheet, grain/rotation controls, and per-sheet DXF export.",
@@ -800,6 +832,37 @@
         "Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.",
         "Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table.",
         "Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing."
+      ]
+    },
+    "nesting-remnant": {
+      "title": "Nest on a Remnant (NESTREMNANT)",
+      "summary": "Use a leftover plate as the sheet: pick any closed outline on the canvas (a skewed offcut, an L-shaped rest or a plate with holes) and nest parts inside it with edge margin, gap, kerf and rotation.",
+      "keywords": [
+        "remnant",
+        "offcut",
+        "leftover",
+        "scrap",
+        "rest",
+        "plate",
+        "irregular sheet",
+        "nest",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "margin",
+        "kerf"
+      ],
+      "steps": [
+        "Turn on Settings -> Show Preview / Experimental Features, then click Output -> Nest on Remnant (or type NESTREMNANT).",
+        "Click the outline of the remnant on the canvas, or click inside it. With objects already selected, the largest selected closed outline is the remnant and the other selected objects are the parts.",
+        "The Nesting Studio opens with Nest on: Remnant. Closed contours inside the remnant (holes, earlier cut-outs) are kept free. Set quantities, Gap, Margin and Kerf as usual.",
+        "Check the preview and the Remnant used figure, then click Apply to Drawing: the parts are placed on the remnant itself in one Undo step."
+      ],
+      "tips": [
+        "Margin is measured square to every edge of the remnant and every cut-out, so slanted and curved edges get the same clearance as straight ones.",
+        "An open outline is explained in the Studio; when only the closing segment is missing, Close Outline fixes it in one click. Use Pick Objects on Canvas -> to choose another remnant without losing your settings.",
+        "Parts that do not fit stay listed as unplaced with the reason. The remnant is never extended with extra sheets."
       ]
     },
     "engrave-file-name": {
@@ -875,7 +938,7 @@
       ],
       "tips": [
         "Internal open strokes inside closed shapes (decorative details, veins, fold lines) are automatically routed to SCORE so zero fine detail is lost while CUT stays 100% closed.",
-        "Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting.",
+        "Floating inner islands (depth ≥ 2 inside a cutout hole) are automatically anchored with crisp opposing stencil bridges (tabs) so nothing falls out during cutting. Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held (Hold inner islands via neighbours, on by default).",
         "Smooth tangent arc fitting replaces heavy splines and dense micro-segments with true circular arcs (<= 0.03 mm chord error), ensuring fast, scorch-free G02/G03 laser cutting in both DXF R12 and SVG.",
         "Smoothed paths (curves refitted as arcs) usually touch almost every path, so that category starts hidden in Show changes — unless smoothing is the only change to the geometry of that file. Click its chip to see which curves were refitted.",
         "The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list."
@@ -1003,7 +1066,7 @@
         "During TRIM, hold the left mouse button and drag across unwanted segments for PowerTrim freehand trimming (hold Shift to extend instead).",
         "IMPORTPOINTS loads CSV/TXT survey coordinates as POINT, PLINE, or labeled points.",
         "DATALINK links .csv, .tsv, or Excel .xlsx sheets to a CAD table. Choose the text height before placing it. When the browser supports direct file access, reopen Data Link and choose Read Changes from Linked File during the same session.",
-        "PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping and PDFCLIP rectangular clipping.",
+        "PDFATTACH inserts a live multi-page PDF underlay with OSNAP snapping. PDF Clip (PDFCLIP, Insert tab) clips it to a rectangle: click the underlay, then pick 2 corners. Next Page and Prev Page change the page as often as needed before you clip, and Enter finishes. Remove Clip removes the clip. If the underlay is on a locked layer, Unlock Layer unlocks it.",
         "PLOTSTYLE imports and exports standard .ctb and named .stb files.",
         "SHEETSET combines multiple .f2d/.dxf files into one auto-numbered package with TOC index table and merged PDF export.",
         "ISOPROJECT projects 2D geometry into Isometric, Dimetric, Cabinet, Cavalier, or Cylindrical views with exact circle-to-ellipse conversion.",
@@ -1960,7 +2023,7 @@
     "poweredit": {
       "categoryLabel": "Drawing & Editing",
       "title": "Clean Up a Supplier DXF with Power Edit Tools",
-      "summary": "Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. Power Edit also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.",
+      "summary": "Use Home → Modify → PowerScale (CALIBRATE) to set a known distance in a supplier DXF. The Power Edit tab also offers SIMPLIFYCURVES for jagged PDF curves and SLOT for a missing mounting slot.",
       "langNote": "Audio + subtitles in 9 languages",
       "keywords": [
         "power edit",

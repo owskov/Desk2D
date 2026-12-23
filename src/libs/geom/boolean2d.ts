@@ -18,18 +18,27 @@ import { pointInPolygon, polygonSignedArea } from './curves';
  */
 export type BooleanOp = 'union' | 'subtract' | 'intersect';
 
-/** Undirected arrangement edge between vertex ids; inA/inB hold even-odd multiplicity. */
+/**
+ * Undirected arrangement edge between vertex ids; inA/inB hold even-odd multiplicity. `src` is the index of the
+ * operand loop the edge came from (A loops first, then B loops), used only to report which loop each result loop
+ * was traced from.
+ */
 interface ArrEdge {
   u: number;
   v: number;
   inA: boolean;
   inB: boolean;
+  src: number;
 }
 
-/** Vertex pool that snaps points closer than `tol` onto one shared id. */
+/**
+ * Vertex pool that snaps points closer than `tol` onto one shared id. Grid cells are keyed by two nested numeric
+ * maps (column, then row): the same cells and the same scan order as a `"x,y"` string key, without building a string
+ * per lookup.
+ */
 class VertexPool {
   readonly pts: Point2D[] = [];
-  private readonly grid = new Map<string, number[]>();
+  private readonly grid = new Map<number, Map<number, number[]>>();
   private readonly tol: number;
 
   constructor(tol: number) {
@@ -42,8 +51,12 @@ class VertexPool {
     let best = -1;
     let bestD = this.tol;
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
+      const col = this.grid.get(ix);
+      if (!col) continue;
       for (let iy = cy - 1; iy <= cy + 1; iy++) {
-        for (const i of this.grid.get(`${ix},${iy}`) ?? []) {
+        const cell = col.get(iy);
+        if (!cell) continue;
+        for (const i of cell) {
           const d = Math.hypot(this.pts[i].x - p.x, this.pts[i].y - p.y);
           if (d <= bestD) {
             best = i;
@@ -55,10 +68,14 @@ class VertexPool {
     if (best >= 0) return best;
     const id = this.pts.length;
     this.pts.push({ x: p.x, y: p.y });
-    const key = `${cx},${cy}`;
-    const cell = this.grid.get(key);
+    let col = this.grid.get(cx);
+    if (!col) {
+      col = new Map<number, number[]>();
+      this.grid.set(cx, col);
+    }
+    const cell = col.get(cy);
     if (cell) cell.push(id);
-    else this.grid.set(key, [id]);
+    else col.set(cy, [id]);
     return id;
   }
 }
@@ -84,13 +101,44 @@ function snapTolerance(loops: readonly Point2D[][]): number {
       maxY = Math.max(maxY, p.y);
     }
   }
+  return snapToleranceForBounds(minX, minY, maxX, maxY);
+}
+
+/** @internal `snapTolerance` from the operands' exact bounding box (min/max of every coordinate). */
+export function snapToleranceForBounds(minX: number, minY: number, maxX: number, maxY: number): number {
   const diag = Math.hypot(maxX - minX, maxY - minY);
   const maxAbs = Math.max(Math.abs(minX), Math.abs(minY), Math.abs(maxX), Math.abs(maxY));
   return Math.max(diag * 1e-9, maxAbs * 4e-15, 1e-300);
 }
 
-/** Collapse duplicate edges; an edge used an even number of times by an operand cancels out. */
-function dedupeEdges(edges: readonly ArrEdge[]): ArrEdge[] {
+/** Largest id bound for which `u * bound + v` stays an exact integer key (bound² < 2⁵³). */
+const MAX_NUMERIC_EDGE_KEY_BOUND = 90_000_000;
+
+/**
+ * Collapse duplicate edges; an edge used an even number of times by an operand cancels out. `idBound` is greater
+ * than every vertex id, so `u * idBound + v` is a collision-free key (a Map keeps the same first-insertion order as
+ * a `"u,v"` string key).
+ */
+function dedupeEdges(edges: readonly ArrEdge[], idBound: number): ArrEdge[] {
+  if (idBound > MAX_NUMERIC_EDGE_KEY_BOUND) return dedupeEdgesByString(edges);
+  const map = new Map<number, ArrEdge>();
+  for (const e of edges) {
+    if (e.u === e.v) continue;
+    const u = Math.min(e.u, e.v);
+    const v = Math.max(e.u, e.v);
+    const key = u * idBound + v;
+    const old = map.get(key);
+    if (old) {
+      old.inA = old.inA !== e.inA;
+      old.inB = old.inB !== e.inB;
+    } else {
+      map.set(key, { u, v, inA: e.inA, inB: e.inB, src: e.src });
+    }
+  }
+  return [...map.values()].filter((e) => e.inA || e.inB);
+}
+
+function dedupeEdgesByString(edges: readonly ArrEdge[]): ArrEdge[] {
   const map = new Map<string, ArrEdge>();
   for (const e of edges) {
     if (e.u === e.v) continue;
@@ -102,7 +150,7 @@ function dedupeEdges(edges: readonly ArrEdge[]): ArrEdge[] {
       old.inA = old.inA !== e.inA;
       old.inB = old.inB !== e.inB;
     } else {
-      map.set(key, { u, v, inA: e.inA, inB: e.inB });
+      map.set(key, { u, v, inA: e.inA, inB: e.inB, src: e.src });
     }
   }
   return [...map.values()].filter((e) => e.inA || e.inB);
@@ -192,10 +240,10 @@ function splitPass(edges: readonly ArrEdge[], pool: VertexPool, tol: number): Ar
     const param = (id: number): number => (pts[id].x - a.x) * dx + (pts[id].y - a.y) * dy;
     const chain = [e.u, ...[...s].sort((p, q) => param(p) - param(q)), e.v];
     for (let k = 1; k < chain.length; k++) {
-      out.push({ u: chain[k - 1], v: chain[k], inA: e.inA, inB: e.inB });
+      out.push({ u: chain[k - 1], v: chain[k], inA: e.inA, inB: e.inB, src: e.src });
     }
   }
-  return dedupeEdges(out);
+  return dedupeEdges(out, pts.length);
 }
 
 function buildArrangement(
@@ -205,18 +253,20 @@ function buildArrangement(
   tol: number,
 ): ArrEdge[] {
   const raw: ArrEdge[] = [];
+  let src = 0;
   const addLoops = (loops: readonly Point2D[][], inA: boolean): void => {
     for (const loop of loops) {
       const ids = loop.map((p) => pool.id(p));
       for (let i = 0; i < ids.length; i++) {
-        raw.push({ u: ids[i], v: ids[(i + 1) % ids.length], inA, inB: !inA });
+        raw.push({ u: ids[i], v: ids[(i + 1) % ids.length], inA, inB: !inA, src });
       }
+      src++;
     }
   };
   addLoops(loopsA, true);
   addLoops(loopsB, false);
 
-  let edges = dedupeEdges(raw);
+  let edges = dedupeEdges(raw, pool.pts.length);
   // Snapping can nudge edges by up to `tol`, so repeat until planar (normally 2 passes).
   for (let pass = 0; pass < 12; pass++) {
     const next = splitPass(edges, pool, tol);
@@ -225,6 +275,8 @@ function buildArrangement(
   }
   return edges;
 }
+
+const BAND_COUNT_CAP = 16384;
 
 /** Band index answering "which edges span coordinate c along one axis" for ray casting. */
 class BandIndex {
@@ -239,7 +291,9 @@ class BandIndex {
       lo = Math.min(lo, coord(e.u), coord(e.v));
       hi = Math.max(hi, coord(e.u), coord(e.v));
     }
-    const count = Math.max(1, Math.min(1024, Math.ceil(edges.length / 4)));
+    // More bands only shorten each band's list: an edge sits in every band its range covers, so `at(c)` still holds
+    // every edge that spans `c` and the crossing parity is unchanged.
+    const count = Math.max(1, Math.min(BAND_COUNT_CAP, Math.ceil(edges.length / 4)));
     this.lo = lo;
     this.inv = hi > lo ? count / (hi - lo) : 0;
     this.bands = Array.from({ length: count }, () => []);
@@ -265,8 +319,16 @@ function applyOp(a: boolean, b: boolean, op: BooleanOp): boolean {
   return a && !b;
 }
 
-/** Directed result edges [from, to] with the filled result on their left. */
-function selectEdges(edges: readonly ArrEdge[], pts: readonly Point2D[], op: BooleanOp): Array<[number, number]> {
+/**
+ * Directed result edges [from, to] with the filled result on their left. `srcOut`, when given, receives each
+ * result edge's operand loop index.
+ */
+function selectEdges(
+  edges: readonly ArrEdge[],
+  pts: readonly Point2D[],
+  op: BooleanOp,
+  srcOut?: number[],
+): Array<[number, number]> {
   if (edges.length === 0) return [];
   const byY = new BandIndex(edges, (v) => pts[v].y);
   const byX = new BandIndex(edges, (v) => pts[v].x);
@@ -306,12 +368,21 @@ function selectEdges(edges: readonly ArrEdge[], pts: readonly Point2D[], op: Boo
     // Is the ray (near) side on the left of u -> v?
     const nearIsLeft = steep ? q.y < p.y : q.x > p.x;
     out.push(nearIsLeft === near ? [e.u, e.v] : [e.v, e.u]);
+    srcOut?.push(e.src);
   }
   return out;
 }
 
-/** Stitch directed edges into simple loops of vertex ids. */
-function stitch(dirEdges: ReadonlyArray<[number, number]>, pts: readonly Point2D[]): number[][] {
+/**
+ * Stitch directed edges into simple loops of vertex ids. With `srcs` (one per directed edge), `loopSrc` receives
+ * for every loop the source of the edge whose turn in the scan started the path the loop was traced on.
+ */
+function stitch(
+  dirEdges: ReadonlyArray<[number, number]>,
+  pts: readonly Point2D[],
+  srcs?: readonly number[],
+  loopSrc?: number[],
+): number[][] {
   const outgoing = new Map<number, number[]>();
   for (const [u, v] of dirEdges) {
     const list = outgoing.get(u);
@@ -341,7 +412,8 @@ function stitch(dirEdges: ReadonlyArray<[number, number]>, pts: readonly Point2D
   };
 
   const loops: number[][] = [];
-  for (const [start] of dirEdges) {
+  for (let di = 0; di < dirEdges.length; di++) {
+    const start = dirEdges[di][0];
     const list = outgoing.get(start);
     if (!list || list.length === 0) continue;
     const path = [start];
@@ -353,7 +425,10 @@ function stitch(dirEdges: ReadonlyArray<[number, number]>, pts: readonly Point2D
       if (at !== undefined) {
         // Vertex revisited: peel off the closed simple loop and carry on from the pinch point.
         const loop = path.slice(at);
-        if (loop.length >= 3) loops.push(loop);
+        if (loop.length >= 3) {
+          loops.push(loop);
+          if (loopSrc && srcs) loopSrc.push(srcs[di]);
+        }
         for (const id of path.splice(at + 1)) seen.delete(id);
         if (at === 0) break;
       } else {
@@ -422,7 +497,32 @@ export function booleanLoops2D(
   const pool = new VertexPool(tol);
   const edges = buildArrangement(a, b, pool, tol);
   const raw = stitch(selectEdges(edges, pool.pts, op), pool.pts).map((ids) => ids.map((i) => pool.pts[i]));
+  return orderBooleanLoops(raw, tol);
+}
 
+/**
+ * @internal Traced (not yet ordered or cleaned) result loops of a Boolean whose operands are already finite loops
+ * of at least 3 points, at a given snapping tolerance. `src[i]` is the operand loop index (A loops first, then B)
+ * of the edge whose turn in the stitching scan started loop `i`'s path. Used by {@link subtractEachLoops2D} to
+ * rebuild the exact `booleanLoops2D` result from a part of the operands.
+ */
+export function booleanLoopsTraced2D(
+  a: readonly Point2D[][],
+  b: readonly Point2D[][],
+  op: BooleanOp,
+  tol: number,
+): { loops: Point2D[][]; src: number[] } {
+  const pool = new VertexPool(tol);
+  const edges = buildArrangement(a, b, pool, tol);
+  const edgeSrc: number[] = [];
+  const loopSrc: number[] = [];
+  const dir = selectEdges(edges, pool.pts, op, edgeSrc);
+  const loops = stitch(dir, pool.pts, edgeSrc, loopSrc).map((ids) => ids.map((i) => pool.pts[i]));
+  return { loops, src: loopSrc };
+}
+
+/** @internal `booleanLoops2D`'s final step: drop slivers, order outers largest first, attach holes, clean. */
+function orderBooleanLoops(raw: Point2D[][], tol: number): Point2D[][] {
   const outers: Array<{ pts: Point2D[]; area: number; holes: Point2D[][] }> = [];
   const holes: Point2D[][] = [];
   for (const pts of raw) {
@@ -448,6 +548,9 @@ export function booleanLoops2D(
   const clean = (l: Point2D[]): Point2D[] => removeCollinear(l, tol).map((p) => ({ x: p.x, y: p.y }));
   return outers.flatMap((o) => [clean(o.pts), ...o.holes.map(clean)]);
 }
+
+/** @internal Exported for {@link subtractEachLoops2D}, which replays `orderBooleanLoops` incrementally. */
+export { localSignedArea as booleanLocalSignedArea, perimeter as booleanLoopPerimeter, removeCollinear as booleanRemoveCollinear };
 
 /** Boolean of two single polygons (no holes on input; holes may appear in the result). */
 export function booleanPolygons2D(

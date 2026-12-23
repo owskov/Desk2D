@@ -4,6 +4,7 @@ import {
   BUG_CATEGORIES,
   CadDocument,
   CapturedSourceFile,
+  collectClientIdentity,
   collectDiagnosticSnapshot,
   DefaultDrawingFormat,
   deriveReportTitle,
@@ -21,13 +22,20 @@ import {
   formatFeedbackSummaryMarkdown,
   formatUi,
   getDiagnosticErrors,
+  getLastSwBuildStatus,
   guessPreviewImageMime,
+  isStaleSwStatus,
   mightBeCapturedSourceFile,
   MAX_FEEDBACK_EXTRA_FILES,
   MAX_FEEDBACK_UPLOAD_BYTES,
+  probePortableLauncher,
+  probeSwBuildStatus,
   readClipboardImagesViaAsyncApi,
+  readShowPreviewFeatures,
   sameCapturedBytes,
   submitFeedbackMultipart,
+  type SwBuildStatus,
+  toClientIdentityDiagnostics,
   tUi,
 } from '@core/index';
 import { buildFeedbackZipBundle, dataUrlToPngBytes, FeedbackBundleExtraFile } from '@export/index';
@@ -67,6 +75,8 @@ export interface FeedbackDialogProps {
   context?: FeedbackToolContext | null;
   /** In-tool only: the file the tool works on when it is not the drawing open in Desk2D (file name only). */
   toolWorkingFileName?: string | null;
+  /** File name shown on the active drawing tab (e.g. "Studio_FloorPlan.dwg"), so the form can say the .f2d is a copy. */
+  tabFileName?: string | null;
 }
 
 function defaultCategoryForKind(kind: FeedbackKind): FeedbackCategory {
@@ -99,6 +109,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   onClose,
   context = null,
   toolWorkingFileName = null,
+  tabFileName = null,
 }) => {
   const { tr: __tr } = useUiI18n();
   const toolName = context && __tr(context.toolLabel);
@@ -134,6 +145,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  // One-line client ID (version, build, channel, Preview, Service Worker state); no personal data.
+  const [swStatus, setSwStatus] = useState<SwBuildStatus>(() => getLastSwBuildStatus());
+  const [clientCopy, setClientCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
+  // 'checking' until the Service Worker and the Portable launcher have answered (a few milliseconds locally).
+  const [clientProbe, setClientProbe] = useState<'checking' | 'ready'>('checking');
+  const [launcherSeen, setLauncherSeen] = useState(false);
+  const clientCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clientLineRef = useRef<HTMLElement>(null);
 
   // Discard guard: Esc, a backdrop click or ✕ ask "Discard your feedback?" before throwing away typed input.
   // "Cancel" is the labelled, deliberate discard action and closes straight away (see feedbackDismissGuard.ts).
@@ -258,6 +277,110 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     }, durationMs);
   }, []);
 
+  // Local questions only: a message to this page's own Service Worker and, on a loopback page, the launcher's
+  // same-origin status endpoint. Nothing leaves the device.
+  const refreshClientProbes = useCallback(async () => {
+    const [sw, launcher] = await Promise.all([probeSwBuildStatus(), probePortableLauncher()]);
+    if (mountedRef.current) {
+      setSwStatus(sw);
+      setLauncherSeen(launcher);
+      setClientProbe('ready');
+    }
+    return sw;
+  }, []);
+
+  useEffect(() => {
+    void refreshClientProbes();
+    return () => {
+      if (clientCopyTimerRef.current) clearTimeout(clientCopyTimerRef.current);
+    };
+  }, [refreshClientProbes]);
+
+  // A newer build can arrive while the dialog is open: ask again when one has been installed or takes control.
+  useEffect(() => {
+    const container = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    if (!container?.addEventListener) return undefined;
+    let disposed = false;
+    let registration: ServiceWorkerRegistration | undefined;
+    const reprobe = () => {
+      if (!disposed) void refreshClientProbes();
+    };
+    const onWorkerState = (event: Event) => {
+      const state = (event.target as ServiceWorker | null)?.state;
+      if (state === 'installed' || state === 'activated') reprobe();
+    };
+    const onUpdateFound = () => registration?.installing?.addEventListener('statechange', onWorkerState);
+    container.addEventListener('controllerchange', reprobe);
+    void container
+      .getRegistration?.()
+      .then((reg) => {
+        if (disposed || !reg) return;
+        registration = reg;
+        reg.addEventListener('updatefound', onUpdateFound);
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      container.removeEventListener('controllerchange', reprobe);
+      registration?.removeEventListener('updatefound', onUpdateFound);
+    };
+  }, [refreshClientProbes]);
+
+  // Preview cannot change while this modal is open, so it is read once.
+  const showPreviewFeatures = useMemo(() => readShowPreviewFeatures(), []);
+  const clientInfo = useMemo(
+    () => toClientIdentityDiagnostics(collectClientIdentity({ showPreviewFeatures, sw: swStatus })),
+    // launcherSeen is read inside collectClientIdentity (it can turn the channel into Portable).
+    [showPreviewFeatures, swStatus, launcherSeen],
+  );
+  const clientStale = isStaleSwStatus(clientInfo.sw);
+
+  const handleCopyClientLine = async () => {
+    // Copy what is true now: ask the Service Worker again (a newer build may have arrived meanwhile).
+    const sw = await refreshClientProbes();
+    const text = toClientIdentityDiagnostics(collectClientIdentity({ showPreviewFeatures, sw })).line;
+    let ok = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      // Fallback for browsers without the async clipboard (e.g. plain-http intranet hosts).
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        ok = false;
+      }
+    }
+    if (!mountedRef.current) return;
+    if (!ok && clientLineRef.current) {
+      // Leave the line selected so Ctrl+C works at once.
+      const range = document.createRange();
+      range.selectNodeContents(clientLineRef.current);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
+    setClientCopy(ok ? 'copied' : 'failed');
+    if (clientCopyTimerRef.current) clearTimeout(clientCopyTimerRef.current);
+    clientCopyTimerRef.current = setTimeout(() => {
+      if (mountedRef.current) setClientCopy('idle');
+      clientCopyTimerRef.current = null;
+    }, ok ? 2500 : 6000);
+  };
+
   const diagnostics = useMemo(
     () =>
       collectDiagnosticSnapshot({
@@ -271,13 +394,15 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         // Format/size only (no bytes): the failed-open file in the global dialog, the tab's original from a tool.
         sourceFile: feedbackDiagnosticsSourceFile({ fromTool: Boolean(context), sourceFile, failedOpenFile }),
         uiContext: context,
+        client: clientInfo,
       }),
-    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context],
+    [doc, selectedCount, undoDepth, redoDepth, theme, defaultSaveFormat, activeCommand, sourceFile, failedOpenFile, context, clientInfo],
   );
 
   const drawingView = useMemo(
-    () => describeFeedbackDrawingAttachments({ docName: doc.name, entityCount: doc.entities.length, sourceFile, lang: uiLang }),
-    [doc.name, doc.entities.length, sourceFile, uiLang],
+    () =>
+      describeFeedbackDrawingAttachments({ docName: doc.name, entityCount: doc.entities.length, sourceFile, tabFileName, lang: uiLang }),
+    [doc.name, doc.entities.length, sourceFile, tabFileName, uiLang],
   );
   const failedOpenView = useMemo(() => describeFeedbackFailedOpen(failedOpenFile, uiLang), [failedOpenFile, uiLang]);
 
@@ -793,6 +918,43 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 </span>
               </label>
 
+              <div className="feedback-client-row" data-testid="feedback-client-id" data-state={clientProbe}>
+                <span className="feedback-client-label" id="feedback-client-label">{t('feedback.client.label')}</span>
+                <code
+                  ref={clientLineRef}
+                  className="feedback-client-line"
+                  data-testid="feedback-client-line"
+                  aria-labelledby="feedback-client-label"
+                  aria-describedby="feedback-client-hint"
+                >
+                  {clientInfo.line}
+                </code>
+                <button
+                  type="button"
+                  className="feedback-client-copy"
+                  data-testid="feedback-client-copy"
+                  aria-label={t('feedback.client.copyAria')}
+                  onClick={() => void handleCopyClientLine()}
+                >
+                  {clientCopy === 'copied' ? `✓ ${t('feedback.client.copied')}` : t('feedback.client.copy')}
+                </button>
+                <span className="feedback-client-hint" id="feedback-client-hint">{t('feedback.client.hint')}</span>
+                <span
+                  className={`feedback-client-status${clientCopy === 'copied' ? ' feedback-client-status--sr' : ''}`}
+                  role="status"
+                  aria-live="polite"
+                  data-testid="feedback-client-copy-status"
+                >
+                  {clientCopy === 'copied' ? t('feedback.client.copied') : clientCopy === 'failed' ? t('feedback.client.copyFailed') : ''}
+                </span>
+              </div>
+              {clientStale && (
+                <p className="feedback-client-stale" role="status" data-testid="feedback-client-stale">
+                  <span className="feedback-client-stale__icon" aria-hidden="true">!</span>
+                  {t('feedback.client.stale')}
+                </p>
+              )}
+
               {/* A file that failed to open has no tab, so it is offered on its own (not as a "version" of this drawing). */}
               {failedOpenFile && failedOpenView && (
                 <label className="feedback-check-row feedback-failed-open-row">
@@ -854,6 +1016,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                       <>
                         {' '}— <em>{t('feedback.attach.optional')}</em>
                       </>
+                    )}
+                    {drawingView.currentNote && (
+                      <span className="feedback-drawing-hint" data-testid="feedback-drawing-copy-note">
+                        {drawingView.currentNote}
+                      </span>
                     )}
                   </span>
                 </label>
@@ -998,8 +1165,16 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 value={contactEmail}
                 onChange={(e) => setContactEmail(e.target.value)}
                 placeholder={__tr("name@example.com (leave blank to stay anonymous)")}
+                aria-describedby={contactEmail.trim() ? undefined : 'feedback-email-reminder'}
               />
             </label>
+            {/* Voluntary reminder while the contact field is empty: text + icon (not colour only), never blocks Send. */}
+            {!contactEmail.trim() && (
+              <p className="email-reminder" id="feedback-email-reminder" data-testid="feedback-email-reminder">
+                <span className="email-reminder__icon" aria-hidden="true">!</span>
+                {t('feedback.emailReminder')}
+              </p>
+            )}
 
             <p className="feedback-privacy-note">{t('feedback.privacyNote')}</p>
 

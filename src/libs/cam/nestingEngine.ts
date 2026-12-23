@@ -114,6 +114,20 @@ export interface NestOptions {
   maxFillCopies?: number;
   /** Soft wall-clock budget in milliseconds to keep interactive nesting responsive. Default 4500. */
   timeBudgetMs?: number;
+  /**
+   * Remnant nesting (Preview): nest on ONE sheet shaped like this closed contour instead of a W × H rectangle.
+   * Parts keep `sheetMargin` clearance to the outline and to every hole, are placed at the contour's own
+   * world position, and never spill onto extra sheets. `sheetWidth` / `sheetHeight` / `origin` are ignored.
+   */
+  sheetContour?: NestSheetContour;
+}
+
+/** A closed remnant outline (world coordinates) with forbidden cut-out zones inside it. */
+export interface NestSheetContour {
+  outer: Point2D[];
+  holes: Point2D[][];
+  /** Chordal sagitta of curved remnant edges (sampled arcs/circles), added to the edge clearance. */
+  curvePad?: number;
 }
 
 export interface ExtractedNestHole {
@@ -251,6 +265,11 @@ export interface NestResult {
   fillStopReason?: NestFillStopReason;
   /** Total elapsed wall-clock compute time in ms. */
   durationMs: number;
+  /**
+   * Set when `sheetContour` was used: the remnant outline and cut-outs in sheet-local coordinates
+   * (same frame as `previewOuter`) and its net area (outline minus cut-outs) that utilization is measured against.
+   */
+  remnant?: { outerLocal: Point2D[]; holesLocal: Point2D[][]; netArea: number };
 }
 
 /** Unit-aware standard industrial sheet presets (metal, wood, laser, CNC). */
@@ -3675,11 +3694,25 @@ interface PlacedItem {
   hostItemIndex: number;
 }
 
+/** Remnant outline and cut-outs (sheet-local) that every placement on a remnant sheet must clear. */
+interface SheetShape {
+  outer: PolyMeta;
+  holes: PolyMeta[];
+  /** Edge clearance: sheet margin plus the remnant's own curve pad. Each part adds its own curve pad. */
+  clearance: number;
+  /** Outline vertex and cut-out bounding coordinates, used as placement seeds for notches and slanted edges. */
+  seedXs: number[];
+  seedYs: number[];
+  netArea: number;
+}
+
 interface SheetPlan {
   items: PlacedItem[];
   usedArea: number;
   maxUsedX: number;
   maxUsedY: number;
+  /** Present on a remnant sheet: placements must stay inside `outer` and clear of `holes`. */
+  shape?: SheetShape;
 }
 
 interface StrategyResult {
@@ -3853,14 +3886,152 @@ function buildRotatedVariants(
   return out;
 }
 
+/** Allocation-free even-odd point-in-ring test (same rule as `pointInPolygon`). */
+function pointInRingXY(px: number, py: number, pts: readonly Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x;
+    const yi = pts[i].y;
+    const xj = pts[j].x;
+    const yj = pts[j].y;
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-18) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * True when the shifted part leaves the remnant outline or comes closer than the clearance to its edge or to a
+ * cut-out. Distances are true point-to-segment distances, so slanted and concave edges get the same margin as
+ * straight ones.
+ */
+function violatesSheetShape(shape: SheetShape, variant: RotVariant, x: number, y: number): boolean {
+  const cand = variant.outerMeta;
+  const outer = shape.outer;
+  const clearance = shape.clearance + variant.curvePad;
+  const pad = clearance - 1e-6;
+  const ob = outer.bbox;
+  const cMinX = cand.bbox.minX + x;
+  const cMinY = cand.bbox.minY + y;
+  const cMaxX = cand.bbox.maxX + x;
+  const cMaxY = cand.bbox.maxY + y;
+  if (cMinX < ob.minX + pad || cMaxX > ob.maxX - pad || cMinY < ob.minY + pad || cMaxY > ob.maxY - pad) return true;
+
+  const aPts = cand.pts;
+  if (!pointInRingXY(aPts[0].x + x, aPts[0].y + y, outer.pts)) return true;
+
+  const bPts = outer.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  const aEB = cand.edgeBoxes;
+  const bEB = outer.edgeBoxes;
+  const checkPad = pad > 1e-6;
+  const padSq = pad * pad;
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + x;
+    const eMinY = aEB[ao + 1] + y;
+    const eMaxX = aEB[ao + 2] + x;
+    const eMaxY = aEB[ao + 3] + y;
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + x;
+    const ay1 = a1.y + y;
+    const ax2 = a2.x + x;
+    const ay2 = a2.y + y;
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (eMaxX + pad < bEB[bo] || bEB[bo + 2] + pad < eMinX || eMaxY + pad < bEB[bo + 1] || bEB[bo + 3] + pad < eMinY) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsIntersectInclusiveXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y)) return true;
+      if (
+        checkPad &&
+        (distSqPointToSegment(ax1, ay1, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(ax2, ay2, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(b1.x, b1.y, ax1, ay1, ax2, ay2) < padSq ||
+          distSqPointToSegment(b2.x, b2.y, ax1, ay1, ax2, ay2) < padSq)
+      ) {
+        return true;
+      }
+    }
+  }
+
+  const holes = shape.holes;
+  for (let h = 0; h < holes.length; h++) {
+    if (shiftedPolyCollidesXY(cand, x, y, holes[h], clearance)) return true;
+  }
+  return false;
+}
+
+/** `shiftedPolyCollides` without the two point objects it allocates for the containment test. */
+function shiftedPolyCollidesXY(a: PolyMeta, ox: number, oy: number, b: PolyMeta, minClearance: number): boolean {
+  const pad = Math.max(0, minClearance) - 1e-6;
+  const bb = b.bbox;
+  if (
+    a.bbox.maxX + ox + pad < bb.minX ||
+    bb.maxX + pad < a.bbox.minX + ox ||
+    a.bbox.maxY + oy + pad < bb.minY ||
+    bb.maxY + pad < a.bbox.minY + oy
+  ) {
+    return false;
+  }
+  const aPts = a.pts;
+  const bPts = b.pts;
+  const na = aPts.length;
+  const nb = bPts.length;
+  const aEB = a.edgeBoxes;
+  const bEB = b.edgeBoxes;
+  const checkPad = pad > 1e-6;
+  const padSq = pad * pad;
+  for (let i = 0; i < na; i++) {
+    const ao = i * 4;
+    const eMinX = aEB[ao] + ox;
+    const eMinY = aEB[ao + 1] + oy;
+    const eMaxX = aEB[ao + 2] + ox;
+    const eMaxY = aEB[ao + 3] + oy;
+    if (eMaxX + pad < bb.minX || bb.maxX + pad < eMinX || eMaxY + pad < bb.minY || bb.maxY + pad < eMinY) continue;
+    const a1 = aPts[i];
+    const a2 = aPts[(i + 1) % na];
+    const ax1 = a1.x + ox;
+    const ay1 = a1.y + oy;
+    const ax2 = a2.x + ox;
+    const ay2 = a2.y + oy;
+    for (let j = 0; j < nb; j++) {
+      const bo = j * 4;
+      if (eMaxX + pad < bEB[bo] || bEB[bo + 2] + pad < eMinX || eMaxY + pad < bEB[bo + 1] || bEB[bo + 3] + pad < eMinY) {
+        continue;
+      }
+      const b1 = bPts[j];
+      const b2 = bPts[(j + 1) % nb];
+      if (segmentsIntersectInclusiveXY(ax1, ay1, ax2, ay2, b1.x, b1.y, b2.x, b2.y)) return true;
+      if (
+        checkPad &&
+        (distSqPointToSegment(ax1, ay1, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(ax2, ay2, b1.x, b1.y, b2.x, b2.y) < padSq ||
+          distSqPointToSegment(b1.x, b1.y, ax1, ay1, ax2, ay2) < padSq ||
+          distSqPointToSegment(b2.x, b2.y, ax1, ay1, ax2, ay2) < padSq)
+      ) {
+        return true;
+      }
+    }
+  }
+  if (pointInRingXY(aPts[0].x + ox, aPts[0].y + oy, bPts)) return true;
+  if (pointInRingXY(bPts[0].x - ox, bPts[0].y - oy, aPts)) return true;
+  return false;
+}
+
 function collidesOnSheet(
   variant: RotVariant,
   x: number,
   y: number,
-  items: readonly PlacedItem[],
+  sheet: SheetPlan,
   effSpacing: number,
   skipHostIndex = -1,
 ): boolean {
+  if (sheet.shape && violatesSheetShape(sheet.shape, variant, x, y)) return true;
+  const items = sheet.items;
   const vCirc = variant.localCircle;
   for (let i = 0; i < items.length; i++) {
     if (i === skipHostIndex) continue;
@@ -3894,14 +4065,14 @@ function compactPlacement(
   minY: number,
   maxX: number,
   maxY: number,
-  items: readonly PlacedItem[],
+  sheet: SheetPlan,
   effSpacing: number,
   gravity: NestGravity,
   slideSteps: number,
   tol: number,
   isValidFn?: (x: number, y: number) => boolean,
 ): { x: number; y: number } {
-  const valid = isValidFn ?? ((px: number, py: number) => !collidesOnSheet(variant, px, py, items, effSpacing));
+  const valid = isValidFn ?? ((px: number, py: number) => !collidesOnSheet(variant, px, py, sheet, effSpacing));
   let cx = startX;
   let cy = startY;
 
@@ -4073,7 +4244,7 @@ function tryPlaceInHoleOnSheet(
               return false;
             }
           }
-          return !collidesOnSheet(v, px, py, sheet.items, effSpacing, hostIdx);
+          return !collidesOnSheet(v, px, py, sheet, effSpacing, hostIdx);
         };
 
         const xs = new Set<number>([minX, (minX + maxX) * 0.5, maxX]);
@@ -4099,7 +4270,7 @@ function tryPlaceInHoleOnSheet(
               minY,
               maxX,
               maxY,
-              sheet.items,
+              sheet,
               effSpacing,
               gravity,
               slideSteps,
@@ -4192,6 +4363,24 @@ function selectFallbackVariants(variants: readonly RotVariant[], baseDeg = 0): R
   return picked;
 }
 
+/**
+ * Remnant seeds: put the part's bounding box against each outline corner and each cut-out box corner (at the
+ * clearance), so the search finds L-notches, slanted edges and the space around holes even on an empty remnant.
+ */
+function pushShapeCornerSeeds(shape: SheetShape, v: RotVariant, out: Array<[number, number]>): void {
+  const c = shape.clearance + v.curvePad;
+  const pts = shape.outer.pts;
+  const step = Math.max(1, Math.ceil(pts.length / 48));
+  for (let i = 0; i < pts.length; i += step) {
+    const p = pts[i];
+    out.push([p.x + c, p.y + c], [p.x - c - v.w, p.y + c], [p.x + c, p.y - c - v.h], [p.x - c - v.w, p.y - c - v.h]);
+  }
+  for (const h of shape.holes) {
+    const b = h.bbox;
+    out.push([b.maxX + c, b.minY], [b.minX, b.maxY + c], [b.minX - c - v.w, b.minY], [b.minX, b.minY - c - v.h]);
+  }
+}
+
 function tryPlaceFastFallback(
   prepared: PreparedPart,
   sheet: SheetPlan,
@@ -4203,7 +4392,8 @@ function tryPlaceFastFallback(
 ): PlacedItem | null {
   const nonHoleItems = sheet.items.filter((it) => !it.nestedInHole);
   // Empty sheet uses the EXACT same minimum-bbox orientation rule as full search!
-  if (nonHoleItems.length === 0) {
+  // A remnant has no free bottom-left corner by definition, so it always takes the seeded search below.
+  if (nonHoleItems.length === 0 && !sheet.shape) {
     const emptyHit = pickBestEmptyVariant(prepared.variants, sheet, sheetW, sheetH, effMargin, gravity);
     return emptyHit ? finalizePlacedItem(prepared, emptyHit.variant, emptyHit.x, emptyHit.y, false, -1) : null;
   }
@@ -4257,13 +4447,14 @@ function tryPlaceFastFallback(
       [minX, maxY],
       [minX, minY],
     );
+    if (sheet.shape) pushShapeCornerSeeds(sheet.shape, v, cands);
 
     for (const [rx, ry] of cands) {
       if (rx < minX - 1e-6 || rx > maxX + 1e-6 || ry < minY - 1e-6 || ry > maxY + 1e-6) continue;
       const cx = Math.max(minX, Math.min(maxX, rx));
       const cy = Math.max(minY, Math.min(maxY, ry));
-      if (!collidesOnSheet(v, cx, cy, sheet.items, effSpacing)) {
-        const compacted = compactPlacement(v, cx, cy, minX, minY, maxX, maxY, sheet.items, effSpacing, gravity, 5, tol);
+      if (!collidesOnSheet(v, cx, cy, sheet, effSpacing)) {
+        const compacted = compactPlacement(v, cx, cy, minX, minY, maxX, maxY, sheet, effSpacing, gravity, 5, tol);
         return finalizePlacedItem(prepared, v, compacted.x, compacted.y, false, -1);
       }
     }
@@ -4295,8 +4486,8 @@ function tryPlaceOnSheet(
 
   let best: { x: number; y: number; variant: RotVariant; score: number } | null = null;
 
-  // Empty sheet fast path: shared minimum-bbox orientation rule
-  if (sheet.items.length === 0) {
+  // Empty sheet fast path: shared minimum-bbox orientation rule (not for a remnant: its corner may be cut away)
+  if (sheet.items.length === 0 && !sheet.shape) {
     const emptyHit = pickBestEmptyVariant(prepared.variants, sheet, sheetW, sheetH, effMargin, gravity);
     return emptyHit ? finalizePlacedItem(prepared, emptyHit.variant, emptyHit.x, emptyHit.y, false, -1) : null;
   }
@@ -4384,7 +4575,16 @@ function tryPlaceOnSheet(
       }
     }
 
-    const scanSteps = quality === 'high' ? 10 : quality === 'balanced' ? 6 : 4;
+    if (sheet.shape) {
+      // Remnant outline corners and cut-out edges are where parts touch a concave or slanted border.
+      const c = sheet.shape.clearance + v.curvePad;
+      for (const sx of sheet.shape.seedXs) primaryXs.push(sx + c, sx - c - v.w);
+      for (const sy of sheet.shape.seedYs) primaryYs.push(sy + c, sy - c - v.h);
+    }
+
+    const scanSteps = sheet.shape
+      ? quality === 'high' ? 16 : quality === 'balanced' ? 12 : 8
+      : quality === 'high' ? 10 : quality === 'balanced' ? 6 : 4;
     if (maxX > minX + coordMergeTol) {
       for (let s = 1; s < scanSteps; s++) secondaryXs.push(minX + ((maxX - minX) * s) / scanSteps);
     }
@@ -4416,7 +4616,7 @@ function tryPlaceOnSheet(
     ) {
       if ((i & 31) === 31 && Date.now() > deadlineMs) break;
       const s = seeds[i];
-      if (collidesOnSheet(v, s.x, s.y, sheet.items, effSpacing)) continue;
+      if (collidesOnSheet(v, s.x, s.y, sheet, effSpacing)) continue;
 
       totalCompactions++;
       const compacted = compactPlacement(
@@ -4427,7 +4627,7 @@ function tryPlaceOnSheet(
         minY,
         maxX,
         maxY,
-        sheet.items,
+        sheet,
         effSpacing,
         gravity,
         slideSteps,
@@ -4464,8 +4664,8 @@ function tryPlaceOnSheet(
           if (rx < minX - 1e-6 || rx > maxX + 1e-6 || ry < minY - 1e-6 || ry > maxY + 1e-6) continue;
           const cx = Math.max(minX, Math.min(maxX, rx));
           const cy = Math.max(minY, Math.min(maxY, ry));
-          if (!collidesOnSheet(v, cx, cy, sheet.items, effSpacing)) {
-            const compacted = compactPlacement(v, cx, cy, minX, minY, maxX, maxY, sheet.items, effSpacing, gravity, 8, tol);
+          if (!collidesOnSheet(v, cx, cy, sheet, effSpacing)) {
+            const compacted = compactPlacement(v, cx, cy, minX, minY, maxX, maxY, sheet, effSpacing, gravity, 8, tol);
             const sc = scorePlacement(compacted.x, compacted.y, v.w, v.h, sheet, sheetW, sheetH, gravity);
             if (!best || sc < best.score) {
               best = { x: compacted.x, y: compacted.y, variant: v, score: sc };
@@ -4500,6 +4700,7 @@ function runSingleOrderingStrategy(
   allowPartInHole: boolean,
   quality: NestQuality,
   deadlineMs: number,
+  shape?: SheetShape,
 ): StrategyResult {
   const sheets: SheetPlan[] = [];
   const unplaced: PreparedPart[] = [];
@@ -4565,9 +4766,9 @@ function runSingleOrderingStrategy(
       }
     }
 
-    // Open at most ONE fresh sheet if no existing sheet could fit this part
-    if (!placedItem) {
-      const fresh: SheetPlan = { items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin };
+    // Open at most ONE fresh sheet if no existing sheet could fit this part (a remnant is one physical piece)
+    if (!placedItem && !(shape && sheets.length > 0)) {
+      const fresh: SheetPlan = { items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin, shape };
       const hit = overBudget
         ? tryPlaceFastFallback(job, fresh, sheetW, sheetH, effSpacing, effMargin, gravity)
         : tryPlaceOnSheet(
@@ -4601,7 +4802,7 @@ function runSingleOrderingStrategy(
     }
   }
 
-  const sheetArea = Math.max(1e-12, sheetW * sheetH);
+  const sheetArea = Math.max(1e-12, shape ? shape.netArea : sheetW * sheetH);
   const totalSheetArea = Math.max(1e-12, sheets.length * sheetArea);
   const utilizationPct = sheets.length === 0 ? 0 : Number(((totalUsedArea / totalSheetArea) * 100).toFixed(2));
   const lastSheet = sheets[sheets.length - 1];
@@ -4639,8 +4840,13 @@ export function nestParts2D(
   const mmToDoc = (mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
   const minSheet = mmToDoc(1);
 
-  const sheetW = Number.isFinite(options.sheetWidth) ? Math.max(minSheet, options.sheetWidth) : mmToDoc(1250);
-  const sheetH = Number.isFinite(options.sheetHeight) ? Math.max(minSheet, options.sheetHeight) : mmToDoc(2500);
+  const remnantFrame = prepareRemnantFrame(options.sheetContour);
+  const sheetW = remnantFrame
+    ? remnantFrame.width
+    : Number.isFinite(options.sheetWidth) ? Math.max(minSheet, options.sheetWidth) : mmToDoc(1250);
+  const sheetH = remnantFrame
+    ? remnantFrame.height
+    : Number.isFinite(options.sheetHeight) ? Math.max(minSheet, options.sheetHeight) : mmToDoc(2500);
   const defaultSpacing = mmToDoc(5);
   const baseSpacing = Number.isFinite(options.spacing ?? defaultSpacing)
     ? Math.max(0, options.spacing ?? defaultSpacing)
@@ -4654,11 +4860,12 @@ export function nestParts2D(
 
   const rotations = options.allowedRotationsDeg?.length ? options.allowedRotationsDeg : [0, 90, 180, 270];
   const sheetGap = options.sheetGap ?? Math.max(mmToDoc(20), sheetW * 0.08);
-  const rawOrigin = options.origin ?? options.originOffset;
+  const rawOrigin = remnantFrame ? remnantFrame.origin : options.origin ?? options.originOffset;
   const origin: Point2D = {
     x: rawOrigin && Number.isFinite(rawOrigin.x) ? rawOrigin.x : 0,
     y: rawOrigin && Number.isFinite(rawOrigin.y) ? rawOrigin.y : 0,
   };
+  const sheetShape = remnantFrame ? buildSheetShape(remnantFrame, effMargin) : undefined;
   const quality: NestQuality = options.quality ?? 'balanced';
   const gravity: NestGravity = options.gravity ?? 'bottom-left';
   const allowPartInHole = options.allowPartInHole ?? true;
@@ -4740,6 +4947,7 @@ export function nestParts2D(
       allowPartInHole,
       quality,
       deadlineMs,
+      sheetShape,
     );
     if (res.timedOut) anyTimedOut = true;
     if (!bestResult || isBetterStrategy(res, bestResult)) {
@@ -4775,7 +4983,7 @@ export function nestParts2D(
 
     if (fillCandidates.length > 0) {
       if (finalPlan.sheets.length === 0) {
-        finalPlan.sheets.push({ items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin });
+        finalPlan.sheets.push({ items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin, shape: sheetShape });
       }
       const maxFillCopies = Math.max(1, Math.min(2000, Math.floor(options.maxFillCopies ?? 500)));
       const fastSwitchMs = startMs + Math.max(100, (deadlineMs - startMs) * 0.5);
@@ -4854,7 +5062,7 @@ export function nestParts2D(
   const frames: CadEntity[] = [];
   const labels: CadEntity[] = [];
   const sheetSummaries: NestSheetSummary[] = [];
-  const sheetArea = Math.max(1e-12, sheetW * sheetH);
+  const sheetArea = Math.max(1e-12, sheetShape ? sheetShape.netArea : sheetW * sheetH);
   const dimPrec = doc.settings.units === 'm' || doc.settings.units === 'ft' ? 3 : doc.settings.units === 'in' ? 2 : 1;
 
   for (let sIdx = 0; sIdx < finalPlan.sheets.length; sIdx++) {
@@ -4875,7 +5083,8 @@ export function nestParts2D(
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
     });
 
-    if (options.drawSheetFrames ?? true) {
+    // A remnant needs no frame: its own outline in the drawing is the sheet boundary.
+    if ((options.drawSheetFrames ?? true) && !sheetShape) {
       frames.push({
         ...base,
         id: createId(),
@@ -4902,7 +5111,9 @@ export function nestParts2D(
         color: '#94a3b8',
         type: 'text',
         position: { x: ox, y: oy + sheetH + textH * 0.6 },
-        text: `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used`,
+        text: sheetShape
+          ? `REMNANT — ${sh.items.length} parts · ${shUtil.toFixed(1)}% of remnant used`
+          : `SHEET ${sIdx + 1} — ${sheetW.toFixed(dimPrec)}×${sheetH.toFixed(dimPrec)} ${doc.settings.units} · ${sh.items.length} parts · ${shUtil.toFixed(1)}% used`,
         height: textH,
         rotation: 0,
         align: 'left',
@@ -4982,8 +5193,11 @@ export function nestParts2D(
   for (const up of finalPlan.unplaced) {
     const sid = up.part.sourceEntityIds[0] ?? up.part.id;
     unplacedIds.push(sid);
-    unplacedReasons[up.part.id] =
-      up.variants.length === 0
+    unplacedReasons[up.part.id] = sheetShape
+      ? up.variants.length === 0
+        ? `Larger than the remnant inside its margin (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units} at most)`
+        : 'Does not fit in the space left on the remnant (outline, cut-outs and margin)'
+      : up.variants.length === 0
         ? `Exceeds usable sheet area (${usableW.toFixed(dimPrec)}×${usableH.toFixed(dimPrec)} ${doc.settings.units})`
         : 'Could not find a valid placement on the sheet';
   }
@@ -5038,5 +5252,65 @@ export function nestParts2D(
     fillCapped,
     fillStopReason,
     durationMs: Date.now() - startMs,
+    remnant: remnantFrame && sheetShape
+      ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
+      : undefined,
+  };
+}
+
+interface RemnantFrame {
+  origin: Point2D;
+  width: number;
+  height: number;
+  outerLocal: Point2D[];
+  holesLocal: Point2D[][];
+  curvePad: number;
+}
+
+/** Normalises a remnant contour to the sheet-local frame (bounding-box minimum at 0, 0). Null when unusable. */
+function prepareRemnantFrame(contour: NestSheetContour | undefined): RemnantFrame | null {
+  if (!contour || !Array.isArray(contour.outer)) return null;
+  const outer = dedupeRing(contour.outer.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)));
+  if (outer.length < 3 || Math.abs(signedPolygonArea(outer)) <= 1e-12) return null;
+  const box = bboxFromPoints(outer);
+  const ox = box.minX;
+  const oy = box.minY;
+  const toLocal = (p: Point2D) => pt(p.x - ox, p.y - oy);
+  const holesLocal: Point2D[][] = [];
+  for (const h of contour.holes ?? []) {
+    const ring = dedupeRing((h ?? []).filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)));
+    if (ring.length >= 3 && Math.abs(signedPolygonArea(ring)) > 1e-12) holesLocal.push(ring.map(toLocal));
+  }
+  return {
+    origin: pt(ox, oy),
+    width: Math.max(1e-9, box.maxX - box.minX),
+    height: Math.max(1e-9, box.maxY - box.minY),
+    outerLocal: outer.map(toLocal),
+    holesLocal,
+    curvePad: Number.isFinite(contour.curvePad) ? Math.max(0, contour.curvePad ?? 0) : 0,
+  };
+}
+
+function buildSheetShape(frame: RemnantFrame, effMargin: number): SheetShape {
+  const outer = buildPolyMeta(frame.outerLocal);
+  const holes = frame.holesLocal.map((h) => buildPolyMeta(h));
+  const seedXs: number[] = [];
+  const seedYs: number[] = [];
+  const step = Math.max(1, Math.ceil(outer.pts.length / 64));
+  for (let i = 0; i < outer.pts.length; i += step) {
+    seedXs.push(outer.pts[i].x);
+    seedYs.push(outer.pts[i].y);
+  }
+  for (const h of holes) seedXs.push(h.bbox.minX, h.bbox.maxX);
+  for (const h of holes) seedYs.push(h.bbox.minY, h.bbox.maxY);
+  let netArea = Math.abs(signedPolygonArea(frame.outerLocal));
+  for (const h of frame.holesLocal) netArea -= Math.abs(signedPolygonArea(h));
+  return {
+    outer,
+    holes,
+    clearance: effMargin + frame.curvePad,
+    seedXs,
+    seedYs,
+    netArea: Math.max(1e-12, netArea),
   };
 }

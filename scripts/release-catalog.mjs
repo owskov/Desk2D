@@ -38,7 +38,7 @@ export function uniqueNames(entries, label) {
 
 export function checkProfile(profile, expected, full) {
   // All commands and groups ship by default. Only reviewed edition differences go here.
-  const exclusions = profile === 'clean' ? new Set(['AICHAT', 'AICONNECT']) : new Set();
+  const exclusions = profile === 'clean' ? new Set(['AICHAT', 'AICONNECT', 'AISCRIPT']) : new Set();
   const names = uniqueNames(expected.commands, profile);
   for (const name of uniqueNames(full.commands, 'full')) {
     if (names.has(name) === exclusions.has(name)) throw new Error(profile + ': unexpected availability of ' + name);
@@ -52,7 +52,7 @@ export function checkProfile(profile, expected, full) {
   }
   const ai = groups.get('experimental_ai');
   if (profile === 'clean' ? ai : !ai || ai.tier !== 'preview' || expected.isFeatureGraduated(ai)
-      || !['AICHAT', 'AICONNECT'].every(name => ai.commands.includes(name) && names.has(name))) {
+      || !['AICHAT', 'AICONNECT', 'AISCRIPT'].every(name => ai.commands.includes(name) && names.has(name))) {
     throw new Error(profile + ': unexpected experimental AI policy');
   }
   return names;

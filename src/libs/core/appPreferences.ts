@@ -5,7 +5,11 @@ export type CadAssociationExt = '.dwg' | '.dxf' | '.f2d' | '.dwt';
 export type AppUpdateMode = 'notify' | 'auto' | 'off';
 
 export const DEFAULT_DRAWING_FORMAT_STORAGE_KEY = 'free2dcad_default_drawing_format_v1';
-export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'dwg';
+/**
+ * New drawings are lossless Desk2D files unless the user picked another type in Settings (owner choice A,
+ * 23/12). DWG and DXF stay deliberate choices; opened DWG/DXF files keep their own format.
+ */
+export const DEFAULT_DRAWING_FORMAT_FALLBACK: DefaultDrawingFormat = 'f2d';
 export const DEFAULT_APP_PROMPT_SUPPRESSED_KEY = 'free2dcad_suppress_default_app_prompt_v1';
 /** Last file-type selection the user applied (local only; never sent anywhere). */
 export const FILE_ASSOC_SELECTION_STORAGE_KEY = 'desk2d_file_assoc_selection_v1';

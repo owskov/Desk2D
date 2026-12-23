@@ -37,7 +37,7 @@
       ],
       "steps": [
         "Użyj górnego paska szybkiego dostępu, aby utworzyć nowy pusty rysunek (+ Nowy), otworzyć plik DWG/DXF/F2D, zapisać, wyeksportować DWG/PDF lub cofnąć/ponowić.",
-        "Przełączaj karty Wstążki (Narzędzia główne, Wstaw, Opisz, Parametryczne, Widok, Narzędzia, Wyjście), aby uzyskać dostęp do wszystkich narzędzi kreślarskich 2D, lub wpisuj dowolne polecenie bądź alias bezpośrednio w dolnym Wierszu poleceń.",
+        "Przełączaj karty Wstążki (Start, Wstaw, Opis, Parametryczne, Widok, Narzędzia, Szybka edycja, Wyjście), aby uzyskać dostęp do wszystkich narzędzi kreślarskich 2D, lub wpisuj dowolne polecenie bądź alias bezpośrednio w dolnym Wierszu poleceń.",
         "Otwieraj wiele rysunków jednocześnie na pasku Kart rysunków nad obszarem rysowania.",
         "Sprawdzaj i edytuj zaznaczoną geometrię w lewym panelu Właściwości oraz zarządzaj warstwami w prawym Menedżerze właściwości warstw.",
         "Zamknąłeś panel boczny? Na krawędzi ekranu pozostaje wąska zakładka Właściwości lub Warstwy — kliknij ją, aby przywrócić panel. W nagłówku panelu przycisk pinezki przełącza tryb przypięty (zadokowany) i autoukrywanie (wysuwanie po najechaniu na zakładkę), a przycisk strzałek przenosi panel na drugą stronę.",
@@ -80,8 +80,8 @@
       ],
       "steps": [
         "Utwórz pusty rysunek za pomocą + Nowy, Ctrl+N (tryb aplikacji), Alt+N (tryb przeglądarkowy) lub polecenia NEW / QNEW.",
-        "Szybka konfiguracja pozwala wybrać przykładowy lub pusty rysunek, motyw, język i jednostki. Pojawia się przy starcie, dopóki nie zaznaczysz „Nie pokazuj ekranu powitalnego przy uruchamianiu” i nie zatwierdzisz. Pomiń zamyka ją tylko na bieżącą sesję. Użyj Narzędzia główne → Ekran powitalny, aby otworzyć ją ponownie, lub Ustawienia → Uruchamianie i wartości domyślne. Odznacz pole i zapisz, aby znowu pokazywać ją przy starcie. Domyślne jednostki dotyczą tylko nowych rysunków. Dla bieżącego rysunku użyj UNITS.",
-        "Wybierz preferowany domyślny typ pliku (.dwg, .dxf lub .f2d) w Ustawieniach (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
+        "Szybka konfiguracja pozwala wybrać przykładowy lub pusty rysunek, motyw, język i jednostki. Pojawia się przy starcie, dopóki nie zaznaczysz „Nie pokazuj ekranu powitalnego przy uruchamianiu” i nie zatwierdzisz. Pomiń i Esc zachowują tylko wybrany język i odrzucają pozostałe ustawienia. Użyj Start → Ekran powitalny, aby otworzyć ją ponownie (tam Esc anuluje bez zapisywania), lub Ustawienia → Uruchamianie i wartości domyślne. Odznacz pole i zapisz, aby znowu pokazywać ją przy starcie. Domyślne jednostki dotyczą tylko nowych rysunków. Dla bieżącego rysunku użyj UNITS.",
+        "Nowe rysunki są zapisywane jako bezstratne pliki Desk2D (.f2d), które zachowują wymiary i kreskowania. Otwarte pliki DWG i DXF zachowują swój format. Aby zaczynać nowe rysunki jako .dwg lub .dxf, wybierz Ustawienia (⚙ Ustawienia lub OPTIONS) -> Domyślny typ pliku nowego rysunku.",
         "Otwieraj istniejące pliki przez Ctrl+O, Otwórz pliki…, Wstaw → Import PDF / Import SVG lub przeciągając i upuszczając pliki .dwg, .dxf, .f2d, .dwt, .pdf, .svg albo obrazy rastrowe bezpośrednio na obszar rysowania.",
         "Importuj grafikę Adobe Illustrator (.ai) przez Wstaw → Import AI (AIIMPORT) lub przeciągnij i upuść.",
         "W systemie Windows Ctrl+S może zapisać zweryfikowany plik DXF, DWG R2000 lub F2D bezpośrednio w miejscu. Jeśli konwersja mogłaby odrzucić dane, użyj nowej nazwy. Ctrl+Shift+S otwiera Zapisz jako. Plik → Przywróć poprzednią wersję otwiera lokalną kopię zapasową na nowej karcie. Starsze kopie są usuwane przy zapisie po 30 dniach lub po przekroczeniu limitu miejsca (domyślnie 4 GiB). Zachowuj niezależne kopie zapasowe.",
@@ -299,11 +299,11 @@
         "UNION łączy kształty, INTERSECT zachowuje tylko ich część wspólną. Uruchom polecenie i wskaż kształty (lub zaznacz je najpierw), a następnie naciśnij Enter.",
         "SUBTRACT wycina otwory: kliknij najpierw kształt bazowy, potem otwory i naciśnij Enter. Jeśli kolejność dałaby pusty wynik, Subtract wraca do pierwszego kroku, aby można było wskazać ponownie.",
         "Przycisk Gotowe informuje, co stanie się ze wskazanymi kształtami. Włącz „Zachowaj oryginały”, aby dodać wynik i zachować źródłowe kształty w tej operacji. Każda nowa operacja startuje w trybie „Zastąp oryginały”.",
-        "SUPERHATCH (Wstaw › Wypełnienia i regiony › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
+        "SUPERHATCH (Wstaw › Fills & Regions › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
         "Wybierz Spoina (odstęp między elementami) lub rozstaw osiowy w jednostkach rysunku, Siatka / Wiązanie wozówkowe / Wiązanie ⅓, obrót i zachowanie na krawędzi: docinane elementy (płytki), tylko całe elementy lub elementy ze środkiem wewnątrz (rośliny). Przytrzymaj Ctrl i kliknij kilka elementów, aby je mieszać.",
         "Kliknij wewnątrz obszarów na rysunku: otwory i wyspy pozostają puste, podgląd pokazuje najpierw wynik, a wiersz poleceń podaje liczbę (całe + docięte) oraz pole powierzchni — użyj „Kopiuj listę materiałów” w oknie, aby wkleić ją do arkusza kalkulacyjnego.",
         "GRADIENT używa tego samego wykrywania obszarów co HATCH: przerywany kontur pokazuje obszar do wypełnienia, otwory są zachowywane, a wypełnienie podąża za obwiednią po edycji kształtu. Kolory i kąt ustawia się na karcie Gradient w ustawieniach Kreskowanie i gradient.",
-        "Narzędzia główne › Rysuj · Więcej krzywych: Odręcznie (SKETCH — przytrzymaj przycisk myszy i przeciągnij), Splajn CV (splajn punktów kontrolnych), Łuk elipsy (fragment elipsy), Przejście (BLEND — gładkie połączenie końców otwartych krzywych) oraz Spirala (płaska spirala 2D ze zwojami i kierunkiem).",
+        "Start › Rysuj · Więcej krzywych: Odręcznie (SKETCH — przytrzymaj przycisk myszy i przeciągnij), Splajn CV (splajn punktów kontrolnych), Łuk elipsy (fragment elipsy), Przejście (BLEND — gładkie połączenie końców otwartych krzywych) oraz Spirala (płaska spirala 2D ze zwojami i kierunkiem).",
         "Przejście (BLEND) domyślnie dodaje styczny splajn. Wybierz „Wynik: Połączona polilinia”, aby zastąpić dwie krzywe o równej szerokości jedną edytowalną ścieżką o tej samej szerokości. Połączona ścieżka przejmuje właściwości wyświetlania z pierwszej krzywej. Odcinki splajnowe są aproksymowane segmentami polilinii."
       ],
       "tips": [
@@ -418,7 +418,7 @@
         "Wstaw › Edytor bloków (BEDIT) › Edytuj geometrię na obszarze otwiera blok. Możesz rysować, usuwać lub przesuwać etykiety pól na obszarze. Zapisz blok (BSAVE) aktualizuje każdą kopię. Dodaj uchwyty (DYNBLOCKEDITOR) dodaje uchwyty rozciągania, odbicia lub obrotu. Kliknij na bloku miejsce uchwytu. Podgląd pokazuje, co będzie się poruszać.",
         "Wstaw › Dodaj pole (ATTDEF) wstawia wspólne pole do bloku z jego wysokością tekstu. Edytuj wartości (ATTEDIT) lub Właściwości zmienia wartość jednej kopii i automatycznie dodaje brakującą wartość. Synchronizuj pola (ATTSYNC) pokazuje podgląd, które kopie zyskają lub stracą pola przed zastosowaniem aktualizacji.",
         "WBlock zapisuje blok (z jego polami i uchwytami), zaznaczone obiekty lub cały rysunek jako plik .DWG (format R2000, otwierany w innych programach CAD); bez zaznaczenia pyta o zakres zapisu, punkt bazowy i nazwę pliku.",
-        "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wiąż XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W Wiąż XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wiąż, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD."
+        "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wbuduj XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W Wiąż XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wiąż, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD."
       ]
     },
     "symbol-library-domain-tools": {
@@ -442,17 +442,18 @@
         "przewód",
         "przewody",
         "csv",
-        "oznaczenie"
+        "oznaczenie",
+        "rzut"
       ],
       "steps": [
-        "Karta Wstaw -> Biblioteka symboli (TOOLPALETTES) otwiera zadokowaną paletę pozostającą na ekranie: wybierz kategorię lub wyszukaj, a potem kliknij symbol. Podąża za kursorem z podglądem na żywo i OSNAP — klikaj, aby wstawiać kolejne kopie.",
+        "Karta Wstaw -> Biblioteka symboli (TOOLPALETTES) otwiera zadokowaną paletę pozostającą na ekranie: wybierz kategorię lub wyszukaj, a potem kliknij symbol. Podąża za kursorem z podglądem na żywo i OSNAP — klikaj, aby wstawiać kolejne kopie. Start -> Rzut -> Drzwi / okno otwiera ją od razu na Drzwi i okna; Ściana (MLINE) w tej samej grupie rysuje ściany podwójną linią (wpisz W, aby podać grubość).",
         "Podczas wstawiania naciśnij R, aby obrócić o 90° (Shift+R w drugą stronę) oraz F, aby odbić. Kliknij inny symbol w palecie, aby przełączyć bez przerywania. Enter lub Esc kończy; drugie Esc zamyka paletę.",
         "Symbole są rysowane w rzeczywistym rozmiarze i automatycznie przeliczane na jednostki rysunku (drzwi 90 cm stają się 900 na rysunku w mm). Każdy kafelek podaje rozmiar; użyj Rozmiar % dla innych wielkości. Ostatnie i ★ Ulubione zapewniają szybki dostęp jednym kliknięciem.",
-        "Opisz -> Pomieszczenia i okablowanie -> Otwór w ścianie (WALLOPENING): kliknij drzwi lub okno umieszczone na ścianie — ściana zostanie wykryta automatycznie, drzwi wyśrodkowane, a prostokątny otwór wycięty. W ścianach MLINE otwór podąża za drzwiami przy MOVE i zamyka się po ich usunięciu. Ściany z LINE/PLINE otrzymują jednorazowe cięcie obu lic; gdy wzdłuż drzwi biegnie kilka linii równoległych, wskaż jedno lico ściany, a potem drugie (linie warstwowe między licami także zostaną przecięte). Etykieta pomieszczenia mierzy do lic ścian: każda linia od ściany do ściany (ścianka działowa, krawędź blatu) dzieli pomieszczenie.",
+        "Start -> Rzut -> Otwór w ścianie (WALLOPENING): kliknij drzwi lub okno umieszczone na ścianie — ściana zostanie wykryta automatycznie, drzwi wyśrodkowane, a prostokątny otwór wycięty. W ścianach MLINE otwór podąża za drzwiami przy MOVE i zamyka się po ich usunięciu. Ściany z LINE/PLINE otrzymują jednorazowe cięcie obu lic; gdy wzdłuż drzwi biegnie kilka linii równoległych, wskaż jedno lico ściany, a potem drugie (linie warstwowe między licami także zostaną przecięte). Etykieta pomieszczenia mierzy do lic ścian: każda linia od ściany do ściany (ścianka działowa, krawędź blatu) dzieli pomieszczenie.",
         "Eksport DXF i DWG zachowuje otwory MLINE jako stałą geometrię ścian. Zachowuj projekt Desk2D .f2d, aby utrzymać powiązanie między ścianą a drzwiami lub oknem.",
-        "Opisz -> Etykieta pomieszczenia (ROOMTAG): wpisz nazwę pomieszczenia i kliknij wewnątrz albo zaznacz najpierw zamknięty obrys pomieszczenia i wpisz nazwę. Nazwa i pole powierzchni są skalowane do pomieszczenia i umieszczane na warstwie A-ROOM. Klikaj dalej, aby opisać kolejne pomieszczenia. Przy automatycznym wykrywaniu widoczne elementy wewnątrz, np. słup, mogą zmniejszyć zmierzone pole. Ukryj warstwy mebli i wzorów posadzek, aby wykluczyć je z detekcji. Aby zmierzyć pełne pole zamkniętego obrysu, zaznacz go i wybierz Użyj pola obrysu przed wpisaniem nazwy.",
-        "Opisz -> Połącz przewód (WIRECONNECT): końcówki zacisków podświetlają się pod kursorem; kliknij pierwszy zacisk, potem drugi. Przerywany podgląd pokazuje trasę. Jeden zacisk może łączyć się z wieloma innymi. Jeśli dwa zaciski mają już wspólny przewód, narzędzie pokazuje jego numer i pozwala wybrać inny drugi zacisk. Przewody otrzymują unikalne numery (W001 …) widoczne na rysunku, na warstwie E-WIRE. Symbole elektryczne są oznaczane automatycznie (F1, S1, H1 …).",
-        "Opisz -> Lista przewodów (WIREREPORT) wyświetla wszystkie przewody w tabeli z oznaczeniami, umożliwia pobranie pliku CSV lub wstawienie tabeli na rysunek (kliknij miejsce wstawienia). Przenumeruj (AUTOWIRENUM) nadaje numery W001… w kolejności rysunkowej."
+        "Start -> Rzut -> Oznaczenie pokoju (ROOMTAG): wpisz nazwę pomieszczenia i kliknij wewnątrz albo zaznacz najpierw zamknięty obrys pomieszczenia i wpisz nazwę. Nazwa i pole powierzchni są skalowane do pomieszczenia i umieszczane na warstwie A-ROOM. Klikaj dalej, aby opisać kolejne pomieszczenia. Przy automatycznym wykrywaniu widoczne elementy wewnątrz, np. słup, mogą zmniejszyć zmierzone pole. Ukryj warstwy mebli i wzorów posadzek, aby wykluczyć je z detekcji. Aby zmierzyć pełne pole zamkniętego obrysu, zaznacz go i wybierz Użyj pola obrysu przed wpisaniem nazwy.",
+        "Opis -> Połącz przewód (WIRECONNECT): końcówki zacisków podświetlają się pod kursorem; kliknij pierwszy zacisk, potem drugi. Przerywany podgląd pokazuje trasę. Jeden zacisk może łączyć się z wieloma innymi. Jeśli dwa zaciski mają już wspólny przewód, narzędzie pokazuje jego numer i pozwala wybrać inny drugi zacisk. Przewody otrzymują unikalne numery (W001 …) widoczne na rysunku, na warstwie E-WIRE. Symbole elektryczne są oznaczane automatycznie (F1, S1, H1 …).",
+        "Opis -> Lista przewodów (WIREREPORT) wyświetla wszystkie przewody w tabeli z oznaczeniami, umożliwia pobranie pliku CSV lub wstawienie tabeli na rysunek (kliknij miejsce wstawienia). Przenumeruj (AUTOWIRENUM) nadaje numery W001… w kolejności rysunkowej."
       ],
       "tips": [
         "Wpisanie innego polecenia, gdy Otwór w ścianie lub Połącz przewód oczekuje na kliknięcie, po prostu kończy narzędzie i uruchamia nowe polecenie. W Etykiecie pomieszczenia wpisywany tekst jest nazwą pomieszczenia — najpierw naciśnij Enter lub Esc.",
@@ -472,6 +473,9 @@
         "kątowy",
         "promień",
         "średnica",
+        "śruba",
+        "okrąg podziałowy",
+        "znacznik środka",
         "dimstyle",
         "styl",
         "pisownia",
@@ -490,11 +494,12 @@
         "skala"
       ],
       "steps": [
-        "Opisz → Inteligentny wymiar (SMARTDIM) wyświetla podgląd płaskiej części w obszarze modelu. Zaznacz najpierw kontur i wszystkie otwory lub użyj Wskaż część. Od bazy (bazowy) mierzy od lewej i dolnej krawędzi, a Łańcuchowy od poprzedniego środka. Zastosuj lub Enter dodaje edytowalne wymiary, znaczniki środków otworów oraz zweryfikowane poziome lub pionowe osie symetrii na warstwie CENTER. Esc anuluje, a Ctrl+Z cofa. Obrócone części wyrównaj najpierw. Bazy, otwory podłużne, promienie, wycięcia i tolerancje sprawdź osobno.",
-        "Opisz → Rysunek wykonawczy dopasowuje kompletną część do arkusza. Zacznij w obszarze modelu, opcjonalnie zaznaczając kontur i wszystkie otwory. Sprawdź podgląd i ostrzeżenia, wybierz lokalny profil arkusza lub wpisz materiał i tolerancję, a następnie wybierz Utwórz arkusz. Użyj Drukuj dla PDF lub Zapisz jako dla DXF. Cofnij usuwa jednocześnie arkusz i nowe wymiary.",
+        "Opis → Wymiar inteligentny (SMARTDIM) wyświetla podgląd płaskiej części w obszarze modelu. Zaznacz najpierw kontur i wszystkie otwory lub użyj Wskaż część. Od bazy (bazowy) mierzy od lewej i dolnej krawędzi, a Łańcuchowy od poprzedniego środka. Zastosuj lub Enter dodaje edytowalne wymiary, znaczniki środków otworów oraz zweryfikowane poziome lub pionowe osie symetrii na warstwie CENTER. Esc anuluje, a Ctrl+Z cofa. Obrócone części wyrównaj najpierw. Bazy, otwory podłużne, promienie, wycięcia i tolerancje sprawdź osobno.",
+        "Opis → Rysunek roboczy dopasowuje kompletną część do arkusza. Zacznij w obszarze modelu, opcjonalnie zaznaczając kontur i wszystkie otwory. Sprawdź podgląd i ostrzeżenia, wybierz lokalny profil arkusza lub wpisz materiał i tolerancję, a następnie wybierz Utwórz arkusz. Użyj Drukuj dla PDF lub Zapisz jako dla DXF. Cofnij usuwa jednocześnie arkusz i nowe wymiary.",
         "Tryb Auto używa tabeli otworów dla gęsto rozmieszczonych pozycji i zaokrąglonych końców bez prostych krawędzi odniesienia. Wirtualny lewy dolny róg to narożnik prostokąta otaczającego. Bazę obróbczą potwierdź osobno. Wiersze P podążają za zamkniętym schodkowym konturem. Otwory podłużne podają szerokość × długość całkowitą i kąt od osi X. Ścięcia pokazują boki poziomy × pionowy względem pierwotnego narożnika. Po edycji zaktualizuj tabele.",
         "Rysunek wykonawczy → Asystent rysunku porównuje model z poprzednio otwartą kartą. Wybierz do dziesięciu przykładowych kart, aby zasugerować wspólne ustawienia prezentacji. Przejrzyj je, wybierz Użyj sugerowanego stylu i zapisz nazwany profil do ponownego użycia. Normy są podpowiedziami do lokalnej weryfikacji. Specyfikacje i bazy odniesienia zweryfikuj z konstruktorem.",
         "Szablon firmowy i odniesienia sterują ramką, językiem arkusza, uwagą oraz stylem wymiarowania. Wybrany początek XY wymusza tabelę ze znakowanymi odsunięciami wzdłuż osi rysunku. Wiersze P podążają kolejno za wierzchołkami konturu. Para wierszy B podaje końce linii na warstwie gięcia. Informacje o gięciu sprawdź osobno. Sugestie detali używają współrzędnych modelu.",
+        "Opis → Otwory (BOLTHOLES) dodaje w jednym kroku znaczniki środka i okrąg podziałowy do układu otworów. Najpierw zaznacz otwory albo uruchom narzędzie, kliknij otwory lub przeciągnij ramkę i naciśnij Enter. Podgląd pokazuje wynik: wybierz Oba, Znaczniki środka lub Okrąg podziałowy, kliknij otwór, aby go dodać lub usunąć, i naciśnij Enter, aby zastosować. Otwór centralny w środku nie jest brany pod uwagę przy okręgu podziałowym. Jeśli otwory nie leżą na jednym okręgu, narzędzie wskazuje odbiegający otwór i nie dodaje okręgu. Wszystko trafia na warstwę CENTER, a Ctrl+Z cofa to w jednym kroku.",
         "Twórz wymiary asocjatywne poleceniami DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) oraz DIMORDINATE (DOR).",
         "Konfiguruj style tekstu, wysokość tekstu wymiarowego, styl grotów/kresek, tolerancje i dokładność na żywo w panelu bocznym za pomocą STYLE i DIMSTYLE (dostępne też przez Ustawienia → Edytuj style wymiarowania).",
         "Sprawdzaj opisy rysunku pod kątem literówek w panelu SPELL na żywo — kliknij oznaczone słowo, aby zbliżyć je na obszarze, zastosuj podpowiedzi warsztatowe lub dodaj terminy branżowe do stałego słownika użytkownika.",
@@ -503,7 +508,7 @@
         "Wstawiaj zestawienia BOM poleceniem TABLE (obsługuje formuły na żywo, np. =SUM(C2:C4), oraz import CSV przez DATALINK). TOLERANCE otwiera kreator ramek GD&T: wybierz symbol cechy, średnicę, tolerancję, warunek materiału i bazy odniesienia z menu. Dodawaj wiersze kontrolne dla ramek wielopiętrowych; podgląd pokazuje każdą komórkę przed wstawieniem.",
         "TABLE, FIELD, TOLERANCE i DATALINK wstawia się bezpośrednio na obszarze: po oknie dialogowym obiekt podąża za kursorem jako podgląd z OSNAP — kliknij, aby wstawić (lub wpisz x,y), Esc anuluje. Ramka GD&T może mieć strzałkę odniesienia — kliknij najpierw otwór lub krawędź, a potem miejsce ramki.",
         "QDIM, DIMSPACE, DIMINSPECT, MLEADERALIGN, TCOUNT i STROKEFONT działają z zaznaczeniem lub bez: bez zaznaczenia proszą o wskazanie obiektów na obszarze i naciśnięcie Enter. QDIM wyświetla wówczas łańcuch wymiarów jako podgląd aż do kliknięcia linii wymiarowej. ARCTEXT, DIMJOGGED i DIMBREAK wymagają jednego obiektu: kliknij go (bez Enter) lub zaznacz wcześniej.",
-        "Opisz › Narzędzia wymiarów, linii odniesienia i danych: Przerwanie wymiaru (DIMBREAK — kliknij wymiar, aby zrobić ręczną przerwę, lub wybierz Automatycznie, aby przerwać przecięcia w zaznaczonych albo wszystkich widocznych wymiarach). Auto-odstępy (DIMAUTOSPACE) utrzymuje krótsze wymiary wewnątrz dłuższych i odsuwa na zewnątrz ciasny tekst lub przecinające się pomocnicze linie wymiarowe; pokazuje podgląd przed zastosowaniem do całego rysunku. Wymiar kontrolny (DIMINSPECT) wybiera etykietę, stopień kontroli i kształt; Wyrównaj odnośniki (MLEADERALIGN) wyrównuje do klikniętej linii; Numeruj elementy (TCOUNT) i Arkusz (WORKSHEET) korzystają z geometrii rysunku. Graweruj tekst (STROKEFONT) zachowuje edytowalną kopię na ukrytej warstwie."
+        "Opis › Wymiary, linie odniesienia i dane: Przerwij wymiar (DIMBREAK — kliknij wymiar, aby zrobić ręczną przerwę, lub wybierz Automatycznie, aby przerwać przecięcia w zaznaczonych albo wszystkich widocznych wymiarach). Równe odstępy (DIMAUTOSPACE) utrzymuje krótsze wymiary wewnątrz dłuższych i odsuwa na zewnątrz ciasny tekst lub przecinające się pomocnicze linie wymiarowe; pokazuje podgląd przed zastosowaniem do całego rysunku. Inspekcja wymiaru (DIMINSPECT) wybiera etykietę, stopień kontroli i kształt; Wyrównaj linie odniesienia (MLEADERALIGN) wyrównuje do klikniętej linii; Numeruj elementy (TCOUNT) i Arkusz roboczy (WORKSHEET) korzystają z geometrii rysunku. Graweruj tekst (STROKEFONT) zachowuje edytowalną kopię na ukrytej warstwie."
       ]
     },
     "parametric-constraints": {
@@ -571,7 +576,7 @@
       ]
     },
     "sheets-publish-package": {
-      "title": "Arkusze, rzutnie, publikowanie i pakowanie (Wyjście › Arkusze i publikowanie)",
+      "title": "Arkusze, rzutnie, publikowanie i pakowanie (Wyjście › Arkusze i publikacja)",
       "summary": "Twórz arkusze wydruku z przeskalowanymi rzutniami, ukrywaj warstwy dla poszczególnych rzutni, publikuj wiele arkuszy do jednego PDF i pakuj lub wymieniaj rysunek.",
       "keywords": [
         "arkusz",
@@ -597,7 +602,7 @@
         "git"
       ],
       "steps": [
-        "Wyjście › Arkusze i publikowanie › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny.",
+        "Wyjście › Arkusze i publikacja › Arkusze (LAYOUT) wyświetla listę arkuszy. Desk2D zaczyna każdy rysunek od dwóch automatycznych arkuszy; zmień nazwę jednego z nich lub dodaj rzutnię, aby przejąć go jako własny.",
         "MVIEW wstawia rzutnię myszą: kliknij dwa narożniki na arkuszu. Narożniki przyciągają się do krawędzi arkusza, marginesu, tabelki rysunkowej i innych rzutni. Wpisz 50 dla 1:50 lub FIT dla skali automatycznej; ARRANGE wypełnia arkusz równymi rzutniami. Enter lub Esc kończy.",
         "VPLAYER ukrywa lub pokazuje warstwę tylko w jednej rzutni: wpisz nazwę warstwy (np. MEBLE). Wpisz ją ponownie, aby ją pokazać. Działa również z obszaru modelu — Desk2D przełączy się na arkusz.",
         "PAGESETUP ustawia format papieru, orientację, skalę, tabelkę rysunkową, tytuł arkusza i numer rysunku. PLOTSTYLE ustawia tabelę pisaków: kolor na ekranie → kolor na papierze i grubość pisaka.",
@@ -663,7 +668,7 @@
         "audyt"
       ],
       "steps": [
-        "Narzędzia › Porównanie DWG: otwórz obie rewizje i kliknij Porównaj; okno na podstawie nazw odgaduje starszy rysunek (zmień w razie potrzeby). Czerwony = usunięte, zielony = dodane, niebieski = przesunięte, liczone od starszego do nowszego rysunku. Karta wyników pozostaje obok rysunku z filtrami, Eksportuj CSV i „Kopiuj dodane obiekty” (pomija duplikaty i linie o zerowej długości).",
+        "Narzędzia › Porównaj DWG: otwórz obie rewizje i kliknij Porównaj; okno na podstawie nazw odgaduje starszy rysunek (zmień w razie potrzeby). Czerwony = usunięte, zielony = dodane, niebieski = przesunięte, liczone od starszego do nowszego rysunku. Karta wyników pozostaje obok rysunku z filtrami, Eksportuj CSV i „Kopiuj dodane obiekty” (pomija duplikaty i linie o zerowej długości).",
         "Narzędzia › Zlicz (COUNT): zlicza cały rysunek lub zaznaczenie, ostrzega o blokach nałożonych jeden na drugi („Zaznacz nadmiarowe kopie”, a potem Delete) i wstawia tabelę zliczeń we wskazane miejsce.",
         "Narzędzia › Lista części (BOM): jeden wiersz na blok z ilością i jedna kolumna na atrybut (np. numer pozycji). Wybierz wiersze, typy bloków i kolumny, a potem Pobierz CSV (użyj „;” dla polskiego/europejskiego Excela) lub wstaw tabelę na obszar rysowania z podglądem i OSNAP.",
         "Narzędzia › Kontrola przed eksportem → Wyczyść i przygotuj pokazuje podgląd napraw, nakładających się linii i opcjonalnego łączenia na tej samej warstwie (0,001 mm). Zastosuj raz, cofnij przez Ctrl+Z. Przed eksportem DXF sprawdź pozostałe problemy. Lista obejmuje błędy rysunku, obiekty o zerowej długości, wartości wysokości (Z), luźne końce linii, nakładające się wymiary i zdublowane kopie — przy każdym dostępna jest opcja „Zaznacz i zbliż” oraz naprawa. Audyt i naprawa pyta przed usunięciem czegokolwiek (Ctrl+Z cofa).",
@@ -779,6 +784,34 @@
         "Przeciągaj uchwyty na powiązanych kształtach, aby obserwować, jak połączone linie i łuki pracują w czasie rzeczywistym."
       ]
     },
+    "sketch-dimensions": {
+      "title": "Wymiary szkicu: narysuj z grubsza, potem zwymiaruj (SKETCHDIM)",
+      "summary": "Narysuj przybliżony kontur, kliknij krawędź, umieść wymiar i wpisz długość: wymiar steruje geometrią. Wymiary sterowane są pokazywane w nawiasach.",
+      "keywords": [
+        "szkic",
+        "wymiar szkicu",
+        "sketchdim",
+        "sterujący",
+        "sterowany",
+        "wymiar",
+        "inventor",
+        "parametryczny",
+        "długość",
+        "odniesienie"
+      ],
+      "steps": [
+        "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
+        "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE lub RECTANG. Wymiary nie muszą się jeszcze zgadzać.",
+        "Kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
+        "Wpisz długość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Enter bez nowej wartości zachowuje obecną długość. Esc anuluje rozpoczęty wymiar.",
+        "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz.",
+        "Gdy inne reguły już ustalają długość, wymiar jest sterowany: jest pokazany w nawiasach i tylko podaje długość. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
+      ],
+      "tips": [
+        "Zaznacz jedną linię przed kliknięciem Wymiar szkicu, aby od razu umieścić jej wymiar. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie.",
+        "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w pliku .f2d."
+      ]
+    },
     "2d-sheet-nesting": {
       "title": "Studio Nesting 2D arkuszy (NEST)",
       "summary": "Rozmieszczaj zamknięte części 2D na arkuszach materiału z wsadowym importem wielu plików, arkuszem części w stylu Excela, kontrolą słojów/obrotu i eksportem DXF dla każdego arkusza.",
@@ -804,7 +837,34 @@
         "Otwórz Wyjście -> Nesting 2D (lub wpisz NEST / NESTING w Wierszu poleceń).",
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela.",
-        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj DXF arkusza dla każdego arkusza lub kliknij Zastosuj do rysunku."
+        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku)."
+      ]
+    },
+    "nesting-remnant": {
+      "title": "Nesting na resztce (NESTREMNANT)",
+      "summary": "Użyj resztki jako arkusza: wskaż zamknięty kontur na rysunku (krzywy odpad, resztkę w kształcie L lub arkusz z otworami) i rozmieść w nim części z marginesem krawędzi, przerwą, szerokością cięcia i obrotem.",
+      "keywords": [
+        "resztka",
+        "odpad",
+        "arkusz",
+        "blacha",
+        "nesting",
+        "laser",
+        "plazma",
+        "cnc",
+        "margines",
+        "szerokość cięcia"
+      ],
+      "steps": [
+        "Włącz Ustawienia -> Pokaż funkcje w wersji zapoznawczej / eksperymentalne, a następnie kliknij Wyjście -> Nesting na resztce (lub wpisz NESTREMNANT).",
+        "Kliknij kontur resztki na rysunku albo wewnątrz niego. Jeśli obiekty są już zaznaczone, największy zaznaczony zamknięty kontur jest resztką, a pozostałe zaznaczone obiekty są częściami.",
+        "Studio nestingu otwiera się z opcją Nesting na: Resztka. Zamknięte kontury wewnątrz resztki (otwory, wcześniejsze wycięcia) pozostają wolne. Ustaw ilości, Przerwę, Margines i Szerokość cięcia jak zwykle.",
+        "Sprawdź podgląd i wartość Wykorzystanie resztki, a potem kliknij Zastosuj w rysunku: części zostaną umieszczone na samej resztce w jednym kroku cofania."
+      ],
+      "tips": [
+        "Margines jest mierzony prostopadle do każdej krawędzi resztki i każdego wycięcia, więc krawędzie ukośne i zakrzywione mają taki sam odstęp jak proste.",
+        "Otwarty kontur jest objaśniany w studiu; jeśli brakuje tylko odcinka zamykającego, Zamknij kontur naprawia to jednym kliknięciem. Użyj Wskaż obiekty na rysunku ->, aby wybrać inną resztkę bez utraty ustawień.",
+        "Części, które się nie mieszczą, pozostają na liście jako nieumieszczone wraz z przyczyną. Resztka nigdy nie jest uzupełniana dodatkowymi arkuszami."
       ]
     },
     "engrave-file-name": {
@@ -831,7 +891,7 @@
         "Użyj Reguł nazwy pliku (+ Przytnij z lewej, + Przytnij z prawej, + Zamień), aby wyodrębnić fragment każdej nazwy pliku — np. 1_1234-rev3_dex2.dxf → 1234-rev3 przez przycięcie z lewej na 1. „_” od lewej i z prawej na 1. „_” od prawej. Użyj „Dodaj do wszystkich plików”, aby dopisać wspólny tekst seryjny (np. „partia 41235”) przed, po lub pod tekstem, albo dostosuj szablon tokenami jak {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Kliknij + Dodaj pliki lub + Dodaj folder (albo upuść pliki), aby dodać partię. Każdy wiersz pokazuje nazwę pliku, tekst do wygrawerowania (edytowalny w miejscu), wiersz pomocniczy, wysokość, dopasowanie i ostrzeżenia.",
         "Przeglądaj strzałkami lub przyciskami Poprzedni/Następny i porównuj Przed / Po. Kliknij dowolne miejsce na podglądzie (lub przeciągnij w Po), aby ustawić grawer dla tego pliku; pod podglądem znajdują się Obróć 90°, Auto-położenie, dokładne X / Y oraz wysokość dla pliku (H).",
-        "Dla otwartego rysunku kliknij Zastosuj do rysunku (jeden krok Cofnij) lub Wstaw na obszarze, aby samodzielnie kliknąć pozycję z podglądem i OSNAP (czerwona ramka oznacza brak miejsca; R obraca, Esc anuluje i przywraca partię). Otwarty rysunek zmieniany jest tylko w miejscu. Dla plików wsadowych kliknij Zapisz: wcześniej nic nie jest zapisywane, oryginały nie są nadpisywane bez pytania, a raport (CSV/JSON) jest dołączany automatycznie."
+        "Dla otwartego rysunku kliknij Apply to Drawing (Zastosuj do rysunku) (jeden krok Cofnij) lub Wstaw na rysunek, aby samodzielnie kliknąć pozycję z podglądem i OSNAP (czerwona ramka oznacza brak miejsca; R obraca, Esc anuluje i przywraca partię). Otwarty rysunek zmieniany jest tylko w miejscu. Dla plików wsadowych kliknij Save (Zapisz): wcześniej nic nie jest zapisywane, oryginały nie są nadpisywane bez pytania, a raport (CSV/JSON) jest dołączany automatycznie."
       ],
       "tips": [
         "Tekst, który nie mieści się przy minimalnej wysokości lub nie ma zamkniętego konturu, otrzymuje status „Do sprawdzenia” i nie zostanie zapisany, dopóki go nie przesuniesz lub nie zmienisz ustawień.",
@@ -877,7 +937,7 @@
       ],
       "tips": [
         "Wewnętrzne otwarte kreski wewnątrz zamkniętych kształtów (detale dekoracyjne, żyłki, linie zgięcia) są automatycznie kierowane na SCORE, dzięki czemu żaden drobny detal nie ginie, a CUT pozostaje w 100% zamknięte.",
-        "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia.",
+        "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia. Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana (Utrzymuj wewnętrzne wyspy przez sąsiednie, domyślnie włączone).",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
         "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików."
@@ -905,14 +965,14 @@
         "r12"
       ],
       "steps": [
-        "Otwórz Wyjście -> Czyszczenie pod laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek.",
+        "Otwórz Wyjście -> Oczyść laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek.",
         "Kliknij + Dodaj pliki… lub + Dodaj folder… (albo upuść pliki/foldery na okno), aby wyczyścić wiele plików DXF/DWG naraz — nic jeszcze nie jest zapisywane.",
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",
         "W sekcji Reguły i wyjście wybierz profil, włączaj/wyłączaj reguły, ustaw Warstwy do zachowania / Dodatkowo usuwaj warstwy / kolory, łączenie konturów i wyjście (DXF R12 lub R2000, jedna warstwa i kolor); zapisz własny profil.",
-        "Naciśnij Zapisz, aby pobrać archiwum ZIP z wyczyszczonymi plikami DXF z przyrostkiem _laser. Wypakuj je do folderu docelowego. Opcjonalny raport CSV/JSON zawiera wykaz usuniętych elementów dla każdego pliku.",
+        "Naciśnij Save (Zapisz), aby pobrać archiwum ZIP z wyczyszczonymi plikami DXF z przyrostkiem _laser. Wypakuj je do folderu docelowego. Opcjonalny raport CSV/JSON zawiera wykaz usuniętych elementów dla każdego pliku.",
         "Jeśli plik ma błędną deklarację jednostek, a jego współrzędne już wyrażają milimetry, wybierz Skoryguj jednostki źródłowe na mm w Wyjątkach dla tego pliku.",
-        "Dla otwartego rysunku możesz zamiast tego kliknąć Zastosuj do rysunku — obiekty zostaną usunięte w jednym kroku, a pojedyncze Cofnij (Ctrl+Z) je przywróci."
+        "Dla otwartego rysunku możesz zamiast tego kliknąć Apply to Drawing (Zastosuj do rysunku) — obiekty zostaną usunięte w jednym kroku, a pojedyncze Cofnij (Ctrl+Z) je przywróci."
       ],
       "tips": [
         "Reguły oznaczone ◆ korzystają z heurystyk geometrycznych (wykrywanie ramki, pogłębień, łuku ¾ gwintu, linii gięcia, znaczników środka) — sprawdź podgląd Po i użyj Wyjątków, jeśli coś wykryto błędnie.",
@@ -946,12 +1006,12 @@
         "sklejka"
       ],
       "steps": [
-        "Otwórz kartę Wyjście -> grupa CNC, Laser i Nesting. Przyciski odpowiadają kolejności pracy: Lekarz geometrii, Podcięcia narożników, Kompensacja szerokości cięcia, CNC / CAM (G-code) oraz Lista cięć.",
-        "1. Lekarz geometrii (GEOMDOCTOR) — użyj najpierw, szczególnie dla plików DXF z innych programów: łączy luźne linie w zamknięte kontury, zamyka mikroszczeliny, usuwa duplikaty, linie o zerowej długości i powtórzone wierzchołki. Prostokąty i wieloboki zachowują ostre narożniki. Sprawdź naprawione kontury i zaznaczone czerwoną przerywaną linią elementy do usunięcia, po czym wybierz Zastosuj lub Anuluj. Ctrl+Z cofa zmianę.",
+        "Otwórz kartę Wyjście -> grupa CNC, Laser i Nesting. Przyciski odpowiadają kolejności pracy: Diagnostyka geometrii, Podcięcia narożników, Odsunięcie cięcia, CNC / CAM (G-code) oraz Wykaz cięcia.",
+        "1. Diagnostyka geometrii (GEOMDOCTOR) — użyj najpierw, szczególnie dla plików DXF z innych programów: łączy luźne linie w zamknięte kontury, zamyka mikroszczeliny, usuwa duplikaty, linie o zerowej długości i powtórzone wierzchołki. Prostokąty i wieloboki zachowują ostre narożniki. Sprawdź naprawione kontury i zaznaczone czerwoną przerywaną linią elementy do usunięcia, po czym wybierz Zastosuj lub Anuluj. Ctrl+Z cofa zmianę.",
         "2. Podcięcia narożników (DOGBONE) — tylko dla frezarki, przed krokiem szerokości cięcia: zaznacz zamknięte kontury i wpisz średnicę freza (np. 6 = frez 6 mm). Automatyczne narożniki (domyślnie) dodają podcięcie w każdym narożniku otworów i kieszeni oraz wyłącznie w narożnikach wewnętrznych konturów części — narożniki zewnętrzne nigdy nie są podcinane. Pomiń ten krok dla lasera i plazmy.",
-        "3. Kompensacja szerokości cięcia (KERFCOMP) — przed G-code: narzędzie wybiera pas materiału (szerokość cięcia): laser ok. 0,15 mm, plazma ok. 1,2 mm, frezarka pełną średnicę freza. Ścieżki narzędzia zapisywane są na warstwie CAM_KERF (kontury zewnętrzne +½ szerokości, otwory −½ szerokości); oryginalne kontury pozostają nietknięte, a ponowne uruchomienie zastępuje stare ścieżki. W studio szerokość cięcia frezarki podąża za wybranym frezem.",
+        "3. Odsunięcie cięcia (KERFCOMP) — przed G-code: narzędzie wybiera pas materiału (szerokość cięcia): laser ok. 0,15 mm, plazma ok. 1,2 mm, frezarka pełną średnicę freza. Ścieżki narzędzia zapisywane są na warstwie CAM_KERF (kontury zewnętrzne +½ szerokości, otwory −½ szerokości); oryginalne kontury pozostają nietknięte, a ponowne uruchomienie zastępuje stare ścieżki. W studio szerokość cięcia frezarki podąża za wybranym frezem.",
         "4. CNC / CAM (GCODEOUT) — na końcu: wybierz zakres cięcia (zaznaczone lub wszystkie części), frez, maszynę, głębokość cięcia, głębokość na przejście, posuw F, obroty wrzeciona S oraz mostki trzymające. Symulacja ścieżki narzędzia pokazuje tor (przewijaj, aby powiększyć; przeciągaj, aby przesuwać) i szacowany czas obróbki; Eksportuj G-code (.nc) zapisuje krzywe jako łuki G2/G3 i automatycznie korzysta ze ścieżek po kompensacji szerokości cięcia. Dla lasera lub plazmy wyeksportuj zamiast tego DXF/SVG po kroku 3.",
-        "Lista cięć (CUTLIST) — podczas planowania materiału: wybierz materiał i grubość, a potem kliknij miejsce wstawienia tabeli. Otwory wewnątrz płyty są zliczane dla tej płyty, a otwarte kontury mają naprawę jednym kliknięciem przez Lekarza geometrii. Nazwy części, ilość i kierunek słojów ustawisz w panelu Właściwości (Część listy cięć)."
+        "Wykaz cięcia (CUTLIST) — podczas planowania materiału: wybierz materiał i grubość, a potem kliknij miejsce wstawienia tabeli. Otwory wewnątrz płyty są zliczane dla tej płyty, a otwarte kontury mają naprawę jednym kliknięciem przez Lekarza geometrii. Nazwy części, ilość i kierunek słojów ustawisz w panelu Właściwości (Część listy cięć)."
       ],
       "tips": [
         "Zawsze najpierw wykonaj próbny przejazd nowego G-code nad materiałem (uniesiona oś Z) przed pierwszym cięciem i sprawdź punkt zerowy, posuw oraz obroty wrzeciona dla swojego materiału.",
@@ -1003,7 +1063,7 @@
         "Podczas TRIM przytrzymaj lewy przycisk myszy i przeciągnij przez niechciane segmenty, aby użyć odręcznego przycinania PowerTrim (przytrzymaj Shift, aby zamiast tego wydłużać).",
         "IMPORTPOINTS wczytuje współrzędne pomiarowe CSV/TXT jako POINT, PLINE lub opisane punkty.",
         "DATALINK łączy arkusze .csv, .tsv lub Excel .xlsx z tabelą CAD. Przed wstawieniem wybierz wysokość tekstu. Gdy przeglądarka obsługuje bezpośredni dostęp do plików, otwórz ponownie Data Link i wybierz Odczytaj zmiany z połączonego pliku w trakcie tej samej sesji.",
-        "PDFATTACH wstawia aktywny wielostronicowy podkład PDF z przyciąganiem OSNAP oraz prostokątnym przycinaniem PDFCLIP.",
+        "PDFATTACH wstawia aktywny wielostronicowy podkład PDF z przyciąganiem OSNAP. Przytnij PDF (PDFCLIP, karta Wstaw) przycina go prostokątem: kliknij podkład, a potem wskaż 2 narożniki. Następna strona i Poprzednia strona zmieniają stronę dowolną liczbę razy przed przycięciem, a Enter kończy. Usuń przycięcie usuwa przycięcie. Jeśli podkład leży na zablokowanej warstwie, Odblokuj warstwę ją odblokowuje.",
         "PLOTSTYLE importuje i eksportuje standardowe pliki .ctb oraz nazwane .stb.",
         "SHEETSET łączy wiele plików .f2d/.dxf w jeden automatycznie numerowany pakiet ze spisem treści i scalonym eksportem PDF.",
         "ISOPROJECT rzutuje geometrię 2D do widoków Izometrycznego, Dimetrycznego, Gabinetowego, Kawalierskiego lub Walcowego z dokładną konwersją okręgów na elipsy.",
@@ -1032,7 +1092,7 @@
       ],
       "steps": [
         "Otwórz wieloczęściowy rysunek (lub kliknij Wyjście / Narzędzia → Podziel części, albo wpisz SPLITPARTS / SPLIT) i opcjonalnie upuść zewnętrzne pliki klientów DXF/DWG/F2D/SVG prosto do studia.",
-        "Przejrzyj wykryte części i kolorowe powiązania tekstów na pełnoekranowej interaktywnej mapie: przewijaj, aby powiększać do kursora, przeciągaj tło lub przytrzymaj środkowy przycisk myszy, aby przesuwać widok, oraz używaj Dopasuj wszystko / Zbliż do zaznaczonego. Kliknij wiersz części (lub przechodź ↑/↓), aby zbliżyć tę część z podświetleniem i powiększeniem jej linii dokładnie jak na rysunku, wraz z rozmiarem, liczbą otworów, dopasowanymi tekstami i właściwościami; kliknij Wszystkie części (lub Esc), aby wrócić do całego arkusza; drugie Esc zamyka Podziel części. Naciśnij Spację na wierszu, aby oznaczyć go do scalenia, przejdź do innych wierszy i naciśnij Spację, aby je dodać. Ctrl+klik na 2+ częściach scala je, kliknięcie plakietki tekstu pozwala go przypisać inaczej lub przełączyć ramki/obramowania rysunku.",
+        "Przejrzyj wykryte części i kolorowe powiązania tekstów na pełnoekranowej interaktywnej mapie: przewijaj, aby powiększać do kursora, przeciągaj tło lub przytrzymaj środkowy przycisk myszy, aby przesuwać widok, oraz używaj Dopasuj wszystko / Przybliż do zaznaczenia. Kliknij wiersz części (lub przechodź ↑/↓), aby zbliżyć tę część z podświetleniem i powiększeniem jej linii dokładnie jak na rysunku, wraz z rozmiarem, liczbą otworów, dopasowanymi tekstami i właściwościami; kliknij Wszystkie części (lub Esc), aby wrócić do całego arkusza; drugie Esc zamyka Podziel części. Naciśnij Spację na wierszu, aby oznaczyć go do scalenia, przejdź do innych wierszy i naciśnij Spację, aby je dodać. Ctrl+klik na 2+ częściach scala je, kliknięcie plakietki tekstu pozwala go przypisać inaczej lub przełączyć ramki/obramowania rysunku.",
         "W sekcji Wykrywanie i reguły dostosuj grupowanie (Auto kontury + otwory, Klastry bliskości, Wstawienia bloków lub Według warstwy), filtry warstw, kierunek wyszukiwania tekstu i tryb parsowania (Smart Auto DK/EN/DE, Separator lub Własny Regex) — a potem zapisz wielokrotnie używane Profile klientów.",
         "W sekcji Właściwości i eksport zdecyduj, czy teksty materiału i ilości obok części mają zostać całkowicie usunięte, usunięte z geometrii cięcia i przeniesione do wybranego pola właściwości niestandardowej (zapisywanego w DXF $CUSTOMPROPERTY i F2D customProperties), czy przeniesione na warstwę grawerowania.",
         "Dostosuj szablon nazwy pliku (np. {part}_{material}_{thickness}_{qty}x), wyrównanie początku układu (0,0) i wyeksportuj jako archiwum ZIP z plikiem BOM CSV dla Excela, zapisz bezpośrednio do lokalnego folderu lub otwórz wydzielone części jako karty Desk2D."
@@ -1042,12 +1102,12 @@
         "Użyj Zapisz jako profil klienta oraz Eksportuj/Importuj JSON, aby ustandaryzować reguły podziału dla różnych klientów.",
         "Przeciągnij rozdzielacz między mapą a listą części (lub zaznacz go i użyj ←/→), aby dać mapie więcej miejsca; kliknij go dwukrotnie, aby zresetować. Odznacz Zbliżenie, aby ukryć panel podglądu detalu.",
         "Część oznaczona „Kontur nie jest zamknięty (szczelina …)” ma linie kończące się do 0,5 mm przed domknięciem, więc otwory w środku wydzielają się jako osobne części. Kliknij Pokaż, aby zbliżyć szczelinę, a potem Zamknij szczelinę (lub Zamknij wszystkie szczeliny u góry), aby narysować odcinek dokładnie w tej szczelinie: otwory połączą się z płytą, a linia zostanie wyeksportowana. Cofnij (lub Ctrl+Z) usuwa ją z powrotem. Nic nie jest zamykane bez Twojego kliknięcia.",
-        "Pod cięcie laserowe wrzuć wyeksportowane pliki DXF części do Czyszczenia pod laser (LASERCLEAN), aby usunąć tabelki rysunkowe, wymiary, linie gięcia i symbole — z listą, notatkami i przeglądem przed/po dla wszystkich części naraz."
+        "Pod cięcie laserowe wrzuć wyeksportowane pliki DXF części do narzędzia Oczyść laser (LASERCLEAN), aby usunąć tabelki rysunkowe, wymiary, linie gięcia i symbole — z listą, notatkami i przeglądem przed/po dla wszystkich części naraz."
       ]
     },
     "power-edit-tools": {
-      "title": "Narzędzia Power Edit: kiedy używać każdego z nich",
-      "summary": "Karta Power Edit › Power Zaznaczanie, Power Modyfikacja, Power Rysowanie, Tekst, bloki i łącza oraz Czyszczenie i skala — co robi każde narzędzie i kiedy pomaga.",
+      "title": "Narzędzia karty Szybka edycja: kiedy używać każdego z nich",
+      "summary": "Karta Szybka edycja › Zaznaczanie Power, Modyfikacja Power, Rysowanie Power, Tekst, bloki i łącza oraz Czyszczenie i skala — co robi każde narzędzie i kiedy pomaga.",
       "keywords": [
         "power edit",
         "lasso",
@@ -1103,7 +1163,7 @@
         "wsadowo"
       ],
       "steps": [
-        "Na karcie Narzędzia, w grupie „Automatyzacja, porównanie i dane”, kliknij LISP, Uruchom skrypt (dla plików .scr) lub Makro JS. Możesz też wpisać APPLOAD, SCRIPT albo JSRUN.",
+        "Na karcie Narzędzia, w grupie „Automatyzacja, porównywanie i dane”, kliknij LISP, Uruchom skrypt (dla plików .scr) lub Makro JS. Możesz też wpisać APPLOAD, SCRIPT albo JSRUN.",
         "Wybierz kartę języka u góry panelu. Każda karta zachowuje własny tekst, więc przełączanie nigdy nie miesza kodu LISP ze skryptem.",
         "Użyj Wczytaj…, aby otworzyć plik, Przykład dla działającego wzoru oraz Zapisz…, aby pobrać swój kod.",
         "Zaznacz najpierw obiekty, jeśli kod ma na nich działać: LISP (ssget) / (ssget \"I\") oraz JavaScript cad.getSelection() pobierają bieżące zaznaczenie.",
@@ -1980,7 +2040,7 @@
     "poweredit": {
       "categoryLabel": "Rysowanie i edycja",
       "title": "Czyszczenie pliku DXF od dostawcy narzędziami Power Edit",
-      "summary": "Użyj Narzędzia główne → Modyfikuj → PowerScale (CALIBRATE), aby ustawić znaną odległość w pliku DXF od dostawcy. Power Edit oferuje też SIMPLIFYCURVES dla poszarpanych krzywych z PDF oraz SLOT dla brakujących otworów podłużnych.",
+      "summary": "Użyj Start → Modyfikuj → PowerScale (CALIBRATE), aby ustawić znaną odległość w pliku DXF od dostawcy. Karta Szybka edycja oferuje też SIMPLIFYCURVES dla poszarpanych krzywych z PDF oraz SLOT dla brakujących otworów podłużnych.",
       "langNote": "Dźwięk + napisy w 9 językach",
       "keywords": [
         "power edit",

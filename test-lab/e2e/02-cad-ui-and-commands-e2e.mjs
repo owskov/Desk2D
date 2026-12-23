@@ -120,7 +120,8 @@ export function didCommandSweepRespond(before, after) {
 export const tier1CadChecks = {
   async openArchFixture(page, fixturePath) {
     // The sample drawing already has enough entities to satisfy the count check.
-    // Wait for the loaded fixture to become active before reading or editing it.
+    // Wait for the loaded fixture to become active before reading or editing it. In a fresh session the fixture
+    // replaces the untouched start drawing, so the tab count stays the same; otherwise it gets a new tab.
     const before = await page.evaluate(() => {
       const { tabCount, activeTabId } = window.__DESK2D_TEST__.getStateSummary();
       return { tabCount, activeTabId };
@@ -128,7 +129,7 @@ export const tier1CadChecks = {
     await page.setInputFiles('[data-testid="file-open-input"]', fixturePath);
     await page.waitForFunction(({ tabCount, activeTabId }) => {
       const state = window.__DESK2D_TEST__.getStateSummary();
-      return state.tabCount > tabCount && state.activeTabId !== activeTabId && state.entityCount >= 12;
+      return state.tabCount >= tabCount && state.activeTabId !== activeTabId && state.entityCount >= 12;
     }, before, { timeout: 10000 });
   },
 

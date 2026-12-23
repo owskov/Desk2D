@@ -1,6 +1,7 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { NumberInput } from './NumberInput';
 import { PdfExportButton } from './PdfExportButton';
+import { notePdfExportOutcome } from '@core/resultFeedback';
 import { arcEndpoints, arcSweepCCW, pt } from '@geom/index';
 import {
   AppLanguage,
@@ -9,6 +10,7 @@ import {
   CadEntity,
   ImageEntity,
   trBi,
+  trFmt,
   tUi,
 } from '@core/index';
 import {
@@ -706,11 +708,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                         setSheetSet(match === 'same' ? attachOpenDrawing(loadedSet, currentSheetFileRef.current, doc, true) : loadedSet);
                         setStatusMsg(
                           match === 'differs'
-                            ? tss(
-                                `Loaded ${f.name}. The open drawing differs from the copy saved in the set, so the set keeps its saved copy.`,
-                                `Indlæste ${f.name}. Den åbne tegning er forskellig fra kopien i sættet, så sættet beholder sin gemte kopi.`,
-                              )
-                            : tss(`Loaded sheet set ${f.name}.`, `Indlæste tegningssættet ${f.name}.`),
+                            ? trFmt('Loaded {v0}. The open drawing differs from the copy saved in the set, so the set keeps its saved copy.', { v0: f.name }, uiLang)
+                            : trFmt('Loaded sheet set {v0}.', { v0: f.name }, uiLang),
                         );
                       } catch (err) {
                         setStatusMsg(err instanceof Error ? err.message : String(err));
@@ -746,7 +745,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={tss(`Move ${sh.sheetNumber} up`, `Flyt ${sh.sheetNumber} op`)}
+                      aria-label={trFmt('Move {v0} up', { v0: sh.sheetNumber }, uiLang)}
                       disabled={idx === 0}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
@@ -760,7 +759,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={tss(`Move ${sh.sheetNumber} down`, `Flyt ${sh.sheetNumber} ned`)}
+                      aria-label={trFmt('Move {v0} down', { v0: sh.sheetNumber }, uiLang)}
                       disabled={idx === sheetSet.sheets.length - 1}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
@@ -774,7 +773,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      aria-label={tss(`Remove ${sh.sheetNumber}`, `Fjern ${sh.sheetNumber}`)}
+                      aria-label={trFmt('Remove {v0}', { v0: sh.sheetNumber }, uiLang)}
                       onClick={() => {
                         const next = { ...sheetSet, sheets: [...sheetSet.sheets] };
                         removeSheetSetEntry(next, sh.id);
@@ -952,7 +951,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   const source = sheetSetForDownload('set');
                   if (!source) return;
                   onDownloadText(`${sheetSetPdfBase}.f2dst`, serializeSheetSet(source), 'application/json');
-                  setStatusMsg(tss(`Saved "${sheetSetPdfBase}.f2dst" to your Downloads folder.`, `Gemt "${sheetSetPdfBase}.f2dst" i mappen Overførsler.`));
+                  setStatusMsg(trFmt('Saved "{v0}.f2dst" to your Downloads folder.', { v0: sheetSetPdfBase }, uiLang));
                 }}
               >
                 {tss('Save set (.f2dst)', 'Gem sæt (.f2dst)')}
@@ -1014,13 +1013,14 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                     const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA });
                     onDownloadBlob(`${sheetSetPdfBase}.pdf`, pdf, 'application/pdf');
                     setStatusMsg(
-                      tss(
-                        `Saved "${sheetSetPdfBase}.pdf" — ${sheetSet.sheets.length} page(s)${ssmOcg ? ' with PDF layers' : ''} — to your Downloads folder.`,
-                        `Gemt "${sheetSetPdfBase}.pdf" — ${sheetSet.sheets.length} side(r)${ssmOcg ? ' med PDF-lag' : ''} — i Overførsler.`,
-                      ),
+                      trFmt(ssmOcg
+                        ? 'Saved "{v0}.pdf" — {v1} page(s) with PDF layers — to your Downloads folder.'
+                        : 'Saved "{v0}.pdf" — {v1} page(s) — to your Downloads folder.',
+                      { v0: sheetSetPdfBase, v1: sheetSet.sheets.length }, uiLang),
                     );
                   } catch (err) {
                     setStatusMsg(`Publish failed: ${err instanceof Error ? err.message : String(err)}`);
+                    notePdfExportOutcome('failed');
                   }
                 }}
               >

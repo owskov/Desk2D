@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "507912f29f60dd707f4b8bcd0da7086dc86afe12d7cd9b0372b9ec98b832a7e4",
-    "featureRegistry.ts": "04ec93d33acaaa134abc9cbcbd4c3a809af040a1ff8f8cc9aa97cc98efc300c7"
+    "commands.ts": "548de58167dcbdb4e49cb159c06c4434fbe2b30fd3ef98196ec5a47798d63efd",
+    "featureRegistry.ts": "43fc733a422d2980987eafe6a0656cd86ede6250c7a7504e353aa1ae4109ef1b"
   },
   "cleanGroups": [
     {
@@ -18,6 +18,13 @@
       "id": "nesting_2d",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "nesting_remnant",
+      "graduated": false,
+      "previewCommands": [
+        "NESTREMNANT"
+      ]
     },
     {
       "id": "cam_nesting",
@@ -126,30 +133,44 @@
       "id": "ai_laser_studio",
       "graduated": true,
       "previewCommands": []
+    },
+    {
+      "id": "academy_mode",
+      "graduated": false,
+      "previewCommands": [
+        "ACADEMY"
+      ]
+    },
+    {
+      "id": "sketch_dimensions",
+      "graduated": false,
+      "previewCommands": [
+        "SKETCHDIM"
+      ]
     }
   ],
-  "generatedAt": "2026-12-22T00:17:24.618Z",
+  "generatedAt": "2026-12-23T06:09:18.285Z",
   "totals": {
-    "declared": 294,
-    "v1Active": 292,
-    "v2Active": 294,
+    "declared": 299,
+    "v1Active": 296,
+    "v2Active": 299,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 46,
-      "annotate": 35,
+      "annotate": 36,
       "blocks": 22,
       "inquiry": 14,
-      "view": 22,
+      "view": 23,
       "settings": 31,
       "layers": 16,
       "file": 34,
-      "parametric": 24,
-      "express": 21
+      "parametric": 25,
+      "express": 23
     },
     "byMaturity": {
-      "L0": 2,
-      "L1": 237,
+      "L0": 3,
+      "L1": 241,
       "L2": 32,
       "L3": 23
     }
@@ -1831,6 +1852,31 @@
         "CL"
       ],
       "label": "Centerline",
+      "category": "annotate",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "annotate",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "BOLTHOLES",
+      "aliases": [],
+      "label": "Bolt Holes",
       "category": "annotate",
       "v1Active": true,
       "v2Active": true,
@@ -4732,6 +4778,33 @@
       }
     },
     {
+      "canonicalName": "SKETCHDIM",
+      "aliases": [
+        "SDIM"
+      ],
+      "label": "Sketch Dimension",
+      "category": "parametric",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "parametric",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "DCDISTANCE",
       "aliases": [
         "DCD",
@@ -5938,6 +6011,34 @@
       }
     },
     {
+      "canonicalName": "ACADEMY",
+      "aliases": [
+        "ACADEMYMODE",
+        "LEARNINGMODE"
+      ],
+      "label": "Academy Mode",
+      "category": "view",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "view",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
       "canonicalName": "MEASUREGEOM",
       "aliases": [
         "MEA",
@@ -6237,6 +6338,33 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L0",
+        "l1Engine": false,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "AISCRIPT",
+      "aliases": [
+        "SCRIPTAI"
+      ],
+      "label": "AI Script",
+      "category": "express",
+      "v1Active": false,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"
@@ -7689,6 +7817,34 @@
         "l1Engine": true,
         "l2UiChrome": true,
         "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "NESTREMNANT",
+      "aliases": [
+        "NESTREM",
+        "REMNANT"
+      ],
+      "label": "Nest on Remnant",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
       }
     },
     {

@@ -53,7 +53,7 @@
       {
         "heading": "保存为 F2D",
         "paragraphs": [
-          "按 <kbd>Esc</kbd> 键。在左上角依次点击 <strong lang=\"en\">File</strong> → <strong lang=\"en\">Save As…</strong>。默认可能选中 DWG。请为工作文件选择 <strong lang=\"en\">Desk2D Project</strong>（.F2D）卡片。",
+          "按 <kbd>Esc</kbd> 键。在左上角依次点击 <strong lang=\"en\">File</strong> → <strong lang=\"en\">Save As…</strong>。新图纸已默认选中 <strong lang=\"en\">Desk2D Project</strong>（.F2D）卡片。如果没有选中，请为工作文件选择该卡片。",
           "确认按钮上的文件名以 <code>.f2d</code> 结尾后再点击（例如 <strong lang=\"en\">Save Drawing1.f2d</strong>）。如果弹出保存窗口，请选择一个文件夹并保存。"
         ]
       },

@@ -14,6 +14,7 @@ import {
   splitSymbolNameAndSize,
   symbolUnitScale,
   toggleFavoriteSymbolId,
+  trFmt,
 } from '@core/index';
 import {
   METRIC_FASTENER_TABLE,
@@ -50,6 +51,30 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
 ];
 
 const ISO_NATIVE: CadUnit = 'mm';
+
+/**
+ * A category asked for by an entry point such as Home › Floor Plan › Door / Window. The request is
+ * applied by a palette that is open, or by the next one that opens within a moment (a request that
+ * could not open the palette, e.g. in Paper Space, does not change a later, unrelated opening).
+ */
+const SYMBOL_CATEGORY_EVENT = 'desk2d:symbol-library-category';
+const SYMBOL_CATEGORY_REQUEST_MS = 3000;
+let pendingSymbolCategory: { cat: CatKey; at: number } | null = null;
+
+function peekSymbolCategoryRequest(): CatKey | null {
+  if (!pendingSymbolCategory) return null;
+  if (Date.now() - pendingSymbolCategory.at > SYMBOL_CATEGORY_REQUEST_MS) {
+    pendingSymbolCategory = null;
+    return null;
+  }
+  return pendingSymbolCategory.cat;
+}
+
+/** Open the Symbol Library on a given category (call before running TOOLPALETTES). */
+export function requestSymbolLibraryCategory(cat: 'Architectural'): void {
+  pendingSymbolCategory = { cat, at: Date.now() };
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SYMBOL_CATEGORY_EVENT));
+}
 
 interface Tile {
   id: string;
@@ -111,12 +136,32 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   docked = false,
   autoFocusSearch = false,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const units = doc.settings.units;
+  // Built-in symbol names in the UI language ("symbol::" keys). Names of the user's own blocks stay as typed.
+  const symbolTitle = (item: ExpandedSymbolItem): string => {
+    const { title } = splitSymbolNameAndSize(item.name);
+    if (item.category === 'Custom') return title;
+    const key = `symbol::${title}`;
+    const hit = tr(key);
+    return hit === key ? title : hit;
+  };
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState<string[]>(() => readStarred());
   const [recent, setRecent] = useState<string[]>(() => readRecent());
-  const [cat, setCat] = useState<CatKey>(() => (readRecent().length > 0 ? 'Recent' : 'All'));
+  const [cat, setCat] = useState<CatKey>(() => peekSymbolCategoryRequest() ?? (readRecent().length > 0 ? 'Recent' : 'All'));
+  useEffect(() => {
+    const apply = () => {
+      const requested = peekSymbolCategoryRequest();
+      if (!requested) return;
+      pendingSymbolCategory = null;
+      setCat(requested);
+      setQuery('');
+    };
+    apply();
+    window.addEventListener(SYMBOL_CATEGORY_EVENT, apply);
+    return () => window.removeEventListener(SYMBOL_CATEGORY_EVENT, apply);
+  }, []);
   const [sizePct, setSizePct] = useState(100);
   const [isoSize, setIsoSize] = useState<MetricSize>('M10');
   const [isoView, setIsoView] = useState<'top' | 'side'>('top');
@@ -131,18 +176,26 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const sizeFactor = Number.isFinite(sizePct) && sizePct > 0 ? sizePct / 100 : 1;
   const hasQuery = query.trim() !== '';
 
-  const allStatic = useMemo(() => searchSymbolLibrary(query, 'All', doc.paletteFolders), [query, doc.paletteFolders]);
+  const allStatic = useMemo(() => {
+    const hits = searchSymbolLibrary(query, 'All', doc.paletteFolders);
+    const q = query.trim().toLowerCase();
+    if (!q || lang === 'en') return hits;
+    // Also find built-in symbols by their translated name ("puerta", "Tür").
+    const found = new Set(hits.map((it) => it.id));
+    const translated = searchSymbolLibrary('', 'All', doc.paletteFolders)
+      .filter((it) => !found.has(it.id) && it.category !== 'Custom' && symbolTitle(it).toLowerCase().includes(q));
+    return [...hits, ...translated];
+  }, [query, doc.paletteFolders, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const isoSearch = useMemo(
     () => searchParametricStandardParts(query, { size: isoSize, view: isoView, lengthMm: isoLen }),
     [query, isoSize, isoView, isoLen],
   );
 
   const toTile = (item: ExpandedSymbolItem): Tile => {
-    const { title } = splitSymbolNameAndSize(item.name);
     const size = describeSymbolSize(item, units, sizeFactor);
     return {
       id: item.id,
-      title,
+      title: symbolTitle(item),
       subtitle: item.category === 'Custom' ? 'My block · drawing units' : item.category,
       block: item.block,
       nativeUnit: item.nativeUnit,
@@ -171,7 +224,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
     [isoSearch, units, sizeFactor],
   );
 
-  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor]); // eslint-disable-line react-hooks/exhaustive-deps
+  const staticTiles = useMemo(() => allStatic.map(toTile), [allStatic, units, sizeFactor, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { All: staticTiles.length + isoTiles.length, ISOParts: isoTiles.length };
@@ -286,7 +339,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             className={`symlib-cat${cat === c.key ? ' active' : ''}`}
             onClick={() => setCat(c.key)}
           >
-            {c.label}
+            {tr(c.label, 'symbolCategory')}
             <span className="symlib-cat-count">{counts[c.key] ?? 0}</span>
           </button>
         ))}
@@ -311,7 +364,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           >
             {[50, 75, 100, 125, 150, 200].map((p) => (
               <option key={p} value={p}>
-                {p === 100 ? '100% (real size)' : `${p}%`}
+                {p === 100 ? tr('100% (real size)') : `${p}%`}
               </option>
             ))}
           </select>
@@ -493,7 +546,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   onClose,
   onRunCommand,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   return ((
   <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
@@ -507,7 +560,8 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         <>
           <div className="symbol-palette-status-text">
             {tr("Placing")} <strong>{placing.blockName}</strong>
-            {placing.count > 0 ? ` · ${placing.count} placed` : ''} · {placing.rotDeg}°{placing.flipped ? ' · flipped' : ''}
+            {placing.count > 0 ? ` · ${trFmt('{count} placed', { count: String(placing.count) }, lang, 'symbolPalette')}` : ''} · {placing.rotDeg}°
+            {placing.flipped ? ` · ${tr('flipped', 'symbolPalette')}` : ''}
           </div>
           <div className="symbol-palette-actions">
             <button type="button" className="mini-btn" onClick={() => onRotate(90)} title={tr("Rotate 90° (R)")} aria-label={tr("Rotate 90 degrees (R)")}>
@@ -550,10 +604,10 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             type="button"
             className="mini-btn"
             data-testid={`symbol-palette-tool-${t.cmd.toLowerCase()}`}
-            title={t.title}
+            title={tr(t.title)}
             onClick={() => onRunCommand(t.cmd)}
           >
-            {t.label}
+            {tr(t.label)}
           </button>
         ))}
       </div>

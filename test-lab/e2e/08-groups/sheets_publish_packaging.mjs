@@ -773,6 +773,81 @@ export default {
         return 'Transformed glyph paths stay inside the 72 mm-wide cell';
       });
 
+      await recordStep('Plot at 1:50 warns about unreadable dimensions and fixes them in one undoable click', 'Open a plan › Output › Plot PDF › A4, 1:50 › Set dimension scale › Download › Ctrl+Z ×2', 'Dialog → data → file', async () => {
+        const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+        const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+        const iso = { name: 'ISO-25', textHeight: 10, arrowSize: 6, extOffset: 3, extExtend: 4, precision: 2, unitSuffix: '', scale: 1, tickStyle: 'arrow', textColor: 'BYLAYER', lineColor: 'BYLAYER' };
+        const pts = [[0, 0], [4000, 0], [4000, 3000], [0, 3000]];
+        fixture.document.name = 'Bedroom plan';
+        fixture.document.activeSpace = 'model';
+        fixture.document.settings.units = 'mm';
+        fixture.document.dimStyle = iso;
+        fixture.document.dimStyles = [iso];
+        // A sheet saved by an older Desk2D: auto name "(A3)" and the demo title-block text.
+        fixture.document.layouts = [{ id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 0, monochrome: false,
+          showTitleBlock: true, title: 'UNTITLED DRAWING', author: 'Desk2D User', drawingNumber: 'DWG-001', revision: 'A' }];
+        fixture.document.entities = [
+          ...pts.map(([x, y], i) => ({ ...base, id: `wall${i}`, type: 'line', p1: { x, y }, p2: { x: pts[(i + 1) % 4][0], y: pts[(i + 1) % 4][1] } })),
+          { ...base, id: 'dimW', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 4000, y: 0 }, textPos: { x: 2000, y: -500 } },
+          { ...base, id: 'dimH', type: 'dimension', dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 0, y: 3000 }, textPos: { x: -600, y: 1500 } },
+        ];
+        await page.getByTestId('file-open-input').setInputFiles({
+          name: 'Bedroom plan.f2d', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
+        });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'Bedroom plan');
+        await clickCmd('Output', 'PLOT');
+        await page.getByRole('combobox', { name: /Paper Size/ }).selectOption('A4');
+        const scaleBox = page.getByRole('textbox', { name: /Plot Scale/ });
+        await scaleBox.fill('1:');
+        await page.getByTestId('plot-scale-invalid').waitFor({ state: 'visible', timeout: 3000 });
+        assert(await page.getByRole('button', { name: 'Download Vector PDF' }).isDisabled(), 'PDF export enabled with an unreadable scale');
+        // "1:50" as the label suggests: read as 1:50, never as 150.
+        await scaleBox.fill('1:50');
+        assert(await page.getByTestId('plot-scale-invalid').count() === 0, '"1:50" flagged as an invalid scale');
+        const warning = page.getByTestId('plot-dim-legibility');
+        await warning.waitFor({ state: 'visible', timeout: 3000 });
+        const warnText = await warning.innerText();
+        assert(/1:50/.test(warnText) && /text 0\.2 mm/.test(warnText) && /arrows 0\.12 mm/.test(warnText) && /1\.8 mm/.test(warnText),
+          `Unexpected legibility warning: ${warnText}`);
+        assert(!(await page.getByText('✓ Drawing passed pre-export check').isVisible().catch(() => false)),
+          'The pre-check shows green while dimensions print 0.2 mm high');
+        // Untouched sheet fields: no demo text in the dialog.
+        assert(await page.getByRole('textbox', { name: /Author/ }).inputValue() === '', 'Author still holds demo text');
+        assert(await page.getByRole('textbox', { name: /Drawing Number/ }).inputValue() === '', 'Drawing number still holds demo text');
+        await capture('PLOT-dim-warning');
+        await page.getByTestId('plot-dim-fix-btn').click();
+        await page.getByTestId('plot-dim-fixed').waitFor({ state: 'visible', timeout: 3000 });
+        assert(await page.getByTestId('plot-dim-legibility').count() === 0, 'Warning still shown after the fix');
+        assert(await page.getByText('✓ Drawing passed pre-export check').isVisible(), 'Pre-check not green after the fix');
+        assert(/Dimension scale set to 15/.test(await page.getByTestId('plot-dim-fixed').innerText()), 'Fix confirmation does not name scale 15');
+        let doc = await getActiveDoc(page);
+        assert(doc.dimStyle.scale === 15 && doc.dimStyles.find((s) => s.name === 'ISO-25').scale === 15,
+          `Dimension overall scale is ${doc.dimStyle.scale}, expected 15 (3 mm text, 1.8 mm arrows at 1:50)`);
+        await capture('PLOT-dim-fixed');
+        const [pdf] = await withDownloads(1, () => page.getByRole('button', { name: 'Download Vector PDF' }).click());
+        const content = pdf.bytes.toString('latin1');
+        assert(/Layout 1 \\?\(A4\\?\)/.test(content) && !/Layout 1 \\?\(A3\\?\)/.test(content), 'A4 PDF footer does not name the A4 sheet');
+        assert(!content.includes('Desk2D User') && !content.includes('DWG-001') && !content.includes('REV A'), 'PDF title block prints demo text');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        doc = await getActiveDoc(page);
+        assert(doc.layouts[0].name === 'Layout 1 (A4)' && doc.layouts[0].paperSize === 'A4', `Sheet is "${doc.layouts[0].name}"`);
+        assert(await page.getByText('PLOT: Sheet "Layout 1 (A4)" saved (A4, 1:50). Undo (Ctrl+Z) restores the previous sheet.').count() > 0,
+          'The download changed the sheet without saying so in the history');
+        // The sheet the download saved is its own undo step: first Ctrl+Z restores the A3 sheet, the second the dimension scale.
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          return d.layouts[0].paperSize === 'A3' && d.layouts[0].name === 'Layout 1 (A3)' && d.dimStyle.scale === 15;
+        }, null, { timeout: 3000 });
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          return d.dimStyle.scale === 1 && d.layouts[0].paperSize === 'A3';
+        }, null, { timeout: 3000 });
+        await escAll();
+        return '"1:" flagged, "1:50" read as 1:50; warning 0.2 mm text (no green), one click sets overall scale 15, PDF footer says A4 without demo text, Ctrl+Z restores the A3 sheet, a second Ctrl+Z scale 1';
+      });
+
       await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {
         const dxf = '0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1500000000\n21\n0\n0\nENDSEC\n0\nEOF\n';
         await page.getByTestId('file-open-input').setInputFiles({ name: 'Large model.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxf) });

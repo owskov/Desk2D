@@ -424,7 +424,7 @@
       { "dt": "LSP · JS · SCR", "dd": "Desk2D's supported CAD LISP subset (APPLOAD), sandboxed JavaScript macros (JSRUN) and batch scripts (SCRIPT)." }
     ],
     "honestyTitle": "Straight talk on .DWG handoffs",
-    "honestyBody": "Choose Save .f2d in the Ribbon to keep a lossless Desk2D working copy (Ctrl+S keeps the opened file's format for DWG/DXF/F2D and uses the default export format — normally DWG — for imported PDFs/DWTs, so an opened DWG exports as R9) and exchange via DXF or vector PDF. If your client contract requires a native editable binary R2018 .dwg file back, Desk2D cannot deliver that today.",
+    "honestyBody": "Choose Save .f2d in the Ribbon to keep a lossless Desk2D working copy (Ctrl+S keeps the opened file's format for DWG/DXF/F2D and uses the default format — F2D unless you change it in Settings — for new drawings and imported PDFs/DWTs, so an opened DWG exports as R9) and exchange via DXF or vector PDF. If your client contract requires a native editable binary R2018 .dwg file back, Desk2D cannot deliver that today.",
     "pdfAlt": "A3 vector PDF exported from Desk2D: bearing housing front view and section A-A with dimensions, GD&T frames and a title block.",
     "pdfCap": "Actual PLOT output · A3 vector PDF · 39 KB",
     "pdfDownload": "download the PDF",
@@ -545,7 +545,7 @@
     "browserTitle": "Run in your browser (Windows, macOS, Linux)",
     "browserBody": "Runs locally in your browser (using WebAssembly for DWG reading via GNU LibreDWG and a background Web Worker for heavy 2D nesting when available) — drawings are never uploaded. Works offline after initial load and cache. Built for modern Chromium-based desktop browsers (Chrome, Edge, Brave).",
     "browserBtn": "Launch Desk2D in Browser",
-    "autosaveNote": "Important about saving: choose Save .f2d in the Ribbon to keep a lossless Desk2D working copy. Ctrl+S keeps the format for opened DWG/DXF/F2D files (starting a download, where an opened DWG exports as R9) and uses the default export format (normally DWG) for imported PDFs and DWT templates. Browser autosave (Restore Autosave via localStorage / IndexedDB) is crash recovery only — clearing site data or using private mode wipes it.",
+    "autosaveNote": "Important about saving: choose Save .f2d in the Ribbon to keep a lossless Desk2D working copy. Ctrl+S keeps the format for opened DWG/DXF/F2D files (starting a download, where an opened DWG exports as R9) and uses the default format (F2D unless you change it in Settings) for new drawings, imported PDFs and DWT templates. Browser autosave (Restore Autosave via localStorage / IndexedDB) is crash recovery only — clearing site data or using private mode wipes it.",
     "recRegionAria": "Recommended download for your system",
     "recBadgeWin": "Recommended · Windows",
     "recBadgeMac": "Recommended · macOS",
