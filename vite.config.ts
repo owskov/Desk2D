@@ -252,6 +252,8 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts', 'mcp-server/**/*.test.ts', 'test-lab/**/*.test.mjs'],
+    // test-lab/.builds holds extracted source trees from the client ID acceptance test; their tests are not ours.
+    exclude: ['**/node_modules/**', '**/dist/**', 'test-lab/.builds/**'],
     testTimeout: process.env.CI ? 30000 : 15000,
   },
 });
