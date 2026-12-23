@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - New drawings are saved as lossless Desk2D files (.f2d) by default, so dimensions and hatches survive the first Ctrl+S. DWG and DXF stay one click away in Save As, opened DWG/DXF files keep their own format, and a default type chosen in Settings is kept. Save As now says when a DWG/DXF copy cannot take over the tab because it would lose objects.
 - Paste: Paste from the menu reads the system clipboard, the newer copy wins whether it came from Desk2D or another program, DXF and SVG text can be pasted, and Ctrl+V from another program explains what to do instead. A pasted copy that is already in view keeps the view.
+- Opening a file now follows one rule on every path (Open, Ctrl+O, drag and drop, opening from Windows or the installed app, import and a restored version): the first file replaces the untouched start drawing when it is the only tab, like drag and drop already did; otherwise it opens in a new tab.
 - Saving as DWG says which objects become loose lines and offers an editable .f2d or DXF copy with one click.
 - Opening a file type Desk2D cannot read (for example an IFC export or a ZIP archive) shows one message in the app language with the supported types and "Open another file…", instead of a JSON parser error and an error-report offer.
 - PDF plot: Desk2D warns when dimensions would print unreadably small and offers a one-click dimension scale, reads 1:50 as a scale, and the sheet a PDF download saves has its own undo step.
