@@ -328,6 +328,7 @@ import {
   dimensionValueMustBePositive,
   makeDimensionDriving,
   sketchDimensionConstraint,
+  sketchDimensionGripTarget,
   sketchGripAnchor,
   type MinimalChangeAnchors,
 } from '@parametric/index';
@@ -9951,11 +9952,15 @@ export const App: React.FC = () => {
           onCommandInput={handleCliSubmit}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
-          onGripCommit={(entityId, gripId, newPos) => {
+          onGripCommit={(gripEntityId, gripHandleId, newPos) => {
             if (doc.activeTraceId) {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
               return;
             }
+            // A sketch dimension's end grip drags the line end / polyline corner it measures (one object for the user).
+            const viaSketchDim = sketchDimensionGripTarget(doc, gripEntityId, gripHandleId);
+            const entityId = viaSketchDim?.entityId ?? gripEntityId;
+            const gripId = viaSketchDim?.gripId ?? gripHandleId;
             const gripTarget = doc.entities.find((e) => e.id === entityId);
             const constraints = doc.constraints ?? [];
             const hasFix =

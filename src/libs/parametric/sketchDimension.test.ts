@@ -18,6 +18,7 @@ import {
   sketchDimensionTextPoint,
   sketchEdgeFromDimension,
   sketchEdgeOf,
+  sketchDimensionGripTarget,
   sketchGripAnchor,
   type SketchEdge,
 } from './sketchDimension';
@@ -356,6 +357,21 @@ describe('SKETCHDIM command', () => {
     // Objects without sketch dimensions (and non-end grips) keep the ordinary solve.
     expect(sketchGripAnchor(b, 'free', 'p2')).toBeUndefined();
     expect(sketchGripAnchor(b, 'h', 'mid')).toBeUndefined();
+  });
+
+  it("a sketch dimension's end grip drags the line end or polyline corner it measures (User Test R3)", () => {
+    const doc = docWith(L('h', [0, 0], [80, 3]), roughBox());
+    const a = applySketchDimension(doc, edge(doc, 'h', { x: 1, y: 0 }), 'aligned', { x: 40, y: 20 }, '100', { dimId: 'd1', constraintId: 'c1' }).doc;
+    const b = applySketchDimension(a, edge(a, 'box', { x: 50, y: 1 }), 'horizontal', { x: 50, y: -20 }, '120', { dimId: 'd2', constraintId: 'c2' }).doc;
+    expect(sketchDimensionGripTarget(b, 'd1', 'p1')).toEqual({ entityId: 'h', gripId: 'p1' });
+    expect(sketchDimensionGripTarget(b, 'd1', 'p2')).toEqual({ entityId: 'h', gripId: 'p2' });
+    expect(sketchDimensionGripTarget(b, 'd2', 'p1')).toEqual({ entityId: 'box', gripId: 'v0' });
+    expect(sketchDimensionGripTarget(b, 'd2', 'p2')).toEqual({ entityId: 'box', gripId: 'v1' });
+    // The text grip still moves the dimension text; geometry and ordinary dimensions keep their own grips.
+    expect(sketchDimensionGripTarget(b, 'd1', 'textPos')).toBeUndefined();
+    expect(sketchDimensionGripTarget(b, 'h', 'p1')).toBeUndefined();
+    const plain = { ...b, constraints: (b.constraints ?? []).filter((c) => c.dimensionId !== 'd1') };
+    expect(sketchDimensionGripTarget(plain, 'd1', 'p1')).toBeUndefined();
   });
 
   it('refuses to start in paper space or during Trace', () => {

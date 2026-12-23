@@ -277,6 +277,7 @@ export default {
 
         await key('Escape');
         assert(!(await editBox.count()) && (await state()).undoDepth === depth, 'Esc closes the box without a change');
+        assert((await state()).selectionIds.length === 0, 'Closing the box ends the selection the double-click made');
 
         await page.mouse.dblclick(pos.x, pos.y);
         await waitRaf(page);
@@ -285,6 +286,7 @@ export default {
         const changed = await getActiveDoc(page);
         assert(near(lineLen(entity(changed, lineId)), 75), 'The line must follow the new value');
         assert((await state()).undoDepth === depth + 1 && !(await editBox.count()), 'One Undo step, box closed');
+        assert((await state()).selectionIds.length === 0, 'After the edit a plain click must not add to an old selection');
         await capture('07-line-75');
 
         await key('Control+z');
@@ -344,7 +346,7 @@ export default {
         assert(JSON.stringify((await state()).selectionIds) === JSON.stringify([flat.id]), 'The line must be selected');
         const end = cur.p2;
         await click(end.x, end.y);
-        const target = { x: end.x + 6, y: end.y - 8 };
+        const target = { x: end.x, y: end.y - 88 };
         await moveTo(target.x, target.y);
         await click(target.x, target.y);
         cur = entity(await getActiveDoc(page), flat.id);
@@ -353,6 +355,25 @@ export default {
           'The dragged end must follow the mouse: ' + JSON.stringify(cur.p2) + ' vs ' + JSON.stringify(target));
         assert(near(lineLen(cur), 60, 1e-5) && near(Math.abs(cur.p2.x - cur.p1.x), 30, 1e-5), 'The dimensions must still hold after the drag');
         await capture('09-flat-line-grip');
+        await key('Escape');
+
+        // The dimension's own end grip drags the line end it measures (dimension and line are one object).
+        const alignedDim = (await getActiveDoc(page)).entities.find((e) => e.type === 'dimension' && e.dimType === 'aligned' && e.assocRef1?.entityId === flat.id);
+        assert(alignedDim, 'Expected the aligned sketch dimension of the flat line');
+        const tp = dimTextPoint(alignedDim);
+        await click(tp.x, tp.y);
+        assert(JSON.stringify((await state()).selectionIds) === JSON.stringify([alignedDim.id]), 'The dimension must be selected');
+        const start = entity(await getActiveDoc(page), flat.id).p1;
+        await click(start.x, start.y);
+        // Square to the line, away from the plate and from the line's own extension, so no object snap catches it.
+        const target2 = { x: start.x + 8.66, y: start.y + 5 };
+        await moveTo(target2.x, target2.y);
+        await click(target2.x, target2.y);
+        cur = entity(await getActiveDoc(page), flat.id);
+        assert(Math.hypot(cur.p1.x - target2.x, cur.p1.y - target2.y) <= tol,
+          'Dragging the dimension end grip must move the line end: ' + JSON.stringify(cur.p1) + ' vs ' + JSON.stringify(target2));
+        assert(near(lineLen(cur), 60, 1e-5) && near(Math.abs(cur.p2.x - cur.p1.x), 30, 1e-5), 'The dimensions must still hold after the dimension grip drag');
+        await capture('10-dim-grip');
         await key('Escape');
         return 'flat line tilted to 60/30; grip drag kept the dimensions and followed the mouse';
       });

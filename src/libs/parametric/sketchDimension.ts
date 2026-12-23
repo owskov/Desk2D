@@ -303,6 +303,25 @@ const TILT = (2 * Math.PI) / 180;
  * points move as the dimensions require (Inventor-like; a fully dimensioned line slides with the mouse). Only applies
  * to objects with a sketch-dimension rule (`dimensionId`), so drawings without sketch dimensions solve as before.
  */
+/**
+ * A sketch dimension and its geometry are one object for the user: dragging the dimension's end grip (`p1`/`p2`)
+ * drags the line end or polyline corner it measures. Returns that geometry grip, or undefined for any other
+ * dimension or grip (the ordinary dimension grip edit then applies).
+ */
+export function sketchDimensionGripTarget(doc: CadDocument, entityId: string, gripId: string): { entityId: string; gripId: string } | undefined {
+  if (gripId !== 'p1' && gripId !== 'p2') return undefined;
+  if (!(doc.constraints ?? []).some((c) => c.dimensionId === entityId)) return undefined;
+  const dim = doc.entities.find((x) => x.id === entityId);
+  if (dim?.type !== 'dimension') return undefined;
+  const ref = gripId === 'p1' ? dim.assocRef1 : dim.assocRef2;
+  const target = ref && doc.entities.find((x) => x.id === ref.entityId);
+  if (!ref || !target) return undefined;
+  if (target.type === 'line' && (ref.pointRole === 'p1' || ref.pointRole === 'p2')) return { entityId: target.id, gripId: ref.pointRole };
+  if (target.type === 'polyline' && ref.pointRole === 'vertex' && ref.vertexIndex !== undefined
+    && ref.vertexIndex >= 0 && ref.vertexIndex < target.vertices.length) return { entityId: target.id, gripId: `v${ref.vertexIndex}` };
+  return undefined;
+}
+
 export function sketchGripAnchor(doc: CadDocument, entityId: string, gripId: string): MinimalChangeAnchors | undefined {
   if (!(doc.constraints ?? []).some((c) => c.dimensionId && c.entityIds.includes(entityId))) return undefined;
   const e = doc.entities.find((x) => x.id === entityId);

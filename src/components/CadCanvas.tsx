@@ -60,6 +60,7 @@ import {
   measureSketchEdge,
   refreshSketchEdge,
   sketchDimensionConstraint,
+  sketchDimensionGripTarget,
   sketchDimensionTextPoint,
   sketchEdgeFromDimension,
 } from '@parametric/index';
@@ -342,6 +343,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const badgeInputRef = useRef<HTMLInputElement>(null);
   /** SKETCHDIM: the dimension whose value box is open after a double-click. */
   const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null } | null>(null);
+  // The double-click that opened the edit selected the dimension. Closing the edit ends that selection too, so the
+  // next plain click does not add to it (User Test R3).
+  const closeSketchDimEdit = () => {
+    setSketchDimEdit(null);
+    onSelectChange(new Set());
+  };
   // A started command, a deleted dimension or a switched-off Preview closes the value box.
   const sketchDimEditGone =
     sketchDimEdit !== null && (Boolean(activeCommand) || !onSketchDimValue || !doc.entities.some((x) => x.id === sketchDimEdit.dimId));
@@ -1546,9 +1553,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return pickBestEntity(doc, wp, tol)?.id ?? null;
   };
 
+  // A sketch dimension's end grip drags the geometry it measures (App onGripCommit), so that geometry must not snap
+  // to itself either. Worked out once per grip and drawing, not on every mouse move.
+  const sketchGripExclude = useRef<{ doc: CadDocument; entityId: string; gripId: string; ids: Set<string> } | null>(null);
+  const gripSnapExclude = (grip: ActiveGripState): Set<string> => {
+    const c = sketchGripExclude.current;
+    if (c && c.doc === doc && c.entityId === grip.entityId && c.gripId === grip.gripId) return c.ids;
+    const via = sketchDimensionGripTarget(doc, grip.entityId, grip.gripId);
+    const ids = via ? new Set([grip.entityId, via.entityId]) : new Set([grip.entityId]);
+    sketchGripExclude.current = { doc, entityId: grip.entityId, gripId: grip.gripId, ids };
+    return ids;
+  };
   const gripSnap = (grip: ActiveGripState, wp: Point2D, zoom: number) =>
     resolveSnap(wp, buildSnapDoc(doc), zoom, grip.point,
-      trackedPoints.current, new Set([grip.entityId]), hoveredLineRef.current);
+      trackedPoints.current, gripSnapExclude(grip), hoveredLineRef.current);
 
   const finishGripMove = (grip: ActiveGripState, wp: Point2D, paneCam: CameraState) => {
     // Both click placement and drag-release use the event's pane/camera and a fresh snap.
@@ -3434,14 +3452,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
             onSubmit={(v, edited) => {
               if (!edited && link) {
-                setSketchDimEdit(null);
+                closeSketchDimEdit();
                 return;
               }
               const res = onSketchDimValue(dim.id, v || initial);
-              if (res === true) setSketchDimEdit(null);
+              if (res === true) closeSketchDimEdit();
               else setSketchDimEdit({ dimId: dim.id, error: typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang) });
             }}
-            onCancel={() => setSketchDimEdit(null)}
+            onCancel={closeSketchDimEdit}
             testId="sketch-dim-edit-box"
           />
         );
