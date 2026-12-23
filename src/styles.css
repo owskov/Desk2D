@@ -11578,24 +11578,26 @@ div.ribbon-smart-wide {
   }
 }
 
-/* Academy Mode (Preview): short command video, docked to the right edge of the canvas. */
+/* Academy Mode (Preview): short command video in a slim column docked beside the canvas (never over the drawing),
+   before the right-hand Properties dock and the edge rail. */
+.cad-workspace > .academy-dock {
+  order: 4;
+}
 .academy-panel {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  z-index: 21;
-  width: 224px;
-  max-width: calc(100% - 20px);
+  flex-shrink: 0;
+  width: 232px;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-panel);
   color: var(--text-main);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
-  pointer-events: auto;
+  border-left: 1px solid var(--border);
   font-size: 12px;
 }
 .academy-panel.is-collapsed {
-  width: auto;
+  width: 32px;
+  overflow: hidden;
 }
 .academy-header {
   display: flex;
@@ -11719,18 +11721,31 @@ div.ribbon-smart-wide {
 .academy-status:empty {
   display: none;
 }
+.academy-empty {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
 .academy-tab {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 4px 8px;
+  gap: 8px;
+  width: 100%;
+  min-height: 120px;
+  padding: 8px 0;
   border: none;
-  border-radius: 6px;
+  border-radius: 0;
   background: transparent;
   color: var(--text-main);
   cursor: pointer;
   font-size: 12px;
+}
+.academy-tab-label,
+.academy-tab .academy-cmd-chip {
+  writing-mode: vertical-rl;
+  max-height: 140px;
 }
 .academy-tab:hover {
   background: var(--bg-hover);
@@ -11749,7 +11764,7 @@ div.ribbon-smart-wide {
 }
 @media (max-width: 720px) {
   .academy-panel:not(.is-collapsed) {
-    width: 196px;
+    width: 176px;
   }
 }
 .settings-preview-sub {

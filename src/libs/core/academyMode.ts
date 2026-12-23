@@ -1,6 +1,7 @@
 /**
- * Academy Mode (Preview): when the user starts a command from the Ribbon or the command line, a small
- * collapsible panel on the right of the canvas shows the matching short guide from F1 Help.
+ * Academy Mode (Preview): when the user starts a command from the Ribbon or the command line, a slim
+ * collapsible column docked beside the canvas (never on top of the drawing) shows the command's short guide
+ * from F1 Help, or a neutral note when that command has no guide yet.
  *
  * The films come from the F1 Help video catalog (`HELP_VIDEO_TUTORIALS`, fed by helpVideoCatalog.ts and
  * kept in sync with website/content/youtube.json). This file only picks which of those films belongs to a
@@ -21,13 +22,13 @@ export const ACADEMY_PANEL_COLLAPSED_STORAGE_KEY = 'desk2d_academy_panel_collaps
 /** The command that turns Academy Mode on and off (Ribbon → View → Academy). */
 export const ACADEMY_COMMAND = 'ACADEMY';
 
+/** The one-command guides ("How to Use LINE (L)"): the only films Academy Mode shows. */
+const COMMAND_GUIDE_SLUGS: ReadonlySet<string> = new Set(HELP_COMMAND_VIDEO_SPECS.map((spec) => spec.slug));
+
 /**
  * Commands that never change the film: Academy itself, Help, history, settings and screen toggles.
  * Starting one of them keeps whatever the panel shows.
  */
-/** The one-command guides ("How to Use LINE (L)"), the first choice for their command. */
-const COMMAND_GUIDE_SLUGS: ReadonlySet<string> = new Set(HELP_COMMAND_VIDEO_SPECS.map((spec) => spec.slug));
-
 const ACADEMY_IGNORED_COMMANDS: ReadonlySet<string> = new Set([
   ACADEMY_COMMAND,
   'HELP',
@@ -111,11 +112,12 @@ function durationSeconds(duration: string): number {
 }
 
 /**
- * The short film for a command, or `null` when the catalog has none.
+ * The short guide for a command (LINE → "How to Use LINE (L)"), or `null` when the catalog has no guide for it.
  *
- * Preference: the one-command guide for it (LINE → "How to Use LINE"), then the shortest film that lists the
- * command first, then the shortest film that uses the command at all. Films for hidden Preview tools stay hidden in the
- * same way as in F1 Help, and titles follow the app language like F1 Help.
+ * Only the one-command guides count: a task film that merely uses the command (a bolt-circle flange for CIRCLE,
+ * an inch-to-mm conversion for DIST) would teach something else, so the panel shows its neutral empty state
+ * instead. Films for hidden Preview tools stay hidden in the same way as in F1 Help, and titles follow the app
+ * language like F1 Help. When two guides share a command, the shorter one wins.
  */
 export function pickAcademyFilm(
   command: string,
@@ -125,16 +127,12 @@ export function pickAcademyFilm(
   const cmd = command.trim().toUpperCase();
   if (!cmd || ACADEMY_IGNORED_COMMANDS.has(cmd)) return null;
   let best: HelpVideoTutorial | null = null;
-  let bestRank = Number.POSITIVE_INFINITY;
   let bestSeconds = Number.POSITIVE_INFINITY;
   for (const film of getVisibleHelpVideos(showPreviewFeatures, lang)) {
-    const at = film.relatedCommands.findIndex((c) => c.toUpperCase() === cmd);
-    if (at < 0) continue;
-    const rank = at === 0 ? (COMMAND_GUIDE_SLUGS.has(film.slug) ? 0 : 1) : 2;
+    if (!COMMAND_GUIDE_SLUGS.has(film.slug) || film.relatedCommands[0]?.toUpperCase() !== cmd) continue;
     const seconds = durationSeconds(film.duration);
-    if (rank < bestRank || (rank === bestRank && seconds < bestSeconds)) {
+    if (seconds < bestSeconds) {
       best = film;
-      bestRank = rank;
       bestSeconds = seconds;
     }
   }

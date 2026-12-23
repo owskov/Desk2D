@@ -1207,11 +1207,14 @@ export const App: React.FC = () => {
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
   const academyActiveRef = useRef(academyActive);
   academyActiveRef.current = academyActive;
-  const [academyPanel, setAcademyPanel] = useState<{ cmd: string; film: HelpVideoTutorial } | null>(null);
+  // The docked Academy column: null = closed (until the next command); cmd null = no command yet; film null = no guide.
+  const [academyPanel, setAcademyPanel] = useState<{ cmd: string | null; film: HelpVideoTutorial | null } | null>(null);
   const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() => readAcademyPanelCollapsed());
   useEffect(() => {
-    if (!academyActive) setAcademyPanel(null);
+    setAcademyPanel(academyActive ? (prev) => prev ?? { cmd: null, film: null } : null);
   }, [academyActive]);
+  const academyDockOpenRef = useRef(false);
+  academyDockOpenRef.current = academyActive && academyPanel !== null;
   const [updateTelemetryConsent, setUpdateTelemetryConsent] = useState<boolean>(() => readUpdateTelemetryConsent());
   const [usageCounterEnabled, setUsageCounterEnabled] = useState<boolean>(() => readUsageCounterEnabled());
   const [suppressDefaultAppPrompt, setSuppressDefaultAppPrompt] = useState<boolean>(() => readSuppressDefaultAppPrompt());
@@ -3744,14 +3747,13 @@ export const App: React.FC = () => {
     }
     handleUpdateAcademyMode(!academyMode);
   };
-  /** Called for every accepted command start (Ribbon, command line, menu): shows its film or hides the panel. */
+  /** Called for every accepted command start (Ribbon, command line, menu): shows its guide or the neutral empty state. */
   const showAcademyFilmRef = useRef<(cmd: string) => void>(() => {});
   showAcademyFilmRef.current = (cmd: string) => {
     if (!academyActiveRef.current || isAcademyIgnoredCommand(cmd)) return;
     const film = pickAcademyFilm(cmd, showPreviewFeatures, uiLang);
     setAcademyPanel((prev) => {
-      if (!film) return null;
-      if (prev && prev.cmd === cmd && prev.film.slug === film.slug && prev.film.title === film.title) return prev;
+      if (prev && prev.cmd === cmd && prev.film?.slug === film?.slug && prev.film?.title === film?.title) return prev;
       return { cmd, film };
     });
   };
@@ -3759,6 +3761,17 @@ export const App: React.FC = () => {
     setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
   }, []);
   const closeAcademyPanel = useCallback(() => setAcademyPanel(null), []);
+  const closeAcademyPanelRef = useRef<() => void>(() => {});
+  closeAcademyPanelRef.current = () => {
+    closeAcademyPanel();
+    appendLogs([
+      trBi(
+        'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
+        'ACADEMY: Panelet er lukket. Det åbner igen ved din næste kommando. Slå Academy fra under Vis → Academy.',
+        uiLang,
+      ),
+    ]);
+  };
 
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
     setFileAssocLoading(true);
@@ -7218,6 +7231,9 @@ export const App: React.FC = () => {
     } else if (symbolPaletteOpen) {
       // Next Esc after stamping (nothing selected) closes the Symbol Library palette
       setSymbolPaletteOpen(false);
+    } else if (academyDockOpenRef.current) {
+      // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
+      closeAcademyPanelRef.current();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     } else {
@@ -9921,16 +9937,6 @@ export const App: React.FC = () => {
                   setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
                 }}
               />
-              {academyActive && academyPanel && (
-                <AcademyPanel
-                  cmd={academyPanel.cmd}
-                  film={academyPanel.film}
-                  collapsed={academyCollapsed}
-                  uiLang={uiLang}
-                  onToggleCollapsed={toggleAcademyCollapsed}
-                  onClose={closeAcademyPanel}
-                />
-              )}
             </>
           }
           activeBeditBlock={currentTab.beditSession?.blockName ?? null}
@@ -10058,6 +10064,18 @@ export const App: React.FC = () => {
           canvasRefExternal={canvasRef}
         />
         </CanvasErrorBoundary>
+
+        {academyActive && academyPanel && (
+          // Docked beside the canvas (never over the drawing), before the right-hand Properties dock.
+          <AcademyPanel
+            cmd={academyPanel.cmd}
+            film={academyPanel.film}
+            collapsed={academyCollapsed}
+            uiLang={uiLang}
+            onToggleCollapsed={toggleAcademyCollapsed}
+            onClose={closeAcademyPanel}
+          />
+        )}
 
         {symbolPaletteOpen && doc.activeSpace === 'model' && (
           <SymbolPalettePanel

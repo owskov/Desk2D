@@ -2229,7 +2229,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     });
 
     // 7.27 Academy Mode (Preview): the command-video panel is labelled, keyboard-operable, AA contrast in Dark & Light,
-    // fits 1280x720 without covering the ribbon or command line, keeps focus in the drawing and closes with Esc.
+    // docked beside the canvas at 1280x720 without covering the drawing, ribbon or command line, keeps focus in the
+    // drawing and closes with Esc.
     await runner.test('7.27 Academy Mode panel: WCAG AA contrast (Dark/Light), names, aria-expanded, 24px targets, focus ring, Esc & fit at 1280x720', async () => {
       const failures = [];
       for (const theme of ['dark', 'light']) {
@@ -2246,13 +2247,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (theme === 'light') {
             await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
           }
-          await submitCli(page, 'LINE');
           const panel = page.locator('[data-testid="academy-panel"]');
-          await panel.waitFor({ state: 'visible', timeout: 5000 });
-          const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
-          if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
-
-          const audit = await page.evaluate((label) => {
+          const runAudit = (label, probes) => page.evaluate(({ label, probes }) => {
             const parse = (str) => {
               const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
               return m ? { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] } : null;
@@ -2274,7 +2270,6 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             };
             const ratio = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
             const out = [];
-            const probes = ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'];
             for (const sel of probes) {
               const el = document.querySelector(`[data-testid="academy-panel"] ${sel}`);
               if (!el) { out.push(`${label}: missing ${sel}`); continue; }
@@ -2297,12 +2292,28 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             const p = panelEl.getBoundingClientRect();
             const ribbon = document.querySelector('.cad-ribbon-strip')?.getBoundingClientRect();
             const cli = document.querySelector('[data-testid="cli-input"]')?.getBoundingClientRect();
+            const canvas = document.querySelector('canvas.cad-canvas-overlay')?.getBoundingClientRect();
             if (p.right > innerWidth || p.bottom > innerHeight || p.left < 0 || p.top < 0) out.push(`${label}: panel outside the window`);
             if (ribbon && p.top < ribbon.bottom) out.push(`${label}: panel overlaps the ribbon`);
             if (cli && p.bottom > cli.top) out.push(`${label}: panel overlaps the command line`);
+            // Docked beside the drawing (User Test r1 B1/B2): never on top of the canvas.
+            if (canvas && p.left < canvas.right - 1) out.push(`${label}: panel overlaps the canvas (${Math.round(p.left)} < ${Math.round(canvas.right)})`);
             return out;
-          }, theme);
-          failures.push(...audit);
+          }, { label, probes });
+
+          // A command without a guide of its own: the docked panel shows its neutral note (the Esc above, with nothing
+          // to cancel, closed the panel; the next command opens it again).
+          await submitCli(page, 'ID');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
+          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-icon-btn'])));
+          await page.keyboard.press('Escape');
+
+          await submitCli(page, 'LINE');
+          await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
+          const focusInPanel = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="academy-panel"]')));
+          if (focusInPanel) failures.push(`${theme}: the panel took focus from the command`);
+          failures.push(...(await runAudit(theme, ['.academy-kicker', '.academy-cmd-chip', '.academy-film-title', '.academy-note', '.academy-duration', '.academy-icon-btn'])));
 
           // Keyboard: focus ring on Tab, Esc closes the panel only and returns focus to the command line.
           await page.getByTestId('academy-collapse').focus();
@@ -2330,7 +2341,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const tab = page.getByTestId('academy-expand');
           if ((await tab.getAttribute('aria-expanded')) !== 'false') failures.push(`${theme}: folded tab lacks aria-expanded=false`);
           const tb = await tab.boundingBox();
-          if (!tb || tb.height < 24) failures.push(`${theme}: folded tab target too small`);
+          if (!tb || tb.height < 24 || tb.width < 24) failures.push(`${theme}: folded tab target too small`);
           if (guards.telemetry.pageErrors.length || guards.telemetry.consoleErrors.length) {
             failures.push(`${theme}: console/page errors ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
           }

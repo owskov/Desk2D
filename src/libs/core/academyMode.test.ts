@@ -90,15 +90,27 @@ describe('Academy Mode (Preview)', () => {
     const commands = new Set(HELP_VIDEO_TUTORIALS.flatMap((v) => v.relatedCommands));
     for (const cmd of commands) {
       const film = pickAcademyFilm(cmd, true);
-      if (!film) {
-        expect(isAcademyIgnoredCommand(cmd), `${cmd} has films but no Academy film`).toBe(true);
-        continue;
-      }
+      if (!film) continue;
       expect(slugs.has(film.slug)).toBe(true);
       expect(film.url).toBe(`https://desk2d.com/v/${film.slug}`);
       const poster = posters.get(film.slug);
       expect(poster, `poster for ${film.slug}`).toMatch(/^\/media\/[a-z0-9-]+\.webp$/);
       expect(fs.existsSync(repoUrl(`website/src${poster!}`)), `${poster} exists`).toBe(true);
+    }
+  });
+
+  it('never shows a task film that only uses the command (User Test r1 B4)', () => {
+    // CIRCLE used to show "Bolt Circle Flange with Polar Array", DIST an inch-to-mm conversion, AREA a survey import
+    // and ZOOM the three-minute tour: films about something else. Without a guide the panel shows its empty state.
+    for (const cmd of ['CIRCLE', 'DIST', 'AREA', 'ZOOM', 'ORTHO', 'TRIM', 'POLYGON']) {
+      expect(pickAcademyFilm(cmd, true), cmd).toBeNull();
+    }
+    const commands = new Set(HELP_VIDEO_TUTORIALS.flatMap((v) => v.relatedCommands));
+    for (const cmd of commands) {
+      const film = pickAcademyFilm(cmd, true);
+      if (!film) continue;
+      expect(film.slug, `${cmd} → ${film.slug}`).toMatch(/^cmd-/);
+      expect(film.relatedCommands[0]).toBe(cmd);
     }
   });
 
