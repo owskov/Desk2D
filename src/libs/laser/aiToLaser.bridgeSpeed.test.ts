@@ -98,13 +98,25 @@ const BUDGET_MS: Record<string, number> = { 'rows-60': 20_000, 'grid-260': 40_00
 
 const ID = /^[a-z]+_[0-9a-z]+_[0-9a-z]+$/;
 /**
- * The one intended difference from beta.35 (User Test r1): with bridges on, the leftover-island warning no longer
- * says to enable bridges. Map that sentence back to the beta.35 wording, so the hash still proves that everything
- * else (geometry, bridges, statistics, other messages) is identical.
+ * The only intended differences from beta.35 (User Test r1/r3): when bridges, self-X repair or merging are already
+ * on, the leftover warnings no longer tell the user to enable them. Map those sentences back to the beta.35 wording,
+ * so the hash still proves that everything else (geometry, bridges, statistics, other messages) is identical.
  */
-const NEW_ISLAND_WARNING =
-  / could not be held by the automatic stencil bridges and will drop out when cut — see the marked spots, and move them to SCORE\/ENGRAVE or draw a bridge yourself\.$/;
-const OLD_ISLAND_WARNING = ' will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.';
+const BETA35_WORDING: ReadonlyArray<readonly [RegExp, string]> = [
+  [
+    / could not be held by the automatic stencil bridges and will drop out when cut — see the marked spots, and move them to SCORE\/ENGRAVE or draw a bridge yourself\.$/,
+    ' will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.',
+  ],
+  [
+    / even after "Repair self-X" — see the marked spots and fix them by hand before cutting\.$/,
+    ' — enable "Repair self-X" for clean laser cutting.',
+  ],
+  [
+    / even after "Merge overlapping cuts" — see the marked spots and fix them by hand to prevent destructive cross-cuts\.$/,
+    ' — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.',
+  ],
+];
+const asBeta35 = (x: string): string => BETA35_WORDING.reduce((t, [re, old]) => t.replace(re, old), x);
 function canon(v: unknown): string {
   return JSON.stringify(v, (k, x) =>
     k === 'id'
@@ -112,7 +124,7 @@ function canon(v: unknown): string {
       : typeof x === 'string'
         ? ID.test(x)
           ? '<id>'
-          : x.replace(NEW_ISLAND_WARNING, OLD_ISLAND_WARNING)
+          : asBeta35(x)
         : x instanceof Set || x instanceof Map
           ? [...x]
           : x,

@@ -5786,6 +5786,34 @@ function styleEntityForRole(e: CadEntity, role: Exclude<AiLaserRole, 'ignore'>):
   };
 }
 
+/**
+ * Warning for what a cleanup step left behind: self-intersections, CUT crossings or floating islands. When the option
+ * that should have fixed it is already on (`optionOn`), it says the option was not enough instead of "enable …".
+ */
+export function aiLaserLeftoverWarning(kind: 'self-x' | 'crossing' | 'island', n: number, optionOn: boolean, da: boolean): string {
+  const pl = (en1: string, enN: string, da1: string, daN: string) => `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
+  const remain = n === 1 ? 'remains' : 'remain';
+  if (kind === 'self-x') {
+    const what = pl('self-intersecting closed CUT contour', 'self-intersecting closed CUT contours', 'selvskærende lukket CUT-kontur', 'selvskærende lukkede CUT-konturer');
+    if (da) return optionOn ? `${what} tilbage, selv efter "Ret selvskæring" — se markeringerne, og ret dem selv før skæring.` : `${what} tilbage — aktivér "Ret selvskæring" for ren laserskæring.`;
+    return optionOn
+      ? `${what} ${remain} even after "Repair self-X" — see the marked spots and fix them by hand before cutting.`
+      : `${what} ${remain} — enable "Repair self-X" for clean laser cutting.`;
+  }
+  if (kind === 'crossing') {
+    const what = pl('overlapping CUT crossing', 'overlapping CUT crossings', 'overlappende CUT-kryds', 'overlappende CUT-kryds');
+    if (da) return optionOn ? `${what} tilbage, selv efter "Saml overlappende snit" — se markeringerne, og ret dem selv for at undgå fejlskæring.` : `${what} tilbage — aktivér "Saml overlappende snit" for at undgå fejlskæring.`;
+    return optionOn
+      ? `${what} ${remain} even after "Merge overlapping cuts" — see the marked spots and fix them by hand to prevent destructive cross-cuts.`
+      : `${what} ${remain} — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`;
+  }
+  const what = pl('floating inner island', 'floating inner islands', 'løs indre ø', 'løse indre øer');
+  if (da) return optionOn ? `${what} holdes ikke af de automatiske stensil-broer og falder ud ved skæring — se markeringerne, og flyt dem til SCORE/ENGRAVE eller tegn selv en bro.` : `${what} falder ud ved skæring — aktivér "Auto stensil-broer" eller flyt øer til SCORE/ENGRAVE.`;
+  return optionOn
+    ? `${what} could not be held by the automatic stencil bridges and will drop out when cut — see the marked spots, and move them to SCORE/ENGRAVE or draw a bridge yourself.`
+    : `${what} will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`;
+}
+
 export function prepareAiForLaser(
   doc: CadDocument,
   options: AiLaserOptions = getAiLaserPreset('auto'),
@@ -7752,33 +7780,10 @@ export function prepareAiForLaser(
         : `${pl(optCutOpen.length, 'open CUT contour', 'open CUT contours', '', '')} ${optCutOpen.length === 1 ? 'remains' : 'remain'} — route internal open details to SCORE or increase micro-gap close tolerance.`,
     );
   }
-  if (selfIntersectionsAfter > 0) {
-    warnings.push(
-      da
-        ? `${pl(selfIntersectionsAfter, '', '', 'selvskærende lukket CUT-kontur', 'selvskærende lukkede CUT-konturer')} tilbage — aktivér "Ret selvskæring" for ren laserskæring.`
-        : `${pl(selfIntersectionsAfter, 'self-intersecting closed CUT contour', 'self-intersecting closed CUT contours', '', '')} ${selfIntersectionsAfter === 1 ? 'remains' : 'remain'} — enable "Repair self-X" for clean laser cutting.`,
-    );
-  }
-  if (crossingsAfter > 0) {
-    warnings.push(
-      da
-        ? `${pl(crossingsAfter, '', '', 'overlappende CUT-kryds', 'overlappende CUT-kryds')} tilbage — aktivér "Saml overlappende snit" for at undgå fejlskæring.`
-        : `${pl(crossingsAfter, 'overlapping CUT crossing', 'overlapping CUT crossings', '', '')} ${crossingsAfter === 1 ? 'remains' : 'remain'} — enable "Merge overlapping cuts" (Same Layer or All Cut Layers) to prevent destructive cross-cuts.`,
-    );
-  }
-  if (floatingIslandsAfter > 0) {
-    // With bridges already on, telling the user to enable them is no help: say the bridges could not hold these.
-    const bridging = options.floatingIslands === 'bridge';
-    warnings.push(
-      da
-        ? bridging
-          ? `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} holdes ikke af de automatiske stensil-broer og falder ud ved skæring — se markeringerne, og flyt dem til SCORE/ENGRAVE eller tegn selv en bro.`
-          : `${pl(floatingIslandsAfter, '', '', 'løs indre ø', 'løse indre øer')} falder ud ved skæring — aktivér "Auto stensil-broer" eller flyt øer til SCORE/ENGRAVE.`
-        : bridging
-          ? `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} could not be held by the automatic stencil bridges and will drop out when cut — see the marked spots, and move them to SCORE/ENGRAVE or draw a bridge yourself.`
-          : `${pl(floatingIslandsAfter, 'floating inner island', 'floating inner islands', '', '')} will drop out when cut — enable "Auto stencil bridges" or move islands to SCORE/ENGRAVE.`,
-    );
-  }
+  // When the repair/merge/bridge option is already on, the warning says it was not enough (never "enable" it).
+  if (selfIntersectionsAfter > 0) warnings.push(aiLaserLeftoverWarning('self-x', selfIntersectionsAfter, options.repairSelfIntersections, da));
+  if (crossingsAfter > 0) warnings.push(aiLaserLeftoverWarning('crossing', crossingsAfter, options.mergeOverlappingCuts !== 'off', da));
+  if (floatingIslandsAfter > 0) warnings.push(aiLaserLeftoverWarning('island', floatingIslandsAfter, options.floatingIslands === 'bridge', da));
   if (narrowBridgesCount > 0) {
     warnings.push(
       da
