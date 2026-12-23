@@ -252,6 +252,16 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'UNDO Mark is disabled while UNDO Control is NONE.',
   'UNDO Mark placed.',
   'UNDO Back: Already at mark.',
+  // JOIN and the edit commands next to it (#290). The command name stays.
+  'JOIN: No touching endpoints found among selected objects.',
+  'No touching endpoints found among selected objects.',
+  'EXPLODE: Selected object(s) cannot be exploded further.',
+  'UNGROUP: Selected objects are not in a group.',
+  'UNISOLATEOBJECTS: All hidden objects restored.',
+  'DRAWORDER: Select objects first.',
+  'DRAWORDER: Brought selected object(s) to front.',
+  'DRAWORDER: Sent selected object(s) to back.',
+  'ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
@@ -287,6 +297,25 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^UNDO: Unrecognized option (".*")\.$/s, 'UNDO: Unrecognized option {input}.', ['input']],
   // The file name stays as written; paper size and orientation come from the sheet.
   [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}).`, ['file', 'paper']],
+  // JOIN and edit command results (#290). The English "object(s)" lines get a singular and a plural key.
+  [/^JOIN: Merged (\d+) objects into (\d+) polyline\(s\)\.$/,
+    (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
+    ['count', 'polylines']],
+  [/^Merged (\d+) objects into (\d+) polyline\(s\)(?: \((\d+) had a gap\))?\.$/,
+    (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
+    ['count', 'polylines', 'gaps']],
+  [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
+    (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
+    ['count', 'entities']],
+  [/^ERASE: Deleted (\d+) object\(s\)\. \(Type OOPS to restore\.\)$/,
+    (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)'), ['count']],
+  [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
+  [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
+    (m) => (m[1] === '1' ? 'UNGROUP: Ungrouped 1 group.' : 'UNGROUP: Ungrouped {count} groups.'), ['count']],
+  [/^ISOLATEOBJECTS: Isolated (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore all\.$/,
+    (m) => `ISOLATEOBJECTS: Isolated ${m[1] === '1' ? '1 object' : '{count} objects'}. Run UNISOLATEOBJECTS to restore all.`, ['count']],
+  [/^HIDEOBJECTS: Hid (\d+) object\(s\)\. Run UNISOLATEOBJECTS to restore\.$/,
+    (m) => `HIDEOBJECTS: Hid ${m[1] === '1' ? '1 object' : '{count} objects'}. Run UNISOLATEOBJECTS to restore.`, ['count']],
 ];
 
 // Fixed Undo labels (#284). Names users gave (sheets, blocks, layer states, styles, words, files) go into the
