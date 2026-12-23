@@ -225,6 +225,69 @@ export function filletPolylineVertices(
   return out;
 }
 
+/** Sine tolerance for "this arc is tangent to the straight segment next to it" (~0.006°). */
+const FILLET_TANGENT_TOL = 1e-4;
+
+/**
+ * FILLET Polyline with radius 0 (AutoCAD convention): every arc segment that is a corner fillet — shorter
+ * than a half circle, between two straight segments and tangent to both — is replaced by the sharp corner
+ * where those two straight segments meet. Other arcs (slot ends, free arcs) stay. Returns the new vertex
+ * list and how many corners were made sharp; with 0 the vertices are a plain copy.
+ */
+export function sharpenPolylineFilletVertices(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+): { vertices: PolylineVertex[]; sharpened: number } {
+  const n = vertices.length;
+  const at = (k: number) => vertices[((k % n) + n) % n];
+  const isArc = (k: number) => Math.abs(at(k).bulge ?? 0) > 1e-9;
+  const corners = new Map<number, Point2D>();
+  const segCount = closed ? n : n - 1;
+  for (let i = 0; n >= 3 && i < segCount; i++) {
+    const bulge = at(i).bulge ?? 0;
+    if (!isArc(i) || Math.abs(bulge) >= 1 - 1e-9) continue;
+    if (!closed && (i < 1 || i > n - 3)) continue;
+    if (isArc(i - 1) || isArc(i + 1)) continue;
+    const prev = at(i - 1);
+    const a = at(i);
+    const b = at(i + 1);
+    const next = at(i + 2);
+    if (dist(prev, a) < EPS || dist(b, next) < EPS || dist(a, b) < EPS) continue;
+    const dIn = norm(sub(a, prev));
+    const dOut = norm(sub(next, b));
+    const chord = norm(sub(b, a));
+    const half = 2 * Math.atan(bulge); // half the included angle, signed like the bulge
+    const rot = (v: Point2D, t: number): Point2D => ({ x: v.x * Math.cos(t) - v.y * Math.sin(t), y: v.x * Math.sin(t) + v.y * Math.cos(t) });
+    const tStart = rot(chord, -half);
+    const tEnd = rot(chord, half);
+    const cross = (u: Point2D, v: Point2D) => u.x * v.y - u.y * v.x;
+    if (dot(tStart, dIn) <= 0 || Math.abs(cross(tStart, dIn)) > FILLET_TANGENT_TOL) continue;
+    if (dot(tEnd, dOut) <= 0 || Math.abs(cross(tEnd, dOut)) > FILLET_TANGENT_TOL) continue;
+    const hit = intersectInfiniteLines(prev, a, b, next);
+    if (!hit) continue;
+    // The corner lies beyond the arc's start along the incoming segment and before its end along the outgoing one.
+    if (dot(sub(hit.point, a), dIn) < -EPS || dot(sub(b, hit.point), dOut) < -EPS) continue;
+    corners.set(i, hit.point);
+  }
+  if (corners.size === 0) return { vertices: vertices.map((v) => ({ ...v })), sharpened: 0 };
+  // Arc i runs from vertex i to vertex i+1: vertex i becomes the corner (its outgoing segment is the straight
+  // one that followed the arc) and vertex i+1 is dropped. Fillet arcs never sit next to each other, so no overlap.
+  const dropped = new Set<number>();
+  for (const i of corners.keys()) dropped.add((i + 1) % n);
+  const out: PolylineVertex[] = [];
+  for (let k = 0; k < n; k++) {
+    if (dropped.has(k)) continue;
+    const corner = corners.get(k);
+    if (corner) {
+      const { bulge: _bulge, ...rest } = vertices[k];
+      out.push({ ...rest, x: corner.x, y: corner.y });
+    } else {
+      out.push({ ...vertices[k] });
+    }
+  }
+  return { vertices: out, sharpened: corners.size };
+}
+
 // ---------- MULTILINE (MLINE) PARALLEL WALL GEOMETRY ----------
 
 export function computeMLineOutlines(
