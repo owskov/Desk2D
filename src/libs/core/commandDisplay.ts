@@ -563,6 +563,11 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (laserClean) return laserClean;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
+  // Floor-plan lines (#255) before the command-runner templates (#297), which cover some of the same
+  // PLACEBLOCK/MLINE lines: one translation per line, #255's (integration beta.37).
+  // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
+  const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
+  if (plan) return plan;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
   const purge = purgeHistoryLine(line, lang);
@@ -577,9 +582,6 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   }
   const undo = undoRedoHistoryLine(line, lang);
   if (undo) return undo;
-  // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
-  const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
-  if (plan) return plan;
   if (lang === 'da') return danishHistoryLine(line);
   // #252: the "Opened" line after a drawing opens. Bracketed import details (version, blocks) are not translated yet.
   const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);

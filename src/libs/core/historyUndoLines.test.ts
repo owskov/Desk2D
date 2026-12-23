@@ -230,6 +230,9 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
       'FILLET: Applied radius 2. Use RESTORECORNER to restore the sharp corner.'],
     'FILLET: Sharp corner created': ['FILLET: Sharp corner created.', 'FILLET: Sharp corner created (removed 3 invalidated constraint(s)).'],
     '-LAYER: Applied 2 to 2.': ['-LAYER: Applied FREEZE to Walls.', '-LAYER: Applied LOCK to "0".'],
+    // PURGE result built by purgeRemovedText (#298); integration beta.37 (oversaet-cam-s-rest-01 RAPPORT §5).
+    'PURGE: 2': ['PURGE: Removed 1 unused layer and 1 unused block.', 'PURGE: Removed 1 unused layer and 3 unused blocks.',
+      'PURGE: Removed 2 unused layers and 1 unused block.', 'PURGE: Removed 4 unused layers and 2 unused blocks.'],
   };
   const NEUTRAL = /^ID(?: \(UCS\))?: X = /;
   const runnerResults = () => resultLines().filter(({ file }) => file === 'engine/commandRunner.ts')
