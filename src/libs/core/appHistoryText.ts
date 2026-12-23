@@ -299,11 +299,11 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Finished — starting ${CMD}\\.`), '{cmd}: Finished — starting {next}.', ['cmd', 'next']],
   [/^PLACEBLOCK: Done \((\d+) placed\)\.$/, 'PLACEBLOCK: Done ({count} placed).', ['count']],
   [re(`PLACEBLOCK: Done \\((\\d+) placed\\) — starting ${CMD}\\.`), 'PLACEBLOCK: Done ({count} placed) — starting {cmd}.', ['count', 'cmd']],
-  [/^SVGIMPORT: Imported (".*") \((\d+) entities, (\d+) layers\)\.$/s,
+  [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
   [/^BLOCK (".*") defined \((\d+) entities\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
-  [/^FIND: Replaced (\d+) occurrence\(s\) of (".*") with (".*")\.$/s,
+  [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],
 ];
@@ -326,6 +326,8 @@ function fill(line: string, lang: AppLanguage): string | null {
     const key = typeof template === 'string' ? template : template(m);
     const values: Record<string, string> = {};
     names.forEach((name, i) => { if (name && m[i + 1] !== undefined) values[name] = m[i + 1]; });
+    // A reason the app knows (the redline import errors) is shown in the UI language too.
+    if (values.error !== undefined) values.error = lookup(values.error, lang) ?? values.error;
     return lookup(key, lang, values);
   }
   return null;
@@ -339,7 +341,7 @@ function preExportFocus(line: string, lang: AppLanguage): string | null {
   const key = m[3] !== undefined
     ? one(count, 'PREEXPORTAUDIT: {title}: selected 1 object.', 'PREEXPORTAUDIT: {title}: selected {count} objects.')
     : one(count, 'PREEXPORTAUDIT: {title}: zoomed to 1 place.', 'PREEXPORTAUDIT: {title}: zoomed to {count} places.');
-  return lookup(key, lang, { title: trUi(m[1], lang), count });
+  return lookup(key, lang, { title: lookup(m[1], lang) ?? trUi(m[1], lang), count });
 }
 
 /** What a placement dialog places (TABLE, DATALINK, TOLERANCE, FIELD), as the dialogs name it. */

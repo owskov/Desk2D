@@ -257,3 +257,29 @@ export function interruptedSave(lang: AppLanguage, browser: boolean) {
   if (!browser) return message;
   return message + ' ' + say2('Retry or download a copy using the DWG button or Output → Save .f2d.', lang);
 }
+
+/** How DXF export simplified objects (dxf/writer.ts summarizeDxfExportSimplifications), as Batch export lists them. */
+const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
+  'leaders exported as polyline + solid arrowhead + text',
+  'tables exported as grid lines + text',
+  'MLINEs exported as parallel lines',
+  'MLINE wall openings kept as fixed geometry',
+  'WIPEOUTs exported as boundary polylines',
+  'raster IMAGEs exported as boundary frames',
+  'gradients/regions exported as solid hatch + outline',
+  'ARCTEXT exploded to per-glyph TEXT',
+  'arc-length/jogged dimensions exported as primitives',
+]);
+
+/** A Batch export notice ("<file>: <note>; <note>") in the UI language. The file name and other notes stay as written. */
+export function batchNotice(notice: string, lang: AppLanguage): string {
+  const m = /^([^:]+): (.+)$/s.exec(notice);
+  if (!m || lang === 'en') return notice;
+  return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
+}
+
+/** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
+export function saveAllError(err: unknown, lang: AppLanguage): string {
+  const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
+  return exists ? say2('SAVEALL: {file} already exists. Choose an empty folder.', lang, { file: exists[1] }) : 'SAVEALL: ' + String(err);
+}

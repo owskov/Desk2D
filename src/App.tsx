@@ -399,7 +399,7 @@ import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, copyWarning, saveAllError, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { drawingCounts } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -4435,7 +4435,7 @@ export const App: React.FC = () => {
         return;
       }
       appendLogs([
-        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
           : []),
@@ -4867,9 +4867,7 @@ export const App: React.FC = () => {
     } catch (err) {
       progressExport({saved:false,cancelled:(err as Error).name==='AbortError',via:''},'other',false);
       const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
-        : uiLang === 'da' && String(err).includes('already exists')
-          ? 'En fil med samme navn findes allerede. Vælg en tom mappe.'
-          : 'SAVEALL: ' + String(err);
+        : saveAllError(err, uiLang);
       setFileNotice(message);
       appendLogs([message]);
       return false;
@@ -4934,7 +4932,7 @@ export const App: React.FC = () => {
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
-          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${n.replace(/\.+$/, '')}.`),
+          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
         ]);
         return true;
       } catch (err) {
@@ -9385,7 +9383,7 @@ export const App: React.FC = () => {
               }, true);
               recordUsageFileOpen('svg');
               appendLogs([
-                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} entities, ${res.layersCreated.length} layers).`,
+                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
                 ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
               ]);
             });

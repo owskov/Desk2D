@@ -608,7 +608,7 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('Decoding binary DWG ')) return line.replace('Decoding binary DWG ', 'Indlæser binær DWG ');
   if (line.startsWith('Exported ')) {
     const da = line
-      .replace(/^Exported ASCII DXF (".*") \((\d+) entities, (\d+) layers\)\.$/,
+      .replace(/^Exported ASCII DXF (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/,
         (_, f, n, l) => `DXF eksporteret: ${f} (${n} ${n === '1' ? 'objekt' : 'objekter'}, ${l} lag).`)
       .replace(/^Exported Vector SVG (".*")\.$/, 'SVG eksporteret: $1.')
       .replace(/^Exported viewport snapshot (".*")\.$/, 'Billede af visningen eksporteret: $1.')

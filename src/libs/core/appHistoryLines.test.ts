@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from './commandDisplay';
-import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
-import { copyWarning, interruptedSave, saveDetail } from '../export/saveNotice';
+import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trBi, type AppLanguage } from './i18n';
+import { batchNotice, copyWarning, interruptedSave, saveAllError, saveDetail } from '../export/saveNotice';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx), the save notices (saveNotice.ts,
 // drawingDwg.ts) and the lines UT R1 of bank-f-033-02 found (F4 save/export, F5 SHAREVIEWER/IMPORTREDLINES/
@@ -269,6 +269,54 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     }
     expect(trFmt(keys[0], { name: 'Plan.dwg' }, 'da')).toBe('Er “Plan.dwg” hentet? Bekræft for at fjerne stjernen *.');
     expect(trFmt(keys[1], { name: 'Plan.dwg' }, 'en')).toBe('Check that “Plan.dwg” finished downloading and is in your folder before closing.');
+  });
+});
+
+describe('UT r2 findings in this card (oversaet-rest-app-01)', () => {
+  it('shows the cancelled and failed Save All to folder in the UI language (bugs 1, 2)', () => {
+    const cancelled = 'Folder selection cancelled. Retry or use Save All to download instead.';
+    for (const lang of OTHER_LANGS) expect(trBi(cancelled, 'Mappevalg afbrudt. Prøv igen, eller hent filerne med Gem alle.', lang), lang).not.toBe(cancelled);
+    expect(trBi(cancelled, 'x', 'da')).toBe('Mappevalg afbrudt. Prøv igen, eller hent filerne med Gem alle.');
+    const err = new Error('Plan.dwg already exists. Choose an empty folder.');
+    expect(saveAllError(err, 'en')).toBe('SAVEALL: Plan.dwg already exists. Choose an empty folder.');
+    for (const lang of OTHER_LANGS) {
+      expect(saveAllError(err, lang), lang).toContain('Plan.dwg');
+      expect(saveAllError(err, lang), lang).not.toContain('already exists');
+    }
+    expect(saveAllError(new Error('Disk full'), 'de')).toBe('SAVEALL: Error: Disk full');
+  });
+
+  it('translates the single FIND replace, the redline import reason and the audit check name (bugs 3, 4, 5)', () => {
+    const lines = [
+      'FIND: Replaced 1 occurrence of "Hej" with "Tak".',
+      'IMPORTREDLINES: Could not import "x.json": This is not a Desk2D markup file (Desk2D-Redlines version 1). Use the file saved from the review page.',
+      'IMPORTREDLINES: Could not import "x.json": The file is larger than 5 MB.',
+      'IMPORTREDLINES: Could not import "x.json": unknown problem',
+    ];
+    expect(translatedEverywhere(lines)).toEqual([]);
+    for (const lang of OTHER_LANGS) {
+      expect(commandHistoryLine(lines[1], lang), lang).not.toContain('This is not');
+      expect(commandHistoryLine('PREEXPORTAUDIT: Loose line ends: selected 3 object(s).', lang), lang).not.toContain('Loose line ends');
+      expect(commandHistoryLine('PREEXPORTAUDIT: Stacked block copies: zoomed to 1 place(s).', lang), lang).not.toContain('Stacked block');
+    }
+  });
+
+  it('writes the Batch export DXF notes in the UI language (bug 7)', () => {
+    const notice = 'Plan.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text';
+    expect(batchNotice(notice, 'en')).toBe(notice);
+    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
+    for (const lang of OTHER_LANGS) {
+      expect(batchNotice(notice, lang), lang).toMatch(/^Plan\.dxf: /);
+      expect(batchNotice(notice, lang), lang).not.toMatch(/leaders exported|grid lines/);
+    }
+  });
+
+  it('reads the English singular in the import and export lines (bug 12)', () => {
+    const lines = ['SVGIMPORT: Imported "a.svg" (1 entity, 1 layer).', 'SVGIMPORT: Imported "a.svg" (3 entities, 1 layer).',
+      'Exported ASCII DXF "D.dxf" (1 entity, 7 layers).'];
+    expect(translatedEverywhere(lines)).toEqual([]);
+    expect(commandHistoryLine(lines[2], 'da')).toBe('DXF eksporteret: "D.dxf" (1 objekt, 7 lag).');
+    expect(commandHistoryLine('Exported ASCII DXF "D.dxf" (1 entity, 1 layer).', 'da')).toBe('DXF eksporteret: "D.dxf" (1 objekt, 1 lag).');
   });
 });
 
