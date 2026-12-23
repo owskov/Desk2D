@@ -885,7 +885,7 @@
       ],
       "tips": [
         "Los trazos abiertos interiores dentro de formas cerradas (detalles decorativos, nervaduras, líneas de pliegue) se desvían automáticamente a SCORE para no perder ningún detalle fino mientras CUT queda 100 % cerrado.",
-        "Las islas interiores flotantes (profundidad ≥ 2 dentro de un recorte) se sujetan automáticamente con puentes opuestos limpios (pestañas) para que nada se desprenda al cortar.",
+        "Las islas interiores flotantes (profundidad ≥ 2 dentro de un recorte) se sujetan automáticamente con puentes opuestos limpios (pestañas) para que nada se desprenda al cortar. Las islas que no alcanzan el borde del hueco reciben un puente hacia una isla vecina que ya está sujeta (Sujetar islas interiores mediante vecinas, activado por defecto).",
         "El ajuste suave de arcos tangentes sustituye splines pesadas y microsegmentos densos por arcos circulares reales (<= 0.03 mm de error de cuerda), logrando un corte láser G02/G03 rápido y sin quemaduras tanto en DXF R12 como en SVG.",
         "Los trazados suavizados (curvas ajustadas a arcos) suelen afectar a casi todos los trazados, por lo que esa categoría empieza oculta en Mostrar cambios — salvo cuando el suavizado es el único cambio geométrico del archivo. Haz clic en su etiqueta para ver qué curvas se ajustaron.",
         "La insignia muestra ✓ Listo para láser solo cuando no queda nada por revisar (advertencias de importación o limpieza); en caso contrario indica ⚠ Listo para láser — revisar advertencias, coincidiendo con el estado Revisar en la lista de archivos."

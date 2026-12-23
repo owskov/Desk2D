@@ -877,7 +877,7 @@
       ],
       "tips": [
         "Wewnętrzne otwarte kreski wewnątrz zamkniętych kształtów (detale dekoracyjne, żyłki, linie zgięcia) są automatycznie kierowane na SCORE, dzięki czemu żaden drobny detal nie ginie, a CUT pozostaje w 100% zamknięte.",
-        "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia.",
+        "Pływające wewnętrzne wyspy (głębokość ≥ 2 wewnątrz wycięcia) są automatycznie kotwiczone symetrycznymi mostkami szablonowymi, aby żaden element nie wypadł podczas cięcia. Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana (Utrzymuj wewnętrzne wyspy przez sąsiednie, domyślnie włączone).",
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
         "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików."

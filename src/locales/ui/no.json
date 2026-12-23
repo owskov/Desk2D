@@ -456,6 +456,8 @@
   "Auto place": "Plasser automatisk",
   "Auto Space": "Auto-avstand",
   "Auto stencil bridges (tabs)": "Automatiske sjablongbroer (faner)",
+  "Hold inner islands via neighbours": "Hold indre øyer via naboøyer",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Øyer som ikke når kanten av hullet, får en bro til en naboøy som allerede holdes.",
   "Auto stencil bridges on floating islands": "Automatiske sjablongbroer på frittliggende øyer",
   "Auto value": "Automatisk verdi",
   "auto view": "automatisk visning",
@@ -4356,5 +4358,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punktet — klikk på en linje, polylinje, bue, sirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Velg kildeobjekt(er) og en gyldig banekurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finnes ikke lenger.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
+  "Abort": "Avbryt",
+  "Step {v0} of {v1}": "Trinn {v0} av {v1}",
+  "Stopped by you — nothing was changed.": "Avbrutt av deg – ingenting ble endret."
 }

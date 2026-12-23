@@ -456,6 +456,8 @@
   "Auto place": "Auto-Platzierung",
   "Auto Space": "Auto-Abstand",
   "Auto stencil bridges (tabs)": "Auto-Schablonenstege (Haltestege)",
+  "Hold inner islands via neighbours": "Innere Inseln über Nachbarn halten",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Inseln, die den Rand des Ausschnitts nicht erreichen, erhalten einen Steg zu einer benachbarten Insel, die bereits gehalten wird.",
   "Auto stencil bridges on floating islands": "Auto-Schablonenstege an losen Inseln",
   "Auto value": "Auto-Wert",
   "auto view": "Auto-Ansicht",
@@ -4356,5 +4358,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: An diesem Punkt ist keine Kurve — klicken Sie auf eine Linie, Polylinie, einen Bogen, Kreis oder Spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Wählen Sie Quellobjekt(e) und eine gültige Pfadkurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Die Reihe existiert nicht mehr.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reihe aktualisiert ({count} Elemente)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reihe aktualisiert ({count} Elemente).",
+  "Abort": "Abbrechen",
+  "Step {v0} of {v1}": "Schritt {v0} von {v1}",
+  "Stopped by you — nothing was changed.": "Von Ihnen abgebrochen – es wurde nichts geändert."
 }

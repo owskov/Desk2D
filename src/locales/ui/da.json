@@ -456,6 +456,8 @@
   "Auto place": "Auto-placér",
   "Auto Space": "Auto-afstand",
   "Auto stencil bridges (tabs)": "Auto stensil-broer (tabs)",
+  "Hold inner islands via neighbours": "Hold indre øer via naboøer",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Øer, der ikke kan nå hullets kant, får en bro til en naboø, der allerede holdes.",
   "Auto stencil bridges on floating islands": "Automatiske stensil-broer på løse øer",
   "Auto value": "Auto-værdi",
   "auto view": "auto-visning",
@@ -4393,5 +4395,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punkt. Klik på en linje, polylinje, bue, cirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Markér kildeobjekt(er) og en gyldig stikurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Mønsteret findes ikke længere.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Mønsteret er opdateret ({count} elementer).",
+  "Abort": "Afbryd",
+  "Step {v0} of {v1}": "Trin {v0} af {v1}",
+  "Stopped by you — nothing was changed.": "Afbrudt af dig — intet blev ændret."
 }

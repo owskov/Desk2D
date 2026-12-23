@@ -456,6 +456,8 @@
   "Auto place": "Auto place",
   "Auto Space": "Auto Space",
   "Auto stencil bridges (tabs)": "Auto stencil bridges (tabs)",
+  "Hold inner islands via neighbours": "Hold inner islands via neighbours",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.",
   "Auto stencil bridges on floating islands": "Auto stencil bridges on floating islands",
   "Auto value": "Auto value",
   "auto view": "auto view",
@@ -4356,5 +4358,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Select source object(s) and a valid path curve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: The array no longer exists.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items).",
+  "Abort": "Abort",
+  "Step {v0} of {v1}": "Step {v0} of {v1}",
+  "Stopped by you — nothing was changed.": "Stopped by you — nothing was changed."
 }

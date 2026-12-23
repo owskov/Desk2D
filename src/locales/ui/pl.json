@@ -456,6 +456,8 @@
   "Auto place": "Rozmieść autom.",
   "Auto Space": "Równe odstępy",
   "Auto stencil bridges (tabs)": "Automatyczne mostki szablonowe",
+  "Hold inner islands via neighbours": "Utrzymuj wewnętrzne wyspy przez sąsiednie",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Wyspy, które nie sięgają krawędzi otworu, dostają mostek do sąsiedniej wyspy, która jest już utrzymana.",
   "Auto stencil bridges on floating islands": "Automatyczne mostki na luźnych wyspach",
   "Auto value": "Wartość autom.",
   "auto view": "widok autom.",
@@ -4356,5 +4358,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: W tym miejscu nie ma krzywej — kliknij linię, polilinię, łuk, okrąg lub splajn.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Zaznacz obiekty źródłowe i prawidłową krzywą ścieżki.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Szyk już nie istnieje.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count})."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count}).",
+  "Abort": "Przerwij",
+  "Step {v0} of {v1}": "Krok {v0} z {v1}",
+  "Stopped by you — nothing was changed.": "Przerwane przez Ciebie — nic nie zostało zmienione."
 }
