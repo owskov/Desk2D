@@ -859,6 +859,15 @@ export default {
         await rowFor('late_b.dxf').locator('[data-testid="bfs-include"]').uncheck();
         const one = await askedText();
         assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(one), `one unsaved file counted, got: ${one}`);
+        // Unticking the last unsaved file while the question is open removes the question (no "0 files" text).
+        await closeButton.click();
+        await question.waitFor({ timeout: 3000 });
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        await question.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await studio.isVisible(), 'unticking leaves the studio open');
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').check();
+        const again = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(again), `question asks again after re-ticking, got: ${again}`);
         // Save all → every saveable file is saved; leaving a saved file out afterwards changes nothing unsaved.
         await clickedDownload(path.join(tmp, 'close-warning.zip'));
         assert(await savedMarks.count() === 4, 'four files are marked saved after Save all');

@@ -1583,6 +1583,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     onClose();
   }, [unsaved, saving, confirmClose, onClose]);
+  // The question goes away once nothing is unsaved any more (e.g. the last unsaved file was unticked
+  // while it was open): it never shows a stale "0 files" text, and the next Close asks again if needed.
+  useEffect(() => {
+    if (confirmClose && !unsaved && !saving) setConfirmClose(false);
+  }, [confirmClose, unsaved, saving]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
