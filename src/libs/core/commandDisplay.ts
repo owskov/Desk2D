@@ -241,6 +241,11 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // History lines every language takes from the UI catalog (#217 B2/B3). Only exact application messages match;
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
+  'COPYCLIP: No objects selected.',
+  'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
+  'CUTCLIP: No unlocked objects selected.',
+  'PASTE: Switch to Model Space to paste geometry.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'Zoomed to window.',
   'Zoomed All.',
   'Zoomed to drawing extents.',
@@ -250,6 +255,13 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.',
   'ARRAYPATH: Select source object(s) and a valid path curve.',
   'ARRAYEDIT: The array no longer exists.',
+  // Paste with nothing in Desk2D's own clipboard (externalPaste.ts).
+  'Desk2D can’t paste what was copied in another program. Save it as DXF there, then open the file here.',
+  'Nothing to paste. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.',
+  'Nothing copied in Desk2D. Select objects and press Ctrl+C first. From another program: save as DXF there, then open the file here.',
+  'The DXF text on the clipboard has no objects Desk2D can paste. Save it as a .dxf file, then open the file here.',
+  'The SVG text on the clipboard has no shapes Desk2D can paste. Save it as an .svg file, then import the file here.',
+  'Could not paste here. See the command history.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -260,6 +272,10 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
 const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[]]> = [
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
+  [/^Pasted (\d+) object\(s\)\.$/, 'Pasted {count} object(s).', ['count']],
+  [/^Copied (\d+) object\(s\) to clipboard\.$/, 'Copied {count} object(s) to clipboard.', ['count']],
+  [/^Cut (\d+) object\(s\) to clipboard\.$/, 'Cut {count} object(s) to clipboard.', ['count']],
+  [/^Pasted (\d+) object\(s\) into active Trace\.$/, 'Pasted {count} object(s) into active Trace.', ['count']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,

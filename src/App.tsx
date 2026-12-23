@@ -435,6 +435,18 @@ import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
 import { trBi } from '@core/i18n';
+import {
+  externalPasteDoneMessage,
+  externalPasteFailedMessage,
+  externalPasteMessage,
+  payloadFromDocument,
+  readPasteEventData,
+  isOwnCopyOnClipboard,
+  choosePasteSource,
+  ownCopyClipboardText,
+  type ExternalPasteContent,
+  type ExternalPasteText,
+} from '@core/externalPaste';
 
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
@@ -5630,6 +5642,8 @@ export const App: React.FC = () => {
   );
 
   // Cross-drawing Clipboard operations (preserves referenced blocks, layers, associative links & staggered offset!)
+  /** Text Desk2D put on the system clipboard with its last copy, once the browser accepted it. */
+  const ownCopyTextRef = useRef<string | null>(null);
   const handleCopyClip = useCallback((cutSelection?: CadEntity[]) => {
     const ents = cutSelection ?? doc.entities.filter((e) => selectedIds.has(e.id));
     if (ents.length === 0) {
@@ -5690,7 +5704,17 @@ export const App: React.FC = () => {
       pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, currentTab.beditSession?.fields, selectedIds, appendLogs]);
+    // Also mark the system clipboard, so a later Ctrl+V can tell whether something newer was copied elsewhere.
+    // Until (or unless) the browser accepts it, Ctrl+V pastes Desk2D's own objects as before.
+    const ownText = ownCopyClipboardText(ents.length, uiLang);
+    ownCopyTextRef.current = null;
+    try {
+      void navigator.clipboard?.writeText(ownText).then(
+        () => { ownCopyTextRef.current = ownText; },
+        () => { /* no clipboard access: keep the in-app behaviour */ },
+      );
+    } catch { /* no clipboard API */ }
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, currentTab.beditSession?.fields, selectedIds, appendLogs, uiLang]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -5724,26 +5748,19 @@ export const App: React.FC = () => {
     appendLogs([`Cut ${ents.length} object(s) to clipboard.`]);
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
-  const handlePasteClip = useCallback(() => {
-    if (doc.activeSpace !== 'model') {
-      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
-      return;
-    }
-    if (!clipboard || clipboard.entities.length === 0) {
-      appendLogs(['Clipboard is empty.']);
-      return;
-    }
+  // External content (DXF/SVG text from the system clipboard) keeps its coordinates and never changes Desk2D's own clipboard.
+  const pasteClipboardPayload = useCallback((clipboard: ClipboardPayload, external = false): CadEntity[] | null => {
     let fieldIds: Set<string> | undefined;
     const cutFromBedit = clipboard.cutFromBedit;
     if (cutFromBedit) {
       if (currentTab.beditSession?.fields !== cutFromBedit) {
         appendLogs(['PASTE: Paste cut block fields back into the Block Editor session they came from.']);
-        return;
+        return null;
       }
       const cutFieldIds = new Set(clipboard.entities.filter((e) => cutFromBedit.has(e.id)).map((e) => e.id));
       if (doc.entities.some((e) => cutFieldIds.has(e.id))) {
         appendLogs(['PASTE: A field from this clipboard is already in the block. Each field name can appear once.']);
-        return;
+        return null;
       }
       fieldIds = cutFieldIds;
     }
@@ -5753,7 +5770,7 @@ export const App: React.FC = () => {
         appendLogs([
           `PASTE: Cannot paste objects referencing "${currentTab.beditSession.blockName}" inside its own Block Editor (circular reference).`,
         ]);
-        return;
+        return null;
       }
     }
     const missingBlocks = Object.entries(clipboard.blocks).filter(([bName]) => !doc.blocks[bName]);
@@ -5761,16 +5778,16 @@ export const App: React.FC = () => {
       appendLogs([
         'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
       ]);
-      return;
+      return null;
     }
     const nextPasteIdx = clipboard.pasteCount + 1;
     const step = doc.settings.gridSpacing || 20;
-    const offset = step * nextPasteIdx;
+    const offset = external ? 0 : step * nextPasteIdx;
 
     // Shared clone+remap: remaps associative refs within pasted set, drops refs to unpasted originals, and assigns fresh groupIds!
     const pasted = cloneEntitySetWithRemap(clipboard.entities, (e) => translateEntity(cloneEntity(e, false), offset, offset), fieldIds);
 
-    setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
+    if (!external) setClipboard((prev) => (prev ? { ...prev, pasteCount: nextPasteIdx } : null));
     commitDocChange((d) => {
       const existingLayerNames = new Set(d.layers.map((l) => l.name.toLowerCase()));
       const nextLayers = [...d.layers];
@@ -5817,18 +5834,158 @@ export const App: React.FC = () => {
     } else {
       appendLogs([`Pasted ${pasted.length} object(s) into active Trace.`]);
     }
+    // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
+    // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
+    if (!external && doc.activeSpace === 'model' && (!doc.tiledVports || doc.tiledVports === 'single')) {
+      // The objects' own extents (boundsOfEntities adds margin and context, which would count as "outside").
+      const pastedDoc = { ...doc, blocks: { ...clipboard.blocks, ...doc.blocks }, entities: pasted };
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const e of pasted) {
+        const b = entityBBoxForReveal(e, pastedDoc);
+        if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+        minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+      }
+      const canvas = canvasRef.current;
+      if (Number.isFinite(minX) && canvas) {
+        const cam = doc.camera;
+        const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
+        const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
+        const inView = minX >= cam.x - halfW && maxX <= cam.x + halfW && minY >= cam.y - halfH && maxY <= cam.y + halfH;
+        if (!inView) {
+          const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX, minY, maxX, maxY }, 20));
+          handleZoomWindow(fit[0], fit[1]);
+        }
+      }
+    }
+    return pasted;
   }, [
-    clipboard,
     currentTab.beditSession,
-    doc.activeSpace,
-    doc.activeTraceId,
-    doc.blocks,
-    doc.entities,
-    doc.settings.gridSpacing,
+    doc,
     commitDocChange,
     setSelectedIds,
     appendLogs,
+    handleZoomWindow,
   ]);
+
+  // Paste with nothing in Desk2D's own clipboard: a visible message in the UI language, with Open file… as the next step.
+  const pasteOpenNoticeRef = useRef<string | null>(null);
+  const showPasteNotice = useCallback((message: string, historyLine: string | null, offerOpen: boolean) => {
+    pasteOpenNoticeRef.current = offerOpen ? message : null;
+    if (historyLine) appendLogs([historyLine]);
+    setFileNotice(message);
+  }, [appendLogs]);
+  const showPasteHelp = useCallback((content: ExternalPasteContent) => {
+    showPasteNotice(externalPasteMessage(content, uiLang), externalPasteMessage(content, 'en'), true);
+  }, [showPasteNotice, uiLang]);
+
+  // Plain DXF or SVG source text from the system clipboard goes through the existing parsers and Desk2D's own paste.
+  const pasteExternalText = useCallback((kind: ExternalPasteText, text: string) => {
+    let source: CadDocument | null = null;
+    try {
+      source = kind === 'dxf'
+        ? parseDxfBytesWithStats(new TextEncoder().encode(text), 'Clipboard').doc
+        : importSvgToCadDocument(text, 'Clipboard', { targetUnits: doc.settings.units }).doc;
+    } catch {
+      source = null;
+    }
+    const payload = source ? payloadFromDocument(source) : null;
+    if (!source || !payload || payload.entities.length === 0) {
+      showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
+      return;
+    }
+    const pasted = pasteClipboardPayload({ ...payload, pasteCount: 0 }, true);
+    if (!pasted) {
+      showPasteNotice(
+        trBi('Could not paste here. See the command history.', 'Kunne ikke indsætte her. Se kommandohistorikken.', uiLang),
+        'Could not paste here. See the command history.',
+        false,
+      );
+      return;
+    }
+    // A DXF without $INSUNITS reads as mm; only warn when the text states its units.
+    const unitsDiffer = kind === 'dxf' && /\$INSUNITS/.test(text.slice(0, 200_000)) && source.settings.units !== doc.settings.units;
+    showPasteNotice(
+      externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer),
+      null,
+      false,
+    );
+    // The objects keep the other program's coordinates, so show where they landed.
+    const win = boundsOfEntities({ ...doc, blocks: { ...payload.blocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
+    if (win) {
+      const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
+      handleZoomWindow(fit[0], fit[1]);
+    }
+  }, [doc, uiLang, pasteClipboardPayload, showPasteNotice, handleZoomWindow]);
+
+  const handlePasteClip = useCallback(() => {
+    if (doc.activeSpace !== 'model') {
+      appendLogs(['PASTE: Switch to Model Space to paste geometry.']);
+      return;
+    }
+    const own = clipboard && clipboard.entities.length > 0 ? clipboard : null;
+    const ownText = ownCopyTextRef.current;
+    // Desk2D's own copy with no mark on the system clipboard: nothing newer can be told apart, paste it (no prompt).
+    if (own && ownText === null) {
+      pasteClipboardPayload(own);
+      return;
+    }
+    // The Paste menu, ribbon button and PASTE command read the system clipboard (the browser may ask once).
+    let reading: Promise<string>;
+    try {
+      reading = navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject(new Error('no clipboard'));
+    } catch (err) {
+      reading = Promise.reject(err);
+    }
+    void reading.then((t) => t, () => null).then((text) => {
+      const choice = choosePasteSource(text, Boolean(own), ownText);
+      if (choice.use === 'own' && own) pasteClipboardPayload(own);
+      else if (choice.use === 'text') pasteExternalText(choice.kind, choice.text);
+      else showPasteHelp(choice.use === 'help' ? choice.content : 'unknown');
+    });
+  }, [clipboard, doc.activeSpace, appendLogs, showPasteHelp, pasteClipboardPayload, pasteExternalText]);
+
+  // Ctrl+V lets the browser deliver the system clipboard as a paste event when Desk2D's own clipboard is empty,
+  // or when Desk2D marked the system clipboard with its own copy (then newer content from another program wins).
+  const externalPasteRef = useRef<{ at: number; timer: number; own: ClipboardPayload | null; ownText: string | null } | null>(null);
+  const beginExternalPaste = useCallback((own: ClipboardPayload | null = null, ownText: string | null = null) => {
+    if (externalPasteRef.current) window.clearTimeout(externalPasteRef.current.timer);
+    // No paste event (for example a WebView without clipboard access): paste Desk2D's own objects, or answer visibly.
+    const timer = window.setTimeout(() => {
+      if (!externalPasteRef.current) return;
+      externalPasteRef.current = null;
+      if (own) pasteClipboardPayload(own);
+      else showPasteHelp('unknown');
+    }, 600);
+    externalPasteRef.current = { at: performance.now(), timer, own, ownText };
+  }, [showPasteHelp, pasteClipboardPayload]);
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const pending = externalPasteRef.current;
+      if (!pending) return;
+      externalPasteRef.current = null;
+      window.clearTimeout(pending.timer);
+      if (performance.now() - pending.at > 1500) return;
+      // Never let the text land in the command line.
+      e.preventDefault();
+      const data = readPasteEventData(e.clipboardData);
+      // Desk2D's own copy is still on the system clipboard, or the browser gave no clipboard data to compare.
+      if (pending.own && (data.kind === 'unknown' || (pending.ownText !== null && isOwnCopyOnClipboard(e.clipboardData, pending.ownText)))) {
+        pasteClipboardPayload(pending.own);
+        return;
+      }
+      // Desk2D's own copy text was replaced by something the browser cannot read (for example CAD objects of
+      // another program): that newer copy wins, so explain it instead of pasting the older Desk2D objects.
+      if (pending.own && data.kind === 'empty') {
+        showPasteHelp('foreign');
+        return;
+      }
+      if (data.kind === 'dxf' || data.kind === 'svg') pasteExternalText(data.kind, data.text);
+      else showPasteHelp(data.kind);
+    };
+    window.addEventListener('paste', onPaste, true);
+    return () => window.removeEventListener('paste', onPaste, true);
+  }, [pasteExternalText, showPasteHelp, pasteClipboardPayload]);
 
   // Apply CommandActionResult uniformly
   const publishOutcome = useCallback(
@@ -8769,7 +8926,15 @@ export const App: React.FC = () => {
         }
         if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
         if (k === 'x' && !blockedByInput) { e.preventDefault(); handleCutClip(); return; }
-        if (k === 'v' && !blockedByInput) { e.preventDefault(); handlePasteClip(); return; }
+        if (k === 'v' && !blockedByInput) {
+          const hasOwn = Boolean(clipboard && clipboard.entities.length > 0);
+          if (doc.activeSpace === 'model' && (!hasOwn || ownCopyTextRef.current !== null)) {
+            // Let the browser fire its paste event so the system clipboard can be read (no permission prompt).
+            beginExternalPaste(hasOwn ? clipboard : null, hasOwn ? ownCopyTextRef.current : null);
+            return;
+          }
+          e.preventDefault(); handlePasteClip(); return;
+        }
       }
 
       if (e.key === 'Escape') {
@@ -8919,6 +9084,8 @@ export const App: React.FC = () => {
     handleCopyClip,
     handleCutClip,
     handlePasteClip,
+    beginExternalPaste,
+    clipboard,
     handleCancel,
     handleEraseSelected,
     handleCliSubmit,
@@ -10548,6 +10715,13 @@ export const App: React.FC = () => {
                             if (tab) void handleSaveProject(undefined, false, format, tab);
                           }}>{tUi(format === 'f2d' ? 'dwgLowered.saveF2d' : 'dwgLowered.saveDxf', uiLang)}</button>
                       ))}
+                    {fileNotice === pasteOpenNoticeRef.current && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"
+                        onClick={() => {
+                          setFileNotice(null);
+                          fileInputRef.current?.click();
+                        }}>{trBi("Open file…", "Åbn fil…", uiLang)}</button>
+                    )}
                     {fileNotice === copyRequiredNotice && copyRequiredTab.current === currentTab.tabId && (
                       <button type="button" className="sw-update-banner__btn" onClick={() => {
                         setFileNotice(null);
