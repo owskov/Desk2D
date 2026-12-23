@@ -287,7 +287,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   QSELECT: [{ location: 'home' }],
 
   // Insert
-  TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }],
+  TOOLPALETTES: [{ location: 'insert', feature: 'symbol_library' }, { location: 'home', feature: 'symbol_library' }],
   BEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTDEF: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   ATTEDIT: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
@@ -323,8 +323,9 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   DONUT: [{ location: 'insert' }],
 
   // Annotate
-  WALLOPENING: [{ location: 'annotate', feature: 'symbol_library' }],
-  ROOMTAG: [{ location: 'annotate', feature: 'symbol_library' }],
+  // Home › Floor Plan (with Wall = MLINE and Door / Window = TOOLPALETTES on Doors & Windows)
+  WALLOPENING: [{ location: 'home', feature: 'symbol_library' }],
+  ROOMTAG: [{ location: 'home', feature: 'symbol_library' }],
   WIRECONNECT: [{ location: 'annotate', feature: 'symbol_library' }],
   WIREREPORT: [{ location: 'annotate', feature: 'symbol_library' }],
   AUTOWIRENUM: [{ location: 'annotate', feature: 'symbol_library' }],

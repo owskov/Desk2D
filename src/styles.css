@@ -10096,7 +10096,7 @@ body {
   .compare-results-panel { top: auto; bottom: 12px; right: 12px; max-height: 45%; }
 }
 
-/* Annotate > Rooms & Wiring below 1400 px: one slim slide-out button (the tab is full at 1280 px) */
+/* Annotate > Wiring below 1400 px: one slim slide-out button (the tab is full at 1280 px) */
 div.ribbon-smart-wide {
   display: flex;
   gap: 2px;
@@ -10171,7 +10171,7 @@ div.ribbon-smart-wide {
   }
 }
 
-/* Preserve the five direct Rooms & Wiring actions on desktop. */
+/* Preserve the direct Wiring actions on desktop. */
 @media (min-width: 1261px) and (max-width: 1640px) {
   .cad-header:has([data-ribbon-tab="annotate"].active) .cad-ribbon-strip {
     gap: 1px;
@@ -11281,6 +11281,40 @@ div.ribbon-smart-wide {
       @media (min-width: 1450px) and (max-width: 1599px), (min-width: 1720px) {
         --home-width: .93;
       }
+    }
+  }
+}
+/* English Home with the Floor Plan group is up to ~110px wider than the strip in a few width
+   ranges where it used to fit. There, narrow the tool rows the same way as the translated Home,
+   instead of adding scroll buttons. Measured per range (strip overflow 0 from 1215px up). */
+@supports (width: calc-size(max-content, size * .88)) {
+  @media (min-width: 1215px) and (max-width: 1365px), (min-width: 1381px) and (max-width: 1459px), (min-width: 1531px) and (max-width: 1589px) {
+    .ribbon-row:lang(en):has(.ribbon-welcome):has(.ribbon-floor-plan) {
+      --home-width: .93;
+      & .ribbon-group {
+        min-width: 0;
+        width: calc-size(max-content, size * var(--home-width));
+      }
+      & .ribbon-group-body {
+        width: max-content;
+        align-self: flex-end;
+        transform-origin: right center;
+        transform: scaleX(var(--home-width));
+      }
+      & .ribbon-group-body :is(button, select):focus-visible {
+        z-index: 1;
+        outline-offset: -2px;
+        box-shadow: inset 0 0 0 2px var(--focus);
+      }
+      /* The spacing rules for English Home above start at 1280px. */
+      @media (max-width: 1279px) {
+        --home-width: .88;
+        & .cad-ribbon-strip { padding-inline: 3px; gap: 1px; }
+        & .ribbon-group { padding-inline: 1px; }
+        & .ribbon-group-body { gap: 0; }
+        & .ribbon-group-body .cad-tool-btn.compact { padding-inline: 1px; gap: 1px; }
+      }
+      @media (min-width: 1381px) { --home-width: .91; }
     }
   }
 }

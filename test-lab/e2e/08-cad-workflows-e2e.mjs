@@ -612,7 +612,7 @@ export async function runCadWorkflowsSuite({
       const { context, page, guards } = await openWorkflowPage(browser, srv.baseUrl);
       await startBlankViaRibbon(page);
       let resultDetails = {};
-      await recordStep('Symbol Palette multi-stamp + Rooms & Wiring', 'Ribbon Insert -> Symbol Library; Annotate -> Rooms & Wiring', 'Canvas-First continuous', async () => {
+      await recordStep('Symbol Palette multi-stamp + Floor Plan & Wiring', 'Ribbon Insert -> Symbol Library; Home -> Floor Plan; Annotate -> Wiring', 'Canvas-First continuous', async () => {
         let clicks = 0;
         const clickWorld = async (wx, wy) => {
           const p = await worldToPagePoint(page, wx, wy);
@@ -678,9 +678,9 @@ export async function runCadWorkflowsSuite({
         assert(JSON.stringify(tags) === JSON.stringify(['F1', 'H1', 'H2', 'S1']), `Auto designators wrong: ${tags}`);
         assert(stampClicks === 18, `Expected 18 clicks for 12 symbols of 5 types, got ${stampClicks}`);
 
-        // --- Wall openings: Annotate -> Wall Opening, then one click per door (wall found automatically) ---
+        // --- Wall openings: Home -> Floor Plan -> Wall Opening, then one click per door (wall found automatically) ---
         clicks = 0;
-        await clickRibbonTab(page, 'Annotate');
+        await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Wall Opening$/i);
         clicks++;
         for (const x of [500, 2000, 3500, 5000, 6500]) await clickWorld(x + 450, 95); // on the door leaf
@@ -716,6 +716,8 @@ export async function runCadWorkflowsSuite({
         const h1 = doc.entities.find((e) => e.type === 'insert' && e.attributes?.TAG === 'H1');
         const h2 = doc.entities.find((e) => e.type === 'insert' && e.attributes?.TAG === 'H2');
         clicks = 0;
+        // Wire tools stay in Annotate › Wiring (Wall Opening above is in Home › Floor Plan)
+        await clickRibbonTab(page, 'Annotate');
         await clickRibbonTool(page, /^Connect Wire$/i);
         clicks++;
         const fusePins = doc.blocks[fuse.blockName].connectionPins.map((p) => p.id);

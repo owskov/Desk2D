@@ -51,6 +51,30 @@ const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
 
 const ISO_NATIVE: CadUnit = 'mm';
 
+/**
+ * A category asked for by an entry point such as Home › Floor Plan › Door / Window. The request is
+ * applied by a palette that is open, or by the next one that opens within a moment (a request that
+ * could not open the palette, e.g. in Paper Space, does not change a later, unrelated opening).
+ */
+const SYMBOL_CATEGORY_EVENT = 'desk2d:symbol-library-category';
+const SYMBOL_CATEGORY_REQUEST_MS = 3000;
+let pendingSymbolCategory: { cat: CatKey; at: number } | null = null;
+
+function peekSymbolCategoryRequest(): CatKey | null {
+  if (!pendingSymbolCategory) return null;
+  if (Date.now() - pendingSymbolCategory.at > SYMBOL_CATEGORY_REQUEST_MS) {
+    pendingSymbolCategory = null;
+    return null;
+  }
+  return pendingSymbolCategory.cat;
+}
+
+/** Open the Symbol Library on a given category (call before running TOOLPALETTES). */
+export function requestSymbolLibraryCategory(cat: 'Architectural'): void {
+  pendingSymbolCategory = { cat, at: Date.now() };
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SYMBOL_CATEGORY_EVENT));
+}
+
 interface Tile {
   id: string;
   title: string;
@@ -116,7 +140,19 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const [query, setQuery] = useState('');
   const [favorites, setFavorites] = useState<string[]>(() => readStarred());
   const [recent, setRecent] = useState<string[]>(() => readRecent());
-  const [cat, setCat] = useState<CatKey>(() => (readRecent().length > 0 ? 'Recent' : 'All'));
+  const [cat, setCat] = useState<CatKey>(() => peekSymbolCategoryRequest() ?? (readRecent().length > 0 ? 'Recent' : 'All'));
+  useEffect(() => {
+    const apply = () => {
+      const requested = peekSymbolCategoryRequest();
+      if (!requested) return;
+      pendingSymbolCategory = null;
+      setCat(requested);
+      setQuery('');
+    };
+    apply();
+    window.addEventListener(SYMBOL_CATEGORY_EVENT, apply);
+    return () => window.removeEventListener(SYMBOL_CATEGORY_EVENT, apply);
+  }, []);
   const [sizePct, setSizePct] = useState(100);
   const [isoSize, setIsoSize] = useState<MetricSize>('M10');
   const [isoView, setIsoView] = useState<'top' | 'side'>('top');
@@ -286,7 +322,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             className={`symlib-cat${cat === c.key ? ' active' : ''}`}
             onClick={() => setCat(c.key)}
           >
-            {c.label}
+            {tr(c.label, 'symbolCategory')}
             <span className="symlib-cat-count">{counts[c.key] ?? 0}</span>
           </button>
         ))}
@@ -553,7 +589,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             title={t.title}
             onClick={() => onRunCommand(t.cmd)}
           >
-            {t.label}
+            {tr(t.label)}
           </button>
         ))}
       </div>

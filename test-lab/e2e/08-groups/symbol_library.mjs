@@ -151,7 +151,16 @@ export default {
       await page.locator('.modal-card .modal-footer .btn-primary').last().click();
       await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
     };
+    // Wall Opening and Room Tag sit in Home › Floor Plan; the wire tools stay in Annotate › Wiring.
     const annotateTool = async (label) => {
+      if (/Wall Opening|Room Tag/.test(String(label))) {
+        await clickRibbonTab(page, 'Home');
+        const tool = page.getByTestId('ribbon-group-floor-plan').locator('.cad-tool-btn', { hasText: label }).first();
+        await tool.waitFor({ state: 'visible', timeout: 4000 });
+        await tool.click();
+        await waitRaf(page);
+        return;
+      }
       await clickRibbonTab(page, 'Annotate');
       const more = page.getByTestId('ribbon-rooms-wiring-more');
       if (await more.isVisible()) await more.click();
@@ -359,7 +368,7 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 3. WALLOPENING: verb-first, errors, Undo, noun-first, MOVE follows, delete closes, LINE walls
       // ------------------------------------------------------------------------------------------
-      await recordStep('Wall Opening (WALLOPENING)', 'Ribbon Annotate -> Rooms & Wiring -> Wall Opening', 'Verb-First + Noun-First', async () => {
+      await recordStep('Wall Opening (WALLOPENING)', 'Ribbon Home -> Floor Plan -> Wall Opening', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
         await submitCli(page, 'MLINE');
         await submitCli(page, 'W');
@@ -587,7 +596,7 @@ export default {
       // ------------------------------------------------------------------------------------------
       // 4. ROOMTAG: L-shaped room with a column, readable tag, errors, Undo, noun-first outline
       // ------------------------------------------------------------------------------------------
-      await recordStep('Room Tag (ROOMTAG)', 'Ribbon Annotate -> Rooms & Wiring -> Room Tag', 'Verb-First + Noun-First', async () => {
+      await recordStep('Room Tag (ROOMTAG)', 'Ribbon Home -> Floor Plan -> Room Tag', 'Verb-First + Noun-First', async () => {
         await startBlankViaRibbon(page);
         await submitCli(page, 'PLINE');
         for (const p of ['0,0', '6000,0', '6000,3000', '3000,3000', '3000,5000', '0,5000']) await submitCli(page, p);

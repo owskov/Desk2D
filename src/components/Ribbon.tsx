@@ -34,6 +34,7 @@ import {
 } from './commandLearningStore';
 import { FileMenuDropdown } from './FileActionsDialogs';
 import { useUiI18n } from './UiLanguageContext';
+import { requestSymbolLibraryCategory } from './SymbolLibraryPanel';
 
 export type RibbonTab = RibbonTabId;
 
@@ -239,7 +240,7 @@ const ToolBtn: React.FC<{
  * The More curves button opens a labelled tool list below the Draw panel.
  * Fixed positioning escapes the strip's overflow clipping; closes on pick, outside click or Escape.
  */
-/** True below 1400 px wide: the full Annotate tab no longer fits, so Rooms & Wiring collapses to a slide-out. */
+/** True below 1400 px wide: the full Annotate tab no longer fits, so Wiring collapses to a slide-out. */
 function useNarrowRibbon(): boolean {
   const query = '(max-width: 1399px)';
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
@@ -913,6 +914,27 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               )}
             </div>
 
+            {/* Floor plan: walls, doors/windows, openings and room tags in the order an architect uses them. */}
+            <div className="ribbon-group ribbon-floor-plan" data-testid="ribbon-group-floor-plan">
+              <div className="ribbon-group-body">
+                <ToolBtn cmd="MLINE" label="Wall" icon="WALL" large
+                  title="Draw walls as a double line (MLINE): type W and the wall thickness, e.g. 150, then click the corners; C closes the room" />
+                {feat('symbol_library') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="TOOLPALETTES" label="Door / Window" icon="DOORSYMBOL"
+                      title="Open the Symbol Library on Doors & Windows and place a door or window on the wall"
+                      onClick={() => {
+                        requestSymbolLibraryCategory('Architectural');
+                        onRunCommand('TOOLPALETTES');
+                      }} />
+                    <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
+                    <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
+                  </div>
+                )}
+              </div>
+              <div className="ribbon-group-title">{tr("Floor Plan")}</div>
+            </div>
+
             <div className="ribbon-group">
               <div className="ribbon-group-body">
                 <div className="ribbon-col">
@@ -1267,13 +1289,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
             {feat('symbol_library') && (
               <div className="ribbon-group ribbon-rooms" data-testid="ribbon-group-smart-tools">
                 <div className="ribbon-group-body">
-                  {/* wide screens: the five tools; narrower than 1400 px: one button with the same tools in a slide-out */}
+                  {/* wide screens: the three wire tools; narrower than 1400 px: one button with the same tools in a slide-out.
+                      Wall Opening and Room Tag live in Home › Floor Plan. */}
                   {!narrowRibbon && (
                     <div className="ribbon-smart-wide">
-                      <div className="ribbon-col">
-                        <ToolBtn cmd="WALLOPENING" annotateWord="Wand-öffnung" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                        <ToolBtn cmd="ROOMTAG" annotateWord="Raum-stempel" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
-                      </div>
                       <div className="ribbon-col">
                         <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                         <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
@@ -1283,20 +1302,18 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   )}
                   {narrowRibbon && (
                     <RibbonSlideOut
-                      title={tr("Rooms")}
-                      icon="ROOMTAG"
+                      title={tr("Wires")}
+                      icon="WIRECONNECT"
                       testId="ribbon-rooms-wiring-more"
-                      hint={da ? 'Rum og ledninger · Vægåbninger, rummærker, ledningsforbindelser, ledningsliste og omnummerering' : 'Rooms & Wiring: Wall Opening, Room Tag, Connect Wire, Wire List, Renumber'}
+                      hint={tr("Wiring: Connect Wire, Wire List, Renumber")}
                     >
-                      <ToolBtn cmd="WALLOPENING" label="Wall Opening" title="Set a door/window into a wall and cut the opening (click the door; the wall is found automatically)" />
-                      <ToolBtn cmd="ROOMTAG" label="Room Tag" title="Click inside rooms to tag name + area (type a name like Kitchen first)" />
                       <ToolBtn cmd="WIRECONNECT" label="Connect Wire" title="Click two pin ends of Electrical symbols to draw a numbered wire" />
                       <ToolBtn cmd="WIREREPORT" label="Wire List" title="Wire list with CSV download — place it as a table on the drawing" />
                       <ToolBtn cmd="AUTOWIRENUM" label="Renumber" title="Renumber all wires W001, W002 … in drawing order" />
                     </RibbonSlideOut>
                   )}
                 </div>
-                <div className="ribbon-group-title">{narrowRibbon ? (da ? 'Ledninger' : 'Wiring') : (da ? 'Rum og ledninger' : 'Rooms & Wiring')}</div>
+                <div className="ribbon-group-title">{tr("Wiring")}</div>
               </div>
             )}
           </>

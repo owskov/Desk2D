@@ -15,6 +15,22 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
   const warn = '#fbbf24';
 
   switch (name) {
+    // Home › Floor Plan: a wall drawn as a double line, and a door with its swing
+    case 'WALL':
+      return (
+        <svg {...s}>
+          <path d="M3 5h18v14H3z" />
+          <path d="M7 9h10v6H7z" stroke={accent} />
+        </svg>
+      );
+    case 'DOORSYMBOL':
+      return (
+        <svg {...s}>
+          <path d="M3 20h4M17 20h4" />
+          <line x1="7" y1="20" x2="7" y2="6" stroke={accent} />
+          <path d="M7 6a14 14 0 0 1 10 14" stroke={accent} strokeDasharray="2 2" />
+        </svg>
+      );
     // Symbol Library smart domain tools (architecture & electrical)
     case 'WALLOPENING':
       return (
