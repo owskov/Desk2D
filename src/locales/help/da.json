@@ -873,7 +873,7 @@
         "Brug Filnavnsregler (+ Trim venstre, + Trim højre, + Erstat) til at udtrække en del af hvert filnavn — fx 1_1234-rev3_dex2.dxf → 1234-rev3 ved at trimme venstre ved 1. \"_\" fra venstre og højre ved 1. \"_\" fra højre. Brug \"Tilføj til alle filer\" for at sætte fælles batchtekst (fx \"charge 41235\") før, efter eller under teksten, eller tilpas skabelonen med pladsholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik + Tilføj filer eller + Tilføj mappe (eller slip filer) for at tilføje en batch. Hver række viser filnavnet, teksten der graveres (redigérbar direkte), underlinje, højde, tilpasning og advarsler.",
         "Bladr med piletasterne eller Forrige/Næste og sammenlign Før / Efter. Klik hvor som helst i forhåndsvisningen (eller træk i Efter) for at placere graveringen for den fil; Rotér 90°, Auto-placér, eksakt X / Y og filspecifik højde (H) ligger under forhåndsvisningen.",
-        "For den åbne tegning klikker du Anvend på tegning (ét Fortryd-trin) eller Placér på lærredet for selv at klikke placeringen med live-forhåndsvisning og objektsnap (en rød boks placeres ikke; R roterer, Esc annullerer og bringer batchen tilbage). Den åbne tegning ændres kun direkte på stedet. For batchfilerne klikker du Gem: intet skrives før da, originaler overskrives aldrig uden spørgsmål, og en rapport (CSV/JSON) medfølger."
+        "For den åbne tegning klikker du Apply to Drawing (Anvend på tegning) (ét Fortryd-trin) eller Placér på lærredet for selv at klikke placeringen med live-forhåndsvisning og objektsnap (en rød boks placeres ikke; R roterer, Esc annullerer og bringer batchen tilbage). Den åbne tegning ændres kun direkte på stedet. For batchfilerne klikker du Save (Gem): intet skrives før da, originaler overskrives aldrig uden spørgsmål, og en rapport (CSV/JSON) medfølger."
       ],
       "tips": [
         "Tekst der ikke kan være der ved minimumshøjden, eller som mangler en lukket kontur, markeres \"Tjek\" og gemmes ikke, før du flytter den eller ændrer indstillingerne.",
@@ -951,9 +951,9 @@
         "Bladr i listen med ↑/↓ (eller Forrige/Næste) og sammenlign Før/Efter side om side eller med skyderen; fjernede objekter vises stiplet i farve pr. kategori, og røde prikker markerer åbne konturer.",
         "Skriv en note i Note-kolonnen, fravælg Gem for filer du vil springe over, og brug Undtagelser til at slå en regel fra eller til for én enkelt fil.",
         "Under Regler & output vælger du en profil, slår regler til/fra, angiver Behold lag / Fjern også lag / farver, samling af konturer og output (DXF R12 eller R2000, ét lag og én farve); gem din egen profil.",
-        "Tryk Gem for at hente en ZIP med de rensede DXF-filer med suffikset _laser. Pak den ud i din outputmappe. Den valgfri CSV/JSON-rapport viser hvad der blev fjernet fra hver fil.",
+        "Tryk Save (Gem) for at hente en ZIP med de rensede DXF-filer med suffikset _laser. Pak den ud i din outputmappe. Den valgfri CSV/JSON-rapport viser hvad der blev fjernet fra hver fil.",
         "Hvis en fil har forkert enhedsangivelse, men koordinaterne allerede er i millimeter, vælger du Ret kildeenheder til mm under Undtagelser for den fil.",
-        "For den åbne tegning kan du i stedet klikke Anvend på tegning — objekterne slettes i ét trin, og ét Fortryd (Ctrl+Z) bringer dem tilbage."
+        "For den åbne tegning kan du i stedet klikke Apply to Drawing (Anvend på tegning) — objekterne slettes i ét trin, og ét Fortryd (Ctrl+Z) bringer dem tilbage."
       ],
       "tips": [
         "Regler mærket ◆ bruger geometriheuristik (rammedetektion, undersænkning, ¾-gevindbue, bukkelinjer, centermærker) — tjek efter-forhåndsvisningen og brug Undtagelser, hvis en regel rammer forkert.",

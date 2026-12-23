@@ -811,7 +811,7 @@
         "Abre Salida -> Anidado 2D (o escribe NEST / NESTING en la Línea de comandos).",
         "Usa geometría del dibujo actual o importa varios archivos de piezas .dxf, .dwg, .svg o .f2d en un solo lote directamente dentro del Estudio de anidado.",
         "Edita cantidades, rotaciones permitidas, bloqueo de veta, prioridad y dimensiones/márgenes de chapa en la tabla de piezas tipo Excel.",
-        "Ejecuta el anidado de forma real en segundo plano (los taladros internos permanecen bloqueados a su pieza padre), y después usa Exportar DXF de chapa en cada chapa o haz clic en Aplicar al dibujo."
+        "Ejecuta el anidado de forma real en segundo plano (los taladros internos permanecen bloqueados a su pieza padre), y después usa Exportar DXF de chapa en cada chapa o haz clic en Apply to Drawing (Aplicar al dibujo)."
       ]
     },
     "engrave-file-name": {
@@ -838,7 +838,7 @@
         "Usa las reglas de nombre de archivo (+ Recortar izquierda, + Recortar derecha, + Reemplazar) para extraer parte de cada nombre — p. ej. 1_1234-rev3_dex2.dxf → 1234-rev3 recortando a la izquierda en el 1.º «_» desde la izquierda y a la derecha en el 1.º «_» desde la derecha. Usa «Añadir a todos los archivos» para anteponer, añadir detrás o apilar texto común del lote (p. ej. «lote 41235»), o personaliza la plantilla con tokens como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Haz clic en + Añadir archivos o + Añadir carpeta (o suelta archivos) para cargar un lote. Cada fila muestra el nombre de archivo, el texto que se grabará (editable en el sitio), la sublínea, la altura, el encaje y advertencias.",
         "Navega con las teclas de flecha o Anterior/Siguiente y compara Antes / Después. Haz clic en cualquier punto de la vista previa (o arrastra en Después) para situar el grabado de ese archivo; Girar 90°, Colocación auto, X / Y exactos y altura por archivo (H) están bajo la vista previa.",
-        "Para el dibujo abierto haz clic en Aplicar al dibujo (un paso de Deshacer) o Colocar en lienzo para elegir la posición tú mismo con vista previa fantasma y referencias a objetos (un cuadro rojo no se coloca; R gira, Esc cancela y vuelve al lote). El dibujo abierto solo se modifica en pantalla. Para los archivos del lote haz clic en Guardar: nada se escribe antes, nunca se sobrescriben originales sin preguntar y se incluye un informe (CSV/JSON)."
+        "Para el dibujo abierto haz clic en Apply to Drawing (Aplicar al dibujo) (un paso de Deshacer) o Colocar en el lienzo para elegir la posición tú mismo con vista previa fantasma y referencias a objetos (un cuadro rojo no se coloca; R gira, Esc cancela y vuelve al lote). El dibujo abierto solo se modifica en pantalla. Para los archivos del lote haz clic en Save (Guardar): nada se escribe antes, nunca se sobrescriben originales sin preguntar y se incluye un informe (CSV/JSON)."
       ],
       "tips": [
         "El texto que no cabe a la altura mínima, o sin contorno cerrado, se marca «Revisar» y no se guarda hasta que lo muevas o cambies los ajustes.",
@@ -918,9 +918,9 @@
         "Recorre la lista con ↑/↓ (o Anterior/Siguiente) y compara Antes/Después en paralelo o con el deslizador; los objetos eliminados se muestran en trazos discontinuos con un color por categoría, y los puntos rojos marcan contornos abiertos.",
         "Escribe una nota en la columna Nota, desmarca Guardar en los archivos que quieras omitir y usa Excepciones para activar o desactivar una regla en un solo archivo.",
         "En Reglas y salida elige un perfil, activa o desactiva reglas, configura Capas a conservar / Eliminar también capas / colores, unión de contornos y salida (DXF R12 o R2000, una capa y un color); guarda tu propio perfil.",
-        "Pulsa Guardar para descargar un ZIP con los DXF limpios con el sufijo _laser. Extráelo en tu carpeta de salida. El informe opcional CSV/JSON detalla qué se eliminó en cada archivo.",
+        "Pulsa Save (Guardar) para descargar un ZIP con los DXF limpios con el sufijo _laser. Extráelo en tu carpeta de salida. El informe opcional CSV/JSON detalla qué se eliminó en cada archivo.",
         "Si un archivo tiene mal declaradas las unidades y sus coordenadas ya representan milímetros, elige Corregir unidades de origen a mm en Excepciones para ese archivo.",
-        "Para el dibujo abierto puedes pulsar en su lugar Aplicar al dibujo: los objetos se borran en un solo paso y un Deshacer (Ctrl+Z) los devuelve."
+        "Para el dibujo abierto puedes pulsar en su lugar Apply to Drawing (Aplicar al dibujo): los objetos se borran en un solo paso y un Deshacer (Ctrl+Z) los devuelve."
       ],
       "tips": [
         "Las reglas marcadas con ◆ usan heurísticas geométricas (detección de marco, avellanado, arco ¾ de rosca, líneas de plegado, marcas de centro); revisa la vista previa posterior y usa Excepciones si alguna falla.",

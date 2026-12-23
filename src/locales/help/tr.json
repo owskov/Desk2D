@@ -660,7 +660,7 @@
       ],
       "steps": [
         "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu adlarından tahmin eder (gerekirse değiştirin). Kırmızı = kaldırılan, yeşil = eklenen, mavi = taşınan; eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır.",
-        "Araçlar › Sayım: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir.",
+        "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir.",
         "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin.",
         "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır).",
         "Görünüm › İnceleme izi (Trace): çizimin üzerinde kırmızı bir yorum katmanı; çizimin kendisi hiçbir zaman değişmez. Araçlar › İnceleme için paylaş, müşteriniz için çevrimdışı bir HTML sayfası kaydeder; müşterinin kaydettiği .json dosyası, İşaretlemeleri içe aktar ile yeni (etkin olmayan) bir inceleme katmanı olarak geri gelir."
@@ -799,7 +799,7 @@
         "Çıktı -> 2B yerleştirme öğesini açın (veya Komut satırına NEST / NESTING yazın).",
         "Geçerli çizimdeki geometriyi kullanın veya birden çok .dxf, .dwg, .svg ya da .f2d parça dosyasını doğrudan Yerleştirme stüdyosu içinde tek seferde içe aktarın.",
         "Excel tarzı parça tablosunda adetleri, izin verilen döndürmeleri, lif kilidini, önceliği ve levha boyutlarını/kenar boşluklarını düzenleyin.",
-        "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Çizime uygula'ya tıklayın."
+        "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın."
       ]
     },
     "engrave-file-name": {
@@ -827,7 +827,7 @@
         "Her dosya adının bir kısmını çıkarmak için Dosya adı kurallarını (+ Soldan kırp, + Sağdan kırp, + Değiştir) kullanın — ör. 1_1234-rev3_dex2.dxf → 1234-rev3 (soldan 1. \"_\" karakterinde soldan ve sağdan 1. \"_\" karakterinde sağdan kırparak). Toplu iş genelinde bir metni (ör. \"charge 41235\") metnin sonuna veya başına eklemek ya da altına yığmak için \"Tüm dosyalara ekle\" seçeneğini kullanın veya şablonu {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} gibi belirteçlerle özelleştirin.",
         "Toplu iş eklemek için + Dosya ekle veya + Klasör ekle'ye tıklayın (ya da dosyaları sürükleyip bırakın). Her satır dosya adını, gravürlenecek metni (yerinde düzenleyin), alt satırı, yüksekliği, sığmayı ve uyarıları gösterir.",
         "Ok tuşlarıyla veya Önceki/Sonraki ile gezinin ve Önce / Sonra görünümlerini karşılaştırın. O dosyanın gravürünü yerleştirmek için önizlemede herhangi bir yere tıklayın (veya Sonra görünümünde sürükleyin); 90° döndür, Otomatik yerleştir, tam X / Y ve dosya başına yükseklik (H) önizlemenin altındadır.",
-        "Açık çizim için Çizime uygula'ya (tek Geri al adımı) veya konumu hayalet önizleme ve nesne yakalamalarıyla kendiniz tıklamak için Çizim alanına yerleştir'e tıklayın (kırmızı kutu yerleştirilmez; R döndürür, Esc iptal eder ve toplu işi geri getirir). Açık çizim yalnızca yerinde değiştirilir. Toplu iş dosyaları için Kaydet'e tıklayın: bundan önce hiçbir şey yazılmaz, orijinallerin üzerine sorulmadan asla yazılmaz ve bir rapor (CSV/JSON) eklenir."
+        "Açık çizim için Apply to Drawing (Çizime uygula) düğmesine (tek Geri al adımı) veya konumu hayalet önizleme ve nesne yakalamalarıyla kendiniz tıklamak için Çizim alanına yerleştir'e tıklayın (kırmızı kutu yerleştirilmez; R döndürür, Esc iptal eder ve toplu işi geri getirir). Açık çizim yalnızca yerinde değiştirilir. Toplu iş dosyaları için Save (Kaydet) düğmesine tıklayın: bundan önce hiçbir şey yazılmaz, orijinallerin üzerine sorulmadan asla yazılmaz ve bir rapor (CSV/JSON) eklenir."
       ],
       "tips": [
         "Minimum yükseklikte sığmayan veya kapalı konturu olmayan metin \"Kontrol edilecek\" olarak işaretlenir ve siz onu taşıyana ya da ayarları değiştirene kadar kaydedilmez.",
@@ -912,9 +912,9 @@
         "Listede ↑/↓ (veya Önceki/Sonraki) ile gezinin ve Önce/Sonra görünümlerini yan yana veya kaydırıcıyla karşılaştırın; kaldırılan nesneler kategoriye göre renkli ve kesikli gösterilir, kırmızı noktalar açık konturları işaretler.",
         "Not sütununa bir not yazın, atlamak istediğiniz dosyalar için Kaydet işaretini kaldırın ve bir kuralı yalnızca bir dosya için kapatmak veya açmak üzere İstisnalar'ı kullanın.",
         "Kurallar ve çıktı altında bir profil seçin, kuralları açın/kapatın, Tutulacak katmanlar / Ayrıca kaldırılacak katmanlar / renkler, kontur birleştirme ve çıktıyı (DXF R12 veya R2000, tek katman ve renk) ayarlayın; kendi profilinizi kaydedin.",
-        "_laser son ekli temizlenmiş DXF'leri içeren bir ZIP indirmek için Kaydet'e basın. Bunu çıktı klasörünüze çıkarın. İsteğe bağlı CSV/JSON raporu, her dosyadan neyin kaldırıldığını listeler.",
+        "_laser son ekli temizlenmiş DXF'leri içeren bir ZIP indirmek için Save (Kaydet) düğmesine basın. Bunu çıktı klasörünüze çıkarın. İsteğe bağlı CSV/JSON raporu, her dosyadan neyin kaldırıldığını listeler.",
         "Bir dosyanın birim bildirimi yanlışsa ve koordinatları zaten milimetreyi temsil ediyorsa, o dosya için İstisnalar'da Kaynak birimlerini mm olarak düzelt seçeneğini seçin.",
-        "Açık çizim için bunun yerine Çizime uygula'ya tıklayabilirsiniz — nesneler tek adımda silinir ve tek bir Geri al (Ctrl+Z) onları geri getirir."
+        "Açık çizim için bunun yerine Apply to Drawing (Çizime uygula) düğmesine tıklayabilirsiniz — nesneler tek adımda silinir ve tek bir Geri al (Ctrl+Z) onları geri getirir."
       ],
       "tips": [
         "◆ ile işaretli kurallar geometrik sezgisel yöntemler kullanır (çerçeve algılama, havşa, diş ¾ yayı, büküm çizgileri, merkez işaretleri) — sonrası önizlemesini kontrol edin ve biri yanlışsa İstisnalar'ı kullanın.",

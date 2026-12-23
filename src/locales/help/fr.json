@@ -888,7 +888,7 @@
         "Ouvrez Sortie -> Imbrication 2D (ou tapez NEST / NESTING dans la ligne de commande).",
         "Utilisez la géométrie du dessin actif ou importez plusieurs fichiers de pièces .dxf, .dwg, .svg ou .f2d en un seul lot directement dans le Studio d'imbrication.",
         "Modifiez les quantités, rotations autorisées, verrouillage du sens du fil, priorités et dimensions/marges de feuille dans le tableau de pièces de type Excel.",
-        "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter DXF de la feuille par feuille ou sur Appliquer au dessin."
+        "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter DXF de la feuille par feuille ou sur Apply to Drawing (Appliquer au dessin)."
       ]
     },
     "engrave-file-name": {
@@ -918,7 +918,7 @@
         "Utilisez les règles de nom de fichier (+ Rogner à gauche, + Rogner à droite, + Remplacer) pour extraire une partie de chaque nom — ex. 1_1234-rev3_dex2.dxf → 1234-rev3 en rognant à gauche au 1er « _ » depuis la gauche et à droite au 1er « _ » depuis la droite. Utilisez « Ajouter à tous les fichiers » pour ajouter un texte commun au lot (ex. « charge 41235 ») avant, après ou en dessous, ou personnalisez le modèle avec des jetons comme {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Cliquez sur + Ajouter fichiers ou + Ajouter dossier (ou déposez des fichiers) pour constituer un lot. Chaque ligne affiche le nom de fichier, le texte qui sera gravé (modifiable sur place), la sous-ligne, la hauteur, l'ajustement et les avertissements.",
         "Parcourez avec les touches fléchées ou Préc./Suiv. et comparez Avant / Après. Cliquez n'importe où sur l'aperçu (ou faites glisser dans Après) pour positionner la gravure de ce fichier ; Rotation 90°, Placement auto, coordonnées X / Y exactes et hauteur par fichier (H) se trouvent sous l'aperçu.",
-        "Pour le dessin ouvert, cliquez sur Appliquer au dessin (une seule étape d'annulation) ou sur Placer sur le canevas pour cliquer vous-même la position avec aperçu fantôme et accrochages aux objets (un cadre rouge n'est pas placé ; R pivote, Esc annule et réaffiche le lot). Le dessin ouvert est modifié sur place uniquement. Pour les fichiers du lot, cliquez sur Enregistrer : rien n'est écrit auparavant, les originaux ne sont jamais écrasés sans confirmation et un rapport (CSV/JSON) est inclus."
+        "Pour le dessin ouvert, cliquez sur Apply to Drawing (Appliquer au dessin) (une seule étape d'annulation) ou sur Placer sur le canevas pour cliquer vous-même la position avec aperçu fantôme et accrochages aux objets (un cadre rouge n'est pas placé ; R pivote, Esc annule et réaffiche le lot). Le dessin ouvert est modifié sur place uniquement. Pour les fichiers du lot, cliquez sur Save (Enregistrer) : rien n'est écrit auparavant, les originaux ne sont jamais écrasés sans confirmation et un rapport (CSV/JSON) est inclus."
       ],
       "tips": [
         "Un texte qui ne rentre pas à la hauteur minimale ou qui ne possède pas de contour fermé est marqué « À vérifier » et n'est pas enregistré tant que vous ne le déplacez pas ou ne modifiez pas les réglages.",
@@ -1004,9 +1004,9 @@
         "Parcourez la liste avec ↑/↓ (ou Préc./Suiv.) et comparez Avant/Après côte à côte ou avec le curseur ; les objets supprimés apparaissent en pointillés colorés par catégorie et des points rouges signalent les contours ouverts.",
         "Saisissez une note dans la colonne Note, décochez Enregistrer pour ignorer un fichier et utilisez Exceptions pour activer ou désactiver une règle pour un seul fichier.",
         "Sous Règles et sortie, choisissez un profil, activez/désactivez les règles, définissez les calques à conserver / à supprimer également / couleurs, la jonction de contours et la sortie (DXF R12 ou R2000, un seul calque et une couleur) ; enregistrez votre propre profil.",
-        "Cliquez sur Enregistrer pour télécharger une archive ZIP contenant les DXF nettoyés avec le suffixe _laser. Extrayez-la dans votre dossier de sortie. Le rapport CSV/JSON facultatif détaille ce qui a été supprimé dans chaque fichier.",
+        "Cliquez sur Save (Enregistrer) pour télécharger une archive ZIP contenant les DXF nettoyés avec le suffixe _laser. Extrayez-la dans votre dossier de sortie. Le rapport CSV/JSON facultatif détaille ce qui a été supprimé dans chaque fichier.",
         "Si un fichier déclare une mauvaise unité alors que ses coordonnées sont déjà en millimètres, choisissez Corriger les unités source en mm dans Exceptions pour ce fichier.",
-        "Pour le dessin ouvert, vous pouvez aussi cliquer sur Appliquer au dessin — les objets sont supprimés en une étape et une seule annulation (Ctrl+Z) les rétablit."
+        "Pour le dessin ouvert, vous pouvez aussi cliquer sur Apply to Drawing (Appliquer au dessin) — les objets sont supprimés en une étape et une seule annulation (Ctrl+Z) les rétablit."
       ],
       "tips": [
         "Les règles marquées ◆ utilisent des heuristiques géométriques (détection de cadre, fraisage, arc ¾ de filetage, lignes de pliage, marques centrales) — contrôlez l'aperçu Après et utilisez Exceptions en cas d'erreur.",

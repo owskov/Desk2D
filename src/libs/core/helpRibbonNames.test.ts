@@ -91,7 +91,10 @@ function englishGroupMention(text: string, group: string): boolean {
 
 /** The localized line names the button as shown, or spells out an abbreviated label ("Laser-Berein." → "Laser-Bereinigung"). */
 function mentionsLabel(local: string, label: string): boolean {
-  if (local.includes(label)) return true;
+  // A label must not run on into a longer word ("Hörnfrigångar" is not the button "Hörnfrigång").
+  for (let i = local.indexOf(label); i >= 0; i = local.indexOf(label, i + 1)) {
+    if (label.endsWith('.') || !/^[\p{L}\p{N}]/u.test(local.slice(i + label.length))) return true;
+  }
   const parts = label.split('.').map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0 || !label.includes('.')) return false;
   let at = 0;
@@ -167,6 +170,8 @@ describe('F1 Help names the Ribbon tabs, groups and buttons that exist in each l
     expect(englishButtonMention('Use Laser Clean on the parts', laser)).toBe(false);
     expect(mentionsLabel('Öffnen Sie Ausgabe → Laser-Bereinigung', 'Laser-Berein.')).toBe(true);
     expect(mentionsLabel('Öffnen Sie Ausgabe → Laser-Bereinigung', 'Laserrens')).toBe(false);
+    expect(mentionsLabel('Knapparna: Hörnfrigångar (Dogbone), Kaplista', 'Hörnfrigång')).toBe(false);
+    expect(mentionsLabel('Knapparna: Hörnfrigång, Kaplista', 'Hörnfrigång')).toBe(true);
     expect(ribbonButtonLabels().map((b) => b.en)).toEqual(expect.arrayContaining(['2D Nesting', 'Laser Clean']));
     expect(getRibbonTabLabel('output', 'da')).not.toBe('Output');
   });

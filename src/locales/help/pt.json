@@ -827,7 +827,7 @@
         "Abra Saída -> Aninhamento 2D (ou digite NEST / NESTING na Linha de comando).",
         "Use geometria do desenho atual ou importe vários arquivos de peças .dxf, .dwg, .svg ou .f2d de uma vez em lote diretamente no Estúdio de Aninhamento.",
         "Edite quantidades, rotações permitidas, trava de sentido da fibra, prioridade e dimensões/margens da chapa na tabela de peças estilo Excel.",
-        "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Aplicar ao desenho."
+        "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Apply to Drawing (Aplicar ao desenho)."
       ]
     },
     "engrave-file-name": {
@@ -855,7 +855,7 @@
         "Use Regras de nome de arquivo (+ Cortar à esquerda, + Cortar à direita, + Substituir) para extrair parte de cada nome de arquivo — por exemplo, 1_1234-rev3_dex2.dxf → 1234-rev3 cortando à esquerda no 1º \"_\" e à direita no 1º \"_\" a partir da direita. Use \"Adicionar a todos os arquivos\" para acrescentar antes, depois ou empilhar um texto para todo o lote (ex.: \"lote 41235\") após ou abaixo do texto, ou personalize o modelo com marcadores como {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Clique em + Adicionar arquivos ou + Adicionar pasta (ou solte arquivos) para adicionar um lote. Cada linha exibe o nome do arquivo, o texto que será gravado (edite diretamente ali), a sublinha, a altura, o ajuste e os avisos.",
         "Navegue com as setas do teclado ou Anterior/Próximo e compare Antes / Depois. Clique em qualquer ponto da prévia (ou arraste em Depois) para posicionar a gravação daquele arquivo; Rotacionar 90°, Posicionamento automático, X / Y exatos e altura por arquivo (H) ficam abaixo da prévia.",
-        "Para o desenho aberto, clique em Aplicar ao desenho (uma etapa de Desfazer) ou em Posicionar na tela para clicar na posição desejada com prévia fantasma e snaps a objeto (uma caixa vermelha não é inserida; R rotaciona, Esc cancela e volta ao lote). O desenho aberto é alterado somente no local. Para os arquivos em lote, clique em Salvar: nada é gravado antes disso, os originais nunca são sobrescritos sem confirmação e um relatório (CSV/JSON) é incluído."
+        "Para o desenho aberto, clique em Apply to Drawing (Aplicar ao desenho) (uma etapa de Desfazer) ou em Posicionar na tela para clicar na posição desejada com prévia fantasma e snaps a objeto (uma caixa vermelha não é inserida; R rotaciona, Esc cancela e volta ao lote). O desenho aberto é alterado somente no local. Para os arquivos em lote, clique em Save (Salvar): nada é gravado antes disso, os originais nunca são sobrescritos sem confirmação e um relatório (CSV/JSON) é incluído."
       ],
       "tips": [
         "Textos que não cabem na altura mínima, ou peças sem contorno fechado, são marcados como \"Verificar\" e não são salvos até você movê-los ou ajustar as configurações.",
@@ -938,9 +938,9 @@
         "Navegue pela lista com ↑/↓ (ou Anterior/Próximo) e compare Antes/Depois lado a lado ou com o controle deslizante; objetos removidos aparecem tracejados em cores por categoria e pontos vermelhos marcam contornos abertos.",
         "Digite uma observação na coluna Nota, desmarque Salvar nos arquivos que deseja pular e use Exceções para ativar ou desativar uma regra apenas para um arquivo específico.",
         "Em Regras e Saída, escolha um perfil, ative/desative regras, defina Manter camadas / Também remover camadas / cores, união de contornos e formato de saída (DXF R12 ou R2000, uma camada e cor); salve seu próprio perfil.",
-        "Clique em Salvar para baixar um ZIP contendo os DXFs limpos com o sufixo _laser. Extraia para sua pasta de saída. O relatório opcional em CSV/JSON lista o que foi removido de cada arquivo.",
+        "Clique em Save (Salvar) para baixar um ZIP contendo os DXFs limpos com o sufixo _laser. Extraia para sua pasta de saída. O relatório opcional em CSV/JSON lista o que foi removido de cada arquivo.",
         "Se um arquivo tiver declaração de unidade incorreta e suas coordenadas já representarem milímetros, selecione Corrigir unidades de origem para mm em Exceções para esse arquivo.",
-        "Para o desenho aberto, você pode clicar em Aplicar ao desenho — os objetos são removidos em uma única etapa e um Desfazer (Ctrl+Z) restaura tudo."
+        "Para o desenho aberto, você pode clicar em Apply to Drawing (Aplicar ao desenho) — os objetos são removidos em uma única etapa e um Desfazer (Ctrl+Z) restaura tudo."
       ],
       "tips": [
         "Regras marcadas com ◆ usam heurísticas geométricas (detecção de moldura, escareado, arco de ¾ de rosca, linhas de dobra, marcas de centro) — verifique a prévia Depois e use Exceções se alguma estiver incorreta.",

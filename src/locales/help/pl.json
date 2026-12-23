@@ -804,7 +804,7 @@
         "Otwórz Wyjście -> Nesting 2D (lub wpisz NEST / NESTING w Wierszu poleceń).",
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela.",
-        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj DXF arkusza dla każdego arkusza lub kliknij Zastosuj do rysunku."
+        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj DXF arkusza dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku)."
       ]
     },
     "engrave-file-name": {
@@ -831,7 +831,7 @@
         "Użyj Reguł nazwy pliku (+ Przytnij z lewej, + Przytnij z prawej, + Zamień), aby wyodrębnić fragment każdej nazwy pliku — np. 1_1234-rev3_dex2.dxf → 1234-rev3 przez przycięcie z lewej na 1. „_” od lewej i z prawej na 1. „_” od prawej. Użyj „Dodaj do wszystkich plików”, aby dopisać wspólny tekst seryjny (np. „partia 41235”) przed, po lub pod tekstem, albo dostosuj szablon tokenami jak {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Kliknij + Dodaj pliki lub + Dodaj folder (albo upuść pliki), aby dodać partię. Każdy wiersz pokazuje nazwę pliku, tekst do wygrawerowania (edytowalny w miejscu), wiersz pomocniczy, wysokość, dopasowanie i ostrzeżenia.",
         "Przeglądaj strzałkami lub przyciskami Poprzedni/Następny i porównuj Przed / Po. Kliknij dowolne miejsce na podglądzie (lub przeciągnij w Po), aby ustawić grawer dla tego pliku; pod podglądem znajdują się Obróć 90°, Auto-położenie, dokładne X / Y oraz wysokość dla pliku (H).",
-        "Dla otwartego rysunku kliknij Zastosuj do rysunku (jeden krok Cofnij) lub Wstaw na obszarze, aby samodzielnie kliknąć pozycję z podglądem i OSNAP (czerwona ramka oznacza brak miejsca; R obraca, Esc anuluje i przywraca partię). Otwarty rysunek zmieniany jest tylko w miejscu. Dla plików wsadowych kliknij Zapisz: wcześniej nic nie jest zapisywane, oryginały nie są nadpisywane bez pytania, a raport (CSV/JSON) jest dołączany automatycznie."
+        "Dla otwartego rysunku kliknij Apply to Drawing (Zastosuj do rysunku) (jeden krok Cofnij) lub Wstaw na rysunek, aby samodzielnie kliknąć pozycję z podglądem i OSNAP (czerwona ramka oznacza brak miejsca; R obraca, Esc anuluje i przywraca partię). Otwarty rysunek zmieniany jest tylko w miejscu. Dla plików wsadowych kliknij Save (Zapisz): wcześniej nic nie jest zapisywane, oryginały nie są nadpisywane bez pytania, a raport (CSV/JSON) jest dołączany automatycznie."
       ],
       "tips": [
         "Tekst, który nie mieści się przy minimalnej wysokości lub nie ma zamkniętego konturu, otrzymuje status „Do sprawdzenia” i nie zostanie zapisany, dopóki go nie przesuniesz lub nie zmienisz ustawień.",
@@ -910,9 +910,9 @@
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",
         "W sekcji Reguły i wyjście wybierz profil, włączaj/wyłączaj reguły, ustaw Warstwy do zachowania / Dodatkowo usuwaj warstwy / kolory, łączenie konturów i wyjście (DXF R12 lub R2000, jedna warstwa i kolor); zapisz własny profil.",
-        "Naciśnij Zapisz, aby pobrać archiwum ZIP z wyczyszczonymi plikami DXF z przyrostkiem _laser. Wypakuj je do folderu docelowego. Opcjonalny raport CSV/JSON zawiera wykaz usuniętych elementów dla każdego pliku.",
+        "Naciśnij Save (Zapisz), aby pobrać archiwum ZIP z wyczyszczonymi plikami DXF z przyrostkiem _laser. Wypakuj je do folderu docelowego. Opcjonalny raport CSV/JSON zawiera wykaz usuniętych elementów dla każdego pliku.",
         "Jeśli plik ma błędną deklarację jednostek, a jego współrzędne już wyrażają milimetry, wybierz Skoryguj jednostki źródłowe na mm w Wyjątkach dla tego pliku.",
-        "Dla otwartego rysunku możesz zamiast tego kliknąć Zastosuj do rysunku — obiekty zostaną usunięte w jednym kroku, a pojedyncze Cofnij (Ctrl+Z) je przywróci."
+        "Dla otwartego rysunku możesz zamiast tego kliknąć Apply to Drawing (Zastosuj do rysunku) — obiekty zostaną usunięte w jednym kroku, a pojedyncze Cofnij (Ctrl+Z) je przywróci."
       ],
       "tips": [
         "Reguły oznaczone ◆ korzystają z heurystyk geometrycznych (wykrywanie ramki, pogłębień, łuku ¾ gwintu, linii gięcia, znaczników środka) — sprawdź podgląd Po i użyj Wyjątków, jeśli coś wykryto błędnie.",

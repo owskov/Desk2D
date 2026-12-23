@@ -858,7 +858,7 @@
         "Öffnen Sie Ausgabe → 2D-Verschachtelung (oder geben Sie NEST / NESTING in der Befehlszeile ein).",
         "Verwenden Sie Geometrie aus der aktuellen Zeichnung oder importieren Sie mehrere .dxf-, .dwg-, .svg- oder .f2d-Teiledateien in einem Stapel direkt im Verschachtelungs-Studio.",
         "Bearbeiten Sie Stückzahlen, zulässige Drehungen, Faserrichtungssperre, Priorität sowie Tafelmaße und Ränder in der Excel-ähnlichen Teileliste.",
-        "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Tafel-DXF exportieren“ oder klicken Sie auf „Auf Zeichnung anwenden“."
+        "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Tafel-DXF exportieren“ oder klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden)."
       ]
     },
     "engrave-file-name": {
@@ -886,7 +886,7 @@
         "Verwenden Sie Dateinamenregeln (+ Links kürzen, + Rechts kürzen, + Ersetzen), um einen Teil jedes Dateinamens zu extrahieren — z. B. 1_1234-rev3_dex2.dxf → 1234-rev3 durch Kürzen links am 1. „_“ von links und rechts am 1. „_“ von rechts. Nutzen Sie „Zu allen Dateien hinzufügen“, um stapelweiten Text (z. B. „Charge 41235“) anzuhängen, voranzustellen oder darunter zu stapeln, oder passen Sie die Vorlage mit Platzhaltern wie {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3} an.",
         "Klicken Sie auf + Dateien hinzufügen oder + Ordner hinzufügen (oder ziehen Sie Dateien hinein), um einen Stapel zu laden. Jede Zeile zeigt Dateiname, den zu gravierenden Text (direkt bearbeitbar), Unterzeile, Höhe, Passform und Warnungen.",
         "Blättern Sie mit den Pfeiltasten oder Zurück/Weiter und vergleichen Sie Vorher / Nachher. Klicken Sie irgendwo in die Vorschau (oder ziehen Sie in „Nachher“), um die Gravur für diese Datei frei zu positionieren; 90° drehen, Auto-Platzieren, exakte X-/Y-Koordinaten und dateispezifische Höhe (H) stehen direkt unter der Vorschau.",
-        "Für die offene Zeichnung klicken Sie auf „Auf Zeichnung anwenden“ (ein Rückgängig-Schritt) oder „Auf Zeichenfläche platzieren“, um die Position selbst mit Geistervorschau und Objektfang anzuklicken (ein roter Rahmen wird nicht platziert; R dreht, Esc bricht ab und kehrt zum Stapel zurück). Die offene Zeichnung wird nur direkt im Tab geändert. Für Stapeldateien klicken Sie auf „Speichern“: Zuvor wird nichts geschrieben, Originale werden nie ohne Rückfrage überschrieben und ein Bericht (CSV/JSON) liegt bei."
+        "Für die offene Zeichnung klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden) (ein Rückgängig-Schritt) oder „Auf Zeichenfläche platzieren“, um die Position selbst mit Geistervorschau und Objektfang anzuklicken (ein roter Rahmen wird nicht platziert; R dreht, Esc bricht ab und kehrt zum Stapel zurück). Die offene Zeichnung wird nur direkt im Tab geändert. Für Stapeldateien klicken Sie auf „Save“ (Speichern): Zuvor wird nichts geschrieben, Originale werden nie ohne Rückfrage überschrieben und ein Bericht (CSV/JSON) liegt bei."
       ],
       "tips": [
         "Text, der selbst in Mindesthöhe nicht hineinpasst oder keine geschlossene Kontur findet, wird als „Zu prüfen“ markiert und erst gespeichert, nachdem Sie ihn verschoben oder die Einstellungen angepasst haben.",
@@ -968,9 +968,9 @@
         "Blättern Sie mit ↑/↓ (oder Zurück/Weiter) durch die Liste und vergleichen Sie Vorher/Nachher nebeneinander oder mit dem Schieberegler; entfernte Objekte werden farbig gestrichelt je Kategorie dargestellt, rote Punkte markieren offene Konturen.",
         "Tragen Sie bei Bedarf eine Bemerkung in der Spalte „Notiz“ ein, deaktivieren Sie „Speichern“ für zu überspringende Dateien und schalten Sie unter „Ausnahmen“ einzelne Regeln gezielt nur für diese Datei ein oder aus.",
         "Wählen Sie unter „Regeln & Ausgabe“ ein Profil, aktivieren oder deaktivieren Sie Regeln, definieren Sie „Layer behalten“ / „Zusätzlich entfernen (Layer/Farben)“, das Verbinden von Konturen und das Ausgabeformat (DXF R12 oder R2000, ein Layer und eine Farbe); speichern Sie Ihr eigenes Profil.",
-        "Drücken Sie „Speichern“, um eine ZIP-Datei mit den bereinigten DXF-Dateien (Suffix _laser) herunterzuladen und in Ihren Zielordner zu entpacken. Der optionale CSV-/JSON-Bericht protokolliert, was aus jeder Datei entfernt wurde.",
+        "Drücken Sie „Save“ (Speichern), um eine ZIP-Datei mit den bereinigten DXF-Dateien (Suffix _laser) herunterzuladen und in Ihren Zielordner zu entpacken. Der optionale CSV-/JSON-Bericht protokolliert, was aus jeder Datei entfernt wurde.",
         "Weist eine Datei eine falsche Einheitenangabe auf, obwohl ihre Koordinaten bereits Millimeter darstellen, aktivieren Sie für diese Datei unter „Ausnahmen“ die Option „Quelleinheiten auf mm korrigieren“.",
-        "Für die offene Zeichnung können Sie stattdessen auf „Auf Zeichnung anwenden“ klicken — die Objekte werden in einem Schritt gelöscht und lassen sich mit einmal Ctrl+Z wiederherstellen."
+        "Für die offene Zeichnung können Sie stattdessen auf „Apply to Drawing“ (Auf Zeichnung anwenden) klicken — die Objekte werden in einem Schritt gelöscht und lassen sich mit einmal Ctrl+Z wiederherstellen."
       ],
       "tips": [
         "Mit ◆ markierte Regeln verwenden Geometrie-Heuristiken (Rahmenerkennung, Senkung, ¾-Gewindebogen, Biegelinien, Mittelpunktsmarkierungen) — prüfen Sie die Nachher-Vorschau und nutzen Sie „Ausnahmen“, falls etwas nicht passt.",

@@ -802,7 +802,7 @@
         "Apri Output -> Nesting 2D (oppure digita NEST / NESTING nella Riga di comando).",
         "Usa la geometria del disegno corrente oppure importa più file parte .dxf, .dwg, .svg o .f2d in un solo lotto direttamente dentro Studio Nesting.",
         "Modifica quantità, rotazioni consentite, blocco venatura, priorità e dimensioni/margini del foglio nella tabella parti in stile Excel.",
-        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi esporta il DXF per singolo foglio oppure fai clic su Applica al disegno."
+        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi esporta il DXF per singolo foglio oppure fai clic su Apply to Drawing (Applica al disegno)."
       ]
     },
     "engrave-file-name": {
@@ -829,7 +829,7 @@
         "Usa le regole nome file (+ Taglia a sinistra, + Taglia a destra, + Sostituisci) per estrarre parte di ciascun nome file — ad es. 1_1234-rev3_dex2.dxf → 1234-rev3 tagliando a sinistra al 1° \"_\" da sinistra e a destra al 1° \"_\" da destra. Usa \"Aggiungi a tutti i file\" per accodare, anteporre o impilare testo di lotto (es. \"lotto 41235\") dopo o sotto il testo, oppure personalizza il modello con token come {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Fai clic su + Aggiungi file o + Aggiungi cartella (oppure trascina i file) per caricare un lotto. Ogni riga mostra il nome file, il testo che verrà inciso (modificabile sul posto), la sottoriga, l'altezza, l'adattamento e gli avvisi.",
         "Scorri con i tasti freccia o Prec./Succ. e confronta Prima / Dopo. Fai clic in qualsiasi punto dell'anteprima (o trascina in Dopo) per posizionare l'incisione per quel file; Ruota 90°, Posizione auto, coordinate X / Y esatte e altezza per singolo file (H) si trovano sotto l'anteprima.",
-        "Per il disegno aperto fai clic su Applica al disegno (un solo passaggio di Annulla) o Posiziona sull'area grafica per scegliere tu la posizione con anteprima fantasma e snap ad oggetto (un riquadro rosso non viene posizionato; R ruota, Esc annulla e riporta al lotto). Il disegno aperto viene modificato solo sul posto. Per i file del lotto fai clic su Salva: nulla viene scritto prima, gli originali non vengono mai sovrascritti senza conferma e viene incluso un report (CSV/JSON)."
+        "Per il disegno aperto fai clic su Apply to Drawing (Applica al disegno) (un solo passaggio di Annulla) o Posiziona sul disegno per scegliere tu la posizione con anteprima fantasma e snap ad oggetto (un riquadro rosso non viene posizionato; R ruota, Esc annulla e riporta al lotto). Il disegno aperto viene modificato solo sul posto. Per i file del lotto fai clic su Save (Salva): nulla viene scritto prima, gli originali non vengono mai sovrascritti senza conferma e viene incluso un report (CSV/JSON)."
       ],
       "tips": [
         "Il testo che non entra all'altezza minima, o che non ha un contorno chiuso, viene contrassegnato \"Da verificare\" e non viene salvato finché non lo sposti o modifichi le impostazioni.",
@@ -909,9 +909,9 @@
         "Scorri l'elenco con ↑/↓ (o Prec./Succ.) e confronta Prima/Dopo affiancati o con lo slider; gli oggetti rimossi sono mostrati tratteggiati a colori per categoria, mentre i punti rossi segnalano i contorni aperti.",
         "Scrivi un'annotazione nella colonna Nota, deseleziona Salva per i file da saltare e usa Eccezioni per disattivare o attivare una regola solo per un singolo file.",
         "In Regole e output scegli un profilo, attiva/disattiva le regole, imposta Mantieni layer / Rimuovi anche layer / colori, unione contorni e output (DXF R12 o R2000, un solo layer e colore); puoi salvare il tuo profilo personale.",
-        "Premi Salva per scaricare un archivio ZIP contenente i DXF ripuliti con suffisso _laser. Estrailo nella cartella di destinazione. Il report CSV/JSON opzionale elenca cosa è stato rimosso da ciascun file.",
+        "Premi Save (Salva) per scaricare un archivio ZIP contenente i DXF ripuliti con suffisso _laser. Estrailo nella cartella di destinazione. Il report CSV/JSON opzionale elenca cosa è stato rimosso da ciascun file.",
         "Se un file ha una dichiarazione di unità errata ma le sue coordinate sono già espresse in millimetri, scegli Correggi unità sorgente in mm in Eccezioni per quel file.",
-        "Per il disegno aperto puoi invece fare clic su Applica al disegno: gli oggetti vengono eliminati in un unico passaggio e un solo Annulla (Ctrl+Z) li ripristina."
+        "Per il disegno aperto puoi invece fare clic su Apply to Drawing (Applica al disegno): gli oggetti vengono eliminati in un unico passaggio e un solo Annulla (Ctrl+Z) li ripristina."
       ],
       "tips": [
         "Le regole contrassegnate con ◆ usano euristiche geometriche (rilevamento squadratura, svasatura, arco ¾ di filettatura, linee di piega, segni di centro): controlla l'anteprima Dopo e usa Eccezioni se una regola non è corretta.",

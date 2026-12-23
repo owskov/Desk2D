@@ -867,7 +867,7 @@
         "Open Uitvoer → 2D Nesting (of typ NEST / NESTING in de Opdrachtregel).",
         "Gebruik geometrie uit de huidige tekening of importeer meerdere .dxf-, .dwg-, .svg- of .f2d-onderdeelbestanden in één batch rechtstreeks in Nesting Studio.",
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel.",
-        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Toepassen op tekening."
+        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening)."
       ]
     },
     "engrave-file-name": {
@@ -895,7 +895,7 @@
         "Gebruik Bestandsnaamregels (+ Links inkorten, + Rechts inkorten, + Vervangen) om een deel van elke bestandsnaam te extraheren — bijv. 1_1234-rev3_dex2.dxf → 1234-rev3 door links in te korten bij de 1e \"_\" vanaf links en rechts bij de 1e \"_\" vanaf rechts. Gebruik \"Aan alle bestanden toevoegen\" om batchbrede tekst (bijv. \"charge 41235\") voor, achter of onder de tekst te zetten, of pas het sjabloon aan met tokens zoals {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik op + Bestanden toevoegen of + Map toevoegen (of sleep bestanden) om een batch toe te voegen. Elke rij toont de bestandsnaam, de te graveren tekst (direct bewerkbaar), de subregel, hoogte, pasvorm en waarschuwingen.",
         "Blader met de pijltjestoetsen of Vorige/Volgende en vergelijk Voor / Na. Klik ergens in het voorbeeld (of sleep in Na) om de gravure voor dat bestand te plaatsen; 90° roteren, Auto plaatsen, exacte X / Y en hoogte per bestand (H) staan onder het voorbeeld.",
-        "Klik voor de geopende tekening op Toepassen op tekening (één stap Ongedaan maken) of op Plaatsen op tekenveld om de positie zelf aan te klikken met voorbeeld en objectsnaps (een rood kader wordt niet geplaatst; R roteert, Esc annuleert en brengt de batch terug). De geopende tekening wordt alleen ter plekke aangepast. Klik voor batchbestanden op Opslaan: ervoor wordt niets weggeschreven, originelen worden nooit zonder vragen overschreven en er wordt een rapport (CSV/JSON) meegeleverd."
+        "Klik voor de geopende tekening op Apply to Drawing (Toepassen op tekening) (één stap Ongedaan maken) of op Op canvas plaatsen om de positie zelf aan te klikken met voorbeeld en objectsnaps (een rood kader wordt niet geplaatst; R roteert, Esc annuleert en brengt de batch terug). De geopende tekening wordt alleen ter plekke aangepast. Klik voor batchbestanden op Save (Opslaan): ervoor wordt niets weggeschreven, originelen worden nooit zonder vragen overschreven en er wordt een rapport (CSV/JSON) meegeleverd."
       ],
       "tips": [
         "Tekst die niet past bij de minimumhoogte, of geen gesloten contour heeft, krijgt de status \"Controleren\" en wordt pas opgeslagen nadat je deze verplaatst of de instellingen aanpast.",
@@ -975,9 +975,9 @@
         "Blader door de lijst met ↑/↓ (of Vorige/Volgende) en vergelijk Voor/Na naast elkaar of met de schuifregelaar; verwijderde objecten worden per categorie in kleur gestreept weergegeven en rode stippen markeren open contouren.",
         "Typ een opmerking in de kolom Notitie, vink Opslaan uit voor bestanden die je wilt overslaan en gebruik Uitzonderingen om een regel voor één enkel bestand uit of aan te zetten.",
         "Kies onder Regels & Uitvoer een profiel, schakel regels in/uit, stel Lagen behouden / Ook lagen/kleuren verwijderen, contoursamenvoeging en uitvoer (DXF R12 of R2000, één laag en kleur) in; sla je eigen profiel op.",
-        "Klik op Opslaan om een ZIP te downloaden met de opgeschoonde DXF-bestanden voorzien van het achtervoegsel _laser. Pak deze uit in je uitvoermap. Het optionele CSV/JSON-rapport vermeldt per bestand wat er is verwijderd.",
+        "Klik op Save (Opslaan) om een ZIP te downloaden met de opgeschoonde DXF-bestanden voorzien van het achtervoegsel _laser. Pak deze uit in je uitvoermap. Het optionele CSV/JSON-rapport vermeldt per bestand wat er is verwijderd.",
         "Heeft een bestand een onjuiste eenheidsopgave terwijl de coördinaten al millimeters zijn, kies dan Broneenheden corrigeren naar mm bij Uitzonderingen voor dat bestand.",
-        "Voor de geopende tekening kun je in plaats daarvan op Toepassen op tekening klikken — de objecten worden in één stap verwijderd en met één keer Ongedaan maken (Ctrl+Z) weer teruggezet."
+        "Voor de geopende tekening kun je in plaats daarvan op Apply to Drawing (Toepassen op tekening) klikken — de objecten worden in één stap verwijderd en met één keer Ongedaan maken (Ctrl+Z) weer teruggezet."
       ],
       "tips": [
         "Regels met ◆ gebruiken geometrische heuristiek (kaderdetectie, verzinking, ¾-schroefdraadboog, buiglijnen, middelpuntmarkeringen) — controleer het na-voorbeeld en gebruik Uitzonderingen als er één onterecht is.",

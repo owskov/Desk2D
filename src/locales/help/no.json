@@ -832,7 +832,7 @@
         "Åpne Utdata -> 2D-nesting (eller skriv NEST / NESTING på kommandolinjen).",
         "Bruk geometri fra gjeldende tegning, eller importer flere .dxf-, .dwg-, .svg- eller .f2d-delfiler i én operasjon rett inne i Nesting Studio.",
         "Rediger antall, tillatte rotasjoner, låst fiberretning, prioritet og platemål/marginer i den Excel-lignende deletabellen.",
-        "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter ark-DXF per ark eller klikk Bruk på tegning."
+        "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter ark-DXF per ark eller klikk Apply to Drawing (Bruk på tegning)."
       ]
     },
     "engrave-file-name": {
@@ -859,7 +859,7 @@
         "Bruk filnavnregler (+ Trim venstre, + Trim høyre, + Erstatt) for å hente ut deler av hvert filnavn – f.eks. 1_1234-rev3_dex2.dxf → 1234-rev3 ved å trimme venstre ved første «_» fra venstre og høyre ved første «_» fra høyre. Bruk «Legg til på alle filer» for å føye til tekst etter, foran eller under på hele bunken (f.eks. «charge 41235»), eller tilpass malen med plassholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klikk + Legg til filer eller + Legg til mappe (eller slipp filer) for å legge til en bunke. Hver rad viser filnavnet, teksten som skal graveres (rediger direkte), underlinje, høyde, tilpasning og advarsler.",
         "Bla med piltastene eller Forrige/Neste og sammenlign Før / Etter. Klikk hvor som helst i forhåndsvisningen (eller dra i Etter) for å plassere graveringen for den filen; Roter 90°, Auto-plassering, eksakt X / Y og filspesifikk høyde (H) ligger under forhåndsvisningen.",
-        "For den åpne tegningen klikker du Bruk på tegning (ett angretrinn) eller Plasser på tegneflaten for å klikke posisjonen selv med forhåndsvisning og objektfang (en rød boks plasseres ikke; R roterer, Esc avbryter og henter tilbake bunken). Den åpne tegningen endres kun på stedet. For bunkefiler klikker du Lagre: ingenting skrives før det, originaler overskrives aldri uten å spørre, og en rapport (CSV/JSON) følger med."
+        "For den åpne tegningen klikker du Apply to Drawing (Bruk på tegning) (ett angretrinn) eller Plasser på tegneflaten for å klikke posisjonen selv med forhåndsvisning og objektfang (en rød boks plasseres ikke; R roterer, Esc avbryter og henter tilbake bunken). Den åpne tegningen endres kun på stedet. For bunkefiler klikker du Save (Lagre): ingenting skrives før det, originaler overskrives aldri uten å spørre, og en rapport (CSV/JSON) følger med."
       ],
       "tips": [
         "Tekst som ikke får plass ved minimumshøyden, eller som mangler lukket kontur, merkes «Kontroller» og lagres ikke før du flytter den eller endrer innstillingene.",
@@ -941,9 +941,9 @@
         "Bla gjennom listen med ↑/↓ (eller Forrige/Neste) og sammenlign Før/Etter side ved side eller med skyveknappen; fjernede objekter vises stiplet i farge per kategori, og røde prikker markerer åpne konturer.",
         "Skriv et notat i Notat-kolonnen, fjern avmerkingen for Lagre på filer du vil hoppe over, og bruk Unntak for å slå en regel av eller på for bare én fil.",
         "Under Regler og utdata velger du en profil, slår regler av/på, angir Behold lag / Fjern også lag / farger, kontursammenslåing og utdata (DXF R12 eller R2000, ett lag og én farge); lagre din egen profil.",
-        "Trykk Lagre for å laste ned en ZIP-fil som inneholder de ryddede DXF-filene med suffikset _laser. Pakk den ut til utdatamappen din. Den valgfrie CSV-/JSON-rapporten viser hva som ble fjernet fra hver fil.",
+        "Trykk Save (Lagre) for å laste ned en ZIP-fil som inneholder de ryddede DXF-filene med suffikset _laser. Pakk den ut til utdatamappen din. Den valgfrie CSV-/JSON-rapporten viser hva som ble fjernet fra hver fil.",
         "Hvis en fil har feil enhetsangivelse mens koordinatene allerede er i millimeter, velger du Korriger kildeenheter til mm under Unntak for den filen.",
-        "For den åpne tegningen kan du i stedet klikke Bruk på tegning – objektene slettes i ett trinn, og én Angre (Ctrl+Z) henter dem tilbake."
+        "For den åpne tegningen kan du i stedet klikke Apply to Drawing (Bruk på tegning) – objektene slettes i ett trinn, og én Angre (Ctrl+Z) henter dem tilbake."
       ],
       "tips": [
         "Regler merket ◆ bruker geometriheuristikk (rammegjenkjenning, forsenkning, gjenge ¾-bue, knekklinjer, sentermerker) – sjekk etter-forhåndsvisningen og bruk Unntak hvis noe ble feil.",
