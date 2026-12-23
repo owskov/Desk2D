@@ -113,7 +113,7 @@ export async function probePortableLauncher(opts: {
   const fetchFn = opts.fetchFn ?? (typeof fetch === 'function' ? fetch : null);
   if (!fetchFn) return false;
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 1500) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), opts.timeoutMs ?? 4000) : null;
   try {
     const res = await fetchFn('/__file-associations', { cache: 'no-store', signal: ctrl?.signal });
     if (!res.ok || !(res.headers.get('content-type') || '').toLowerCase().includes('application/json')) return false;

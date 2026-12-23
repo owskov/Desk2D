@@ -102,7 +102,7 @@ async function readClientLine(page, shot) {
   await page.getByTestId('ribbon-feedback').click();
   await page.getByTestId('feedback-client-id').waitFor({ timeout: 5000 });
   // The line is final once the dialog's local Service Worker / launcher questions have been answered.
-  await page.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 5000 });
+  await page.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 8000 });
   const line = (await page.getByTestId('feedback-client-line').innerText()).trim();
   const stale = await page.getByTestId('feedback-client-stale').isVisible().catch(() => false);
   const staleText = stale ? (await page.getByTestId('feedback-client-stale').innerText()).trim() : '';
