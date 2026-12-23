@@ -65,10 +65,9 @@ export function QuickSetup({ value, manual, onChange, onAccept, onDismiss, onSki
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (!outside(e)) {
-          e.stopImmediatePropagation();
-          if (manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
-        }
+        // One Esc closes Quick setup and nothing else (it must not also close the Academy panel behind it).
+        e.stopImmediatePropagation();
+        if (!outside(e) && manual) document.querySelector<HTMLElement>('[aria-controls="quick-setup"]')?.focus({ preventScroll: true });
         onDismiss('cancel');
       }
       else if (outside(e) && e.key !== 'Tab') onDismiss('outside');

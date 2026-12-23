@@ -1,0 +1,145 @@
+/**
+ * Academy Mode (Preview): when the user starts a command from the Ribbon or the command line, a slim
+ * collapsible column docked beside the canvas (never on top of the drawing) shows the command's short guide
+ * from F1 Help, or a neutral note when that command has no guide yet.
+ *
+ * The films come from the F1 Help video catalog (`HELP_VIDEO_TUTORIALS`, fed by helpVideoCatalog.ts and
+ * kept in sync with website/content/youtube.json). This file only picks which of those films belongs to a
+ * command, so there is no second list of videos.
+ *
+ * Privacy: the panel shows the self-hosted poster and the title. YouTube is only reached when the user
+ * clicks Play, and then through the external browser (desk2d.com/v/<slug>), never an embedded player.
+ */
+import type { AppLanguage } from './i18n';
+import { getVisibleHelpVideos, type HelpVideoTutorial } from './helpContent';
+import { isFeatureEnabled } from './featureRegistry';
+import { HELP_COMMAND_VIDEO_SPECS } from './helpVideoCatalog';
+import type { PreferenceStorageLike } from './appPreferences';
+
+export const ACADEMY_MODE_STORAGE_KEY = 'desk2d_academy_mode_v1';
+export const ACADEMY_PANEL_COLLAPSED_STORAGE_KEY = 'desk2d_academy_panel_collapsed_v1';
+
+/** The command that turns Academy Mode on and off (Ribbon → View → Academy). */
+export const ACADEMY_COMMAND = 'ACADEMY';
+
+/** The one-command guides ("How to Use LINE (L)"): the only films Academy Mode shows. */
+const COMMAND_GUIDE_SLUGS: ReadonlySet<string> = new Set(HELP_COMMAND_VIDEO_SPECS.map((spec) => spec.slug));
+
+/**
+ * Commands that never change the film: Academy itself, Help, history, settings and screen toggles.
+ * Starting one of them keeps whatever the panel shows.
+ */
+const ACADEMY_IGNORED_COMMANDS: ReadonlySet<string> = new Set([
+  ACADEMY_COMMAND,
+  'HELP',
+  'UNDO',
+  'REDO',
+  'U',
+  'OPTIONS',
+  'FEEDBACK',
+  'CHECKUPDATE',
+  'TEXTSCR',
+  'GRAPHSCR',
+  'REGEN',
+  'REDRAW',
+  'LANGUAGE',
+  'PROPERTIES',
+  'LAYER',
+]);
+
+function storageOrDefault(storage?: PreferenceStorageLike | null): PreferenceStorageLike | null {
+  if (storage !== undefined) return storage;
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) return window.localStorage;
+  } catch {
+    // Restricted storage (sandboxed iframe, Node tests)
+  }
+  return null;
+}
+
+function readFlag(key: string, fallback: boolean, storage?: PreferenceStorageLike | null): boolean {
+  const store = storageOrDefault(storage);
+  if (!store) return fallback;
+  try {
+    const raw = store.getItem(key);
+    if (raw === null) return fallback;
+    return raw === '1' || raw === 'true';
+  } catch {
+    return fallback;
+  }
+}
+
+function writeFlag(key: string, value: boolean, storage?: PreferenceStorageLike | null): boolean {
+  const next = Boolean(value);
+  const store = storageOrDefault(storage);
+  if (store) {
+    try {
+      store.setItem(key, next ? '1' : '0');
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }
+  return next;
+}
+
+/** Academy Mode is off until the user turns it on (and it only works while Preview features are shown). */
+export function readAcademyMode(storage?: PreferenceStorageLike | null): boolean {
+  return readFlag(ACADEMY_MODE_STORAGE_KEY, false, storage);
+}
+
+export function writeAcademyMode(enabled: boolean, storage?: PreferenceStorageLike | null): boolean {
+  return writeFlag(ACADEMY_MODE_STORAGE_KEY, enabled, storage);
+}
+
+/** Whether the user folded the panel to its slim tab. Remembered so the next command does not unfold it. */
+export function readAcademyPanelCollapsed(storage?: PreferenceStorageLike | null): boolean {
+  return readFlag(ACADEMY_PANEL_COLLAPSED_STORAGE_KEY, false, storage);
+}
+
+export function writeAcademyPanelCollapsed(collapsed: boolean, storage?: PreferenceStorageLike | null): boolean {
+  return writeFlag(ACADEMY_PANEL_COLLAPSED_STORAGE_KEY, collapsed, storage);
+}
+
+/** Academy Mode is a Preview feature: it is active only while Preview features are shown AND the user turned it on. */
+export function isAcademyModeActive(showPreviewFeatures: boolean, academyMode: boolean): boolean {
+  return academyMode && isFeatureEnabled('academy_mode', showPreviewFeatures);
+}
+
+function durationSeconds(duration: string): number {
+  const parts = duration.split(':').map((p) => Number(p));
+  if (parts.some((p) => !Number.isFinite(p))) return Number.POSITIVE_INFINITY;
+  return parts.reduce((total, p) => total * 60 + p, 0);
+}
+
+/**
+ * The short guide for a command (LINE → "How to Use LINE (L)"), or `null` when the catalog has no guide for it.
+ *
+ * Only the one-command guides count: a task film that merely uses the command (a bolt-circle flange for CIRCLE,
+ * an inch-to-mm conversion for DIST) would teach something else, so the panel shows its neutral empty state
+ * instead. Films for hidden Preview tools stay hidden in the same way as in F1 Help, and titles follow the app
+ * language like F1 Help. When two guides share a command, the shorter one wins.
+ */
+export function pickAcademyFilm(
+  command: string,
+  showPreviewFeatures: boolean,
+  lang: AppLanguage = 'en',
+): HelpVideoTutorial | null {
+  const cmd = command.trim().toUpperCase();
+  if (!cmd || ACADEMY_IGNORED_COMMANDS.has(cmd)) return null;
+  let best: HelpVideoTutorial | null = null;
+  let bestSeconds = Number.POSITIVE_INFINITY;
+  for (const film of getVisibleHelpVideos(showPreviewFeatures, lang)) {
+    if (!COMMAND_GUIDE_SLUGS.has(film.slug) || film.relatedCommands[0]?.toUpperCase() !== cmd) continue;
+    const seconds = durationSeconds(film.duration);
+    if (seconds < bestSeconds) {
+      best = film;
+      bestSeconds = seconds;
+    }
+  }
+  return best;
+}
+
+/** True when starting `command` should leave the panel as it is (Academy, Help, Undo and similar). */
+export function isAcademyIgnoredCommand(command: string): boolean {
+  return ACADEMY_IGNORED_COMMANDS.has(command.trim().toUpperCase());
+}
