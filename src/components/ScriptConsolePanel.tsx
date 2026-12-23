@@ -22,9 +22,12 @@ import {
   localizeExampleCode,
   newCommandsReadyText,
   otherDrawingText,
+  ranBeforeErrorText,
   runFinishedText,
+  scriptErrorText,
   scriptFinishedText,
   selectionText,
+  staleNoteText,
 } from '@core/scriptConsoleText';
 
 // AI script help (AISCRIPT) exists only in builds with AI support; the browser edition compiles it out.
@@ -429,7 +432,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current, drawingChanged = false) => {
-    setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
     const aiCode = Boolean(buffersRef.current[forLang].ai);
     if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
@@ -446,14 +449,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   /** Short reason for a read-only macro whose output may be stale (it changed nothing, so no "new objects" wording). */
-  const staleNoteFor = (why: string): string => {
-    if (/Paper Space|view changed/.test(why)) return 'the view changed to a layout while the macro ran';
-    if (/current layer/.test(why)) return 'the current layer changed while the macro ran';
-    const layer = /layer "([^"]+)" was (frozen|thawed|turned off|turned on)/.exec(why);
-    if (layer) return `layer "${layer[1]}" was ${layer[2]} while the macro ran`;
-    if (/layer/.test(why)) return 'the layers changed while the macro ran';
-    return 'the drawing changed while the macro ran';
-  };
 
   /** Show the result: bring new AND changed objects into view, and step aside on narrow screens. */
   const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, touched: string[]) => {
@@ -587,7 +582,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
-      const errText = `${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`;
+      const errText = ranBeforeErrorText(res.error, res.commandsExecuted);
       reportError(errText, [...res.logs.slice(-6), ...skipped.map((l) => l.text)], langNowRef.current, res.commandsExecuted > 0 && res.doc !== doc);
       // Partial result before the error: show it. On narrow screens the dock steps aside like after a
       // successful run, so the error also goes to the command log where it stays readable.
@@ -644,8 +639,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
           if (!changedDrawing) {
             // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
-            const note = staleNoteFor(why);
-            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: `Note: ${note} — these values may be out of date. Run it again to refresh them.` }], 'js');
+            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => staleNoteText(why, l))], 'js');
             return;
           }
           reportError(why, res.logs, 'js');

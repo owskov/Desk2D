@@ -1,7 +1,9 @@
-import { trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { APP_LANGUAGES, trFmt, trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
 import { smartDimHistoryLine, smartDimPrompt } from './smartDimDisplay';
 import { scriptHistoryLine } from './scriptConsoleText';
+import { engraveHistoryLine } from '../cam/engraveStudioText';
+import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -124,6 +126,55 @@ function polylinePrompt(prompt: string, options: readonly CommandChoice[] | unde
   return `PLINE ${parts.join(' · ')}`;
 }
 
+const LINE_STEP = /^LINE Specify next point or \[[^\]]*\]:$/;
+
+// LINE names its keys like PLINE (#327): "Luk (C), Fortryd (U)", so the translated word never hides the key to type.
+function linePrompt(prompt: string, options: readonly CommandChoice[] | undefined, lang: AppLanguage): string | null {
+  if (!LINE_STEP.test(prompt) || !options?.length) return null;
+  const choices = options.map((opt) => `${commandChoiceLabel(opt, 'LINE', lang)} (${opt.keyword})`).join(', ');
+  return `LINE ${tUi('pline.prompt.next', lang)} · ${choices}`;
+}
+
+// The shared verb-first pick step (createVerbFirstPickState) and its running count (#327 punkt 14).
+// The engine keeps English; the display rebuilds it from catalog keys, with singular and plural.
+const PICK_STEP = /^(\S+): Select (.+) on the canvas \(click, or W\/C window\), then press Enter:$/;
+const PICKED_PROMPT = /^(\S+) (\d+) object\(s\) selected — click more or press Enter:$/;
+const PICKED_LINE = /^(\S+): (\d+) object\(s\) selected\.$/;
+const PICKED_ALL_LINE = /^(\S+): Selected all (\d+) unlocked visible object\(s\)\. Press Enter to continue\.$/;
+
+function pickStepPrompt(prompt: string, lang: AppLanguage): string | null {
+  let m = PICK_STEP.exec(prompt);
+  if (m) {
+    return `${m[1]}: ${trFmt('Select {what} on the canvas (click, or W/C window), then press Enter:',
+      { what: trUi(m[2], lang, 'tekstfejl') }, lang, 'tekstfejl')}`;
+  }
+  m = PICKED_PROMPT.exec(prompt);
+  if (m) {
+    const n = Number(m[2]);
+    return `${m[1]} ${trFmt(n === 1 ? '1 object selected — click more or press Enter:' : '{count} objects selected — click more or press Enter:',
+      { count: n }, lang, 'tekstfejl')}`;
+  }
+  return null;
+}
+
+function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
+  let m = PICKED_LINE.exec(line);
+  if (m) {
+    const n = Number(m[2]);
+    return `${m[1]}: ${trFmt(n === 1 ? '1 object selected.' : '{count} objects selected.', { count: n }, lang, 'tekstfejl')}`;
+  }
+  m = PICKED_ALL_LINE.exec(line);
+  if (m) {
+    const n = Number(m[2]);
+    return `${m[1]}: ${trFmt(n === 1 ? 'Selected the 1 unlocked visible object. Press Enter to continue.' : 'Selected all {count} unlocked visible objects. Press Enter to continue.',
+      { count: n }, lang, 'tekstfejl')}`;
+  }
+  // REDO logs only the command word; say what it did (#327 punkt 15). UNDO without a label gets the same.
+  if (line === 'REDO') return `REDO: ${trUi('Redid the last undone change.', lang, 'tekstfejl')}`;
+  if (line === 'UNDO') return `UNDO: ${trUi('Undid the last change.', lang, 'tekstfejl')}`;
+  return null;
+}
+
 export function commandPrompt(
   { prompt, promptDa, name, options }: { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] },
   lang: AppLanguage,
@@ -131,7 +182,10 @@ export function commandPrompt(
   if (lang === 'en') return prompt;
   const pline = polylinePrompt(prompt, options, lang);
   if (pline) return pline;
+  const line = linePrompt(prompt, options, lang);
+  if (line) return line;
   if (lang === 'da' && promptDa) return promptDa;
+  if (prompt === 'PLINE Specify start point:') return `PLINE ${trUi('Specify start point:', lang, 'tekstfejl')}`;
   if (name === 'SMARTDIM') {
     const smart = smartDimPrompt(prompt, lang);
     if (smart !== null) return smart;
@@ -155,6 +209,8 @@ export function commandPrompt(
       .replace(/^ARRAY \((\d+) selected\) Click more objects or press Enter to continue:$/, 'ARRAY ($1 valgt) Vælg flere eller tryk Enter.')
       .replace(/^ARRAY (\d+) object\(s\) selected — click more or press Enter:$/, 'ARRAY ($1 valgt) Vælg flere eller tryk Enter.');
   }
+  const pick = pickStepPrompt(prompt, lang);
+  if (pick) return pick;
   const start = prompt.indexOf(' ') + 1;
   if (prompt.startsWith('HATCH Pick internal point (')) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
@@ -325,9 +381,40 @@ export function catalogHistoryLine(line: string, lang: AppLanguage): string | nu
   return null;
 }
 
+const LANGUAGE_SWITCHED = /^UI language switched to (.+) \(international CAD commands remain active\)\.$/;
+
+/** History line after a UI language change. Stored in English, so it follows later language changes. */
+export function languageSwitchedLine(target: AppLanguage): string {
+  const name = APP_LANGUAGES.find((l) => l.code === target)?.englishName ?? target;
+  return `UI language switched to ${name} (international CAD commands remain active).`;
+}
+
+function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | null {
+  const m = LANGUAGE_SWITCHED.exec(line);
+  if (!m || !APP_LANGUAGES.some((l) => l.englishName === m[1])) return null;
+  return trFmt('UI language switched to {language} (international CAD commands remain active).',
+    { language: trUi(m[1], lang, 'tekstfejl') }, lang, 'tekstfejl');
+}
+
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const switched = languageSwitchedHistoryLine(line, lang);
+  if (switched) return switched;
+  const picked = pickStepHistoryLine(line, lang);
+  if (picked) return picked;
+  const pline = /^PLINE (created|closed) \((\d+) vertices\)\.$/.exec(line);
+  if (pline) {
+    return trFmt(pline[1] === 'created' ? 'PLINE created ({count} vertices).' : 'PLINE closed ({count} vertices).',
+      { count: pline[2] }, lang, 'tekstfejl');
+  }
+  const erased = /^ERASE: Deleted (\d+) object(?:s|\(s\))?\. \(Type OOPS to restore\.\)$/.exec(line);
+  if (erased) {
+    const n = Number(erased[1]);
+    return trFmt(n === 1 ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)',
+      { count: n }, lang, 'tekstfejl');
+  }
+  if (line === 'ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.') return trUi(line, lang, 'tekstfejl');
   const laserClean = laserCleanHistoryLine(line, lang);
   if (laserClean) return laserClean;
   const live = liveCommandText(line, lang, 'log');
@@ -338,6 +425,10 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (smartDim !== null) return smartDim;
   const script = scriptHistoryLine(line, lang);
   if (script !== null) return script;
+  const engrave = engraveHistoryLine(line, lang);
+  if (engrave !== null) return engrave;
+  const split = splitPartsHistoryLine(line, lang);
+  if (split !== null) return split;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);

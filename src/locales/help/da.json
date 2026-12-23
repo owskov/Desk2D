@@ -611,7 +611,7 @@
       ]
     },
     "sheets-publish-package": {
-      "title": "Ark, visningsvinduer, udgivelse & pakning (Output › Ark & udgivelse)",
+      "title": "Ark, visningsvinduer, udgivelse & pakning (Eksport › Ark & udgivelse)",
       "summary": "Lav udskriftsark med skalerede visningsvinduer, skjul lag pr. visningsvindue, udgiv flere ark i én PDF, og pak eller udveksl tegningen.",
       "keywords": [
         "ark",
@@ -639,7 +639,7 @@
         "git"
       ],
       "steps": [
-        "Output › Ark & udgivelse › Ark (LAYOUT) viser dine ark. Desk2D starter enhver tegning med to automatiske ark; omdøb et eller tilføj et visningsvindue, så bliver det dit eget.",
+        "Eksport › Ark & udgivelse › Ark (LAYOUT) viser dine ark. Desk2D starter enhver tegning med to automatiske ark; omdøb et eller tilføj et visningsvindue, så bliver det dit eget.",
         "MVIEW placerer et visningsvindue med musen: klik to hjørner på arket. Hjørner snapper til arkkant, margen, tegnehoved og andre visningsvinduer. Skriv 50 for 1:50 eller FIT for automatisk skala; ARRANGE fordeler jævne visningsvinduer på arket. Enter eller Esc afslutter.",
         "VPLAYER skjuler eller viser et lag i kun ét visningsvindue: skriv lagnavnet (fx MØBLER). Skriv det igen for at vise det. Virker også fra Modelrum — Desk2D skifter automatisk til arket.",
         "PAGESETUP styrer papirstørrelse, retning, målestok, tegnehoved, arktitel og tegningsnummer. PLOTSTYLE opsætter pennetabellen: skærmfarve → papirfarve og pennetykkelse.",
@@ -843,7 +843,7 @@
         "regneark"
       ],
       "steps": [
-        "Åbn Output -> 2D Nesting (eller skriv NEST / NESTING i Kommandolinjen).",
+        "Åbn Eksport -> 2D Nesting (eller skriv NEST / NESTING i Kommandolinjen).",
         "Brug geometri fra den aktuelle tegning eller importér flere .dxf-, .dwg-, .svg- eller .f2d-emnefiler i én batch direkte i Nesting-studiet.",
         "Redigér antal, tilladte rotationer, låsning af åreretning, prioritet samt plademål og margener i den Excel-lignende emnetabel.",
         "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Anvend på tegning."
@@ -868,7 +868,7 @@
         "mærkning"
       ],
       "steps": [
-        "Åbn Output -> Gravér navn (eller skriv ENGRAVETEXT / ENGRAVE). Markér først et emne for at begrænse teksten til det emne; ellers bruges den største lukkede kontur i den åbne tegning.",
+        "Åbn Eksport -> Gravér navn (eller skriv ENGRAVETEXT / ENGRAVE). Markér først et emne for at begrænse teksten til det emne; ellers bruges den største lukkede kontur i den åbne tegning.",
         "Under Regler & output vælger du graveringslag, pennummer (farve), enkeltstregs-skrifttype, placeringsregel (Auto eller et hjørne/en kant som Nederst til venstre), teksthøjde, minimumshøjde, underlinje-%, margen og rotation. Gem det som en forudindstilling til næste gang.",
         "Brug Filnavnsregler (+ Trim venstre, + Trim højre, + Erstat) til at udtrække en del af hvert filnavn — fx 1_1234-rev3_dex2.dxf → 1234-rev3 ved at trimme venstre ved 1. \"_\" fra venstre og højre ved 1. \"_\" fra højre. Brug \"Tilføj til alle filer\" for at sætte fælles batchtekst (fx \"charge 41235\") før, efter eller under teksten, eller tilpas skabelonen med pladsholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik + Tilføj filer eller + Tilføj mappe (eller slip filer) for at tilføje en batch. Hver række viser filnavnet, teksten der graveres (redigérbar direkte), underlinje, højde, tilpasning og advarsler.",
@@ -946,7 +946,7 @@
         "r12"
       ],
       "steps": [
-        "Åbn Output -> Laser-oprydning (eller skriv LASERCLEAN / DXFCLEAN). Med markerede objekter renses kun markeringen; uden markering medtages hele den åbne tegning.",
+        "Åbn Eksport -> Laser-oprydning (eller skriv LASERCLEAN / DXFCLEAN). Med markerede objekter renses kun markeringen; uden markering medtages hele den åbne tegning.",
         "Klik + Tilføj filer… eller + Tilføj mappe… (eller slip filer/mapper i vinduet) for at rense mange DXF/DWG-filer på én gang — intet skrives endnu.",
         "Bladr i listen med ↑/↓ (eller Forrige/Næste) og sammenlign Før/Efter side om side eller med skyderen; fjernede objekter vises stiplet i farve pr. kategori, og røde prikker markerer åbne konturer.",
         "Skriv en note i Note-kolonnen, fravælg Gem for filer du vil springe over, og brug Undtagelser til at slå en regel fra eller til for én enkelt fil.",
@@ -987,7 +987,7 @@
         "krydsfiner"
       ],
       "steps": [
-        "Åbn fanen Output -> gruppen CNC, Laser & Nesting. Knapperne følger arbejdsgangen: Geometri-doktor, Dogbone-hjørner, Snitbredde, CNC / CAM (G-code) og Skæreliste.",
+        "Åbn fanen Eksport -> gruppen CNC, Laser & Nesting. Knapperne følger arbejdsgangen: Geometri-doktor, Dogbone-hjørner, Snitbredde, CNC / CAM (G-code) og Skæreliste.",
         "1. Geometri-doktor (GEOMDOCTOR) — brug den først, især på DXF-filer fra andre programmer: samler løse linjer til lukkede konturer, lukker små gab, fjerner dubletter, nullængde-linjer og gentagne hjørnepunkter. Rektangler og polygoner forbliver skarpe. Gennemgå de reparerede konturer og de røde stiplede objekter markeret til fjernelse, og vælg derefter Anvend eller Annuller. Ctrl+Z fortryder.",
         "2. Dogbone-hjørner (DOGBONE) — kun til fræser, før snitbreddetrinnet: markér lukkede konturer og skriv din fræserdiameter (fx 6 = en 6 mm fræser). Auto-hjørner (standard) giver huller og lommer frigang i alle hjørner og yderkonturer kun i indvendige hjørner — udvendige hjørner skæres aldrig. Spring dette trin over ved laser eller plasma.",
         "3. Snitbredde (KERFCOMP) — før G-code: skæreren fjerner et spor af materiale (snitbredden): laser ca. 0,15 mm, plasma ca. 1,2 mm, fræser hele fræserdiameteren. Værktøjsbaner skrives på laget CAM_KERF (yderkonturer +½ snitbredde, huller −½ snitbredde); dine konturer forbliver uændrede, og ny kørsel erstatter gamle baner. I studiet følger fræserens snitbredde automatisk det valgte værktøj.",
@@ -1076,7 +1076,7 @@
         "cnc"
       ],
       "steps": [
-        "Åbn en tegning med flere emner (eller klik Output / Værktøjer → Opdel emner, eller skriv SPLITPARTS / SPLIT) og slip valgfrit eksterne DXF/DWG/F2D/SVG-kundefiler direkte ind i studiet.",
+        "Åbn en tegning med flere emner (eller klik Eksport / Værktøjer → Opdel emner, eller skriv SPLITPARTS / SPLIT) og slip valgfrit eksterne DXF/DWG/F2D/SVG-kundefiler direkte ind i studiet.",
         "Gennemgå fundne emner og farvekodede tekstkoblinger på det interaktive fuldskærmskort: rul for at zoome mod markøren, træk baggrunden eller hold midterste museknap for panorering, og brug Tilpas alt / Zoom til valgt. Klik på en emnerække (eller bladr med ↑/↓) for at zoome ind på emnet med fremhævning og nærbillede af linjerne nøjagtigt som tegnet, inkl. mål, antal huller, matchede tekster og egenskaber; klik Alle emner (eller tryk Esc) for at vende tilbage til hele arket; endnu et Esc lukker Opdel emner. Tryk Mellemrum på en række for at markere den til sammenlægning, og bladr til andre rækker med Mellemrum for at tilføje dem. Ctrl+klik 2+ emner for at flette dem, klik på et tekstmærke for at omtildele det, eller slå omsluttende tegningsrammer til/fra.",
         "Under Detektion & Kunderegler justeres gruppering (Auto konturer + huller, Nærhedsgrupper, Blokreferencer eller Efter lag), lagfiltre, tekstsøgeretning og fortolkningstilstand (Smart Auto DK/EN/DE, Skilletegn eller Brugerdefineret regex) — og gem genanvendelige Kundeprofiler.",
         "Under Egenskaber & Eksport vælger du, om materiale- og antalstekst ved emnerne skal slettes helt, fjernes fra skæregeometrien og flyttes til dit valgte brugerdefinerede egenskabsfelt (gemmes i DXF $CUSTOMPROPERTY og F2D customProperties), eller flyttes til et graveringslag.",
@@ -1406,7 +1406,7 @@
     },
     "Ctrl+P": {
       "action": "Åbn dialog for Plot / vektor-PDF",
-      "context": "Output",
+      "context": "Eksport",
       "keywords": [
         "plot",
         "udskriv",
@@ -1763,7 +1763,7 @@
     "export": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Send en tegning som DWG, DXF eller SVG",
-      "summary": "Eksportér din færdige tegning som binær DWG, laserklar DXF eller skarp SVG direkte fra fanen Output.",
+      "summary": "Eksportér din færdige tegning som binær DWG, laserklar DXF eller skarp SVG direkte fra fanen Eksport.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "eksport",
@@ -1986,7 +1986,7 @@
     "nest": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Nest emner på én plade og få mindre spild",
-      "summary": "Pak emner på en plade med minimalt spild med 2D Nesting (NEST) på fanen Output, tjek udnyttelsesgraden, og eksportér en ren DXF.",
+      "summary": "Pak emner på en plade med minimalt spild med 2D Nesting (NEST) på fanen Eksport, tjek udnyttelsesgraden, og eksportér en ren DXF.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "nest",

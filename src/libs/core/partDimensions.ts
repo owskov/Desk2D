@@ -721,7 +721,9 @@ export function autoDimensionDocument(doc: CadDocument, options: AutoDimensionOp
     quality.symmetryAxes = centers.verified;
     quality.markedHoles = centers.marked;
   }
-  if (quality?.unresolved.length) warn(`${quality.unresolved.length} dimension labels need review. Inspect the preview before export.`);
+  if (quality?.unresolved.length) warn(quality.unresolved.length === 1
+    ? '1 dimension label needs review. Inspect the preview before export.'
+    : `${quality.unresolved.length} dimension labels need review. Inspect the preview before export.`);
   if (quality && warnings.length) quality.reviewRequired = true;
   if (created.length || !smart) notes.push(...styleNotes);
   let fitBounds = bbox;

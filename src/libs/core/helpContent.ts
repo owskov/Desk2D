@@ -7,6 +7,7 @@ import {
 } from './powerEditCatalog';
 import { localizeCommandMeta, type CommandMeta } from './commands';
 import {
+  getRibbonTabLabel,
   getVisibleRibbonTabs,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -1481,6 +1482,20 @@ export function getLocalizedHelpQuickTopics(lang: AppLanguage = 'en'): readonly 
   }));
 }
 
+const HELP_TAB_LIST_TABS = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'output'] as const;
+const LOCALIZED_TAB_LIST = /\((?:[^(),]+, ){4,}[^(),]+\)|（(?:[^（）、]+、){4,}[^（）、]+）/;
+
+/**
+ * The step that lists the Ribbon tabs names them as the app shows them in `lang` (getRibbonTabLabel), and only the
+ * visible ones without Preview, as adaptHelpLine does in English. A Help bundle's own list can lag behind the tab names.
+ */
+function localizeTabListStep(englishStep: string, step: string, lang: AppLanguage, showPreviewFeatures: boolean): string {
+  if (!englishStep.startsWith('Switch Ribbon tabs (')) return step;
+  const tabs = showPreviewFeatures ? HELP_TAB_LIST_TABS : getVisibleRibbonTabs(false).filter((t) => t !== 'poweredit');
+  const labels = tabs.map((t) => getRibbonTabLabel(t, lang));
+  return step.replace(LOCALIZED_TAB_LIST, (list) => (list.startsWith('（') ? `（${labels.join('、')}）` : `(${labels.join(', ')})`));
+}
+
 function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
   if (lang === 'en') return art;
   const bundle = getLoadedHelpLocale(lang);
@@ -1505,7 +1520,9 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
     title,
     summary,
     keywords: mergedKeywords,
-    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
+    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(art.steps[i], step, lang, showPreviewFeatures))
+      : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
     tips: tr.tips && art.tips && tr.tips.length === art.tips.length ? tr.tips : (tr.tips && showPreviewFeatures ? tr.tips : art.tips),
   };
 }
@@ -1536,7 +1553,8 @@ function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideo
     ...vid,
     categoryLabel: catLabel,
     title,
-    summary: tr?.summary ?? vid.summary,
+    // Films without a Help bundle entry take their summary from the UI catalog too (`video::<summary>`).
+    summary: tr?.summary ?? trUi(vid.summary, lang, 'video'),
     langNote,
     keywords: tr?.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
   };

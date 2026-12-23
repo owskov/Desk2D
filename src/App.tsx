@@ -408,7 +408,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts } from '@core/commandDisplay';
+import { drawingCounts, languageSwitchedLine } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -5608,7 +5608,7 @@ export const App: React.FC = () => {
   const handleSelectLanguage = useCallback(
     (language: AppLanguage) => {
       void loadAppLanguage(language).then(() => {
-        appendLogs([tUi('lang.switched', language)]);
+        appendLogs([languageSwitchedLine(language)]);
       });
       if (dialog === 'help') {
         void loadHelpLocale(language);
@@ -7292,7 +7292,7 @@ export const App: React.FC = () => {
       { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
-    appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);
+    appendLogs([`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`]);
   }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
   const handleUpdateConstraint = useCallback(
@@ -9053,7 +9053,7 @@ export const App: React.FC = () => {
     const hasUnsaved = Boolean(targetTab?.dirty || targetTab?.beditSession?.dirty);
     if (hasUnsaved) {
       const label = targetTab?.beditSession
-        ? `block "${targetTab.beditSession.blockName}" in "${targetTab.doc.name}"`
+        ? trFmt('block "{block}" in "{drawing}"', { block: targetTab.beditSession.blockName, drawing: targetTab.doc.name }, uiLang, 'tekstfejl')
         : `"${targetTab?.doc.name}"`;
       setConfirmRequest({
         title: trBi("Close drawing with unsaved changes?", "Luk tegning med ugemte ændringer?", uiLang),

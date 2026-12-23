@@ -107,7 +107,88 @@ export function localizeExampleCode(code: string, lang: AppLanguage): string {
 const STATIC_HISTORY_LINES: ReadonlySet<string> = new Set([
   'APPLOAD: Opened the Script Console (LISP).',
   'SCRIPT: Opened the Script Console (.scr command script).',
+  'Script console closed to show the result — your code is kept (Tools → LISP / Run Script / JS Macro).',
 ]);
+
+const TF = 'tekstfejl';
+
+// ---- Errors and notes Desk2D writes in the panel (the engines' own LISP/JS parser errors stay as written) ----
+
+/** Fixed Desk2D messages shown as a run error, also in the command history. Each is a catalog key. */
+const FIXED_ERRORS: ReadonlySet<string> = new Set([
+  'Macro failed.',
+  'Macro failed',
+  'Macro result discarded because the drawing changed.',
+  'TRACE is active: the base drawing is protected, so the macro could not move, delete or restyle it. Nothing was changed. Click "Exit Trace" (or run a macro that only adds new objects) and run it again.',
+  'Macro result was not applied: the drawing is protected or changed while it ran. Nothing was changed. Run it again.',
+  'Macro result discarded: Paper Space is active. Switch to Model Space (click "Model" or type MSPACE) and run it again.',
+  'Macro result discarded: the drawing view changed (layout or TRACE) while the macro was running. Run it again.',
+  'Macro result discarded: drawing or units changed while the macro was running.',
+  'Macro result discarded: the drawing was edited while the macro was running, so its result may be out of date. Run it again.',
+  'Macro result discarded: block definitions changed while the macro was running. Run it again.',
+  'Macro result discarded: a layer was deleted or renamed (or a new one added) while the macro ran, so the layer list it read is out of date. Run it again.',
+  'Macro result discarded: an object it changed was edited while the macro was running.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.',
+  'TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.',
+]);
+
+const LAYER_STATES = ['frozen', 'thawed', 'turned off', 'turned on'] as const;
+type LayerState = (typeof LAYER_STATES)[number];
+
+const RAN_BEFORE = / \((\d+) command\(s\) ran before the error\)$/;
+
+/** The English error the panel shows when a script stopped part-way (kept English for the history). */
+export function ranBeforeErrorText(error: string, commands: number): string {
+  return commands ? `${error} (${commands} command(s) ran before the error)` : error;
+}
+
+/** A run error in the UI language: Desk2D's own messages are translated, engine errors stay as written. */
+export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string {
+  if (lang === 'en' || !text) return text;
+  let m: RegExpExecArray | null;
+  if ((m = RAN_BEFORE.exec(text))) {
+    const n = Number(m[1]);
+    return trFmt(n === 1 ? '{error} (1 command ran before the error)' : '{error} ({count} commands ran before the error)',
+      { error: scriptErrorText(text.slice(0, m.index), lang), count: n }, lang, TF);
+  }
+  if (FIXED_ERRORS.has(text)) return trUi(text, lang, TF);
+  // LISP errors carry the line of the failing form: "Line 3: Paper Space is active (…)".
+  if ((m = /^Line (\d+): (.+)$/s.exec(text))) {
+    const inner = scriptErrorText(m[2], lang);
+    return inner === m[2] ? text : trFmt('Line {line}: {error}', { line: m[1], error: inner }, lang, TF);
+  }
+  if ((m = /^Paper Space is active \("(.*)"\): JavaScript macros change Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) and run again\.$/s.exec(text)))
+    return trFmt('Paper Space is active ("{layout}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.', { layout: m[1] }, lang, TF);
+  if ((m = /^Paper Space is active \("(.*)"\): \(command "(.*)"\) targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))
+    return trFmt('Paper Space is active ("{layout}"): (command "{command}") targets Model Space geometry. Switch to Model Space (MSPACE) first.', { layout: m[1], command: m[2] }, lang, TF);
+  if ((m = /^Paper Space is active \("(.*)"\): "(.*)" targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))
+    return trFmt('Paper Space is active ("{layout}"): "{command}" targets Model Space geometry. Switch to Model Space (MSPACE) first.', { layout: m[1], command: m[2] }, lang, TF);
+  if ((m = /^Macro result discarded: the current layer changed to "(.*)" while the macro ran, so its new objects would land on the old one\. Run it again\.$/s.exec(text)))
+    return trFmt('Macro result discarded: the current layer changed to "{layer}" while the macro ran, so its new objects would land on the old one. Run it again.', { layer: m[1] }, lang, TF);
+  if ((m = /^Macro result discarded: layer "(.*)" was (frozen|thawed|turned off|turned on) while the macro ran, which changes the objects it could see\. Run it again\.$/s.exec(text)))
+    return trFmt(`Macro result discarded: layer "{layer}" was ${m[2]} while the macro ran, which changes the objects it could see. Run it again.`, { layer: m[1] }, lang, TF);
+  if ((m = /^(.*): (Paper Space is active\. Switch to Model Space(?: \(MSPACE\))? first\.)$/s.exec(text)) && /^(entdel|entmod|entmake|entmakex)$/.test(m[1]))
+    return `${m[1]}: ${trUi(m[2], lang, TF)}`;
+  return text;
+}
+
+/** Why a read-only macro's output may be stale, from the English discard reason. */
+export function staleNoteText(why: string, lang: AppLanguage = 'en'): string {
+  let note: string;
+  if (/Paper Space|view changed/.test(why)) note = trUi('the view changed to a layout while the macro ran', lang, TF);
+  else if (/current layer/.test(why)) note = trUi('the current layer changed while the macro ran', lang, TF);
+  else {
+    const layer = /layer "([^"]+)" was (frozen|thawed|turned off|turned on)/.exec(why);
+    if (layer && (LAYER_STATES as readonly string[]).includes(layer[2]))
+      note = trFmt(`layer "{layer}" was ${layer[2] as LayerState} while the macro ran`, { layer: layer[1] }, lang, TF);
+    else if (/layer/.test(why)) note = trUi('the layers changed while the macro ran', lang, TF);
+    else note = trUi('the drawing changed while the macro ran', lang, TF);
+  }
+  return trFmt('Note: {note} — these values may be out of date. Run it again to refresh them.', { note }, lang, TF);
+}
+
+const RUN_LABELS = ['Run Script', 'Run LISP', 'Run JavaScript'] as const;
 
 /** Parses the English text of `drawingDiffText` back into counts; null when it is not exactly such a text. */
 function parseDrawingDiff(text: string): DrawingDiffCounts | null {
@@ -127,7 +208,7 @@ function parseDrawingDiff(text: string): DrawingDiffCounts | null {
 /** A Scripts console history line in the UI language, or null when the line is not one of them. */
 export function scriptHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
-  if (STATIC_HISTORY_LINES.has(line)) return trUi(line, lang);
+  if (STATIC_HISTORY_LINES.has(line)) return trUi(line, lang, TF);
   let m: RegExpExecArray | null;
   if ((m = /^Script finished: (\d+) commands?, (.+)\.$/.exec(line))) {
     const d = parseDrawingDiff(m[2]);
@@ -141,5 +222,10 @@ export function scriptHistoryLine(line: string, lang: AppLanguage): string | nul
     return newCommandsReadyText(m[1].split(', '), lang);
   }
   if ((m = /^Startup copy "(.+)" updated\.$/.exec(line))) return trFmt('Startup copy "{name}" updated.', { name: m[1] }, lang);
+  // "Run LISP: <error>" (the panel's run button) and "Script stopped: <error>".
+  if ((m = /^(Run Script|Run LISP|Run JavaScript): (.+)$/s.exec(line)) && (RUN_LABELS as readonly string[]).includes(m[1]))
+    return `${trUi(m[1], lang)}: ${scriptErrorText(m[2], lang)}`;
+  if ((m = /^Script stopped: (.+)$/s.exec(line))) return trFmt('Script stopped: {error}', { error: scriptErrorText(m[1], lang) }, lang, TF);
+  if (FIXED_ERRORS.has(line) && line.startsWith('TRACE mode active')) return trUi(line, lang, TF);
   return null;
 }

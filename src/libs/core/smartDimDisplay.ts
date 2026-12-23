@@ -54,6 +54,7 @@ export const SMARTDIM_NOTE_TEMPLATES: readonly string[] = [
   'Partly selected. Counts and positions cover the selection only. Include the outline and all holes to verify symmetry.',
   'Duplicate edges or circles counted once. Check overlaps with OVERKILL.',
   'Hidden or non-printing dimensions were preserved. Check which measurements will appear on the sheet.',
+  '{count} dimension label needs review. Inspect the preview before export.',
   '{count} dimension labels need review. Inspect the preview before export.',
   'The other dimensions are already in the drawing.',
   'The drawing already has these dimensions — nothing added.',

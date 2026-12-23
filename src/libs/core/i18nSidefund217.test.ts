@@ -96,7 +96,8 @@ describe('B2 LINE and ZOOM prompts', () => {
 
   it('keeps the existing Danish prompt wording', () => {
     expect(commandPrompt({ prompt: 'LINE Specify next point or [Close/Undo]:' }, 'da')).toBe('LINE Angiv næste punkt eller [Close/Undo]:');
-    expect(commandPrompt({ prompt: 'ZOOM WINDOW Specify first corner:' }, 'da')).toBe('ZOOM WINDOW Angiv første hjørne:');
+    // #327 punkt 16: the English mode word WINDOW is now translated, like FILLET's "(R=10)".
+    expect(commandPrompt({ prompt: 'ZOOM WINDOW Specify first corner:' }, 'da')).toBe('ZOOM (Vindue) Angiv første hjørne:');
   });
 
   it('translates "Invalid input" and the ZOOM/LINE history lines without touching the user input', () => {
