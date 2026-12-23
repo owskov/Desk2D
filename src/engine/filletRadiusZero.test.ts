@@ -72,6 +72,37 @@ describe('B1: FILLET R=0 on an already rounded corner between two loose lines', 
     expect(v.p2).toEqual({ x: 630, y: 150 });
   });
 
+  it('also removes older fillet arcs of the same corner left behind by an earlier re-round (UT r1 N2)', () => {
+    // R=10, then R=20 on the same corner leaves the R=10 arc behind (R>0 behaviour, unchanged); R=0 removes both.
+    const r10 = filletLines(cornerDoc(10), 10).doc;
+    const r20 = filletLines(r10, 20).doc;
+    expect(arcs(r20)).toHaveLength(2);
+    const { result, doc } = filletLines(r20, 0);
+    expect(result.logs).toEqual(['FILLET: Sharp corner created.']);
+    expect(arcs(doc)).toHaveLength(0);
+    const [h, v] = lines(doc);
+    expect(h.p2).toEqual({ x: 630, y: 150 });
+    expect(v.p2).toEqual({ x: 630, y: 150 });
+
+    const thrice = filletLines(filletLines(filletLines(cornerDoc(10), 10).doc, 30).doc, 5).doc;
+    expect(arcs(thrice)).toHaveLength(3);
+    expect(arcs(filletLines(thrice, 0).doc)).toHaveLength(0);
+  });
+
+  it('keeps a remembered fillet arc of another corner of the same lines', () => {
+    const rounded = filletLines(cornerDoc(25), 25).doc;
+    // Move the remembered corner away: the arc is no longer this corner's fillet.
+    const moved = {
+      ...rounded,
+      entities: rounded.entities.map((e) =>
+        e.type === 'arc' && e.filletMemory
+          ? { ...e, center: { x: 900, y: 900 }, filletMemory: { ...e.filletMemory, corner: { x: 925, y: 925 } } }
+          : e,
+      ),
+    };
+    expect(arcs(filletLines(moved, 0).doc)).toHaveLength(1);
+  });
+
   it('keeps an arc that is not the fillet of the picked corner', () => {
     const doc0 = cornerDoc(0);
     doc0.entities = [

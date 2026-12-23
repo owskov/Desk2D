@@ -117,7 +117,7 @@ import {
   scaleEntity,
   smartChamferTwoLines,
   smartFilletTwoLines,
-  findCornerFilletArc,
+  findCornerFilletArcs,
   SnapResult,
   findStretchAffectedIds,
   stretchEntity,
@@ -4494,17 +4494,19 @@ export function handleCommandPoint(
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
-        // R=0 on a corner that is already rounded (AutoCAD): the old tangent fillet arc goes with the sharp corner.
-        const oldFilletArcId = res.arc
-          ? undefined
-          : findCornerFilletArc(
-              doc,
-              first,
-              hit,
-              (arc) =>
-                !isEntityLocked(arc, doc) &&
-                !(doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(arc.id)),
-            )?.id;
+        // R=0 on a corner that is already rounded (AutoCAD): the old fillet arc(s) of that corner go with the sharp corner.
+        const oldFilletArcIds = new Set(
+          res.arc
+            ? []
+            : findCornerFilletArcs(
+                doc,
+                first,
+                hit,
+                (arc) =>
+                  !isEntityLocked(arc, doc) &&
+                  !(doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(arc.id)),
+              ).map((arc) => arc.id),
+        );
         const applyFilletBase = (d: CadDocument): CadDocument => {
           const beforeFirst = d.entities.find((e): e is LineEntity => e.id === first.id && e.type === 'line');
           const beforeSecond = d.entities.find((e): e is LineEntity => e.id === hit.id && e.type === 'line');
@@ -4515,14 +4517,17 @@ export function handleCommandPoint(
           if (beforeSecond) {
             prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeSecond, res.line2, resolvePairFast);
           }
-          if (oldFilletArcId && prunedDoc.constraints) {
-            prunedDoc = { ...prunedDoc, constraints: prunedDoc.constraints.filter((c) => !c.entityIds.includes(oldFilletArcId)) };
+          if (oldFilletArcIds.size > 0 && prunedDoc.constraints) {
+            prunedDoc = {
+              ...prunedDoc,
+              constraints: prunedDoc.constraints.filter((c) => !c.entityIds.some((id) => oldFilletArcIds.has(id))),
+            };
           }
           return {
             ...prunedDoc,
             entities: [
               ...prunedDoc.entities
-                .filter((e) => e.id !== oldFilletArcId)
+                .filter((e) => !oldFilletArcIds.has(e.id))
                 .map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
               ...(res.arc ? [res.arc] : []),
             ],

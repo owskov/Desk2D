@@ -344,48 +344,58 @@ export function smartFilletTwoLines(
 }
 
 /**
- * FILLET R=0 on a corner that is already rounded (AutoCAD convention): finds the old fillet arc between two
- * loose lines so it can be removed when the lines are extended to their sharp corner. The arc must start at
- * the end of one line and finish at the end of the other — the ends nearest the corner — and be tangent to
- * both. Arcs drawn elsewhere, imported fillets without memory included, are matched by geometry alone, so a
- * fillet whose lines were later moved away is left alone. `canRemove` lets the caller skip locked or anchored
- * arcs.
+ * FILLET R=0 on a corner that is already rounded (AutoCAD convention): finds the old fillet arcs between two
+ * loose lines so they can be removed when the lines are extended to their sharp corner.
+ * - By geometry: an arc that starts at the end of one line and finishes at the end of the other — the ends
+ *   nearest the corner — and is tangent to both. This also finds imported fillets without memory.
+ * - By memory: an arc that FILLET made between exactly these two lines at this corner (filletMemory), also
+ *   when a later FILLET with another radius left it behind.
+ * A fillet whose lines were moved to another corner is left alone. `canRemove` lets the caller skip locked or
+ * anchored arcs.
  */
-export function findCornerFilletArc(
+export function findCornerFilletArcs(
   doc: CadDocument,
   l1: LineEntity,
   l2: LineEntity,
   canRemove: (arc: ArcEntity) => boolean = () => true,
-): ArcEntity | undefined {
+): ArcEntity[] {
   const hit = intersectInfiniteLines(l1.p1, l1.p2, l2.p1, l2.p2);
-  if (!hit) return undefined;
+  if (!hit) return [];
   const corner = hit.point;
   const nearEnd = (l: LineEntity) => (dist(l.p1, corner) <= dist(l.p2, corner) ? l.p1 : l.p2);
   const end1 = nearEnd(l1);
   const end2 = nearEnd(l2);
-  if (dist(end1, corner) <= 1e-9 || dist(end2, corner) <= 1e-9) return undefined;
+  const linesOpen = dist(end1, corner) > 1e-9 && dist(end2, corner) > 1e-9;
   const dir = (l: LineEntity) => {
     const len = dist(l.p1, l.p2);
     return len > 1e-12 ? { x: (l.p2.x - l.p1.x) / len, y: (l.p2.y - l.p1.y) / len } : null;
   };
   const d1 = dir(l1);
   const d2 = dir(l2);
-  if (!d1 || !d2) return undefined;
+  if (!d1 || !d2) return [];
   // Tangent at an arc end point = the radius there is perpendicular to the line.
   const tangentAt = (arc: { center: Point2D; radius: number }, p: Point2D, d: { x: number; y: number }) =>
     Math.abs(((p.x - arc.center.x) * d.x + (p.y - arc.center.y) * d.y) / arc.radius) <= 1e-4;
+  const cornerTol = Math.max(1e-6, (dist(end1, corner) + dist(end2, corner)) * 1e-6);
+  const found: ArcEntity[] = [];
   for (const e of doc.entities) {
     if (e.type !== 'arc' || e.id === l1.id || e.id === l2.id || !(e.radius > 0)) continue;
-    const tol = Math.max(1e-6, e.radius * 1e-6);
-    const { start, end } = arcEndpoints(e);
-    const forward = dist(start, end1) <= tol && dist(end, end2) <= tol;
-    const backward = dist(start, end2) <= tol && dist(end, end1) <= tol;
-    if (!forward && !backward) continue;
-    if (!tangentAt(e, end1, d1) || !tangentAt(e, end2, d2)) continue;
-    if (!canRemove(e)) continue;
-    return e;
+    const mem = e.filletMemory;
+    const remembered =
+      mem?.kind === 'fillet' &&
+      ((mem.line1Id === l1.id && mem.line2Id === l2.id) || (mem.line1Id === l2.id && mem.line2Id === l1.id)) &&
+      dist(mem.corner, corner) <= cornerTol;
+    let joins = false;
+    if (!remembered && linesOpen) {
+      const tol = Math.max(1e-6, e.radius * 1e-6);
+      const { start, end } = arcEndpoints(e);
+      const forward = dist(start, end1) <= tol && dist(end, end2) <= tol;
+      const backward = dist(start, end2) <= tol && dist(end, end1) <= tol;
+      joins = (forward || backward) && tangentAt(e, end1, d1) && tangentAt(e, end2, d2);
+    }
+    if ((remembered || joins) && canRemove(e)) found.push(e);
   }
-  return undefined;
+  return found;
 }
 
 /**

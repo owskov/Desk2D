@@ -73,7 +73,24 @@ export default {
           assert(JSON.stringify(undone.entities) === JSON.stringify(rounded.entities), 'One Undo must restore the rounded corner');
           await key('Control+y');
           assert(arcs(await getActiveDoc(page)).length === 0, 'Redo must make the corner sharp again');
-          return 'Rounded at R=15, sharp again at R=0 with the old arc removed; one Undo restores the arc, Redo removes it';
+          // Re-round the same corner (R=15 -> R=25 keeps the R=15 arc: R>0 behaviour, unchanged), then R=0 removes both.
+          await key('Control+z');
+          await startFillet();
+          await setRadius(25);
+          await click(30, 60);
+          await click(100, 10);
+          await key('Escape');
+          assert(arcs(await getActiveDoc(page)).length === 2, 'Re-round at R=25 should leave two arcs at the corner');
+          await startFillet();
+          await chip(/R=0/i);
+          await click(30, 60);
+          await click(100, 10);
+          await key('Escape');
+          const clean = await getActiveDoc(page);
+          assert(arcs(clean).length === 0, 'R=0 after a re-round must remove every old arc of that corner');
+          const [h2, v2] = clean.entities.filter((e) => e.type === 'line');
+          assert(near(h2.p2, 100, 60) && near(v2.p2, 100, 60), 'Lines must meet at the sharp corner after the re-round');
+          return 'Rounded at R=15, sharp again at R=0 with the old arc removed; one Undo restores the arc, Redo removes it; after a re-round to R=25, R=0 removes both arcs';
         });
 
         await ctx.recordStep('FILLET R=0 on polyline', 'Ribbon > Home > Fillet > Polyline', `Verb-first, mouse, ${viewport.width}`, async () => {
