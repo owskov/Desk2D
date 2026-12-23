@@ -34,6 +34,8 @@ export interface ScriptAiMeta {
   explanation: string;
   risks: Array<{ id: string; detail: string }>;
   otherLanguage?: string;
+  /** The language the user asked in, when the AI answered in this tab's language instead. */
+  movedFrom?: ScriptLang;
   fixedError?: boolean;
   /** Shown as a suggestion, not run yet. */
   pending: boolean;
@@ -182,6 +184,8 @@ export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; he
     run: 'Run JavaScript',
   },
 };
+
+const RUN_LABEL_DA: Record<ScriptLang, string> = { scr: 'Kør script', lisp: 'Kør LISP', js: 'Kør JavaScript' };
 
 export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: string }>> = {
   scr: [
@@ -897,8 +901,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           </label>
           <span className="prop-hint" data-testid="script-selection-info">
             {selCount
-              ? `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`
-              : 'Nothing selected (select objects first if the code should work on them).'}
+              ? trBi(
+                  `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`,
+                  `${selCount} valgt${selCount === 1 ? '' : 'e'} objekt${selCount === 1 ? '' : 'er'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'bruges af MOVE/ERASE …'}`,
+                  uiLang,
+                )
+              : trBi('Nothing selected (select objects first if the code should work on them).', 'Intet valgt (vælg objekter først, hvis koden skal arbejde på dem).', uiLang)}
           </span>
         </div>
         <div className="mini-row">
@@ -912,7 +920,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               : 'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.'}
             onClick={run}
           >
-            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : info.run}
+            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : trBi(info.run, RUN_LABEL_DA[lang], uiLang)}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>

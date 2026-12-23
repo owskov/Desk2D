@@ -160,8 +160,19 @@ export interface ScriptDraft {
   lang: ScriptAssistLang;
   code: string;
   explanation: string;
-  /** The model labelled its code block with another language (e.g. JavaScript for a LISP request). */
+  /** The model labelled its code block with a language Desk2D does not know, but the code looks runnable. */
   otherLanguage?: string;
+  /** The model answered in another script language Desk2D runs; `lang` is that language, this is the one asked for. */
+  movedFrom?: ScriptAssistLang;
+}
+
+/** Rough check that an unlabelled answer is code in `lang` and not a question or a refusal in prose. */
+export function looksLikeScript(text: string, lang: ScriptAssistLang): boolean {
+  const body = text.trim();
+  if (!body) return false;
+  if (lang === 'lisp') return /^[(;]/.test(body);
+  if (lang === 'js') return /\bcad\s*\.\s*\w+\s*\(|\bconsole\.log\s*\(|=>|^\s*(?:const|let|var|for|if|function|await)\b[^\n]*[;{(=]/m.test(body);
+  return body.split('\n').some((l) => /^\s*[_.'-]*[A-Z][A-Z0-9_-]+(?:\s|$)/.test(l) || /^\s*[_.'-]*[A-Za-z][\w-]*\s+-?\d+(?:\.\d+)?,\s*-?\d/.test(l));
 }
 
 const FENCE_ALIASES: Record<string, ScriptAssistLang> = {
@@ -186,17 +197,25 @@ export function parseScriptDraft(content: string, lang: ScriptAssistLang): Scrip
   } else {
     code = text;
     explanation = '';
+    // No code block and no code: the AI asked a question or declined. Show its words, never as a script.
+    if (text.trim() && !looksLikeScript(text, lang)) throw new ScriptAssistError('no-script', clip(text.replace(/\s+/g, ' ').trim(), 400));
   }
   code = code.replace(/^\n+/, '').replace(/\s+$/, '');
   if (!code.trim()) throw new ScriptAssistError('empty', 'The AI answer did not contain a script.');
   explanation = clip(explanation.replace(/\s+/g, ' '), 400);
   // Vendor-prefixed tags ("auto…") name the same languages.
   const tagged = tag ? FENCE_ALIASES[tag] ?? FENCE_ALIASES[tag.replace(/^auto/, '')] : undefined;
+  const plain = !tag || ['text', 'txt', 'plain', 'plaintext'].includes(tag);
+  if (tagged && tagged !== lang) {
+    // Code in another language the console runs: it belongs in that tab, not in this one.
+    return { lang: tagged, code: code + '\n', explanation, movedFrom: lang };
+  }
+  if (!tagged && !plain && !looksLikeScript(code, lang)) throw new ScriptAssistError('wrong-language', tag);
   return {
     lang,
     code: code + '\n',
     explanation,
-    ...(tag && tagged !== lang && !['text', 'txt', 'plain', 'plaintext'].includes(tag) ? { otherLanguage: tag } : {}),
+    ...(!tagged && !plain ? { otherLanguage: tag } : {}),
   };
 }
 
@@ -225,6 +244,7 @@ function classifyCommand(name: string, rest: string, risks: ScriptRisk[]) {
   if (FILE_COMMANDS.has(cmd)) pushOnce(risks, { id: 'files', detail: cmd });
   else if (UNDO_COMMANDS.has(cmd)) pushOnce(risks, { id: 'undo', detail: cmd });
   else if ((cmd === 'ERASE' || cmd === 'E' || cmd === 'DELETE') && /\bALL\b/i.test(rest)) pushOnce(risks, { id: 'erase-all', detail: cmd + ' ALL' });
+  else if (cmd === 'ERASE' || cmd === 'E' || cmd === 'DELETE') pushOnce(risks, { id: 'deletes', detail: cmd });
 }
 
 /**
@@ -263,7 +283,9 @@ export function isLocalEndpoint(baseUrl: string): boolean {
   }
 }
 
-export type ScriptAssistErrorCode = 'not-local' | 'no-model' | 'unreachable' | 'denied' | 'model-missing' | 'empty' | 'cancelled' | 'other';
+export type ScriptAssistErrorCode =
+  | 'not-local' | 'no-model' | 'unreachable' | 'denied' | 'model-missing' | 'not-ai'
+  | 'empty' | 'no-script' | 'wrong-language' | 'cancelled' | 'other';
 
 export class ScriptAssistError extends Error {
   constructor(readonly code: ScriptAssistErrorCode, message: string) {
@@ -280,6 +302,10 @@ export function classifyScriptAssistError(err: unknown): ScriptAssistError {
   if (/HTTP 404\b|model .*not found|not found.*model|no such model/i.test(message)) return new ScriptAssistError('model-missing', message);
   if (/Failed to fetch|NetworkError|ECONNREFUSED|Load failed|fetch failed|Content Security Policy/i.test(message)) {
     return new ScriptAssistError('unreachable', message);
+  }
+  // A web page or other non-JSON reply: something answers at the address, but it is not an AI server.
+  if (err instanceof SyntaxError || /not valid JSON|Unexpected token|Unexpected end of JSON|JSON\.parse/i.test(message)) {
+    return new ScriptAssistError('not-ai', message);
   }
   return new ScriptAssistError('other', message);
 }

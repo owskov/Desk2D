@@ -182,6 +182,52 @@ async function runAiScriptWorkflow(ctx) {
             'Unexpected JS or console error: ' + guards.telemetry.consoleErrors.join(' | '));
           return 'Selection described to the AI; numbering macro ran as one undo step; Danish labels';
         });
+
+        await recordStep(`AI Script answers ${viewport.width}`, 'AISCRIPT > question / other language / selected MOVE', 'No prose in the editor; right tab; pickfirst + explicit selection', async () => {
+          // A question instead of a script is shown as the AI's words, never as a runnable suggestion.
+          await id('script-lang-lisp').click();
+          const editorBefore = await id('script-editor').inputValue();
+          answer = () => 'I am not sure what to draw from that description. Could you say which shapes, sizes and positions you want?';
+          await id('script-ai-request').fill('Do what the texts say');
+          await id('script-ai-generate').click();
+          await id('script-ai-error').filter({ hasText: /did not write a script.*Could you say which shapes/ }).waitFor();
+          assert(await id('script-ai-proposal').count() === 0, 'Prose answer shown as a suggestion');
+          assert(await id('script-editor').inputValue() === editorBefore, 'Prose answer put into the editor');
+          await id('script-ai-change').click();
+          assert(await id('script-ai-request').evaluate((el) => el === document.activeElement), 'Change description does not focus the description');
+          // JavaScript asked for in the LISP tab goes to the JavaScript tab and runs there.
+          answer = () => 'Numbering needs a loop, so this is JavaScript.\n```javascript\ncad.log("moved tab");\n```';
+          await id('script-ai-request').fill('Number the holes');
+          await id('script-ai-generate').click();
+          await id('script-ai-moved').filter({ hasText: /wrote JavaScript instead of LISP/ }).waitFor();
+          assert(await id('script-lang-js').getAttribute('aria-selected') === 'true', 'JS answer not moved to the JS tab');
+          await id('script-ai-run').click();
+          await id('script-output').filter({ hasText: /moved tab/ }).waitFor();
+          // Objects selected first + the usual (command "MOVE" (ssget "I") "" …) form moves them as one undo step.
+          await page.locator('[data-testid="cad-scene-canvas"], canvas.cad-canvas').first().click({ position: { x: 20, y: 20 } });
+          await page.keyboard.press('Control+a');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length > 0);
+          await page.locator('[data-ribbon-cmd="AISCRIPT"]').click();
+          await id('script-lang-lisp').click();
+          answer = () => 'Moves the selected objects 50 to the right.\n```lisp\n(command "MOVE" (ssget "I") "" (list 0 0) (list 50 0))\n(princ)\n```';
+          await id('script-ai-request').fill('Move the selected objects 50 mm to the right');
+          await id('script-ai-generate').click();
+          await id('script-ai-proposal').waitFor();
+          const before = await summary(page);
+          await id('script-ai-run').click();
+          await id('script-output').filter({ hasText: /LISP finished/ }).waitFor();
+          const after = await summary(page);
+          assert(!/Invalid input/.test(await id('script-output').innerText()), 'MOVE with the selection failed');
+          assert(after.entityCount === before.entityCount && after.undoDepth === before.undoDepth + 1, 'MOVE not one undo step');
+          // A failed AI run leaves the keyboard on "Send error to AI" (Ctrl+Z then undoes the drawing).
+          answer = () => '```lisp\n(command "CIRCLE" (list 0 0) (no-such-fn))\n```';
+          await id('script-ai-request').fill('A hole');
+          await id('script-ai-generate').click();
+          await id('script-ai-run').click();
+          await id('script-ai-fixbox').waitFor();
+          await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-fix', null, { timeout: 3000 });
+          return 'Question shown as the AI answer with Change description; JS answer moved to its tab; selected MOVE works; focus on Send error';
+        });
       } finally { await context.close(); }
     }
   } finally { await server.close(); }

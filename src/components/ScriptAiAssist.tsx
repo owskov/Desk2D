@@ -54,6 +54,8 @@ const DESCRIBE_LABEL: Record<ScriptLang, [string, string]> = {
   js: ['Describe what the JavaScript macro should do', 'Beskriv, hvad JavaScript-makroen skal gøre'],
 };
 const CODE_NAME: Record<ScriptLang, string> = { scr: '.scr', lisp: 'LISP', js: 'JavaScript' };
+/** Problems with the AI's answer, not with the connection: the fix is a better description, not AI settings. */
+const ANSWER_ERRORS = new Set<ScriptAssistErrorCode>(['empty', 'no-script', 'wrong-language']);
 const PLACEHOLDER: Record<ScriptLang, [string, string]> = {
   scr: ['e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges', 'fx Tegn et rektangel på 200 × 100 i 0,0 med et Ø20-hul i hvert hjørne, 15 fra kanterne'],
   lisp: ['e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click', 'fx Lav en kommando HULLER, der tegner 8 huller Ø10 på en cirkel med radius 60'],
@@ -117,6 +119,8 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const jobRef = useRef(0);
   const requestRef = useRef<HTMLTextAreaElement>(null);
   const setupRef = useRef<HTMLSelectElement>(null);
+  const proposalRef = useRef<HTMLDivElement>(null);
+  const fixRef = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -189,6 +193,15 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
         return t('Choose a model in AI settings.', 'Vælg en model under AI-indstillinger.');
       case 'empty':
         return t('The AI answered without a script. Describe the task a little more precisely and try again.', 'AI\'en svarede uden et script. Beskriv opgaven lidt mere præcist, og prøv igen.');
+      case 'no-script':
+        return t(`The AI did not write a script. It answered: "${message}" Add the missing details to your description, then click Write script.`,
+          `AI'en skrev ikke et script. Den svarede: "${message}" Tilføj det, der mangler, i din beskrivelse, og klik så på Skriv script.`);
+      case 'wrong-language':
+        return t(`The AI wrote ${message || 'another language'} code, which Desk2D cannot run. Try again, or add "in ${CODE_NAME[lang]}" to your description.`,
+          `AI'en skrev kode i ${message || 'et andet sprog'}, som Desk2D ikke kan køre. Prøv igen, eller skriv "i ${CODE_NAME[lang]}" i din beskrivelse.`);
+      case 'not-ai':
+        return t(`Something answered at ${settings.baseUrl}, but it is not an AI server (it sent a web page or other data). Check the address in AI settings.`,
+          `Noget svarede på ${settings.baseUrl}, men det er ikke en AI-server (den sendte en webside eller andre data). Kontrollér adressen under AI-indstillinger.`);
       default:
         return t(`The AI could not write the script: ${message}`, `AI'en kunne ikke skrive scriptet: ${message}`);
     }
@@ -227,11 +240,13 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     })
       .then((draft) => {
         if (!mounted.current || job !== jobRef.current) return;
-        props.onProposal(target, draft.code, {
+        // An answer in another console language goes to that tab, so Run uses the right interpreter.
+        props.onProposal(draft.lang, draft.code, {
           request: text,
           explanation: draft.explanation,
-          risks: scanScriptRisks(draft.code, target),
+          risks: scanScriptRisks(draft.code, draft.lang),
           ...(draft.otherLanguage ? { otherLanguage: draft.otherLanguage } : {}),
+          ...(draft.movedFrom ? { movedFrom: draft.movedFrom } : {}),
           fixedError: Boolean(retry),
         });
       })
@@ -274,7 +289,13 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       .then((ids) => {
         if (!mounted.current) return;
         setModels(ids);
-        const has = ids.includes(settings.model.trim());
+        let has = ids.includes(settings.model.trim());
+        if (!has && ids.length === 1) {
+          setSettings((s) => ({ ...s, model: ids[0] }));
+          has = true;
+          setProbe({ ok: true, text: t(`Connected. Model "${ids[0]}" selected. Click Save.`, `Forbundet. Modellen "${ids[0]}" er valgt. Klik på Gem.`) });
+          return;
+        }
         setProbe({
           ok: true,
           text: !ids.length
@@ -308,6 +329,16 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
 
   const ai = buffer.ai;
   const showFix = Boolean(ai && props.lastError && props.lastError.lang === lang && !ai.pending && !busyAi);
+  // A new suggestion: bring the card (and the code right below it) into view.
+  const pendingKey = ai?.pending ? `${lang}:${buffer.code.length}:${ai.explanation}` : '';
+  useEffect(() => {
+    if (pendingKey) requestAnimationFrame(() => proposalRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' }));
+  }, [pendingKey]);
+  // A failed AI run: the next useful key is Enter on "Send error to AI" (Ctrl+Z then undoes the drawing, not the text).
+  const failKey = showFix ? props.lastError!.message : '';
+  useEffect(() => {
+    if (failKey) requestAnimationFrame(() => fixRef.current?.focus({ preventScroll: false }));
+  }, [failKey]);
   const chip = `${presetLabel(settings.preset, da)} · ${settings.model}`;
   const modelListId = `script-ai-models-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -414,17 +445,30 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
             <div role="alert" className="script-ai-error" data-testid="script-ai-error">
               <span>{describeError(error.code, error.message)}</span>
               <span className="mini-row script-ai-buttons">
+                {ANSWER_ERRORS.has(error.code) && (
+                  <button type="button" className="mini-btn accent" data-testid="script-ai-change" onClick={() => {
+                    setError(null);
+                    const ta = requestRef.current;
+                    ta?.focus({ preventScroll: true });
+                    ta?.setSelectionRange(ta.value.length, ta.value.length);
+                  }}>{t('Change description', 'Ret beskrivelsen')}</button>
+                )}
                 <button type="button" className="mini-btn" onClick={() => generate()}>{t('Try again', 'Prøv igen')}</button>
-                <button type="button" className="mini-btn" onClick={() => setSetupOpen(true)}>{t('AI settings', 'AI-indstillinger')}</button>
+                {!ANSWER_ERRORS.has(error.code) && (
+                  <button type="button" className="mini-btn" onClick={() => setSetupOpen(true)}>{t('AI settings', 'AI-indstillinger')}</button>
+                )}
               </span>
             </div>
           )}
         </div>
       )}
       {ai?.pending && (
-        <div className="script-ai-proposal" data-testid="script-ai-proposal" role="region" aria-label={t('AI suggestion', 'AI-forslag')}>
+        <div ref={proposalRef} className="script-ai-proposal" data-testid="script-ai-proposal" role="region" aria-label={t('AI suggestion', 'AI-forslag')}>
           <strong>{ai.fixedError ? t('Corrected AI suggestion in the editor below', 'Rettet AI-forslag i editoren herunder') : t('AI suggestion in the editor below', 'AI-forslag i editoren herunder')}</strong>
           {ai.explanation && <p className="script-ai-explain" data-testid="script-ai-explanation">{ai.explanation}</p>}
+          {ai.movedFrom && (
+            <p className="script-ai-warn" data-testid="script-ai-moved">{t(`The AI wrote ${CODE_NAME[lang]} instead of ${CODE_NAME[ai.movedFrom]}, so the suggestion is in the ${CODE_NAME[lang]} tab.`, `AI'en skrev ${CODE_NAME[lang]} i stedet for ${CODE_NAME[ai.movedFrom]}, så forslaget står under fanen ${CODE_NAME[lang]}.`)}</p>
+          )}
           {ai.otherLanguage && (
             <p className="script-ai-warn">{t(`The AI labelled the code as "${ai.otherLanguage}". Check that it is ${CODE_NAME[lang]} code.`, `AI'en mærkede koden som "${ai.otherLanguage}". Kontrollér, at det er ${CODE_NAME[lang]}-kode.`)}</p>
           )}
@@ -444,7 +488,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       {showFix && (
         <div className="script-ai-fix" role="alert" data-testid="script-ai-fixbox">
           <span>{t('The AI script stopped with an error (see the result below).', 'AI-scriptet stoppede med en fejl (se resultatet herunder).')}</span>
-          <button type="button" className="mini-btn accent" data-testid="script-ai-fix" disabled={busyAi}
+          <button ref={fixRef} type="button" className="mini-btn accent" data-testid="script-ai-fix" disabled={busyAi}
             onClick={() => {
               setExpanded(true);
               generate({ code: buffer.code, error: props.lastError!.message });

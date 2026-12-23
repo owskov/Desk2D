@@ -117,6 +117,8 @@ describe('AI script help: request to the provider', () => {
     expect(classifyScriptAssistError(new TypeError('Failed to fetch')).code).toBe('unreachable');
     expect(classifyScriptAssistError(new Error('AI endpoint HTTP 401: no')).code).toBe('denied');
     expect(classifyScriptAssistError(new DOMException('aborted', 'AbortError')).code).toBe('cancelled');
+    // A web page at the address (e.g. the wrong port) is not an AI server.
+    expect(classifyScriptAssistError(new SyntaxError('Unexpected token \'<\', "<!doctype "... is not valid JSON')).code).toBe('not-ai');
     await expect(requestScriptDraft({
       settings: { baseUrl: 'http://127.0.0.1:11434/v1', model: ' ' },
       lang: 'lisp', request: 'x', context: buildScriptAssistContext(createBlankDocument('x'), new Set()), fetchImpl,
@@ -148,14 +150,36 @@ describe('AI script help: reading the answer', () => {
     expect(d).toEqual({ lang: 'lisp', code: '(princ "ok")\n', explanation: 'Numbers the selected circles. Done.' });
   });
 
-  it('accepts an answer without fences or without a closing fence, and flags another language', () => {
+  it('accepts an answer without fences or without a closing fence', () => {
     expect(parseScriptDraft('CIRCLE 0,0 5', 'scr').code).toBe('CIRCLE 0,0 5\n');
+    expect(parseScriptDraft('(command "LINE" (list 0 0) (list 5 0) "")', 'lisp').code).toContain('LINE');
+    expect(parseScriptDraft('for (let i = 0; i < 3; i++) cad.addCircle(i * 10, 0, 2);', 'js').code).toContain('addCircle');
     expect(parseScriptDraft('Here:\n```javascript\ncad.log(1);', 'js')).toMatchObject({ code: 'cad.log(1);\n', explanation: 'Here:' });
-    expect(parseScriptDraft('```js\ncad.log(1)\n```', 'lisp').otherLanguage).toBe('js');
     expect(parseScriptDraft('```\n(princ)\n```', 'lisp').otherLanguage).toBeUndefined();
     // Vendor-prefixed fence tags count as the same language.
-    expect(parseScriptDraft('```' + 'Auto' + 'LISP\n(princ)\n```', 'lisp').otherLanguage).toBeUndefined();
-    expect(parseScriptDraft('```' + 'auto' + 'cad\nLINE 0,0 1,0\n```', 'lisp').otherLanguage).toBe('auto' + 'cad');
+    expect(parseScriptDraft('```' + 'Auto' + 'LISP\n(princ)\n```', 'lisp')).toMatchObject({ lang: 'lisp' });
+  });
+
+  it('a question or refusal in prose is shown as the AI answer, never put in the editor as a script', () => {
+    for (const lang of ['scr', 'lisp', 'js'] as const) {
+      let err: unknown;
+      try {
+        parseScriptDraft('I am not sure what to draw from that description. Could you say which shapes, sizes and positions you want?', lang);
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toMatchObject({ code: 'no-script', message: expect.stringContaining('Could you say which shapes') });
+    }
+    expect(() => parseScriptDraft('Jeg kan ikke gemme eller eksportere filer.', 'scr')).toThrowError(expect.objectContaining({ code: 'no-script' }));
+  });
+
+  it('code in another console language moves to that tab; code Desk2D cannot run is refused', () => {
+    expect(parseScriptDraft('Numbers them.\n```javascript\ncad.log(1)\n```', 'lisp')).toMatchObject({ lang: 'js', movedFrom: 'lisp', code: 'cad.log(1)\n', explanation: 'Numbers them.' });
+    expect(parseScriptDraft('```' + 'auto' + 'cad\nLINE 0,0 1,0\n```', 'lisp')).toMatchObject({ lang: 'scr', movedFrom: 'lisp' });
+    expect(parseScriptDraft('```lisp\n(princ)\n```', 'lisp').movedFrom).toBeUndefined();
+    expect(() => parseScriptDraft('```python\nfor i in range(3):\n    print(i)\n```', 'lisp')).toThrowError(expect.objectContaining({ code: 'wrong-language', message: 'python' }));
+    // An odd label on code that does look like the asked language is kept, with a note.
+    expect(parseScriptDraft('```clisp\n(princ)\n```', 'lisp')).toMatchObject({ lang: 'lisp', otherLanguage: 'clisp' });
   });
 
   it('refuses an empty answer', () => {
@@ -169,6 +193,9 @@ describe('AI script help: reading the answer', () => {
       .toEqual(['files', 'undo', 'deletes']);
     expect(scanScriptRisks('await fetch("https://x"); cad.deleteEntities(ids)', 'js').map((r) => r.id)).toEqual(['network', 'deletes']);
     expect(scanScriptRisks('cad.addCircle(0, 0, 5)', 'js')).toEqual([]);
+    // Deleting with ERASE is pointed out in every language, like cad.deleteEntities in JS.
+    expect(scanScriptRisks('(command "ERASE" (ssget "X" (list (cons 0 "TEXT"))) "")', 'lisp').map((r) => r.id)).toEqual(['deletes']);
+    expect(scanScriptRisks('ERASE L\n', 'scr').map((r) => r.id)).toEqual(['deletes']);
   });
 
   it('a draft from the fake provider runs in the real .scr engine and draws what was asked', async () => {
