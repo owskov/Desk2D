@@ -10,6 +10,8 @@ const DXF = ['0', 'SECTION', '2', 'ENTITIES',
   '0', 'CIRCLE', '8', '0', '10', '50', '20', '40', '40', '20',
   '0', 'ENDSEC', '0', 'EOF', ''].join('\n');
 
+import { selectLanguage } from '../select-language.mjs';
+
 const file = (name, data, mimeType = 'application/octet-stream') => ({ name, mimeType, buffer: Buffer.isBuffer(data) ? data : Buffer.from(data) });
 
 export default {
@@ -87,6 +89,40 @@ export default {
         assert(await page.locator('.drawing-open-notice').count() === 0, 'Dismiss must close the whole card');
         assert(Math.abs(await canvasHeight() - fullCanvas) < 2, 'The canvas must get its full height back');
         return 'Card closed, canvas back to full height';
+      });
+
+      // User Test R1 (bank-f-040-02): six refused or damaged files in German took the whole 32vh card at 1280x800.
+      await recordStep('Open six problem files in German', 'Status bar > DE; Ribbon > Öffnen (6 files)', 'Card stays compact', async () => {
+        await selectLanguage(page, 'de');
+        await pick(page.getByTestId('ribbon-open'), [
+          file('housing.step', STEP), file('plan.ifc', STEP), file('plot.plt', PLT), file('notes.txt', 'bracket 120 x 60'),
+          file('Batch Export.zip', ZIP, 'application/zip'), file('Plate-copy.f2d', DAMAGED_F2D, 'application/json'),
+        ]);
+        await page.getByRole('alert').filter({ hasText: 'Plate-copy.f2d' }).first().waitFor({ timeout: 5000 });
+        await waitRaf(page);
+        const card = await notice.boundingBox();
+        const left = await canvasHeight();
+        assert(card.height <= 170, `Six files in German must keep the card compact at 1280x800 (height ${Math.round(card.height)} px)`);
+        assert(left >= fullCanvas * 0.68, `The canvas must keep most of its height (${Math.round(left)} of ${Math.round(fullCanvas)} px)`);
+        const text = await lines();
+        assert(/housing\.step, plan\.ifc — Dies ist ein 3D-Modell/.test(text), `Files with the same next step must share one line: ${text}`);
+        for (const name of ['plot.plt', 'notes.txt', 'Batch Export.zip', 'Plate-copy.f2d']) assert(text.includes(name), `${name} must be listed`);
+        for (const name of ['Andere Datei öffnen…', 'Schließen']) {
+          const box = await notice.getByRole('button', { name }).boundingBox();
+          assert(box && box.y + box.height <= card.y + card.height + 1, `${name} must stay visible without scrolling`);
+        }
+        const list = notice.locator('ul');
+        const scroll = await list.evaluate((el) => ({ sh: el.scrollHeight, ch: el.clientHeight, tab: el.tabIndex }));
+        assert(scroll.sh <= scroll.ch || scroll.tab === 0, 'A list that scrolls must be reachable by keyboard');
+        const damagedInView = await list.evaluate((el) => {
+          const li = el.querySelector('[data-testid="drawing-open-line"]');
+          const a = el.getBoundingClientRect(), b = li?.getBoundingClientRect();
+          return !!b && b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+        });
+        assert(damagedInView, 'The damaged drawing (with its error report) must be visible without scrolling the list');
+        await page.keyboard.press('Escape');
+        await notice.waitFor({ state: 'detached', timeout: 3000 });
+        return `5 lines (STEP and IFC share one), card ${Math.round(card.height)} px, canvas ${Math.round(left)}/${Math.round(fullCanvas)} px`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

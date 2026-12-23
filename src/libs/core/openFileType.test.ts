@@ -173,3 +173,17 @@ describe('F-040 one compact notice with a next step for every refused file', () 
     expect(withoutOpenProblem(same, 'other.dxf')).toBe(same);
   });
 });
+
+describe('User Test bank-f-040-02: many files stay compact', () => {
+  it('puts files with the same next step on one line', () => {
+    const markup = renderToStaticMarkup(createElement(FileOpenNotice, {
+      refused: [{ name: 'housing.step', zip: false }, { name: 'plan.ifc', zip: false }, { name: 'plot.plt', zip: false }],
+      failures: [], lang: 'en', close: () => {}, openAnother: () => {}, report: () => {},
+    }));
+    const items = markup.match(/<li[^>]*>.*?<\/li>/g) ?? [];
+    expect(items).toHaveLength(2);
+    const plain = (items[0] ?? '').replace(/<[^>]+>/g, '');
+    expect(plain).toBe('housing.step, plan.ifc — This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.');
+    expect(markup).toContain('<ul tabindex="0">');
+  });
+});

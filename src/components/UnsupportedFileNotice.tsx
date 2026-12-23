@@ -44,6 +44,14 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
 }) {
   const [expanded, setExpanded] = useState(false);
   const total = refused.length + failures.length;
+  // Files with the same next step share one line, so six files never need six long lines (User Test bank-f-040-02).
+  const groups: { hint: string; zip: boolean; names: string[] }[] = [];
+  for (const f of refused) {
+    const hint = refusedFileHint(f, lang);
+    const group = groups.find(g => g.hint === hint);
+    if (group) group.names.push(f.name);
+    else groups.push({ hint, zip: f.zip, names: [f.name] });
+  }
   const single = total === 1 && refused.length === 1 ? refused[0] : null;
   const title = single
     ? trFmt('Cannot open "{v0}": Desk2D does not support this file type.', { v0: single.name }, lang)
@@ -62,17 +70,19 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
         <strong>{title}</strong>
         {single
           ? <div data-testid={single.zip ? 'unsupported-file-zip' : undefined}>{refusedFileHint(single, lang)}</div>
-          : <ul>
-            {refused.map(f => (
-              <li key={'r' + f.name} data-testid={f.zip ? 'unsupported-file-zip' : 'unsupported-file-line'}>
-                <bdi className="file-open-notice__name">{f.name}</bdi> — {refusedFileHint(f, lang)}
-              </li>
-            ))}
+          : <ul tabIndex={0}>
+            {/* Damaged drawings first: they carry the error report and must not scroll out of view. */}
             {failures.map(f => (
               <li key={'f' + f.name} data-testid="drawing-open-line">
                 <bdi className="file-open-notice__name">{f.name}</bdi> — {failureReason(f, lang)}{' '}
                 {trUi('Try again with a complete copy of the original.', lang)}
                 {expanded && ' (' + technicalDetail(f, lang) + ')'}
+              </li>
+            ))}
+            {groups.map(g => (
+              <li key={'r' + g.hint} data-testid={g.zip ? 'unsupported-file-zip' : 'unsupported-file-line'}>
+                {g.names.map((name, i) => <span key={name}>{i > 0 && ', '}<bdi className="file-open-notice__name">{name}</bdi></span>)}
+                {' — '}{g.hint}
               </li>
             ))}
           </ul>}

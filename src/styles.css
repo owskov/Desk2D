@@ -6521,7 +6521,11 @@ body {
    canvas at 1280x800. Each line names its file; the supported types line is smaller. */
 .file-open-notice { gap: 4px; padding: 6px 10px; }
 .file-open-notice .sw-update-banner__text { line-height: 1.3; }
-.file-open-notice ul { padding-left: 16px; }
+/* The list scrolls after about four lines; the title, the supported types and the buttons stay in view. */
+.file-open-notice ul {
+  padding-left: 16px; max-height: 5.3em; overflow-y: auto;
+  scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--text-muted) var(--bg-panel-alt);
+}
 .file-open-notice__name { font-weight: 600; }
 .file-open-notice__types { font-size: 12px; }
 .file-open-notice .sw-update-banner__btn { padding: 3px 10px; }
