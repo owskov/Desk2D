@@ -76,6 +76,7 @@ import {
   inferPaperSizeFromMm,
   inferTextStyleFontMeta,
   parseDxf,
+  parseDxfDimensionDstyle,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
   unsupportedInsunitsReason,
@@ -257,39 +258,22 @@ function extractDwgDimPostSuffix(raw?: string): string {
   return trimmed;
 }
 
-function parseDwgXdataDimScale(xdata?: unknown): number | undefined {
-  if (!Array.isArray(xdata)) return undefined;
-  for (const app of xdata as Array<{ appName?: string; value?: Array<{ code?: number; value?: unknown }> }>) {
+/**
+ * Per-dimension `DSTYLE` overrides from libredwg XDATA, read the same way as DXF. libredwg can mis-decode the
+ * APPID name, so the DSTYLE marker is looked for in every application's data.
+ */
+function parseDwgXdataDimensionDstyle(xdata?: unknown): ReturnType<typeof parseDxfDimensionDstyle> {
+  if (!Array.isArray(xdata)) return {};
+  for (const app of xdata as Array<{ value?: Array<{ code?: number; value?: unknown }> }>) {
     const items = app?.value;
     if (!Array.isArray(items)) continue;
-    let inDstyle = false;
-    let depth = 0;
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (it.code === 1000 && String(it.value ?? '').toUpperCase() === 'DSTYLE') {
-        inDstyle = true;
-        depth = 0;
-        continue;
-      }
-      if (!inDstyle) continue;
-      if (it.code === 1002) {
-        if (it.value === '{') depth++;
-        else if (it.value === '}') {
-          depth = Math.max(0, depth - 1);
-          if (depth === 0) inDstyle = false;
-        }
-        continue;
-      }
-      if (depth > 0 && it.code === 1070 && Number(it.value) === 40) {
-        const next = items[i + 1];
-        if (next && next.code === 1040) {
-          const sc = Number(next.value);
-          if (Number.isFinite(sc) && sc > 0) return sc;
-        }
-      }
-    }
+    if (!items.some((it) => it?.code === 1000 && String(it.value ?? '').toUpperCase() === 'DSTYLE')) continue;
+    return parseDxfDimensionDstyle([
+      { code: 1001, value: 'ACAD' },
+      ...items.map((it) => ({ code: Number(it?.code), value: String(it?.value ?? '') })),
+    ]);
   }
-  return undefined;
+  return {};
 }
 
 /** DESK2D XDATA on the INSERT of an anonymous (`*U`) dynamic-block instance written by `writeDwgR2000`. */
@@ -1179,10 +1163,9 @@ function convertDwgEntity(
         typeof e.styleName === 'string' && e.styleName.trim()
           ? decodeDxfSymbolName(e.styleName.trim())
           : undefined;
-      const dimScale = parseDwgXdataDimScale(e.xdata);
       const dimExtra = {
         ...(styleName ? { styleName } : {}),
-        ...(dimScale !== undefined ? { dimScale } : {}),
+        ...parseDwgXdataDimensionDstyle(e.xdata),
       };
       const textPos = e.textPoint
         ? { x: e.textPoint.x, y: e.textPoint.y }

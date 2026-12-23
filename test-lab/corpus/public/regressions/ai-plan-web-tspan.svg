@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="840" viewBox="0 0 1020 840">
+  <g id="walls"><path d="M0 820 L1000 820 L1000 20 L0 20 Z M20 800 L980 800 L980 40 L20 40 Z" fill="#222" fill-rule="evenodd" stroke="#000" stroke-width="1"/>
+    <rect x="600" y="40" width="10" height="760" fill="#222"/></g>
+  <g id="rooms" fill="none" stroke="#999">
+    <polygon points="20,800 600,800 600,40 20,40"/>
+    <polygon points="610,800 980,800 980,40 610,40"/>
+  </g>
+  <g id="doors" stroke="#06c" fill="none"><path d="M200 820 L200 730 A90 90 0 0 1 290 820"/></g>
+  <g id="labels" font-family="Arial" font-size="24">
+    <text x="310" y="420" text-anchor="middle">Living room<tspan x="310" dy="28">43.7 m²</tspan></text>
+    <text x="795" y="420" text-anchor="middle">Bedroom<tspan x="795" dy="28">28.9 m²</tspan></text>
+  </g>
+</svg>

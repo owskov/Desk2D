@@ -1616,8 +1616,21 @@ export interface ComputedDimension {
 
 /** Resolve the effective DimStyle for a dimension entity (honoring named `dim.styleName` when present). */
 export function resolveDimStyle(dim: DimensionEntity, doc: CadDocument): DimStyle {
-  return (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const base = (dim.styleName ? doc.dimStyles?.find((s) => s.name === dim.styleName) : undefined) || doc.dimStyle;
+  const overrides = dim.styleOverrides;
+  if (!overrides) return base;
+  // Called from render loops: build the merged style once per dimension object and base style.
+  const cached = overriddenDimStyles.get(dim);
+  if (cached && cached.base === base && cached.overrides === overrides) return cached.style;
+  const style = { ...base, ...overrides };
+  overriddenDimStyles.set(dim, { base, overrides, style });
+  return style;
 }
+
+const overriddenDimStyles = new WeakMap<
+  DimensionEntity,
+  { base: DimStyle; overrides: NonNullable<DimensionEntity['styleOverrides']>; style: DimStyle }
+>();
 
 /** Compute the jogged radius polyline from rim -> jog legs -> override center (matching Canvas). */
 export function computeJoggedRadiusPath(dim: DimensionEntity, arrowWorld: number): Point2D[] | undefined {

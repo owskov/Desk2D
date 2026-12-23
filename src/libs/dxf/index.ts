@@ -13,6 +13,7 @@ export {
   parseDxf,
   parseDxfBytesAsync,
   parseDxfBytesWithStats,
+  parseDxfDimensionDstyle,
   parseDxfWithStats,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,

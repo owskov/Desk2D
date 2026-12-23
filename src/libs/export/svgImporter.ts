@@ -518,6 +518,46 @@ function parseSvgPath(
   return { subpaths, truncated };
 }
 
+/** First number of an SVG coordinate list (`x="10 20 30"` positions each glyph; the run starts at the first). */
+function firstCoord(val: string | undefined, dpi: number): number {
+  return parseUserCoord(val?.trim().split(/[\s,]+/)[0], dpi);
+}
+
+/** Length that may be given in `em` (relative to the font size), else as an SVG user coordinate. */
+function svgLengthEm(val: string | undefined, fontSize: number, dpi: number): number {
+  const em = val ? /^\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*em\s*$/i.exec(val) : null;
+  return em ? Number(em[1]) * fontSize : firstCoord(val, dpi);
+}
+
+/**
+ * Split the content of an SVG `<text>` into its rendered lines. A `<tspan>` with its own `x` or `y` starts a new
+ * line (the usual way exporters write multi-line labels such as a room name over its area); other tspans run on.
+ */
+function svgTextLines(inner: string, x0: number, y0: number, fontSize: number, dpi: number): Array<{ x: number; y: number; text: string }> {
+  const lines: Array<{ x: number; y: number; text: string }> = [{ x: x0, y: y0, text: '' }];
+  const re = /<tspan\b([^>]*?)(\/?)>|<\/tspan\s*>|<[^>]*>|([^<]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(inner))) {
+    const cur = lines[lines.length - 1];
+    if (m[3] !== undefined) {
+      cur.text += decodeXmlEntities(m[3]);
+    } else if (m[1] !== undefined) {
+      const a = parseAttrs(m[1]);
+      if (a.x === undefined && a.y === undefined) continue;
+      const x = a.x !== undefined ? firstCoord(a.x, dpi) : cur.x;
+      const y = (a.y !== undefined ? firstCoord(a.y, dpi) : cur.y) + svgLengthEm(a.dy, fontSize, dpi);
+      if (cur.text.trim()) lines.push({ x, y, text: '' });
+      else {
+        cur.x = x;
+        cur.y = y;
+      }
+    }
+  }
+  return lines
+    .map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() }))
+    .filter((l) => l.text);
+}
+
 export function importSvgToCadDocument(
   svgText: string,
   name = 'SVG Import',
@@ -628,7 +668,8 @@ export function importSvgToCadDocument(
     return pt(sx, sy);
   };
 
-  const stack: Array<{ tag: string; matrix: Matrix2D; layer: string; color: string }> = [
+  // Text properties are inherited from enclosing groups (`<g font-size="24">`), so the stack carries them.
+  const stack: Array<{ tag: string; matrix: Matrix2D; layer: string; color: string; fontSize?: string; textAnchor?: string }> = [
     { tag: 'root', matrix: matIdentity(), layer: defaultLayer, color: 'BYLAYER' },
   ];
   let skipDepth = 0;
@@ -709,7 +750,16 @@ export function importSvgToCadDocument(
       parent.color;
 
     if (!selfClosing && (tag === 'g' || tag === 'svg' || tag === 'a')) {
-      if (stack.length < 64) stack.push({ tag, matrix: mat, layer, color: resolvedColor });
+      if (stack.length < 64) {
+        stack.push({
+          tag,
+          matrix: mat,
+          layer,
+          color: resolvedColor,
+          fontSize: style['font-size'] ?? attrs['font-size'] ?? parent.fontSize,
+          textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
+        });
+      }
     }
 
     const props = {
@@ -819,29 +869,25 @@ export function importSvgToCadDocument(
     } else if (tag === 'text' && !selfClosing) {
       const closeIdx = svgText.indexOf('</text>', cursor);
       if (closeIdx > cursor) {
-        const inner = decodeXmlEntities(svgText.slice(cursor, closeIdx).replace(/<[^>]+>/g, '').trim());
+        const rawFs = parseUserCoord(style['font-size'] ?? attrs['font-size'] ?? parent.fontSize, dpi) || 12;
+        const anchor = style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor;
+        const lines = svgTextLines(svgText.slice(cursor, closeIdx), firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
         cursor = closeIdx + 7;
-        if (inner) {
+        for (const line of lines) {
           if (!reserveBudget(1)) break;
-          const x0 = parseUserCoord(attrs.x, dpi), y0 = parseUserCoord(attrs.y, dpi);
-          const pos = toCad(pt(x0, y0), mat);
-          const pRight = toCad(pt(x0 + 10, y0), mat);
+          const pos = toCad(pt(line.x, line.y), mat);
+          const pRight = toCad(pt(line.x + 10, line.y), mat);
           const rot = Math.atan2(pRight.y - pos.y, pRight.x - pos.x);
-          const rawFs = parseUserCoord(style['font-size'] ?? attrs['font-size'], dpi) || 12;
           const fontSize = Math.max(0.5, rawFs * Math.abs(scaleY));
           doc.entities.push({
             ...props,
+            id: createId(),
             type: 'text',
             position: pos,
-            text: inner,
+            text: line.text,
             height: fontSize,
             rotation: rot,
-            align:
-              (style['text-anchor'] ?? attrs['text-anchor']) === 'middle'
-                ? 'center'
-                : (style['text-anchor'] ?? attrs['text-anchor']) === 'end'
-                  ? 'right'
-                  : 'left',
+            align: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left',
           });
         }
       }

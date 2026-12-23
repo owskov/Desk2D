@@ -29,6 +29,12 @@ describe('#252 opening a file type Desk2D cannot read', () => {
     }
   });
 
+  it('refuses an IFC export from a plan generator up front (bank-f-025, one shared message with #252)', () => {
+    expect(classifyOpenFile('House plan.IFC')).toBe('unsupported');
+    expect(unsupportedOpenLog({ name: 'plan.ifc', zip: false }, 'en'))
+      .toContain('Cannot open "plan.ifc": Desk2D does not support this file type.');
+  });
+
   it('counts the refusal under its own ID-free friction key, not import_failed_other', () => {
     expect(ALLOWED_USAGE_FRICTION_KEYS.has('import_unsupported_type')).toBe(true);
   });

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-04T14:45:53.550Z",
+  "updatedAt": "2026-12-23T02:24:25.732Z",
   "description": "Desk2D Test Lab Public CAD Test Corpus (open-source / public / synthetic samples, SHA-256 pinned)",
   "files": [
     {
@@ -650,6 +650,42 @@
       "sourceRepo": "qcad/qcad",
       "sourceUrl": "https://raw.githubusercontent.com/qcad/qcad/master/examples/flange.svg",
       "notes": "Mechanical flange SVG (triplet with flange.dxf & flange.pdf)"
+    },
+    {
+      "id": "pub-dxf-ac1024-ai-plan-ezdxf-dstyle-mm",
+      "relPath": "regressions/ai-plan-ezdxf-dstyle-mm.dxf",
+      "format": "dxf",
+      "cadVersion": "AC1024",
+      "versionLabel": "R2010",
+      "sizeBytes": 52466,
+      "sha256": "faa01fe89c37f596cd2a478987c276a849c8f9be9c3a8a54c8eab87ab0af56c6",
+      "wave": 1,
+      "corpusRole": "regression-bug",
+      "defectId": "REG-08",
+      "fixedInVersion": "1.0.0-beta.37",
+      "expectedExactEntities": 16,
+      "license": "Synthetic (Desk2D test lab, GPL-3.0-or-later)",
+      "sourceRepo": "public-sample",
+      "sourceUrl": null,
+      "notes": "Synthetic generated floor plan written with ezdxf 1.4.5 (MIT) by test-lab/fixtures/ai-floorplans/gen_ezdxf_plans.py: mm plan on the EZDXF style (DIMLFAC 100) with per-dimension DSTYLE overrides (DIMTXT 250, DIMLFAC 1). Must show 10000/8000, not 1000000/800000 (REG-08)"
+    },
+    {
+      "id": "pub-svg-svg_1_1-ai-plan-web-tspan",
+      "relPath": "regressions/ai-plan-web-tspan.svg",
+      "format": "svg",
+      "cadVersion": "SVG_1_1",
+      "versionLabel": "SVG",
+      "sizeBytes": 881,
+      "sha256": "d2f3c221f9d736b65a46f29b92063022d0b99ef4fbe9e99769e94493f8a3aabb",
+      "wave": 1,
+      "corpusRole": "regression-bug",
+      "defectId": "REG-09",
+      "fixedInVersion": "1.0.0-beta.37",
+      "expectedExactEntities": 10,
+      "license": "Synthetic (Desk2D test lab, GPL-3.0-or-later)",
+      "sourceRepo": "public-sample",
+      "sourceUrl": null,
+      "notes": "Synthetic web floor-plan SVG from test-lab/fixtures/ai-floorplans/gen-ai-plans.mjs: room name and area as tspan lines, font-size on the group (REG-09)"
     }
   ]
 }
