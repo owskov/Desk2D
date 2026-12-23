@@ -5820,17 +5820,30 @@ export const App: React.FC = () => {
     } else {
       appendLogs([`Pasted ${pasted.length} object(s) into active Trace.`]);
     }
+    // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
+    // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
+    if (!external && doc.activeSpace === 'model' && (!doc.tiledVports || doc.tiledVports === 'single')) {
+      const win = boundsOfEntities({ ...doc, blocks: { ...clipboard.blocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
+      const canvas = canvasRef.current;
+      if (win && canvas) {
+        const cam = doc.camera;
+        const halfW = (canvas.clientWidth || canvas.width) / 2 / cam.zoom;
+        const halfH = (canvas.clientHeight || canvas.height) / 2 / cam.zoom;
+        const inView = win[0].x >= cam.x - halfW && win[1].x <= cam.x + halfW && win[0].y >= cam.y - halfH && win[1].y <= cam.y + halfH;
+        if (!inView) {
+          const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
+          handleZoomWindow(fit[0], fit[1]);
+        }
+      }
+    }
     return pasted;
   }, [
     currentTab.beditSession,
-    doc.activeSpace,
-    doc.activeTraceId,
-    doc.blocks,
-    doc.entities,
-    doc.settings.gridSpacing,
+    doc,
     commitDocChange,
     setSelectedIds,
     appendLogs,
+    handleZoomWindow,
   ]);
 
   // Paste with nothing in Desk2D's own clipboard: a visible message in the UI language, with Open file… as the next step.
@@ -5934,8 +5947,15 @@ export const App: React.FC = () => {
       // Never let the text land in the command line.
       e.preventDefault();
       const data = readPasteEventData(e.clipboardData);
-      if (pending.own && (data.kind === 'empty' || (pending.ownText !== null && isOwnCopyOnClipboard(e.clipboardData, pending.ownText)))) {
+      // Desk2D's own copy is still on the system clipboard, or the browser gave no clipboard data to compare.
+      if (pending.own && (data.kind === 'unknown' || (pending.ownText !== null && isOwnCopyOnClipboard(e.clipboardData, pending.ownText)))) {
         pasteClipboardPayload(pending.own);
+        return;
+      }
+      // Desk2D's own copy text was replaced by something the browser cannot read (for example CAD objects of
+      // another program): that newer copy wins, so explain it instead of pasting the older Desk2D objects.
+      if (pending.own && data.kind === 'empty') {
+        showPasteHelp('foreign');
         return;
       }
       if (data.kind === 'dxf' || data.kind === 'svg') pasteExternalText(data.kind, data.text);

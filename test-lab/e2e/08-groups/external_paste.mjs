@@ -174,7 +174,48 @@ export default {
         await page.getByTestId('ribbon-undo').click();
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 2, null, { timeout: 4000 });
         await closeNotice();
-        return 'DXF text copied later was pasted with Ctrl+V and with right-click Paste (one Undo each); later foreign content got the message, not the old Desk2D objects';
+        // Another program's own objects are invisible to the browser: the clipboard reads as empty, yet it is newer.
+        await setSystemClipboard('');
+        await pressPaste();
+        await expectNotice(/another program.*DXF.*open the file/i, 'Unreadable content copied after the Desk2D copy (Ctrl+V)');
+        assert(await count() === 2, 'Ctrl+V: the old Desk2D copy must not be pasted for newer unreadable content');
+        await closeNotice();
+        await menuPaste();
+        await expectNotice(/another program.*DXF.*open the file/i, 'Unreadable content copied after the Desk2D copy (right-click Paste)');
+        assert(await count() === 2, 'Right-click Paste: the old Desk2D copy must not be pasted for newer unreadable content');
+        await closeNotice();
+        return 'DXF text copied later was pasted with Ctrl+V and with right-click Paste (one Undo each); later foreign or unreadable content got the message, not the old Desk2D objects';
+      });
+
+      await recordStep('Paste into another drawing', 'Ctrl+C, + New, Ctrl+V', 'Objects far from the new drawing\'s view', async () => {
+        await ctx.startBlankViaRibbon(page);
+        await submitCli(page, 'LINE');
+        await submitCli(page, '50000,40000');
+        await submitCli(page, '50100,40000');
+        await submitCli(page, '');
+        await page.getByTestId('cli-input').press('Control+A');
+        await page.getByTestId('cli-input').press('Control+C');
+        let systemText = '';
+        for (let i = 0; i < 40 && !/^Desk2D objects \(1\)\./.test(systemText); i++) {
+          if (i) await page.waitForTimeout(100);
+          systemText = await page.evaluate(() => navigator.clipboard.readText());
+        }
+        await ctx.startBlankViaRibbon(page);
+        await pressPaste();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 4000 });
+        const line = (await ctx.getActiveDoc(page)).entities.find((e) => e.type === 'line');
+        assert(line, 'The line must be pasted into the new drawing');
+        const box = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+        const inBox = (pt) => pt.x > box.x && pt.x < box.x + box.width && pt.y > box.y && pt.y < box.y + box.height;
+        let a = null, b = null;
+        for (let i = 0; i < 30; i++) {
+          a = await worldToPagePoint(page, line.p1.x, line.p1.y);
+          b = await worldToPagePoint(page, line.p2.x, line.p2.y);
+          if (inBox(a) && inBox(b)) break;
+          await page.waitForTimeout(100);
+        }
+        assert(inBox(a) && inBox(b), `The pasted line must be in view, got ends at ${JSON.stringify([a, b])} for viewport ${JSON.stringify(box)}`);
+        return 'The pasted line is shown in the view of the other drawing';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

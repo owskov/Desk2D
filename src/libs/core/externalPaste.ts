@@ -90,16 +90,18 @@ export type PasteChoice =
 /**
  * Decide from the system clipboard text (null: the browser did not let Desk2D read it) whether to paste Desk2D's
  * own copy, DXF/SVG text copied later in another program, or show guidance. Desk2D's own copy is used while the
- * system clipboard is empty or still holds Desk2D's own copy text, and always when that text could not be written.
+ * system clipboard still holds Desk2D's own copy text, when it cannot be read, and always when that text could not
+ * be written.
  */
 export function choosePasteSource(text: string | null, hasOwn: boolean, ownText: string | null): PasteChoice {
   if (text === null) return hasOwn ? { use: 'own' } : { use: 'help', content: 'unknown' };
   const same = ownText !== null && text.replace(/\r\n/g, '\n').trim() === ownText.replace(/\r\n/g, '\n').trim();
-  if (hasOwn && (ownText === null || text.trim() === '' || same)) return { use: 'own' };
+  if (hasOwn && (ownText === null || same)) return { use: 'own' };
   const kind = classifyClipboardText(text);
   if (kind) return { use: 'text', kind, text };
-  // Text the browser cannot see (pictures, CAD objects) reads as empty: say what to do in both cases.
-  return { use: 'help', content: text.trim() === '' ? 'unknown' : 'foreign' };
+  // Text the browser cannot see (pictures, CAD objects) reads as empty. After Desk2D's own copy, that means its
+  // copy text was replaced by something newer from another program.
+  return { use: 'help', content: text.trim() === '' && !hasOwn ? 'unknown' : 'foreign' };
 }
 
 /** Visible guidance when nothing could be pasted. Every message names the next step. */

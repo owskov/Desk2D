@@ -170,11 +170,12 @@ describe('external paste (system clipboard when Desk2D’s own clipboard is empt
     expect(choosePasteSource('Object copied in another CAD program', false, null)).toEqual({ use: 'help', content: 'foreign' });
     expect(choosePasteSource('', false, null)).toEqual({ use: 'help', content: 'unknown' });
     expect(choosePasteSource(null, false, null)).toEqual({ use: 'help', content: 'unknown' });
-    // Desk2D's own copy is still on the system clipboard, or the clipboard is empty or unreadable.
+    // Desk2D's own copy is still on the system clipboard, or the clipboard cannot be read at all.
     expect(choosePasteSource(own, true, own)).toEqual({ use: 'own' });
     expect(choosePasteSource(`${own}\r\n`, true, own)).toEqual({ use: 'own' });
-    expect(choosePasteSource('', true, own)).toEqual({ use: 'own' });
     expect(choosePasteSource(null, true, own)).toEqual({ use: 'own' });
+    // Desk2D's copy text was replaced by something the browser cannot read: newer content, not the old objects.
+    expect(choosePasteSource('', true, own)).toEqual({ use: 'help', content: 'foreign' });
     // Newer content from another program wins over Desk2D's older copy.
     expect(choosePasteSource(DXF, true, own)).toEqual({ use: 'text', kind: 'dxf', text: DXF });
     expect(choosePasteSource('Object copied in another CAD program', true, own)).toEqual({ use: 'help', content: 'foreign' });
