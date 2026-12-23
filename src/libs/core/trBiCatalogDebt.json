@@ -29,9 +29,8 @@
   "entries": {
     "src/App.tsx": [
       "Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.",
-      "Academy Mode OFF.",
+      "Academy Mode OFF. Turn it on again in View → Academy.",
       "ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.",
-      "ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.",
       "Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run."
     ],
     "src/components/AcademyPanel.tsx": [
@@ -42,7 +41,7 @@
       "Fold the Academy panel",
       "Fold the panel (it stays folded for the next commands)",
       "Close the Academy panel (Esc)",
-      "Close (Esc). It opens again at your next command. Turn Academy off in View → Academy.",
+      "Close (Esc) and turn Academy Mode off. Turn it on again in View → Academy.",
       "`No short guide video for ${cmd} yet. F1 Help → Videos lists all guides.`",
       "Start a command, for example LINE, to see its short guide video here.",
       "`Play “${film.title}” (${film.duration}) on YouTube. Opens in your browser.`",

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).
+
 ## [1.0.0-beta.37] - 2026-12-23
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.

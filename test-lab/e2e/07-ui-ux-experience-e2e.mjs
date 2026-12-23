@@ -2415,8 +2415,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             return out;
           }, { label, probes });
 
-          // A command without a guide of its own: the docked panel shows its neutral note (the Esc above, with nothing
-          // to cancel, closed the panel; the next command opens it again).
+          // The Esc above, with nothing to cancel, closed the panel and turned Academy Mode off (User Test R2-S2:
+          // ✕, Esc and View → Academy share one state). Typing ACADEMY turns it on again.
+          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc with nothing to cancel did not close the panel`);
+          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
+          await submitCli(page, 'ACADEMY');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          // A command without a guide of its own: the docked panel shows its neutral note.
           await submitCli(page, 'ID');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
@@ -2447,9 +2452,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
           if (s.activeCommand?.name !== 'LINE') failures.push(`${theme}: Esc in the panel cancelled LINE`);
 
-          // Folded tab: one labelled button with aria-expanded=false.
+          // Folded tab: one labelled button with aria-expanded=false. Esc closed the panel and turned the mode off.
           await page.keyboard.press('Escape');
-          await submitCli(page, 'LINE');
+          await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-collapse').click();
           const tab = page.getByTestId('academy-expand');
