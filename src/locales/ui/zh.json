@@ -4415,8 +4415,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK：当前选择中没有可投影的对象，也没有关联轴测视图。请在图纸上选择（Esc 取消）。",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK（{n|} 个原始对象）：选择关联视图的投影（Enter = 等轴测顶面）：",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK（{mode}）：单击放置关联视图的位置（Enter = 放在原始对象旁）：",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK（{mode} 视图，{n|} 个原始对象）：选择如何处理该视图：",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK（圆柱）：圆柱半径 <{r}>：",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK（当前 {mode}）：选择新的投影：",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK：单击要添加为原始对象的对象（例如新孔），然后按 Enter：",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK：单击要从视图中移除的原始对象，然后按 Enter：",
@@ -4479,5 +4477,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK：已选择 {n} 个对象（跳过 {k} 个 — 不是可投影的对象或链接的等轴测视图）。",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK：此处不能使用该对象（{type}）— 请单击要投影的对象或链接的等轴测视图。",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK：该处没有对象 — 请单击要投影的对象或链接的等轴测视图，完成后按 Enter。",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK：单击对象，或输入 x,y / ALL / L / P / W / C，然后按 Enter。"
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK：单击对象，或输入 x,y / ALL / L / P / W / C，然后按 Enter。",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK（{mode} 视图，{n|} 个原始对象）：",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK：已撤销 — 视图跟随其原始对象：",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK（圆柱）：零件所缠绕的圆柱半径 <{r}>：",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK：已选择 {n} 个对象。",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK 已选择 {n} 个对象 — 继续单击或按 Enter：",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK（窗口）指定对角点：",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK（窗交）指定对角点：",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK：单击点处没有对象。请单击对象，完成后按 Enter。",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK：对象位于锁定的图层上。",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK：此标注位于链接的等轴测视图上，因此显示的是绘制（投影）长度，而不是零件的真实长度。",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK：链接的等轴测视图将写为普通直线 — 链接仅保留在 Desk2D 文件（.f2d）中。",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK：链接的等轴测视图也已更新 — 不再显示已删除的 {n|} 个原始对象。"
 }

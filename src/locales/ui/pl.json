@@ -4369,8 +4369,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK: Zaznaczenie nie zawiera obiektów do rzutowania ani połączonego widoku izo. Zaznacz je na rysunku (Esc anuluje).",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK (oryginały: {n|}): Wybierz rzut dla połączonego widoku (Enter = Izo góra):",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK ({mode}): Kliknij, gdzie umieścić połączony widok (Enter = obok oryginałów):",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK (widok {mode}, oryginały: {n|}): Wybierz, co zrobić z widokiem:",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK (Walec): Promień walca <{r}>:",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK (teraz {mode}): Wybierz nowy rzut:",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK: Kliknij obiekty do dodania jako oryginały (np. nowy otwór), potem Enter:",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK: Kliknij oryginały do usunięcia z widoku, potem Enter:",
@@ -4433,5 +4431,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK: Zaznaczono obiekty: {n} (pominięto: {k} — to nie są obiekty do rzutowania ani połączony widok izo).",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK: Tego obiektu ({type}) nie można tu użyć — kliknij obiekty do rzutowania lub połączony widok izo.",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK: Brak obiektu w tym miejscu — kliknij obiekty do rzutowania lub połączony widok izo albo naciśnij Enter po zakończeniu.",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Kliknij obiekty lub wpisz x,y / ALL / L / P / W / C, a następnie naciśnij Enter."
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Kliknij obiekty lub wpisz x,y / ALL / L / P / W / C, a następnie naciśnij Enter.",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK (widok {mode}, oryginały: {n|}):",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK: Cofnięto — widok podąża za oryginałami:",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK (Walec): Promień walca, na który nawija się część <{r}>:",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK: Zaznaczono obiekty: {n}.",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK Zaznaczono obiekty: {n} — kliknij kolejne lub naciśnij Enter:",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK (Okno) Wskaż przeciwległy narożnik:",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK (Przecięcie) Wskaż przeciwległy narożnik:",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK: Brak obiektu w punkcie kliknięcia. Kliknij obiekt lub naciśnij Enter po zakończeniu.",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Obiekt leży na zablokowanej warstwie.",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Ten wymiar leży na połączonym widoku izo, więc pokazuje długość narysowaną (rzutowaną), a nie rzeczywistą długość części.",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Połączone widoki izo są zapisywane jako zwykłe linie — połączenie zostaje tylko w pliku Desk2D (.f2d).",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Połączony widok izo również zaktualizowano — nie pokazuje już usuniętych oryginałów (liczba: {n|})."
 }

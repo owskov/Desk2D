@@ -4369,8 +4369,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK: De selectie bevat geen projecteerbare objecten en geen gekoppelde iso-weergave. Selecteer ze in de tekening (Esc annuleert).",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK ({n|origineel|originelen}): Kies de projectie voor de gekoppelde weergave (Enter = Iso boven):",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK ({mode}): Klik waar de gekoppelde weergave moet komen (Enter = naast de originelen):",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK ({mode}-weergave, {n|origineel|originelen}): Kies wat er met de weergave moet gebeuren:",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK (Cilinder): Cilinderstraal <{r}>:",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK (nu {mode}): Kies de nieuwe projectie:",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK: Klik op objecten om als origineel toe te voegen (bijv. een nieuw gat), dan Enter:",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK: Klik op originelen om uit de weergave te verwijderen, dan Enter:",
@@ -4433,5 +4431,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK: {n} object(en) geselecteerd ({k} overgeslagen — geen projecteerbare objecten of gekoppelde iso-weergave).",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK: Dat object ({type}) kan hier niet worden gebruikt — klik op objecten om te projecteren of op een gekoppelde iso-weergave.",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK: Daar is geen object — klik op objecten om te projecteren of op een gekoppelde iso-weergave, of druk op Enter als u klaar bent.",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Klik op objecten of typ x,y / ALL / L / P / W / C en druk daarna op Enter."
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Klik op objecten of typ x,y / ALL / L / P / W / C en druk daarna op Enter.",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK ({mode}-weergave, {n|origineel|originelen}):",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK: Wijziging ongedaan — de weergave volgt de originelen:",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK (Cilinder): Straal van de cilinder waarom het onderdeel wordt gewikkeld <{r}>:",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK: {n} object(en) geselecteerd.",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK {n} object(en) geselecteerd — klik op meer of druk op Enter:",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK (Venster) Geef de tegenoverliggende hoek op:",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK (Kruisend) Geef de tegenoverliggende hoek op:",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK: Geen object op het klikpunt. Klik op een object of druk op Enter als u klaar bent.",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Het object ligt op een vergrendelde laag.",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Deze maat staat op een gekoppelde iso-weergave en toont dus de getekende (geprojecteerde) lengte, niet de ware lengte van het onderdeel.",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Gekoppelde iso-weergaven worden als gewone lijnen geschreven — de koppeling blijft alleen in het Desk2D-bestand (.f2d) bewaard.",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: De gekoppelde iso-weergave is ook bijgewerkt — {n|verwijderd origineel wordt|verwijderde originelen worden} niet meer getoond."
 }

@@ -97,6 +97,14 @@ export function isoLinkManageState(doc: CadDocument, link: IsoLinkDef): ActiveCo
   };
 }
 
+/** The link actions right after a direct edit of the view was undone (the reason stays in the prompt bar). */
+export function isoLinkBlockedManage(doc: CadDocument, linkId: string): CommandActionResult | null {
+  const link = getIsoLink(doc, linkId);
+  if (!link) return null;
+  const state = isoLinkManageState(doc, link);
+  return { nextState: { ...state, prompt: isoLinkText('blockedPrompt') }, selection: new Set(state.entityIds) };
+}
+
 function manageResult(doc: CadDocument, link: IsoLinkDef, logs: string[] = []): CommandActionResult {
   const state = isoLinkManageState(doc, link);
   return {
@@ -292,7 +300,13 @@ export function handleIsoLinkInput(
     if (!up || up === 'DONE' || up === 'D') return { nextState: null, logs: [isoLinkText('staysLinked')] };
     if (up === 'SWITCH' || up === 'S') {
       return {
-        nextState: { ...state, mode: 'SWITCH', options: MODE_CHIPS, prompt: isoLinkText('switchPrompt', { mode: ISOLINK_MODE_LABEL[link.mode] }) },
+        nextState: {
+          ...state,
+          mode: 'SWITCH',
+          // The current projection is shown pressed.
+          options: MODE_CHIPS.map((c) => (MODES[c.keyword] === link.mode ? { ...c, pressed: true } : c)),
+          prompt: isoLinkText('switchPrompt', { mode: ISOLINK_MODE_LABEL[link.mode] }),
+        },
       };
     }
     if (up === 'ADD' || up === 'A') {

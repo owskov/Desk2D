@@ -1668,7 +1668,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn
                   cmd="ISOLINK"
                   label="Linked Iso View"
-                  icon="XLINE"
+                  icon="ISOLINK"
                   describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
                 />
               ),
@@ -1682,7 +1682,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <ToolBtn
                   cmd="ISOLINK"
                   label="Linked Iso View"
-                  icon="XLINE"
+                  icon="ISOLINK"
                   describe="Make an iso view that stays linked to its originals: edit the originals and the view follows. Select the view to switch projection, add or remove originals, or break the link."
                 />
               </div>

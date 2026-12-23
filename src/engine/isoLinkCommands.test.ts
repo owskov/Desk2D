@@ -25,6 +25,7 @@ import {
   type ActiveCommandState,
   type CommandActionResult,
 } from './commandRunner';
+import { isoLinkBlockedManage } from './isoLinkCommands';
 
 function add(doc: CadDocument, e: Partial<CadEntity> & { id: string; type: CadEntity['type'] }): CadEntity {
   const ent = { ...makeBaseProps(doc), ...e } as CadEntity;
@@ -265,5 +266,44 @@ describe('ISOLINK — Select view and translated texts', () => {
       expect(isoLinkDisplayText(line, 'da'), line).not.toBeNull();
       expect(commandHistoryLine(line, 'da'), line).not.toBe(line);
     }
+  });
+});
+
+describe('ISOLINK — clearer actions (UX round)', () => {
+  it('after a blocked edit the prompt bar itself says why, with the link actions', () => {
+    const doc = placeLinked(plate());
+    const linkId = doc.isoLinks![0].id;
+    const res = isoLinkBlockedManage(doc, linkId)!;
+    expect(res.nextState?.mode).toBe('MANAGE');
+    expect(res.nextState?.prompt).toBe('ISOLINK: Edit undone — the view follows its originals:');
+    expect(res.nextState?.options.map((o) => o.keyword)).toContain('BREAK');
+    expect([...res.selection!].sort()).toEqual(isoLinkMemberIds(doc, linkId).sort());
+    expect(commandHistoryLine(res.nextState!.prompt, 'da')).toBe('ISOLINK: Fortrudt — visningen følger originalerne:');
+    expect(isoLinkBlockedManage(doc, 'nope')).toBeNull();
+  });
+
+  it('Switch projection shows the current projection pressed', () => {
+    const doc = placeLinked(plate());
+    const member = isoLinkMemberIds(doc, doc.isoLinks![0].id)[0];
+    const sw = input(startCommand('ISOLINK', doc, new Set([member])).nextState!, 'SWITCH', doc);
+    expect(sw.nextState?.options.filter((o) => o.pressed).map((o) => o.keyword)).toEqual(['TOP']);
+  });
+
+  it('a click on one line of a view picks the whole view in a select step (MOVE), and ERASE by click erases the whole view', () => {
+    let doc = placeLinked(plate());
+    const linkId = doc.isoLinks![0].id;
+    const ids = isoLinkMemberIds(doc, linkId);
+    const line = doc.entities.find((e) => ids.includes(e.id) && e.type === 'line') as { p1: { x: number; y: number }; p2: { x: number; y: number } };
+    const mid = pt((line.p1.x + line.p2.x) / 2, (line.p1.y + line.p2.y) / 2);
+    const moveSt = startCommand('MOVE', doc, new Set()).nextState!;
+    const picked = handleCommandPoint(moveSt, mid, doc, 1);
+    expect([...picked.selection!].sort()).toEqual([...ids].sort());
+    const erase = handleCommandPoint(startCommand('ERASE', doc, new Set()).nextState!, mid, doc, 1);
+    expect(erase.erasedEntities?.map((e) => e.id).sort()).toEqual([...ids].sort());
+    const res = syncIsoLinks(doc, erase.docPatch!(doc));
+    doc = res.doc;
+    expect(doc.isoLinks).toBeUndefined();
+    expect(doc.entities.map((e) => e.id).sort()).toEqual(['b', 'h1', 'r']);
+    expect(res.warnings.join(' ')).toMatch(/Linked iso view deleted\. Its originals are unchanged\./);
   });
 });

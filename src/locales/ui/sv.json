@@ -4369,8 +4369,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK: Markeringen har inga objekt som kan projiceras och ingen länkad iso-vy. Markera dem i ritningen (Esc avbryter).",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK ({n|original|original}): Välj projektion för den länkade vyn (Enter = Iso topp):",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK ({mode}): Klicka där den länkade vyn ska placeras (Enter = bredvid originalen):",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK ({mode}-vy, {n|original|original}): Välj vad som ska hända med vyn:",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK (Cylinder): Cylinderradie <{r}>:",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK (nu {mode}): Välj den nya projektionen:",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK: Klicka på objekt som ska läggas till som original (t.ex. ett nytt hål), tryck sedan Enter:",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK: Klicka på original som ska tas bort från vyn, tryck sedan Enter:",
@@ -4433,5 +4431,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK: {n} objekt markerade ({k} överhoppade — inte objekt som kan projiceras eller en länkad iso-vy).",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK: Det objektet ({type}) kan inte användas här — klicka på objekt som ska projiceras eller en länkad iso-vy.",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK: Inget objekt där — klicka på objekt som ska projiceras eller en länkad iso-vy, eller tryck Enter när du är klar.",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Klicka på objekt eller skriv x,y / ALL / L / P / W / C och tryck sedan Enter."
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Klicka på objekt eller skriv x,y / ALL / L / P / W / C och tryck sedan Enter.",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK ({mode}-vy, {n|original|original}):",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK: Ångrat — vyn följer sina original:",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK (Cylinder): Radie på cylindern som delen lindas runt <{r}>:",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK: {n} objekt markerade.",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK {n} objekt markerade — klicka på fler eller tryck Enter:",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK (Fönster) Ange motsatt hörn:",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK (Korsande) Ange motsatt hörn:",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK: Inget objekt vid klickpunkten. Klicka på ett objekt eller tryck Enter när du är klar.",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Objektet ligger på ett låst lager.",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Måttet ligger på en länkad iso-vy och visar därför den ritade (projicerade) längden, inte delens verkliga längd.",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Länkade iso-vyer skrivs som vanliga linjer — länken finns bara kvar i Desk2D-filen (.f2d).",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Den länkade iso-vyn uppdaterades också — {n|borttaget original visas|borttagna original visas} inte längre."
 }

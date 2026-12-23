@@ -49,6 +49,7 @@ import {
   type CadDocument,
   type CadEntity,
   updateAssociativeArray,
+  selectionUnitKey,
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
@@ -774,8 +775,9 @@ export function tryHandlePowerEditPoint(
     if (spec.single) return tryStartPowerEditCommand(state.name, doc, new Set([hit.id]));
     const current = new Set(state.entityIds ?? []);
     // Like the core SELECT step: a click on a grouped object (e.g. an imported PDF) takes its whole group.
-    const picked = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && spec.filter(e, doc)).map((e) => e.id)
+    const hitUnit = selectionUnitKey(hit);
+    const picked = hitUnit
+      ? doc.entities.filter((e) => selectionUnitKey(e) === hitUnit && spec.filter(e, doc)).map((e) => e.id)
       : [hit.id];
     const removing = current.has(hit.id);
     for (const id of picked) {

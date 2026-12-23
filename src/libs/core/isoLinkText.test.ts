@@ -56,7 +56,7 @@ describe('ISOLINK texts in every UI language', () => {
     expect(commandPrompt({ prompt: isoLinkText('modePrompt', { n: 6 }) }, 'da'))
       .toBe('ISOLINK (6 originaler): Vælg projektion til den linkede visning (Enter = Iso top):');
     expect(commandPrompt({ prompt: isoLinkText('managePrompt', { mode: 'Iso Top', n: 1 }) }, 'da'))
-      .toBe('ISOLINK (Iso top-visning, 1 original): Vælg, hvad der skal ske med visningen:');
+      .toBe('ISOLINK (Iso top-visning, 1 original):');
     expect(commandHistoryLine(isoLinkText('blocked'), 'da')).toContain('fanen Udvidet > Linket iso-visning');
     expect(commandHistoryLine(isoLinkText('broken', { n: 6 }), 'da')).toMatch(/^ISOLINK: Linket er brudt — visningens 6 objekter/);
     for (const label of [...ISOLINK_MODE_NAMES, 'Switch projection', 'Add originals', 'Remove originals', 'Select originals', 'Select view', 'Break link', 'Beside originals']) {

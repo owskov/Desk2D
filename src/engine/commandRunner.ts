@@ -123,7 +123,7 @@ import {
   trimEntityAtPoint,
   UserParameter,
 } from '@core/index';
-import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
+import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, selectionUnitKey, type TableEntity } from '@core/index';
 import { overkillScope, overkillSummary } from '@core/commandDisplay';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
@@ -903,10 +903,16 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
   const groups = new Set<string>();
   for (const ent of doc.entities) {
     if (!usable(ent) || !entityMatchesBox(ent, box, crossing, doc)) continue;
-    if (ent.groupId) groups.add(ent.groupId);
+    const unit = selectionUnitKey(ent);
+    if (unit) groups.add(unit);
     else ids.add(ent.id);
   }
-  if (groups.size > 0) for (const ent of doc.entities) if (ent.groupId && groups.has(ent.groupId) && usable(ent)) ids.add(ent.id);
+  if (groups.size > 0) {
+    for (const ent of doc.entities) {
+      const unit = selectionUnitKey(ent);
+      if (unit && groups.has(unit) && usable(ent)) ids.add(ent.id);
+    }
+  }
   return Array.from(ids);
 }
 
@@ -2994,8 +3000,9 @@ export function handleCommandPoint(
     if (isEntityLocked(hit, doc)) {
       return { nextState: state, logs: [`${state.name}: Object is on a locked layer.`] };
     }
-    const groupIds = hit.groupId
-      ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
+    const hitUnit = selectionUnitKey(hit);
+    const groupIds = hitUnit
+      ? doc.entities.filter((e) => selectionUnitKey(e) === hitUnit && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
     // SUBTRACT step 2: the shape to cut FROM stays fixed; clicking it again must not swap the roles.
     if (state.name === 'SUBTRACT' && state.entityIds?.[0] && groupIds.includes(state.entityIds[0])) {
@@ -3942,17 +3949,23 @@ export function handleCommandPoint(
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
       if (isEntityLocked(hit, doc)) return { nextState: state, logs: ['Object is on a locked layer.'] };
-      const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.includes(hit.id));
+      // A click on one line of a linked iso view erases the whole view (it picks as one unit; its originals stay).
+      const isoUnit = hit.isoLinkId ? selectionUnitKey(hit) : undefined;
+      const gone = isoUnit
+        ? doc.entities.filter((e) => selectionUnitKey(e) === isoUnit && !isEntityLocked(e, doc))
+        : [hit];
+      const goneIds = new Set(gone.map((e) => e.id));
+      const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => goneIds.has(id)));
       return {
         nextState: state,
         docPatch: (d) => {
           const cleaned = healSmartWallOpenings(
-            pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => e.id !== hit.id) }),
+            pruneOrphanedConstraints({ ...d, entities: d.entities.filter((e) => !goneIds.has(e.id)) }),
           ).doc;
           return rerouteConnectedWires(cleaned).doc;
         },
         pushUndo: true,
-        erasedEntities: [cloneEntity(hit)],
+        erasedEntities: gone.map((e) => cloneEntity(e)),
         erasedConstraints: erasedCons,
       };
     }

@@ -119,24 +119,48 @@ export default {
           return 'Hole moved, view followed with stable ids, one Ctrl+Z reverts both';
         });
 
-        await recordStep('Linked Iso View', 'Erase part of the view', `Blocked -> 1-click actions (${tag})`, async () => {
+        await recordStep('Linked Iso View', 'Click one line of the view', `Whole view picked; erase keeps originals (${tag})`, async () => {
+          const before = await doc();
+          const ids = members(before).map((e) => e.id).sort();
+          await esc();
+          await clickWorld(...onEllipse(ellipse(before)));
+          const picked = (await summary()).selectionIds.slice().sort();
+          assert(JSON.stringify(picked) === JSON.stringify(ids), `one click picks the whole linked view (${picked.length}/${ids.length})`);
+          await submitCli(page, 'ERASE');
+          await waitRaf(page);
+          const erased = await doc();
+          assert(members(erased).length === 0 && !erased.isoLinks?.length, 'whole view erased');
+          assert(erased.entities.length === before.entities.length - ids.length, 'originals kept');
+          assert((await summary()).lastLogs.some((l) => /Linked iso view deleted\. Its originals are unchanged\./.test(l)), 'says the originals are unchanged');
+          await page.keyboard.press('Control+z');
+          await waitRaf(page);
+          assert(members(await doc()).length === ids.length, 'Undo brings the view back');
+          return 'A click on any view line selects the whole view; ERASE removes it and keeps the originals; Ctrl+Z restores';
+        });
+
+        await recordStep('Linked Iso View', 'Grip-edit one line of the view', `Blocked -> reason in the prompt bar + 1-click actions (${tag})`, async () => {
           const before = await doc();
           const el = ellipse(before);
           await esc();
           await clickWorld(...onEllipse(el));
-          await submitCli(page, 'ERASE');
+          await clickWorld(el.center.x, el.center.y); // the ellipse's centre grip
+          await clickWorld(el.center.x + 12, el.center.y + 9);
           await waitRaf(page);
           const after = await doc();
-          assert(members(after).length === members(before).length, 'view edit was undone, not half-applied');
+          const elAfter = ellipse(after);
+          assert(members(after).length === members(before).length && Math.hypot(elAfter.center.x - el.center.x, elAfter.center.y - el.center.y) < 1e-6,
+            'view edit was undone, not half-applied');
           const s = await summary();
-          assert(s.lastLogs.some((l) => /linked to its originals/.test(l)), 'clear explanation shown');
+          assert(s.lastLogs.some((l) => /linked to its originals/.test(l)), 'clear explanation in the history');
           assert(s.activeCommand?.name === 'ISOLINK' && s.activeCommand.mode === 'MANAGE', 'actions offered right away (no dead end)');
+          const prompt = await page.locator('#cli-prompt').innerText();
+          assert(/Edit undone/.test(prompt), `the reason is in the prompt bar: "${prompt}"`);
           await chip(/^Switch projection$/);
           await chip(/^Iso Left$/);
           const switched = await doc();
           assert(switched.isoLinks[0].mode === 'iso-left', 'projection switched');
           assert(members(switched).length === 3 && (await modalOpen()) === 0, 'view stays visible after switching');
-          return 'Partial erase reverted with guidance, actions chips opened, Switch projection in two clicks';
+          return 'Grip edit of a view line reverted; prompt bar says why; Switch projection in two clicks';
         });
 
         await recordStep('Linked Iso View', 'Select view > Linked Iso View', `Noun-First Break link + Undo (${tag})`, async () => {

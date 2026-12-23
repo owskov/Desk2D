@@ -225,7 +225,7 @@ import {
   writeShowPreviewFeatures,
   writeSuppressDefaultAppPrompt,
   COMMAND_CATALOG,
-  isoLinkMemberIds,
+  isoLinkText,
   syncIsoLinks,
 } from '@core/index';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -355,6 +355,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
+import { isoLinkBlockedManage } from './engine/isoLinkCommands';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -1599,10 +1600,10 @@ export const App: React.FC = () => {
   const [rotationDraft, setRotationDraft] = useState('');
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
   const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
-  /** ISOLINK: start a command with an explicit selection (the 1-click actions after a blocked edit of a linked view). */
-  const runCommandWithSelectionRef = useRef<((name: string, selection: ReadonlySet<string>) => void) | null>(null);
   /** ISOLINK: a direct edit of this linked iso view was undone in the last commit; offer its link actions. */
-  const pendingIsoLinkManageRef = useRef<{ tabId: string; memberIds: string[] } | null>(null);
+  const pendingIsoLinkManageRef = useRef<{ tabId: string; result: CommandActionResult } | null>(null);
+  /** Late-bound `applyActionResult` (the ISOLINK actions are shown from the commit-settle effect declared before it). */
+  const applyActionResultRef = useRef<((res: CommandActionResult, preserveActiveCommand?: boolean, suppressResume?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -2539,8 +2540,8 @@ export const App: React.FC = () => {
     // ISOLINK: after an edit of a linked view was undone, show its 1-click actions (never over a running command).
     const isoManage = pendingIsoLinkManageRef.current;
     pendingIsoLinkManageRef.current = null;
-    if (isoManage && isoManage.memberIds.length > 0 && !activeCommandRef.current) {
-      runCommandWithSelectionRef.current?.('ISOLINK', new Set(isoManage.memberIds));
+    if (isoManage && !activeCommandRef.current) {
+      applyActionResultRef.current?.(isoManage.result, false, true);
     }
   }, [settledCommitIds, appendLogs]);
 
@@ -2815,9 +2816,8 @@ export const App: React.FC = () => {
             const isoSync = syncIsoLinks(tab.doc, nextDoc);
             nextDoc = isoSync.doc;
             for (const w of isoSync.warnings) warningSet.add(w);
-            if (isoSync.blockedLinkId) {
-              pendingIsoLinkManageRef.current = { tabId: targetTabId, memberIds: isoLinkMemberIds(nextDoc, isoSync.blockedLinkId) };
-            }
+            const blockedManage = isoSync.blockedLinkId ? isoLinkBlockedManage(nextDoc, isoSync.blockedLinkId) : null;
+            if (blockedManage) pendingIsoLinkManageRef.current = { tabId: targetTabId, result: blockedManage };
             nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
@@ -4393,7 +4393,8 @@ export const App: React.FC = () => {
           const omitted = omittedCount > 0
             ? [trBi(`DWG omits ${omittedCount} hidden object(s).`, `DWG-kopien udelader ${omittedCount} skjulte objekter.`, uiLang)]
             : [];
-          appendLogs([status, ...omitted, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
+          const isoNote = targetDoc.isoLinks?.length ? [isoLinkText('exportPlain')] : [];
+          appendLogs([status, ...omitted, ...isoNote, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           setFileNotice(warning || null);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
@@ -4452,6 +4453,7 @@ export const App: React.FC = () => {
       }
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+        ...(targetDoc.isoLinks?.length ? [isoLinkText('exportPlain')] : []),
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
           : []),
@@ -6737,7 +6739,7 @@ export const App: React.FC = () => {
     ],
   );
   runCommandByNameRef.current = runCommandByName;
-  runCommandWithSelectionRef.current = (name, selection) => runCommandByName(name, false, selection);
+  applyActionResultRef.current = applyActionResult;
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   const handleCliSubmit = useCallback(

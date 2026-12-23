@@ -16,6 +16,7 @@ import {
   ISOLINK_MSG,
   isIsoLinkMember,
   isoLinkMemberIds,
+  isoLinkText,
   isoMemberId,
   makeBaseProps,
   previewIsoLink,
@@ -23,6 +24,7 @@ import {
   removeIsoLinkSources,
   sanitizeIsoLinks,
   scaleEntity,
+  selectionUnitKey,
   setIsoLinkProjection,
   stretchEntity,
   syncIsoLinks,
@@ -378,5 +380,45 @@ describe('ISOLINK — files: .f2d keeps the link, DXF / DWG / PDF contain plain 
     const pdfText = Array.from(pdf, (c) => String.fromCharCode(c)).join('');
     expect(pdfText).not.toContain(link.id);
     expect(pdfText.startsWith('%PDF')).toBe(true);
+  });
+});
+
+describe('ISOLINK — one view picks as one unit, and the side effects are explained', () => {
+  it('a view member picks as its whole view; originals and free objects pick alone; groups keep their group', () => {
+    const { doc, link } = linked();
+    const keys = members(doc, link.id).map((m) => selectionUnitKey(m));
+    expect(new Set(keys).size).toBe(1);
+    expect(keys[0]).toBe(`isolink:${link.id}`);
+    expect(selectionUnitKey(byId(doc, 'h1'))).toBeUndefined();
+    expect(selectionUnitKey({ ...byId(doc, 'h1'), groupId: 'g1' })).toBe('g1');
+    // A copy of a member is a free object, not part of the view.
+    expect(selectionUnitKey({ ...members(doc, link.id)[0], id: 'copy1' })).toBeUndefined();
+  });
+
+  it('ERASE of an original says the view changed too; BREAK (pieces adopted) does not', () => {
+    const { doc } = linked();
+    const erased = commit(doc, (d) => ({ ...d, entities: d.entities.filter((e) => e.id !== 'h1') }));
+    expect(erased.warnings).toContain(isoLinkText('originalsDropped', { n: 1 }));
+    expect(erased.warnings[0]).toBe('ISOLINK: The linked iso view was updated too — 1 deleted original is no longer shown.');
+    const pieces = breakEntityAtPoints(byId(doc, 'b'), pt(40, 0), pt(60, 0))!;
+    const broken = commit(doc, (d) => ({ ...d, entities: [...d.entities.filter((e) => e.id !== 'b'), ...pieces] }));
+    expect(broken.warnings).toEqual([]);
+  });
+
+  it('a new dimension attached to the view says it shows the drawn length (once, only when placed)', () => {
+    const { doc, link } = linked();
+    const edgeId = isoMemberId(link.id, 'b', 0);
+    const edge = byId(doc, edgeId) as LineEntity;
+    const dim = {
+      ...makeBaseProps(doc), id: 'dim', type: 'dimension', dimType: 'aligned', p1: edge.p1, p2: edge.p2, textPos: pt(edge.p1.x, edge.p1.y - 10),
+      assocRef1: { entityId: edgeId, pointRole: 'p1' }, assocRef2: { entityId: edgeId, pointRole: 'p2' },
+    } as unknown as CadEntity;
+    const placed = commit(doc, (d) => ({ ...d, entities: [...d.entities, dim] }));
+    expect(placed.warnings).toEqual([isoLinkText('dimOnView')]);
+    const later = commit(placed.doc, (d) => mapEntities(d, (e) => (e.id === 'h1' ? translateEntity(e, 2, 0) : e)));
+    expect(later.warnings).toEqual([]);
+    // A dimension on an original says nothing.
+    const onOriginal = { ...dim, id: 'dim2', assocRef1: { entityId: 'b', pointRole: 'p1' }, assocRef2: { entityId: 'b', pointRole: 'p2' } } as unknown as CadEntity;
+    expect(commit(doc, (d) => ({ ...d, entities: [...d.entities, onOriginal] })).warnings).toEqual([]);
   });
 });

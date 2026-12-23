@@ -4369,8 +4369,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK: Utvalget har ingen objekter som kan projiseres, og ingen koblet iso-visning. Velg dem i tegningen (Esc avbryter).",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK ({n|original|originaler}): Velg projeksjon for den koblede visningen (Enter = Iso topp):",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK ({mode}): Klikk der den koblede visningen skal plasseres (Enter = ved siden av originalene):",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK ({mode}-visning, {n|original|originaler}): Velg hva som skal skje med visningen:",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK (Sylinder): Sylinderradius <{r}>:",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK (nå {mode}): Velg den nye projeksjonen:",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK: Klikk på objekter som skal legges til som originaler (f.eks. et nytt hull), og trykk Enter:",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK: Klikk på originaler som skal fjernes fra visningen, og trykk Enter:",
@@ -4433,5 +4431,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK: {n} objekt(er) valgt ({k} hoppet over — ikke objekter som kan projiseres, eller en koblet iso-visning).",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK: Det objektet ({type}) kan ikke brukes her — klikk på objekter som skal projiseres, eller en koblet iso-visning.",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK: Ingen objekt der — klikk på objekter som skal projiseres, eller en koblet iso-visning, eller trykk Enter når du er ferdig.",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Klikk på objekter, eller skriv x,y / ALL / L / P / W / C, og trykk deretter Enter."
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Klikk på objekter, eller skriv x,y / ALL / L / P / W / C, og trykk deretter Enter.",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK ({mode}-visning, {n|original|originaler}):",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK: Angret — visningen følger originalene:",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK (Sylinder): Radius på sylinderen som delen vikles rundt <{r}>:",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK: {n} objekt(er) valgt.",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK {n} objekt(er) valgt — klikk på flere, eller trykk Enter:",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK (Vindu) Angi motsatt hjørne:",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK (Kryssende) Angi motsatt hjørne:",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK: Ingen objekt ved klikkpunktet. Klikk på et objekt, eller trykk Enter når du er ferdig.",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Objektet ligger på et låst lag.",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Dette målet ligger på en koblet iso-visning, så det viser den tegnede (projiserte) lengden, ikke delens sanne lengde.",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Koblede iso-visninger skrives som vanlige linjer — koblingen beholdes bare i Desk2D-filen (.f2d).",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Den koblede iso-visningen ble også oppdatert — {n|slettet original vises|slettede originaler vises} ikke lenger."
 }

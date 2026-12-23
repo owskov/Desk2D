@@ -50,6 +50,15 @@ export function isIsoLinkMember(e: CadEntity, linkId?: string): boolean {
   return !!id && e.isoLinkId === id && e.id.startsWith(`${id}.`);
 }
 
+/**
+ * Objects that are picked together: a group, or the members of one linked iso view (a click on any line of the
+ * view selects the whole view, so Move / Delete act on the view and it is clear the lines belong together).
+ */
+export function selectionUnitKey(e: CadEntity): string | undefined {
+  if (e.groupId) return e.groupId;
+  return e.isoLinkId && isIsoLinkMember(e) ? `isolink:${e.isoLinkId}` : undefined;
+}
+
 export function getIsoLink(doc: CadDocument, linkId: string): IsoLinkDef | undefined {
   return doc.isoLinks?.find((l) => l.id === linkId);
 }
@@ -368,7 +377,11 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       warnings.push(ISOLINK_MSG.sourcesDeleted);
       continue;
     }
-    if (alive.length !== link.sourceIds.length) link = { ...link, sourceIds: alive };
+    if (alive.length !== link.sourceIds.length) {
+      // ERASE of some originals (not TRIM / BREAK, whose pieces were adopted above): say why the view lost objects too.
+      if (userEdit && link === original) warnings.push(isoLinkText('originalsDropped', { n: link.sourceIds.length - alive.length }));
+      link = { ...link, sourceIds: alive };
+    }
 
     // 2. Edits made directly to the view.
     let moved: Point2D | null = null;
@@ -415,6 +428,17 @@ export function syncIsoLinks(prev: CadDocument | null | undefined, next: CadDocu
       for (const m of expected) byId.set(m.id, m);
     }
     resultLinks.set(link.id, link);
+  }
+  // A new dimension attached to a view measures the drawn length: say so once, when it is placed.
+  if (prevById) {
+    for (const e of next.entities) {
+      if (e.type !== 'dimension' || prevById.has(e.id)) continue;
+      const refs = [e.assocRef1, e.assocRef2, e.assocRef3];
+      if (refs.some((r) => { const t = r && byId.get(r.entityId); return !!t && !!t.isoLinkId && isIsoLinkMember(t); })) {
+        warnings.push(isoLinkText('dimOnView'));
+        break;
+      }
+    }
   }
   if (cyclic.size > 0) {
     warnings.push(ISOLINK_MSG.cycle);

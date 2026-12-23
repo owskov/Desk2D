@@ -4414,8 +4414,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK: Seçimde yansıtılabilir nesne veya bağlı izometrik görünüm yok. Bunları çizimde seçin (Esc iptal eder).",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK ({n|} orijinal): Bağlı görünüm için projeksiyon seçin (Enter = Iso üst):",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK ({mode}): Bağlı görünümün yerini tıklayın (Enter = orijinallerin yanına):",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK ({mode} görünüm, {n|} orijinal): Görünümle ne yapılacağını seçin:",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK (Silindir): Silindir yarıçapı <{r}>:",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK (şu an {mode}): Yeni projeksiyonu seçin:",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK: Orijinal olarak eklenecek nesneleri tıklayın (örn. yeni bir delik), sonra Enter:",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK: Görünümden çıkarılacak orijinalleri tıklayın, sonra Enter:",
@@ -4478,5 +4476,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK: {n} nesne seçildi ({k} atlandı — izdüşümü alınabilen nesne veya bağlantılı izo görünüm değil).",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK: Bu nesne ({type}) burada kullanılamaz — izdüşümü alınacak nesnelere veya bağlantılı bir izo görünüme tıklayın.",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK: Orada nesne yok — izdüşümü alınacak nesnelere veya bağlantılı bir izo görünüme tıklayın ya da bitirince Enter tuşuna basın.",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Nesnelere tıklayın veya x,y / ALL / L / P / W / C yazın, ardından Enter tuşuna basın."
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK: Nesnelere tıklayın veya x,y / ALL / L / P / W / C yazın, ardından Enter tuşuna basın.",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK ({mode} görünüm, {n|} orijinal):",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK: Geri alındı — görünüm orijinallerini izler:",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK (Silindir): Parçanın sarılacağı silindirin yarıçapı <{r}>:",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK: {n} nesne seçildi.",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK {n} nesne seçildi — başka nesnelere tıklayın veya Enter tuşuna basın:",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK (Pencere) Karşı köşeyi belirtin:",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK (Kesişen) Karşı köşeyi belirtin:",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK: Tıklanan noktada nesne yok. Bir nesneye tıklayın veya bitirince Enter tuşuna basın.",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK: Nesne kilitli bir katmanda.",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK: Bu ölçü bağlantılı bir izo görünüm üzerinde; bu yüzden parçanın gerçek uzunluğunu değil, çizilen (izdüşüm) uzunluğu gösterir.",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK: Bağlantılı izo görünümler düz çizgi olarak yazılır — bağlantı yalnızca Desk2D dosyasında (.f2d) kalır.",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK: Bağlantılı izo görünüm de güncellendi — silinen {n|} orijinali artık göstermiyor."
 }

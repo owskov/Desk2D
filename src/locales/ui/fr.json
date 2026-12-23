@@ -4369,8 +4369,6 @@
   "isolink::ISOLINK: The current selection has no objects to project or a linked iso view. Select objects to project or a linked iso view on the canvas (Esc cancels).": "ISOLINK : La sélection ne contient ni objet projetable ni vue iso liée. Sélectionnez-les dans le dessin (Échap annule).",
   "isolink::ISOLINK ({n|original|originals}): Choose projection for the linked view (Enter = Iso Top):": "ISOLINK ({n|original|originaux}) : Choisissez la projection de la vue liée (Entrée = Iso dessus) :",
   "isolink::ISOLINK ({mode}): Click where to place the linked view (Enter = beside the originals):": "ISOLINK ({mode}) : Cliquez pour placer la vue liée (Entrée = à côté des originaux) :",
-  "isolink::ISOLINK ({mode} view, {n|original|originals}): Choose what to do with the view:": "ISOLINK (vue {mode}, {n|original|originaux}) : Que faire de la vue ?",
-  "isolink::ISOLINK (Cylinder): Cylinder radius <{r}>:": "ISOLINK (Cylindre) : Rayon du cylindre <{r}> :",
   "isolink::ISOLINK (now {mode}): Choose the new projection:": "ISOLINK (actuellement {mode}) : Choisissez la nouvelle projection :",
   "isolink::ISOLINK: Click objects to add as originals (e.g. a new hole), then press Enter:": "ISOLINK : Cliquez sur les objets à ajouter comme originaux (p. ex. un nouveau trou), puis Entrée :",
   "isolink::ISOLINK: Click originals to remove from the view, then press Enter:": "ISOLINK : Cliquez sur les originaux à retirer de la vue, puis Entrée :",
@@ -4433,5 +4431,17 @@
   "isolink::ISOLINK: {n} object(s) selected ({k} skipped — not objects to project or a linked iso view).": "ISOLINK : {n} objet(s) sélectionné(s) ({k} ignorés — ni objets projetables ni vue iso liée).",
   "isolink::ISOLINK: That {type} cannot be used here — click objects to project or a linked iso view.": "ISOLINK : Cet objet ({type}) ne peut pas être utilisé ici — cliquez sur des objets à projeter ou sur une vue iso liée.",
   "isolink::ISOLINK: No object there — click objects to project or a linked iso view, or press Enter when done.": "ISOLINK : Aucun objet à cet endroit — cliquez sur des objets à projeter ou sur une vue iso liée, ou appuyez sur Entrée quand vous avez terminé.",
-  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK : Cliquez sur des objets ou tapez x,y / ALL / L / P / W / C, puis appuyez sur Entrée."
+  "isolink::ISOLINK: Click objects, type x,y / ALL / L / P / W / C, then press Enter.": "ISOLINK : Cliquez sur des objets ou tapez x,y / ALL / L / P / W / C, puis appuyez sur Entrée.",
+  "isolink::ISOLINK ({mode} view, {n|original|originals}):": "ISOLINK (vue {mode}, {n|original|originaux}) :",
+  "isolink::ISOLINK: Edit undone — the view follows its originals:": "ISOLINK : Modification annulée — la vue suit ses originaux :",
+  "isolink::ISOLINK (Cylinder): Radius of the cylinder to wrap the part around <{r}>:": "ISOLINK (Cylindre) : Rayon du cylindre autour duquel la pièce est enroulée <{r}> :",
+  "isolink::ISOLINK: {n} object(s) selected.": "ISOLINK : {n} objet(s) sélectionné(s).",
+  "isolink::ISOLINK {n} object(s) selected — click more or press Enter:": "ISOLINK {n} objet(s) sélectionné(s) — cliquez-en d’autres ou appuyez sur Entrée :",
+  "isolink::ISOLINK (Window) Specify opposite corner:": "ISOLINK (Fenêtre) Spécifiez le coin opposé :",
+  "isolink::ISOLINK (Crossing) Specify opposite corner:": "ISOLINK (Capture) Spécifiez le coin opposé :",
+  "isolink::ISOLINK: No object at click point. Click object or press Enter when done.": "ISOLINK : Aucun objet au point cliqué. Cliquez sur un objet ou appuyez sur Entrée quand vous avez terminé.",
+  "isolink::ISOLINK: Object is on a locked layer.": "ISOLINK : L’objet se trouve sur un calque verrouillé.",
+  "isolink::ISOLINK: This dimension is on a linked iso view, so it shows the drawn (projected) length, not the true length of the part.": "ISOLINK : Cette cote est sur une vue iso liée : elle indique la longueur dessinée (projetée), pas la longueur réelle de la pièce.",
+  "isolink::ISOLINK: Linked iso views are written as plain lines — the link is kept only in the Desk2D (.f2d) file.": "ISOLINK : Les vues iso liées sont écrites comme des lignes simples — le lien n’est conservé que dans le fichier Desk2D (.f2d).",
+  "isolink::ISOLINK: The linked iso view was updated too — {n|deleted original is|deleted originals are} no longer shown.": "ISOLINK : La vue iso liée a aussi été mise à jour — {n|original supprimé n’est plus affiché|originaux supprimés ne sont plus affichés}."
 }
