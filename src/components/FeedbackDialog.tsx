@@ -293,6 +293,36 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     };
   }, [refreshClientProbes]);
 
+  // A newer build can arrive while the dialog is open: ask again when one has been installed or takes control.
+  useEffect(() => {
+    const container = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    if (!container?.addEventListener) return undefined;
+    let disposed = false;
+    let registration: ServiceWorkerRegistration | undefined;
+    const reprobe = () => {
+      if (!disposed) void refreshClientProbes();
+    };
+    const onWorkerState = (event: Event) => {
+      const state = (event.target as ServiceWorker | null)?.state;
+      if (state === 'installed' || state === 'activated') reprobe();
+    };
+    const onUpdateFound = () => registration?.installing?.addEventListener('statechange', onWorkerState);
+    container.addEventListener('controllerchange', reprobe);
+    void container
+      .getRegistration?.()
+      .then((reg) => {
+        if (disposed || !reg) return;
+        registration = reg;
+        reg.addEventListener('updatefound', onUpdateFound);
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      container.removeEventListener('controllerchange', reprobe);
+      registration?.removeEventListener('updatefound', onUpdateFound);
+    };
+  }, [refreshClientProbes]);
+
   // Preview cannot change while this modal is open, so it is read once.
   const showPreviewFeatures = useMemo(() => readShowPreviewFeatures(), []);
   const clientInfo = useMemo(
