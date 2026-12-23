@@ -480,9 +480,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 <div className="prop-kv"><span>{tr("Originals")}</span><strong>{isoLinkView.sourceIds.length}</strong></div>
                 <p className="prop-hint">{tr("Follows its originals: edit those, and move or delete the whole view freely.")}</p>
                 {onIsoLinkAction && (
-                  <div className="prop-actions" data-testid="isolink-properties-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                  <div className="prop-actions" data-testid="isolink-properties-actions" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                     {([['Switch projection', 'SWITCH'], ['Add originals', 'ADD'], ['Remove originals', 'REMOVE'], ['Select originals', 'ORIGINALS'], ['Break link', 'BREAK']] as const).map(([label, kw]) => (
-                      <button key={kw} type="button" className="mini-btn" data-isolink-action={kw} onClick={() => onIsoLinkAction(isoLinkView.id, kw)}>
+                      <button
+                        key={kw}
+                        type="button"
+                        className="mini-btn"
+                        data-isolink-action={kw}
+                        style={{ height: 'auto', minHeight: 24, whiteSpace: 'normal', lineHeight: 1.2, padding: '3px 6px', overflow: 'visible' }}
+                        onClick={() => onIsoLinkAction(isoLinkView.id, kw)}
+                      >
                         {commandOptionLabel(label, 'ISOLINK', uiLang)}
                       </button>
                     ))}
