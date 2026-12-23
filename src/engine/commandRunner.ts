@@ -85,6 +85,7 @@ import {
   getEntityMetrics,
   filletLineAndArc,
   filletPolylineEntity,
+  sharpenPolylineEntity,
   filletTwoLines,
   formatEntityListReport,
   fromOffsetPoint,
@@ -116,6 +117,7 @@ import {
   scaleEntity,
   smartChamferTwoLines,
   smartFilletTwoLines,
+  findCornerFilletArc,
   SnapResult,
   findStretchAffectedIds,
   stretchEntity,
@@ -4410,8 +4412,16 @@ export function handleCommandPoint(
             logs: ['FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.'],
           };
         }
-        const rounded = filletPolylineEntity(hit, radius);
-        if (JSON.stringify(rounded.vertices) === JSON.stringify(hit.vertices)) {
+        // R=0 (AutoCAD): make every tangent corner fillet sharp again instead of rounding with a zero radius.
+        const sharpZero = radius === 0 ? sharpenPolylineEntity(hit) : null;
+        if (sharpZero && sharpZero.sharpened === 0) {
+          return {
+            nextState: null,
+            logs: ['FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.'],
+          };
+        }
+        const rounded = sharpZero ? sharpZero.polyline : filletPolylineEntity(hit, radius);
+        if (!sharpZero && JSON.stringify(rounded.vertices) === JSON.stringify(hit.vertices)) {
           return {
             nextState: null,
             logs: [`FILLET (Polyline): Radius ${radius} is too large for polyline segments — no corners modified.`],
@@ -4440,9 +4450,12 @@ export function handleCommandPoint(
           docPatch: applyFilletPoly,
           pushUndo: true,
           logs: [
-            removedCons > 0
-              ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
-              : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
+            sharpZero
+              ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
+                (removedCons > 0 ? ` (removed ${removedCons} invalidated constraint(s)).` : '.')
+              : removedCons > 0
+                ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
+                : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
           ],
         };
       }
@@ -4481,6 +4494,17 @@ export function handleCommandPoint(
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        // R=0 on a corner that is already rounded (AutoCAD): the old tangent fillet arc goes with the sharp corner.
+        const oldFilletArcId = res.arc
+          ? undefined
+          : findCornerFilletArc(
+              doc,
+              first,
+              hit,
+              (arc) =>
+                !isEntityLocked(arc, doc) &&
+                !(doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(arc.id)),
+            )?.id;
         const applyFilletBase = (d: CadDocument): CadDocument => {
           const beforeFirst = d.entities.find((e): e is LineEntity => e.id === first.id && e.type === 'line');
           const beforeSecond = d.entities.find((e): e is LineEntity => e.id === hit.id && e.type === 'line');
@@ -4491,10 +4515,15 @@ export function handleCommandPoint(
           if (beforeSecond) {
             prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeSecond, res.line2, resolvePairFast);
           }
+          if (oldFilletArcId && prunedDoc.constraints) {
+            prunedDoc = { ...prunedDoc, constraints: prunedDoc.constraints.filter((c) => !c.entityIds.includes(oldFilletArcId)) };
+          }
           return {
             ...prunedDoc,
             entities: [
-              ...prunedDoc.entities.map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
+              ...prunedDoc.entities
+                .filter((e) => e.id !== oldFilletArcId)
+                .map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
               ...(res.arc ? [res.arc] : []),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
