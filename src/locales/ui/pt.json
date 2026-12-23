@@ -4356,5 +4356,8 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nenhuma curva nesse ponto — clique em uma linha, polilinha, arco, círculo ou spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecione os objetos de origem e uma curva de caminho válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: A matriz não existe mais.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens).",
+  "Abort": "Interromper",
+  "Step {v0} of {v1}": "Etapa {v0} de {v1}",
+  "Stopped by you — nothing was changed.": "Interrompido por si — nada foi alterado."
 }

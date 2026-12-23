@@ -11,14 +11,15 @@ import {
   type BatchItemApi,
   type BatchOperation,
   type BatchPreviewViewport,
+  type BatchProcessContext,
 } from './batch/BatchFileStudio';
+import { prepareAiForLaserAsync } from '../libs/laser/aiLaserAsync';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   AI_LASER_PRESETS,
   applyAiLaserToDocument,
   getAiLaserPreset,
-  prepareAiForLaser,
   writeAiLaserOutput,
   type AiLaserCurveMode,
   type AiLaserIslandMode,
@@ -617,7 +618,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
   const uiLangRef = useRef(uiLang);
   uiLangRef.current = uiLang;
 
-  const process = useCallback(async (item: BatchItem<AiLaserItemResult>) => {
+  const process = useCallback(async (item: BatchItem<AiLaserItemResult>, ctx: BatchProcessContext) => {
     const isDa = uiLangRef.current === 'da';
     let parsed: { doc: CadDocument; warnings: string[] } | { error: string } | undefined = parsedCache.current.get(item.id);
     if (!parsed) {
@@ -665,7 +666,15 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
     };
 
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
-    const res = prepareAiForLaser(parsed.doc, effectiveOpts, scopeIds ? new Set(scopeIds) : null, uiLangRef.current);
+    // F-031: runs in a worker, so a heavy drawing (many islands to bridge) never freezes the app; Stop ends it.
+    const lang = uiLangRef.current;
+    const res = await prepareAiForLaserAsync(parsed.doc, effectiveOpts, scopeIds, lang, {
+      signal: ctx.signal,
+      onProgress: (p) => {
+        const stepText = trFmt("Step {v0} of {v1}", { v0: p.step, v1: p.steps }, lang);
+        ctx.reportProgress({ fraction: p.fraction, text: p.step === 8 ? `${stepText} · ${tr("Stencil bridges")}` : stepText });
+      },
+    });
     return { result: { res }, warnings: [...parsed.warnings, ...res.warnings] };
   }, []);
 
@@ -1020,6 +1029,7 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       defaultSuffix: '_laser',
       downloadOnly: true,
       directSingleFileDownload: true,
+      stoppable: true,
       quietAddSuccess: true,
       previewZoomPan: true,
       previewResetKey: `${fit}:${fitNonce}`,

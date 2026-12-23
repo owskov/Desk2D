@@ -23,6 +23,7 @@ import {
   booleanLoops2D,
   pointInPolygon,
   polygonSignedArea,
+  subtractEachLoops2D,
   type Point2D,
   type PolylineVertex,
 } from '@geom/index';
@@ -45,6 +46,7 @@ import {
 } from '@core/index';
 import { writeDxf } from '@dxf/index';
 import { classifyCadName, hasCutWord, tokenizeCadName } from './laserCleanup';
+import { LoopEdgeGrid } from './loopEdgeGrid';
 import { trBi, trFmt } from '@core/i18n';
 
 // ---------------------------------------------------------------------------------------------
@@ -238,6 +240,32 @@ export interface AiLaserLayerInfo {
   textCount: number;
   autoRole: AiLaserRole;
   effectiveRole: AiLaserRole;
+}
+
+/**
+ * Progress of `prepareAiForLaser` (for a progress bar while it runs in a worker). `fraction` runs from 0 to 1; the
+ * stencil-bridge step, the slow one on drawings with many islands, carries most of the range.
+ */
+export interface AiLaserProgress {
+  /** Pipeline step being worked on, 1 … `steps` (the numbered steps of `prepareAiForLaser`). */
+  step: number;
+  steps: number;
+  fraction: number;
+}
+
+/** Share of the progress bar per pipeline step (step 8, the stencil bridges, gets most of it). */
+const AI_LASER_STEP_WEIGHTS = [2, 2, 2, 2, 2, 2, 2, 76, 3, 2, 3, 2];
+
+function aiLaserProgressAt(step: number, within: number): AiLaserProgress {
+  let before = 0;
+  let all = 0;
+  for (let i = 0; i < AI_LASER_STEP_WEIGHTS.length; i++) {
+    if (i < step - 1) before += AI_LASER_STEP_WEIGHTS[i];
+    all += AI_LASER_STEP_WEIGHTS[i];
+  }
+  const w = AI_LASER_STEP_WEIGHTS[step - 1] ?? 0;
+  const f = (before + w * Math.min(1, Math.max(0, within))) / all;
+  return { step, steps: AI_LASER_STEP_WEIGHTS.length, fraction: f };
 }
 
 export interface AiLaserStats {
@@ -5339,7 +5367,13 @@ function buildBridgeRect(
   };
 }
 
-function spanCrossesObstacleLoops(a: Point2D, b: Point2D, islandPts: readonly Point2D[], siblingLoops: readonly Point2D[][]): boolean {
+/** The other islands in the same hole, as an exact edge grid (`self` = this island's index in `grid.loops`). */
+interface SiblingIslands {
+  grid: LoopEdgeGrid;
+  self: number;
+}
+
+function spanCrossesObstacleLoops(a: Point2D, b: Point2D, islandPts: readonly Point2D[], siblings: SiblingIslands | null): boolean {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const len = Math.hypot(dx, dy);
@@ -5353,14 +5387,11 @@ function spanCrossesObstacleLoops(a: Point2D, b: Point2D, islandPts: readonly Po
   for (let i = 0; i < islandPts.length; i++) {
     if (segIntersectPoint(p0, p1, islandPts[i], islandPts[(i + 1) % islandPts.length])) return true;
   }
-  for (const sib of siblingLoops) {
-    if (sib.length < 3) continue;
-    if (pointInPolygon(mid, sib)) return true;
-    for (let i = 0; i < sib.length; i++) {
-      if (segIntersectPoint(p0, p1, sib[i], sib[(i + 1) % sib.length])) return true;
-    }
-  }
-  return false;
+  if (!siblings) return false;
+  // Every sibling with ≥ 3 points: the span crosses one of its edges, or the span's midpoint lies inside it (F-031:
+  // the grid answers both exactly without scanning all siblings' edges for every candidate).
+  if (siblings.grid.segmentCrossesAny(p0, p1, (s0, s1, c, d) => segIntersectPoint(s0, s1, c, d), siblings.self)) return true;
+  return siblings.grid.pointInAnyLoop(mid, siblings.self);
 }
 
 function findBestBridgeSpans(
@@ -5368,7 +5399,7 @@ function findBestBridgeSpans(
   holePts: readonly Point2D[],
   bridgeWidthMm: number,
   desiredCount: 1 | 2,
-  siblingLoops: readonly Point2D[][] = [],
+  siblings: SiblingIslands | null = null,
 ): Array<{ a: Point2D; b: Point2D }> {
   // Build candidate anchor points along the island perimeter, including midpoints of long straight edges
   // so rectangular islands get centered full-width bridges instead of hanging half-width off corners!
@@ -5500,7 +5531,7 @@ function findBestBridgeSpans(
       bestD = res.d;
       bestB = res.closest;
     }
-    if (Number.isFinite(bestD) && bestD > 1e-3 && !spanCrossesObstacleLoops(pi, bestB, islandPts, siblingLoops)) {
+    if (Number.isFinite(bestD) && bestD > 1e-3 && !spanCrossesObstacleLoops(pi, bestB, islandPts, siblings)) {
       let effClear = anc.edgeClearance;
       if (anc.edgeDir && anc.edgeClearance > 0) {
         const ux = (bestB.x - pi.x) / bestD;
@@ -5760,14 +5791,19 @@ export function prepareAiForLaser(
   options: AiLaserOptions = getAiLaserPreset('auto'),
   scopeIds?: ReadonlySet<string> | null,
   lang: import('@core/i18n').AppLanguage = 'en',
+  onProgress?: (p: AiLaserProgress) => void,
 ): AiLaserResult {
   const da = lang === 'da';
+  const progress = (step: number, within = 0): void => {
+    if (onProgress) onProgress(aiLaserProgressAt(step, within));
+  };
   const warnings: string[] = [];
   const notes: string[] = [];
   const toMm = unitToMmFactor(doc.settings.units);
   const sampleTol = Math.max(0.005, options.curveToleranceMm);
   const curveSampleTol = Math.min(0.01, sampleTol * 0.25);
 
+  progress(1);
   // 1. Flatten top-level entities (resolve inserts & regions to world vectors, convert to mm if needed)
   interface RawItem {
     entity: CadEntity;
@@ -6009,6 +6045,7 @@ export function prepareAiForLaser(
     pushRaw(e, e.layer, lVis, lVis);
   }
 
+  progress(2);
   // 2. Compute layer info & auto/effective role
   const layers: AiLaserLayerInfo[] = [];
   const layerRoleMap = new Map<string, AiLaserRole>();
@@ -6065,6 +6102,7 @@ export function prepareAiForLaser(
     return childRole;
   };
 
+  progress(3);
   // 3. Apply optional Target Width Scaling BEFORE mm-based manufacturing ops (gap close, bridging, arc fitting, thin-web QA)
   // using exact analytic entity bounds over ALL CUT entities (closed AND unjoined open borders) so unjoined outlines
   // never explode on a small inner circle and curved targets hit exact physical mm size!
@@ -6299,6 +6337,7 @@ export function prepareAiForLaser(
     if (smoothedEntities.has(from)) smoothedEntities.add(to);
   };
 
+  progress(4);
   // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
   let duplicatesRemoved = 0;
   const createDedupeFn = () => {
@@ -6821,6 +6860,7 @@ export function prepareAiForLaser(
   const openRoutedToScore = openInsideRoutedToScore + openOutsideRoutedToScore;
   const openRoutedToEngrave = openInsideRoutedToEngrave + openOutsideRoutedToEngrave;
 
+  progress(5);
   // 5. Duplicate Elimination (Double-Cut Prevention via boundary-safe 2D spatial grid + exact verification)
   if (options.removeDuplicates) {
     const dedupeList = createDedupeFn();
@@ -6852,6 +6892,7 @@ export function prepareAiForLaser(
     return true;
   };
 
+  progress(6);
   // 6. Self-Intersection Repair on closed CUT contours
   let selfIntersectionsRepaired = 0;
   if (options.repairSelfIntersections && cutClosed.length > 0) {
@@ -6909,6 +6950,7 @@ export function prepareAiForLaser(
     cutClosed = repaired;
   }
 
+  progress(7);
   // 7. Merge Overlapping / Crossing Closed CUT Contours (Only crossing clusters are Boolean-united!)
   let mergedOverlapGroups = 0;
   if (options.mergeOverlappingCuts !== 'off' && cutClosed.length >= 2) {
@@ -7016,6 +7058,7 @@ export function prepareAiForLaser(
     cutClosed = merged;
   }
 
+  progress(8);
   // 8. Floating Inner Islands (Drop-Out Prevention via Stencil Bridges or Move to Score/Engrave)
   let islandsBridged = 0;
   let islandsMovedToMark = 0;
@@ -7072,7 +7115,19 @@ export function prepareAiForLaser(
         const replaced = new Set<number>();
         const bridgeReplacements: Array<{ entity: CadEntity; sourceLayer: string }> = [];
 
+        // Progress inside this step: finding bridge spans is ~30 % of the work per island, cutting them ~70 %.
+        const islandTotal = Math.max(1, floatingIndices.length);
+        let islandsSearched = 0;
+        let islandsInDoneHoles = 0;
+        let islandsInHole = 0;
+        const bridgeProgress = (cutFraction: number): void => {
+          if (!onProgress) return;
+          progress(8, (0.3 * islandsSearched + 0.7 * (islandsInDoneHoles + islandsInHole * cutFraction)) / islandTotal);
+        };
+
         for (const [holeIdx, islandIdxs] of byHole.entries()) {
+          islandsInDoneHoles += islandsInHole;
+          islandsInHole = islandIdxs.length;
           const hole = hierarchy[holeIdx];
           const bridgeRects: Point2D[][] = [];
           const placedBridges: Array<{ a: Point2D; b: Point2D; extIsland: number; extHole: number; islandDepth: number }> = [];
@@ -7084,16 +7139,18 @@ export function prepareAiForLaser(
             .filter((_, idx) => !islandIdxs.includes(idx))
             .map((r) => r.pts);
 
-          for (const iIdx of islandIdxs) {
+          // One exact edge grid over all islands in this hole replaces scanning every sibling for every candidate.
+          const islandGrid = islandIdxs.length > 1 ? new LoopEdgeGrid(islandIdxs.map((idx) => hierarchy[idx].pts)) : null;
+          for (let k = 0; k < islandIdxs.length; k++) {
+            const iIdx = islandIdxs[k];
             const isl = hierarchy[iIdx];
             inputLoops.push(isl.pts);
-            const siblingLoops = islandIdxs.filter((other) => other !== iIdx).map((other) => hierarchy[other].pts);
             const spans = findBestBridgeSpans(
               isl.pts,
               hole.pts,
               Math.max(0.5, options.bridgeWidthMm),
               options.bridgeCount,
-              siblingLoops,
+              islandGrid ? { grid: islandGrid, self: k } : null,
             );
             for (const sp of spans) {
               const islandObstacleLoops: Array<readonly Point2D[]> = [isl.pts];
@@ -7121,6 +7178,8 @@ export function prepareAiForLaser(
                 pendingBridgePts.push({ x: (sp.a.x + sp.b.x) * 0.5, y: (sp.a.y + sp.b.y) * 0.5 });
               }
             }
+            islandsSearched++;
+            bridgeProgress(0);
           }
 
           if (bridgeRects.length > 0) {
@@ -7131,12 +7190,13 @@ export function prepareAiForLaser(
             const refPt = hole.pts[0] ?? inputLoops[0]?.[0];
             const ox = refPt ? refPt.x : 0;
             const oy = refPt ? refPt.y : 0;
-            let bridgedLoops: Point2D[][] = inputLoops.map((lp) => lp.map((p) => ({ x: p.x - ox, y: p.y - oy })));
-            for (const br of bridgeRects) {
-              const localBr = br.map((p) => ({ x: p.x - ox, y: p.y - oy }));
-              bridgedLoops = booleanLoops2D(bridgedLoops, [localBr], 'subtract');
-              if (bridgedLoops.length === 0) break;
-            }
+            // F-031: `subtractEachLoops2D` returns exactly what subtracting the bridges one by one with
+            // `booleanLoops2D` returns, but re-traces only the loops each bridge touches.
+            let bridgedLoops: Point2D[][] = subtractEachLoops2D(
+              inputLoops.map((lp) => lp.map((p) => ({ x: p.x - ox, y: p.y - oy }))),
+              bridgeRects.map((br) => br.map((p) => ({ x: p.x - ox, y: p.y - oy }))),
+              { onStep: onProgress ? (done, total) => bridgeProgress(done / total) : undefined },
+            );
             const bridgeCurved =
               entityHasCurvedSource(hole.entity) || islandIdxs.some((iIdx) => entityHasCurvedSource(hierarchy[iIdx].entity));
             bridgedLoops = bridgedLoops
@@ -7149,6 +7209,9 @@ export function prepareAiForLaser(
               let minNeck = Infinity;
               // Where the narrowest neck was measured (for the "Needs attention" spot).
               let neckAt: Point2D | null = null;
+              // F-031: an exact edge grid over the bridged loops answers the probes (even-odd inside test, first ray
+              // hit) without scanning every loop for every probe.
+              const neckGrid = new LoopEdgeGrid(bridgedLoops);
               for (const pb of placedBridges) {
                 const dx = pb.b.x - pb.a.x;
                 const dy = pb.b.y - pb.a.y;
@@ -7184,9 +7247,9 @@ export function prepareAiForLaser(
                   // centerline (e.g. asymmetric horizontal sliver triangle) reveals the exact true neck width.
                   for (const lat of lateralOffsets) {
                     const pt = lat === 0 ? basePt : { x: basePt.x + nPos.x * lat, y: basePt.y + nPos.y * lat };
-                    if (isPointInsideLoopsEvenOdd(pt, bridgedLoops)) continue;
-                    const dPlus = rayFirstHitDist(pt, nPos, bridgedLoops, 1e-6);
-                    const dMinus = rayFirstHitDist(pt, nNeg, bridgedLoops, 1e-6);
+                    if (neckGrid.insideEvenOdd(pt)) continue;
+                    const dPlus = neckGrid.rayFirstHit(pt, nPos, 1e-6);
+                    const dMinus = neckGrid.rayFirstHit(pt, nNeg, 1e-6);
                     if (Number.isFinite(dPlus) && Number.isFinite(dMinus)) {
                       const neck = dPlus + dMinus;
                       if (neck < minNeck) {
@@ -7214,28 +7277,83 @@ export function prepareAiForLaser(
                     const perp = Math.abs(-(pt.x - pb.a.x) * uy + (pt.y - pb.a.y) * ux);
                     return perp <= reqW * 1.25;
                   });
-                for (let a = 0; a < bridgedLoops.length; a++) {
-                  const bbA = bboxOfPts(bridgedLoops[a]);
-                  if (!bbA) continue;
-                  for (let b = a + 1; b < bridgedLoops.length; b++) {
-                    const bbB = bboxOfPts(bridgedLoops[b]);
-                    if (!bbB || !bboxesOverlap(bbA, bbB, reqW)) continue;
-                    const idxB = buildSegSpatialIndex(bridgedLoops[b], true, null, Math.max(reqW, 1));
-                    for (const pt of bridgedLoops[a]) {
-                      if (!isInBridgeCorridor(pt)) continue;
-                      const res = pointToIndexedBoundaryDist(pt, bridgedLoops[b], idxB, reqW);
-                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) {
-                        minNeck = res.d;
-                        neckAt = { x: (pt.x + res.closest.x) * 0.5, y: (pt.y + res.closest.y) * 0.5 };
+                // F-031: the same scan as before (loop pairs in order, vertices in order), but each loop's bounding
+                // box, corridor vertices and segment index are computed once instead of once per pair, and
+                // vertices are pre-filtered by the corridors' bounding boxes (a vertex outside every box fails
+                // `isInBridgeCorridor` anyway).
+                const corridorBoxes = placedBridges.map((pb) => {
+                  const dx = pb.b.x - pb.a.x;
+                  const dy = pb.b.y - pb.a.y;
+                  const len = Math.hypot(dx, dy);
+                  if (len < 1e-6) return null;
+                  const ux = dx / len;
+                  const uy = dy / len;
+                  const s0 = -pb.extIsland - 0.1;
+                  const s1 = len - 1e-3;
+                  const w = reqW * 1.25;
+                  const xs = [s0, s1].flatMap((sv) => [pb.a.x + ux * sv - uy * w, pb.a.x + ux * sv + uy * w]);
+                  const ys = [s0, s1].flatMap((sv) => [pb.a.y + uy * sv + ux * w, pb.a.y + uy * sv - ux * w]);
+                  const pad = 1e-6 * (1 + Math.abs(pb.a.x) + Math.abs(pb.a.y) + len + w);
+                  return {
+                    minX: Math.min(...xs) - pad,
+                    minY: Math.min(...ys) - pad,
+                    maxX: Math.max(...xs) + pad,
+                    maxY: Math.max(...ys) + pad,
+                  };
+                });
+                const mayBeInCorridor = (pt: Point2D): boolean =>
+                  corridorBoxes.some(
+                    (bb) => bb !== null && pt.x >= bb.minX && pt.x <= bb.maxX && pt.y >= bb.minY && pt.y <= bb.maxY,
+                  );
+                const loopBoxes = bridgedLoops.map((lp) => bboxOfPts(lp));
+                const corridorVerts: Array<number[] | undefined> = [];
+                const corridorOf = (li: number): number[] => {
+                  let list = corridorVerts[li];
+                  if (!list) {
+                    list = [];
+                    const lp = bridgedLoops[li];
+                    const bb = loopBoxes[li];
+                    const any = bb !== null && corridorBoxes.some((cb) => cb !== null && bboxesOverlap(bb, cb));
+                    if (any) {
+                      for (let i = 0; i < lp.length; i++) {
+                        if (mayBeInCorridor(lp[i]) && isInBridgeCorridor(lp[i])) list.push(i);
                       }
                     }
-                    const idxA = buildSegSpatialIndex(bridgedLoops[a], true, null, Math.max(reqW, 1));
-                    for (const pt of bridgedLoops[b]) {
-                      if (!isInBridgeCorridor(pt)) continue;
-                      const res = pointToIndexedBoundaryDist(pt, bridgedLoops[a], idxA, reqW);
-                      if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) {
-                        minNeck = res.d;
-                        neckAt = { x: (pt.x + res.closest.x) * 0.5, y: (pt.y + res.closest.y) * 0.5 };
+                    corridorVerts[li] = list;
+                  }
+                  return list;
+                };
+                const segIndexes: Array<SegSpatialIndex | undefined> = [];
+                const segIndexOf = (li: number): SegSpatialIndex =>
+                  (segIndexes[li] ??= buildSegSpatialIndex(bridgedLoops[li], true, null, Math.max(reqW, 1)));
+                for (let a = 0; a < bridgedLoops.length; a++) {
+                  const bbA = loopBoxes[a];
+                  if (!bbA) continue;
+                  for (let b = a + 1; b < bridgedLoops.length; b++) {
+                    const bbB = loopBoxes[b];
+                    if (!bbB || !bboxesOverlap(bbA, bbB, reqW)) continue;
+                    const fromA = corridorOf(a);
+                    if (fromA.length > 0) {
+                      const idxB = segIndexOf(b);
+                      for (const vi of fromA) {
+                        const pt = bridgedLoops[a][vi];
+                        const res = pointToIndexedBoundaryDist(pt, bridgedLoops[b], idxB, reqW);
+                        if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) {
+                          minNeck = res.d;
+                          neckAt = { x: (pt.x + res.closest.x) * 0.5, y: (pt.y + res.closest.y) * 0.5 };
+                        }
+                      }
+                    }
+                    const fromB = corridorOf(b);
+                    if (fromB.length > 0) {
+                      const idxA = segIndexOf(a);
+                      for (const vi of fromB) {
+                        const pt = bridgedLoops[b][vi];
+                        const res = pointToIndexedBoundaryDist(pt, bridgedLoops[a], idxA, reqW);
+                        if (res.closest && isInBridgeCorridor(res.closest) && res.d < minNeck) {
+                          minNeck = res.d;
+                          neckAt = { x: (pt.x + res.closest.x) * 0.5, y: (pt.y + res.closest.y) * 0.5 };
+                        }
                       }
                     }
                   }
@@ -7310,6 +7428,7 @@ export function prepareAiForLaser(
     }
   }
 
+  progress(9);
   // 9. Curve Optimization (Smooth Tangent Arc Fitting & Micro-Segment Cleanup)
   let microSegmentsRemoved = 0;
   let arcsFitted = 0;
@@ -7401,6 +7520,7 @@ export function prepareAiForLaser(
     for (const g of optEngrave) checkExportSampling(g);
   }
 
+  progress(10);
   // 10. Compute exact final output bounds (`cutBBox` for Fit Cut preview, `allOutBBox` for 1:1 SVG export & dimensions)
   let cutBBox: BBox | null = null;
   let allOutBBox: BBox | null = null;
@@ -7424,6 +7544,7 @@ export function prepareAiForLaser(
   for (const s of optScore) allOutBBox = unionBBox(allOutBBox, outBox(s));
   for (const g of optEngrave) allOutBBox = unionBBox(allOutBBox, outBox(g));
 
+  progress(11);
   // 11. Final Topology QA & Inside-First Ordering
   const finalLoops = buildLoopHierarchy(optCutClosed, Math.max(0.05, sampleTol));
   const floatingIslandsAfter = finalLoops.filter((r) => r.depth >= 2 && r.depth % 2 === 0).length;
@@ -7610,6 +7731,7 @@ export function prepareAiForLaser(
   }
   chgTags.clear();
 
+  progress(12);
   // 12. Warnings & Notes (localized EN / DA with proper singular/plural)
   const pl = (n: number, en1: string, enN: string, da1: string, daN: string) =>
     `${n} ${da ? (n === 1 ? da1 : daN) : n === 1 ? en1 : enN}`;
