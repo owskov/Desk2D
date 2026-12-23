@@ -3,6 +3,7 @@ import { DrawingVersions } from './components/DrawingVersions';
 import { openedDxfVersion, verifyDrawingSave } from '@export/verifyDrawingSave';
 import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/preserveComplexDxf';
 import { QuickSetup } from './components/QuickSetup';
+import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
@@ -9639,11 +9640,9 @@ export const App: React.FC = () => {
           })}
         </div>
         <div className="cad-doc-tabs-actions">
-          {!setup && defaults.drawing === 'sample' && currentTab.tabId === initialTabId && !currentTab.dirty &&
-            <button type="button" className="mini-btn startup-blank"
-              onClick={() => saveDefaults({...defaults, drawing: 'blank'})}>
-              {trBi("Start blank next time", "Start med tom tegning næste gang", uiLang)}
-            </button>}
+          {!setup && currentTab.example && currentTab.tabId === initialTabId && !currentTab.dirty && !currentTab.editRevision &&
+            <StartupDrawingChoice next={defaults.drawing} lang={uiLang}
+              onChange={(drawing) => saveDefaults({...defaults, drawing})} />}
           <button
             type="button"
             className="doc-tab-add"
