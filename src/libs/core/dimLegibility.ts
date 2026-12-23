@@ -235,3 +235,15 @@ export function applyLegibleDimScale(doc: CadDocument, scaleDenominator: number)
       : doc.entities,
   };
 }
+
+/**
+ * Reads the plot dialog's scale field: "50", "1:50", "1/50" or "12,5" give the denominator N,
+ * "0" means Fit to paper. Anything else (e.g. "1:", "abc", "2:50") returns null so the dialog can
+ * flag it instead of silently dropping characters ("1:50" used to become 150).
+ */
+export function parsePlotScaleText(text: string): number | null {
+  const m = /^\s*(?:1\s*[:/]\s*)?(\d+(?:[.,]\d+)?)\s*$/.exec(text);
+  if (!m) return null;
+  const n = Number(m[1].replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}

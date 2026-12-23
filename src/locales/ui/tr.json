@@ -4405,5 +4405,9 @@
   "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Ölçüler {scale} ölçeğinde çok küçük basılıyor: metin {text} mm, oklar {arrow} mm (en az {min} mm).",
   "Set dimension scale to {factor}": "Ölçü ölçeğini {factor} yap",
   "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Ölçü ölçeği {factor} yapıldı. Geri al (Ctrl+Z) eski haline getirir.",
-  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: en küçük yazı yüksekliği {min} mm'dir. Düzeltme, metin yaklaşık {target} mm yüksekliğinde basılsın diye ölçülendirmenin genel ölçeğini ayarlar."
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: en küçük yazı yüksekliği {min} mm'dir. Düzeltme, metin yaklaşık {target} mm yüksekliğinde basılsın diye ölçülendirmenin genel ölçeğini ayarlar.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Şu an çakışan ölçü metinleri: {count}. Dışa aktarma öncesi kontrol bunları aralayabilir.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Düzeltmeden sonra çakışan ölçü metinleri: {count}. Dışa aktarma öncesi kontrol bunları sonradan aralayabilir.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Ölçü ölçeği {factor} yapıldı, böylece ölçüler {scale} ölçeğinde okunabilir. Geri al eski haline getirir.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Ölçeği 50 veya 1:50 olarak yazın (0 = kağıda sığdır)."
 }

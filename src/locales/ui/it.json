@@ -4360,5 +4360,9 @@
   "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Le quote vengono stampate troppo piccole a {scale}: testo {text} mm, frecce {arrow} mm (minimo {min} mm).",
   "Set dimension scale to {factor}": "Imposta scala quote a {factor}",
   "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Scala quote impostata a {factor}. Annulla (Ctrl+Z) la ripristina.",
-  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: l'altezza minima dei caratteri è {min} mm. La correzione imposta la scala globale delle quote in modo che il testo sia stampato alto circa {target} mm."
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: l'altezza minima dei caratteri è {min} mm. La correzione imposta la scala globale delle quote in modo che il testo sia stampato alto circa {target} mm.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Testi di quota sovrapposti ora: {count}. Il controllo pre-esportazione può distanziarli.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Testi di quota sovrapposti dopo la correzione: {count}. Il controllo pre-esportazione può distanziarli in seguito.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Scala quote impostata a {factor} perché le quote siano leggibili a {scale}. Annulla la ripristina.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Inserisci la scala come 50 o 1:50 (0 = adatta al foglio)."
 }

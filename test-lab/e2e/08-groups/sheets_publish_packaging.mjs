@@ -797,7 +797,13 @@ export default {
         await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName === 'Bedroom plan');
         await clickCmd('Output', 'PLOT');
         await page.getByRole('combobox', { name: /Paper Size/ }).selectOption('A4');
-        await page.getByRole('textbox', { name: /Plot Scale/ }).fill('50');
+        const scaleBox = page.getByRole('textbox', { name: /Plot Scale/ });
+        await scaleBox.fill('1:');
+        await page.getByTestId('plot-scale-invalid').waitFor({ state: 'visible', timeout: 3000 });
+        assert(await page.getByRole('button', { name: 'Download Vector PDF' }).isDisabled(), 'PDF export enabled with an unreadable scale');
+        // "1:50" as the label suggests: read as 1:50, never as 150.
+        await scaleBox.fill('1:50');
+        assert(await page.getByTestId('plot-scale-invalid').count() === 0, '"1:50" flagged as an invalid scale');
         const warning = page.getByTestId('plot-dim-legibility');
         await warning.waitFor({ state: 'visible', timeout: 3000 });
         const warnText = await warning.innerText();
@@ -813,6 +819,7 @@ export default {
         await page.getByTestId('plot-dim-fixed').waitFor({ state: 'visible', timeout: 3000 });
         assert(await page.getByTestId('plot-dim-legibility').count() === 0, 'Warning still shown after the fix');
         assert(await page.getByText('✓ Drawing passed pre-export check').isVisible(), 'Pre-check not green after the fix');
+        assert(/Dimension scale set to 15/.test(await page.getByTestId('plot-dim-fixed').innerText()), 'Fix confirmation does not name scale 15');
         let doc = await getActiveDoc(page);
         assert(doc.dimStyle.scale === 15 && doc.dimStyles.find((s) => s.name === 'ISO-25').scale === 15,
           `Dimension overall scale is ${doc.dimStyle.scale}, expected 15 (3 mm text, 1.8 mm arrows at 1:50)`);
@@ -830,7 +837,7 @@ export default {
           return d.dimStyle.scale === 1;
         }, null, { timeout: 3000 });
         await escAll();
-        return 'Warning 0.2 mm text at 1:50 (no green), one click sets overall scale 15, PDF footer says A4 without demo text, Ctrl+Z restores scale 1';
+        return '"1:" flagged, "1:50" read as 1:50; warning 0.2 mm text (no green), one click sets overall scale 15, PDF footer says A4 without demo text, Ctrl+Z restores scale 1';
       });
 
       await recordStep('Object selection keeps its pixel aperture at low zoom', 'Open large DXF › click near a line', 'Canvas selection', async () => {

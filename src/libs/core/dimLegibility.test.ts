@@ -5,6 +5,7 @@ import {
   legibleDimScaleFactor,
   MIN_PRINTED_DIM_ARROW_MM,
   MIN_PRINTED_DIM_TEXT_MM,
+  parsePlotScaleText,
   plotScalesForLayout,
   printedMm,
   TARGET_PRINTED_DIM_TEXT_MM,
@@ -209,6 +210,16 @@ describe('plot title block and sheet name', () => {
     const renamed = { ...createBlankDocument('A', 'mm').layouts[0], paperSize: 'A4' as const, name: 'Layout 1 (A4)' };
     // A resized auto sheet is still the user's sheet, even after its name followed the paper.
     expect(isPristineDefaultLayout(renamed)).toBe(false);
+  });
+
+  it('reads the plot scale as 50 or 1:50 and flags anything else', () => {
+    expect(parsePlotScaleText('50')).toBe(50);
+    expect(parsePlotScaleText('1:50')).toBe(50);
+    expect(parsePlotScaleText(' 1 : 100 ')).toBe(100);
+    expect(parsePlotScaleText('1/20')).toBe(20);
+    expect(parsePlotScaleText('12,5')).toBe(12.5);
+    expect(parsePlotScaleText('0')).toBe(0);
+    for (const bad of ['', '1:', 'abc', '2:50', '-5', '1:50:2']) expect(parsePlotScaleText(bad)).toBeNull();
   });
 
   it('the A4 PDF footer names the A4 sheet and prints no demo title-block text', () => {

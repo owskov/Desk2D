@@ -4360,5 +4360,9 @@
   "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Wymiary drukują się za małe w skali {scale}: tekst {text} mm, groty {arrow} mm (minimum {min} mm).",
   "Set dimension scale to {factor}": "Ustaw skalę wymiarów na {factor}",
   "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Skala wymiarów ustawiona na {factor}. Cofnij (Ctrl+Z) ją przywraca.",
-  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: najmniejsza wysokość pisma to {min} mm. Poprawka ustawia skalę ogólną wymiarów tak, aby tekst drukował się na ok. {target} mm."
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: najmniejsza wysokość pisma to {min} mm. Poprawka ustawia skalę ogólną wymiarów tak, aby tekst drukował się na ok. {target} mm.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Nakładające się teksty wymiarów teraz: {count}. Kontrola przed eksportem może je rozsunąć.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Nakładające się teksty wymiarów po poprawce: {count}. Kontrola przed eksportem może je potem rozsunąć.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Skala wymiarów ustawiona na {factor}, aby wymiary były czytelne w skali {scale}. Cofnij ją przywraca.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Wpisz skalę jako 50 lub 1:50 (0 = dopasuj do papieru)."
 }

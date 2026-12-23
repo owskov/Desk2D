@@ -4360,5 +4360,9 @@
   "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Måtten skrivs ut för små vid {scale}: text {text} mm, pilar {arrow} mm (minst {min} mm).",
   "Set dimension scale to {factor}": "Sätt måttskala till {factor}",
   "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Måttskala satt till {factor}. Ångra (Ctrl+Z) återställer den.",
-  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: minsta texthöjd är {min} mm. Korrigeringen sätter måttstilens övergripande skala så att texten skrivs ut cirka {target} mm hög."
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: minsta texthöjd är {min} mm. Korrigeringen sätter måttstilens övergripande skala så att texten skrivs ut cirka {target} mm hög.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Överlappande måttexter nu: {count}. Kontroll före export kan sprida ut dem.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Överlappande måttexter efter korrigeringen: {count}. Kontroll före export kan sprida ut dem efteråt.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT: Måttskala satt till {factor} så att måtten går att läsa vid {scale}. Ångra återställer den.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Skriv skalan som 50 eller 1:50 (0 = anpassa till papper)."
 }

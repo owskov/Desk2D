@@ -4360,5 +4360,9 @@
   "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Les cotes s'impriment trop petites à {scale} : texte {text} mm, flèches {arrow} mm (minimum {min} mm).",
   "Set dimension scale to {factor}": "Régler l'échelle de cote sur {factor}",
   "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Échelle de cote réglée sur {factor}. Annuler (Ctrl+Z) la rétablit.",
-  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1 : la plus petite hauteur d'écriture est {min} mm. La correction règle l'échelle globale des cotes pour que le texte s'imprime à environ {target} mm."
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1 : la plus petite hauteur d'écriture est {min} mm. La correction règle l'échelle globale des cotes pour que le texte s'imprime à environ {target} mm.",
+  "Overlapping dimension texts now: {count}. The Pre-Export Check can space them out.": "Textes de cote superposés maintenant : {count}. La vérification pré-export peut les espacer.",
+  "Overlapping dimension texts after the fix: {count}. The Pre-Export Check can space them out afterwards.": "Textes de cote superposés après la correction : {count}. La vérification pré-export peut les espacer ensuite.",
+  "PLOT: Dimension scale set to {factor} so dimensions print legibly at {scale}. Undo restores it.": "PLOT : Échelle de cote réglée sur {factor} pour que les cotes soient lisibles à {scale}. Annuler la rétablit.",
+  "Type the scale as 50 or 1:50 (0 = Fit to paper).": "Saisissez l'échelle sous la forme 50 ou 1:50 (0 = ajuster au papier)."
 }
