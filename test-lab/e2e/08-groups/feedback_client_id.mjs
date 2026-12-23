@@ -67,7 +67,7 @@ export default {
           const row = page.getByTestId('feedback-client-id');
           await row.waitFor({ timeout: 4000 });
           await page.locator('[data-testid="feedback-client-id"][data-state="ready"]').waitFor({ timeout: 3000 });
-          const line = (await page.getByTestId('feedback-client-line').innerText()).trim();
+          let line = (await page.getByTestId('feedback-client-line').innerText()).trim();
           assert(CLIENT_LINE_RE.test(line), `Unexpected client line "${line}"`);
           assert(line.includes(`· ${tag} ·`), `Client line must show "${tag}": ${line}`);
           const [enabled, total] = /groups (\d+)\/(\d+)/.exec(line).slice(1).map(Number);
@@ -78,7 +78,10 @@ export default {
           await mouseClick(page, page.getByTestId('feedback-client-copy'));
           await page.waitForFunction(() => document.querySelector('[data-testid="feedback-client-copy-status"]')?.textContent === 'Copied', null, { timeout: 2000 });
           const clip = await page.evaluate(() => navigator.clipboard.readText());
-          assert(clip === line, `Clipboard should hold exactly the client line: "${clip}"`);
+          // Copy re-checks the Service Worker; the dialog then shows exactly what was copied.
+          line = (await page.getByTestId('feedback-client-line').innerText()).trim();
+          assert(clip === line, `Clipboard should hold exactly the client line shown: "${clip}" vs "${line}"`);
+          lines[tag] = line;
 
           const desc = page.getByTestId('feedback-description');
           await mouseClick(page, desc);

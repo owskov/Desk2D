@@ -133,7 +133,8 @@ async function waitForSw(page, want, timeoutMs = 30000) {
 
 async function openApp(context, url) {
   const page = await context.newPage();
-  const guards = await attachDesk2dPageGuards(page);
+  // No launcher mock: the Portable channel must come from the real launcher's answer.
+  const guards = await attachDesk2dPageGuards(page, { mockHostFileAssocEndpoints: false });
   await page.route('**/api/feedback**', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: '{"ok":false}' }));
   await page.goto(url, { waitUntil: 'load' });
   await waitForDesk2dReady(page, { requireTestHooks: false });

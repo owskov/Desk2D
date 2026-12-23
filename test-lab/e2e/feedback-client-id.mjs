@@ -78,7 +78,10 @@ export async function checkFeedbackClientIdDialog({ browser, baseUrl, assert }) 
         });
       }
       const page = await context.newPage();
-      const guards = await attachDesk2dPageGuards(page);
+      // EN: the real test server answers /__file-associations with HTML (no launcher). DA: the harness's launcher
+      // mock answers with the launcher's JSON, as the Portable ZIP launcher does.
+      const launcherMock = lang === 'da';
+      const guards = await attachDesk2dPageGuards(page, { mockHostFileAssocEndpoints: launcherMock });
       let sent = 0;
       await page.route('**/api/feedback**', (route) => {
         sent++;
@@ -86,6 +89,8 @@ export async function checkFeedbackClientIdDialog({ browser, baseUrl, assert }) 
       });
       await page.goto(baseUrl + '/', { waitUntil: 'load' });
       await waitForDesk2dReady(page, { requireTestHooks: true });
+      // A first visit: the Service Worker takes control shortly after load. Copy always re-checks, so wait for it.
+      await page.waitForFunction(() => Boolean(navigator.serviceWorker?.controller), null, { timeout: 15000 });
 
       await page.getByTestId('ribbon-feedback').click();
       const row = page.getByTestId('feedback-client-id');
@@ -95,8 +100,9 @@ export async function checkFeedbackClientIdDialog({ browser, baseUrl, assert }) 
       const line = (await page.getByTestId('feedback-client-line').innerText()).trim();
       assert(CLIENT_LINE_RE.test(line), `${lang}: unexpected client line "${line}"`);
       assert(!/\n/.test(line), `${lang}: client line must be one line`);
-      // Served from a bare loopback test server (no Portable launcher): the channel must not be guessed.
-      assert(line.includes('channel unknown'), `${lang}: loopback test page without the Portable launcher must say "channel unknown": ${line}`);
+      // A bare loopback server is not the Portable launcher: the channel must not be guessed.
+      const channel = launcherMock ? 'channel Portable' : 'channel unknown';
+      assert(line.includes(channel), `${lang}: loopback page ${launcherMock ? 'with' : 'without'} a launcher answer must say "${channel}": ${line}`);
       assert((await row.locator('.feedback-client-label').innerText()).trim() === t.label, `${lang}: label should be "${t.label}"`);
       assert(t.hint.test(await row.locator('.feedback-client-hint').innerText()), `${lang}: privacy hint missing`);
       const copyBtn = page.getByTestId('feedback-client-copy');
@@ -117,7 +123,9 @@ export async function checkFeedbackClientIdDialog({ browser, baseUrl, assert }) 
       await page.keyboard.press('Enter');
       await page.waitForFunction((txt) => document.querySelector('[data-testid="feedback-client-copy-status"]')?.textContent === txt, t.copied, { timeout: 2000 });
       const clip = await page.evaluate(() => navigator.clipboard.readText());
-      assert(clip === line, `${lang}: clipboard should hold exactly the client line, got "${clip}"`);
+      const shownAfterCopy = (await page.getByTestId('feedback-client-line').innerText()).trim();
+      assert(clip === shownAfterCopy, `${lang}: the dialog must show the line that was copied: "${clip}" vs "${shownAfterCopy}"`);
+      assert(clip === line, `${lang}: clipboard should hold exactly the client line, got "${clip}" but the dialog showed "${line}"`);
       assert((await copyBtn.innerText()).includes(t.copied), `${lang}: button should confirm "${t.copied}"`);
 
       // The line shown is the line in the diagnostics that would be sent.
