@@ -134,3 +134,57 @@ describe('remaining history lines in the UI language (#308)', () => {
     for (const line of SAMPLES) expect(commandHistoryLine(line, 'en')).toBe(line);
   });
 });
+
+// bank-f-033-02: the short drawing results of the command runner ("CIRCLE created (R=25.00).", "LINE closed.",
+// "-LAYER finished.") were still English outside Danish. The command, its mode and the sizes stay as written.
+const SHORT_SAMPLES = [
+  'CIRCLE created (R=25.00).', 'CIRCLE (2P) created (Ø=50.00).', 'CIRCLE (3P) created (R=12.50).', 'CIRCLE (TTR) created (R=5).',
+  'ARC created (R=10.00).', 'ARC (Continue) created (R=4.00).', 'ARC (SER) created (R=8.00).', 'ARC (CSL) created (R=3.25).',
+  'ELLIPSE created (rx=20.00, ry=10.00).', 'ELLIPSE created (Rx=6.00, Ry=3.00).',
+  'POLYGON created (6 sides, R=10.00).', 'POLYGON created (5 sides, R=40).', 'POLYGON (Edge) created (8 sides, edge=12.00).',
+  'PLINE created (4 vertices).', 'PLINE closed (5 vertices).', 'LINE closed.', 'TEXT cancelled.', '-LAYER finished.',
+  'MLINE created.', 'WIPEOUT created.', 'REVCLOUD created.', 'DIMANGULAR created.', 'DIMARC created.', 'DIMORDINATE created.',
+  'Selected 1 objects.', 'Selected 12 objects.', 'LEADER created: "See detail A".',
+  'TEXT created: "Room 1".', 'TEXT created: "Room 1" [Standard].',
+];
+const SHORT_ENGLISH = /\b(created|closed|cancelled|finished|sides|vertices|edge|Selected|objects)\b/;
+
+describe('short command results in the UI language (bank-f-033-02)', () => {
+  it('shows the drawing results in German, Danish, French and Polish', () => {
+    expect(commandHistoryLine('CIRCLE created (R=25.00).', 'de')).toBe('CIRCLE erstellt (R=25.00).');
+    expect(commandHistoryLine('CIRCLE (2P) created (Ø=50.00).', 'fr')).toBe('CIRCLE (2P) créé (Ø=50.00).');
+    expect(commandHistoryLine('ARC created (R=10.00).', 'da')).toBe('ARC oprettet (R=10.00).');
+    expect(commandHistoryLine('PLINE closed (5 vertices).', 'de')).toBe('PLINE geschlossen (5 Scheitelpunkte).');
+    expect(commandHistoryLine('PLINE created (4 vertices).', 'pl')).toBe('Utworzono PLINE (wierzchołki: 4).');
+    expect(commandHistoryLine('-LAYER finished.', 'de')).toBe('-LAYER abgeschlossen.');
+    expect(commandHistoryLine('-LAYER finished.', 'da')).toBe('-LAYER afsluttet.');
+    expect(commandHistoryLine('Selected 1 objects.', 'de')).toBe('1 Objekt ausgewählt.');
+    expect(commandHistoryLine('Selected 12 objects.', 'pl')).toBe('Zaznaczono obiekty: 12.');
+    expect(commandHistoryLine('DIMANGULAR created.', 'fr')).toBe('DIMANGULAR créée.');
+    expect(commandHistoryLine('TEXT created: "Room 1" [Standard].', 'de')).toBe('TEXT erstellt: "Room 1" [Standard].');
+    expect(commandHistoryLine('TEXT created: "Room 1".', 'da')).toBe('TEXT oprettet: "Room 1".');
+  });
+
+  it('keeps the Danish lines the Danish history already had', () => {
+    expect(commandHistoryLine('CIRCLE created (R=25.00).', 'da')).toBe('CIRCLE oprettet (R=25.00).');
+    expect(commandHistoryLine('PLINE created (4 vertices).', 'da')).toBe('PLINE oprettet (4 punkter).');
+    expect(commandHistoryLine('PLINE closed (5 vertices).', 'da')).toBe('PLINE lukket (5 punkter).');
+    expect(commandHistoryLine('POLYGON created (6 sides, R=10.00).', 'da')).toBe('POLYGON oprettet (6 sider, R=10.00).');
+    expect(commandHistoryLine('POLYGON (Edge) created (8 sides, edge=12.00).', 'da')).toBe('POLYGON oprettet (8 sider, kantlængde 12.00).');
+  });
+
+  it('translates every short sample in every language, keeping the command, numbers and text', () => {
+    for (const lang of OTHER_LANGS) {
+      for (const line of SHORT_SAMPLES) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).not.toBe(line);
+        expect(shown.replace(/"[^"]*"/g, ''), `${lang}: ${line} → ${shown}`).not.toMatch(SHORT_ENGLISH);
+        const cmd = /^-?[A-Z][A-Z0-9_]+(?: \([A-Za-z0-9]+\))?(?= )/.exec(line)?.[0];
+        if (cmd && cmd !== 'POLYGON (Edge)') expect(shown, `${lang}: ${line}`).toContain(cmd);
+        for (const n of line.replace(/"[^"]*"/g, '').match(/\d+(?:\.\d+)?/g) ?? []) expect(shown, `${lang}: ${line}`).toContain(n);
+        for (const text of line.match(/"[^"]*"/g) ?? []) expect(shown, `${lang}: ${line}`).toContain(text);
+      }
+      for (const line of SHORT_SAMPLES) expect(commandHistoryLine(line, 'en')).toBe(line);
+    }
+  });
+});

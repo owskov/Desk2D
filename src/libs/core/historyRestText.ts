@@ -30,6 +30,13 @@ const LINES: ReadonlySet<string> = new Set([
   'WIPEOUT frames set to OFF.',
   'UCS reset to World (0, 0, 0°).',
   'UCS origin updated.',
+  // bank-f-033-02: the short runner lines the sentence guard did not see (one lowercase word).
+  'LINE closed.',
+  'TEXT cancelled.',
+  '-LAYER finished.',
+  'MLINE created.',
+  'WIPEOUT created.',
+  'REVCLOUD created.',
   // App: clipboard, erase, layers, tabs and views.
   'Command step undone.',
   'OOPS: Nothing recently erased in this drawing to restore.',
@@ -98,6 +105,18 @@ const TEMPLATES: readonly Template[] = [
   [/^Invalid input (".*") for -LAYER color\.$/s, 'Invalid input {input} for -LAYER color.', ['input']],
   [/^Invalid input (".*"): specify corner coordinate \(x,y\)\.$/s, 'Invalid input {input}: specify corner coordinate (x,y).', ['input']],
   [/^SPLINE created \((\d+) fit points\)\.$/, 'SPLINE created ({count} fit points).', ['count']],
+  // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
+  // (R=…, Ø=…, rx=…) stay as written.
+  [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],
+  [/^ELLIPSE created \(([Rr]x=[^()]*)\)\.$/, 'ELLIPSE created ({size}).', ['size']],
+  [re(`POLYGON created \\((\\d+) sides, R=${NUM}\\)\\.`), 'POLYGON created ({count} sides, R={radius}).', ['count', 'radius']],
+  [re(`POLYGON \\(Edge\\) created \\((\\d+) sides, edge=${NUM}\\)\\.`), 'POLYGON (Edge) created ({count} sides, edge={length}).', ['count', 'length']],
+  [/^PLINE (created|closed) \((\d+) vertices\)\.$/, (m) => `PLINE ${m[1]} ({count} vertices).`, ['', 'count']],
+  [/^(DIMANGULAR|DIMARC|DIMORDINATE) created\.$/, '{cmd} created.', ['cmd']],
+  [/^Selected (\d+) objects\.$/, (m) => one(m[1], 'Selected 1 object.', 'Selected {count} objects.'), ['count']],
+  [/^LEADER created: (".*")\.$/s, 'LEADER created: {text}.', ['text']],
+  [/^TEXT created: (".*") (\[.*\])\.$/s, 'TEXT created: {text} {style}.', ['text', 'style']],
+  [/^TEXT created: (".*")\.$/s, 'TEXT created: {text}.', ['text']],
   // App: clipboard, erase, layers, tabs, views and opening a drawing.
   [/^Save cancelled \((".*")\)\.$/s, 'Save cancelled ({file}).', ['file']],
   [/^OOPS: Restored (\d+) erased object\(s\)(?: and (\d+) constraint\(s\))?\.$/,
