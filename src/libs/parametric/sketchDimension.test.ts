@@ -18,8 +18,11 @@ import {
   sketchDimensionTextPoint,
   sketchEdgeFromDimension,
   sketchEdgeOf,
+  sketchGripAnchor,
   type SketchEdge,
 } from './sketchDimension';
+import { computeSolveScope, solveConstraintsSafe } from './dofAnalyzer';
+import { applyEntityGripMove } from '../core/entityOps';
 import { pruneOrphanedConstraints } from './solver';
 import { getFeatureForCommand, isCommandVisibleInUi, isFeatureEnabled } from '../core/featureRegistry';
 import { syncAssociativeDimensions } from './associative';
@@ -300,6 +303,59 @@ describe('SKETCHDIM command', () => {
     expect(vertical.sketchDim?.orient).toBe('aligned');
     const box = handleCommandPoint(vertical, { x: 40, y: -15 }, flat, 2).nextState!;
     expect(box.numbers?.[0]).toBeCloseTo(80, 6);
+  });
+
+  it('a Horizontal distance on an exactly horizontal line of fixed length tilts the line instead of a false conflict (User Test R2)', () => {
+    for (const [a, b] of [[[0, 0], [80, 0]], [[0, 0], [0, 80]]] as Array<[[number, number], [number, number]]>) {
+      const doc = docWith(L('h', a, b));
+      const first = applySketchDimension(doc, edge(doc, 'h', { x: 1, y: 1 }), 'aligned', { x: 40, y: 20 }, '100', { dimId: 'd1', constraintId: 'c1' });
+      expect(first.status).toBe('driving');
+      const orient = a[0] === b[0] ? 'vertical' : 'horizontal';
+      const second = applySketchDimension(first.doc, edge(first.doc, 'h', { x: 1, y: 1 }), orient, { x: 40, y: -20 }, '50', { dimId: 'd2', constraintId: 'c2' });
+      expect(second.status).toBe('driving');
+      const line = second.doc.entities.find((e) => e.id === 'h') as Extract<CadEntity, { type: 'line' }>;
+      expect(Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y)).toBeCloseTo(100, 5);
+      expect(Math.abs(orient === 'horizontal' ? line.p2.x - line.p1.x : line.p2.y - line.p1.y)).toBeCloseTo(50, 5);
+    }
+  });
+
+  it('a Length after a Horizontal distance on a horizontal line also tilts it (User Test R2, reverse order)', () => {
+    const doc = docWith(L('h', [0, 0], [80, 0]));
+    const first = applySketchDimension(doc, edge(doc, 'h', { x: 1, y: 0 }), 'horizontal', { x: 40, y: -20 }, '50', { dimId: 'd1', constraintId: 'c1' });
+    expect(first.status).toBe('driving');
+    const second = applySketchDimension(first.doc, edge(first.doc, 'h', { x: 1, y: 0 }), 'aligned', { x: 40, y: 20 }, '100', { dimId: 'd2', constraintId: 'c2' });
+    expect(second.status).toBe('driving');
+    const line = second.doc.entities.find((e) => e.id === 'h') as Extract<CadEntity, { type: 'line' }>;
+    expect(Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y)).toBeCloseTo(100, 5);
+    expect(Math.abs(line.p2.x - line.p1.x)).toBeCloseTo(50, 5);
+    // A truly impossible value still fails with the explanation and changes nothing.
+    const third = applySketchDimension(second.doc, edge(second.doc, 'h', { x: 1, y: 0 }), 'vertical', { x: -20, y: 40 }, '20', { dimId: 'd3', constraintId: 'c3' });
+    expect(third.status).toBe('failed');
+    expect(third.doc).toBe(second.doc);
+  });
+
+  it('a grip drag on a fully dimensioned line slides it with the mouse instead of a compromise (User Test R2)', () => {
+    const doc = docWith(L('h', [0, 0], [80, 3]), L('free', [0, 200], [50, 200]));
+    const a = applySketchDimension(doc, edge(doc, 'h', { x: 1, y: 0 }), 'aligned', { x: 40, y: 20 }, '100', { dimId: 'd1', constraintId: 'c1' }).doc;
+    const b = applySketchDimension(a, edge(a, 'h', { x: 1, y: 0 }), 'horizontal', { x: 40, y: -20 }, '50', { dimId: 'd2', constraintId: 'c2' }).doc;
+    const line = b.entities.find((e) => e.id === 'h') as Extract<CadEntity, { type: 'line' }>;
+    for (const grip of ['p1', 'p2'] as const) {
+      const target = { x: line[grip].x + 15, y: line[grip].y - 20 };
+      const moved = applyEntityGripMove(line, grip, target);
+      const next = { ...b, entities: b.entities.map((e) => (e.id === 'h' ? moved : e)) };
+      const anchor = sketchGripAnchor(b, 'h', grip);
+      expect(anchor?.points).toEqual([{ entityId: 'h', index: grip === 'p1' ? 0 : 1 }]);
+      const solved = solveConstraintsSafe(next, { ...computeSolveScope(b, next, new Set(['h'])), minimalChange: anchor });
+      expect(solved.rolledBack).toBe(false);
+      const r = solved.doc.entities.find((e) => e.id === 'h') as Extract<CadEntity, { type: 'line' }>;
+      expect(r[grip].x).toBeCloseTo(target.x, 5);
+      expect(r[grip].y).toBeCloseTo(target.y, 5);
+      expect(Math.hypot(r.p2.x - r.p1.x, r.p2.y - r.p1.y)).toBeCloseTo(100, 5);
+      expect(Math.abs(r.p2.x - r.p1.x)).toBeCloseTo(50, 5);
+    }
+    // Objects without sketch dimensions (and non-end grips) keep the ordinary solve.
+    expect(sketchGripAnchor(b, 'free', 'p2')).toBeUndefined();
+    expect(sketchGripAnchor(b, 'h', 'mid')).toBeUndefined();
   });
 
   it('refuses to start in paper space or during Trace', () => {

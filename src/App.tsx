@@ -328,6 +328,8 @@ import {
   dimensionValueMustBePositive,
   makeDimensionDriving,
   sketchDimensionConstraint,
+  sketchGripAnchor,
+  type MinimalChangeAnchors,
 } from '@parametric/index';
 import { evaluateTableFormulas, HostHistoryState, loadStartupLisp, runAutoLisp, UndoControlMode } from '@scripting/index';
 import { screenToWorld, type UxCanvasOverlay } from '@renderer/index';
@@ -2541,6 +2543,8 @@ export const App: React.FC = () => {
       opts?: {
         onOutcome?: (applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void;
         priorityEntityIds?: ReadonlySet<string>;
+        /** Points the solver keeps in place (sketch-dimension grip drags). */
+        solveAnchors?: MinimalChangeAnchors;
         skipConstraintSolve?: boolean;
         preFinalized?: boolean;
         placementView?: PlacementView;
@@ -2706,7 +2710,9 @@ export const App: React.FC = () => {
               if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
                 const solved = solveConstraintsSafe(
                   nextDoc,
-                  solveScope.priorityEntityIds || solveScope.scopeEntityIds ? solveScope : undefined,
+                  opts?.solveAnchors
+                    ? { ...solveScope, minimalChange: opts.solveAnchors }
+                    : solveScope.priorityEntityIds || solveScope.scopeEntityIds ? solveScope : undefined,
                 );
                 let mergedHealthyComponents = false;
                 let keptEditWithBrokenConstraints = false;
@@ -9986,6 +9992,7 @@ export const App: React.FC = () => {
               true,
               {
                 priorityEntityIds: new Set([entityId]),
+                solveAnchors: sketchGripAnchor(doc, entityId, gripId),
                 onOutcome: (applied) => {
                   if (applied) {
                     const field = currentTab.beditSession?.fields.get(entityId);

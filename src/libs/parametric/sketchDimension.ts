@@ -21,7 +21,7 @@ import { explainConstraintFailure } from './constraintHelpers';
 import { analyzeParametricDof, solveConstraintsSafe } from './dofAnalyzer';
 import { evalParamExpr, resolveParameters } from './expressions';
 import { closestPolylineEdgeIndices } from './inference';
-import { anchorsForConstraints } from './minimalSolver';
+import { anchorsForConstraints, type MinimalChangeAnchors } from './minimalSolver';
 import { paramMsg } from './parametricText';
 
 export type SketchDimOrientation = 'aligned' | 'horizontal' | 'vertical';
@@ -266,6 +266,53 @@ export function evaluateSketchValue(
  * Add the driving rule `c` (its dimension already in `doc`) and solve only the touched sketch, keeping the first picked
  * point in place. A rule the other rules already determine is reported as `redundant` (nothing changes).
  */
+/**
+ * The edge of `c` with its second end rotated by `angle` about its first end, or null. An exactly horizontal edge with a
+ * fixed length has a zero gradient for a horizontal distance (and a vertical edge for a vertical one), so the solver can
+ * stall there although a tilted solution exists; a small tilt gives it a direction.
+ */
+function tiltEdge(doc: CadDocument, c: ParametricConstraint, angle: number): CadDocument | null {
+  const id = c.entityIds[0];
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const turn = (o: Point2D, q: Point2D): Point2D => ({
+    x: o.x + (q.x - o.x) * cos - (q.y - o.y) * sin,
+    y: o.y + (q.x - o.x) * sin + (q.y - o.y) * cos,
+  });
+  let changed = false;
+  const entities = doc.entities.map((e) => {
+    if (e.id !== id) return e;
+    if (e.type === 'line') {
+      changed = true;
+      return { ...e, p2: turn(e.p1, e.p2) };
+    }
+    if (e.type === 'polyline' && c.pointIndices && e.vertices[c.pointIndices[0]] && e.vertices[c.pointIndices[1]]) {
+      const [i, j] = c.pointIndices;
+      changed = true;
+      return { ...e, vertices: e.vertices.map((v, k) => (k === j ? { ...v, ...turn(e.vertices[i], v) } : v)) };
+    }
+    return e;
+  });
+  return changed ? { ...doc, entities } : null;
+}
+
+const TILT = (2 * Math.PI) / 180;
+
+/**
+ * Grip drag on an object held by sketch dimensions: keep the dragged end point where the user put it, so the other
+ * points move as the dimensions require (Inventor-like; a fully dimensioned line slides with the mouse). Only applies
+ * to objects with a sketch-dimension rule (`dimensionId`), so drawings without sketch dimensions solve as before.
+ */
+export function sketchGripAnchor(doc: CadDocument, entityId: string, gripId: string): MinimalChangeAnchors | undefined {
+  if (!(doc.constraints ?? []).some((c) => c.dimensionId && c.entityIds.includes(entityId))) return undefined;
+  const e = doc.entities.find((x) => x.id === entityId);
+  if (!e) return undefined;
+  let index = -1;
+  if (e.type === 'line') index = gripId === 'p1' ? 0 : gripId === 'p2' ? 1 : -1;
+  else if (e.type === 'polyline' && /^v\d+$/.test(gripId)) index = Number(gripId.slice(1));
+  return index >= 0 ? { entityIds: [], points: [{ entityId, index }] } : undefined;
+}
+
 function solveWithRule(
   doc: CadDocument,
   c: ParametricConstraint,
@@ -276,10 +323,23 @@ function solveWithRule(
   if (dof.redundantConstraintIds.includes(c.id)) {
     return { ok: false, redundant: true, message: paramMsg('sdAlreadyDetermined', undefined, lang) };
   }
-  const solved = solveConstraintsSafe(withCon, {
-    scopeEntityIds: new Set(c.entityIds),
-    minimalChange: anchorsForConstraints([c], withCon.entities),
-  });
+  const solve = (d: CadDocument) =>
+    solveConstraintsSafe(d, {
+      scopeEntityIds: new Set(c.entityIds),
+      minimalChange: anchorsForConstraints([c], d.entities),
+    });
+  let solved = solve(withCon);
+  if (solved.rolledBack) {
+    for (const angle of [TILT, -TILT]) {
+      const tilted = tiltEdge(withCon, c, angle);
+      if (!tilted) break;
+      const retry = solve(tilted);
+      if (!retry.rolledBack) {
+        solved = retry;
+        break;
+      }
+    }
+  }
   if (solved.rolledBack) {
     const why = explainConstraintFailure(withCon, [c.id], lang);
     return { ok: false, redundant: false, message: why.message, removableIds: why.removableIds };

@@ -307,6 +307,56 @@ export default {
         return 'Undo/Redo of all four steps';
       });
 
+      await recordStep('Sketch Dim', 'Horizontal line: Length, then Horizontal', 'Tilts instead of a false conflict; grip drag slides the line', async () => {
+        await key('Escape');
+        await submitCli(page, 'LINE');
+        for (const input of ['115,10', '160,10']) await submitCli(page, input);
+        await key('Escape');
+        const flat = (await getActiveDoc(page)).entities.filter((e) => e.type === 'line').at(-1);
+        assert(flat && near(flat.p1.y, flat.p2.y, 1e-9), 'Expected an exactly horizontal line');
+        const put = async (orient, offset, value) => {
+          const cur = entity(await getActiveDoc(page), flat.id);
+          const m = lineMid(cur);
+          await click(m.x, m.y);
+          await expectStep('PLACE', 'Pick flat line');
+          if (orient) {
+            await page.locator('.cli-opt-chip', { hasText: new RegExp('^' + orient + '$', 'i') }).click();
+            await waitRaf(page);
+          }
+          await click(m.x + offset[0], m.y + offset[1]);
+          await expectStep('VALUE', 'Place on flat line');
+          await page.getByTestId('sketch-dim-place-box-input').fill(value);
+          await key('Enter');
+        };
+        await startTool();
+        await put(null, [0, 8], '60');
+        await expectStep('PICK', 'Length 60');
+        await put('Horizontal', [0, -14], '30');
+        const after = await expectStep('PICK', 'Horizontal 30');
+        assert(!(await placeBox.count()), 'No false conflict expected: ' + after.lastLogs.at(-1));
+        let cur = entity(await getActiveDoc(page), flat.id);
+        assert(near(lineLen(cur), 60, 1e-5) && near(Math.abs(cur.p2.x - cur.p1.x), 30, 1e-5), 'Length 60 and horizontal 30 must both hold');
+        await key('Escape');
+
+        // Select the line, then drag its end grip (click-click) to a new place: that end follows the mouse.
+        // Click 85 % along the line: the two dimension texts sit over its middle (text drawn on top wins there).
+        await click(cur.p1.x + (cur.p2.x - cur.p1.x) * 0.85, cur.p1.y + (cur.p2.y - cur.p1.y) * 0.85);
+        assert(JSON.stringify((await state()).selectionIds) === JSON.stringify([flat.id]), 'The line must be selected');
+        const end = cur.p2;
+        await click(end.x, end.y);
+        const target = { x: end.x + 6, y: end.y - 8 };
+        await moveTo(target.x, target.y);
+        await click(target.x, target.y);
+        cur = entity(await getActiveDoc(page), flat.id);
+        const tol = 0.6; // grid/OSNAP may round the clicked point slightly
+        assert(Math.hypot(cur.p2.x - target.x, cur.p2.y - target.y) <= tol,
+          'The dragged end must follow the mouse: ' + JSON.stringify(cur.p2) + ' vs ' + JSON.stringify(target));
+        assert(near(lineLen(cur), 60, 1e-5) && near(Math.abs(cur.p2.x - cur.p1.x), 30, 1e-5), 'The dimensions must still hold after the drag');
+        await capture('09-flat-line-grip');
+        await key('Escape');
+        return 'flat line tilted to 60/30; grip drag kept the dimensions and followed the mouse';
+      });
+
       await recordStep('Sketch Dim', 'Value box at the top of the canvas', 'Error text stays fully visible', async () => {
         await key('Escape');
         await waitForMeasuredCanvas(page);
