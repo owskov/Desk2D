@@ -2249,7 +2249,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               { timeout: 5000 },
             );
             await submitCli(page, 'GCODEOUT');
-            const select = page.getByTestId('cam-cutter-select');
+            const select = page.locator('section[aria-labelledby="cam-step-3"] select').first();
             await select.waitFor({ timeout: 8000 });
             await select.scrollIntoViewIfNeeded();
             const m = await select.evaluate((sel) => {
@@ -2272,7 +2272,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             if (cut.length || !m.inside) failures.push(`${viewport.width}/${code}: ${JSON.stringify({ avail: m.avail, cut, inside: m.inside })}`);
             notes.push(`${viewport.width}/${code} ${Math.max(...m.options.map((o) => o.w))}/${m.avail}`);
             await page.keyboard.press('Escape');
-            await page.getByTestId('cam-cutter-select').waitFor({ state: 'detached', timeout: 5000 });
+            await select.waitFor({ state: 'detached', timeout: 5000 });
           }
           assert(guards.telemetry.pageErrors.length === 0, `Unexpected page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
         } finally {

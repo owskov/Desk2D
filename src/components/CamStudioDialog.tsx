@@ -927,7 +927,7 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                     in the closed select when it shared the row with the kerf field. */}
                 <label style={{ ...field, gridColumn: '1 / -1' }}>
                   {tr('Cutter', 'Værktøj')}
-                  <select style={control} data-testid="cam-cutter-select" value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
+                  <select style={control} value={cutter} onChange={(e) => setCutter(e.target.value as CutterChoice)}>
                     <option value="tool">{tr('Router: step 4 bit', 'Fræser fra trin 4')} Ø{toDocUnits(tool.diameterMm)} {units}</option>
                     <option value="laser">{__tr("Laser (")}{laserKerf} {units})</option>
                     <option value="plasma">{__tr("Plasma (")}{plasmaKerf} {units})</option>
