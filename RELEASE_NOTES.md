@@ -21,6 +21,7 @@
 - **Bolt Holes:** `BOLTHOLES` (Annotate) draws center marks and/or a pitch circle through a hole pattern in one step and names the hole that is off the circle. One Ctrl+Z undoes it.
 - **Paste:** Paste reads the system clipboard, the newest copy wins whether it came from Desk2D or another program, and DXF and SVG text can be pasted. A pasted copy that is already in view keeps the view.
 - **Files Desk2D cannot open:** An IFC export, a ZIP archive or another unsupported file shows one clear message with the supported types and “Open another file…”.
+- **New drawings save as .f2d:** New drawings are saved as lossless Desk2D files (.f2d) by default, so dimensions and hatches survive the first Ctrl+S. Opened DWG and DXF files keep their own format, and DWG/DXF stay one click away in Save As.
 - **Saving as DWG:** Desk2D says which objects become loose lines and offers an editable .f2d or DXF copy with one click.
 - **PDF plot:** Desk2D warns when dimensions would print too small to read and offers a one-click dimension scale.
 - **AI → Laser:** The new option “Hold inner islands via neighbours” (on by default) holds inner stencil islands through neighbouring islands. Laser Clean stays responsive on large stencils and says what it leaves after Apply to Drawing.

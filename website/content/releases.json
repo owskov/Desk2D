@@ -30,8 +30,8 @@
           "tagEn": "Files",
           "tagDa": "Filer",
           "commands": ["PASTECLIP"],
-          "en": "Paste reads the system clipboard and the newest copy wins, DXF and SVG text can be pasted, a file type Desk2D cannot open shows one clear message with the supported types, and saving as DWG offers an editable copy with one click.",
-          "da": "Indsæt læser systemets udklipsholder, og den nyeste kopi vinder, DXF- og SVG-tekst kan indsættes, en filtype Desk2D ikke kan åbne giver én tydelig besked med de understøttede typer, og gem som DWG tilbyder en redigerbar kopi med ét klik."
+          "en": "New drawings are saved as lossless .f2d by default while opened DWG/DXF files keep their format. Paste reads the system clipboard and the newest copy wins, DXF and SVG text can be pasted, a file type Desk2D cannot open shows one clear message with the supported types, and saving as DWG offers an editable copy with one click.",
+          "da": "Nye tegninger gemmes som tabsfri .f2d som standard, mens åbnede DWG/DXF-filer beholder deres format. Indsæt læser systemets udklipsholder, og den nyeste kopi vinder, DXF- og SVG-tekst kan indsættes, en filtype Desk2D ikke kan åbne giver én tydelig besked med de understøttede typer, og gem som DWG tilbyder en redigerbar kopi med ét klik."
         },
         {
           "tagEn": "Laser",
