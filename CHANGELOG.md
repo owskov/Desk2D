@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - DXF and DWG: per-dimension DSTYLE overrides are applied on open and kept on save. SVG import keeps tspan lines and inherits the text size from groups.
 - Imported circles, ellipses and splines stay smooth when zoomed in, and fit-point spline loops close.
 - Laser Clean and AI → Laser: AI → Laser stays responsive on one hole with many islands (bridges are found in a worker, with Cancel, and the result is unchanged), Laser Clean says what it leaves after Apply to Drawing and selects it, says when islands are still loose, and no longer asks to enable bridges, Repair self-X or Merge that are already on. A repeated ⚠ in the result bar is shown once.
+- With "Hold inner islands via neighbours" off, AI → Laser reports the right number of bridged islands in the dialog, the note, the command summary and the ZIP report. The cut geometry is unchanged.
 - The error report form names the attached Desk2D .f2d copy.
 - The status bar shows a focused layout tab in full.
 - WebKit (Safari, macOS): the Nesting hardware probe no longer creates an unused WebGL context.
