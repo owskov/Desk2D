@@ -142,7 +142,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({ cmd, film, collapsed
           className="academy-icon-btn"
           data-testid="academy-close"
           aria-label={L('Close the Academy panel (Esc)', 'Luk Academy-panelet (Esc)')}
-          title={L('Close (Esc) and turn Academy Mode off. Turn it on again in View → Academy.', 'Luk (Esc), og slå Academy Mode fra. Slå den til igen under Vis → Academy.')}
+          title={L('Close (Esc) and turn Academy Mode off. Turn it on again in View → Academy.', 'Luk (Esc), og slå Academy Mode fra. Slå den til igen under Visning → Academy.')}
           onClick={close}
         >
           <span aria-hidden="true">✕</span>

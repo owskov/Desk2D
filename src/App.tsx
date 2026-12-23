@@ -3806,10 +3806,10 @@ export const App: React.FC = () => {
         saved
           ? trBi(
               'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
-              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Vis → Academy.',
+              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Visning → Academy.',
               uiLang,
             )
-          : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Vis → Academy.', uiLang),
+          : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Visning → Academy.', uiLang),
       ]);
     },
     [appendLogs, uiLang],

@@ -51,7 +51,7 @@
     ],
     "src/components/Dialogs.tsx": [
       "Academy Mode",
-      "When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Fold it away, or close it with ✕ or Esc once no command is running. Also in View → Academy."
+      "When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Fold it away, or close it with ✕, or with Esc once no command is running. Closing turns Academy Mode off; View → Academy turns it on again."
     ],
     "src/components/Ribbon.tsx": [
       "Academy",
