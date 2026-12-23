@@ -20,10 +20,14 @@ const UI_FILES: Record<string, ((text: string) => boolean) | null> = {
   // UT R2: the xref, style and plot-style dialog, the placement step of TABLE / FIELD / TOLERANCE / DATALINK and
   // the DATALINK dialog.
   'components/V3Dialogs.tsx': null, 'engine/annotatePlacement.ts': null, 'components/DataLinkDialog.tsx': null,
+  // UT R3: the warnings and notes of the laser cleanup, which the batch studio shows in the UI language.
+  'libs/laser/laserCleanup.ts': null,
   'engine/commandRunner.ts': (text) =>
     /^(HATCH: Filled|BOUNDARY: |PLACEBLOCK: Click on the canvas or type|Selected \$\{|AUDIT: Selected|BLOCK: Selected)/.test(text),
 };
 const ALL_FILES = [...FILES, ...Object.keys(UI_FILES)];
+// The files whose `warnings.push(...)` / `notes.push(...)` texts the batch studio shows.
+const STUDIO_TEXT_FILES = new Set(['libs/laser/laserCleanup.ts', 'components/LaserCleanupDialog.tsx']);
 const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
 type NodeFs = { readFileSync: (path: string, enc: 'utf8') => string };
 const sources: Record<string, string> = {};
@@ -62,6 +66,11 @@ const EXTRA_SOURCES: Record<string, (src: string) => string[]> = {
     return [...src.slice(start, src.indexOf('};', start)).matchAll(new RegExp(`: ${LITERAL}`, 'g'))].map((m) => m[1]);
   },
   'components/LaserCleanupDialog.tsx': (src) => [new RegExp(`id: 'laser-clean',\\s*title: ${LITERAL}`).exec(src)?.[1] ?? 'laser-clean title'],
+  // UT R3: the removed-per-category summary of the laser cleanup uses the rule labels in lower case.
+  'libs/laser/laserCleanup.ts': (src) => {
+    const start = src.indexOf('export const LASER_RULES');
+    return [...src.slice(start, src.indexOf('];', start)).matchAll(new RegExp(`label: ${LITERAL}`, 'g'))].map((m) => m[1].toLowerCase());
+  },
 };
 const extraKeys = () => [...new Set(Object.entries(EXTRA_SOURCES).flatMap(([file, find]) => find(sources[file]).map((t) => t.replace(/\\'/g, "'"))))];
 
@@ -171,7 +180,9 @@ function historyLiterals(file: string) {
     const start = (m.index ?? 0) + m[0].length;
     scan(src, start, valueEnd(src, start), lines, keys);
   }
-  for (const m of src.matchAll(/\b(?:appendLogs|logs\.push|onLog\??\.?|onApplyDoc)\(/g)) {
+  const pushes = STUDIO_TEXT_FILES.has(file) ? /\b(?:appendLogs|logs\.push|onLog\??\.?|onApplyDoc|(?:warnings|notes)\)?\.push)\(/g
+    : /\b(?:appendLogs|logs\.push|onLog\??\.?|onApplyDoc)\(/g;
+  for (const m of src.matchAll(pushes)) {
     const open = (m.index ?? 0) + m[0].length - 1;
     scan(src, open + 1, groupEnd(src, open), lines, keys);
   }

@@ -486,7 +486,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-name">
                       {l.name} · {vps.length === 0
                         ? t('auto view', 'auto-visning')
-                        : da ? windowCount(vps.length) : `${vps.length} viewport${vps.length === 1 ? '' : 's'}`}
+                        : da ? windowCount(vps.length) : renderHistoryText(historyCount(vps.length, '1 viewport', '{count} viewports'), uiLang)}
                     </div>
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>
@@ -847,7 +847,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
             source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"
             disabled={selectedSheetIds.length === 0} onExport={publish}
           >
-            {t(`Publish ${selectedSheetIds.length} sheet${selectedSheetIds.length === 1 ? '' : 's'} to PDF`, `Publicér ${selectedSheetIds.length} ark til PDF`)}
+            {renderHistoryText(historyCount(selectedSheetIds.length, 'Publish 1 sheet to PDF', 'Publish {count} sheets to PDF'), uiLang)}
           </PdfExportButton>
         )}
         <button type="button" className="btn-secondary" onClick={onClose}>{t('Close', 'Luk')}</button>

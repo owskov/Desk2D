@@ -29,7 +29,7 @@ import {
 } from '../../libs/batch/batchModel';
 import { useUiI18n } from '../UiLanguageContext';
 import { trFmt } from '@core/i18n';
-import { historyCount, historyLine, historyPart, renderHistoryText, type HistoryText } from '@core/historyMessage';
+import { historyCount, historyLine, historyPart, renderHistoryText, writtenHistoryLine, type HistoryText } from '@core/historyMessage';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface BatchColumn<R> {
@@ -333,16 +333,20 @@ function effectiveCanSave<R>(op: BatchOperation<R>): (item: BatchItem<R>) => boo
 }
 
 export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
-  const { tr: __tr } = useUiI18n();
+  // UT R3: the studios do not all pass uiLang; the app's UI language is the fallback, not English.
+  const { tr: __tr, lang: ctxLang } = useUiI18n();
+  const uiLang: AppLanguage = props.uiLang ?? ctxLang;
+  /** A warning or error the operation wrote with historyLine, in the UI language. */
+  const shown = (text: string) => writtenHistoryLine(text, uiLang) ?? text;
   const { operation, onClose, onDownload, onLog } = props;
   const operationRef = useRef(operation);
   operationRef.current = operation;
-  const da = props.uiLang === 'da';
+  const da = uiLang === 'da';
   const titleId = useId();
   const STATUS_LABEL = da ? STATUS_LABEL_DA : STATUS_LABEL_EN;
   // Counts in the UI language with real singular and plural (UT R2: not only Danish and English).
-  const countFiles = (n: number) => renderHistoryText(historyCount(n, '1 file', '{count} files'), props.uiLang ?? 'en');
-  const countErrors = (n: number) => renderHistoryText(historyCount(n, '1 error', '{count} errors'), props.uiLang ?? 'en');
+  const countFiles = (n: number) => renderHistoryText(historyCount(n, '1 file', '{count} files'), uiLang);
+  const countErrors = (n: number) => renderHistoryText(historyCount(n, '1 error', '{count} errors'), uiLang);
   const [items, setItems] = useState<BatchItem<R>[]>(() =>
     props.initialSources && props.initialSources.length > 0
       ? appendBatchSources<R>([], props.initialSources).items
@@ -989,7 +993,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       // Only a real change makes the batch "unsaved" (a dropped .png or duplicate changes nothing).
       if (added.length > 0 || autoExcluded > 0) setEditRev((r) => r + 1);
       const parts: string[] = [];
-      if (res.added.length > 0) parts.push(renderHistoryText(historyCount(res.added.length, 'Added 1 file.', 'Added {count} files.'), props.uiLang ?? 'en'));
+      if (res.added.length > 0) parts.push(renderHistoryText(historyCount(res.added.length, 'Added 1 file.', 'Added {count} files.'), uiLang));
       if (autoExcluded > 0)
         parts.push(
           opRef.current.saveCustomSources === false
@@ -999,10 +1003,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             : __tr("The open drawing is not part of the batch save (tick its row to include it)."),
         );
       if (res.skippedDuplicate.length > 0)
-        parts.push(trFmt("{v0} already in the list.", { v0: res.skippedDuplicate.length }, props.uiLang));
+        parts.push(trFmt("{v0} already in the list.", { v0: res.skippedDuplicate.length }, uiLang));
       if (res.skippedUnsupported.length > 0)
         parts.push(
-          trFmt("{v0} skipped (not {v1}): {v2}{v3}.", { v0: res.skippedUnsupported.length, v1: opRef.current.acceptLabel, v2: res.skippedUnsupported.slice(0, 3).join(', '), v3: res.skippedUnsupported.length > 3 ? '…' : '' }, props.uiLang),
+          trFmt("{v0} skipped (not {v1}): {v2}{v3}.", { v0: res.skippedUnsupported.length, v1: opRef.current.acceptLabel, v2: res.skippedUnsupported.slice(0, 3).join(', '), v3: res.skippedUnsupported.length > 3 ? '…' : '' }, uiLang),
         );
       const isCleanQuietAdd =
         Boolean(opRef.current.quietAddSuccess) &&
@@ -1356,7 +1360,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           ? historyCount(written.length, 'Written before the stop: 1 file ({names}).', 'Written before the stop: {count} files ({names}).', { names: shown })
           : historyPart('Nothing was written.'),
       });
-      setBanner({ kind: 'error', text: renderHistoryText(text, props.uiLang ?? 'en') });
+      setBanner({ kind: 'error', text: renderHistoryText(text, uiLang) });
       logSave(opRef.current.title, text);
       return;
     }
@@ -1372,7 +1376,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const msg = historyCount(dataFiles, 'Saved 1 file to folder "{folder}"{reports}.{tail}', 'Saved {count} files to folder "{folder}"{reports}.{tail}', {
       folder: dir.name ?? historyPart('selected folder'), reports: snap.reports ? historyPart(' + report (CSV/JSON)') : '', tail,
     });
-    setBanner(notSavedBanner(snap, renderHistoryText(msg, props.uiLang ?? 'en')));
+    setBanner(notSavedBanner(snap, renderHistoryText(msg, uiLang)));
     logSave(opRef.current.title, msg);
   };
 
@@ -1407,7 +1411,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           kind: 'warn',
           text:
             items.length === 0
-              ? trFmt("Nothing to save yet — click “+ Add Files…” or drop {v0} files here.", { v0: operation.acceptLabel }, props.uiLang)
+              ? trFmt("Nothing to save yet — click “+ Add Files…” or drop {v0} files here.", { v0: operation.acceptLabel }, uiLang)
               : items.every((it) => isSaveExcluded(it))
                 ? da
                   ? `Den åbne tegning ændres direkte med “${operation.applyToDrawing?.label ?? 'Anvend'}” (ét fortryd-trin). Tilføj ${operation.acceptLabel}-filer for batch-gem.`
@@ -1416,7 +1420,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   ? da
                     ? `Intet at gemme — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} mere)` : ''}. Ret de rækker (filter “Til tjek”) først.`
                     : `Nothing to save — ${snap.blocked.slice(0, 3).join('; ')}${snap.blocked.length > 3 ? ` (+${snap.blocked.length - 3} more)` : ''}. Fix those rows (filter “To check”) first.`
-                  : trFmt("Nothing to save — every file is excluded, still processing or has no output{v0}. Tick “Save” on a row or fix the errors first.", { v0: snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : '' }, props.uiLang),
+                  : trFmt("Nothing to save — every file is excluded, still processing or has no output{v0}. Tick “Save” on a row or fix the errors first.", { v0: snap.failed.length > 0 ? ` (${snap.failed.join(', ')})` : '' }, uiLang),
         });
         return;
       }
@@ -1453,7 +1457,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         );
         markSaved(snap);
         const msg = historyPart('Saved {file}.', { file: single.fileName });
-        setBanner(notSavedBanner(snap, renderHistoryText(msg, props.uiLang ?? 'en')));
+        setBanner(notSavedBanner(snap, renderHistoryText(msg, uiLang)));
         logSave(operation.title, msg);
       } else {
         const zipEntries: Array<{ name: string; data: Uint8Array | string }> = snap.files.map((f) => ({ name: f.fileName, data: f.bytes }));
@@ -1466,7 +1470,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           'Saved {count} files to {zip}{reports}. Extract to a folder separate from the source files.', {
             zip: zipName, reports: snap.reports ? historyPart(' (incl. report CSV/JSON)') : '',
           });
-        setBanner(notSavedBanner(snap, renderHistoryText(msg, props.uiLang ?? 'en')));
+        setBanner(notSavedBanner(snap, renderHistoryText(msg, uiLang)));
         logSave(operation.title, msg);
       }
     } catch (err) {
@@ -1731,7 +1735,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     }
     setBanner({
       kind: 'ok',
-      text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, props.uiLang),
+      text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, uiLang),
     });
   };
 
@@ -1747,7 +1751,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         type="button"
         className="bfs-sort-btn"
         data-testid={`bfs-sort-${key}`}
-        title={title ?? (trFmt("Sort by {v0}", { v0: label }, props.uiLang))}
+        title={title ?? (trFmt("Sort by {v0}", { v0: label }, uiLang))}
         onClick={() => toggleSort(key)}
       >
         {label}
@@ -1799,7 +1803,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 className="bfs-inplace"
                 data-testid="bfs-inplace"
                 title={
-                  trFmt("Not part of the batch Save — use “{v0}” to change the open drawing in place", { v0: applyLabel }, props.uiLang)
+                  trFmt("Not part of the batch Save — use “{v0}” to change the open drawing in place", { v0: applyLabel }, uiLang)
                 }
                 aria-label={__tr("Changed in place, not saved with the batch")}
               >
@@ -1809,7 +1813,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               <>
                 <input
                   type="checkbox"
-                  aria-label={trFmt("Save {v0}", { v0: it.fileName }, props.uiLang)}
+                  aria-label={trFmt("Save {v0}", { v0: it.fileName }, uiLang)}
                   data-testid="bfs-include"
                   checked={it.include}
                   onChange={(e) => rowActionsRef.current.patchItem(it.id, { include: e.target.checked })}
@@ -1819,8 +1823,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                   <span
                     className="bfs-blocked"
                     data-testid="bfs-blocked"
-                    title={trFmt("Left out of Save until fixed: {v0}", { v0: blocked }, props.uiLang)}
-                    aria-label={trFmt("Left out of Save: {v0}", { v0: blocked }, props.uiLang)}
+                    title={trFmt("Left out of Save until fixed: {v0}", { v0: blocked }, uiLang)}
+                    aria-label={trFmt("Left out of Save: {v0}", { v0: blocked }, uiLang)}
                   >
                     ⛔
                   </span>
@@ -1832,7 +1836,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
           <td className="bfs-file" title={it.relPath ?? it.fileName}>
             <span className="bfs-file-name">{it.fileName}</span>
             {it.sizeBytes !== undefined && <span className="bfs-dim"> · {formatBatchBytes(it.sizeBytes)}</span>}
-            {it.savedAs && <span className="bfs-saved" title={trFmt("Saved as {v0}", { v0: it.savedAs }, props.uiLang)}> ✓ {__tr("saved")}</span>}
+            {it.savedAs && <span className="bfs-saved" title={trFmt("Saved as {v0}", { v0: it.savedAs }, uiLang)}> ✓ {__tr("saved")}</span>}
             {!it.reviewed && (it.status === 'ready' || it.status === 'warning') && (
               <span className="bfs-unseen" title={__tr("Not reviewed yet")} aria-label={__tr("Not reviewed yet")}>
                 ●
@@ -1840,7 +1844,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             )}
           </td>
           <td>
-            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ?? ''}>
+            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ? shown(it.error) : ''}>
               {statusMap[it.status] ?? it.status}
             </span>
           </td>
@@ -1850,15 +1854,15 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               className="bfs-note"
               data-testid="bfs-note-input"
               data-bfs-cell="note"
-              aria-label={trFmt("Note for {v0}", { v0: it.fileName }, props.uiLang)}
+              aria-label={trFmt("Note for {v0}", { v0: it.fileName }, uiLang)}
               placeholder={__tr("Note…")}
               value={it.note}
               onFocus={() => rowActionsRef.current.pick(it.id)}
               onChange={(e) => rowActionsRef.current.setNote(it.id, e.target.value)}
             />
           </td>
-          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
-            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
+          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).map(shown).join('\n')}>
+            {it.error ? <span className="bfs-err-text">{shown(it.error)}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
           </td>
           {operation.columns.map((c) => {
             if (c.editable) {
@@ -1883,7 +1887,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                       type="button"
                       className="bfs-remove"
                       data-testid={`bfs-reset-${c.id}`}
-                      aria-label={trFmt("Reset {v0} for {v1}", { v0: c.header, v1: it.fileName }, props.uiLang)}
+                      aria-label={trFmt("Reset {v0} for {v1}", { v0: c.header, v1: it.fileName }, uiLang)}
                       title={__tr("Back to the automatic value")}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1906,7 +1910,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button
               type="button"
               className="bfs-remove"
-              aria-label={trFmt("Remove {v0} from list", { v0: it.fileName }, props.uiLang)}
+              aria-label={trFmt("Remove {v0} from list", { v0: it.fileName }, uiLang)}
               title={__tr("Remove from list (Del)")}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1981,7 +1985,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         {dragOver && (
           <div className="bfs-drop-overlay" aria-live="polite">
             <div className="bfs-drop-card">
-              {trFmt("Drop {v0} files or a folder to add them", { v0: operation.acceptLabel }, props.uiLang)}
+              {trFmt("Drop {v0} files or a folder to add them", { v0: operation.acceptLabel }, uiLang)}
             </div>
           </div>
         )}
@@ -2220,11 +2224,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {!selected ? (
               <div className="bfs-preview-empty bfs-dim">{__tr("Select a file to see before / after.")}</div>
             ) : selected.status === 'queued' || selected.status === 'processing' ? (
-              <div className="bfs-preview-empty bfs-dim">{trFmt("Processing {v0}…", { v0: selected.fileName }, props.uiLang)}</div>
+              <div className="bfs-preview-empty bfs-dim">{trFmt("Processing {v0}…", { v0: selected.fileName }, uiLang)}</div>
             ) : selected.status === 'error' ? (
               <div className="bfs-preview-empty">
                 <div className="bfs-err-text" data-testid="bfs-preview-error">
-                  {selected.error}
+                  {selected.error ? shown(selected.error) : selected.error}
                 </div>
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={retryErrors}>
@@ -2341,10 +2345,10 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     <span className="bfs-zoom-hint" aria-hidden="true">
                       {leftClickPlaces
                         ? pvZoom > 1.001
-                          ? trFmt("{v0}% · Click = place · Shift/mid-drag = pan · Wheel = zoom", { v0: Math.round(pvZoom * 100) }, props.uiLang)
+                          ? trFmt("{v0}% · Click = place · Shift/mid-drag = pan · Wheel = zoom", { v0: Math.round(pvZoom * 100) }, uiLang)
                           : __tr("Click = place · Scroll wheel = zoom · Drag divider")
                         : pvZoom > 1.001
-                          ? trFmt("{v0}% · Drag to pan · Wheel = zoom · Double-click = fit", { v0: Math.round(pvZoom * 100) }, props.uiLang)
+                          ? trFmt("{v0}% · Drag to pan · Wheel = zoom · Double-click = fit", { v0: Math.round(pvZoom * 100) }, uiLang)
                           : __tr("Scroll wheel = zoom · Double-click = zoom in · Drag divider")}
                     </span>
                   )}
@@ -2368,7 +2372,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 {selected.warnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
                     {selected.warnings.map((w, i) => (
-                      <li key={i}>⚠ {w}</li>
+                      <li key={i}>⚠ {shown(w)}</li>
                     ))}
                   </ul>
                 )}
@@ -2398,7 +2402,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           checked={effective}
                           onChange={(e) => setOverride(selected, r.id, e.target.checked === r.defaultOn ? undefined : e.target.checked)}
                         />
-                        {r.label}
+                        {shown(__tr(r.label))}
                         {ov !== undefined && <span className="bfs-dim">{__tr(" (this file only)")}</span>}
                       </label>
                     );
@@ -2422,7 +2426,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               data-testid="bfs-overwrite-confirm"
               onClick={() => void confirmOverwrite()}
             >
-              {trFmt("Overwrite {v0}", { v0: overwritePrompt.existing.length }, props.uiLang)}
+              {trFmt("Overwrite {v0}", { v0: overwritePrompt.existing.length }, uiLang)}
             </button>
             <button
               type="button"
@@ -2471,7 +2475,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             {operation.downloadOnly ? (
               <span data-testid="bfs-download-mode">
                 {operation.directSingleFileDownload && summary.saveable === 1 && !includeReport
-                  ? trFmt("Direct file ({v0})", { v0: operation.outputExt.replace(/^\./, '').toUpperCase() }, props.uiLang)
+                  ? trFmt("Direct file ({v0})", { v0: operation.outputExt.replace(/^\./, '').toUpperCase() }, uiLang)
                   : __tr("ZIP · Extract to a separate folder")}
               </span>
             ) : (
@@ -2569,7 +2573,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               }
               onClick={() => void handleSave()}
             >
-              {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, props.uiLang)}
+              {saving ? (__tr("Saving…")) : trFmt("Save {v0}", { v0: countFiles(summary.saveable) }, uiLang)}
             </button>
           </div>
         </div>

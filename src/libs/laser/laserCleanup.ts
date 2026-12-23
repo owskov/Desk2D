@@ -36,6 +36,9 @@ import {
   type SplineEntity,
 } from '@core/index';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
+// oversaet-rest-kommandoer-01 (UT R3): warnings and notes stay English for reports; the studio shows them in the UI
+// language through the same registry as the history lines.
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, renderHistoryText, type HistoryText, type HistoryValue } from '@core/historyMessage';
 import type { Point2D, PolylineVertex } from '@geom/index';
 
 // ---------------------------------------------------------------------------------------------
@@ -1379,7 +1382,8 @@ function protectHoleCircles(items: FlatItem[], ctx: ClassifyCtx, notes: string[]
       kept += 1;
     }
   }
-  if (kept > 0) notes.push(`${kept} hole circle(s) on a thread/countersink layer kept (innermost circle = the hole to cut).`);
+  if (kept > 0) notes.push(historyLineCount(kept, '1 hole circle on a thread/countersink layer kept (innermost circle = the hole to cut).',
+    '{count} hole circles on a thread/countersink layer kept (innermost circle = the hole to cut).'));
 }
 
 /** Exact-geometry epsilon (drawing units) for debris and duplicates — independent of the join tolerance. */
@@ -1494,7 +1498,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       closedDashed = joinContours(byLinetype.map((it) => it.e), tol, true, eps).closed;
     }
     if (closedDashed > 0) {
-      warnings.push(`${closedDashed} closed shape(s) drawn with a dashed/centre linetype were removed — check they are not parts (Exceptions → Construction / Bend / Centre lines off).`);
+      warnings.push(historyLineCount(closedDashed, '1 closed shape drawn with a dashed/centre linetype was removed — check it is not a part (Exceptions → Construction / Bend / Centre lines off).',
+        '{count} closed shapes drawn with a dashed/centre linetype were removed — check they are not parts (Exceptions → Construction / Bend / Centre lines off).'));
     }
   }
 
@@ -1598,7 +1603,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (!hasCallout(threadWord, a.center, a.radius)) unsureThread += 1;
     }
     if (unsureThread > 0) {
-      warnings.push(`${unsureThread} thread arc(s) removed by geometry without a thread callout (M8, gevind…) at the hole — check in Before/After that they are not slits to cut (Exceptions → Thread markings off).`);
+      warnings.push(historyLineCount(unsureThread, '1 thread arc removed by geometry without a thread callout (M8, gevind…) at the hole — check in Before/After that it is not a slit to cut (Exceptions → Thread markings off).',
+        '{count} thread arcs removed by geometry without a thread callout (M8, gevind…) at the hole — check in Before/After that they are not slits to cut (Exceptions → Thread markings off).'));
     }
   }
 
@@ -1656,7 +1662,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     // A lone straight line across a hole (no "+") could be a slit: flag it for review.
     for (const it of single) if (hitByPartner(it)) single.delete(it);
     if (single.size > 0) {
-      warnings.push(`${single.size} single line(s) across a hole removed as centre marks (no crossing partner) — check they are not slits (Exceptions → Centre lines off).`);
+      warnings.push(historyLineCount(single.size, '1 single line across a hole removed as a centre mark (no crossing partner) — check it is not a slit (Exceptions → Centre lines off).',
+        '{count} single lines across a hole removed as centre marks (no crossing partner) — check they are not slits (Exceptions → Centre lines off).'));
     }
     for (const it of hit) setGeo(it, 'centerline');
   }
@@ -1727,7 +1734,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       if (!hasCallout(cskWord, oc.center, oc.radius)) unsure += 1;
     }
     if (unsure > 0) {
-      warnings.push(`${unsure} countersink ring(s) removed by geometry without a CSK callout nearby — check in Before/After that they are not washers or rings to cut (Exceptions → Countersink off).`);
+      warnings.push(historyLineCount(unsure, '1 countersink ring removed by geometry without a CSK callout nearby — check in Before/After that it is not a washer or ring to cut (Exceptions → Countersink off).',
+        '{count} countersink rings removed by geometry without a CSK callout nearby — check in Before/After that they are not washers or rings to cut (Exceptions → Countersink off).'));
     }
   }
 
@@ -1746,7 +1754,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
       restored += 1;
     }
   }
-  if (restored > 0) notes.push(`${restored} piece(s) looked like markings but are part of a closed cut contour — kept.`);
+  if (restored > 0) notes.push(historyLineCount(restored, '1 piece looked like a marking but is part of a closed cut contour — kept.',
+    '{count} pieces looked like markings but are part of a closed cut contour — kept.'));
 }
 
 /** Centre, radius, CCW start angle and sweep of a bulge segment (null = straight). */
@@ -2475,46 +2484,64 @@ export function cleanDocumentForLaser(
   const warnings: string[] = [];
   if (unresolved.size > 0) {
     const names = [...unresolved].slice(0, 5).join(', ');
-    warnings.push(`Could not resolve ${unresolved.size} block reference path(s): ${names}${unresolved.size > 5 ? ', …' : ''}. Cut geometry may be missing. Restore the block definitions in the source drawing and reopen it.`);
+    warnings.push(historyLineCount(unresolved.size, 'Could not resolve 1 block reference path: {names}. Cut geometry may be missing. Restore the block definitions in the source drawing and reopen it.',
+      'Could not resolve {count} block reference paths: {names}. Cut geometry may be missing. Restore the block definitions in the source drawing and reopen it.',
+      { names: `${names}${unresolved.size > 5 ? ', …' : ''}` }));
   }
   if (keptRaw.length === 0) {
     warnings.push(
       flat.length === 0
-        ? 'The file contains no drawable objects.'
+        ? historyLine('The file contains no drawable objects.')
         : removedLayerKeys?.size && counts.custom
-          ? 'No cut geometry left — review the highlighted layers and clear Remove under “Batch layers”, or adjust the cleanup rules.'
-        : 'No cut geometry left — every object matched a cleanup rule. Turn a rule off for this file (Exceptions) or add the part layer to “Keep layers”.',
+          ? historyLine('No cut geometry left — review the highlighted layers and clear Remove under “Batch layers”, or adjust the cleanup rules.')
+        : historyLine('No cut geometry left — every object matched a cleanup rule. Turn a rule off for this file (Exceptions) or add the part layer to “Keep layers”.'),
     );
   }
-  if (joined.open > 0) warnings.push(`${joined.open} open contour(s) — the laser path will not close (red dots in the preview).`);
-  if (joined.junctionPaths > 0) {
-    warnings.push(`${joined.junctionPaths} path(s) run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.`);
+  if (joined.open > 0) {
+    warnings.push(historyLineCount(joined.open, '1 open contour — the laser path will not close (red dots in the preview).',
+      '{count} open contours — the laser path will not close (red dots in the preview).'));
   }
-  if (overlaps > 0) warnings.push(`${overlaps} overlapping line(s)/arc(s) — the laser would cut twice.`);
-  if (counts.unsupported > 0) warnings.push(`${counts.unsupported} unsupported object(s) removed (e.g. external references, multilines) — check the preview.`);
+  if (joined.junctionPaths > 0) {
+    warnings.push(historyLineCount(joined.junctionPaths, '1 path runs between T/X junctions (shared edges or lines crossing a part) — not a simple closed contour; check the preview.',
+      '{count} paths run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.'));
+  }
+  if (overlaps > 0) warnings.push(historyLineCount(overlaps, '1 overlapping line or arc — the laser would cut twice.', '{count} overlapping lines or arcs — the laser would cut twice.'));
+  if (counts.unsupported > 0) {
+    warnings.push(historyLineCount(counts.unsupported, '1 unsupported object removed (e.g. external references, multilines) — check the preview.',
+      '{count} unsupported objects removed (e.g. external references, multilines) — check the preview.'));
+  }
   // Rounding gaps (6-decimal exports) are a note; a visible gap the join bridged is worth a check.
   if (joined.nanoJoins > 0) {
-    notes.push(`${joined.nanoJoins} sub-micron mismatch(es) (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.`);
+    notes.push(historyLineCount(joined.nanoJoins, '1 sub-micron mismatch (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.',
+      '{count} sub-micron mismatches (≤ 0.0001 mm, e.g. rounded arc angles) joined without a bridge segment — no near-zero segments for CAM.'));
   }
   if (joined.maxGap > exactEps(units) * 100) {
     const gapMm = joined.maxGap * mmPerUnit(units);
-    (gapMm > 0.01 ? warnings : notes).push(`Closed gap(s) up to ${gapMm.toPrecision(2)} mm while joining.`);
+    (gapMm > 0.01 ? warnings : notes).push(historyLine('Closed gaps of up to {gap} mm while joining.', { gap: gapMm.toPrecision(2) }));
   }
   warnings.push(...geoWarnings);
   const curves = joined.entities.filter((e) => e.type === 'ellipse' || e.type === 'spline').length;
   if (curves > 0 && profile.output.format === 'R12') {
-    warnings.push(`${curves} ellipse/spline(s) will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep them exact.`);
+    warnings.push(historyLineCount(curves, '1 ellipse or spline will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep it exact.',
+      '{count} ellipses or splines will be written as fine polylines (R12 has no ELLIPSE/SPLINE) — choose R2000 to keep them exact.'));
   }
   // Non-uniformly scaled blocks (at any nesting depth): bulge arcs had to be tessellated.
   const tessellated = flat.filter((it) => it.cat === null && it.scaled === 'bulge').length;
   if (tessellated > 0) {
-    warnings.push(`${tessellated} polyline(s) with arcs in non-uniformly scaled block(s) were converted to fine line segments — check the cut quality.`);
+    warnings.push(historyLineCount(tessellated, '1 polyline with arcs in a non-uniformly scaled block was converted to fine line segments — check the cut quality.',
+      '{count} polylines with arcs in non-uniformly scaled blocks were converted to fine line segments — check the cut quality.'));
   }
   const ellipses = flat.filter((it) => it.cat === null && it.scaled === 'curve').length;
-  if (ellipses > 0) notes.push(`${ellipses} arc/circle(s) in non-uniformly scaled block(s) became exact ellipses.`);
+  if (ellipses > 0) {
+    notes.push(historyLineCount(ellipses, '1 arc or circle in a non-uniformly scaled block became an exact ellipse.',
+      '{count} arcs or circles in non-uniformly scaled blocks became exact ellipses.'));
+  }
   // Counted before joining: a wide polyline merged into a joined contour loses its width too.
   const wide = keptRaw.filter((e) => e.type === 'polyline' && e.width && e.width > 1e-9).length;
-  if (wide > 0) warnings.push(`${wide} polyline(s) have a line width — the laser output uses their centre line (width is not written).`);
+  if (wide > 0) {
+    warnings.push(historyLineCount(wide, '1 polyline has a line width — the laser output uses its centre line (width is not written).',
+      '{count} polylines have a line width — the laser output uses their centre line (width is not written).'));
+  }
   // Objects on switched-off/frozen layers are not drawn, so they are not cut — but a frozen part
   // layer would silently lose every hole: flag closed shapes among them.
   // Contours, not single entities: a frozen part outline drawn as loose lines counts too.
@@ -2522,19 +2549,32 @@ export function cleanDocumentForLaser(
   const hiddenClosed = hiddenCut.length > 0 ? joinContours(hiddenCut, ctx.tol, true, exactEps(units)).closed : 0;
   if (hiddenClosed > 0) {
     const layers = [...new Set(flat.filter((it) => it.hiddenLayer && it.cat === 'construction').map((it) => it.hiddenVia ?? it.e.layer))].slice(0, 4).join(', ');
-    warnings.push(`${hiddenClosed} closed shape(s) on switched-off/frozen layer(s) (${layers}) were removed — check that no part layer is frozen (Exceptions → Construction off keeps them).`);
+    warnings.push(historyLineCount(hiddenClosed, '1 closed shape on switched-off/frozen layers ({layers}) was removed — check that no part layer is frozen (Exceptions → Construction off keeps it).',
+      '{count} closed shapes on switched-off/frozen layers ({layers}) were removed — check that no part layer is frozen (Exceptions → Construction off keeps them).', { layers }));
   }
   const unwritable = joined.entities.filter((e) => !laserWritable(e, profile.output.format));
   if (unwritable.length > 0) {
     const types = [...new Set(unwritable.map((e) => e.type))].join(', ');
-    warnings.push(`${unwritable.length} kept object(s) (${types}) cannot be written to ${profile.output.format} and will be left out of the saved file${profile.output.format === 'R12' && unwritable.some((e) => e.type !== 'xline' && e.type !== 'ray') ? ' — choose R2000 to keep them' : ''}.`);
+    const r2000 = profile.output.format === 'R12' && unwritable.some((e) => e.type !== 'xline' && e.type !== 'ray');
+    warnings.push(historyLineCount(unwritable.length, '1 kept object ({types}) cannot be written to {format} and will be left out of the saved file{hint}.',
+      '{count} kept objects ({types}) cannot be written to {format} and will be left out of the saved file{hint}.', {
+        types, format: profile.output.format,
+        hint: r2000 ? (unwritable.length === 1 ? historyPart(' — choose R2000 to keep it') : historyPart(' — choose R2000 to keep them')) : '',
+      }));
   }
   const geoRemoved = flat.filter((it) => it.geo && it.cat && isClosedEntity(it.e, ctx.tol)).length;
-  if (geoRemoved > 0) notes.push(`${geoRemoved} closed shape(s) removed by geometry rules (frame, countersink…) — shown dashed in “Before”.`);
+  if (geoRemoved > 0) {
+    notes.push(historyLineCount(geoRemoved, '1 closed shape removed by geometry rules (frame, countersink…) — shown dashed in “Before”.',
+      '{count} closed shapes removed by geometry rules (frame, countersink…) — shown dashed in “Before”.'));
+  }
   const geoThread = flat.filter((it) => it.geo && it.cat === 'thread').length;
   const geoCentre = flat.filter((it) => it.geo && it.cat === 'centerline').length;
-  if (geoThread + geoCentre > 0) notes.push(`Recognised by geometry: ${geoThread} thread arc(s), ${geoCentre} centre-mark line(s).`);
-  if (!profile.useGeometry) notes.push('Geometry rules are off in this profile — only layer/block names, types and linetypes were used.');
+  if (geoThread + geoCentre > 0) {
+    notes.push(historyLine('Recognised by geometry: {thread}, {centre}.', {
+      thread: historyCount(geoThread, '1 thread arc', '{count} thread arcs'), centre: historyCount(geoCentre, '1 centre-mark line', '{count} centre-mark lines'),
+    }));
+  }
+  if (!profile.useGeometry) notes.push(historyLine('Geometry rules are off in this profile — only layer/block names, types and linetypes were used.'));
 
   // Preview.
   const before: LaserPreviewPath[] = [];
@@ -2603,7 +2643,10 @@ export function parseDxfForLaser(text: string, fileName: string): ParsedLaserSou
   if (unsupported) throw new Error(unsupported);
   const res = parseDxfWithStats(text, fileName);
   const warnings: string[] = [];
-  if (res.skippedCount > 0) warnings.push(`${res.skippedCount} unsupported DXF entity(s) (${res.skippedTypes.slice(0, 4).join(', ')}) were not read.`);
+  if (res.skippedCount > 0) {
+    warnings.push(historyLineCount(res.skippedCount, '1 unsupported DXF entity ({types}) was not read.', '{count} unsupported DXF entities ({types}) were not read.',
+      { types: res.skippedTypes.slice(0, 4).join(', ') }));
+  }
   if (res.doc.settings.unsupportedSourceUnits) throw new Error(res.doc.settings.unsupportedSourceUnits);
   if (res.doc.settings.importUnitsNote) warnings.push(res.doc.settings.importUnitsNote);
   return { doc: res.doc, warnings };
@@ -2845,12 +2888,17 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
 }
 
 /** One-line summary of the removed categories (for lists and logs). */
+/** What was removed, per category, as translatable text (the studio shows it in the UI language). */
+export function laserCountsText(counts: LaserCounts): HistoryText {
+  const parts: HistoryValue[] = [];
+  for (const r of LASER_RULES) if (counts[r.id] > 0) parts.push(historyJoin([historyPart(r.label.toLowerCase()), counts[r.id]], ' '));
+  if (counts.custom > 0) parts.push(historyJoin([historyPart('custom'), counts.custom], ' '));
+  if (counts.unsupported > 0) parts.push(historyJoin([historyPart('unsupported'), counts.unsupported], ' '));
+  return parts.length > 0 ? historyJoin(parts) : historyPart('nothing removed');
+}
+
 export function summarizeLaserCounts(counts: LaserCounts): string {
-  const parts: string[] = [];
-  for (const r of LASER_RULES) if (counts[r.id] > 0) parts.push(`${r.label.toLowerCase()} ${counts[r.id]}`);
-  if (counts.custom > 0) parts.push(`custom ${counts.custom}`);
-  if (counts.unsupported > 0) parts.push(`unsupported ${counts.unsupported}`);
-  return parts.join(', ') || 'nothing removed';
+  return renderHistoryText(laserCountsText(counts), 'en');
 }
 
 /**

@@ -4,7 +4,7 @@
  */
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
-import { historyCount, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText, writtenHistoryLine } from '@core/historyMessage';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
 import { parseExternalCadFileForNesting } from './nestingFileLoader';
@@ -18,7 +18,7 @@ import {
   laserWritable,
   getDefaultLaserProfile,
   sanitizeLaserProfile,
-  summarizeLaserCounts,
+  laserCountsText,
   writeLaserDxf,
   type LaserCategory,
   type LaserCleanupProfile,
@@ -162,7 +162,7 @@ function BatchLayers({
   toggleLayer: (layer: string) => void;
   resetRemovals: () => void;
 }) {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const layers = useMemo(() => {
     const used = new Map<string, { name: string; count: number }>();
     for (const item of items) {
@@ -179,7 +179,7 @@ function BatchLayers({
   return (
     <>
     <details className="laser-batch-layers" data-testid="laser-batch-layers">
-      <summary>{tr("Batch layers (")}{layers.length}){removedLayers.size > 0 && ` · ${removedLayers.size} set to remove`}</summary>
+      <summary>{tr("Batch layers (")}{layers.length}){removedLayers.size > 0 && ` · ${renderHistoryText(historyCount(removedLayers.size, '1 set to remove', '{count} set to remove'), lang)}`}</summary>
       <p className="bfs-dim">{tr("Select a layer to highlight matching files and its geometry in Before. Remove affects every matching file in this batch.")}</p>
       {(layers.length > 0 || activeLayer !== null || removedLayers.size > 0) && (
         <div className="laser-layer-tools">
@@ -193,10 +193,10 @@ function BatchLayers({
           <li key={key}>
             <button type="button" className={`mini-btn ${activeLayer === key ? 'accent' : ''}`} aria-pressed={activeLayer === key}
               onClick={() => selectLayer(activeLayer === key ? null : key)} title={name}>
-              <span>{name}</span> <small>{count} {count === 1 ? 'file' : 'files'}</small>
+              <span>{name}</span> <small>{renderHistoryText(historyCount(count, '1 file', '{count} files'), lang)}</small>
             </button>
             <label>
-              <input type="checkbox" checked={removedLayers.has(key)} aria-label={`Remove layer ${name} from the batch`} onChange={() => toggleLayer(key)} />
+              <input type="checkbox" checked={removedLayers.has(key)} aria-label={renderHistoryText(historyPart('Remove layer {name} from the batch', { name }), lang)} onChange={() => toggleLayer(key)} />
               {tr("Remove")}
             </label>
           </li>
@@ -243,7 +243,8 @@ function withCorrectedUnits(doc: CadDocument): CadDocument {
 }
 
 export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactElement {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
+  const say = (text: Parameters<typeof renderHistoryText>[0]) => renderHistoryText(text, lang);
   const { doc, selectedIds, onApplyDoc, onDownload, onLog, onClose } = props;
   const [customProfiles, setCustomProfiles] = useState<LaserCleanupProfile[]>(loadCustomProfiles);
   const [profile, setProfile] = useState<LaserCleanupProfile>(() => loadInitialProfile(customProfiles));
@@ -332,12 +333,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         parsed = !res.ok
           ? { error: res.error }
           : res.doc.entities.length === 0
-            ? { error: 'no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.' }
-            : { doc: res.doc, warnings: [...res.warnings, ...(res.unitAssumed ? ['No units in file — assumed millimetres.'] : [])] };
+            ? { error: historyLine('no drawable objects found — is this a valid ASCII/binary DXF or DWG? Re-export it from your CAD program, or remove it from the list.') }
+            : { doc: res.doc, warnings: [...res.warnings, ...(res.unitAssumed ? [historyLine('No units in file — assumed millimetres.')] : [])] };
       }
       if (!('error' in parsed)) parsedCache.current.set(item.id, parsed);
     }
-    if ('error' in parsed) return { error: `Could not read file: ${parsed.error}` };
+    if ('error' in parsed) return { error: historyLine('Could not read file: {error}', { error: historyPart(parsed.error) }) };
     const badUnits = parsed.doc.settings.unsupportedSourceUnits;
     const correctUnits = Boolean(badUnits && item.overrides[CORRECT_UNITS]);
     const scopeIds = item.source.kind === 'custom' ? (item.source.data as DrawingSourceData).scopeIds : null;
@@ -345,7 +346,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
     if (badUnits && !correctUnits) {
       return {
         result: { sourceLayers: collectLaserSourceLayers(parsed.doc, scope) } satisfies LaserItemResult,
-        error: `${badUnits} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.`,
+        error: historyLine('{reason} If the coordinates are already in millimetres, enable “Correct source units to mm” under Exceptions.', { reason: historyPart(badUnits) }),
       };
     }
     const res = cleanDocumentForLaser(correctUnits ? withCorrectedUnits(parsed.doc) : parsed.doc, profileRef.current, {
@@ -354,7 +355,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       removedLayerKeys: removedLayersRef.current,
     });
     const warnings = [...parsed.warnings];
-    if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
+    if (badUnits) warnings.push(historyLine('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.'));
     return { result: { res, sourceLayers: res.preview.layers }, warnings: [...warnings, ...res.warnings] };
   }, []);
 
@@ -428,7 +429,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         ...LASER_RULES.map((r) => ({ id: r.id, label: r.label, description: r.description, defaultOn: profile.rules[r.id] })),
         {
           id: CORRECT_UNITS,
-          label: 'Correct source units to mm',
+          label: historyLine('Correct source units to mm'),
           description: 'For a wrong, unsupported declaration only. Verify the coordinates already represent millimetres. This does not convert geometry.',
           defaultOn: false,
           visibleFor: (item) => Boolean(parsedCache.current.get(item.id)?.doc.settings.unsupportedSourceUnits),
@@ -466,16 +467,20 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         return (
           <div className="laser-details" data-testid="laser-details">
             {activeLayer !== null && <div role="status">{selectedLayer
-              ? selectedLayer.path ? `Layer ${selectedLayer.name} highlighted in Before` : `Layer ${selectedLayer.name} has no previewable geometry`
-              : 'This file does not use the selected layer.'}</div>}
+              ? say(historyPart(selectedLayer.path ? 'Layer {name} highlighted in Before' : 'Layer {name} has no previewable geometry', { name: selectedLayer.name }))
+              : tr('This file does not use the selected layer.')}</div>}
             <div>
-              <b>{r.kept.length}</b> {tr("cut object(s):")} {r.closedContours} {tr("closed")}{r.openContours > 0 ? <span className="bfs-err-text">, {r.openContours} {tr("open")}</span> : ''}
-              {r.joinedSegments > 0 ? ` · ${r.joinedSegments} segments joined` : ''} {tr("· removed")} {r.removedTotal}: {summarizeLaserCounts(r.counts)}
+              {/* UT R3: real singular and plural in the UI language (was "cut object(s):"). */}
+              <b>{say(historyCount(r.kept.length, '1 cut object:', '{count} cut objects:'))}</b>{' '}
+              {say(historyCount(r.closedContours, '1 closed contour', '{count} closed contours'))}
+              {r.openContours > 0 ? <span className="bfs-err-text">, {say(historyCount(r.openContours, '1 open contour', '{count} open contours'))}</span> : ''}
+              {r.joinedSegments > 0 ? ` · ${say(historyCount(r.joinedSegments, '1 segment joined', '{count} segments joined'))}` : ''}
+              {' · '}{say(historyPart('removed {count}: {summary}', { count: r.removedTotal, summary: laserCountsText(r.counts) }))}
             </div>
             {r.notes.length > 0 && (
               <ul className="laser-notes" data-testid="laser-notes">
                 {r.notes.map((n, i) => (
-                  <li key={i}>ℹ {n}</li>
+                  <li key={i}>ℹ {writtenHistoryLine(n, lang) ?? n}</li>
                 ))}
               </ul>
             )}
@@ -494,12 +499,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                   <span key={cat} className="laser-legend-item">
                     <span className="laser-swatch" style={{ background: CAT_COLORS[cat] }} />
                     {cat === 'keep'
-                      ? 'cut'
+                      ? say(historyPart('cut'))
                       : cat === 'custom'
-                        ? 'your layer/colour rules'
+                        ? say(historyPart('your layer/colour rules'))
                         : cat === 'unsupported'
-                          ? 'unsupported'
-                          : LASER_RULES.find((x) => x.id === cat)?.label}
+                          ? say(historyPart('unsupported'))
+                          : tr(LASER_RULES.find((x) => x.id === cat)?.label ?? '')}
                   </span>
                 ))}
             </div>
@@ -528,7 +533,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       // Closes over THIS profile: one Save = one operation object = one set of settings.
       reportMeta: () => ({ profile, removedLayerKeys: [...removedLayers].sort() }),
       applyToDrawing: {
-        label: 'Apply to Drawing',
+        label: tr('Apply to Drawing'),
         canApply: (item) =>
           item.source.kind === 'custom' && Boolean(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
             (item.result?.res?.joinedSources.length ?? 0) > 0 ||

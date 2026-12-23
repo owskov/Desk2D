@@ -1,12 +1,14 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from '@core/commandDisplay';
-import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
+import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText, writtenHistoryLine } from '@core/historyMessage';
 import { loadAppLanguage, type AppLanguage } from '@core/i18n';
 import { createBlankDocument, formatGeometryDoctorSummary, type CadDocument, type CadEntity, type GeometryDoctorReport } from '@core/index';
 import { paramMsg } from '@parametric/parametricText';
 import { doctorSummary } from './camCommands';
 import { createPlaceEntitiesCommandState, handlePlaceEntitiesPoint } from './annotatePlacement';
 import { handleCommandPoint, startCommand } from './commandRunner';
+import { cleanDocumentForLaser, getDefaultLaserProfile, laserCountsText, parseDxfForLaser } from '../libs/laser/laserCleanup';
+import { makeSheetMetalDrawing } from '../../test-lab/fixtures/synthetic-laser-dxf.mjs';
 
 // oversaet-rest-kommandoer-01: the history lines of the command files in the UI language, with real singular
 // and plural forms, while English stays as it was written.
@@ -209,6 +211,26 @@ describe('command-file history lines in the UI language (oversaet-rest-kommandoe
     for (const c of cases) {
       const r = { ...base, ...c } as GeometryDoctorReport;
       expect(String(doctorSummary(r))).toBe(formatGeometryDoctorSummary(r).replace(/^Geometry Doctor: /, ''));
+    }
+  });
+  it('shows the laser cleanup warnings and the removed summary in the UI language (UT R3)', () => {
+    const { dxf } = makeSheetMetalDrawing({ openGap: true });
+    const { doc } = parseDxfForLaser(dxf, 'part.dxf');
+    const res = cleanDocumentForLaser(doc, getDefaultLaserProfile());
+    const open = res.warnings.find((w) => w.includes('open contour'));
+    expect(open).toBe('1 open contour — the laser path will not close (red dots in the preview).');
+    for (const lang of LANGS) {
+      for (const w of [...res.warnings, ...res.notes]) {
+        const shown = writtenHistoryLine(w, lang);
+        expect(shown, `${lang}: ${w}`).not.toBeNull();
+        expect(shown, `${lang}: ${w}`).not.toBe(w);
+        expect(shown!, lang).not.toMatch(COMBINED);
+      }
+      const summary = renderHistoryText(laserCountsText(res.counts), lang);
+      expect(summary, lang).not.toBe(renderHistoryText(laserCountsText(res.counts), 'en'));
+      const none = { ...res.counts };
+      for (const k of Object.keys(none) as (keyof typeof none)[]) none[k] = 0;
+      expect(renderHistoryText(laserCountsText(none), lang), lang).not.toBe('nothing removed');
     }
   });
 });

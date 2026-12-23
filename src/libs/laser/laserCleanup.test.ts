@@ -575,12 +575,12 @@ describe('council round 2 regressions', () => {
     });
     const { res } = clean(dxf);
     expect(res.counts.countersink).toBe(1);
-    expect(res.warnings.some((w) => w.includes('washers'))).toBe(true);
+    expect(res.warnings.some((w) => w.includes('washer'))).toBe(true);
     // An unrelated hole elsewhere is no evidence either way: still flagged.
     const withHole = buildDxf({
       entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }, { t: 'CIRCLE', layer: '0', c: [150, 50], r: 2 }],
     });
-    expect(clean(withHole).res.warnings.some((w) => w.includes('washers'))).toBe(true);
+    expect(clean(withHole).res.warnings.some((w) => w.includes('washer'))).toBe(true);
     // A countersink callout next to the hole is the drawing's own evidence: no review flag.
     const withCallout = buildDxf({
       entities: [rect(0, 0, 200, 100), { t: 'CIRCLE', layer: '0', c: [50, 50], r: 10 }, { t: 'CIRCLE', layer: '0', c: [50, 50], r: 5 }, { t: 'TEXT', layer: '0', p: [62, 62], text: '⌵ Ø20 x 90°' }],
@@ -692,7 +692,7 @@ describe('council round 2 regressions', () => {
       ),
     ).res;
     expect(circle.kept.some((e) => e.type === 'ellipse')).toBe(true);
-    expect(circle.notes.some((n) => n.includes('exact ellipses'))).toBe(true);
+    expect(circle.notes.some((n) => n.includes('exact ellipse'))).toBe(true);
     // A bulged polyline one level down is tessellated: warning.
     const nested = clean(
       stretch(
@@ -1036,7 +1036,7 @@ describe('council round 4 regressions', () => {
     });
     const { res } = clean(dxf);
     expect(res.counts.countersink).toBe(2);
-    expect(res.warnings.some((w) => w.startsWith('1 countersink ring(s)'))).toBe(true);
+    expect(res.warnings.some((w) => w.startsWith('1 countersink ring removed'))).toBe(true);
   });
 
   it('a free ¾ arc without a thread callout is flagged; with "M20" at that hole it is not', () => {
@@ -1253,7 +1253,7 @@ describe('council round 5 regressions', () => {
     });
     const { res } = clean(dxf);
     expect(res.counts.countersink).toBe(2);
-    expect(res.warnings.some((w) => w.startsWith('1 countersink ring(s)'))).toBe(true);
+    expect(res.warnings.some((w) => w.startsWith('1 countersink ring removed'))).toBe(true);
   });
 
   it('a block reference on a frozen layer warns and can be kept with Construction off', () => {
@@ -1280,7 +1280,7 @@ describe('council round 5 regressions', () => {
         { t: 'LINE', layer: 'OFF', a: [0, 50], b: [0, 0] },
       ],
     });
-    expect(clean(dxf).res.warnings.some((w) => w.startsWith('1 closed shape(s) on switched-off/frozen'))).toBe(true);
+    expect(clean(dxf).res.warnings.some((w) => w.startsWith('1 closed shape on switched-off/frozen'))).toBe(true);
   });
 
   it('identical ellipses are duplicates', () => {
