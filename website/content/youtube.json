@@ -2086,6 +2086,1896 @@
         "title": "Sådan eksporterer du 1:1 DXF til CNC og laser (DXFOUT)",
         "summary": "Eksportér en ren 1:1 DXF-fil med skærelag, udskæringer og mål bevaret til CNC og laserskæring."
       }
+    },
+    {
+      "id": "minute-smartdim",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ztGB7-YoVdA",
+      "duration": "0:47",
+      "poster": "/media/yt-task-smartdim-1280.webp",
+      "posterSm": "/media/yt-task-smartdim-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMLINEAR",
+        "PLOT",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Smart Dimension & Instant Working Drawings",
+        "summary": "Dimension a 2D part with live preview and turn it into a shop-ready working drawing, then plot a PDF or export DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Smart Dimension & arbejdstegning på et øjeblik",
+        "summary": "Sæt mål på en 2D-del med live forhåndsvisning, lav den om til en værkstedsklar arbejdstegning, og plot PDF eller eksportér DXF."
+      }
+    },
+    {
+      "id": "minute-cabinetcnc",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "nAb_hQGeTzQ",
+      "duration": "0:50",
+      "poster": "/media/yt-task-cabinetcnc-1280.webp",
+      "posterSm": "/media/yt-task-cabinetcnc-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "NEST",
+        "CUTLIST",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Grain-Locked CNC Cabinet Nesting & Cut List",
+        "summary": "Nest plywood cabinet parts with a grain-direction lock, make a cut list and export a CNC-ready sheet DXF."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Skabsdele med åreretningslås & CNC-nesting",
+        "summary": "Nest krydsfinerdele til skabe med lås på åreretningen, lav en skæreliste, og eksportér en CNC-klar plade-DXF."
+      }
+    },
+    {
+      "id": "minute-solarpv",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ehEcygoggcI",
+      "duration": "0:45",
+      "poster": "/media/yt-task-solarpv-1280.webp",
+      "posterSm": "/media/yt-task-solarpv-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TOOLPALETTES",
+        "MOVE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Electrical Schematic with Smart 90° Wires",
+        "summary": "Place electrical symbols from the Symbol Library and connect them with smart 90° wires that stay attached when you move parts."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Eldiagram med smarte 90°-ledninger",
+        "summary": "Sæt elsymboler ind fra symbolbiblioteket, og forbind dem med smarte 90°-ledninger, der følger med, når du flytter delene."
+      }
+    },
+    {
+      "id": "minute-dwgcompare",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Pt-p2jqbz_I",
+      "duration": "0:43",
+      "poster": "/media/yt-task-dwgcompare-1280.webp",
+      "posterSm": "/media/yt-task-dwgcompare-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DWGCOMPARE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Find All Changes Between Two DWG/DXF Revisions",
+        "summary": "Compare Rev A and Rev B of a customer drawing with DWGCOMPARE and see every added, removed and moved line in color."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Find alle ændringer mellem to DWG/DXF-revisioner",
+        "summary": "Sammenlign Rev A og Rev B af en kundetegning med DWGCOMPARE, og se hver tilføjet, fjernet og flyttet linje i farver."
+      }
+    },
+    {
+      "id": "minute-partinpart",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "nRJsFPLeC7Y",
+      "duration": "0:43",
+      "poster": "/media/yt-task-partinpart-1280.webp",
+      "posterSm": "/media/yt-task-partinpart-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "NEST",
+        "DXFOUT",
+        "ZOOM"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Part-in-Hole Nesting: Use the Scrap Inside Rings",
+        "summary": "Nest small parts inside the center cutouts of large flange rings to cut sheet scrap, then export the sheet as DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Emne-i-hul nesting: brug resten inde i ringene",
+        "summary": "Nest små emner inde i hullerne i store flangeringe, så du spilder mindre plade, og eksportér pladen som DXF."
+      }
+    },
+    {
+      "id": "minute-cardboardplasma",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "RtJln38XUj0",
+      "duration": "0:54",
+      "poster": "/media/yt-task-cardboardplasma-1280.webp",
+      "posterSm": "/media/yt-task-cardboardplasma-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "IMAGEATTACH",
+        "CALIBRATE",
+        "IMAGETRACE",
+        "CIRCLE",
+        "SLOT",
+        "TILEDPLOT",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Cardboard Template Photo to 1:1 Laser DXF",
+        "summary": "Photograph a cardboard template next to a ruler, calibrate it to 1:1, trace the outline, add holes and a slot, print an A4 test sheet and export DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Foto af papskabelon til 1:1 laser-DXF",
+        "summary": "Fotografér en papskabelon ved en lineal, kalibrér til 1:1, optegn konturen, tilføj huller og et langhul, print et A4-testark, og eksportér DXF."
+      }
+    },
+    {
+      "id": "minute-kerfgcode",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ZNqLrx3p9G4",
+      "duration": "0:47",
+      "poster": "/media/yt-task-kerfgcode-1280.webp",
+      "posterSm": "/media/yt-task-kerfgcode-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "KERFCOMP",
+        "GCODEOUT",
+        "OFFSET",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Laser Kerf Compensation & CNC G-code Export",
+        "summary": "Compensate the laser kerf on inner and outer contours with KERFCOMP and export 2D CNC G-code with GCODEOUT."
+      },
+      "da": {
+        "kicker": "Preview · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Laser kerf-kompensation & CNC G-kode",
+        "summary": "Kompensér for laserens snitbredde på indre og ydre konturer med KERFCOMP, og eksportér 2D CNC G-kode med GCODEOUT."
+      }
+    },
+    {
+      "id": "minute-countbom",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "RDr83O2tT5w",
+      "duration": "0:47",
+      "poster": "/media/yt-task-countbom-1280.webp",
+      "posterSm": "/media/yt-task-countbom-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "COUNT",
+        "DATAEXTRACTION"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Auto-Count Blocks & Make a Parts List (BOM)",
+        "summary": "Count every block type on a floor plan automatically, highlight matches live, place a parts list beside the plan and export the BOM to CSV."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Tæl blokke automatisk & lav en stykliste (BOM)",
+        "summary": "Tæl alle bloktyper på en plantegning automatisk, se dem fremhævet, sæt en stykliste ved siden af tegningen, og eksportér den til CSV."
+      }
+    },
+    {
+      "id": "minute-layerstate",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "rMzgGWDaANE",
+      "duration": "0:45",
+      "poster": "/media/yt-task-layerstate-1280.webp",
+      "posterSm": "/media/yt-task-layerstate-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "LAYERSTATE",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Switch Layer Views in 1 Click with Layer States",
+        "summary": "Save your working layers and the client print as layer states and switch between them in one click before you plot."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Skift lagvisning med ét klik (Layer States)",
+        "summary": "Gem dine arbejdslag og kundeprintet som lagtilstande, og skift mellem dem med ét klik, før du plotter."
+      }
+    },
+    {
+      "id": "minute-smartwall",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "UgYB68fMzJY",
+      "duration": "0:33",
+      "poster": "/media/yt-task-smartwall-1280.webp",
+      "posterSm": "/media/yt-task-smartwall-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "WALLOPENING",
+        "ROOMTAG",
+        "TOOLPALETTES"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Move Doors in Floor Plans Without Wall Edits",
+        "summary": "Attach a door to a double wall with WALLOPENING: move it and the old opening heals itself, then tag the room with its area using ROOMTAG."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Flyt døre i plantegningen uden at rette væggen",
+        "summary": "Sæt en dør i en dobbeltvæg med WALLOPENING: flyt den, og det gamle hul lukker sig selv. Mærk derefter rummet med areal med ROOMTAG."
+      }
+    },
+    {
+      "id": "minute-etransmit",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "zsNmqu5E7Jg",
+      "duration": "0:32",
+      "poster": "/media/yt-task-etransmit-1280.webp",
+      "posterSm": "/media/yt-task-etransmit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ETRANSMIT",
+        "XATTACH",
+        "XREF"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Send a DWG + XREFs With Zero Missing Files",
+        "summary": "Bundle the host drawing and every attached XREF into one ZIP package with a transmittal note using ETRANSMIT."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Send DWG + XREFs uden manglende filer",
+        "summary": "Saml hovedtegningen og alle tilknyttede XREFs i én ZIP-pakke med følgeseddel med ETRANSMIT."
+      }
+    },
+    {
+      "id": "minute-parametric-flange",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "OeY9-8YxA58",
+      "duration": "0:36",
+      "poster": "/media/yt-task-parametric-flange-1280.webp",
+      "posterSm": "/media/yt-task-parametric-flange-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PARAMETERS",
+        "AUTOCONSTRAINT",
+        "DCHORIZ",
+        "DCVERT",
+        "DCDISTANCE",
+        "GCFIX"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Parametric 2D: Edit 1 Value, Update the Whole Part",
+        "summary": "Bind a plate with geometric and dimensional constraints, change the width in the parameter table and watch the outline and holes update together."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Parametrisk 2D: ret ét mål, og hele emnet følger med",
+        "summary": "Bind en plade med geometriske og dimensionelle låse, ret bredden i parametertabellen, og se kontur og huller opdatere sammen."
+      }
+    },
+    {
+      "id": "minute-isometric",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "wLvd6pMmXRQ",
+      "duration": "0:36",
+      "poster": "/media/yt-task-isometric-1280.webp",
+      "posterSm": "/media/yt-task-isometric-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ISOPROJECT",
+        "ISOPLANE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Flat 2D Part to a Crisp Isometric 30° View",
+        "summary": "Project a flat 2D contour with holes onto an isometric plane with ISOPROJECT; circles turn into exact isometric ellipses."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Fra flad 2D-del til skarpt isometrisk 30°-billede",
+        "summary": "Projicér en flad 2D-kontur med huller til et isometrisk plan med ISOPROJECT; cirkler bliver til nøjagtige isometriske ellipser."
+      }
+    },
+    {
+      "id": "minute-block-edit-all",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "2BRVZRn4IxE",
+      "duration": "0:33",
+      "poster": "/media/yt-task-block-edit-all-1280.webp",
+      "posterSm": "/media/yt-task-block-edit-all-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "BEDIT",
+        "ATTEDIT",
+        "BLOCK"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Edit 1 Block and Update Every Copy",
+        "summary": "Open one copy of a block in the Block Editor, change it once, save and close, and every copy across the drawing updates."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Ret én blok, og alle kopier opdateres",
+        "summary": "Åbn én kopi af en blok i Block Editor, ret den én gang, gem og luk, og alle kopier i tegningen opdateres."
+      }
+    },
+    {
+      "id": "minute-faceplate-cutouts",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "grwLogC6RXE",
+      "duration": "1:12",
+      "poster": "/media/yt-task-faceplate-cutouts-1280.webp",
+      "posterSm": "/media/yt-task-faceplate-cutouts-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RECTANG",
+        "OFFSET",
+        "CIRCLE",
+        "COPY",
+        "SLOT",
+        "LAYER",
+        "TEXT",
+        "DIMLINEAR",
+        "TILEDPLOT",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Design a Laser-Ready Faceplate from Scratch",
+        "summary": "Draw a 200 × 120 mm control faceplate with bolt holes, a display cutout, a switch slot and an engraving layer, test it on paper at 1:1 and export DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Tegn en laserklar frontplade fra bunden",
+        "summary": "Tegn en 200 × 120 mm frontplade med bolthuller, displayudskæring, langhul og graveringslag, test den på papir i 1:1, og eksportér DXF."
+      }
+    },
+    {
+      "id": "minute-osnap-ortho-layers",
+      "category": "start",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "L6MNIkaOS2k",
+      "duration": "0:40",
+      "poster": "/media/yt-task-osnap-ortho-layers-1280.webp",
+      "posterSm": "/media/yt-task-osnap-ortho-layers-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OSNAP",
+        "ORTHO",
+        "LAYER",
+        "LINE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "OSNAP, ORTHO & Layers in 60 Seconds",
+        "summary": "Snap to endpoints and centers with OSNAP, draw straight 90° lines with ORTHO, and keep guides, holes and notes on separate layers."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "OSNAP, ORTHO og lag på 60 sekunder",
+        "summary": "Fang endepunkter og centre med OSNAP, tegn lige 90°-linjer med ORTHO, og hold hjælpelinjer, huller og noter på hver sit lag."
+      }
+    },
+    {
+      "id": "minute-first-mech-part",
+      "category": "start",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "54SoWBA9PJg",
+      "duration": "1:47",
+      "poster": "/media/yt-task-first-mech-part-1280.webp",
+      "posterSm": "/media/yt-task-first-mech-part-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RECTANG",
+        "OFFSET",
+        "CIRCLE",
+        "COPY",
+        "SLOT",
+        "CENTERMARK",
+        "HATCH",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 2 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Your First Mechanical Part in 2D CAD (Full Guide)",
+        "summary": "Draw a complete 160 × 90 mm base plate from a blank sheet: outline, bolt holes, a slot, center marks, hatch and dimensions, then plot a PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 2 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Din første maskindel i 2D CAD (hele forløbet)",
+        "summary": "Tegn en hel 160 × 90 mm bundplade fra et tomt ark: kontur, bolthuller, langhul, centermærker, skravering og mål, og plot en PDF."
+      }
+    },
+    {
+      "id": "minute-mstretch-cabinet",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "btipsCjMfiE",
+      "duration": "0:38",
+      "poster": "/media/yt-task-mstretch-cabinet-1280.webp",
+      "posterSm": "/media/yt-task-mstretch-cabinet-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MSTRETCH",
+        "STRETCH",
+        "DIMLINEAR"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Stretch a Whole Cabinet in 1 Move (MSTRETCH)",
+        "summary": "Widen a cabinet by 200 mm with one crossing window in MSTRETCH; panels and hardware keep their size and no lines break."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Stræk et helt skab i ét træk (MSTRETCH)",
+        "summary": "Gør et skab 200 mm bredere med ét krydsvindue i MSTRETCH; sider og beslag beholder deres mål, og ingen linjer knækker."
+      }
+    },
+    {
+      "id": "minute-scrap-nest-brackets",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "tkn4T1K40sw",
+      "duration": "0:38",
+      "poster": "/media/yt-task-scrap-nest-brackets-1280.webp",
+      "posterSm": "/media/yt-task-scrap-nest-brackets-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OVERKILL",
+        "NEST",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Nest 12 Brackets on 1 Scrap Sheet",
+        "summary": "Remove hidden duplicate edges with OVERKILL, then nest 12 brackets and gussets onto one 600 × 400 mm offcut and export the sheet DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Nest 12 beslag på én restplade",
+        "summary": "Fjern skjulte dobbeltkanter med OVERKILL, og nest derefter 12 beslag på én 600 × 400 mm restplade, og eksportér plade-DXF."
+      }
+    },
+    {
+      "id": "minute-simplify-splines",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Om8Tr627_UA",
+      "duration": "0:38",
+      "poster": "/media/yt-task-simplify-splines-1280.webp",
+      "posterSm": "/media/yt-task-simplify-splines-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SIMPLIFYCURVES",
+        "SPLINE",
+        "PEDIT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Fix Jagged DXF Curves for Laser & CNC",
+        "summary": "Remove hundreds of redundant vertices from imported curves with SIMPLIFYCURVES while keeping the shape, and export a smooth DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Ret hakkede DXF-kurver til laser og CNC",
+        "summary": "Fjern hundredvis af overflødige punkter fra importerede kurver med SIMPLIFYCURVES uden at ændre formen, og eksportér en glat DXF."
+      }
+    },
+    {
+      "id": "minute-cad-template",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ORIV40lcSXk",
+      "duration": "0:38",
+      "poster": "/media/yt-task-cad-template-1280.webp",
+      "posterSm": "/media/yt-task-cad-template-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "DIMSTYLE",
+        "TEMPLATE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Create a Reusable CAD Template (.dwt)",
+        "summary": "Set up layers, a dimension style and an A3 title block once, save them as a .dwt template, and start every new drawing ready to draft."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Lav din egen genbrugelige CAD-skabelon (.dwt)",
+        "summary": "Opsæt lag, målstil og A3-tegningshoved én gang, gem dem som .dwt-skabelon, og start hver ny tegning klar til brug."
+      }
+    },
+    {
+      "id": "minute-relay-smart-wires",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "qx4cj1a92rc",
+      "duration": "0:44",
+      "poster": "/media/yt-task-relay-smart-wires-1280.webp",
+      "posterSm": "/media/yt-task-relay-smart-wires-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TOOLPALETTES",
+        "WIRECONNECT",
+        "MOVE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Relay Schematic: Smart 90° Wires Follow Live",
+        "summary": "Place IEC symbols, connect terminals with WIRECONNECT, and move the relay while every 90° wire re-routes in real time."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Relædiagram: smarte 90°-ledninger følger med",
+        "summary": "Sæt IEC-symboler ind, forbind klemmerne med WIRECONNECT, og flyt relæet, mens alle 90°-ledninger lægger sig om med det samme."
+      }
+    },
+    {
+      "id": "minute-regions-booleans",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "eNdRMG5i1aE",
+      "duration": "0:35",
+      "poster": "/media/yt-task-regions-booleans-1280.webp",
+      "posterSm": "/media/yt-task-regions-booleans-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "REGION",
+        "UNION",
+        "SUBTRACT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "2D Booleans: Union & Subtract Shapes",
+        "summary": "Merge a base plate and mounting ears into one closed outline with UNION and punch clean cutouts with SUBTRACT."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "2D Boolean: foren og træk former fra hinanden",
+        "summary": "Saml en bundplade og monteringsører til én lukket kontur med UNION, og skær rene udskæringer med SUBTRACT."
+      }
+    },
+    {
+      "id": "minute-multi-sheet-pdf",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Y7TWu33As2g",
+      "duration": "0:33",
+      "poster": "/media/yt-task-multi-sheet-pdf-1280.webp",
+      "posterSm": "/media/yt-task-multi-sheet-pdf-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYOUT",
+        "MVIEW",
+        "PUBLISH"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Multi-Sheet PDF with Mixed Scales (PUBLISH)",
+        "summary": "Keep the model at 1:1, make a 1:50 overview sheet and a 1:5 detail sheet with a viewport, and publish both into one PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "PDF med flere ark i forskellige målestokke",
+        "summary": "Hold modellen i 1:1, lav et oversigtsark i 1:50 og et detaljeark i 1:5 med en viewport, og udgiv begge i én PDF."
+      }
+    },
+    {
+      "id": "minute-hatch-leak-fix",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "GqU1ozJg3VY",
+      "duration": "0:35",
+      "poster": "/media/yt-task-hatch-leak-fix-1280.webp",
+      "posterSm": "/media/yt-task-hatch-leak-fix-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "HATCH",
+        "HATCHLEAKS",
+        "LINE"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Hatch Won’t Fill? Find & Fix the Gap Fast",
+        "summary": "Click inside a boundary that refuses to hatch, let Desk2D point out the tiny open corner, close it with a line and fill cleanly around islands."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Skravering vil ikke fylde? Find hullet hurtigt",
+        "summary": "Klik i en kontur, der ikke vil skraveres, lad Desk2D vise det lille åbne hjørne, luk det med en linje, og skravér rent omkring øer."
+      }
+    },
+    {
+      "id": "minute-polar-array-flange",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "3vFqUGUL7lU",
+      "duration": "0:35",
+      "poster": "/media/yt-task-polar-array-flange-1280.webp",
+      "posterSm": "/media/yt-task-polar-array-flange-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CIRCLE",
+        "ARRAY",
+        "ARRAYEDIT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Bolt Circle Flange with Polar Array",
+        "summary": "Make 8 evenly spaced bolt holes around a flange with a polar ARRAY, then switch to 12 holes at any time with ARRAYEDIT."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Boltcirkel på en flange med polært array",
+        "summary": "Lav 8 jævnt fordelte bolthuller rundt om en flange med et polært ARRAY, og skift senere til 12 huller med ARRAYEDIT."
+      }
+    },
+    {
+      "id": "minute-wood-cabinet-1to1",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "IKv9uOzx6RE",
+      "duration": "0:44",
+      "poster": "/media/yt-task-wood-cabinet-1to1-1280.webp",
+      "posterSm": "/media/yt-task-wood-cabinet-1to1-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RECTANG",
+        "DIMLINEAR",
+        "TILEDPLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Print 1:1 Full-Scale Templates on A4",
+        "summary": "Check a 340 × 220 mm woodworking part with dimensions and print it at full scale across A4 pages with alignment marks using TILEDPLOT."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Print 1:1-skabeloner i fuld størrelse på A4",
+        "summary": "Kontrollér en 340 × 220 mm snedkerdel med mål, og print den i fuld størrelse på A4-sider med samlemærker med TILEDPLOT."
+      }
+    },
+    {
+      "id": "minute-dibond-grain-nest",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "PO_oZV0zhxc",
+      "duration": "0:38",
+      "poster": "/media/yt-task-dibond-grain-nest-1280.webp",
+      "posterSm": "/media/yt-task-dibond-grain-nest-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "NEST",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Nest Brushed Dibond Signs with a Grain Lock",
+        "summary": "Set the nesting rotation to 0° / 180° so all brushed sign panels keep the same grain direction, then export a CNC-ready DXF sheet."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Nest børstede Dibond-skilte med retningslås",
+        "summary": "Sæt nestingens rotation til 0° / 180°, så alle børstede skiltepaneler vender samme vej, og eksportér en CNC-klar DXF-plade."
+      }
+    },
+    {
+      "id": "minute-slots-mirror-bracket",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "5BL9r7b_cSM",
+      "duration": "0:56",
+      "poster": "/media/yt-task-slots-mirror-bracket-1280.webp",
+      "posterSm": "/media/yt-task-slots-mirror-bracket-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RECTANG",
+        "FILLET",
+        "SLOT",
+        "CIRCLE",
+        "MIRROR",
+        "DIMLINEAR"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Symmetrical Bracket: Fillet, Slot & Mirror",
+        "summary": "Round all corners of a 180 × 90 mm bracket, add a slot and a hole on one side, mirror them across the centerline and check the width."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Symmetrisk beslag: Fillet, Slot og Mirror",
+        "summary": "Afrund alle hjørner på et 180 × 90 mm beslag, tilføj et langhul og et hul i den ene side, spejl dem over midterlinjen, og kontrollér bredden."
+      }
+    },
+    {
+      "id": "minute-solar-roof-layout",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "nTDSTyEV5xE",
+      "duration": "0:46",
+      "poster": "/media/yt-task-solar-roof-layout-1280.webp",
+      "posterSm": "/media/yt-task-solar-roof-layout-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "ARRAY",
+        "COUNT",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Solar PV Roof Layout: Offset, Array & Count",
+        "summary": "Offset a 500 mm fire setback inside a roof outline, array 12 solar modules, count them automatically and plot a PDF for the proposal."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Solcelleplan på tag: Offset, Array og Count",
+        "summary": "Forskyd en 500 mm brandafstand ind i tagets kontur, lav et array med 12 solcellepaneler, tæl dem automatisk, og plot en PDF til tilbuddet."
+      }
+    },
+    {
+      "id": "minute-el-plan-symbols",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "9LEege3fEEE",
+      "duration": "0:33",
+      "poster": "/media/yt-task-el-plan-symbols-1280.webp",
+      "posterSm": "/media/yt-task-el-plan-symbols-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TOOLPALETTES",
+        "COPY",
+        "COUNT",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Electrical Plan Symbols & Auto Count",
+        "summary": "Place wall outlets on a floor plan from the Symbol Library, copy them along the wall, count them with COUNT and plot a PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Elsymboler på plantegningen og automatisk optælling",
+        "summary": "Sæt stikkontakter på en plantegning fra symbolbiblioteket, kopiér dem langs væggen, tæl dem med COUNT, og plot en PDF."
+      }
+    },
+    {
+      "id": "minute-traffolyte-labels-nest",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "v9Yc19n_crI",
+      "duration": "0:38",
+      "poster": "/media/yt-task-traffolyte-labels-nest-1280.webp",
+      "posterSm": "/media/yt-task-traffolyte-labels-nest-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "NEST",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Nest 12 Engraved Labels on 1 Sheet",
+        "summary": "Keep cut lines, holes and engraving text on separate layers, then nest 12 Traffolyte labels tightly on one 300 × 150 mm sheet and export DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Nest 12 graverede mærkeplader på ét ark",
+        "summary": "Hold skærelinjer, huller og graveringstekst på hver sit lag, nest 12 Traffolyte-skilte tæt på ét 300 × 150 mm ark, og eksportér DXF."
+      }
+    },
+    {
+      "id": "minute-kitchen-rev-diff",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "lu8Tz_2DYeI",
+      "duration": "0:45",
+      "poster": "/media/yt-task-kitchen-rev-diff-1280.webp",
+      "posterSm": "/media/yt-task-kitchen-rev-diff-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DWGCOMPARE",
+        "MSTRETCH",
+        "DIMLINEAR"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Catch Rev B Changes & Widen with Multi-Stretch",
+        "summary": "Spot a +120 mm cabinet change between two kitchen revisions with DWGCOMPARE, then widen the cabinet run in one move with MSTRETCH."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Fang Rev B-ændringen, og udvid med Multi-Stretch",
+        "summary": "Find en ændring på +120 mm mellem to køkkenrevisioner med DWGCOMPARE, og udvid skabsrækken i ét træk med MSTRETCH."
+      }
+    },
+    {
+      "id": "minute-furnish-room-blocks",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "JKLpTZ64y0Y",
+      "duration": "0:43",
+      "poster": "/media/yt-task-furnish-room-blocks-1280.webp",
+      "posterSm": "/media/yt-task-furnish-room-blocks-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TOOLPALETTES",
+        "ROTATE",
+        "ROOMTAG",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Furnish a Room Plan: Blocks, Rotate & Room Tag",
+        "summary": "Place a sofa and a desk at real size from the Symbol Library, rotate the desk along the window wall, tag the room area and plot a PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Møblér en rumplan: blokke, drej og rummærke",
+        "summary": "Sæt en sofa og et skrivebord ind i rigtig størrelse fra symbolbiblioteket, drej bordet langs vinduesvæggen, mærk rummets areal, og plot en PDF."
+      }
+    },
+    {
+      "id": "minute-shadowboard-5s-review",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "2hJ9qHqCE1E",
+      "duration": "0:37",
+      "poster": "/media/yt-task-shadowboard-5s-review-1280.webp",
+      "posterSm": "/media/yt-task-shadowboard-5s-review-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "DIST",
+        "SHAREVIEWER"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "5S Tool Shadow Board: Check Gaps & Browser Review",
+        "summary": "Check the clearance between tools on a 5S foam board with DIST and send a single offline HTML review file that opens in any browser."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "5S-værktøjstavle: tjek afstande og godkend i browseren",
+        "summary": "Kontrollér afstanden mellem værktøjerne på en 5S-skumtavle med DIST, og send én offline HTML-fil til godkendelse, der åbner i enhver browser."
+      }
+    },
+    {
+      "id": "minute-acoustic-pet-layers",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "S-XHeVMEumI",
+      "duration": "0:42",
+      "poster": "/media/yt-task-acoustic-pet-layers-1280.webp",
+      "posterSm": "/media/yt-task-acoustic-pet-layers-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "MATCHPROP",
+        "OVERKILL",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Prep CNC Acoustic Panels: MatchProp & Overkill",
+        "summary": "Move misplaced fold lines to the right layer with MATCHPROP, remove hidden duplicate lines with OVERKILL and export a clean knife-cutter DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Klargør akustikpaneler til CNC: MatchProp og Overkill",
+        "summary": "Flyt forkerte foldelinjer til det rigtige lag med MATCHPROP, fjern skjulte dobbeltlinjer med OVERKILL, og eksportér en ren DXF til kniv-skæreren."
+      }
+    },
+    {
+      "id": "minute-stair-baluster-divide",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "DFwhrjymw4I",
+      "duration": "0:36",
+      "poster": "/media/yt-task-stair-baluster-divide-1280.webp",
+      "posterSm": "/media/yt-task-stair-baluster-divide-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIVIDE",
+        "LINE",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Steel Stair Railing: Space Balusters Evenly",
+        "summary": "Divide a sloped handrail into 8 equal segments with DIVIDE, snap 7 balusters down to the bottom rail and plot a shop PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Ståltrappe: fordel balustre jævnt med Divide",
+        "summary": "Del et skråt gelænder i 8 lige store stykker med DIVIDE, fang 7 balustre ned til underrøret, og plot en værksteds-PDF."
+      }
+    },
+    {
+      "id": "minute-fire-evac-plan",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "mJnyWORiH3o",
+      "duration": "0:30",
+      "poster": "/media/yt-task-fire-evac-plan-1280.webp",
+      "posterSm": "/media/yt-task-fire-evac-plan-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "PLINE",
+        "ROOMTAG",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Fire Evacuation Plan from an Office DWG",
+        "summary": "Hide the furniture layer, draw the green escape route with PLINE, tag the room area and plot a wall-ready evacuation plan PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Flugtvejsplan ud fra en kontor-DWG",
+        "summary": "Skjul møbellaget, tegn den grønne flugtvej med PLINE, mærk rummets areal, og plot en flugtvejsplan som PDF til væggen."
+      }
+    },
+    {
+      "id": "minute-survey-csv-siteplan",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "UTsIkqI839s",
+      "duration": "0:32",
+      "poster": "/media/yt-task-survey-csv-siteplan-1280.webp",
+      "posterSm": "/media/yt-task-survey-csv-siteplan-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "IMPORTPOINTS",
+        "PLINE",
+        "AREA",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Import CSV Survey Points & Measure Lot Area",
+        "summary": "Load surveyor CSV points with IMPORTPOINTS, connect the boundary with a closed polyline, read the area and perimeter and plot a site plan."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Importér CSV-målepunkter, og mål grundens areal",
+        "summary": "Indlæs landmålerens CSV-punkter med IMPORTPOINTS, forbind skellet med en lukket polylinje, aflæs areal og omkreds, og plot en situationsplan."
+      }
+    },
+    {
+      "id": "minute-plate-align-scale",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "wxkjTNgyKj8",
+      "duration": "0:31",
+      "poster": "/media/yt-task-plate-align-scale-1280.webp",
+      "posterSm": "/media/yt-task-plate-align-scale-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ALIGN",
+        "DIST"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Move, Rotate & Scale a Part in 1 Step (ALIGN)",
+        "summary": "Fit a rotated, undersized cover plate onto its target frame with ALIGN by picking two point pairs and letting it scale, then check with DIST."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Flyt, drej og skalér en del i ét trin (ALIGN)",
+        "summary": "Få en drejet, for lille dækplade til at passe på sin ramme med ALIGN ved at vælge to punktpar og lade den skalere, og kontrollér med DIST."
+      }
+    },
+    {
+      "id": "minute-frame-trim-extend-join",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "T83qPpXQ7ys",
+      "duration": "0:32",
+      "poster": "/media/yt-task-frame-trim-extend-join-1280.webp",
+      "posterSm": "/media/yt-task-frame-trim-extend-join-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "EXTEND",
+        "TRIM",
+        "JOIN"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Fix Open Corners: Extend, Trim & Join",
+        "summary": "Extend a short edge to its boundary, trim the overhanging tails and join all edges into one closed polyline for a clean DXF cut contour."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Ret åbne hjørner: Extend, Trim og Join",
+        "summary": "Forlæng en kort kant til grænsen, klip de udstikkende ender af, og saml alle kanter til én lukket polylinje som ren DXF-skærekontur."
+      }
+    },
+    {
+      "id": "minute-cctv-plan-count-bom",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "PbmdPFkHCEc",
+      "duration": "0:34",
+      "poster": "/media/yt-task-cctv-plan-count-bom-1280.webp",
+      "posterSm": "/media/yt-task-cctv-plan-count-bom-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LAYER",
+        "HATCH",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "CCTV Security Plan: Hatch & Plot PDF",
+        "summary": "Hatch the camera coverage cones on an office plan, dimension the building width and plot a client-ready CCTV proposal PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Overvågningsplan (CCTV): skravering og PDF",
+        "summary": "Skravér kameraernes dækningsfelter på en kontorplan, sæt mål på bygningens bredde, og plot et CCTV-tilbud som PDF."
+      }
+    },
+    {
+      "id": "minute-spur-gear-keyway-dxf",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "RELVG6nbhSw",
+      "duration": "0:34",
+      "poster": "/media/yt-task-spur-gear-keyway-dxf-1280.webp",
+      "posterSm": "/media/yt-task-spur-gear-keyway-dxf-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "GEAR",
+        "EXPLODE",
+        "CENTERMARK",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Draw a Spur Gear with Keyway for CNC (DXF)",
+        "summary": "Generate an involute spur gear with a Ø20 bore and DIN 6885 keyway with GEAR, add a center mark and export the DXF for laser or CNC."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Tegn et tandhjul med notgang til CNC (DXF)",
+        "summary": "Lav et evolvent-tandhjul med Ø20 boring og DIN 6885-notgang med GEAR, tilføj et centermærke, og eksportér DXF til laser eller CNC."
+      }
+    },
+    {
+      "id": "minute-marine-imperial-mm",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "UcWSDj5IebY",
+      "duration": "0:31",
+      "poster": "/media/yt-task-marine-imperial-mm-1280.webp",
+      "posterSm": "/media/yt-task-marine-imperial-mm-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIST",
+        "SCALE",
+        "OVERKILL",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Convert an Inch DXF to Millimeters: Scale & Overkill",
+        "summary": "Scale an inch drawing by 25.4 to exact millimeters, remove hidden duplicate lines with OVERKILL and check the result with DIST."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Fra tommer til millimeter: Scale og Overkill",
+        "summary": "Skalér en tommetegning med 25,4 til nøjagtige millimeter, fjern skjulte dobbeltlinjer med OVERKILL, og kontrollér med DIST."
+      }
+    },
+    {
+      "id": "minute-expo-booth-plan",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "JS_INqcjb7U",
+      "duration": "0:29",
+      "poster": "/media/yt-task-expo-booth-plan-1280.webp",
+      "posterSm": "/media/yt-task-expo-booth-plan-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TOOLPALETTES",
+        "ROOMTAG",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Trade Show Booth Plan (24 m²): Blocks & Room Tag",
+        "summary": "Lay out a 6 × 4 m exhibition booth to scale, place meeting tables from the Symbol Library, tag the 24 m² area and plot an approval PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Messestand på 24 m²: blokke og rummærke",
+        "summary": "Tegn en 6 × 4 m messestand i målestok, sæt mødeborde ind fra symbolbiblioteket, mærk de 24 m², og plot en PDF til godkendelse."
+      }
+    },
+    {
+      "id": "minute-rebar-stirrup-detail",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "t2UJQgDFjVg",
+      "duration": "0:40",
+      "poster": "/media/yt-task-rebar-stirrup-detail-1280.webp",
+      "posterSm": "/media/yt-task-rebar-stirrup-detail-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "FILLET",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Concrete Beam Section: Rebar Cover & Stirrup",
+        "summary": "Offset a 35 mm concrete cover inside a 300 × 500 mm beam section, round the stirrup corners with FILLET and plot a working drawing PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Betonbjælke i snit: dæklag og bøjle",
+        "summary": "Forskyd et 35 mm dæklag ind i et 300 × 500 mm bjælkesnit, afrund bøjlens hjørner med FILLET, og plot en arbejdstegning som PDF."
+      }
+    },
+    {
+      "id": "minute-luthier-guitar-fretboard",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "2G9KmXHqH3Q",
+      "duration": "0:39",
+      "poster": "/media/yt-task-luthier-guitar-fretboard-1280.webp",
+      "posterSm": "/media/yt-task-luthier-guitar-fretboard-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CIRCLE",
+        "OFFSET",
+        "TILEDPLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Guitar Soundhole & Rosette: 1:1 A4 Print",
+        "summary": "Draw a Ø100 mm soundhole and a 10 mm rosette ring on a guitar top template and print it at full 1:1 scale on A4 pages."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Guitarens lydhul og roset: 1:1-print på A4",
+        "summary": "Tegn et Ø100 mm lydhul og en 10 mm rosetring på en guitarlåg-skabelon, og print den i fuld 1:1-størrelse på A4-sider."
+      }
+    },
+    {
+      "id": "minute-foam-insert-finger-notch",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "YeqxGlU1kV0",
+      "duration": "0:35",
+      "poster": "/media/yt-task-foam-insert-finger-notch-1280.webp",
+      "posterSm": "/media/yt-task-foam-insert-finger-notch-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "CIRCLE",
+        "TRIM",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Tool Foam Insert: 3 mm Offset & Finger Notches",
+        "summary": "Add 3 mm clearance around a traced wrench outline, cut two finger notches with CIRCLE and TRIM, and export a 1:1 foam-insert DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Skumindlæg: 3 mm frihed og fingergreb",
+        "summary": "Tilføj 3 mm frihed rundt om en optegnet nøgle, lav to fingergreb med CIRCLE og TRIM, og eksportér en 1:1 DXF til skumindlægget."
+      }
+    },
+    {
+      "id": "minute-shim-wire-edm-mirror",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "d5ebrd2TqaY",
+      "duration": "0:37",
+      "poster": "/media/yt-task-shim-wire-edm-mirror-1280.webp",
+      "posterSm": "/media/yt-task-shim-wire-edm-mirror-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MIRROR",
+        "DIMLINEAR",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Precision Motor Shim (Wire EDM): Mirror & DXF",
+        "summary": "Mirror the bolt holes and notches of a 180 × 140 mm shim across its centerline, check the width and export a DXF for wire EDM or laser."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Præcisions-shim til trådgnist: Mirror og DXF",
+        "summary": "Spejl bolthuller og noter på en 180 × 140 mm shim over midterlinjen, kontrollér bredden, og eksportér DXF til trådgnist eller laser."
+      }
+    },
+    {
+      "id": "minute-marine-canvas-sail-area",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "62qdlaH47aQ",
+      "duration": "0:35",
+      "poster": "/media/yt-task-marine-canvas-sail-area-1280.webp",
+      "posterSm": "/media/yt-task-marine-canvas-sail-area-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "AREA",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Marine Canvas Seam Allowance & Area",
+        "summary": "Add a 40 mm seam allowance around a bimini or shade sail panel with OFFSET, read the fabric area in m² with AREA and plot a PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Kaleche og solsejl: sømrum og areal",
+        "summary": "Tilføj 40 mm sømrum rundt om et kaleche- eller solsejlpanel med OFFSET, aflæs stofarealet i m² med AREA, og plot en PDF."
+      }
+    },
+    {
+      "id": "minute-sign-letter-1to1-mount",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "xmKGN6vPnas",
+      "duration": "0:38",
+      "poster": "/media/yt-task-sign-letter-1to1-mount-1280.webp",
+      "posterSm": "/media/yt-task-sign-letter-1to1-mount-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARRAY",
+        "TILEDPLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Facade Sign Standoff Holes & 1:1 Drill Template",
+        "summary": "Place 8 symmetric standoff holes on a 700 × 260 mm facade sign with ARRAY and print a full-size A4 drill template with TILEDPLOT."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Facadeskilt: afstandshuller og 1:1-boreskabelon",
+        "summary": "Placér 8 symmetriske afstandshuller på et 700 × 260 mm facadeskilt med ARRAY, og print en boreskabelon i fuld størrelse på A4 med TILEDPLOT."
+      }
+    },
+    {
+      "id": "minute-shelf-bracket-chamfer-dxf",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "D1Lc_HIcTcU",
+      "duration": "0:38",
+      "poster": "/media/yt-task-shelf-bracket-chamfer-dxf-1280.webp",
+      "posterSm": "/media/yt-task-shelf-bracket-chamfer-dxf-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CHAMFER",
+        "CIRCLE",
+        "DIMLINEAR",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Steel Bracket for Laser: Chamfer, Hole & DXF",
+        "summary": "Cut a 40 × 40 mm corner bevel on a steel gusset bracket, snap a Ø12 bolt hole, add a dimension and export a 1:1 DXF for the fiber laser."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Stålbeslag til laser: Chamfer, hul og DXF",
+        "summary": "Skær en 40 × 40 mm hjørnefas på et stålbeslag, fang et Ø12 bolthul, sæt et mål, og eksportér en 1:1 DXF til fiberlaseren."
+      }
+    },
+    {
+      "id": "minute-cable-tray-route-pline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "h0_YbWYXSrA",
+      "duration": "0:35",
+      "poster": "/media/yt-task-cable-tray-route-pline-1280.webp",
+      "posterSm": "/media/yt-task-cable-tray-route-pline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "DIST",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "200 mm Cable Tray Route: Offset, Dist & Plot",
+        "summary": "Offset a cable tray route 200 mm so every 90° bend stays parallel, check a run with DIST and plot an installation PDF for the electrician."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "200 mm kabelbakke: Offset, Dist og Plot",
+        "summary": "Forskyd en kabelbakkerute 200 mm, så alle 90°-knæk forbliver parallelle, kontrollér et stræk med DIST, og plot en installations-PDF til elektrikeren."
+      }
+    },
+    {
+      "id": "minute-baseplate-anchor-slots",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "JbgQZU-topM",
+      "duration": "0:36",
+      "poster": "/media/yt-task-baseplate-anchor-slots-1280.webp",
+      "posterSm": "/media/yt-task-baseplate-anchor-slots-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MIRROR",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Steel Column Baseplate: Mirror & Plot PDF",
+        "summary": "Mirror two anchor holes across the centerline of a 400 × 400 mm baseplate, add a check dimension and plot a workshop PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Fodplade til stålsøjle: Mirror og PDF",
+        "summary": "Spejl to ankerhuller over midterlinjen på en 400 × 400 mm fodplade, sæt et kontrolmål, og plot en værksteds-PDF."
+      }
+    },
+    {
+      "id": "minute-cnc-panel-cutout-fillet",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "0tOOI4jdGBI",
+      "duration": "0:37",
+      "poster": "/media/yt-task-cnc-panel-cutout-fillet-1280.webp",
+      "posterSm": "/media/yt-task-cnc-panel-cutout-fillet-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "FILLET",
+        "DIMLINEAR",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "CNC Window Frame: Offset, R15 Fillet & DXF",
+        "summary": "Offset a 45 mm window opening inside a 500 × 300 mm panel, round the inner corners with an R15 fillet and export a 1:1 CNC DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "CNC-rude-ramme: Offset, R15-afrunding og DXF",
+        "summary": "Forskyd en 45 mm vinduesåbning ind i et 500 × 300 mm panel, afrund de indre hjørner med R15, og eksportér en 1:1 CNC-DXF."
+      }
+    },
+    {
+      "id": "minute-pipe-flange-bolt-pattern",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ab-up9LieLQ",
+      "duration": "0:36",
+      "poster": "/media/yt-task-pipe-flange-bolt-pattern-1280.webp",
+      "posterSm": "/media/yt-task-pipe-flange-bolt-pattern-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "POLYGON",
+        "ARRAY",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Flange Hex Bore & 6-Bolt Circle: Polar Array",
+        "summary": "Draw a hexagonal shaft bore with POLYGON, make a 6-hole bolt circle with a polar ARRAY and export a 1:1 cutting DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Flange med sekskanthul og 6-huls boltcirkel",
+        "summary": "Tegn et sekskantet akselhul med POLYGON, lav en boltcirkel med 6 huller med et polært ARRAY, og eksportér en 1:1 skære-DXF."
+      }
+    },
+    {
+      "id": "minute-cabinet-shelf-pins-array",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "9KB4U3zlf9A",
+      "duration": "0:36",
+      "poster": "/media/yt-task-cabinet-shelf-pins-array-1280.webp",
+      "posterSm": "/media/yt-task-cabinet-shelf-pins-array-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARRAY",
+        "DIMLINEAR",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "System 32 Shelf Pin Holes: Array & DXF",
+        "summary": "Make a 24-hole System 32 shelf pin pattern with a rectangular ARRAY at 32 mm pitch, check the depth and export a CNC drilling DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "System 32-hyldehuller: Array og DXF",
+        "summary": "Lav et System 32-mønster med 24 hyldehuller med et rektangulært ARRAY med 32 mm deling, kontrollér dybden, og eksportér en CNC-bore-DXF."
+      }
+    },
+    {
+      "id": "minute-steel-gusset-chamfer-slots",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "wGeApCK6TK8",
+      "duration": "0:48",
+      "poster": "/media/yt-task-steel-gusset-chamfer-slots-1280.webp",
+      "posterSm": "/media/yt-task-steel-gusset-chamfer-slots-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CHAMFER",
+        "SLOT",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Steel Weld Gusset with Slots: Chamfer & Slot",
+        "summary": "Cut a 20 × 20 mm weld clearance with CHAMFER, place two 12 × 30 mm slots exactly from the corners with SLOT and export a 1:1 DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Svejsebeslag i stål med langhuller",
+        "summary": "Skær en 20 × 20 mm svejsefrihed med CHAMFER, placér to 12 × 30 mm langhuller præcist ud fra hjørnerne med SLOT, og eksportér en 1:1 DXF."
+      }
+    },
+    {
+      "id": "minute-electrical-panel-din-array",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "GkB3Dp0pOsE",
+      "duration": "0:37",
+      "poster": "/media/yt-task-electrical-panel-din-array-1280.webp",
+      "posterSm": "/media/yt-task-electrical-panel-din-array-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARRAY",
+        "DIMLINEAR",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "DIN Rail Panel with 8 Breakers: Array & Plot",
+        "summary": "Line up 8 circuit breakers at 18 mm pitch on a DIN rail with ARRAY, dimension the 400 mm enclosure and plot a documentation PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "El-tavle med DIN-skinne og 8 automatsikringer",
+        "summary": "Sæt 8 automatsikringer på række med 18 mm deling på en DIN-skinne med ARRAY, sæt mål på den 400 mm tavle, og plot en dokumentations-PDF."
+      }
+    },
+    {
+      "id": "minute-machined-bearing-cap-mirror",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "F0_Nb208710",
+      "duration": "0:34",
+      "poster": "/media/yt-task-machined-bearing-cap-mirror-1280.webp",
+      "posterSm": "/media/yt-task-machined-bearing-cap-mirror-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MIRROR",
+        "DIMRADIUS",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Machined Bearing Cap: Mirror, Radius & DXF",
+        "summary": "Build a symmetric bearing cap from one half with MIRROR, add an R32 radius dimension and export a 1:1 CNC DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Lejedæksel: Mirror, radiusmål og DXF",
+        "summary": "Byg et symmetrisk lejedæksel ud fra den ene halvdel med MIRROR, sæt et R32-radiusmål, og eksportér en 1:1 CNC-DXF."
+      }
+    },
+    {
+      "id": "minute-bathroom-vanity-rotate-move",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "TcbA5dz908c",
+      "duration": "0:36",
+      "poster": "/media/yt-task-bathroom-vanity-rotate-move-1280.webp",
+      "posterSm": "/media/yt-task-bathroom-vanity-rotate-move-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ROTATE",
+        "MOVE",
+        "ROOMTAG",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Bathroom Vanity: Rotate, Move & Room Area",
+        "summary": "Rotate a 1200 mm vanity 90° about a snapped pivot, move it flush against the wall, tag the 6.04 m² floor area and plot an A3 PDF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Badeværelse: drej og flyt vaskeskabet, mål arealet",
+        "summary": "Drej et 1200 mm vaskeskab 90° om et fanget punkt, flyt det helt ind til væggen, mærk gulvarealet på 6,04 m², og plot en A3-PDF."
+      }
+    },
+    {
+      "id": "minute-workshop-rack-copy-shelves",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "jkDjw-h9kLo",
+      "duration": "0:47",
+      "poster": "/media/yt-task-workshop-rack-copy-shelves-1280.webp",
+      "posterSm": "/media/yt-task-workshop-rack-copy-shelves-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "COPY",
+        "ORTHO",
+        "PLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "2 Fast Ways to Copy Shelves at Exact Spacing",
+        "summary": "Copy workshop rack shelves at exactly 450 mm: once with a relative @0,450 point, and once by aiming up with Ortho and typing 450 and 900."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "2 hurtige måder at kopiere hylder med præcis afstand",
+        "summary": "Kopiér reolhylder med præcis 450 mm afstand: én gang med det relative punkt @0,450, og én gang ved at pege opad med Ortho og taste 450 og 900."
+      }
+    },
+    {
+      "id": "minute-oak-tabletop-fillet-dxf",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "xJjL790phlc",
+      "duration": "0:36",
+      "poster": "/media/yt-task-oak-tabletop-fillet-dxf-1280.webp",
+      "posterSm": "/media/yt-task-oak-tabletop-fillet-dxf-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "FILLET",
+        "DIMLINEAR",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Round Tabletop Corners (R60 Fillet) for CNC",
+        "summary": "Round all four corners of a 2200 × 950 mm oak tabletop with an R60 FILLET, dimension the length and export a 1:1 CNC DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Afrund bordpladens hjørner (R60) til CNC",
+        "summary": "Afrund alle fire hjørner på en 2200 × 950 mm egetræsbordplade med FILLET R60, sæt mål på længden, og eksportér en 1:1 CNC-DXF."
+      }
+    },
+    {
+      "id": "minute-luthier-guitar-body-outline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "kjL3wDfV76A",
+      "duration": "0:46",
+      "poster": "/media/yt-task-luthier-guitar-body-outline-1280.webp",
+      "posterSm": "/media/yt-task-luthier-guitar-body-outline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SPLINE",
+        "MIRROR",
+        "DIMLINEAR",
+        "TILEDPLOT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Draw a Symmetric Guitar Body: Spline & Mirror",
+        "summary": "Trace one smooth half of a guitar body with SPLINE, mirror it across the centerline, check the lower bout width and print a 1:1 A4 template."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Tegn en symmetrisk guitarkrop: Spline og Mirror",
+        "summary": "Tegn den ene glatte halvdel af en guitarkrop med SPLINE, spejl den over midterlinjen, kontrollér bredden, og print en 1:1-skabelon på A4."
+      }
     }
   ]
 }

@@ -180,10 +180,11 @@ describe('English Help Center & Search', () => {
       expect(videoSlugs).not.toContain('laserclean');
       expect(videoSlugs).toContain('cmd-move');
       expect(videoSlugs).toContain('redlines-v3');
-      for (const slug of ['sheetjob-v3', 'dxfcheck-v3', 'dogbones-v3', 'ai-dwg-v3', 'ai-clean-v3', 'ai-pdf-v3']) {
+      expect(videoSlugs).toContain('smartdim');
+      for (const slug of ['sheetjob-v3', 'dxfcheck-v3', 'dogbones-v3', 'ai-dwg-v3', 'ai-clean-v3', 'ai-pdf-v3', 'cabinetcnc', 'kerfgcode']) {
         expect(videoSlugs).not.toContain(slug);
       }
-      expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length - 10);
+      expect(videos.length).toBe(HELP_VIDEO_TUTORIALS.length - 12);
 
       const drawing = articles.find((a) => a.id === 'drawing-geometry');
       expect(drawing?.steps.some((s) => s.startsWith('HATCH (H)'))).toBe(true);
