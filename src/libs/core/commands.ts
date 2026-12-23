@@ -283,6 +283,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
     ? [{ name: 'AICONNECT', aliases: ['MCP', 'MCPCONNECT', 'AGENT'], label: 'Connect AI Agent', category: 'express' as const, description: 'Connect a local AI app (T3 Code, Claude Code, Antigravity, Cursor, Codex) so it can work in Desk2D on this computer' }]
     : []),
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
+    ? [{ name: 'AISCRIPT', aliases: ['SCRIPTAI'], label: 'AI Script', category: 'express' as const, description: 'Describe a script or macro in your own words; a local AI writes it in the Script Console for you to check and run' }]
+    : []),
   { name: 'ALIASEDIT', aliases: ['CUI'], label: 'Custom Aliases', category: 'settings', description: 'Customize command aliases and shortcuts' },
   { name: 'TXTEXP', aliases: ['TEXTEXPLODE'], label: 'Text to Lines', category: 'express', description: 'Convert selected TEXT/MTEXT into pure vector polyline strokes' },
   { name: 'BURST', aliases: ['BURST'], label: 'Burst Block', category: 'express', description: 'Explode block while keeping attribute values as standalone text' },

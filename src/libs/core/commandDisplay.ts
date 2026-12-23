@@ -1,6 +1,7 @@
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
 import { smartDimHistoryLine, smartDimPrompt } from './smartDimDisplay';
+import { scriptHistoryLine } from './scriptConsoleText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -306,6 +307,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (catalog !== null) return catalog;
   const smartDim = smartDimHistoryLine(line, lang);
   if (smartDim !== null) return smartDim;
+  const script = scriptHistoryLine(line, lang);
+  if (script !== null) return script;
   const rectangle = /^RECTANG created \((.+)\)\.$/.exec(line);
   if (rectangle) return trFmt('RECTANG created ({size}).', { size: rectangle[1] }, lang);
   const layer = /^Created layer "(.+)"\.$/.exec(line);

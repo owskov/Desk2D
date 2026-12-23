@@ -271,12 +271,12 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? [{
     id: 'experimental_ai',
     label: 'AI Chat & Agent Connection',
-    summary: 'Use an installed AI client with Desk2D. Your provider may receive drawing data.',
+    summary: 'Use an installed AI client with Desk2D, or let a local AI write scripts in the Script Console. Your provider may receive drawing data.',
     tier: 'preview',
     l3TestLabVerified: false,
     ownerApproved: false,
-    commands: ['AICHAT', 'AICONNECT'],
-    primaryCommands: ['AICHAT', 'AICONNECT'],
+    commands: ['AICHAT', 'AICONNECT', 'AISCRIPT'],
+    primaryCommands: ['AICHAT', 'AICONNECT', 'AISCRIPT'],
     ribbonTabs: ['tools'],
   } satisfies FeatureGroupSpec] : []),
   {

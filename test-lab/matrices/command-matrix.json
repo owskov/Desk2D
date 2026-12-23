@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "5659b362f8377098820bab44bf44d5a763953f19f9c80d184adb1601ede2d2c7",
-    "featureRegistry.ts": "cdbc1c4d6cf313f6fb8a039c61f3a299be361c214a85ae03cec36b486cd7a861"
+    "commands.ts": "3035215147b91f6eb5d38e758d523f2c2ed3d9c76a063e1e0fe76c4ddaf8160a",
+    "featureRegistry.ts": "0e3fed7cc336469d15f649e8019b7699c122fadd60f48e318b13ddb607e76180"
   },
   "cleanGroups": [
     {
@@ -126,19 +126,12 @@
       "id": "ai_laser_studio",
       "graduated": true,
       "previewCommands": []
-    },
-    {
-      "id": "academy_mode",
-      "graduated": false,
-      "previewCommands": [
-        "ACADEMY"
-      ]
     }
   ],
-  "generatedAt": "2026-12-23T01:44:59.613Z",
+  "generatedAt": "2026-12-23T02:44:56.494Z",
   "totals": {
     "declared": 295,
-    "v1Active": 293,
+    "v1Active": 292,
     "v2Active": 295,
     "families": 11,
     "byFamily": {
@@ -147,16 +140,16 @@
       "annotate": 35,
       "blocks": 22,
       "inquiry": 14,
-      "view": 23,
+      "view": 22,
       "settings": 31,
       "layers": 16,
       "file": 34,
       "parametric": 24,
-      "express": 21
+      "express": 22
     },
     "byMaturity": {
-      "L0": 2,
-      "L1": 238,
+      "L0": 3,
+      "L1": 237,
       "L2": 32,
       "L3": 23
     }
@@ -5945,34 +5938,6 @@
       }
     },
     {
-      "canonicalName": "ACADEMY",
-      "aliases": [
-        "ACADEMYMODE",
-        "LEARNINGMODE"
-      ],
-      "label": "Academy Mode",
-      "category": "view",
-      "v1Active": true,
-      "v2Active": true,
-      "entryPoints": [
-        "cli"
-      ],
-      "spacePolicy": {
-        "model": "supported",
-        "paper": "pan_no_op"
-      },
-      "inputPaths": [
-        "cli_coords"
-      ],
-      "oracleFamily": "view",
-      "maturity": {
-        "level": "L1",
-        "l1Engine": true,
-        "l2UiChrome": false,
-        "l3Workflow": false
-      }
-    },
-    {
       "canonicalName": "MEASUREGEOM",
       "aliases": [
         "MEA",
@@ -6272,6 +6237,33 @@
       "spacePolicy": {
         "model": "supported",
         "paper": "dialog_or_action"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L0",
+        "l1Engine": false,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "AISCRIPT",
+      "aliases": [
+        "SCRIPTAI"
+      ],
+      "label": "AI Script",
+      "category": "express",
+      "v1Active": false,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
       },
       "inputPaths": [
         "cli_coords"
