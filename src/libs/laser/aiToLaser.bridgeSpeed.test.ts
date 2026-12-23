@@ -10,10 +10,10 @@
  *    quadratic behaviour while leaving room for slow CI machines.
  *
  * 3. laser-broer-indre-oeer: "Hold inner islands via neighbours" (`holdInnerIslands`, on in every preset) bridges
- *    islands that cannot reach the hole edge to a held neighbour. Table 1 runs with the option removed and must still
- *    give the beta.35 hashes; table 2 (`GOLDEN_ON`) runs the presets as they are: `BETA35` marks the 30 results that
- *    are identical to beta.35 (drawings without loose islands), the other 24 are the approved new results (0 loose
- *    islands). For table 2 the option itself is left out of the hash, so `BETA35` really means "same as beta.35".
+ *    islands that cannot reach the hole edge to a held neighbour. Table 1 runs with the option removed and must give
+ *    the beta.35 hashes, apart from "bridged islands", which now counts only held islands (`GOLDEN_OFF_NEW`).
+ *    Table 2 (`GOLDEN_ON`) runs the presets as they are: `BETA35` marks the 30 results that are identical to beta.35
+ *    (drawings without loose islands), the other 24 are the approved new results (0 loose islands). For table 2 the option itself is left out of the hash, so `BETA35` really means "same as beta.35".
  *
  * The ordinary and medium fixtures and two heavy ones per table run by default; set D2D_HEAVY=1 to run every heavy
  * one (about 6 minutes).
@@ -166,6 +166,52 @@ const GOLDEN_ON: ReadonlyArray<readonly [string, string, string, number]> = [
   ["grid-400", "laserheal-r8-k025", "3a75be9d74f3628f2c5a8be38583983cf67f739090b8e2983811ba1cf714f673", 356],
 ];
 
+/**
+ * laser-broer-optaelling: with the option off, "bridged islands" now counts only the islands that are held (beta.35
+ * counted every island in the hole, so it said "12 bridged" / "to hold 12" while 2 stayed loose). That count is part
+ * of the hash, so the 24 off runs on drawings with loose islands have new hashes. Each off run is also checked with
+ * the beta.35 count put back (`asBeta35Count`): that must give the beta.35 hash above, which proves that only the
+ * count and its note changed — geometry, CUT data, bridges and every other field are byte-identical.
+ */
+const GOLDEN_OFF_NEW: Readonly<Record<string, string>> = {
+  "grid-12|ailaser-auto": "b2e912d37f7ad9227eed21660cdd80b3a52cb79f8727222d910e469b52d3c4bd",
+  "grid-12|ailaser-auto-1bridge": "b2ef7ace4d73be799b5a7956d306245e05b6b6bf909b7481e17acad4e191be3d",
+  "grid-12|laserheal-r8-k025": "5501b7530f0e3e3593636390cb235a14870123f86dd8f4f6ae541e8fe8739fff",
+  "grid-260|ailaser-auto": "49d9e8a9560ef5682383a49b2b7d458af178ee3ed4c1e4fb6f16b3612f15ea74",
+  "grid-260|ailaser-auto-1bridge": "84683b2fdc3775fefb17fc13e9995a4d667bbe5ffa807723332f38c5cea7d0c1",
+  "grid-260|laserheal-r8-k025": "369a3a7842d337c802b84a4efebfb8e0edfd61b8f63dedd7cfe895e72619b423",
+  "grid-400|ailaser-auto": "67106df740c7f10d772f43d0368ce81c615382c4a04cae02c1bc88150a4ad53e",
+  "grid-400|ailaser-auto-1bridge": "ff0dcb8d7c44a22618a4c33017823b4f779820a2d153774b26ca074393b7cdaf",
+  "grid-400|laserheal-r8-k025": "84677c6fec6104d3b453156aa2237b0d30adf508909bd4e58266fb938ac34a07",
+  "m-grid-16|ailaser-auto": "92c1fcbf45a3bcccd81dfffc02f8bdb45aafcd15eb22c4d0e59d061a5b367d59",
+  "m-grid-16|ailaser-auto-1bridge": "6adb0f6d549cdd9270338d913df78e6a33e3d7ccd60bd9b236af738d2b0ab806",
+  "m-grid-16|laserheal-r8-k025": "fff3a21fc99e6f31d6dc4688e0baea163b00ebb13e374ef96aa1e923b6c157dc",
+  "m-grid-36|ailaser-auto": "03e23acb6492b4326ec36bf67858e251d15bfcaadcb1734b27bcb1eb205f7147",
+  "m-grid-36|ailaser-auto-1bridge": "6e0eb9dddedef4def0aa40cab86a184a1784f5c172d1359e8a1b29001ab9d6e9",
+  "m-grid-36|laserheal-r8-k025": "2892814f31077325f89956b043e73857081b909baad8919c52500562ffc7feee",
+  "m-grid-64|ailaser-auto": "0649f339f620bb2183017cf4df823552d4206015874596d010e49d3d78b4b183",
+  "m-grid-64|ailaser-auto-1bridge": "935e58ee4d870d871fa6889471651fd75eb03f6f2732897b34e774ae5e5d2443",
+  "m-grid-64|laserheal-r8-k025": "72fe28a973d0814819477f3d36a119bea0d26d0f5312cbd3da5572e737d6f0d6",
+  "m-tight-40|ailaser-auto": "c6ea5bbc4e63c0717dc1104fa9c5129a91f7e30fc324756789253f7c83123939",
+  "m-tight-40|ailaser-auto-1bridge": "10b286eb5c9a10679138294e495f306e6c222b85f0b5f07675af1be0e06e952f",
+  "m-tight-40|laserheal-r8-k025": "9434b81979e1c71ae28dfd6931011fb7e13316379dd50d0caac90279f8827f1f",
+  "ring-150|ailaser-auto": "9dc2714c8713422bb282c9649d8bcee8ffa0992668ec8fb297ad8fc92e1c3677",
+  "ring-150|ailaser-auto-1bridge": "7105896dbb27ebb2bd9ba9f8dcabea08096946a44f2f655e7a1015edd4463825",
+  "ring-150|laserheal-r8-k025": "42f8d895b1264b67ad1703aef69e9a6e8a1c4c050f08a04c1f6a53cef10b9e27",
+};
+
+/** The result as beta.35 reported it: every island in the bridged hole counted as bridged (`n` = islands). */
+function asBeta35Count<T extends { stats: { islandsBridged: number }; notes: string[] }>(res: T, n: number): T {
+  if (res.stats.islandsBridged === 0) return res;
+  return {
+    ...res,
+    stats: { ...res.stats, islandsBridged: n },
+    notes: res.notes.map((x) =>
+      x.replace(/ to hold \d+ floating inner islands?\.$/, ` to hold ${n} floating inner island${n === 1 ? '' : 's'}.`),
+    ),
+  };
+}
+
 /** The options as beta.35 knew them (no `holdInnerIslands`). */
 function withoutHold(o: AiLaserOptions): AiLaserOptions {
   const x = { ...o };
@@ -231,7 +277,10 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
       const res = prepareAiForLaser(fx.doc, withoutHold(OPTION_SETS[set]()));
       const ms = performance.now() - t0;
       expect(res.preview.bridgePoints.length).toBe(bridges);
-      expect(await sha256(canon(res))).toBe(hash);
+      expect(res.stats.islandsBridged).toBe(res.stats.floatingIslandsBefore - res.stats.floatingIslandsAfter);
+      const h = await sha256(canon(res));
+      expect(h).toBe(GOLDEN_OFF_NEW[fixture + '|' + set] ?? hash);
+      expect(await sha256(canon(asBeta35Count(res, fx.islands)))).toBe(hash);
       expect(ms).toBeLessThan(budget);
     }, (heavy ? BUDGET_MS[fixture] : 5_000) * 3 + 30_000);
   }
@@ -260,6 +309,8 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
     const changed = new Set(GOLDEN_ON.filter(([, , h]) => h !== BETA35).map(([f]) => f));
     expect([...changed].sort()).toEqual(['grid-12', 'grid-260', 'grid-400', 'm-grid-16', 'm-grid-36', 'm-grid-64', 'm-tight-40', 'ring-150']);
     expect(GOLDEN_ON.filter(([, , h]) => h === BETA35).length).toBe(30);
+    // Off: exactly the same 24 runs got a new hash, only because "bridged islands" now counts held islands.
+    expect(Object.keys(GOLDEN_OFF_NEW).sort()).toEqual(GOLDEN_ON.filter(([, , h]) => h !== BETA35).map(([f, s2]) => f + '|' + s2).sort());
   });
 
   it('with bridges on, leftover islands are reported as not held by the bridges, not as "enable bridges"', () => {

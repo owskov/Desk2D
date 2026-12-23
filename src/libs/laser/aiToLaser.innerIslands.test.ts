@@ -1,8 +1,9 @@
 /**
  * laser-broer-indre-oeer: with stencil bridges on, islands that cannot reach the edge of the hole (inner rows of a
  * grid) are held through a neighbouring island that is already held (`holdInnerIslands`, on in every preset).
- * Synthetic drawings only (`stencilFixtures.ts`). Off (or missing) = the beta.35 result, see
- * `aiToLaser.bridgeSpeed.test.ts` for the byte-for-byte comparison.
+ * Synthetic drawings only (`stencilFixtures.ts`). Off (or missing) = the beta.35 geometry; only "bridged islands"
+ * now counts the held islands (laser-broer-optaelling). See `aiToLaser.bridgeSpeed.test.ts` for the byte-for-byte
+ * comparison.
  */
 import { describe, expect, it } from 'vitest';
 import { AI_LASER_PRESETS, getAiLaserPreset, prepareAiForLaser, type AiLaserOptions } from './aiToLaser';
@@ -59,7 +60,7 @@ describe('AI → Laser stencil bridges hold inner islands (laser-broer-indre-oee
     }
   }
 
-  it('off (or missing in older options) keeps the beta.35 result: the same loose islands and count', () => {
+  it('off (or missing in older options) keeps the beta.35 result: the same loose islands, held ones counted', () => {
     for (const [name, loose] of Object.entries(LOOSE_BEFORE)) {
       const fx = buildStencilFixture(spec(name));
       const legacy = { ...getAiLaserPreset('auto') } as Partial<AiLaserOptions>;
@@ -67,11 +68,36 @@ describe('AI → Laser stencil bridges hold inner islands (laser-broer-indre-oee
       for (const o of [{ ...getAiLaserPreset('auto'), holdInnerIslands: false }, legacy as AiLaserOptions]) {
         const r = prepareAiForLaser(fx.doc, o);
         expect(r.stats.floatingIslandsAfter).toBe(loose);
-        // beta.35 counted every island in a bridged hole as bridged.
-        expect(r.stats.islandsBridged).toBe(fx.islands);
+        // laser-broer-optaelling: only the held islands count as bridged (beta.35 counted every island in the hole).
+        expect(r.stats.islandsBridged).toBe(fx.islands - loose);
       }
     }
   });
+
+  it('"bridged islands" and the bridge note count only islands that are held, on or off (laser-broer-optaelling)', () => {
+    // User Test r1 (laser-broer-indre-oeer-01): off showed "Islands: 12→2 (12 bridged)" and "to hold 12 floating
+    // inner islands" while 2 islands stayed loose. Held = islands before − islands still loose after.
+    for (const s of [...ORDINARY_STENCIL_SPECS, ...MEDIUM_STENCIL_SPECS]) {
+      const fx = buildStencilFixture(s);
+      for (const [set, opts] of Object.entries(SETS)) {
+        for (const on of [false, true]) {
+          for (const lang of ['en', 'da'] as const) {
+            const r = prepareAiForLaser(fx.doc, opts(on), null, lang);
+            const held = r.stats.floatingIslandsBefore - r.stats.floatingIslandsAfter;
+            const where = `${s.name} · ${set} · ${on ? 'on' : 'off'} · ${lang}`;
+            expect(r.stats.islandsBridged, where).toBe(held);
+            const note = r.notes.find((n) => /stencil bridge tab|stensil-bro/.test(n));
+            if (held === 0) {
+              expect(note, where).toBeUndefined();
+              continue;
+            }
+            const word = lang === 'da' ? (held === 1 ? 'løs indre ø' : 'løse indre øer') : held === 1 ? 'floating inner island' : 'floating inner islands';
+            expect(note, where).toMatch(new RegExp(` ${lang === 'da' ? 'til' : 'to hold'} ${held} ${word}\\.$`));
+          }
+        }
+      }
+    }
+  }, 120_000);
 
   it('only acts with stencil bridges: Warn only and Move to SCORE are unchanged', () => {
     const fx = buildStencilFixture(spec('grid-12'));

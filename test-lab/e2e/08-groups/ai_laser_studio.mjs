@@ -1008,6 +1008,14 @@ export default {
           assert(!(await hold.isChecked()) && offAfter > 0, `Option off: expected loose islands again, got ${offAfter}`);
           const offText = await studio.innerText();
           assert(/could not be held by the automatic stencil bridges|holdes ikke af de automatiske stensil-broer/.test(offText), 'Option off: expected the "not held by the stencil bridges" warning');
+          // laser-broer-optaelling: "bridged" counts only the held islands (before − loose), never every island.
+          const scoreOff = await page.locator('[data-testid="ailaser-scorebar"]').innerText();
+          const bridgedOff = Number((/(?:Islands|Øer):\s*\d+→\d+\s*\((\d+)/.exec(scoreOff) || [])[1]);
+          assert(bridgedOff === before - offAfter, `Option off: expected "(${before - offAfter} bridged)", got "${scoreOff.replace(/\s+/g, ' ')}"`);
+          assert(
+            new RegExp(`(?:to hold|til) ${before - offAfter} (?:floating inner islands|løse indre øer)\\.`).test(offText),
+            `Option off: the bridge note must say it holds ${before - offAfter} islands`,
+          );
           await label.click();
           await waitIslands(0);
           assert(await hold.isChecked(), 'Option should be on again after the second click');
@@ -1019,7 +1027,7 @@ export default {
             if (await confirm.isVisible().catch(() => false)) await confirm.click();
           }
           await studio.waitFor({ state: 'detached', timeout: 5000 });
-          return `Inner islands: on by default ${before}->0, click off ${before}->${offAfter} with warning, click on ${before}->0, label inside the dialog at 1280, Esc closes`;
+          return `Inner islands: on by default ${before}->0, click off ${before}->${offAfter} (${before - offAfter} bridged) with warning, click on ${before}->0, label inside the dialog at 1280, Esc closes`;
         },
       );
 

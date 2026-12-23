@@ -17,6 +17,17 @@ describe('AI → Laser "Apply to Drawing" summary', () => {
     expect(aiLaserApplySummary({ ...res.stats, floatingIslandsAfter: 1 }, true)).toContain('⚠ 1 løs indre ø holdes ikke');
   });
 
+  it('counts only the held islands as bridged when "Hold inner islands" is off (laser-broer-optaelling)', () => {
+    // User Test r1 (laser-broer-indre-oeer-01): "12 bridged" and "to hold 12" while 2 of the 12 islands stay loose.
+    const res = prepareAiForLaser(buildStencilFixture(spec('grid-12')).doc, { ...getAiLaserPreset('auto'), holdInnerIslands: false });
+    expect(res.stats.floatingIslandsBefore).toBe(12);
+    expect(res.stats.floatingIslandsAfter).toBe(2);
+    expect(res.stats.islandsBridged).toBe(10);
+    expect(aiLaserApplySummary(res.stats, false)).toContain('(10 bridged islands');
+    expect(aiLaserApplySummary(res.stats, true)).toContain('(10 brobyggede øer');
+    expect(res.notes).toContain('Added 17 stencil bridge tabs (2 mm) to hold 10 floating inner islands.');
+  });
+
   it('has no warning on grid-12 when inner islands are held through their neighbours (laser-broer-indre-oeer)', () => {
     const res = prepareAiForLaser(buildStencilFixture(spec('grid-12')).doc, getAiLaserPreset('auto'));
     expect(res.stats.floatingIslandsAfter).toBe(0);
