@@ -652,7 +652,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                 type="text"
                 className="laser-short"
                 data-testid="laser-remove-colors"
-                placeholder="e.g. 1, 6"
+                placeholder={tr("e.g. 1, 6")}
                 defaultValue={profile.removeColors.join(', ')}
                 key={`colors-${baseProfileId}`}
                 onKeyDown={blurOnEnter}

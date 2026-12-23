@@ -1902,6 +1902,7 @@
   "e.g. 120 or width/2": "例如 120 或 width/2",
   "e.g. charge 41235": "例如 批号 41235",
   "e.g. CUT, KONTUR*": "例如 CUT, KONTUR*",
+  "e.g. 1, 6": "例如 1, 6",
   "E.g. dimension from the left edge. Ask about missing tolerances.": "例如：从左边缘开始标注。询问缺失的公差。",
   "e.g. HUL": "例如 孔",
   "e.g. MARK*, ENGRAVE": "例如 MARK*, ENGRAVE",
