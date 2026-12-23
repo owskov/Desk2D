@@ -213,6 +213,15 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-request').fill('Move the selected objects 50 mm to the right');
           await id('script-ai-generate').click();
           await id('script-ai-proposal').waitFor();
+          // A refusal after a suggestion says the earlier suggestion is unchanged (and that scripts never save files).
+          const moveAnswer = answer;
+          answer = () => 'I am not sure what to draw from that description. Could you say which shapes, sizes and positions you want?';
+          await id('script-ai-request').fill('Save the drawing as a PDF');
+          await id('script-ai-generate').click();
+          await id('script-ai-stale').waitFor();
+          assert(await id('script-ai-filehint').isVisible(), 'No hint that AI scripts never save or export files');
+          assert(/Previous AI suggestion \(unchanged\)/.test(await id('script-ai-proposal').innerText()), 'Old suggestion not marked as previous');
+          answer = moveAnswer;
           const before = await summary(page);
           await id('script-ai-run').click();
           await id('script-output').filter({ hasText: /LISP finished/ }).waitFor();
@@ -224,7 +233,7 @@ async function runAiScriptWorkflow(ctx) {
           await id('script-ai-request').fill('A hole');
           await id('script-ai-generate').click();
           await id('script-ai-run').click();
-          await id('script-ai-fixbox').waitFor();
+          await id('script-ai-fixbox').filter({ hasText: /The drawing was not changed/ }).waitFor();
           await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'script-ai-fix', null, { timeout: 3000 });
           return 'Question shown as the AI answer with Change description; JS answer moved to its tab; selected MOVE works; focus on Send error';
         });

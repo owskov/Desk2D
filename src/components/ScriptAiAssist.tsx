@@ -39,7 +39,7 @@ export interface ScriptAiAssistProps {
   /** A macro is running: Run waits for it. */
   busy: boolean;
   /** Error of the last run of AI code in this language, for "Send error to AI". */
-  lastError: { lang: ScriptLang; message: string } | null;
+  lastError: { lang: ScriptLang; message: string; drawingChanged?: boolean } | null;
   onProposal: (lang: ScriptLang, code: string, meta: Omit<ScriptAiMeta, 'previous' | 'pending'>) => void;
   onRun: () => void;
   onEdit: () => void;
@@ -56,6 +56,8 @@ const DESCRIBE_LABEL: Record<ScriptLang, [string, string]> = {
 const CODE_NAME: Record<ScriptLang, string> = { scr: '.scr', lisp: 'LISP', js: 'JavaScript' };
 /** Problems with the AI's answer, not with the connection: the fix is a better description, not AI settings. */
 const ANSWER_ERRORS = new Set<ScriptAssistErrorCode>(['empty', 'no-script', 'wrong-language']);
+/** The description asks for file work, which AI scripts never do (host file actions are skipped). */
+const FILE_WISH = /(?<!\p{L})(save|saveas|export|import|open|print|plot|publish|pdf|dxf|dwg|png|svg|file|gem|gemme|eksport\p{L}*|åbn|udskriv\p{L}*|fil|filen)(?!\p{L})/iu;
 const PLACEHOLDER: Record<ScriptLang, [string, string]> = {
   scr: ['e.g. Draw a 200 × 100 rectangle at 0,0 with a Ø20 hole in each corner, 15 from the edges', 'fx Tegn et rektangel på 200 × 100 i 0,0 med et Ø20-hul i hvert hjørne, 15 fra kanterne'],
   lisp: ['e.g. Make a command HOLES that draws 8 holes Ø10 on a circle with radius 60 around a point I click', 'fx Lav en kommando HULLER, der tegner 8 huller Ø10 på en cirkel med radius 60'],
@@ -112,7 +114,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   };
   const [busyAi, setBusyAi] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [error, setError] = useState<{ code: ScriptAssistErrorCode; message: string } | null>(null);
+  const [error, setError] = useState<{ code: ScriptAssistErrorCode; message: string; request?: string } | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [probe, setProbe] = useState<{ ok: boolean; text: string } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -120,6 +122,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
   const requestRef = useRef<HTMLTextAreaElement>(null);
   const setupRef = useRef<HTMLSelectElement>(null);
   const proposalRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   const fixRef = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
 
@@ -253,7 +256,7 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       .catch((err: { code?: ScriptAssistErrorCode; message?: string }) => {
         if (!mounted.current || job !== jobRef.current) return;
         if (err.code === 'cancelled') return;
-        setError({ code: err.code ?? 'other', message: err.message ?? String(err) });
+        setError({ code: err.code ?? 'other', message: err.message ?? String(err), request: text });
       })
       .finally(() => {
         if (mounted.current && job === jobRef.current) {
@@ -306,7 +309,9 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
         });
       })
       .catch((err: { code?: ScriptAssistErrorCode; message?: string }) => {
-        if (mounted.current) setProbe({ ok: false, text: describeError(err.code ?? 'other', err.message ?? '') });
+        if (!mounted.current) return;
+        const code = err.code ?? 'other';
+        setProbe({ ok: false, text: code === 'other' ? t(`Could not test the connection: ${err.message ?? ''}`, `Forbindelsen kunne ikke testes: ${err.message ?? ''}`) : describeError(code, err.message ?? '') });
       });
   };
 
@@ -335,10 +340,14 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
     if (pendingKey) requestAnimationFrame(() => proposalRef.current?.scrollIntoView({ block: 'start', behavior: 'auto' }));
   }, [pendingKey]);
   // A failed AI run: the next useful key is Enter on "Send error to AI" (Ctrl+Z then undoes the drawing, not the text).
-  const failKey = showFix ? props.lastError!.message : '';
+  const failed = showFix ? props.lastError : null;
   useEffect(() => {
-    if (failKey) requestAnimationFrame(() => fixRef.current?.focus({ preventScroll: false }));
-  }, [failKey]);
+    if (failed) requestAnimationFrame(() => fixRef.current?.focus({ preventScroll: false }));
+  }, [failed]);
+  // An answer without a script: keep its buttons in view (small screens).
+  useEffect(() => {
+    if (error) requestAnimationFrame(() => errorRef.current?.scrollIntoView({ block: 'nearest', behavior: 'auto' }));
+  }, [error]);
   const chip = `${presetLabel(settings.preset, da)} · ${settings.model}`;
   const modelListId = `script-ai-models-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 
@@ -442,8 +451,15 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
           {busyAi && <div role="status" className="prop-hint" data-testid="script-ai-status">{t('The AI is writing the script… Esc stops it.', 'AI\'en skriver scriptet … Esc stopper den.')}</div>}
           {note && !busyAi && <div role="status" className="prop-hint" data-testid="script-ai-note">{note}</div>}
           {error && !busyAi && (
-            <div role="alert" className="script-ai-error" data-testid="script-ai-error">
+            <div ref={errorRef} role="alert" className="script-ai-error" data-testid="script-ai-error">
               <span>{describeError(error.code, error.message)}</span>
+              {error.code === 'no-script' && FILE_WISH.test(error.request ?? '') && (
+                <span data-testid="script-ai-filehint">{t('Scripts written with AI help never save, export, open or print files. Use the File menu or the Output tab for that.',
+                  'Scripts skrevet med AI-hjælp gemmer, eksporterer, åbner eller udskriver aldrig filer. Brug menuen Filer eller fanen Output til det.')}</span>
+              )}
+              {ai?.pending && (
+                <span data-testid="script-ai-stale">{t('Your previous suggestion is unchanged in the editor below.', 'Dit forrige forslag står uændret i editoren herunder.')}</span>
+              )}
               <span className="mini-row script-ai-buttons">
                 {ANSWER_ERRORS.has(error.code) && (
                   <button type="button" className="mini-btn accent" data-testid="script-ai-change" onClick={() => {
@@ -464,7 +480,9 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       )}
       {ai?.pending && (
         <div ref={proposalRef} className="script-ai-proposal" data-testid="script-ai-proposal" role="region" aria-label={t('AI suggestion', 'AI-forslag')}>
-          <strong>{ai.fixedError ? t('Corrected AI suggestion in the editor below', 'Rettet AI-forslag i editoren herunder') : t('AI suggestion in the editor below', 'AI-forslag i editoren herunder')}</strong>
+          <strong>{error && !busyAi
+            ? t('Previous AI suggestion (unchanged) in the editor below', 'Forrige AI-forslag (uændret) i editoren herunder')
+            : ai.fixedError ? t('Corrected AI suggestion in the editor below', 'Rettet AI-forslag i editoren herunder') : t('AI suggestion in the editor below', 'AI-forslag i editoren herunder')}</strong>
           {ai.explanation && <p className="script-ai-explain" data-testid="script-ai-explanation">{ai.explanation}</p>}
           {ai.movedFrom && (
             <p className="script-ai-warn" data-testid="script-ai-moved">{t(`The AI wrote ${CODE_NAME[lang]} instead of ${CODE_NAME[ai.movedFrom]}, so the suggestion is in the ${CODE_NAME[lang]} tab.`, `AI'en skrev ${CODE_NAME[lang]} i stedet for ${CODE_NAME[ai.movedFrom]}, så forslaget står under fanen ${CODE_NAME[lang]}.`)}</p>
@@ -487,7 +505,10 @@ export const ScriptAiAssist: React.FC<ScriptAiAssistProps> = (props) => {
       )}
       {showFix && (
         <div className="script-ai-fix" role="alert" data-testid="script-ai-fixbox">
-          <span>{t('The AI script stopped with an error (see the result below).', 'AI-scriptet stoppede med en fejl (se resultatet herunder).')}</span>
+          <span>{t('The AI script stopped with an error (see the result below).', 'AI-scriptet stoppede med en fejl (se resultatet herunder).')}{' '}
+            {props.lastError?.drawingChanged
+              ? t('Commands before the error were applied: one Undo (Ctrl+Z) removes them.', 'Kommandoerne før fejlen blev udført: én Fortryd (Ctrl+Z) fjerner dem.')
+              : t('The drawing was not changed.', 'Tegningen blev ikke ændret.')}</span>
           <button ref={fixRef} type="button" className="mini-btn accent" data-testid="script-ai-fix" disabled={busyAi}
             onClick={() => {
               setExpanded(true);

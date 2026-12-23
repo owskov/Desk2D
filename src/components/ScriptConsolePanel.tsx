@@ -297,7 +297,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const [startupMsg, setStartupMsg] = useState<string | null>(null);
   const { lang: uiLang } = useUiI18n();
   // The last failed run of AI code, so the error can go back to the AI with one click.
-  const [aiError, setAiError] = useState<{ lang: ScriptLang; message: string } | null>(null);
+  const [aiError, setAiError] = useState<{ lang: ScriptLang; message: string; drawingChanged: boolean } | null>(null);
   const buffersRef = useRef(buffers);
   buffersRef.current = buffers;
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -383,22 +383,24 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const setCode = (code: string, fileName: string | null | undefined = buf.fileName, keepAi = true) =>
     props.onBufferChange(lang, { code, fileName: fileName ?? undefined, ...(keepAi && buf.ai ? { ai: buf.ai } : {}) });
 
-  const focusLine = (line: number | null) => {
+  const focusLine = (line: number | null, focus = true) => {
     const ta = taRef.current;
     if (!ta || !line) return;
     const [s, e] = lineRange(ta.value, line);
-    ta.focus();
+    if (focus) ta.focus();
     ta.setSelectionRange(s, e);
     const lh = parseFloat(getComputedStyle(ta).lineHeight) || 16;
     ta.scrollTop = Math.max(0, (line - 3) * lh);
   };
 
-  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current) => {
+  const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current, drawingChanged = false) => {
     setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
-    if (buffersRef.current[forLang].ai) setAiError({ lang: forLang, message: msg });
+    const aiCode = Boolean(buffersRef.current[forLang].ai);
+    if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
-    // Only mark the error line when that language's code is the one in the editor.
-    if (forLang === langNowRef.current) focusLine(errorLineOf(msg));
+    // Only mark the error line when that language's code is the one in the editor. For AI code the keyboard
+    // goes to "Send error to AI" instead, so Ctrl+Z undoes the drawing rather than editor text.
+    if (forLang === langNowRef.current) focusLine(errorLineOf(msg), !aiCode);
   };
 
   /** Scripts change Model Space geometry: refuse in Paper Space with a 1-step remedy (same rule as the command line). */
@@ -553,7 +555,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
       const errText = `${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`;
-      reportError(errText, [...res.logs.slice(-6), ...skipped.map((l) => l.text)]);
+      reportError(errText, [...res.logs.slice(-6), ...skipped.map((l) => l.text)], langNowRef.current, res.commandsExecuted > 0 && res.doc !== doc);
       // Partial result before the error: show it. On narrow screens the dock steps aside like after a
       // successful run, so the error also goes to the command log where it stays readable.
       const touched = [...diff.created, ...diff.changedIds];
