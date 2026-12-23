@@ -1156,6 +1156,11 @@ export const App: React.FC = () => {
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
+  // The notice outlives later successful opens (F-040), so its error report keeps the damaged file it is about.
+  const drawingFailureSources = useRef(new Map<string, CapturedSourceFile | null>());
+  useEffect(() => {
+    if (drawingFailures.length === 0) drawingFailureSources.current.clear();
+  }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
   const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
@@ -7741,6 +7746,7 @@ export const App: React.FC = () => {
         if (/\.(f2d|json|f2dt|dwt)$/i.test(failLower)) {
           const failure = drawingFailure(file.name, err);
           setDrawingFailures(prev => withOpenProblem(prev, failure));
+          drawingFailureSources.current.set(file.name, openedSource);
           setFailedOpenFile(openedSource);
           recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
           appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
@@ -10450,6 +10456,9 @@ export const App: React.FC = () => {
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
         drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (() => {
           const reportFailures = () => {
+            const last = drawingFailures.at(-1);
+            const source = last && drawingFailureSources.current.get(last.name);
+            if (source) setFailedOpenFile(source);
             const da = uiLang === 'da';
             const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
             setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `

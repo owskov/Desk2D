@@ -61,8 +61,14 @@ export default {
         const text = (await damaged.innerText()).replace(/\s+/g, ' ');
         assert(text.includes('Plate-copy.f2d'), `The damaged drawing notice must stay after another file opens: ${text}`);
         assert(!/housing\.step|plot\.plt/.test(text), `The refused lines it answered must be gone: ${text}`);
-        assert(await damaged.getByRole('button', { name: /Review error report/ }).isVisible(), 'The error report must stay available');
-        return 'Bracket.dxf opened; Plate-copy.f2d and its error report stayed';
+        await damaged.getByRole('button', { name: /Review error report/ }).click();
+        const failedRow = page.locator('.feedback-failed-open-row');
+        await failedRow.waitFor({ timeout: 5000 });
+        const row = (await failedRow.innerText()).replace(/\s+/g, ' ');
+        assert(row.includes('Plate-copy.f2d'), `The error report must still offer the damaged file, not lose it after Bracket.dxf opened: ${row}`);
+        await page.keyboard.press('Escape');
+        await damaged.waitFor({ timeout: 5000 });
+        return 'Bracket.dxf opened; Plate-copy.f2d stayed listed and its error report still offers that file';
       });
 
       await recordStep('Open a ZIP and a STEP file', 'Ribbon > Open (2 files)', 'The ZIP line names its file', async () => {
