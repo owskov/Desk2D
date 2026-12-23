@@ -4356,5 +4356,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH : Aucune courbe à cet endroit — cliquez sur une ligne, une polyligne, un arc, un cercle ou une spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH : Sélectionnez le ou les objets source et une courbe trajectoire valide.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT : Le réseau n'existe plus.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT : Réseau mis à jour ({count} éléments)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT : Réseau mis à jour ({count} éléments).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Les cotes s'impriment trop petites à {scale} : texte {text} mm, flèches {arrow} mm (minimum {min} mm).",
+  "Set dimension scale to {factor}": "Régler l'échelle de cote sur {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Échelle de cote réglée sur {factor}. Annuler (Ctrl+Z) la rétablit.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1 : la plus petite hauteur d'écriture est {min} mm. La correction règle l'échelle globale des cotes pour que le texte s'imprime à environ {target} mm."
 }

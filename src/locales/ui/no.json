@@ -4356,5 +4356,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Ingen kurve i det punktet — klikk på en linje, polylinje, bue, sirkel eller spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Velg kildeobjekt(er) og en gyldig banekurve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Matrisen finnes ikke lenger.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Mål skrives ut for små ved {scale}: tekst {text} mm, piler {arrow} mm (minst {min} mm).",
+  "Set dimension scale to {factor}": "Sett målskala til {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Målskala satt til {factor}. Angre (Ctrl+Z) gjenoppretter den.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: minste skrifthøyde er {min} mm. Rettingen setter målstilens samlede skala slik at teksten skrives ut omtrent {target} mm høy."
 }

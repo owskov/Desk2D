@@ -4356,5 +4356,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Select source object(s) and a valid path curve.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: The array no longer exists.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Updated the array ({count} items).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).",
+  "Set dimension scale to {factor}": "Set dimension scale to {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high."
 }

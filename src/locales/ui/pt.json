@@ -4356,5 +4356,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nenhuma curva nesse ponto — clique em uma linha, polilinha, arco, círculo ou spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Selecione os objetos de origem e uma curva de caminho válida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: A matriz não existe mais.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz atualizada ({count} itens).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "As cotas são impressas pequenas demais em {scale}: texto {text} mm, setas {arrow} mm (mínimo {min} mm).",
+  "Set dimension scale to {factor}": "Definir escala de cota para {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Escala de cota definida para {factor}. Desfazer (Ctrl+Z) a restaura.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: a menor altura de letra é {min} mm. A correção define a escala geral das cotas para que o texto seja impresso com cerca de {target} mm."
 }

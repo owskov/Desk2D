@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyLegibleDimScale,
+  checkDimLegibility,
+  legibleDimScaleFactor,
+  MIN_PRINTED_DIM_ARROW_MM,
+  MIN_PRINTED_DIM_TEXT_MM,
+  plotScalesForLayout,
+  printedMm,
+  TARGET_PRINTED_DIM_TEXT_MM,
+} from './dimLegibility';
+import { makeBaseProps, resolveDimStyle } from './entityOps';
+import { autoLayoutNameForPaper, clearDemoTitleFields, isPristineDefaultLayout } from './paperSheet';
+import { type CadDocument, type CadEntity, createBlankDocument, type LayoutConfig } from './types';
+import { exportDocumentToPdf } from '@export/pdfExporter';
+
+type Dim = Extract<CadEntity, { type: 'dimension' }>;
+
+/** A 4 × 3 m room with two default (ISO-25) dimensions, as a user would draw it. */
+function roomDoc(units: 'mm' | 'in' = 'mm'): CadDocument {
+  const doc = createBlankDocument('Room', units);
+  const size = units === 'mm' ? { w: 4000, h: 3000 } : { w: 160, h: 120 };
+  const dim = (id: string, p1: { x: number; y: number }, p2: { x: number; y: number }, textPos: { x: number; y: number }) =>
+    ({ ...makeBaseProps(doc), id, type: 'dimension', dimType: 'linear', p1, p2, textPos }) as CadEntity;
+  const line = (id: string, a: { x: number; y: number }, b: { x: number; y: number }) =>
+    ({ ...makeBaseProps(doc), id, type: 'line', p1: a, p2: b }) as CadEntity;
+  return {
+    ...doc,
+    entities: [
+      line('L1', { x: 0, y: 0 }, { x: size.w, y: 0 }),
+      line('L2', { x: size.w, y: 0 }, { x: size.w, y: size.h }),
+      line('L3', { x: size.w, y: size.h }, { x: 0, y: size.h }),
+      line('L4', { x: 0, y: size.h }, { x: 0, y: 0 }),
+      dim('D1', { x: 0, y: 0 }, { x: size.w, y: 0 }, { x: size.w / 2, y: -size.h / 6 }),
+      dim('D2', { x: 0, y: 0 }, { x: 0, y: size.h }, { x: -size.w / 6, y: size.h / 2 }),
+    ],
+  };
+}
+
+const a4 = (doc: CadDocument, scale: number, extra: Partial<LayoutConfig> = {}): LayoutConfig => ({
+  ...doc.layouts[0],
+  paperSize: 'A4',
+  orientation: 'landscape',
+  scale,
+  ...extra,
+});
+
+describe('dimension legibility on paper (plot pre-check)', () => {
+  it('uses the documented ISO limits', () => {
+    expect(MIN_PRINTED_DIM_TEXT_MM).toBe(1.8); // ISO 3098-1 smallest nominal lettering height
+    expect(MIN_PRINTED_DIM_ARROW_MM).toBe(1.8);
+    expect(TARGET_PRINTED_DIM_TEXT_MM).toBe(2.5);
+  });
+
+  it('computes the printed size of the default ISO-25 style at 1:1, 1:50 and 1:100', () => {
+    const doc = roomDoc();
+    const style = doc.dimStyle;
+    expect(style).toMatchObject({ name: 'ISO-25', textHeight: 10, arrowSize: 6, scale: 1 });
+    // 1:1 — 10 mm text, 6 mm arrows
+    expect(printedMm(style.textHeight * style.scale, 1, 1)).toBeCloseTo(10, 9);
+    expect(printedMm(style.arrowSize * style.scale, 1, 1)).toBeCloseTo(6, 9);
+    // 1:50 — 10 mm becomes 0.2 mm (the UX finding), arrows 0.12 mm
+    expect(printedMm(style.textHeight * style.scale, 1, 50)).toBeCloseTo(0.2, 9);
+    expect(printedMm(style.arrowSize * style.scale, 1, 50)).toBeCloseTo(0.12, 9);
+    // 1:100 — 0.1 mm text, 0.06 mm arrows
+    expect(printedMm(style.textHeight * style.scale, 1, 100)).toBeCloseTo(0.1, 9);
+    expect(printedMm(style.arrowSize * style.scale, 1, 100)).toBeCloseTo(0.06, 9);
+  });
+
+  it('passes at 1:1 and warns at 1:50 and 1:100', () => {
+    const doc = roomDoc();
+    expect(checkDimLegibility(doc, a4(doc, 1))).toBeNull();
+
+    const at50 = checkDimLegibility(doc, a4(doc, 50));
+    expect(at50).not.toBeNull();
+    expect(at50!).toMatchObject({ scale: 50, estimated: false, checked: 2, tooSmall: 2, fixFactor: 15 });
+    expect(at50!.textMm).toBeCloseTo(0.2, 9);
+    expect(at50!.arrowMm).toBeCloseTo(0.12, 9);
+
+    const at100 = checkDimLegibility(doc, a4(doc, 100));
+    expect(at100!).toMatchObject({ scale: 100, tooSmall: 2, fixFactor: 30 });
+    expect(at100!.textMm).toBeCloseTo(0.1, 9);
+  });
+
+  it('warns exactly below 1.8 mm, not at it', () => {
+    const doc = roomDoc();
+    // text 10 × 9 / 50 = 1.8 mm; arrows 6 × 15 / 50 = 1.8 mm → legible
+    const at = (textScale: number, arrowSize: number) =>
+      checkDimLegibility({ ...doc, dimStyle: { ...doc.dimStyle, scale: textScale, arrowSize } }, a4(doc, 50));
+    expect(at(9, 10)).toBeNull();
+    expect(at(8.99, 10)).not.toBeNull(); // text 1.798 mm
+    expect(at(15, 6)).toBeNull(); // text 3 mm, arrows 1.8 mm
+    expect(at(14.99, 6)).not.toBeNull(); // arrows 1.799 mm
+  });
+
+  it('finds the smallest whole overall scale for 2.5 mm text and 1.8 mm arrows', () => {
+    const iso = { textHeight: 10, arrowSize: 6 };
+    expect(legibleDimScaleFactor(iso, 1, 1)).toBe(1);
+    expect(legibleDimScaleFactor(iso, 1, 50)).toBe(15); // text 3.0 mm, arrows 1.8 mm
+    expect(legibleDimScaleFactor(iso, 1, 100)).toBe(30);
+    expect(legibleDimScaleFactor({ textHeight: 2.5, arrowSize: 2.5 }, 1, 50)).toBe(50); // classic DIMSCALE = plot scale
+    expect(legibleDimScaleFactor({ textHeight: 0, arrowSize: 0 }, 1, 50)).toBeNull();
+    expect(legibleDimScaleFactor(iso, 1, 0)).toBeNull();
+  });
+
+  it('one-click fix sets the overall scale, prints legibly and is a single document change', () => {
+    for (const scale of [50, 100]) {
+      const doc = roomDoc();
+      const fixed = applyLegibleDimScale(doc, scale);
+      expect(fixed).not.toBe(doc);
+      expect(fixed.dimStyle.scale).toBe(scale === 50 ? 15 : 30);
+      // The library entry with the same name and definition is the same style.
+      expect(fixed.dimStyles!.find((s) => s.name === 'ISO-25')!.scale).toBe(fixed.dimStyle.scale);
+      // Other styles are untouched.
+      expect(fixed.dimStyles!.find((s) => s.name === 'ARCH-TICK')!.scale).toBe(1);
+      expect(checkDimLegibility(fixed, a4(fixed, scale))).toBeNull();
+      const d = fixed.entities.find((e) => e.id === 'D1') as Dim;
+      const s = resolveDimStyle(d, fixed);
+      expect(printedMm(s.textHeight * s.scale, 1, scale)).toBeCloseTo(3, 9);
+      expect(printedMm(s.arrowSize * s.scale, 1, scale)).toBeCloseTo(1.8, 9);
+      // Undo restores the previous document as a whole: the original is not mutated.
+      expect(doc.dimStyle.scale).toBe(1);
+      // Nothing to fix → unchanged reference (no empty undo step).
+      expect(applyLegibleDimScale(fixed, scale)).toBe(fixed);
+    }
+    const doc = roomDoc();
+    expect(applyLegibleDimScale(doc, 1)).toBe(doc);
+  });
+
+  it('fixes a named style and a dimension with its own scale override', () => {
+    const doc = roomDoc();
+    const entities = doc.entities.map((e) =>
+      e.id === 'D1' ? ({ ...e, styleName: 'ARCH-TICK' } as CadEntity) : e.id === 'D2' ? ({ ...e, dimScale: 2 } as CadEntity) : e,
+    );
+    const fixed = applyLegibleDimScale({ ...doc, entities }, 50);
+    const arch = fixed.dimStyles!.find((s) => s.name === 'ARCH-TICK')!;
+    // ARCH-TICK: text 12, tick 5 → max(2.5·50/12, 1.8·50/5) = 18
+    expect(arch.scale).toBe(18);
+    expect((fixed.entities.find((e) => e.id === 'D2') as Dim).dimScale).toBe(15);
+    expect(fixed.dimStyle.scale).toBe(1); // no dimension used the current style directly
+    expect(checkDimLegibility(fixed, a4(fixed, 50))).toBeNull();
+  });
+
+  it('ignores dimensions on hidden or non-printing layers', () => {
+    const doc = roomDoc();
+    expect(doc.layers.find((l) => l.name === 'DEFPOINTS')!.printable).toBe(false);
+    const onDefpoints = { ...doc, entities: doc.entities.map((e) => (e.type === 'dimension' ? { ...e, layer: 'DEFPOINTS' } : e)) };
+    expect(checkDimLegibility(onDefpoints, a4(doc, 50))).toBeNull();
+    const hidden = { ...doc, entities: doc.entities.map((e) => (e.type === 'dimension' ? { ...e, visible: false } : e)) };
+    expect(checkDimLegibility(hidden, a4(doc, 50))).toBeNull();
+  });
+
+  it('converts drawing units: inch drawing at 1:48', () => {
+    const doc = roomDoc('in');
+    // ANSI-IN text 0.125 in = 3.175 mm at 1:1 → 0.066 mm at 1:48
+    const r = checkDimLegibility(doc, a4(doc, 48));
+    expect(r!.textMm).toBeCloseTo((0.125 * 25.4) / 48, 9);
+    expect(r!.fixFactor).toBe(Math.ceil((2.5 * 48) / (0.125 * 25.4)));
+  });
+
+  it('estimates Fit to paper and checks viewports and tiled prints by their own scales', () => {
+    const doc = roomDoc();
+    const fit = plotScalesForLayout(doc, a4(doc, 0));
+    expect(fit).toHaveLength(1);
+    expect(fit[0].estimated).toBe(true);
+    // A 4.67 m extent on the ~274 mm wide A4 drawing window is roughly 1:19.
+    expect(fit[0].scale).toBeGreaterThan(15);
+    expect(fit[0].scale).toBeLessThan(30);
+    expect(checkDimLegibility(doc, a4(doc, 0))!.estimated).toBe(true);
+
+    expect(plotScalesForLayout(doc, a4(doc, 50, { tiledPrint: true, tileScale: 1 }))).toEqual([{ scale: 1, estimated: false }]);
+    const vps = plotScalesForLayout(doc, a4(doc, 0, {
+      viewports: [
+        { id: 'v1', x: 10, y: 10, width: 100, height: 80, camera: { x: 0, y: 0, zoom: 1 }, scale: 20, locked: false, frozenLayers: [] },
+        { id: 'v2', x: 120, y: 10, width: 100, height: 80, camera: { x: 0, y: 0, zoom: 1 }, scale: 100, locked: false, frozenLayers: [] },
+      ],
+    }));
+    expect(vps.map((s) => s.scale)).toEqual([20, 100]);
+    expect(checkDimLegibility(doc, a4(doc, 0, { viewports: [{ id: 'v', x: 10, y: 10, width: 100, height: 80, camera: { x: 0, y: 0, zoom: 1 }, scale: 100, locked: false, frozenLayers: [] }] }))!.scale).toBe(100);
+  });
+});
+
+describe('plot title block and sheet name', () => {
+  it('new sheets carry no demo title-block text', () => {
+    for (const units of ['mm', 'in'] as const) {
+      for (const layout of createBlankDocument('A', units).layouts) {
+        expect(layout.author).toBe('');
+        expect(layout.drawingNumber).toBe('');
+        expect(layout.revision).toBe('');
+        expect(isPristineDefaultLayout(layout)).toBe(true);
+      }
+    }
+  });
+
+  it('clears the old demo author/number/revision but keeps what the user typed', () => {
+    expect(clearDemoTitleFields({ author: 'Desk2D User', drawingNumber: 'DWG-001', revision: 'A' })).toEqual({ author: '', drawingNumber: '', revision: '' });
+    expect(clearDemoTitleFields({ author: 'Desk2D', drawingNumber: 'DWG-003', revision: 'A' })).toEqual({ author: '', drawingNumber: '', revision: '' });
+    expect(clearDemoTitleFields({ author: 'Desk2D User', drawingNumber: 'K-17', revision: 'C' })).toEqual({ author: '', drawingNumber: 'K-17', revision: 'C' });
+    const own = { author: 'Ole', drawingNumber: 'DWG-001', revision: 'A' };
+    expect(clearDemoTitleFields(own)).toBe(own);
+  });
+
+  it('an auto sheet name follows its paper size; a typed name never changes', () => {
+    expect(autoLayoutNameForPaper('Layout 1 (A3)', 'A4')).toBe('Layout 1 (A4)');
+    expect(autoLayoutNameForPaper('Layout 2 (A4)', 'Letter')).toBe('Layout 2 (Letter)');
+    expect(autoLayoutNameForPaper('Layout 1 (A3)', 'A3')).toBe('Layout 1 (A3)');
+    expect(autoLayoutNameForPaper('Ground floor (A3)', 'A4')).toBe('Ground floor (A3)');
+    expect(autoLayoutNameForPaper('Layout 1 (plan)', 'A4')).toBe('Layout 1 (plan)');
+    const renamed = { ...createBlankDocument('A', 'mm').layouts[0], paperSize: 'A4' as const, name: 'Layout 1 (A4)' };
+    // A resized auto sheet is still the user's sheet, even after its name followed the paper.
+    expect(isPristineDefaultLayout(renamed)).toBe(false);
+  });
+
+  it('the A4 PDF footer names the A4 sheet and prints no demo title-block text', () => {
+    const doc = roomDoc();
+    const legacy: LayoutConfig = { ...a4(doc, 50), name: 'Layout 1 (A3)', author: 'Desk2D User', drawingNumber: 'DWG-001', revision: 'A' };
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(doc, legacy));
+    expect(pdf).toMatch(/Layout 1 \\?\(A4\\?\)/);
+    expect(pdf).not.toMatch(/Layout 1 \\?\(A3\\?\)/);
+    expect(pdf).not.toContain('Desk2D User');
+    expect(pdf).not.toContain('DWG-001');
+    expect(pdf).not.toContain('REV A');
+  });
+});

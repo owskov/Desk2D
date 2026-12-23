@@ -11000,6 +11000,20 @@ div.ribbon-smart-wide {
   background: rgba(34, 197, 94, 0.08);
 }
 
+.plot-precheck-chip.plot-dim-legibility > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.plot-precheck-chip.plot-dim-legibility > button {
+  flex: 0 0 auto;
+}
+
+.plot-dim-fixed {
+  font-size: 11px;
+  color: var(--text-muted, var(--text-main));
+}
+
 .plot-pale-badge {
   margin-left: 4px;
   font-size: 10.5px;

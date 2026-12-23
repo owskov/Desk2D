@@ -4401,5 +4401,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: O noktada eğri yok — bir çizgi, çoklu çizgi, yay, daire veya spline eğrisine tıklayın.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Kaynak nesneleri ve geçerli bir yol eğrisi seçin.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: Dizi artık mevcut değil.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Ölçüler {scale} ölçeğinde çok küçük basılıyor: metin {text} mm, oklar {arrow} mm (en az {min} mm).",
+  "Set dimension scale to {factor}": "Ölçü ölçeğini {factor} yap",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Ölçü ölçeği {factor} yapıldı. Geri al (Ctrl+Z) eski haline getirir.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: en küçük yazı yüksekliği {min} mm'dir. Düzeltme, metin yaklaşık {target} mm yüksekliğinde basılsın diye ölçülendirmenin genel ölçeğini ayarlar."
 }

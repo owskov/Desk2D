@@ -4402,5 +4402,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH：该点处没有曲线——请单击直线、多段线、圆弧、圆或样条曲线。",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH：请选择源对象和有效的路径曲线。",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT：该阵列已不存在。",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。"
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "在 {scale} 下标注打印过小：文字 {text} mm，箭头 {arrow} mm（最小 {min} mm）。",
+  "Set dimension scale to {factor}": "将标注比例设为 {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "标注比例已设为 {factor}。撤销 (Ctrl+Z) 可恢复。",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1：最小字高为 {min} mm。此修正会设置标注的全局比例，使文字打印高度约为 {target} mm。"
 }

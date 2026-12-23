@@ -4356,5 +4356,9 @@
   "ARRAYPATH: No curve at that point — click a line, polyline, arc, circle or spline.": "ARRAYPATH: Nessuna curva in quel punto — fai clic su una linea, polilinea, arco, cerchio o spline.",
   "ARRAYPATH: Select source object(s) and a valid path curve.": "ARRAYPATH: Seleziona gli oggetti di origine e una curva percorso valida.",
   "ARRAYEDIT: The array no longer exists.": "ARRAYEDIT: La serie non esiste più.",
-  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Serie aggiornata ({count} elementi)."
+  "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Serie aggiornata ({count} elementi).",
+  "Dimensions print too small at {scale}: text {text} mm, arrows {arrow} mm (minimum {min} mm).": "Le quote vengono stampate troppo piccole a {scale}: testo {text} mm, frecce {arrow} mm (minimo {min} mm).",
+  "Set dimension scale to {factor}": "Imposta scala quote a {factor}",
+  "Dimension scale set to {factor}. Undo (Ctrl+Z) restores it.": "Scala quote impostata a {factor}. Annulla (Ctrl+Z) la ripristina.",
+  "ISO 3098-1: the smallest lettering height is {min} mm. The fix sets the overall dimension scale so text prints about {target} mm high.": "ISO 3098-1: l'altezza minima dei caratteri è {min} mm. La correzione imposta la scala globale delle quote in modo che il testo sia stampato alto circa {target} mm."
 }
