@@ -4405,5 +4405,13 @@
   "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT：已更新阵列（{count} 项）。",
   "Abort": "中止",
   "Step {v0} of {v1}": "第 {v0} 步，共 {v1} 步",
-  "Stopped by you — nothing was changed.": "已由你中止——未做任何更改。"
+  "Stopped by you — nothing was changed.": "已由你中止——未做任何更改。",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: 已删除 1 个对象。",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: 已删除 {count} 个对象。",
+  "Joined {count} segment(s) into contours.": "已将 {count} 段线段合并为轮廓。",
+  "Closed {count} gap(s) with bridge line(s).": "已用桥接线闭合 {count} 处间隙。",
+  "Corrected the source unit declaration to mm.": "已将源文件的单位声明更正为 mm。",
+  "No open contours or overlapping lines are left.": "没有剩余的开放轮廓或重叠线。",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ 图形中仍有：{open} 个开放轮廓，{overlaps} 条重叠的直线/圆弧。",
+  "They are selected so you can find them — Esc clears the selection.": "已将它们选中以便查找——按 Esc 清除选择集。"
 }

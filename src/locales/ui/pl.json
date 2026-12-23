@@ -4359,5 +4359,13 @@
   "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Zaktualizowano szyk (elementy: {count}).",
   "Abort": "Przerwij",
   "Step {v0} of {v1}": "Krok {v0} z {v1}",
-  "Stopped by you — nothing was changed.": "Przerwane przez Ciebie — nic nie zostało zmienione."
+  "Stopped by you — nothing was changed.": "Przerwane przez Ciebie — nic nie zostało zmienione.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: usunięto 1 obiekt.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: usunięto obiekty: {count}.",
+  "Joined {count} segment(s) into contours.": "Połączono odcinki w kontury: {count}.",
+  "Closed {count} gap(s) with bridge line(s).": "Zamknięto przerwy liniami mostkującymi: {count}.",
+  "Corrected the source unit declaration to mm.": "Poprawiono deklarację jednostek źródła na mm.",
+  "No open contours or overlapping lines are left.": "Nie pozostały żadne otwarte kontury ani nakładające się linie.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Pozostało w rysunku: otwarte kontury: {open}, nakładające się linie/łuki: {overlaps}.",
+  "They are selected so you can find them — Esc clears the selection.": "Są zaznaczone, aby można je było znaleźć — Esc czyści zaznaczenie."
 }

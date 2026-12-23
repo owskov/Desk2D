@@ -1,4 +1,5 @@
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -290,6 +291,8 @@ export function catalogHistoryLine(line: string, lang: AppLanguage): string | nu
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const laserClean = laserCleanHistoryLine(line, lang);
+  if (laserClean) return laserClean;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   const catalog = catalogHistoryLine(line, lang);

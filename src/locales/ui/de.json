@@ -4359,5 +4359,13 @@
   "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Reihe aktualisiert ({count} Elemente).",
   "Abort": "Abbrechen",
   "Step {v0} of {v1}": "Schritt {v0} von {v1}",
-  "Stopped by you — nothing was changed.": "Von Ihnen abgebrochen – es wurde nichts geändert."
+  "Stopped by you — nothing was changed.": "Von Ihnen abgebrochen – es wurde nichts geändert.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: 1 Objekt entfernt.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: {count} Objekte entfernt.",
+  "Joined {count} segment(s) into contours.": "{count} Segment(e) zu Konturen verbunden.",
+  "Closed {count} gap(s) with bridge line(s).": "{count} Lücke(n) mit Brückenlinien geschlossen.",
+  "Corrected the source unit declaration to mm.": "Einheitenangabe der Quelldatei auf mm korrigiert.",
+  "No open contours or overlapping lines are left.": "Es sind keine offenen Konturen oder überlappenden Linien übrig.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ In der Zeichnung verbleiben: {open} offene Kontur(en), {overlaps} überlappende Linie(n)/Bögen.",
+  "They are selected so you can find them — Esc clears the selection.": "Sie sind ausgewählt, damit Sie sie finden – Esc hebt die Auswahl auf."
 }

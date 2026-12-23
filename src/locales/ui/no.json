@@ -4359,5 +4359,13 @@
   "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matrisen er oppdatert ({count} elementer).",
   "Abort": "Avbryt",
   "Step {v0} of {v1}": "Trinn {v0} av {v1}",
-  "Stopped by you — nothing was changed.": "Avbrutt av deg – ingenting ble endret."
+  "Stopped by you — nothing was changed.": "Avbrutt av deg – ingenting ble endret.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: Fjernet 1 objekt.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: Fjernet {count} objekter.",
+  "Joined {count} segment(s) into contours.": "Slo sammen {count} segment(er) til konturer.",
+  "Closed {count} gap(s) with bridge line(s).": "Lukket {count} åpning(er) med brolinjer.",
+  "Corrected the source unit declaration to mm.": "Korrigerte kildens enhetsangivelse til mm.",
+  "No open contours or overlapping lines are left.": "Det er ingen åpne konturer eller overlappende linjer igjen.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Igjen i tegningen: {open} åpen/åpne kontur(er), {overlaps} overlappende linje(r)/bue(r).",
+  "They are selected so you can find them — Esc clears the selection.": "De er valgt slik at du finner dem — Esc fjerner utvalget."
 }

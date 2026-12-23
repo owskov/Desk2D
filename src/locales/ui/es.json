@@ -4359,5 +4359,13 @@
   "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Matriz actualizada ({count} elementos).",
   "Abort": "Detener",
   "Step {v0} of {v1}": "Paso {v0} de {v1}",
-  "Stopped by you — nothing was changed.": "Detenido por usted: no se ha cambiado nada."
+  "Stopped by you — nothing was changed.": "Detenido por usted: no se ha cambiado nada.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: se eliminó 1 objeto.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: se eliminaron {count} objetos.",
+  "Joined {count} segment(s) into contours.": "Se unieron {count} segmento(s) en contornos.",
+  "Closed {count} gap(s) with bridge line(s).": "Se cerraron {count} hueco(s) con líneas puente.",
+  "Corrected the source unit declaration to mm.": "Se corrigió la declaración de unidades del origen a mm.",
+  "No open contours or overlapping lines are left.": "No quedan contornos abiertos ni líneas superpuestas.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Quedan en el dibujo: {open} contorno(s) abierto(s), {overlaps} línea(s)/arco(s) superpuesto(s).",
+  "They are selected so you can find them — Esc clears the selection.": "Están seleccionados para que pueda encontrarlos — Esc borra la selección."
 }

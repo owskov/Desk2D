@@ -11458,15 +11458,32 @@ export const App: React.FC = () => {
         <LaserCleanupDialog
           doc={doc}
           selectedIds={selectedIds}
-          onApplyDoc={(updater, logMsg) => {
+          onApplyDoc={(updater, logMsg, leftovers) => {
             commitDocChange(updater, true, {
-              onOutcome: (applied) => {
+              onOutcome: (applied, _rejected, finalDoc) => {
                 if (applied) {
                   recordUsageWorkflowDone('laserClean');
                   progress(currentTab.example?'exercise':'result');
-                  setSelectedIds(new Set());
+                  // What is still to check (open contours, double cuts) stays selected and is shown in the
+                  // result bar with Show (zoom + mark) — the studio has closed, so its warning is gone.
+                  const present = new Set((finalDoc ?? doc).entities.map((e) => e.id));
+                  const leftIds = leftovers.ids.filter((id) => present.has(id));
+                  setSelectedIds(new Set(leftIds));
                   appendLogs([logMsg]);
                   handleZoomExtents();
+                  const activeTabNow = tabsRef.current.find((t) => t.tabId === currentTab.tabId);
+                  publishOutcome(
+                    {
+                      cmd: 'LASERCLEAN',
+                      summary: logMsg,
+                      tone: leftIds.length > 0 ? 'warn' : 'success',
+                      changedIds: leftIds.length > 0 ? leftIds : undefined,
+                      gapPoints: leftovers.openEnds.length > 0 ? leftovers.openEnds : undefined,
+                      persistent: leftIds.length > 0,
+                      undoDepth: activeTabNow ? activeTabNow.undoStack.length : undefined,
+                    },
+                    finalDoc ?? doc,
+                  );
                 }
               },
             });

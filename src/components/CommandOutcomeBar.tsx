@@ -48,6 +48,13 @@ interface CommandOutcomeBarProps {
   onDismiss: () => void;
 }
 
+/** A summary that is also a history line ("LASERCLEAN: …") would show the command name twice. */
+function withoutCmdPrefix(text: string, cmd: string): string {
+  if (!text.startsWith(cmd)) return text;
+  const m = /^\s?[:：]\s*/.exec(text.slice(cmd.length)); // "CMD: ", French "CMD : ", Chinese "CMD："
+  return m ? text.slice(cmd.length + m[0].length) : text;
+}
+
 /**
  * Compact, non-focus-stealing feedback strip anchored above the Command Line.
  * Replaces silent "black box" execution for OVERKILL, PURGE, JOIN, FLATTEN, BURST, AUDIT, etc.
@@ -121,7 +128,7 @@ export const CommandOutcomeBar: React.FC<CommandOutcomeBarProps> = ({
         </span>
         <span className="command-outcome-cmd">{outcome.cmd}</span>
         {outcome.scopeLabel && <span className="command-outcome-scope">{tr(outcome.scopeLabel)}</span>}
-        <span className="command-outcome-summary">{commandHistoryLine(outcome.summary, lang)}</span>
+        <span className="command-outcome-summary">{withoutCmdPrefix(commandHistoryLine(outcome.summary, lang), outcome.cmd)}</span>
         <div className="command-outcome-actions">
           {outcome.details && outcome.details.length > 0 && (
             <button

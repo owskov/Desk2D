@@ -4404,5 +4404,13 @@
   "ARRAYEDIT: Updated the array ({count} items).": "ARRAYEDIT: Dizi güncellendi ({count} öğe).",
   "Abort": "Durdur",
   "Step {v0} of {v1}": "Adım {v0} / {v1}",
-  "Stopped by you — nothing was changed.": "Sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi."
+  "Stopped by you — nothing was changed.": "Sizin tarafınızdan durduruldu — hiçbir şey değiştirilmedi.",
+  "LASERCLEAN: Removed 1 object.": "LASERCLEAN: 1 nesne kaldırıldı.",
+  "LASERCLEAN: Removed {count} objects.": "LASERCLEAN: {count} nesne kaldırıldı.",
+  "Joined {count} segment(s) into contours.": "{count} segment kontur halinde birleştirildi.",
+  "Closed {count} gap(s) with bridge line(s).": "{count} boşluk köprü çizgileriyle kapatıldı.",
+  "Corrected the source unit declaration to mm.": "Kaynağın birim bildirimi mm olarak düzeltildi.",
+  "No open contours or overlapping lines are left.": "Açık kontur veya çakışan çizgi kalmadı.",
+  "⚠ Left in the drawing: {open} open contour(s), {overlaps} overlapping line(s)/arc(s).": "⚠ Çizimde kalanlar: {open} açık kontur, {overlaps} çakışan çizgi/yay.",
+  "They are selected so you can find them — Esc clears the selection.": "Bulabilmeniz için seçili durumdalar — Esc seçimi temizler."
 }
