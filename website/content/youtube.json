@@ -1493,6 +1493,599 @@
         "title": "Batch-konvertér 10 PDF-tegninger til redigerbar DXF",
         "summary": "Kobl din egen AI-klient på Desk2D Desktop (Indstillinger → Preview) for at importere en mappe med 10 vektor-PDF-tegninger og gemme rene, redigerbare DXF-filer i ét batch."
       }
+    },
+    {
+      "id": "cmd-offset",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "6OfUTkJGgWQ",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-offset-1280.webp",
+      "posterSm": "/media/yt-t4-offset-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use OFFSET (O)",
+        "summary": "Offset parallel lines left and right, offset a closed polyline inward and outward in one command, and make concentric circles with exact distances."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du OFFSET (O)",
+        "summary": "Forskyd parallelle linjer til begge sider, forskyd en lukket polyline ind og ud i samme kommando, og lav koncentriske cirkler med præcise afstande."
+      }
+    },
+    {
+      "id": "cmd-chamfer",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "OkJWDAtm6cM",
+      "duration": "1:00",
+      "poster": "/media/yt-t4-chamfer-1280.webp",
+      "posterSm": "/media/yt-t4-chamfer-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CHAMFER"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use CHAMFER (CHA)",
+        "summary": "Bevel a corner with equal 25 × 25 distances, control unequal 40 × 15 chamfers by click order, and join two open lines into a sharp corner with 0 × 0."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du CHAMFER (CHA)",
+        "summary": "Affas et hjørne med ens 25 × 25, styr ulige 40 × 15 faser med klikrækkefølgen, og saml to åbne linjer i et skarpt hjørne med 0 × 0."
+      }
+    },
+    {
+      "id": "cmd-mirror",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "RrQkkyjHBNE",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-mirror-1280.webp",
+      "posterSm": "/media/yt-t4-mirror-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MIRROR"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MIRROR (MI)",
+        "summary": "Mirror half a bracket across a centerline to build the full symmetric part, flip a part by deleting the source, and mirror across a 45° axis."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MIRROR (MI)",
+        "summary": "Spejl halvdelen af et beslag over en centerlinje til et helt symmetrisk emne, spejlvend et emne ved at slette kilden, og spejl over en 45°-akse."
+      }
+    },
+    {
+      "id": "cmd-array",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "BQgeMJwllbw",
+      "duration": "1:00",
+      "poster": "/media/yt-t4-array-1280.webp",
+      "posterSm": "/media/yt-t4-array-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARRAY"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ARRAY (AR)",
+        "summary": "Make a rectangular 3 × 4 hole grid with live preview, a 6-hole polar bolt circle around a snapped center, and a path array along a curve."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ARRAY (AR)",
+        "summary": "Lav et rektangulært 3 × 4 hulgitter med live forhåndsvisning, en polær boltcirkel med 6 huller om et fanget centrum, og en Path Array langs en kurve."
+      }
+    },
+    {
+      "id": "cmd-extend",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "hTmesezPFSE",
+      "duration": "1:00",
+      "poster": "/media/yt-t4-extend-1280.webp",
+      "posterSm": "/media/yt-t4-extend-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "EXTEND"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use EXTEND (EX)",
+        "summary": "Extend lines to the nearest boundary without preselecting edges, extend several ribs in one command, and control the direction by where you click."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du EXTEND (EX)",
+        "summary": "Forlæng linjer til nærmeste grænsekant uden forvalg, forlæng flere ribber i samme kommando, og styr retningen med, hvor du klikker."
+      }
+    },
+    {
+      "id": "cmd-osnap",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Ljv-7MtbIpU",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-osnap-1280.webp",
+      "posterSm": "/media/yt-t4-osnap-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OSNAP"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use Object Snap (OSNAP · F3)",
+        "summary": "Choose snap modes in the status bar and see Endpoint, Midpoint, Center, Quadrant, Intersection and Perpendicular snaps live, then toggle OSNAP with F3."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du objektsnap (OSNAP · F3)",
+        "summary": "Vælg fangepunkter i statuslinjen, se Endpoint, Midpoint, Center, Quadrant, Intersection og Perpendicular live, og slå OSNAP til og fra med F3."
+      }
+    },
+    {
+      "id": "cmd-smartdim",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "0ghGb6NCR9c",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-smartdim-1280.webp",
+      "posterSm": "/media/yt-t4-smartdim-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SMARTDIM"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use Smart Dimension",
+        "summary": "Preview outer sizes, hole diameters and centerlines on a flat part, switch between From datum, Chain and Auto, and apply all dimensions at once."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du Smart Dimension",
+        "summary": "Se ydermål, huldiametre og centerlinjer på et fladt emne, skift mellem From datum, Chain og Auto, og sæt alle mål på én gang."
+      }
+    },
+    {
+      "id": "cmd-workingdrawing",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "2PjMAqkosno",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-workingdrawing-1280.webp",
+      "posterSm": "/media/yt-t4-workingdrawing-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Create a 1-Click Working Drawing",
+        "summary": "Preview paper size, scale, dimensions and holes, add a hole table, fill in material and drawing number, and create a complete sheet in Paper Space."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan laver du en arbejdstegning i 1 klik",
+        "summary": "Se papirformat, målestok, mål og huller, tilføj en hultabel, udfyld materiale og tegningsnummer, og opret et færdigt ark i Paper Space."
+      }
+    },
+    {
+      "id": "cmd-dimlinear",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "U964Ewf-SCI",
+      "duration": "0:52",
+      "poster": "/media/yt-t4-dimlinear-1280.webp",
+      "posterSm": "/media/yt-t4-dimlinear-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMLINEAR"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMLINEAR (DLI)",
+        "summary": "Snap two corners for a horizontal width, press Enter to repeat for the height, and dimension step widths and heights with the DLI shortcut."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMLINEAR (DLI)",
+        "summary": "Fang to hjørner til en vandret bredde, tryk Enter for at gentage til højden, og sæt mål på trin med genvejen DLI."
+      }
+    },
+    {
+      "id": "cmd-copy",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "LX8uR5v1mnY",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-copy-1280.webp",
+      "posterSm": "/media/yt-t4-copy-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "COPY"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use COPY (CO)",
+        "summary": "Copy from a snapped center to a target, make several copies in a row with mouse direction and typed distances, and copy in X and Y with @60,50."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du COPY (CO)",
+        "summary": "Kopiér fra et fanget centrum til et mål, lav flere kopier i træk med musens retning og indtastede afstande, og kopiér i X og Y med @60,50."
+      }
+    },
+    {
+      "id": "cmd-move",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "dwZ_Wmneaf4",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-move-1280.webp",
+      "posterSm": "/media/yt-t4-move-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "MOVE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use MOVE (M)",
+        "summary": "Snap a corner onto a target point, move a hole exactly 110 mm with mouse direction and Ortho, and center a bore concentrically with two snaps."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du MOVE (M)",
+        "summary": "Flyt et hjørne præcist hen på et målpunkt, flyt et hul nøjagtigt 110 mm med musens retning og Ortho, og centrér en boring med to fangeklik."
+      }
+    },
+    {
+      "id": "cmd-scale",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Rw4AHx3NzjQ",
+      "duration": "1:01",
+      "poster": "/media/yt-t4-scale-1280.webp",
+      "posterSm": "/media/yt-t4-scale-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "SCALE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use SCALE (SC)",
+        "summary": "Scale a plate by a factor of 1.5, make a concentric copy at 0.5, and scale a part from 80 mm to exactly 120 mm with the Reference option."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du SCALE (SC)",
+        "summary": "Skalér en plade med faktor 1,5, lav en koncentrisk kopi i 0,5, og skalér et emne fra 80 mm til præcis 120 mm med Reference."
+      }
+    },
+    {
+      "id": "cmd-hatch",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "BhjzONsMTzY",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-hatch-1280.webp",
+      "posterSm": "/media/yt-t4-hatch-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "HATCH"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use HATCH (H)",
+        "summary": "Fill a closed section in one click, keep holes clear automatically with island detection, and change pattern and scale live in Properties."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du HATCH (H)",
+        "summary": "Skravér et lukket snit med ét klik, hold huller fri automatisk med ø-genkendelse, og ret mønster og skala live i Properties."
+      }
+    },
+    {
+      "id": "cmd-line",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "rP0XaAF9BwA",
+      "duration": "0:59",
+      "poster": "/media/yt-t4-line-1280.webp",
+      "posterSm": "/media/yt-t4-line-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LINE",
+        "ORTHO"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LINE (L): Exact Lengths, Angles and OSNAP",
+        "summary": "Draw exact horizontal and vertical lines with Ortho, close a shape with C, enter polar angles like @120<30, undo a segment with U, and connect with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LINE (L): længder, vinkler og OSNAP",
+        "summary": "Tegn præcise vandrette og lodrette linjer med Ortho, luk figuren med C, indtast polære vinkler som @120<30, fortryd et trin med U, og forbind med OSNAP."
+      }
+    },
+    {
+      "id": "cmd-rectang",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "dD5bEZ2gUuM",
+      "duration": "1:00",
+      "poster": "/media/yt-t4-rectang-1280.webp",
+      "posterSm": "/media/yt-t4-rectang-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RECTANG"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use RECTANG (REC)",
+        "summary": "Draw an exact rectangle with @120,75, round all four corners with the Fillet option, and make chamfered plates with the Chamfer option."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du RECTANG (REC)",
+        "summary": "Tegn et præcist rektangel med @120,75, afrund alle fire hjørner med Fillet, og lav affasede plader med Chamfer."
+      }
+    },
+    {
+      "id": "cmd-qselect",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "B2Sl4knNeKk",
+      "duration": "0:57",
+      "poster": "/media/yt-t4-qselect-1280.webp",
+      "posterSm": "/media/yt-t4-qselect-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "QSELECT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use QSELECT Quick Select",
+        "summary": "Filter and select circles, centerlines or polylines by object type and layer in one step."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du QSELECT hurtigvalg",
+        "summary": "Filtrér og markér cirkler, centerlinjer eller polylinjer efter objekttype og lag i ét trin."
+      }
+    },
+    {
+      "id": "cmd-ellipse",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "abBPg1q0hxk",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-ellipse-1280.webp",
+      "posterSm": "/media/yt-t4-ellipse-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ELLIPSE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Draw an ELLIPSE (EL)",
+        "summary": "Draw horizontal, vertical and angled ellipses from an exact center and semi-axis lengths."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan tegner du en ELLIPSE (EL)",
+        "summary": "Tegn vandrette, lodrette og skrå ellipser ud fra et præcist centrum og halvakser."
+      }
+    },
+    {
+      "id": "cmd-text",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "rcB_7oJ9boE",
+      "duration": "1:00",
+      "poster": "/media/yt-t4-text-1280.webp",
+      "posterSm": "/media/yt-t4-text-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "TEXT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Add Single-Line TEXT",
+        "summary": "Place left-aligned, centered and custom-height single-line labels exactly with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan sætter du enkeltlinjet TEXT",
+        "summary": "Placér venstrestillede, centrerede og højdetilpassede enkeltlinjede påskrifter præcist med OSNAP."
+      }
+    },
+    {
+      "id": "cmd-centermark",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "5m3DpmmVC0A",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-centermark-1280.webp",
+      "posterSm": "/media/yt-t4-centermark-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CENTERMARK"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Add CENTERMARK Crosshairs",
+        "summary": "Add center crosshairs to bores, bolt holes and arcs in one click."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan sætter du CENTERMARK-kryds",
+        "summary": "Sæt centerkryds på boringer, bolthuller og buer med ét klik."
+      }
+    },
+    {
+      "id": "cmd-revcloud",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "aeeNlcva-D0",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-revcloud-1280.webp",
+      "posterSm": "/media/yt-t4-revcloud-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "REVCLOUD"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Draw a REVCLOUD Revision Cloud",
+        "summary": "Highlight drawing changes with revision clouds and close them cleanly with C."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan tegner du en REVCLOUD-revisionssky",
+        "summary": "Fremhæv ændringer på tegningen med revisionsskyer, og luk dem rent med C."
+      }
+    },
+    {
+      "id": "cmd-dwgout",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "WrTpFyKKrf8",
+      "duration": "0:47",
+      "poster": "/media/yt-t4-dwgout-1280.webp",
+      "posterSm": "/media/yt-t4-dwgout-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DWGOUT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Export a Binary DWG (DWGOUT)",
+        "summary": "Export your drawing as a binary DWG file with layers, outlines and holes preserved for partners and workshops."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan eksporterer du binær DWG (DWGOUT)",
+        "summary": "Eksportér tegningen som binær DWG-fil med lag, konturer og huller bevaret til samarbejdspartnere og værksteder."
+      }
+    },
+    {
+      "id": "cmd-dxfout",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "FlpS4SMQ5d8",
+      "duration": "0:48",
+      "poster": "/media/yt-t4-dxfout-1280.webp",
+      "posterSm": "/media/yt-t4-dxfout-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Export a 1:1 DXF for CNC and Laser (DXFOUT)",
+        "summary": "Export a clean 1:1 DXF file with cut layers, cutouts and dimensions preserved for CNC routers and laser cutters."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan eksporterer du 1:1 DXF til CNC og laser (DXFOUT)",
+        "summary": "Eksportér en ren 1:1 DXF-fil med skærelag, udskæringer og mål bevaret til CNC og laserskæring."
+      }
     }
   ]
 }

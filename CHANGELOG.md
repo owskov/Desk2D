@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- F1 Help lists the published one-minute command videos (MOVE, CHAMFER, EXTEND, OFFSET, COPY and more) and the newer task videos, so searching for a command, also in Danish (for example "flyt", "affasning" or "forlæng"), finds its video. desk2d.com/videos/ lists the command videos too.
+
 ## [1.0.0-beta.36] - 2026-12-23
 
 ### Changed
