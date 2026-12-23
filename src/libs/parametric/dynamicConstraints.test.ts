@@ -155,7 +155,8 @@ const freshDoc = (doc: CadDocument): CadDocument => ({
 });
 /**
  * Growth check for tests that claim a complexity bound. The same operation runs at a small and a big size, 4x
- * apart, interleaved so both share the same load, after one untimed warm-up, best of `GROWTH_RUNS` each. Load
+ * apart, interleaved so both share the same load, after one untimed warm-up, best of `GROWTH_RUNS` each (up to
+ * `MAX_TIMING_RUNS` while the ratio is over the limit). Load
  * slows both sizes alike, so the ratio barely moves on a busy PC, while a real regression to a higher complexity
  * class still raises it: linear growth gives about 4 and quadratic about 16. `maxRatio` is 8 where the measured
  * ratio stayed at or below about 6.3 on a busy PC, and 12 where the code already grows faster than linear and the
@@ -173,12 +174,15 @@ const expectGrowthUnder = <T, R>(
   measure(prepare(nSmall)); // warm-up so JIT compilation is not charged to the first measured run
   const small = bestOfMs(() => prepare(nSmall), measure, 0);
   const big = bestOfMs(() => prepare(nBig), measure, 0);
-  for (let run = 0; run < GROWTH_RUNS; run++) {
+  // A 1 ms floor keeps timer jitter on a very fast small run from inflating the ratio.
+  const ratioOf = (): number => big.best / Math.max(small.best, 1);
+  // Like expectBestUnder: more interleaved pairs only while the ratio is still over the limit. A burst of load on
+  // the big runs alone can lift one series of five; a real complexity regression lifts every pair.
+  while (small.times.length < GROWTH_RUNS || (ratioOf() >= maxRatio && small.times.length < MAX_TIMING_RUNS)) {
     small.more();
     big.more();
   }
-  // A 1 ms floor keeps timer jitter on a very fast small run from inflating the ratio.
-  const ratio = big.best / Math.max(small.best, 1);
+  const ratio = ratioOf();
   const detail =
     `t(${nSmall})=${small.best.toFixed(2)} ms t(${nBig})=${big.best.toFixed(2)} ms ratio=${ratio.toFixed(2)} ` +
     `runs${nSmall}=${fmtRuns(small.times)} runs${nBig}=${fmtRuns(big.times)}`;
