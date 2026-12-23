@@ -810,6 +810,33 @@
         "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi esporta il DXF per singolo foglio oppure fai clic su Applica al disegno."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nesting su un ritaglio (NESTREMNANT)",
+      "summary": "Usa un ritaglio come lamiera: seleziona un contorno chiuso sul disegno (un avanzo irregolare, un resto a L o una lamiera con fori) e posiziona le parti al suo interno con margine dal bordo, distanza, larghezza di taglio e rotazione.",
+      "keywords": [
+        "ritaglio",
+        "avanzo",
+        "sfrido",
+        "lamiera",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "margine",
+        "larghezza di taglio"
+      ],
+      "steps": [
+        "Attiva Impostazioni -> Mostra funzioni in anteprima / sperimentali, quindi fai clic su Output -> Nesting su ritaglio (o digita NESTREMNANT).",
+        "Fai clic sul contorno del ritaglio nel disegno o al suo interno. Se ci sono già oggetti selezionati, il contorno chiuso selezionato più grande è il ritaglio e gli altri oggetti selezionati sono le parti.",
+        "Lo studio di nesting si apre con Nesting su: Ritaglio. I contorni chiusi dentro il ritaglio (fori, asole precedenti) restano liberi. Imposta quantità, Distanza, Margine e Larghezza taglio come al solito.",
+        "Controlla l'anteprima e il valore Ritaglio utilizzato, poi fai clic su Applica al disegno: le parti vengono posizionate sul ritaglio stesso in un unico passo di annullamento."
+      ],
+      "tips": [
+        "Il margine è misurato perpendicolarmente a ogni bordo del ritaglio e di ogni asola, quindi i bordi inclinati e curvi hanno la stessa distanza di quelli dritti.",
+        "Un contorno aperto viene spiegato nello studio; se manca solo il tratto di chiusura, Chiudi contorno lo sistema con un clic. Usa Seleziona oggetti sul disegno -> per scegliere un altro ritaglio senza perdere le impostazioni.",
+        "Le parti che non entrano restano elencate come non posizionate con il motivo. Il ritaglio non viene mai esteso con lamiere aggiuntive."
+      ]
+    },
     "engrave-file-name": {
       "title": "Incisione nome file nelle parti DXF (ENGRAVETEXT)",
       "summary": "Inserisci il nome file, una sua parte o un testo libero dentro ciascuna parte come testo di incisione a tratto singolo sul proprio layer e colore penna — per il disegno aperto o un lotto di oltre 100 file DXF, verificati file per file prima del salvataggio.",

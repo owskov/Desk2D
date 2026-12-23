@@ -812,6 +812,33 @@
         "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj DXF arkusza dla każdego arkusza lub kliknij Zastosuj do rysunku."
       ]
     },
+    "nesting-remnant": {
+      "title": "Nesting na resztce (NESTREMNANT)",
+      "summary": "Użyj resztki jako arkusza: wskaż zamknięty kontur na rysunku (krzywy odpad, resztkę w kształcie L lub arkusz z otworami) i rozmieść w nim części z marginesem krawędzi, przerwą, szerokością cięcia i obrotem.",
+      "keywords": [
+        "resztka",
+        "odpad",
+        "arkusz",
+        "blacha",
+        "nesting",
+        "laser",
+        "plazma",
+        "cnc",
+        "margines",
+        "szerokość cięcia"
+      ],
+      "steps": [
+        "Włącz Ustawienia -> Pokaż funkcje w wersji zapoznawczej / eksperymentalne, a następnie kliknij Wyjście -> Nesting na resztce (lub wpisz NESTREMNANT).",
+        "Kliknij kontur resztki na rysunku albo wewnątrz niego. Jeśli obiekty są już zaznaczone, największy zaznaczony zamknięty kontur jest resztką, a pozostałe zaznaczone obiekty są częściami.",
+        "Studio nestingu otwiera się z opcją Nesting na: Resztka. Zamknięte kontury wewnątrz resztki (otwory, wcześniejsze wycięcia) pozostają wolne. Ustaw ilości, Przerwę, Margines i Szerokość cięcia jak zwykle.",
+        "Sprawdź podgląd i wartość Wykorzystanie resztki, a potem kliknij Zastosuj w rysunku: części zostaną umieszczone na samej resztce w jednym kroku cofania."
+      ],
+      "tips": [
+        "Margines jest mierzony prostopadle do każdej krawędzi resztki i każdego wycięcia, więc krawędzie ukośne i zakrzywione mają taki sam odstęp jak proste.",
+        "Otwarty kontur jest objaśniany w studiu; jeśli brakuje tylko odcinka zamykającego, Zamknij kontur naprawia to jednym kliknięciem. Użyj Wskaż obiekty na rysunku ->, aby wybrać inną resztkę bez utraty ustawień.",
+        "Części, które się nie mieszczą, pozostają na liście jako nieumieszczone wraz z przyczyną. Resztka nigdy nie jest uzupełniana dodatkowymi arkuszami."
+      ]
+    },
     "engrave-file-name": {
       "title": "Grawerowanie nazwy pliku na częściach DXF (ENGRAVETEXT)",
       "summary": "Umieść nazwę pliku, jej fragment lub dowolny tekst wewnątrz każdej części jako jednośladowy grawer na osobnej warstwie i kolorze pisaka — dla otwartego rysunku lub partii ponad 100 plików DXF, ze sprawdzeniem każdego pliku przed zapisem.",

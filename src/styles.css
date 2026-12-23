@@ -4352,6 +4352,18 @@ body {
   gap: 6px;
   flex-wrap: wrap;
 }
+.nest-remnant-group {
+  align-items: center;
+  max-width: 560px;
+}
+.nest-remnant-text {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.35;
+}
+.nest-remnant-error {
+  color: var(--red);
+}
 .nest-top-divider {
   width: 1px;
   height: 28px;

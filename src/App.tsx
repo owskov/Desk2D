@@ -362,6 +362,7 @@ import {
   syncCommandStateWithDoc,
 } from './engine/commandRunner';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
+import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -7334,6 +7335,13 @@ export const App: React.FC = () => {
       if (activeCommand.name === 'BLOCK_PICK') {
         setBlockCreateDraft(null);
       }
+      // Esc while picking a remnant from the Nesting Studio: back to the Studio with its settings.
+      if (activeCommand.name === NEST_REMNANT_CMD && activeCommand.pendingText === NEST_REMNANT_FROM_DIALOG) {
+        setActiveCommand(null);
+        openModal('nesting', 'resume');
+        appendLogs(['NESTREMNANT: Cancelled — back to the Nesting Studio.']);
+        return;
+      }
       // Esc while placing a dialog's object: back to that dialog with its values (nothing is placed).
       if (activeCommand.name === PLACE_ENTITIES_CMD && activeCommand.placeReturn) {
         const back = cancelPlaceEntities(activeCommand);
@@ -11616,6 +11624,20 @@ export const App: React.FC = () => {
         <NestingDialog
           doc={doc}
           selectedIds={selectedIds}
+          remnantEnabled={isFeatureEnabled('nesting_remnant', showPreviewFeatures)}
+          initialTab={dialogTab}
+          onStartRemnantPick={() => {
+            if (doc.activeSpace !== 'model') {
+              appendLogs(['NESTREMNANT: Switch to Model Space to pick a remnant outline.']);
+              return;
+            }
+            // The selection (the parts to nest) stays as it is: the pick only names the remnant.
+            setDialog(null);
+            setDialogTab(undefined);
+            const st = createNestRemnantPickState(true);
+            setActiveCommand(st);
+            appendLogs([st.prompt]);
+          }}
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
             commitDocChange(updater, true, {
@@ -11634,6 +11656,9 @@ export const App: React.FC = () => {
           onDownloadText={(fileName, content, mime = 'text/plain') => {
             void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'nesting');
             appendLogs([`Exported "${fileName}".`]);
+          }}
+          onRepairDoc={(updater, logMsg) => {
+            commitDocChange(updater, true, { onOutcome: (applied) => { if (applied) appendLogs([logMsg]); } });
           }}
           onClose={() => setDialog(null)}
         />

@@ -896,6 +896,33 @@
         "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter DXF de la feuille par feuille ou sur Appliquer au dessin."
       ]
     },
+    "nesting-remnant": {
+      "title": "Imbriquer sur une chute (NESTREMNANT)",
+      "summary": "Utilisez une chute comme tôle : sélectionnez un contour fermé sur le canevas (chute biaise, reste en L ou tôle percée) et imbriquez-y des pièces avec marge de bord, jeu, trait de coupe et rotation.",
+      "keywords": [
+        "chute",
+        "reste",
+        "tôle",
+        "imbrication",
+        "nesting",
+        "laser",
+        "plasma",
+        "cnc",
+        "marge",
+        "trait de coupe"
+      ],
+      "steps": [
+        "Activez Réglages -> Afficher les fonctions en aperçu / expérimentales, puis cliquez sur Sortie -> Imbriquer sur chute (ou tapez NESTREMNANT).",
+        "Cliquez sur le contour de la chute sur le canevas, ou à l'intérieur. Si des objets sont déjà sélectionnés, le plus grand contour fermé sélectionné est la chute et les autres objets sélectionnés sont les pièces.",
+        "Le studio d'imbrication s'ouvre avec Imbriquer sur : Chute. Les contours fermés dans la chute (trous, découpes précédentes) restent libres. Réglez quantités, Jeu, Marge et Trait de coupe comme d'habitude.",
+        "Vérifiez l'aperçu et la valeur Chute utilisée, puis cliquez sur Appliquer au dessin : les pièces sont placées sur la chute elle-même en une seule étape d'annulation."
+      ],
+      "tips": [
+        "La marge est mesurée perpendiculairement à chaque bord de la chute et de chaque découpe : les bords inclinés et courbes ont donc le même dégagement que les bords droits.",
+        "Un contour ouvert est expliqué dans le studio ; s'il ne manque que le segment de fermeture, Fermer le contour le corrige en un clic. Utilisez Sélectionner des objets sur le canevas -> pour choisir une autre chute sans perdre vos réglages.",
+        "Les pièces qui ne tiennent pas restent listées comme non placées avec la raison. La chute n'est jamais complétée par d'autres tôles."
+      ]
+    },
     "engrave-file-name": {
       "title": "Graver le nom de fichier dans des pièces DXF (ENGRAVETEXT)",
       "summary": "Inscrivez le nom du fichier, une partie de celui-ci ou un texte libre à l'intérieur de chaque pièce sous forme de texte de gravure mono-trait sur son propre calque et couleur de plume — pour le dessin ouvert ou un lot de plus de 100 fichiers DXF, vérifiés fichier par fichier avant tout enregistrement.",
