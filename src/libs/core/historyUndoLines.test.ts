@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { commandHistoryLine } from './commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from './i18n';
+import { paramMsg } from '../parametric/parametricText';
 
 // #284: the Undo/Redo lines and the PDF plot line in the command history are shown in the UI language.
 // The names users gave (sheets, blocks, layer states, styles, files) stay exactly as written.
@@ -142,6 +143,9 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     'JOIN: Merged 2 objects into 1 polyline(s).', 'JOIN: Merged 7 objects into 3 polyline(s).',
     'Merged 2 objects into 1 polyline(s).', 'Merged 6 objects into 2 polyline(s).',
     'Merged 3 objects into 1 polyline(s) (1 had a gap).', 'Merged 6 objects into 2 polyline(s) (2 had a gap).',
+    // Since #297 the engine writes "1 polyline" / "2 polylines"; the older "polyline(s)" lines above still match.
+    'JOIN: Merged 2 objects into 1 polyline.', 'JOIN: Merged 7 objects into 3 polylines.',
+    'Merged 6 objects into 2 polylines.', 'Merged 6 objects into 2 polylines (2 had a gap).',
     'JOIN: No touching endpoints found among selected objects.', 'No touching endpoints found among selected objects.',
     'EXPLODE: Selected object(s) cannot be exploded further.',
     'EXPLODE: Exploded 1 object(s) into 4 entities.', 'EXPLODE: Exploded 3 object(s) into 12 entities.',
@@ -174,10 +178,14 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   const COVERED = /^(JOIN|EXPLODE|ERASE|GROUP|UNGROUP|ISOLATEOBJECTS|HIDEOBJECTS|UNISOLATEOBJECTS|DRAWORDER): /;
   const RESULT = /^-?[A-Z][A-Z0-9_]*(?: \([^)]*\))?: \S/;
   // Each logs: [...] array and each appendLogs([...]) call, also when spread over several source lines.
+  // A parametric message (paramMsg) is filled in with its English text, and the picked entity type with "line".
+  const englishParts = (literal: string) => literal
+    .replace(/\$\{paramMsg\('(\w+)'\)\}/g, (_, key: string) => paramMsg(key, undefined, 'en'))
+    .replace(/\$\{hit\.type\}/g, 'line');
   const resultLines = () => sourceFiles.flatMap(({ file, text }) => text.split(/\blogs:\s*\[|appendLogs\(/).slice(1)
     .map((call: string) => call.slice(0, call.search(/\]\s*[,)}]|\)\s*;/) + 1 || undefined))
     .flatMap((call: string) => literalsOn(call).filter((s) => RESULT.test(s)))
-    .flatMap(sample).map((line) => ({ file, line })));
+    .map(englishParts).flatMap(sample).map((line) => ({ file, line })));
   const joinSummaries = () => sourceFiles.filter(({ file }) => file === 'engine/commandRunner.ts')
     .flatMap(({ text }) => text.slice(text.indexOf("case 'JOIN': {"), text.indexOf("case 'PEDIT': {")).split('summary:').slice(1))
     .flatMap((s: string) => literalsOn(s.slice(0, s.search(/\n\s*tone:/) + 1 || undefined))).flatMap(sample);
@@ -185,12 +193,12 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('finds the JOIN and edit command results in the source', () => {
     const covered = resultLines().filter(({ line }) => COVERED.test(line)).map(({ line }) => line);
     expect(covered).toEqual(expect.arrayContaining([
-      'JOIN: Merged 2 objects into 2 polyline(s).', 'ERASE: Deleted 2 object(s). (Type OOPS to restore.)',
+      'JOIN: Merged 2 objects into 2 polylines.', 'ERASE: Deleted 2 object(s). (Type OOPS to restore.)',
       'UNGROUP: Ungrouped 2 group(s).', 'DRAWORDER: Select objects first.',
     ]));
     expect(covered.length).toBeGreaterThanOrEqual(11);
     expect(joinSummaries()).toEqual(expect.arrayContaining([
-      'No touching endpoints found among selected objects.', 'Merged 2 objects into 2 polyline(s) (2 had a gap).',
+      'No touching endpoints found among selected objects.', 'Merged 2 objects into 2 polylines (2 had a gap).',
     ]));
   });
 
@@ -204,12 +212,38 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     }
   });
 
-  // Ratchet: the other "<CMD>: …" results in the command runner are still English (listed in the #290 report).
-  // A new fixed English result line raises the count and fails; translating one lowers it, so lower the number.
-  const UNTRANSLATED_RUNNER_RESULTS = 225;
-  it('adds no new untranslated command result line to the command runner', () => {
-    const english = resultLines().filter(({ file }) => file === 'engine/commandRunner.ts')
-      .filter(({ line }) => commandHistoryLine(line, 'de') === line).map(({ line }) => line);
-    expect(english.length, english.join('\n')).toBeLessThanOrEqual(UNTRANSLATED_RUNNER_RESULTS);
+  // Guard (#297, was a ratchet of 225 in #290): every "<CMD>: …" result in the command runner is translated in
+  // every language. A line built from parts the scan cannot fill in is checked with real examples (DYNAMIC); the
+  // ID coordinates hold only numbers and stay as written (NEUTRAL).
+  const DYNAMIC: Record<string, string[]> = {
+    'OVERKILL (2): 2': ['OVERKILL (whole drawing): Removed 2 duplicates.',
+      'OVERKILL (selection, 1 object): No duplicates or overlaps found (1 object checked).',
+      'OVERKILL (selection, 4 objects): Removed 1 duplicate and merged 3 overlapping lines.'],
+    'HATCH: 2': ['HATCH: Boundary is open — gap marked on canvas.', 'HATCH: Boundary is open (~0.5 mm) — gap marked on canvas.',
+      'HATCH: Open gap (~12 mm) is too wide to bridge automatically — close the opening first.',
+      'HATCH: No closed boundary found around click point.'],
+    'ROTATE: 2 Esc cancels.': ['ROTATE: Pick the base point. Esc cancels.',
+      'ROTATE: Click a direction or enter the new absolute angle. Esc cancels.', 'ROTATE: Click a direction or enter a relative angle. Esc cancels.'],
+    'PLACEBLOCK: Placed "2"${designator ? ': ['PLACEBLOCK: Placed "Door" at (10.00, 20.00), rot 90°, scale 1.',
+      'PLACEBLOCK: Placed "Socket" K1 at (1.50, -2.00), rot 0°, scale 2.'],
+    'FILLET: Applied radius 2': ['FILLET: Applied radius 2.', 'FILLET: Applied radius 2 (removed 1 invalidated constraint(s)).',
+      'FILLET: Applied radius 2. Use RESTORECORNER to restore the sharp corner.'],
+    'FILLET: Sharp corner created': ['FILLET: Sharp corner created.', 'FILLET: Sharp corner created (removed 3 invalidated constraint(s)).'],
+    '-LAYER: Applied 2 to 2.': ['-LAYER: Applied FREEZE to Walls.', '-LAYER: Applied LOCK to "0".'],
+  };
+  const NEUTRAL = /^ID(?: \(UCS\))?: X = /;
+  const runnerResults = () => resultLines().filter(({ file }) => file === 'engine/commandRunner.ts')
+    .flatMap(({ line }) => DYNAMIC[line] ?? [line]).filter((line) => !NEUTRAL.test(line));
+
+  it('finds the built command results the guard fills in with examples', () => {
+    const lines = new Set(resultLines().map(({ line }) => line));
+    for (const line of Object.keys(DYNAMIC)) expect(lines.has(line), line).toBe(true);
+    expect(runnerResults().length).toBeGreaterThanOrEqual(240);
+  });
+
+  it('has a translation for every command result line in the command runner', () => {
+    const english = OTHER_LANGS.flatMap((lang) => runnerResults()
+      .filter((line) => commandHistoryLine(line, lang) === line).map((line) => `${lang}: ${line}`));
+    expect(english, english.join('\n')).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
+import { runnerResultLine } from './runnerResultText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -298,10 +299,11 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   // The file name stays as written; paper size and orientation come from the sheet.
   [/^Plotted Vector PDF (".+") \((\S+) (portrait|landscape)\)\.$/s, (m) => `Plotted Vector PDF {file} ({paper} ${m[3]}).`, ['file', 'paper']],
   // JOIN and edit command results (#290). The English "object(s)" lines get a singular and a plural key.
-  [/^JOIN: Merged (\d+) objects into (\d+) polyline\(s\)\.$/,
+  // Since #297 the English JOIN line itself says "1 polyline" / "2 polylines"; older "polyline(s)" lines still match.
+  [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,
     (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
     ['count', 'polylines']],
-  [/^Merged (\d+) objects into (\d+) polyline\(s\)(?: \((\d+) had a gap\))?\.$/,
+  [/^Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?(?: \((\d+) had a gap\))?\.$/,
     (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
     ['count', 'polylines', 'gaps']],
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
@@ -367,7 +369,7 @@ function inCatalog(key: string): boolean {
 export function catalogHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (CATALOG_HISTORY_LINES.has(line)) return trUi(line, lang, 'log');
-  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang);
+  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang);
 }
 
 // Translate only known application messages. Never substitute words in user commands or filenames.
