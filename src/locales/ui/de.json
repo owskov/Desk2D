@@ -4323,7 +4323,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Reines 2D-CAD-Studio: natives DWG/DXF/SVG/AI/Vektor-PDF, Layer, Blöcke, Bemaßungen und präzises 2D-Zeichnen.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Ziehen Sie .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Bilder hierher, geben Sie einen CAD-Befehl oder (LISP) ein, öffnen Sie den KI-Chat (AICHAT) oder drücken Sie F1 für die durchsuchbare Hilfe.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Ziehen Sie .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Bilder hierher, geben Sie einen CAD-Befehl ein, drücken Sie F1 für die Hilfe oder öffnen Sie die Einstellungen (OPTIONS), um Vorschaufunktionen ein- oder auszuschalten.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Leere {format}-Zeichnung {file} geöffnet.",
+  "NEW: Opened blank {format} drawing {file}.": "Leere {format}-Zeichnung {file} geöffnet.",
   "Filter layers": "Layer filtern",
   "Filter layers…": "Layer filtern…",
   "Divide": "Teilen",
@@ -4410,5 +4410,12 @@
   "An error occurred while saving/exporting: {v0}": "Beim Speichern/Exportieren ist ein Fehler aufgetreten: {v0}",
   "An error occurred unexpectedly: {v0}": "Ein unerwarteter Fehler ist aufgetreten: {v0}",
   "What I was doing:": "Was ich getan habe:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geöffnet (Objekte: {count}, Layer: {layers}){details}."
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geöffnet (Objekte: {count}, Layer: {layers}){details}.",
+  "newDrawing.baseName": "Zeichnung",
+  "openDuplicate.switched": "\"{file}\" ist bereits geöffnet. Zu diesem Tab gewechselt.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" ist bereits mit ungespeicherten Änderungen geöffnet. Zu diesem Tab gewechselt.",
+  "openDuplicate.openCopy": "Zweite Kopie öffnen",
+  "openDuplicate.differs": "\"{file}\" ist bereits geöffnet, aber diese Datei hat einen anderen Inhalt (eine andere Datei mit gleichem Namen, oder die Datei wurde geändert). Sie wird in einem neuen Tab geöffnet: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" ist bereits geöffnet, aber Desk2D kann nicht feststellen, ob es dieselbe Datei ist. Sie wird in einem neuen Tab geöffnet: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Bereits geöffnet: {file}. Zu diesem Tab gewechselt."
 }

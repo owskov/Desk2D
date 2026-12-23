@@ -4360,7 +4360,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — 2D CAD med lag, blokke, målsætning og præcisionstegning.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Åbnede en tom {format}-tegning {file}.",
+  "NEW: Opened blank {format} drawing {file}.": "Åbnede en tom {format}-tegning {file}.",
   "Filter layers": "Filtrér lag",
   "Filter layers…": "Filtrér lag…",
   "Divide": "Opdel",
@@ -4447,5 +4447,12 @@
   "An error occurred while saving/exporting: {v0}": "Der opstod en fejl ved gemning eller eksport: {v0}",
   "An error occurred unexpectedly: {v0}": "Der opstod en fejl i programmet: {v0}",
   "What I was doing:": "Det gjorde jeg:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "Åbnede {file} (objekter: {count}, lag i filen: {layers}){details}."
+  "Opened {file} ({count} entities, {layers} layers){details}.": "Åbnede {file} (objekter: {count}, lag i filen: {layers}){details}.",
+  "newDrawing.baseName": "Tegning",
+  "openDuplicate.switched": "\"{file}\" er allerede åben. Skiftede til fanen.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" er allerede åben med ugemte ændringer. Skiftede til fanen.",
+  "openDuplicate.openCopy": "Åbn en kopi i ny fane",
+  "openDuplicate.differs": "\"{file}\" er allerede åben, men denne fil har et andet indhold (en anden fil med samme navn, eller filen er ændret siden). Den åbnes i en ny fane: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" er allerede åben, men Desk2D kan ikke afgøre, om det er den samme fil. Den åbnes i en ny fane: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Allerede åben: {file}. Skiftede til fanen."
 }

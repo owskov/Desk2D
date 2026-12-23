@@ -4323,7 +4323,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Strikt 2D CAD-studio: native DWG/DXF/SVG/AI/vector-PDF, lagen, blokken, maatvoeringen en nauwkeurig 2D-tekenen.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Sleep .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / afbeeldingen hierheen, typ een CAD-opdracht of (LISP), open AI-chat (AICHAT) of druk op F1 voor doorzoekbare Help.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Sleep .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / afbeeldingen hierheen, typ een CAD-opdracht, druk op F1 voor Help of open Instellingen (OPTIONS) om voorvertoningsfuncties aan of uit te zetten.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Lege {format}-tekening {file} geopend.",
+  "NEW: Opened blank {format} drawing {file}.": "Lege {format}-tekening {file} geopend.",
   "Filter layers": "Lagen filteren",
   "Filter layers…": "Lagen filteren…",
   "Divide": "Verdelen",
@@ -4410,5 +4410,12 @@
   "An error occurred while saving/exporting: {v0}": "Er is een fout opgetreden bij het opslaan/exporteren: {v0}",
   "An error occurred unexpectedly: {v0}": "Er is een onverwachte fout opgetreden: {v0}",
   "What I was doing:": "Wat ik aan het doen was:",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geopend (objecten: {count}, lagen: {layers}){details}."
+  "Opened {file} ({count} entities, {layers} layers){details}.": "{file} geopend (objecten: {count}, lagen: {layers}){details}.",
+  "newDrawing.baseName": "Tekening",
+  "openDuplicate.switched": "\"{file}\" is al geopend. Overgeschakeld naar het tabblad.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" is al geopend met niet-opgeslagen wijzigingen. Overgeschakeld naar het tabblad.",
+  "openDuplicate.openCopy": "Tweede kopie openen",
+  "openDuplicate.differs": "\"{file}\" is al geopend, maar dit bestand heeft een andere inhoud (een ander bestand met dezelfde naam, of het bestand is gewijzigd). Het wordt geopend in een nieuw tabblad: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" is al geopend, maar Desk2D kan niet bepalen of dit hetzelfde bestand is. Het wordt geopend in een nieuw tabblad: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Al geopend: {file}. Overgeschakeld naar het tabblad."
 }

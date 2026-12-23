@@ -4369,7 +4369,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — 纯 2D CAD 工作室：原生 DWG/DXF/SVG/AI/矢量 PDF、图层、块、标注和精确 2D 绘图。",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "拖放 .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / 图像文件，输入任意 CAD 命令或 (LISP)，打开 AI 聊天 (AICHAT)，或按 F1 打开可搜索的帮助。",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "拖放 .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / 图像文件，输入任意 CAD 命令，按 F1 打开帮助，或打开设置 (OPTIONS) 以开启或关闭预览功能。",
-  "NEW: Opened blank {format} drawing {file}.": "NEW：已打开空白 {format} 图纸 {file}。",
+  "NEW: Opened blank {format} drawing {file}.": "已打开空白 {format} 图纸 {file}。",
   "Filter layers": "筛选图层",
   "Filter layers…": "筛选图层…",
   "Divide": "等分",
@@ -4456,5 +4456,12 @@
   "An error occurred while saving/exporting: {v0}": "保存/导出时出错：{v0}",
   "An error occurred unexpectedly: {v0}": "发生意外错误：{v0}",
   "What I was doing:": "我当时在做：",
-  "Opened {file} ({count} entities, {layers} layers){details}.": "已打开 {file}（对象：{count}，图层：{layers}）{details}。"
+  "Opened {file} ({count} entities, {layers} layers){details}.": "已打开 {file}（对象：{count}，图层：{layers}）{details}。",
+  "newDrawing.baseName": "图纸",
+  "openDuplicate.switched": "\"{file}\" 已打开。已切换到其选项卡。",
+  "openDuplicate.switchedUnsaved": "\"{file}\" 已打开且有未保存的更改。已切换到其选项卡。",
+  "openDuplicate.openCopy": "打开第二个副本",
+  "openDuplicate.differs": "\"{file}\" 已打开，但此文件内容不同（同名的另一个文件，或文件已更改）。将在新选项卡中打开：\"{tab}\"。",
+  "openDuplicate.unknown": "\"{file}\" 已打开，但 Desk2D 无法确定是否为同一文件。将在新选项卡中打开：\"{tab}\"。",
+  "Already open: {file}. Switched to its tab.": "已打开：{file}。已切换到其选项卡。"
 }
