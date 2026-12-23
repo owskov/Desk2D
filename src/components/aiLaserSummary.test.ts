@@ -7,13 +7,22 @@ const spec = (name: string) => ORDINARY_STENCIL_SPECS.find((s) => s.name === nam
 
 describe('AI → Laser "Apply to Drawing" summary', () => {
   it('says so when islands are still loose, instead of only reporting them as bridged (User Test r2)', () => {
-    const res = prepareAiForLaser(buildStencilFixture(spec('grid-12')).doc, getAiLaserPreset('auto'));
+    // "Hold inner islands via neighbours" off: the two middle islands of grid-12 stay loose (beta.35 behaviour).
+    const res = prepareAiForLaser(buildStencilFixture(spec('grid-12')).doc, { ...getAiLaserPreset('auto'), holdInnerIslands: false });
     const n = res.stats.floatingIslandsAfter;
     expect(n).toBeGreaterThan(0);
     expect(aiLaserApplySummary(res.stats, false)).toContain(`⚠ ${n} floating inner islands are not held and will drop out when cut.`);
     expect(aiLaserApplySummary(res.stats, true)).toContain(`⚠ ${n} løse indre øer holdes ikke og falder ud ved skæring.`);
     expect(aiLaserApplySummary({ ...res.stats, floatingIslandsAfter: 1 }, false)).toContain('⚠ 1 floating inner island is not held');
     expect(aiLaserApplySummary({ ...res.stats, floatingIslandsAfter: 1 }, true)).toContain('⚠ 1 løs indre ø holdes ikke');
+  });
+
+  it('has no warning on grid-12 when inner islands are held through their neighbours (laser-broer-indre-oeer)', () => {
+    const res = prepareAiForLaser(buildStencilFixture(spec('grid-12')).doc, getAiLaserPreset('auto'));
+    expect(res.stats.floatingIslandsAfter).toBe(0);
+    expect(res.stats.islandsBridged).toBe(12);
+    expect(aiLaserApplySummary(res.stats, false)).not.toContain('⚠');
+    expect(aiLaserApplySummary(res.stats, false)).toContain('(12 bridged islands');
   });
 
   it('stays as before when every island is held', () => {

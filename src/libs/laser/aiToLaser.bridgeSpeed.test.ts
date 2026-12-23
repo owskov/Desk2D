@@ -9,8 +9,14 @@
  * 2. Time: the heavy fixtures took 32–607 s in beta.35 (column `beta35Ms`); the budgets below catch a return of the
  *    quadratic behaviour while leaving room for slow CI machines.
  *
- * The ordinary and medium fixtures and two heavy ones run by default; set D2D_HEAVY=1 to run every heavy one
- * (about 3 minutes).
+ * 3. laser-broer-indre-oeer: "Hold inner islands via neighbours" (`holdInnerIslands`, on in every preset) bridges
+ *    islands that cannot reach the hole edge to a held neighbour. Table 1 runs with the option removed and must still
+ *    give the beta.35 hashes; table 2 (`GOLDEN_ON`) runs the presets as they are: `BETA35` marks the 30 results that
+ *    are identical to beta.35 (drawings without loose islands), the other 24 are the approved new results (0 loose
+ *    islands). For table 2 the option itself is left out of the hash, so `BETA35` really means "same as beta.35".
+ *
+ * The ordinary and medium fixtures and two heavy ones per table run by default; set D2D_HEAVY=1 to run every heavy
+ * one (about 6 minutes).
  */
 import { describe, expect, it } from 'vitest';
 import { getAiLaserPreset, prepareAiForLaser, type AiLaserOptions } from './aiToLaser';
@@ -96,6 +102,77 @@ const GOLDEN: ReadonlyArray<readonly [string, string, string, number, number]> =
 /** Time budgets (ms) for the heavy fixtures with the new code (measured 5–27 s on a desktop PC; see RAPPORT). */
 const BUDGET_MS: Record<string, number> = { 'rows-60': 20_000, 'grid-260': 40_000, 'ring-150': 60_000, 'grid-400': 90_000 };
 
+/** Table 2 marker: the result with the option on is byte-identical to the beta.35 hash in `GOLDEN`. */
+const BETA35 = 'beta.35';
+
+/**
+ * [fixture, option set, SHA-256 of the canonical result (option left out) or `BETA35`, bridges] with
+ * `holdInnerIslands` on (approved by the director 23/12, laser-broer-indre-oeer-01 design note).
+ */
+const GOLDEN_ON: ReadonlyArray<readonly [string, string, string, number]> = [
+  ["single-1", "ailaser-auto", BETA35, 2],
+  ["single-1", "ailaser-auto-1bridge", BETA35, 1],
+  ["single-1", "laserheal-r8-k025", BETA35, 2],
+  ["pair-2", "ailaser-auto", BETA35, 4],
+  ["pair-2", "ailaser-auto-1bridge", BETA35, 2],
+  ["pair-2", "laserheal-r8-k025", BETA35, 4],
+  ["row-4", "ailaser-auto", BETA35, 8],
+  ["row-4", "ailaser-auto-1bridge", BETA35, 4],
+  ["row-4", "laserheal-r8-k025", BETA35, 8],
+  ["grid-6", "ailaser-auto", BETA35, 12],
+  ["grid-6", "ailaser-auto-1bridge", BETA35, 6],
+  ["grid-6", "laserheal-r8-k025", BETA35, 12],
+  ["grid-12", "ailaser-auto", "384b97aea82df1e0b72d7483d91b9969dc9f63d4e78c133c5c4718fcd3af32e8", 21],
+  ["grid-12", "ailaser-auto-1bridge", "dc9d201623fa687b6427ba2eaccf675a9e6ce268aec021a46cfad7e4b04428c2", 12],
+  ["grid-12", "laserheal-r8-k025", "a0f3b5528408ed74a0edb5a73f4decaf876a0072ccb5e99993d60822de9fa187", 21],
+  ["m-row-8", "ailaser-auto", BETA35, 16],
+  ["m-row-8", "ailaser-auto-1bridge", BETA35, 8],
+  ["m-row-8", "laserheal-r8-k025", BETA35, 16],
+  ["m-grid-16", "ailaser-auto", "1a7ca9a72421cdfcda2700602922aa1d5626e495fa64879232da5a3089b16043", 26],
+  ["m-grid-16", "ailaser-auto-1bridge", "33bb70ee8347d864bdfcf0ece7239b411a3853f47f7ee1656ed854684f2f303e", 16],
+  ["m-grid-16", "laserheal-r8-k025", "d368e25af836190dec311eeedf5610160a29706227e22e6c23f770aba1ea526a", 25],
+  ["m-grid-24", "ailaser-auto", BETA35, 44],
+  ["m-grid-24", "ailaser-auto-1bridge", BETA35, 24],
+  ["m-grid-24", "laserheal-r8-k025", BETA35, 24],
+  ["m-rows-30", "ailaser-auto", BETA35, 40],
+  ["m-rows-30", "ailaser-auto-1bridge", BETA35, 30],
+  ["m-rows-30", "laserheal-r8-k025", BETA35, 31],
+  ["m-grid-36", "ailaser-auto", "207b1e0ad409d51bb3add11e5a3494dfc06e05d34977f88b708c33938a7551cb", 52],
+  ["m-grid-36", "ailaser-auto-1bridge", "cf2e2968ecee10464682076060ae7f2c1e2e881cbe473487baf98b2f7cbf6e9a", 35],
+  ["m-grid-36", "laserheal-r8-k025", "6697aeb6fb879d62af8f50b6260e332d99d4d0b3d1ca76ae9f436c3f0708b06e", 35],
+  ["m-tight-40", "ailaser-auto", "b2335cf8270564f739b2de9311a3ba154b1c33eabbcb536d3fa914603e555201", 59],
+  ["m-tight-40", "ailaser-auto-1bridge", "f979ff5ffa7dffb2a129f05f0171ec20a5eead1cfba32479b8167bd2cd54e7be", 39],
+  ["m-tight-40", "laserheal-r8-k025", "23a7d7adf08e43d87909db1c7330c4fcff913faf7c7746db8c419147584a35fa", 35],
+  ["m-wide-margin-20", "ailaser-auto", BETA35, 40],
+  ["m-wide-margin-20", "ailaser-auto-1bridge", BETA35, 20],
+  ["m-wide-margin-20", "laserheal-r8-k025", BETA35, 20],
+  ["m-grid-64", "ailaser-auto", "c58d7e8057684f55e213d0fa1e817b33ac55d527292664c9d145b90ba210f8f9", 88],
+  ["m-grid-64", "ailaser-auto-1bridge", "6063a5cd2a5e3dd035c2115b56690501282c5cd0d1cdb7b92c9a153ed05aeffb", 59],
+  ["m-grid-64", "laserheal-r8-k025", "81f769f617370073ac55defa4ba90f0f65b7637e78527343d19b56df190c1b8a", 59],
+  ["m-row-90", "ailaser-auto", BETA35, 92],
+  ["m-row-90", "ailaser-auto-1bridge", BETA35, 90],
+  ["m-row-90", "laserheal-r8-k025", BETA35, 90],
+  ["rows-60", "ailaser-auto", BETA35, 80],
+  ["rows-60", "ailaser-auto-1bridge", BETA35, 60],
+  ["rows-60", "laserheal-r8-k025", BETA35, 68],
+  ["ring-150", "ailaser-auto", "e8a1af011b4ae337c5072b1db2bba617de352f9d031c6b3288d629c72daa441c", 221],
+  ["ring-150", "ailaser-auto-1bridge", "9c7daa6349970fd9787791998835922092ecb3cf549d19358679a54cb09437ab", 150],
+  ["ring-150", "laserheal-r8-k025", "c787ccb5dbb8854711ff80fb8feddc6ad67cafe8092ca739f7f7b5db1d55090c", 150],
+  ["grid-260", "ailaser-auto", "eeecd71220f94e41edf209f79427f8f61141ed4df73220457ab6344ee2872697", 364],
+  ["grid-260", "ailaser-auto-1bridge", "058ca84ddacbd162ec3c42c00442c1f59fff8cf9779dbbfd52067502ea41348a", 247],
+  ["grid-260", "laserheal-r8-k025", "f322883273452ab24dd214e947ede510104542174a527b140cb97c5d01a7ad4c", 247],
+  ["grid-400", "ailaser-auto", "5cb5d11dc4d50aa8b64cca9277e23b239f227f96d2f345da9fc4914d9514356f", 569],
+  ["grid-400", "ailaser-auto-1bridge", "61dcbf080c15156bd1d76d770b7ae311ccb3bb3517ccfd8c9bc987cacb644c18", 370],
+  ["grid-400", "laserheal-r8-k025", "3a75be9d74f3628f2c5a8be38583983cf67f739090b8e2983811ba1cf714f673", 356],
+];
+
+/** The options as beta.35 knew them (no `holdInnerIslands`). */
+function withoutHold(o: AiLaserOptions): AiLaserOptions {
+  const x = { ...o };
+  delete x.holdInnerIslands;
+  return x;
+}
+
 const ID = /^[a-z]+_[0-9a-z]+_[0-9a-z]+$/;
 /**
  * The only intended differences from beta.35 (User Test r1/r3): when bridges, self-X repair or merging are already
@@ -119,7 +196,7 @@ const BETA35_WORDING: ReadonlyArray<readonly [RegExp, string]> = [
 const asBeta35 = (x: string): string => BETA35_WORDING.reduce((t, [re, old]) => t.replace(re, old), x);
 function canon(v: unknown): string {
   return JSON.stringify(v, (k, x) =>
-    k === 'id'
+    k === 'id' || k === 'holdInnerIslands'
       ? undefined
       : typeof x === 'string'
         ? ID.test(x)
@@ -148,10 +225,10 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
     const heavy = heavyNames.has(fixture);
     const run = !heavy || heavyAll || defaultHeavy.has(fixture + '|' + set);
     const budget = heavy ? BUDGET_MS[fixture] : 5_000;
-    it.skipIf(!run)(`${fixture} · ${set} (beta.35: ${beta35Ms} ms)`, async () => {
+    it.skipIf(!run)(`${fixture} · ${set} · inner islands off (beta.35: ${beta35Ms} ms)`, async () => {
       const fx = buildStencilFixture(specByName.get(fixture)!);
       const t0 = performance.now();
-      const res = prepareAiForLaser(fx.doc, OPTION_SETS[set]());
+      const res = prepareAiForLaser(fx.doc, withoutHold(OPTION_SETS[set]()));
       const ms = performance.now() - t0;
       expect(res.preview.bridgePoints.length).toBe(bridges);
       expect(await sha256(canon(res))).toBe(hash);
@@ -159,10 +236,37 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
     }, (heavy ? BUDGET_MS[fixture] : 5_000) * 3 + 30_000);
   }
 
+  const goldenHash = new Map(GOLDEN.map(([f, s2, h]) => [f + '|' + s2, h]));
+  for (const [fixture, set, hashOn, bridges] of GOLDEN_ON) {
+    const heavy = heavyNames.has(fixture);
+    const run = !heavy || heavyAll || defaultHeavy.has(fixture + '|' + set);
+    const budget = heavy ? BUDGET_MS[fixture] : 5_000;
+    const label = hashOn === BETA35 ? 'same as beta.35' : 'new result';
+    it.skipIf(!run)(`${fixture} · ${set} · inner islands on (${label})`, async () => {
+      const fx = buildStencilFixture(specByName.get(fixture)!);
+      const t0 = performance.now();
+      const res = prepareAiForLaser(fx.doc, OPTION_SETS[set]());
+      const ms = performance.now() - t0;
+      expect(res.options.holdInnerIslands).toBe(true);
+      expect(res.stats.floatingIslandsAfter).toBe(0);
+      expect(res.preview.bridgePoints.length).toBe(bridges);
+      expect(await sha256(canon(res))).toBe(hashOn === BETA35 ? goldenHash.get(fixture + '|' + set) : hashOn);
+      expect(ms).toBeLessThan(budget);
+    }, (heavy ? BUDGET_MS[fixture] : 5_000) * 3 + 30_000);
+  }
+
+  it('both tables cover the same 54 runs, and only drawings that had loose islands change', () => {
+    expect(GOLDEN_ON.map(([f, s2]) => f + '|' + s2)).toEqual(GOLDEN.map(([f, s2]) => f + '|' + s2));
+    const changed = new Set(GOLDEN_ON.filter(([, , h]) => h !== BETA35).map(([f]) => f));
+    expect([...changed].sort()).toEqual(['grid-12', 'grid-260', 'grid-400', 'm-grid-16', 'm-grid-36', 'm-grid-64', 'm-tight-40', 'ring-150']);
+    expect(GOLDEN_ON.filter(([, , h]) => h === BETA35).length).toBe(30);
+  });
+
   it('with bridges on, leftover islands are reported as not held by the bridges, not as "enable bridges"', () => {
     const fx = buildStencilFixture(specByName.get('grid-12')!);
     for (const lang of ['en', 'da'] as const) {
-      const on = prepareAiForLaser(fx.doc, OPTION_SETS['ailaser-auto'](), null, lang);
+      // Inner islands off: grid-12 keeps its two loose middle islands.
+      const on = prepareAiForLaser(fx.doc, withoutHold(OPTION_SETS['ailaser-auto']()), null, lang);
       expect(on.stats.floatingIslandsAfter).toBeGreaterThan(0);
       const w = on.warnings.find((x) => /SCORE\/ENGRAVE/.test(x) && /(island|øer|ø )/.test(x))!;
       expect(w).toMatch(lang === 'da' ? /holdes ikke af de automatiske stensil-broer/ : /could not be held by the automatic stencil bridges/);

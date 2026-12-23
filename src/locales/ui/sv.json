@@ -456,6 +456,8 @@
   "Auto place": "Placera auto",
   "Auto Space": "Auto-avstånd",
   "Auto stencil bridges (tabs)": "Automatiska schablonbryggor (flikar)",
+  "Hold inner islands via neighbours": "Håll inre öar via grannöar",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Öar som inte når kanten av hålet får en brygga till en grannö som redan hålls.",
   "Auto stencil bridges on floating islands": "Automatiska schablonbryggor på flytande öar",
   "Auto value": "Autovärde",
   "auto view": "autovy",

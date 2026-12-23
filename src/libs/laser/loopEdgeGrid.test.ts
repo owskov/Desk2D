@@ -149,6 +149,44 @@ describe('LoopEdgeGrid (F-031) answers exactly like the full loop scans', () => 
         expect(grid.segmentCrossesAny(p0, p1, cross, skip)).toBe(want);
       }
     });
+
+    it(`ray queries that also name the loop hit (laser-broer-indre-oeer), seed ${seed}`, () => {
+      const r = rng(400 + seed);
+      const pts = probes(r, loops, 900);
+      let hits = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const a = r() * Math.PI * 2;
+        const dir = { x: Math.cos(a), y: Math.sin(a) };
+        const t = grid.rayFirstHitLoop(pts[i], dir, 1e-6);
+        expect(t).toBe(rayFirstHitDist(pts[i], dir, loops, 1e-6));
+        if (t === Infinity) {
+          expect(grid.hitLoop).toBe(-1);
+          continue;
+        }
+        hits++;
+        // The named loop has an edge at exactly that distance (on a tie any of the tied loops is a right answer).
+        expect(grid.hitLoop).toBeGreaterThanOrEqual(0);
+        expect(rayFirstHitDist(pts[i], dir, [loops[grid.hitLoop]], 1e-6)).toBe(t);
+      }
+      expect(hits).toBeGreaterThan(100);
+    });
+
+    it(`segment queries with two loops left out, seed ${seed}`, () => {
+      const r = rng(500 + seed);
+      const pts = probes(r, loops, 800);
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const skip = Math.floor(r() * loops.length);
+        const skip2 = Math.floor(r() * loops.length);
+        let want = false;
+        loops.forEach((l, li) => {
+          if (want || li === skip || li === skip2 || !valid[li]) return;
+          for (let k = 0; k < l.length && !want; k++) if (cross(p0, p1, l[k], l[(k + 1) % l.length])) want = true;
+        });
+        expect(grid.segmentCrossesAny(p0, p1, cross, skip, skip2)).toBe(want);
+      }
+    });
   }
 
   it('short segments across dense small edges (crossings in a neighbouring cell)', () => {

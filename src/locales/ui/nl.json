@@ -456,6 +456,8 @@
   "Auto place": "Automatisch plaatsen",
   "Auto Space": "Auto-afstand",
   "Auto stencil bridges (tabs)": "Auto-sjabloonbruggen (tabs)",
+  "Hold inner islands via neighbours": "Binnenste eilanden via buren vasthouden",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Eilanden die de rand van het gat niet kunnen bereiken, krijgen een brug naar een naburig eiland dat al vastzit.",
   "Auto stencil bridges on floating islands": "Auto-sjabloonbruggen op losse eilanden",
   "Auto value": "Auto-waarde",
   "auto view": "auto-weergave",

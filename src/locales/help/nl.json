@@ -944,7 +944,7 @@
       ],
       "tips": [
         "Open binnendetails binnen gesloten vormen (decoratieve lijnen, nerven, vouwlijnen) worden automatisch naar SCORE gestuurd, zodat geen enkel fijn detail verloren gaat terwijl CUT 100% gesloten blijft.",
-        "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden.",
+        "Losse binneneilanden (diepte ≥ 2 binnen een uitgesneden gat) worden automatisch verankerd met strakke tegenoverliggende bruggen (tabs) zodat er niets uitvalt tijdens het snijden. Eilanden die de rand van het gat niet kunnen bereiken, krijgen een brug naar een naburig eiland dat al vastzit (Binnenste eilanden via buren vasthouden, standaard aan).",
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
         "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst."

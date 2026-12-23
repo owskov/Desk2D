@@ -934,7 +934,7 @@
       ],
       "tips": [
         "Offene Innenlinien innerhalb geschlossener Formen (Zierdetails, Adern, Falzlinien) werden automatisch auf SCORE geleitet, sodass kein feines Detail verloren geht, während CUT zu 100 % geschlossen bleibt.",
-        "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt.",
+        "Schwebende Inneninseln (Verschachtelungstiefe ≥ 2 in einem Ausschnitt) werden automatisch mit sauberen gegenüberliegenden Schablonenstegen verankert, damit beim Schneiden nichts herausfällt. Inseln, die den Rand des Ausschnitts nicht erreichen, erhalten einen Steg zu einer benachbarten Insel, die bereits gehalten wird (Innere Inseln über Nachbarn halten, standardmäßig an).",
         "Die tangentiale Bogenanpassung ersetzt schwere Splines und dichte Mikrosegmente durch echte Kreisbögen (≤ 0,03 mm Sehnenfehler) und sorgt für schnelles, brandmarkenfreies G02/G03-Laserschneiden sowohl in DXF R12 als auch in SVG.",
         "Geglättete Pfade (als Bögen eingepasste Kurven) betreffen meist fast jeden Pfad; daher startet diese Kategorie in „Änderungen anzeigen“ ausgeblendet — außer Glättung ist die einzige Geometrieänderung der Datei. Klicken Sie auf den Chip, um alle eingepassten Kurven sichtbar zu machen.",
         "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste."

@@ -456,6 +456,8 @@
   "Auto place": "Placement auto",
   "Auto Space": "Espacement auto",
   "Auto stencil bridges (tabs)": "Ponts de pochoir auto (attaches)",
+  "Hold inner islands via neighbours": "Tenir les îlots intérieurs par leurs voisins",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Les îlots qui ne peuvent pas atteindre le bord de l’ouverture reçoivent un pont vers un îlot voisin déjà tenu.",
   "Auto stencil bridges on floating islands": "Ponts de pochoir auto sur les îlots flottants",
   "Auto value": "Valeur auto",
   "auto view": "vue auto",

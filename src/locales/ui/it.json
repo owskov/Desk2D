@@ -456,6 +456,8 @@
   "Auto place": "Posizionamento auto",
   "Auto Space": "Spaziatura auto",
   "Auto stencil bridges (tabs)": "Ponticelli stencil automatici",
+  "Hold inner islands via neighbours": "Trattieni le isole interne tramite le vicine",
+  "Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.": "Le isole che non raggiungono il bordo del foro ricevono un ponte verso un'isola vicina già trattenuta.",
   "Auto stencil bridges on floating islands": "Ponticelli stencil automatici sulle isole flottanti",
   "Auto value": "Valore auto",
   "auto view": "vista auto",
