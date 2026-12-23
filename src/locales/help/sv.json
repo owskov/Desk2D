@@ -840,7 +840,7 @@
         "Öppna Utdata → 2D-nästling (eller skriv NEST / NESTING i kommandoraden).",
         "Använd geometri från den aktuella ritningen eller importera flera .dxf-, .dwg-, .svg- eller .f2d-detaljfiler i en batch direkt i 2D-nästlingsstudion.",
         "Redigera antal, tillåtna rotationer, låsning av fiberriktning, prioritet samt arkstorlek och marginaler i den Excel-liknande detaljtabellen.",
-        "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och exportera sedan Ark-DXF per ark eller klicka på Apply to Drawing (Tillämpa på ritning)."
+        "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och klicka sedan på Exportera ark som DXF per ark eller på Apply to Drawing (Tillämpa på ritning)."
       ]
     },
     "engrave-file-name": {
@@ -865,7 +865,7 @@
       ],
       "steps": [
         "Öppna Utdata → Gravera namn (eller skriv ENGRAVETEXT / ENGRAVE). Markera en detalj först för att begränsa texten till den detaljen; annars används den största slutna konturen i den öppna ritningen.",
-        "Under Regler & Utdata väljer du graveringslager, pennnummer (färg), enlinjesteckensnitt, placeringsregel (Auto eller valfritt hörn/kant som Nedre vänster), texthöjd, minimihöjd, underrad %, marginal och rotation. Spara som förinställning till nästa gång.",
+        "Under Regler och utdata väljer du graveringslager, pennnummer (färg), enlinjesteckensnitt, placeringsregel (Auto eller valfritt hörn/kant som Nedre vänster), texthöjd, minimihöjd, underrad %, marginal och rotation. Spara som förinställning till nästa gång.",
         "Använd Filnamnsregler (+ Klipp vänster, + Klipp höger, + Ersätt) för att hämta ut en del av varje filnamn — t.ex. 1_1234-rev3_dex2.dxf → 1234-rev3 genom att klippa vänster vid 1:a ”_” från vänster och höger vid 1:a ”_” från höger. Använd ”Lägg till på alla filer” för att lägga till batchgemensam text före, efter eller under (t.ex. ”charge 41235”), eller anpassa mallen med platshållare som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klicka på + Lägg till filer eller + Lägg till mapp (eller släpp filer) för att lägga till en batch. Varje rad visar filnamnet, texten som ska graveras (redigera direkt i raden), underrad, höjd, passform och varningar.",
         "Bläddra med piltangenterna eller Föreg./Nästa och jämför Före / Efter. Klicka var som helst i förhandsvisningen (eller dra i Efter) för att placera graveringen för just den filen; Rotera 90°, Autoplacera, exakt X / Y och individuell höjd (H) finns under förhandsvisningen.",
@@ -949,7 +949,7 @@
         "Klicka på + Lägg till filer… eller + Lägg till mapp… (eller släpp filer/mappar i fönstret) för att rensa många DXF-/DWG-filer samtidigt — ingenting skrivs ännu.",
         "Bläddra i listan med ↑/↓ (eller Föreg./Nästa) och jämför Före/Efter sida vid sida eller med reglaget; borttagna objekt visas streckade i färg per kategori och röda punkter markerar öppna konturer.",
         "Skriv en anteckning i kolumnen Anteckning, avmarkera Spara för filer du vill hoppa över och använd Undantag för att slå av eller på en regel för enbart en fil.",
-        "Under Regler & Utdata väljer du profil, slår regler på/av, anger Behåll lager / Ta även bort lager / färger, kontursammanfogning och utdata (DXF R12 eller R2000, ett lager och en färg); spara din egen profil.",
+        "Under Regler och utdata väljer du profil, slår regler på/av, anger Behåll lager / Ta även bort lager / färger, kontursammanfogning och utdata (DXF R12 eller R2000, ett lager och en färg); spara din egen profil.",
         "Klicka på Save (Spara) för att ladda ned en ZIP med de rensade DXF-filerna och suffixet _laser. Packa upp den i din utdatamapp. Den valfria CSV-/JSON-rapporten listar vad som togs bort ur varje fil.",
         "Om en fil har fel enhetsangivelse och koordinaterna redan avser millimeter väljer du Korrigera källenheter till mm under Undantag för den filen.",
         "För den öppna ritningen kan du i stället klicka på Apply to Drawing (Tillämpa på ritning) — objekten raderas i ett steg och ett Ångra (Ctrl+Z) tar tillbaka dem."
@@ -963,7 +963,7 @@
       ]
     },
     "cnc-cam-workflow": {
-      "title": "CNC-/Laserflöde: Rensa → Hörnfrigångar (Dogbone) → Snittbredd → G-kod (Förhandsvisning)",
+      "title": "CNC-/Laserflöde: Rensa → Hörnfrigång (Dogbone) → Snittbredd → G-kod (Förhandsvisning)",
       "summary": "Förbered slutna detaljkonturer för fräs, laser eller plasmaskärare i fyra steg, simulera sedan verktygsbanan och exportera G-kod. Varje steg arbetar på markeringen, eller på hela ritningen när inget är markerat.",
       "keywords": [
         "cnc",
@@ -1075,7 +1075,7 @@
       ],
       "steps": [
         "Öppna en ritning med flera detaljer (eller klicka på Utdata / Verktyg → Dela upp detaljer, eller skriv SPLITPARTS / SPLIT) och släpp valfritt externa kundfiler i DXF/DWG/F2D/SVG direkt i studion.",
-        "Granska hittade detaljer och färgkodade textkopplingar på den interaktiva helskärmskartan: skrolla för att zooma mot markören, dra bakgrunden eller håll mittenknappen för att panorera och använd Anpassa alla / Zooma till markerad. Klicka på en detaljrad (eller stega med ↑/↓) för att zooma in på den detaljen med markering och närbild exakt som ritad, komplett med mått, antal hål, matchade texter och egenskaper; klicka på Alla detaljer (eller tryck Esc) för att återgå till hela arket; ett andra Esc stänger Dela upp detaljer. Tryck mellanslag på en rad för att märka den för sammanslagning, stega till andra rader och tryck mellanslag för att lägga till dem. Ctrl-klicka på 2+ detaljer för att slå ihop dem, klicka på valfri textbricka för att omfördela den eller slå av/på omslutande ritningsramar.",
+        "Granska hittade detaljer och färgkodade textkopplingar på den interaktiva helskärmskartan: skrolla för att zooma mot markören, dra bakgrunden eller håll mittenknappen för att panorera och använd Anpassa alla / Zooma till markerade. Klicka på en detaljrad (eller stega med ↑/↓) för att zooma in på den detaljen med markering och närbild exakt som ritad, komplett med mått, antal hål, matchade texter och egenskaper; klicka på Alla detaljer (eller tryck Esc) för att återgå till hela arket; ett andra Esc stänger Dela upp detaljer. Tryck mellanslag på en rad för att märka den för sammanslagning, stega till andra rader och tryck mellanslag för att lägga till dem. Ctrl-klicka på 2+ detaljer för att slå ihop dem, klicka på valfri textbricka för att omfördela den eller slå av/på omslutande ritningsramar.",
         "Under Detektering & Regler finjusterar du gruppering (Auto konturer + hål, Närhetskluster, Blockinfogningar eller Per lager), lagerfilter, textsökningsriktning och tolkningsläge (Smart Auto DK/EN/DE, Avgränsare eller Eget regex) — spara sedan återanvändbara kundprofiler.",
         "Under Egenskaper & Export väljer du om material- och antalstext bredvid detaljer ska raderas helt, tas bort från skärgeometrin och flyttas till valt fritt egenskapsfält (lagras i DXF $CUSTOMPROPERTY och F2D customProperties), eller flyttas till ett graveringslager.",
         "Anpassa filnamnsmallen (t.ex. {part}_{material}_{thickness}_{qty}x), origojustering (0,0) och exportera som ZIP-arkiv med Excel-stycklista (CSV), spara direkt till en lokal mapp eller öppna uppdelade detaljer som Desk2D-flikar."
