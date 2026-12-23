@@ -435,7 +435,11 @@ import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engrave
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
-import { trBi } from '@core/i18n';
+import { formatUi, trBi } from '@core/i18n';
+
+/** The download check banner (F4), from the app.history catalog keys. */
+const downloadText = (english: string, name: string, lang: AppLanguage) =>
+  formatUi(tUi('app.history::' + english, lang, english), { name });
 
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
@@ -3991,14 +3995,10 @@ export const App: React.FC = () => {
   const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
-    const da = uiLang === 'da';
-    const message = da
-      ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
-      : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
+    const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
     if (!closing && !rename) {
       const notice = verify?.notice ?? (verify
-        ? (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
-          : 'Did “' + name + '” finish downloading? Confirm to clear the *.')
+        ? downloadText('Did “{name}” finish downloading? Confirm to clear the *.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
         notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,

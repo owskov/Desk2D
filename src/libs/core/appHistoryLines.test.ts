@@ -171,6 +171,18 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     '2: Click on the drawing to place (OSNAP active, Esc to cancel).': ['TOLERANCE: Click on the drawing to place (OSNAP active, Esc to cancel).'],
     'Settings: Default new drawing file type set to .2 (2).': ['Settings: Default new drawing file type set to .dwg (DWG).'],
     'Dynamic Block grip updated on 2.': ['Dynamic Block grip updated on e42.'],
+    // UT r1: the short lines whose middle the scan fills with a number.
+    'SAVEAS: 2 "2" (2 bytes).': ['SAVEAS: Saved "Plan.dwg" (20480 bytes).', 'SAVEAS: Download started for "Plan.dwg" (20480 bytes).'],
+    'EXPORTALLPDF: Exported 2 2 to "2" (2 bytes).': ['EXPORTALLPDF: Exported 3 sheet(s) to "sheets.pdf" (5000 bytes).'],
+    'BATCHEXPORT: Exported 2 2 to "2" (2 bytes).': ['BATCHEXPORT: Exported 1 drawing(s) to "batch.zip" (5000 bytes).'],
+    'AIIMPORT: Imported "2" [2] (2 artboard(s), 2 vectors2, 2 texts2).': [
+      'AIIMPORT: Imported "logo.ai" [PDF-compatible .ai] (1 artboard(s), 40 vectors, 3 texts).',
+      'AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboard(s), 40 vectors (2 circles, 1 arc), 1 texts — 2 layer(s): Cut, Engrave).'],
+    'XATTACH: Loaded "2" (2 objects). 2': ['XATTACH: Loaded "site.dxf" (12 objects). Specify insertion point:'],
+    'PLACEBLOCK: Done (2 placed)2.': ['PLACEBLOCK: Done (3 placed).', 'PLACEBLOCK: Done (1 placed) — starting LINE.'],
+    '2: Finished — starting 2.': ['ROOMTAG: Finished — starting LINE.'],
+    // The message is already in the UI language (trBi).
+    'CONSTRAINT: ${': [],
   };
   const LITERAL = /'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g;
   const sample = (template: string): string[] => {
@@ -179,10 +191,13 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     return [template.replace(/\$\{([^{}]*)\}/g, '2')];
   };
   const SENTENCE = /[a-z]{3,} [a-z]{2,}/;
+  // UT r1: also the short lines with a single lowercase word ('BLOCK "Door" defined (12 entities).'). A message key
+  // (one word, no space) is not a line.
+  const SHORT = / [a-z]{3,}\b/;
   const appLines = () => [...new Set(appSource.split(/\bappendLogs\(\[/).slice(1)
     .map((call: string) => call.slice(0, call.search(/\]\s*[,)}]|\)\s*;/) + 1 || undefined))
     .flatMap((call: string) => [...call.matchAll(LITERAL)].map((m) => m[1] ?? m[2])).flatMap(sample)
-    .filter((line) => SENTENCE.test(line) && !line.startsWith(' ') && !line.startsWith('> ') && !/\{\w+\}/.test(line))
+    .filter((line) => (SENTENCE.test(line) || SHORT.test(line)) && !line.startsWith(' ') && !line.startsWith('> ') && !/\{\w+\}/.test(line))
     // Lines already written in the UI language (the Danish side of a trBi/uiLang choice).
     .filter((line) => !/[æøå]/.test(line))
     .filter((line) => !OTHER_CARDS.has(line))
@@ -202,6 +217,58 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
   it('has a translation for every history line App.tsx writes', () => {
     const english = translatedEverywhere(appLines());
     expect(english, english.join('\n')).toEqual([]);
+  });
+});
+
+describe('Smart Dimension notes, imports and the download check (UT r1)', () => {
+  it('translates the Smart Dimension notes and the tip after them (F6)', () => {
+    const lines = [
+      'Smart Dimension: Missing horizontal or vertical reference edges. Overall and position dimensions omitted. Align straight edges with the axes or dimension curved ends manually.',
+      'Smart Dimension: The other dimensions are already in the drawing. Nothing added. To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).',
+      'Smart Dimension: Block "Plate" has no definition in this drawing (or refers to itself): what it contains could not be measured. Nothing to add.',
+      'Round part. Locate holes from the centre manually. Position dimensions were omitted.',
+      'Partly selected. Up to 1 hole omitted. Check which circles belong to the part.',
+      '3 internal or disconnected contours were not dimensioned. Check the outline.',
+      'Missing X hole positions. Use a hole table or dimension a smaller selection.',
+      'Overlapping hole counts possible for ⌀8. No new diameter label added. Select the complete part and check existing counts.',
+    ];
+    expect(translatedEverywhere(lines)).toEqual([]);
+    const de = commandHistoryLine(lines[1], 'de');
+    expect(de).toMatch(/^Intelligente Bemaßung: /);
+    expect(de).not.toMatch(/Nothing|already/);
+    expect(commandHistoryLine(lines[2], 'pl')).toContain('"Plate"');
+    expect(commandHistoryLine(lines[7], 'fr')).toContain('⌀8');
+    // A note this card does not own keeps the whole line in English rather than mixing languages.
+    const mixed = 'Smart Dimension: 2 dimension labels need review. Inspect the preview before export.';
+    expect(commandHistoryLine(mixed, 'de')).toBe(mixed);
+  });
+
+  it('translates the import summaries with their counts', () => {
+    const pdf = commandHistoryLine('PDFIMPORT: Imported "plan.pdf" (1 page(s), 40 vectors, 3 texts).', 'de');
+    expect(pdf).toContain('"plan.pdf"');
+    expect(pdf).not.toMatch(/page\(s\)|vectors|texts/);
+    const ai = commandHistoryLine('AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboard(s), 40 vectors (2 circles, 1 arc), 1 texts — 2 layer(s): Cut, Engrave).', 'pl');
+    expect(ai).toContain('Cut, Engrave');
+    expect(ai).not.toMatch(/artboard|circles|layer\(s\)/);
+    expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).toContain('"Door"');
+    expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).not.toContain('defined');
+  });
+
+  it('asks in the UI language whether a download finished (F4 banner)', async () => {
+    // As App.tsx's downloadText: the app.history key, with the English text as fallback.
+    const { formatUi, tUi } = await import('./i18n');
+    const trFmt = (english: string, vars: { name: string }, lang: AppLanguage) => formatUi(tUi('app.history::' + english, lang, english), vars);
+    const keys = ['Did “{name}” finish downloading? Confirm to clear the *.',
+      'Check that “{name}” finished downloading and is in your folder before closing.'];
+    for (const lang of OTHER_LANGS) {
+      for (const key of keys) {
+        const shown = trFmt(key, { name: 'Plan.dwg' }, lang);
+        expect(shown, `${lang}: ${key}`).toContain('Plan.dwg');
+        expect(shown, `${lang}: ${key}`).not.toBe(trFmt(key, { name: 'Plan.dwg' }, 'en'));
+      }
+    }
+    expect(trFmt(keys[0], { name: 'Plan.dwg' }, 'da')).toBe('Er “Plan.dwg” hentet? Bekræft for at fjerne stjernen *.');
+    expect(trFmt(keys[1], { name: 'Plan.dwg' }, 'en')).toBe('Check that “Plan.dwg” finished downloading and is in your folder before closing.');
   });
 });
 

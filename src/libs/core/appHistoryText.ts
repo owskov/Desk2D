@@ -29,15 +29,6 @@ const LINES: ReadonlySet<string> = new Set([
   'MEASUREGEOM (Quick Measure): OFF.',
   'Smart Dimension cancelled.',
   'Choose Apply, Pick part, Auto, From datum (Baseline), Chain or Cancel.',
-  // The SMARTDIM notes that send the user back to pick the part (partDimensions, shown on their own line).
-  'Select the part outline and its holes.',
-  'Check the circular outline and select one complete part with its holes.',
-  'Only holes selected. Add the part outline to measure its size and locate the holes.',
-  'Incomplete outline or circle outside the part. Select one closed outline and its holes.',
-  'Overlapping or nested holes. Check the circles and select only the holes in material.',
-  'Separate outlines or gaps. Select one part or extend the edges to meet at the corners.',
-  'Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.',
-  'A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.',
   // F8: PURGE from the Ribbon.
   'PURGE: No unused layers or block definitions found.',
   'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.',
@@ -92,7 +83,75 @@ const LINES: ReadonlySet<string> = new Set([
   'TRACE mode active: exit Trace before deleting block definitions (BEDIT).',
   'BEDIT: Save or close the active Block Editor canvas session before deleting blocks.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to run Find & Replace.',
+  // UT r1: the short lines (one lowercase word or two).
+  'SAVEALL cancelled.',
+  'CLOSE cancelled.',
+  'MTEXT placed.',
 ]);
+
+/** The SMARTDIM notes (partDimensions): a line of their own, or several after "Smart Dimension: ". */
+const NOTES: readonly string[] = [
+  'Select the part outline and its holes.',
+  'Check the circular outline and select one complete part with its holes.',
+  'Only holes selected. Add the part outline to measure its size and locate the holes.',
+  'Incomplete outline or circle outside the part. Select one closed outline and its holes.',
+  'Overlapping or nested holes. Check the circles and select only the holes in material.',
+  'Separate outlines or gaps. Select one part or extend the edges to meet at the corners.',
+  'Cannot verify holes. Pick a closed outline and its holes only. For gaps, extend the edges or close the polyline.',
+  'A circle crosses the outline or lies outside the material. Select the part and its holes without frames or extra geometry.',
+  'Switch to Model and select one part to dimension.',
+  'Replace existing dimensions is unavailable with a partial selection.',
+  'Open a single part in a separate drawing for Smart Dimension.',
+  'Draw or open a part first. Make sure its layers are visible and printable.',
+  'No visible geometry (lines, polylines, circles, arcs) to dimension.',
+  'The geometry has no measurable size.',
+  'Round part. Locate holes from the centre manually. Position dimensions were omitted.',
+  'Duplicate or nearly coincident circles counted once. Check overlaps with OVERKILL.',
+  'Missing horizontal or vertical reference edges. Overall and position dimensions omitted. Align straight edges with the axes or dimension curved ends manually.',
+  'Duplicate or overlapping edges counted once. Check them with OVERKILL.',
+  'Open lines or unsupported details were not dimensioned. Check the part before use.',
+  'Steps, notches or radii in the outline were not dimensioned. Add these dimensions manually.',
+  'Open outline detected. Check the edges before using these dimensions.',
+  'New sheet dimensions use actual sizes without inherited scale factors, rounding increments or tolerances. Confirm the specifications.',
+  'Skipped the X position chain: the holes are too close together for readable dimensions at this text height.',
+  'Skipped the Y position chain: the holes are too close together for readable dimensions at this text height.',
+  'Check that existing and selected hole groups do not overlap before using these counts.',
+  'Partly selected. Counts and positions cover the selection only. Include the outline and all holes to verify symmetry.',
+  'Duplicate edges or circles counted once. Check overlaps with OVERKILL.',
+  'Hidden or non-printing dimensions were preserved. Check which measurements will appear on the sheet.',
+  'The other dimensions are already in the drawing.',
+  'The drawing already has these dimensions — nothing added.',
+  'Nothing to add.',
+  // The tip after the notes when the dimensions are already there.
+  'Nothing added.',
+  'To change method, undo Smart Dimension first (Ctrl+Z if it was your last edit).',
+];
+
+/** The SMARTDIM notes with a name or a count in them. Written without ^ and $: they are also read inside a line. */
+const NOTE_TEMPLATES: readonly Template[] = [
+  [/Block (".*?") has no definition in this drawing \(or refers to itself\): what it contains could not be measured\./s,
+    'Block {name} has no definition in this drawing (or refers to itself): what it contains could not be measured.', ['name']],
+  [/Block (".*?"): (\d+) circle\(s\) are stretched to ovals by unequal X\/Y scale \(of this block reference or of one inside it\) and got no hole dimension\./s,
+    (m) => one(m[2], 'Block {name}: 1 circle is stretched to an oval by unequal X/Y scale (of this block reference or of one inside it) and got no hole dimension.',
+      'Block {name}: {count} circles are stretched to ovals by unequal X/Y scale (of this block reference or of one inside it) and got no hole dimension.'), ['name', 'count']],
+  [/(\d+) internal or disconnected contours? (?:was|were) not dimensioned\. Check the outline\./,
+    (m) => one(m[1], '1 internal or disconnected contour was not dimensioned. Check the outline.',
+      '{count} internal or disconnected contours were not dimensioned. Check the outline.'), ['count']],
+  [/Skipped the ([XY]) position chain: (\d+) distinct hole positions would be unreadable\./,
+    'Skipped the {axis} position chain: {count} distinct hole positions would be unreadable.', ['axis', 'count']],
+  [/Missing ([XY]) hole positions\. Use a hole table or dimension a smaller selection\./, 'Missing {axis} hole positions. Use a hole table or dimension a smaller selection.', ['axis']],
+  [/Different hole diameters round to (\S+?)\. Increase precision and verify the callouts\./,
+    'Different hole diameters round to {value}. Increase precision and verify the callouts.', ['value']],
+  [/Cannot verify the hole count for (⌀\S+?)\. Check the existing dimension text or referenced note\. The label was preserved\./,
+    'Cannot verify the hole count for {diameter}. Check the existing dimension text or referenced note. The label was preserved.', ['diameter']],
+  [/Overlapping hole counts possible for (⌀\S+?)\. No new diameter label added\. Select the complete part and check existing counts\./,
+    'Overlapping hole counts possible for {diameter}. No new diameter label added. Select the complete part and check existing counts.', ['diameter']],
+  [/Partly selected\. Up to (\d+) holes? omitted\. Check which circles belong to the part\./,
+    (m) => one(m[1], 'Partly selected. Up to 1 hole omitted. Check which circles belong to the part.',
+      'Partly selected. Up to {count} holes omitted. Check which circles belong to the part.'), ['count']],
+  [/Dimension style precision set to (\d+) decimal places\./,
+    (m) => one(m[1], 'Dimension style precision set to 1 decimal place.', 'Dimension style precision set to {count} decimal places.'), ['count']],
+];
 
 const TEMPLATES: readonly Template[] = [
   // F5 first: the privacy line (App.tsx).
@@ -225,7 +284,28 @@ const TEMPLATES: readonly Template[] = [
     (m) => one(m[2], 'BEDIT: Updated block definition {name} (1 entity).', 'BEDIT: Updated block definition {name} ({count} entities).'), ['name', 'count']],
   [/^BEDIT: Deleted block (".*") and (\d+) model insertion\(s\)\.$/s,
     (m) => one(m[2], 'BEDIT: Deleted block {name} and 1 model insertion.', 'BEDIT: Deleted block {name} and {count} model insertions.'), ['name', 'count']],
-  [/^BEDIT: Cancelled deletion of block (".*")\.$/s, 'BEDIT: Cancelled deletion of block {name}.', ['name']],
+  [/^BEDIT: Cancelled deletion of block (".*")\.$/s, 'BEDIT: Cancelled deletion of block {name}.', ['name']],  // UT r1: the short App.tsx lines. An error or warning text from a reader is passed on as written.
+  [/^(SAVEAS|WBLOCK|PDFIMPORT|AIIMPORT|PDFATTACH|XREF|SVGIMPORT) error: (.*)$/s, '{cmd} error: {error}', ['cmd', 'error']],
+  [/^(AIIMPORT|SVGIMPORT) warning: (.*)$/s, '{cmd} warning: {warning}', ['cmd', 'warning']],
+  [/^SAVEAS cancelled \((".*")\)\.$/s, 'SAVEAS cancelled ({file}).', ['file']],
+  [/^XREF: Reloaded (".*") \((\d+) objects\)\.$/s,
+    (m) => one(m[2], 'XREF: Reloaded {file} (1 object).', 'XREF: Reloaded {file} ({count} objects).'), ['file', 'count']],
+  [/^XATTACH: Loaded (".*?") \((\d+) objects\)\. (.*)$/s,
+    (m) => one(m[2], 'XATTACH: Loaded {file} (1 object). {prompt}', 'XATTACH: Loaded {file} ({count} objects). {prompt}'), ['file', 'count', 'prompt']],
+  [/^Copied (\d+) object\(s\) to clipboard\.$/, (m) => one(m[1], 'Copied 1 object to clipboard.', 'Copied {count} objects to clipboard.'), ['count']],
+  [/^Cut (\d+) object\(s\) to clipboard\.$/, (m) => one(m[1], 'Cut 1 object to clipboard.', 'Cut {count} objects to clipboard.'), ['count']],
+  [/^Pasted (\d+) object\(s\)\.$/, (m) => one(m[1], 'Pasted 1 object.', 'Pasted {count} objects.'), ['count']],
+  [/^CAD LISP c:(\S+) finished\.$/, 'CAD LISP c:{name} finished.', ['name']],
+  [re(`${CMD}: Finished — starting ${CMD}\\.`), '{cmd}: Finished — starting {next}.', ['cmd', 'next']],
+  [/^PLACEBLOCK: Done \((\d+) placed\)\.$/, 'PLACEBLOCK: Done ({count} placed).', ['count']],
+  [re(`PLACEBLOCK: Done \\((\\d+) placed\\) — starting ${CMD}\\.`), 'PLACEBLOCK: Done ({count} placed) — starting {cmd}.', ['count', 'cmd']],
+  [/^SVGIMPORT: Imported (".*") \((\d+) entities, (\d+) layers\)\.$/s,
+    (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
+  [/^BLOCK (".*") defined \((\d+) entities\)\.$/s,
+    (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
+  [/^FIND: Replaced (\d+) occurrence\(s\) of (".*") with (".*")\.$/s,
+    (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
+    ['count', 'query', 'replacement']],
 ];
 
 function re(source: string, flags = ''): RegExp {
@@ -283,11 +363,88 @@ function placementLine(line: string, lang: AppLanguage): string | null {
     : null;
 }
 
+/** "1 page" / "3 pages": a count in an import summary, as its own key. */
+function counted(n: string, singular: string, plural: string, lang: AppLanguage): string | null {
+  return lookup(one(n, singular, plural), lang, { count: n });
+}
+
+/** "PDFIMPORT: Imported "a.pdf" (2 page(s), 40 vectors, 3 texts)." and the AIIMPORT summary with its curves and layers. */
+function importSummary(line: string, lang: AppLanguage): string | null {
+  let m = /^PDFIMPORT: Imported (".*") \((\d+) page\(s\), (\d+) vectors, (\d+) texts\)\.$/s.exec(line);
+  if (m) {
+    const pages = counted(m[2], '1 page', '{count} pages', lang);
+    const vectors = counted(m[3], '1 vector', '{count} vectors', lang);
+    const texts = counted(m[4], '1 text', '{count} texts', lang);
+    return pages && vectors && texts ? lookup('PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).', lang, { file: m[1], pages, vectors, texts }) : null;
+  }
+  m = /^AIIMPORT: Imported (".*?") \[(PDF-compatible \.ai|Legacy PostScript \.ai)\] \((\d+) artboard\(s\), (\d+) vectors(?: \(([^()]*)\))?, (\d+) texts(?: — (\d+) layer\(s\): (.*))?\)\.$/s.exec(line);
+  if (!m) return null;
+  const curves = m[5] === undefined ? '' : m[5].split(', ').map((part) => {
+    const c = /^(\d+) (circle|arc|spline)s?$/.exec(part);
+    return c && counted(c[1], `1 ${c[2]}`, `{count} ${c[2]}s`, lang);
+  });
+  if (Array.isArray(curves) && curves.some((part) => part === null)) return null;
+  const parts = [
+    lookup(m[2], lang),
+    counted(m[3], '1 artboard', '{count} artboards', lang),
+    counted(m[4], '1 vector', '{count} vectors', lang),
+    counted(m[6], '1 text', '{count} texts', lang),
+    m[7] === undefined ? '' : counted(m[7], '1 layer', '{count} layers', lang),
+  ];
+  if (parts.some((part) => part === null)) return null;
+  const [format, artboards, vectors, texts, layers] = parts as string[];
+  const summary = lookup('AIIMPORT: Imported {file} [{format}] ({artboards}, {vectors}{curves}, {texts}{layers}).', lang, {
+    file: m[1], format, artboards, vectors, texts,
+    curves: Array.isArray(curves) ? ` (${curves.join(', ')})` : '',
+    layers: m[7] === undefined ? '' : ` — ${layers}: ${m[8]}`,
+  });
+  return summary;
+}
+
+const NOTE_PATTERNS = NOTE_TEMPLATES.map(([pattern, template, names]) =>
+  [new RegExp(`^(?:${pattern.source})(?= |$)`, pattern.flags), template, names] as const);
+
+/** One SMARTDIM note, or several in a row (joined with a space), from the start of text. */
+function notesLine(text: string, lang: AppLanguage): string | null {
+  const out: string[] = [];
+  let rest = text;
+  while (rest) {
+    let hit: [number, string] | null = null;
+    const fixed = NOTES.find((note) => rest.startsWith(note) && (rest.length === note.length || rest[note.length] === ' '));
+    if (fixed !== undefined) {
+      const shown = lookup(fixed, lang);
+      if (shown !== null) hit = [fixed.length, shown];
+    } else {
+      for (const [pattern, template, names] of NOTE_PATTERNS) {
+        const m = pattern.exec(rest);
+        if (!m) continue;
+        const values: Record<string, string> = {};
+        names.forEach((name, i) => { if (name && m[i + 1] !== undefined) values[name] = m[i + 1]; });
+        const shown = lookup(typeof template === 'string' ? template : template(m), lang, values);
+        if (shown !== null) hit = [m[0].length, shown];
+        break;
+      }
+    }
+    if (!hit) return null;
+    out.push(hit[1]);
+    rest = rest.slice(hit[0]).replace(/^ /, '');
+  }
+  return out.join(' ');
+}
+
+/** "Smart Dimension: <notes>" and a note on its own line. */
+function smartDimLine(line: string, lang: AppLanguage): string | null {
+  const m = /^Smart Dimension: (.+)$/s.exec(line);
+  if (!m) return notesLine(line, lang);
+  const notes = notesLine(m[1], lang);
+  return notes === null ? null : lookup('Smart Dimension: {notes}', lang, { notes });
+}
+
 /** Translation of an app history line this file covers, or null when the line is not one of them. */
 export function appHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (LINES.has(line)) return lookup(line, lang);
-  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang);
+  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? smartDimLine(line, lang);
 }
 
 /** Every catalog key this file uses (without the prefix), for the catalog test. */
