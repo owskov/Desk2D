@@ -5,6 +5,7 @@
  * same sentence from the `laserClean::` catalog keys, with its own wording for 1 and for more than one.
  */
 import { trFmt, type AppLanguage } from '../core/i18n';
+import { readerUnitsMessage } from '../dxf/unitsText';
 import type { LaserCounts, LaserRuleSpec } from './laserCleanup';
 
 export const LASER_CLEAN_CTX = 'laserClean';
@@ -190,7 +191,7 @@ const RULES: readonly Rule[] = [
   ],
 ];
 
-/** A Laser Clean warning or note in `lang`. Any other text (e.g. from the file reader) is returned unchanged. */
+/** A Laser Clean warning or note in `lang`. The file reader's unit notes are translated too; any other text is returned unchanged. */
 export function laserCleanMessage(text: string, lang: AppLanguage): string {
   if (lang === 'en') return text;
   const exact = EXACT.get(text);
@@ -199,7 +200,7 @@ export function laserCleanMessage(text: string, lang: AppLanguage): string {
     const m = re.exec(text);
     if (m) return build(m, lang);
   }
-  return text;
+  return readerUnitsMessage(text, lang);
 }
 
 // ---- Studio texts ----
