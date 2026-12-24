@@ -1,11 +1,12 @@
-import { exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
-import { inspectDxfExport } from '@dxf/writer';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, standardPaletteNote, wireLossNote } from './saveNotice';
+import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
+import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -46,6 +47,13 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (doc.traces?.length) notices.push('Drawing metadata omitted');
   const states = (doc.layerStates ?? []).map(s => s.name);
   if (states.length) notices.push(layerStatesNote(states));
+  // Wire and pipe connections are kept as XDATA; one whose wire no longer ends on its pins, or whose symbol becomes
+  // loose geometry, cannot come back when the file is opened again.
+  const lostWires = wireConnectionsLostOnSave(doc, ins => Boolean(ins.clipPolygon && ins.clipPolygon.length >= 3) ||
+    !Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName) || report.blockMetaDropped.includes(ins.blockName));
+  if (lostWires) notices.push(wireLossNote(lostWires));
+  const annotative = annotativeObjectCount(doc);
+  if (annotative) notices.push(annotativeLossNote(annotative));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.

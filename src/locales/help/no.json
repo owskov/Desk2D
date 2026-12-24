@@ -271,7 +271,7 @@
         "CIRCLE (C) støtter Sentrum–Radius, Diameter, 2P, 3P og TTR; ARC (A) tegner trepunkts- eller sentrumsbaserte sirkelbuer.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) og SPLINE oppretter lukkede profiler og jevne NURBS-kurver.",
         "SPLINECV tegner splines ved å plassere kontrollpunkter (CV).",
-        "HATCH (H) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes.",
+        "HATCH (H, BH) fyller lukkede avgrensninger med standard CAD-mønstre (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX osv.) og forblir assosiativ når avgrensningen flyttes.",
         "GRADIENT fyller området du klikker inne i med en jevn tofarget fargeovergang (samme områdegjenkjenning som HATCH).",
         "Bruk MLINE for parallelle dobbeltvegger, WIPEOUT (dekkflate) for å skjule underliggende geometri, og REVCLOUD for revisjonsskyer."
       ]
@@ -318,7 +318,7 @@
       "tips": [
         "Når lag 0 er aktivt, bruker fyll laget HATCH. Frihånd, CV-spline, Ellipsebue og Spiral bruker et synlig, ulåst aktivt lag eller faller tilbake til CURVES. Hvis CURVES er utilgjengelig, brukes et nummerert CURVES-lag. Blend tar laget fra den første kurven.",
         "Et SuperHatch-fyll er én gruppe: klikk på ett objekt for å velge hele fyllet. I DXF forblir hele objekter blokkreferanser, mens kuttede objekter eksporteres beskåret.",
-        "Aliaser: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Aliaser: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {

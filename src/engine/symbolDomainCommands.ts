@@ -626,7 +626,10 @@ export function startSymbolDomainCommand(
         pushUndo: true,
         logs: [historyLineCount(res.count,
           'AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).',
-          'AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).', { last: String(res.count).padStart(3, '0') })],
+          'AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).', { last: res.last.slice(1) }),
+          ...(res.skipped.length ? [historyLineCount(res.skipped.length,
+            'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.',
+            'AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.', { numbers: res.skipped.join(', ') })] : [])],
       };
     }
     case 'WIREREPORT': {
