@@ -4838,6 +4838,10 @@
   "MLINE: Wall width must be a positive number.": "MLINE: Vægtykkelsen skal være et positivt tal.",
   "PLINE: Place at least 3 points to close the polyline.": "PLINE: Sæt mindst 3 punkter for at lukke polylinjen.",
   "PLINE: Click a point or enter coordinates, e.g. 10,20.": "PLINE: Klik på et punkt eller skriv koordinater, fx 10,20.",
+  "PLINE: Line mode is already on. Type C to close.": "PLINE: Linjetilstand er allerede valgt. Skriv C for at lukke.",
+  "PLINE: Line mode is already on. Click the next point.": "PLINE: Linjetilstand er allerede valgt. Klik på næste punkt.",
+  "PLINE: Arc mode is already on. Type L for lines or C to close.": "PLINE: Buetilstand er allerede valgt. Skriv L for linjer eller C for at lukke.",
+  "PLINE: Arc mode is already on. Type L for lines.": "PLINE: Buetilstand er allerede valgt. Skriv L for linjer.",
   "M2P: Mid Between 2 Points — pick or type two points.": "M2P: Vælg eller indtast to punkter for at finde midtpunktet.",
   "FROM: Pick base point, then enter relative offset @dx,dy.": "FROM: Vælg basispunkt og angiv forskydningen @dx,dy.",
   "ROTATE: Pick a different second point to define a direction.": "ROTATE: Vælg et andet punkt som andet referencepunkt, så det giver en retning.",
@@ -5392,7 +5396,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — 2D CAD med lag, blokke, målsætning og præcisionstegning.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Slip en tegning eller et billede her, skriv en CAD-kommando, tryk F1 for hjælp eller åbn Indstillinger (OPTIONS).",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Åbnede en tom {format}-tegning {file}.",
+  "NEW: Opened blank {format} drawing {file}.": "Åbnede en tom {format}-tegning {file}.",
   "Filter layers": "Filtrér lag",
   "Filter layers…": "Filtrér lag…",
   "Divide": "Opdel",
@@ -5710,5 +5714,12 @@
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Hvis det er en tegning, så eksportér den som DXF, DWG, PDF eller SVG fra det program, der lavede den, og åbn så den fil.",
   "Try again with a complete copy of the original.": "Prøv igen med en komplet kopi af originalen.",
   "More files: {v0}": "Flere filer: {v0}",
-  "Show less": "Vis færre"
+  "Show less": "Vis færre",
+  "newDrawing.baseName": "Tegning",
+  "openDuplicate.switched": "\"{file}\" er allerede åben. Skiftede til fanen.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" er allerede åben med ugemte ændringer. Skiftede til fanen.",
+  "openDuplicate.openCopy": "Åbn en kopi i ny fane",
+  "openDuplicate.differs": "\"{file}\" er allerede åben, men denne fil har et andet indhold (en anden fil med samme navn, eller filen er ændret siden). Den åbnes i en ny fane: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" er allerede åben, men Desk2D kan ikke afgøre, om det er den samme fil. Den åbnes i en ny fane: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Allerede åben: {file}. Skiftede til fanen."
 }

@@ -4838,6 +4838,10 @@
   "MLINE: Wall width must be a positive number.": "MLINE: Väggtjockleken måste vara ett positivt tal.",
   "PLINE: Place at least 3 points to close the polyline.": "PLINE: Sätt minst 3 punkter för att stänga polylinjen.",
   "PLINE: Click a point or enter coordinates, e.g. 10,20.": "PLINE: Klicka på en punkt eller skriv koordinater, t.ex. 10,20.",
+  "PLINE: Line mode is already on. Type C to close.": "PLINE: Linjeläget är redan valt. Skriv C för att stänga.",
+  "PLINE: Line mode is already on. Click the next point.": "PLINE: Linjeläget är redan valt. Klicka på nästa punkt.",
+  "PLINE: Arc mode is already on. Type L for lines or C to close.": "PLINE: Bågläget är redan valt. Skriv L för linjer eller C för att stänga.",
+  "PLINE: Arc mode is already on. Type L for lines.": "PLINE: Bågläget är redan valt. Skriv L för linjer.",
   "M2P: Mid Between 2 Points — pick or type two points.": "M2P: Välj eller skriv två punkter för att hitta mittpunkten.",
   "FROM: Pick base point, then enter relative offset @dx,dy.": "FROM: Välj baspunkt och ange förskjutningen @dx,dy.",
   "ROTATE: Pick a different second point to define a direction.": "ROTATE: Välj en annan andra punkt så att den ger en riktning.",
@@ -5355,7 +5359,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Renodlad 2D CAD-studio: inbyggt stöd för DWG/DXF/SVG/AI/vektor-PDF, lager, block, måttsättningar och precisionsritning i 2D.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Släpp .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / bilder här, skriv ett CAD-kommando eller (LISP), öppna AI-chatten (AICHAT) eller tryck F1 för sökbar hjälp.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Släpp .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / bilder här, skriv ett CAD-kommando, tryck F1 för hjälp eller öppna Inställningar (OPTIONS) för att slå på eller av förhandsfunktioner.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Öppnade en tom {format}-ritning {file}.",
+  "NEW: Opened blank {format} drawing {file}.": "Öppnade en tom {format}-ritning {file}.",
   "Filter layers": "Filtrera lager",
   "Filter layers…": "Filtrera lager…",
   "Divide": "Dela lika",
@@ -5673,5 +5677,12 @@
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Om det här är en ritning, exportera den som DXF, DWG, PDF eller SVG från programmet som skapade den och öppna sedan den filen.",
   "Try again with a complete copy of the original.": "Försök igen med en fullständig kopia av originalet.",
   "More files: {v0}": "Fler filer: {v0}",
-  "Show less": "Visa färre"
+  "Show less": "Visa färre",
+  "newDrawing.baseName": "Ritning",
+  "openDuplicate.switched": "\"{file}\" är redan öppen. Bytte till dess flik.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" är redan öppen med osparade ändringar. Bytte till dess flik.",
+  "openDuplicate.openCopy": "Öppna en andra kopia",
+  "openDuplicate.differs": "\"{file}\" är redan öppen, men den här filen har ett annat innehåll (en annan fil med samma namn, eller så har filen ändrats). Den öppnas i en ny flik: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" är redan öppen, men Desk2D kan inte avgöra om det är samma fil. Den öppnas i en ny flik: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Redan öppen: {file}. Bytte till dess flik."
 }

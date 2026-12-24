@@ -46,6 +46,8 @@ interface DrawingTab extends TabSaveSnapshot {
   tabId: string;
   dirty: boolean;
   beditSession?: { dirty?: boolean } | null;
+  /** Fingerprint of the file bytes the tab holds (`fileFingerprint`), used to recognise the same file opened again. */
+  openedContentHash?: string;
 }
 
 export interface DrawingSave {
@@ -53,6 +55,12 @@ export interface DrawingSave {
   fileName: string;
   confirmed: boolean;
   lossless: boolean;
+  /**
+   * Fingerprint of the bytes this save wrote, when they are known to be the tab's own file from now on. Left out
+   * (or null), a settled save forgets the old fingerprint: the same name then counts as "cannot tell", never as
+   * the same file. That keeps a same-name file elsewhere from switching to this tab (and its saves).
+   */
+  contentHash?: string | null;
 }
 
 /** Returning the same object means the write did not settle this revision. */
@@ -61,7 +69,7 @@ export function applyDrawingSave<T extends DrawingTab>(tab: T, save: DrawingSave
   if (!confirmed || !lossless || tab.tabId !== snapshot.tabId ||
       tab.editRevision !== snapshot.editRevision || tab.sourceFileName !== snapshot.sourceFileName ||
       tab.beditSession?.dirty || snapshot.beditSession?.dirty) return tab;
-  return { ...tab, ...tabStateAfterSave(tab, snapshot, fileName) };
+  return { ...tab, ...tabStateAfterSave(tab, snapshot, fileName), openedContentHash: save.contentHash ?? undefined };
 }
 
 /** A close-all request must not consume a new tab opened during the write. */

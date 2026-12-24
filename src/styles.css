@@ -6775,6 +6775,11 @@ body {
   overflow: auto;
   line-height: 1.2;
 }
+/* A one-line notice is 15.6 px high, but its glyphs reach just past the line box. Without this room, a
+   display scale such as 150 % turns that sub-pixel overflow into a scroll bar beside one line of text. */
+.cad-cli[data-expanded="false"] .cli-tools .sw-update-banner__text {
+  padding-block: 1px;
+}
 .cad-cli[data-expanded="false"] .cli-tools .import-progress-banner { flex: 0 0 25rem; }
 .cad-cli[data-expanded="false"]:not([data-multiple="true"]) .cli-tools .import-progress-banner { flex-grow: 1; }
 .cad-cli[data-expanded="false"] .import-progress-banner__body { gap: 1px; }

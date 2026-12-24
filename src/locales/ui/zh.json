@@ -4829,6 +4829,10 @@
   "MLINE: Wall width must be a positive number.": "MLINE: 墙厚必须为正数。",
   "PLINE: Place at least 3 points to close the polyline.": "PLINE：至少放置 3 个点才能闭合多段线。",
   "PLINE: Click a point or enter coordinates, e.g. 10,20.": "PLINE：单击一个点或输入坐标，例如 10,20。",
+  "PLINE: Line mode is already on. Type C to close.": "PLINE：已处于直线模式。输入 C 闭合。",
+  "PLINE: Line mode is already on. Click the next point.": "PLINE：已处于直线模式。请单击下一个点。",
+  "PLINE: Arc mode is already on. Type L for lines or C to close.": "PLINE：已处于圆弧模式。输入 L 绘制直线，或输入 C 闭合。",
+  "PLINE: Arc mode is already on. Type L for lines.": "PLINE：已处于圆弧模式。输入 L 绘制直线。",
   "M2P: Mid Between 2 Points — pick or type two points.": "M2P：两点之间的中点——请拾取或输入两个点。",
   "FROM: Pick base point, then enter relative offset @dx,dy.": "FROM：拾取基点，然后输入相对偏移 @dx,dy。",
   "ROTATE: Pick a different second point to define a direction.": "ROTATE：请选择另一个第二点以确定方向。",
@@ -5401,7 +5405,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — 纯 2D CAD 工作室：原生 DWG/DXF/SVG/AI/矢量 PDF、图层、块、标注和精确 2D 绘图。",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "拖放 .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / 图像文件，输入任意 CAD 命令或 (LISP)，打开 AI 聊天 (AICHAT)，或按 F1 打开可搜索的帮助。",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "拖放 .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / 图像文件，输入任意 CAD 命令，按 F1 打开帮助，或打开设置 (OPTIONS) 以开启或关闭预览功能。",
-  "NEW: Opened blank {format} drawing {file}.": "NEW：已打开空白 {format} 图纸 {file}。",
+  "NEW: Opened blank {format} drawing {file}.": "已打开空白 {format} 图纸 {file}。",
   "Filter layers": "筛选图层",
   "Filter layers…": "筛选图层…",
   "Divide": "等分",
@@ -5719,5 +5723,12 @@
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "如果这是图纸，请在创建它的程序中将其导出为 DXF、DWG、PDF 或 SVG，然后打开该文件。",
   "Try again with a complete copy of the original.": "请使用原文件的完整副本重试。",
   "More files: {v0}": "更多文件：{v0}",
-  "Show less": "收起"
+  "Show less": "收起",
+  "newDrawing.baseName": "图纸",
+  "openDuplicate.switched": "\"{file}\" 已打开。已切换到其选项卡。",
+  "openDuplicate.switchedUnsaved": "\"{file}\" 已打开且有未保存的更改。已切换到其选项卡。",
+  "openDuplicate.openCopy": "打开第二个副本",
+  "openDuplicate.differs": "\"{file}\" 已打开，但此文件内容不同（同名的另一个文件，或文件已更改）。将在新选项卡中打开：\"{tab}\"。",
+  "openDuplicate.unknown": "\"{file}\" 已打开，但 Desk2D 无法确定是否为同一文件。将在新选项卡中打开：\"{tab}\"。",
+  "Already open: {file}. Switched to its tab.": "已打开：{file}。已切换到其选项卡。"
 }

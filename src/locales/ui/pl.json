@@ -4838,6 +4838,10 @@
   "MLINE: Wall width must be a positive number.": "MLINE: Grubość ściany musi być liczbą dodatnią.",
   "PLINE: Place at least 3 points to close the polyline.": "PLINE: Wskaż co najmniej 3 punkty, aby zamknąć polilinię.",
   "PLINE: Click a point or enter coordinates, e.g. 10,20.": "PLINE: Kliknij punkt lub wpisz współrzędne, np. 10,20.",
+  "PLINE: Line mode is already on. Type C to close.": "PLINE: Tryb linii jest już włączony. Wpisz C, aby zamknąć.",
+  "PLINE: Line mode is already on. Click the next point.": "PLINE: Tryb linii jest już włączony. Kliknij następny punkt.",
+  "PLINE: Arc mode is already on. Type L for lines or C to close.": "PLINE: Tryb łuku jest już włączony. Wpisz L, aby rysować linie, lub C, aby zamknąć.",
+  "PLINE: Arc mode is already on. Type L for lines.": "PLINE: Tryb łuku jest już włączony. Wpisz L, aby rysować linie.",
   "M2P: Mid Between 2 Points — pick or type two points.": "M2P: Środek między 2 punktami — wskaż lub wpisz dwa punkty.",
   "FROM: Pick base point, then enter relative offset @dx,dy.": "FROM: Wskaż punkt bazowy, a następnie wpisz względne przesunięcie @dx,dy.",
   "ROTATE: Pick a different second point to define a direction.": "ROTATE: Wskaż inny drugi punkt, aby określić kierunek.",
@@ -5355,7 +5359,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Studio CAD wyłącznie 2D: natywne DWG/DXF/SVG/AI/wektorowe PDF, warstwy, bloki, wymiary i precyzyjne rysowanie 2D.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Upuść pliki .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / obrazy, wpisz dowolne polecenie CAD lub (LISP), otwórz Czat AI (AICHAT) albo naciśnij F1, aby otworzyć Pomoc z wyszukiwaniem.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Upuść pliki .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / obrazy, wpisz dowolne polecenie CAD, naciśnij F1, aby otworzyć Pomoc, albo otwórz Ustawienia (OPTIONS), aby włączyć lub wyłączyć funkcje podglądu.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Otwarto pusty rysunek {format} {file}.",
+  "NEW: Opened blank {format} drawing {file}.": "Otwarto pusty rysunek {format} {file}.",
   "Filter layers": "Filtruj warstwy",
   "Filter layers…": "Filtruj warstwy…",
   "Divide": "Podziel",
@@ -5673,5 +5677,12 @@
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Jeśli to rysunek, wyeksportuj go jako DXF, DWG, PDF lub SVG z programu, w którym powstał, a potem otwórz ten plik.",
   "Try again with a complete copy of the original.": "Spróbuj ponownie z kompletną kopią oryginału.",
   "More files: {v0}": "Więcej plików: {v0}",
-  "Show less": "Pokaż mniej"
+  "Show less": "Pokaż mniej",
+  "newDrawing.baseName": "Rysunek",
+  "openDuplicate.switched": "„{file}” jest już otwarty. Przełączono na jego kartę.",
+  "openDuplicate.switchedUnsaved": "„{file}” jest już otwarty z niezapisanymi zmianami. Przełączono na jego kartę.",
+  "openDuplicate.openCopy": "Otwórz drugą kopię",
+  "openDuplicate.differs": "„{file}” jest już otwarty, ale ten plik ma inną zawartość (inny plik o tej samej nazwie albo plik został zmieniony). Zostanie otwarty w nowej karcie: „{tab}”.",
+  "openDuplicate.unknown": "„{file}” jest już otwarty, ale Desk2D nie może ustalić, czy to ten sam plik. Zostanie otwarty w nowej karcie: „{tab}”.",
+  "Already open: {file}. Switched to its tab.": "Już otwarty: {file}. Przełączono na jego kartę."
 }

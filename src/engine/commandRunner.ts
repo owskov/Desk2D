@@ -6493,6 +6493,16 @@ function handleCommandInputInner(
     const verts = state.polyVerts ?? [];
     if (verts.length && ['A', 'ARC', 'L', 'LINE'].includes(upper)) {
       const mode = upper.startsWith('A') ? 'arc' : 'line';
+      // Asking for the mode PLINE is already in changes nothing: say so and name the key that does something.
+      if (mode === (state.mode === 'arc' ? 'arc' : 'line')) {
+        const close = verts.length >= 3;
+        return {
+          nextState: state,
+          logs: [mode === 'arc'
+            ? (close ? 'PLINE: Arc mode is already on. Type L for lines or C to close.' : 'PLINE: Arc mode is already on. Type L for lines.')
+            : (close ? 'PLINE: Line mode is already on. Type C to close.' : 'PLINE: Line mode is already on. Click the next point.')],
+        };
+      }
       return { nextState: { ...state, mode, ...polylineGuidance(verts.length, mode) } };
     }
     if (upper === 'U') {

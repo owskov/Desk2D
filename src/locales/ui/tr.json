@@ -4829,6 +4829,10 @@
   "MLINE: Wall width must be a positive number.": "MLINE: Duvar kalınlığı pozitif bir sayı olmalıdır.",
   "PLINE: Place at least 3 points to close the polyline.": "PLINE: Çoklu çizgiyi kapatmak için en az 3 nokta koyun.",
   "PLINE: Click a point or enter coordinates, e.g. 10,20.": "PLINE: Bir noktaya tıklayın veya koordinat girin, örn. 10,20.",
+  "PLINE: Line mode is already on. Type C to close.": "PLINE: Çizgi modu zaten açık. Kapatmak için C yazın.",
+  "PLINE: Line mode is already on. Click the next point.": "PLINE: Çizgi modu zaten açık. Sonraki noktaya tıklayın.",
+  "PLINE: Arc mode is already on. Type L for lines or C to close.": "PLINE: Yay modu zaten açık. Çizgiler için L, kapatmak için C yazın.",
+  "PLINE: Arc mode is already on. Type L for lines.": "PLINE: Yay modu zaten açık. Çizgiler için L yazın.",
   "M2P: Mid Between 2 Points — pick or type two points.": "M2P: 2 nokta arasındaki orta nokta — iki nokta seçin veya yazın.",
   "FROM: Pick base point, then enter relative offset @dx,dy.": "FROM: Taban noktasını seçin, ardından göreli öteleme @dx,dy girin.",
   "ROTATE: Pick a different second point to define a direction.": "ROTATE: Bir yön tanımlamak için farklı bir ikinci nokta seçin.",
@@ -5400,7 +5404,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Yalnızca 2D CAD stüdyosu: yerel DWG/DXF/SVG/AI/vektör PDF, katmanlar, bloklar, ölçüler ve hassas 2D çizim.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": ".DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / görüntü dosyalarını buraya bırakın, herhangi bir CAD komutu veya (LISP) yazın, YZ sohbetini (AICHAT) açın ya da aranabilir yardım için F1'e basın.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": ".DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / görüntü dosyalarını buraya bırakın, herhangi bir CAD komutu yazın, yardım için F1'e basın veya önizleme özelliklerini açıp kapatmak için Ayarlar'ı (OPTIONS) açın.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Boş {format} çizimi {file} açıldı.",
+  "NEW: Opened blank {format} drawing {file}.": "Boş {format} çizimi {file} açıldı.",
   "Filter layers": "Katmanları filtrele",
   "Filter layers…": "Katmanları filtrele…",
   "Divide": "Eşit böl",
@@ -5718,5 +5722,12 @@
   "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Bu bir çizimse, onu oluşturan programdan DXF, DWG, PDF veya SVG olarak dışa aktarın, ardından o dosyayı açın.",
   "Try again with a complete copy of the original.": "Orijinalin eksiksiz bir kopyasıyla yeniden deneyin.",
   "More files: {v0}": "Diğer dosyalar: {v0}",
-  "Show less": "Daha az göster"
+  "Show less": "Daha az göster",
+  "newDrawing.baseName": "Çizim",
+  "openDuplicate.switched": "\"{file}\" zaten açık. Sekmesine geçildi.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" kaydedilmemiş değişikliklerle zaten açık. Sekmesine geçildi.",
+  "openDuplicate.openCopy": "İkinci bir kopya aç",
+  "openDuplicate.differs": "\"{file}\" zaten açık, ancak bu dosyanın içeriği farklı (aynı adlı başka bir dosya veya dosya değişmiş). Yeni bir sekmede açılıyor: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" zaten açık, ancak Desk2D bunun aynı dosya olup olmadığını belirleyemiyor. Yeni bir sekmede açılıyor: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Zaten açık: {file}. Sekmesine geçildi."
 }
