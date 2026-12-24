@@ -247,6 +247,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   onRepairDoc,
 }) => {
   const { tr: __tr, trFmt: __trFmt, lang } = useUiI18n();
+  // The engine names unnamed parts "Part #3", "Disc #4" …; show the kind word in the user's language.
+  const showPartLabel = (label: string) =>
+    label.replace(/^(Part|Disc|Ellipse|Spline|Contour|Block) #/, (_m, kind: string) => `${__tr(kind, 'nestPart')} #`);
   // Settings kept for a remnant pick on the canvas come back once, for the same drawing only.
   const restoredRef = useRef<NestDialogDraft | null | undefined>(undefined);
   if (restoredRef.current === undefined) {
@@ -2594,7 +2597,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                               <input
                                 type="checkbox"
                                 checked={enabled}
-                                aria-label={`Include ${part.label}`}
+                                aria-label={__trFmt('Include {name}', { name: showPartLabel(part.label) })}
                                 onChange={(e) => {
                                   const on = e.target.checked;
                                   setPartEnabled((prev) => ({ ...prev, [part.id]: on }));
@@ -2611,9 +2614,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                               <div className="nest-part-cell">
                                 <PartMiniThumb part={part} colorIdx={colorIdx} decimals={svgDec} />
                                 <div className="nest-part-info">
-                                  <div className="nest-part-name" title={part.label}>
+                                  <div className="nest-part-name" title={showPartLabel(part.label)}>
                                     <span className="nest-part-idx">#{colorIdx + 1}</span>
-                                    {part.label}
+                                    {showPartLabel(part.label)}
                                   </div>
                                   <div className="nest-part-sub">
                                     <span>
@@ -2650,7 +2653,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                 type="text"
                                 inputMode="numeric"
                                 className="nest-cell-input"
-                                aria-label={`Quantity of ${part.label}`}
+                                aria-label={__trFmt('Quantity of {name}', { name: showPartLabel(part.label) })}
                                 value={qtyDisplay}
                                 onFocus={(e) => {
                                   setFocusedCell({ partId: part.id, col: 'qty' });
@@ -2709,7 +2712,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                 data-testid="nest-part-rot"
                                 data-row={rowIdx}
                                 className={`nest-cell-select ${rotOv !== 'auto' ? 'overridden' : ''}`}
-                                aria-label={`Rotation for ${part.label}`}
+                                aria-label={__trFmt('Rotation for {name}', { name: showPartLabel(part.label) })}
                                 value={rotOv}
                                 onFocus={() => setFocusedCell({ partId: part.id, col: 'rot' })}
                                 onChange={(e) =>
@@ -3058,7 +3061,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
               {hoveredPlacement && (
                 <div className="nest-hover-hud">
-                  <strong>{hoveredPlacement.partLabel}</strong>
+                  <strong>{showPartLabel(hoveredPlacement.partLabel)}</strong>
                   <span>
                     {hoveredPlacement.width.toFixed(dimPrec)} × {hoveredPlacement.height.toFixed(dimPrec)} {doc.settings.units}
                   </span>
