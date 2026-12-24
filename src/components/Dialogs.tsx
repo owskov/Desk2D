@@ -1870,10 +1870,10 @@ const HatchModal: React.FC<{
                 <option value="cylindrical">{tr("Cylindrical")}</option>
               </select>
             </label>
-            <label>{tr("Angle (°)")}<input type="number" step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} /></label>
+            <label>{tr("Angle (°)")}<NumberInput step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGAngle(0)} /></label>
             <label>{tr("Colour 1")}<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
             <label>{tr("Colour 2")}<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
-            <label>{tr("Opacity (%)")}<input type="number" min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} /></label>
+            <label>{tr("Opacity (%)")}<NumberInput min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGOpacity(0)} /></label>
           </div>
         </div>
       )}

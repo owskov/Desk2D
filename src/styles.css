@@ -1462,7 +1462,8 @@ body {
   width: 132px;
   min-width: 0;
 }
-.prop-row .pdf-page-controls input[type="number"] {
+.prop-row .pdf-page-controls input[type="number"],
+.prop-row .pdf-page-controls input[data-number-input] {
   width: 100%;
   min-width: 0;
 }
@@ -4380,6 +4381,7 @@ body {
   color: var(--text-dim);
 }
 .nest-inline-field input[type='number'],
+.nest-inline-field input[data-number-input],
 .nest-inline-field select {
   height: 26px;
   background: var(--bg-canvas);

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import { ContextFeedbackButton } from './ContextFeedback';
 import {
   CadDocument,
@@ -1964,9 +1965,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </label>
               <label className="nest-inline-field nest-num-field">
                 <span>W ({doc.settings.units})</span>
-                <input
+                <NumberInput
                   data-testid="nest-sheet-w"
-                  type="number"
                   min="0.001"
                   step={docStep}
                   value={sheetWStr}
@@ -1975,7 +1975,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     setPresetId('custom');
                     setSheetWStr(e.target.value);
                   }}
-                  onBlur={(e) => setSheetWStr(String(parsePositiveNum(e.currentTarget.value, camDefaults.sheetW)))}
+                  onDraftChange={(t) => {
+                    if (t.trim() !== '') return;
+                    sheetTouchedRef.current = true;
+                    setPresetId('custom');
+                    setSheetWStr('');
+                  }}
+                  onBlur={() => setSheetWStr((v) => String(parsePositiveNum(v, camDefaults.sheetW)))}
                 />
               </label>
               <button
@@ -1994,9 +2000,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </button>
               <label className="nest-inline-field nest-num-field">
                 <span>H ({doc.settings.units})</span>
-                <input
+                <NumberInput
                   data-testid="nest-sheet-h"
-                  type="number"
                   min="0.001"
                   step={docStep}
                   value={sheetHStr}
@@ -2005,7 +2010,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     setPresetId('custom');
                     setSheetHStr(e.target.value);
                   }}
-                  onBlur={(e) => setSheetHStr(String(parsePositiveNum(e.currentTarget.value, camDefaults.sheetH)))}
+                  onDraftChange={(t) => {
+                    if (t.trim() !== '') return;
+                    sheetTouchedRef.current = true;
+                    setPresetId('custom');
+                    setSheetHStr('');
+                  }}
+                  onBlur={() => setSheetHStr((v) => String(parsePositiveNum(v, camDefaults.sheetH)))}
                 />
               </label>
             </div>
@@ -2016,12 +2027,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <div className="nest-top-group">
               <label className="nest-inline-field nest-num-sm" title={__tr("Minimum gap between adjacent parts")}>
                 <span>{__tr("Gap")}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min="0"
                   step={gapStep}
                   value={spacingStr}
                   onChange={(e) => setSpacingStr(e.target.value)}
+                  onDraftChange={(t) => t.trim() === '' && setSpacingStr('')}
                   onBlur={() => setSpacingStr(String(partSpacing))}
                 />
               </label>
@@ -2030,23 +2041,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 title={remnantMode ? __tr("Clearance to the remnant outline and to every cut-out, measured square to each edge (also slanted and curved edges)") : __tr("Border clearance around outer edges of sheet")}
               >
                 <span>{__tr("Margin")}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min="0"
                   step={gapStep}
                   value={marginStr}
                   onChange={(e) => setMarginStr(e.target.value)}
+                  onDraftChange={(t) => t.trim() === '' && setMarginStr('')}
                   onBlur={() => setMarginStr(String(sheetMargin))}
                 />
               </label>
               <label className="nest-inline-field nest-num-sm" title={__tr("Extra laser/plasma/mill kerf allowance added to part gap")}>
                 <span>{__tr("Kerf")}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min="0"
                   step={gapStep}
                   value={kerfStr}
                   onChange={(e) => setKerfStr(e.target.value)}
+                  onDraftChange={(t) => t.trim() === '' && setKerfStr('')}
                   onBlur={() => setKerfStr(String(kerfAllowance))}
                 />
               </label>

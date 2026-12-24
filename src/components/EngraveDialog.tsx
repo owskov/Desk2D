@@ -32,6 +32,7 @@ import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
 import { takeLastEngravePlacement } from '../engine/engraveCommands';
 import { useUiI18n } from './UiLanguageContext';
+import { NumberInput } from './NumberInput';
 
 export interface EngraveResult {
   plan: EngravePlan;
@@ -489,6 +490,7 @@ const PresetRevision = React.createContext(0);
 /**
  * Settings input that commits on blur / Enter (or after an optional `debounceMs` pause) instead of on every
  * keystroke, so typing "10" never passes through an intermediate "1" while text rules still update live.
+ * `type="number"` renders NumberInput, so "12,5" and "12.5" commit 12.5 in every UI language.
  */
 const DraftInput = React.forwardRef<
   HTMLInputElement,
@@ -499,6 +501,8 @@ const DraftInput = React.forwardRef<
 >(function DraftInput({ value, onCommit, debounceMs, onBlur, onKeyDown, ...rest }, ref) {
   const revision = React.useContext(PresetRevision);
   const [edit, setEdit] = useState<{ text: string; value: string | number; revision: number } | null>(null);
+  // Mirrors `edit` at once: NumberInput reports a finished "12," just before its blur / Enter handler runs.
+  const editRef = useRef(edit);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onCommitRef = useRef(onCommit);
   onCommitRef.current = onCommit;
@@ -514,44 +518,71 @@ const DraftInput = React.forwardRef<
       timerRef.current = null;
     }
   }, [revision]);
-  const draft = edit?.revision === revision && edit.value === value ? edit.text : null;
+  const isNumber = rest.type === 'number';
+  const current = (e: typeof edit) => (e?.revision === revision && e.value === value ? e.text : null);
+  const draft = current(edit);
+  const setBoth = (next: typeof edit) => {
+    editRef.current = next;
+    setEdit(next);
+  };
   const commit = (textOverride?: string) => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    const nextText = textOverride ?? draft;
+    const nextText = textOverride ?? current(editRef.current);
     if (nextText === null) return;
     if (nextText !== String(value)) onCommitRef.current(nextText);
-    setEdit(null);
+    setBoth(null);
   };
+  const change = (nextText: string) => {
+    setBoth({ text: nextText, value, revision });
+    if (timerRef.current) clearTimeout(timerRef.current);
+    if (debounceMs && debounceMs > 0) {
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        // Keep an empty/incomplete numeric draft in the field while the user pauses mid-edit; blur/Enter reverts it.
+        if (isNumber && (nextText.trim() === '' || !Number.isFinite(Number(nextText)))) return;
+        if (nextText !== String(value)) onCommitRef.current(nextText);
+        setBoth(null);
+      }, debounceMs);
+    }
+  };
+  const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    commit();
+    onBlur?.(e);
+  };
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') commit();
+    onKeyDown?.(e);
+  };
+  if (isNumber) {
+    const { type: _type, min, max, step, ...others } = rest;
+    return (
+      <NumberInput
+        {...others}
+        // A loaded preset replaces a focused draft at once (NumberInput otherwise keeps the text being typed).
+        key={revision}
+        ref={ref}
+        min={min}
+        max={max}
+        step={step}
+        value={draft ?? String(value)}
+        onChange={(e) => change(e.target.value)}
+        onDraftChange={change}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+      />
+    );
+  }
   return (
     <input
       {...rest}
       ref={ref}
       value={draft ?? String(value)}
-      onChange={(e) => {
-        const nextText = e.target.value;
-        setEdit({ text: nextText, value, revision });
-        if (timerRef.current) clearTimeout(timerRef.current);
-        if (debounceMs && debounceMs > 0) {
-          timerRef.current = setTimeout(() => {
-            timerRef.current = null;
-            // Keep an empty/incomplete numeric draft in the field while the user pauses mid-edit; blur/Enter reverts it.
-            if (rest.type === 'number' && (nextText.trim() === '' || !Number.isFinite(Number(nextText)))) return;
-            if (nextText !== String(value)) onCommitRef.current(nextText);
-            setEdit(null);
-          }, debounceMs);
-        }
-      }}
-      onBlur={(e) => {
-        commit();
-        onBlur?.(e);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') commit();
-        onKeyDown?.(e);
-      }}
+      onChange={(e) => change(e.target.value)}
+      onBlur={handleBlur}
+      onKeyDown={handleKeyDown}
     />
   );
 });

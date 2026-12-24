@@ -23,6 +23,7 @@ import {
 } from '@core/index';
 import type { Point2D } from '@geom/index';
 import { SymbolSvgPreview } from './SymbolPreview';
+import { NumberInput } from './NumberInput';
 import './SuperHatchDialog.css';
 import { useUiI18n } from './UiLanguageContext';
 
@@ -346,12 +347,12 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             <div className="grid-2">
               <label>
                 {spacingLabel} {linked ? '' : 'along rows'} ({units})
-                <input type="number" data-testid="sh-spacing-x" min={0} step="any" value={spacingX} onChange={(e) => setSpacingX(Number(e.target.value))} />
+                <NumberInput data-testid="sh-spacing-x" min={0} step="any" value={spacingX} onChange={(e) => setSpacingX(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setSpacingX(0)} />
               </label>
               {!linked && (
                 <label>
                   {tr("Across rows (")}{units})
-                  <input type="number" min={0} step="any" value={spacingY} onChange={(e) => setSpacingY(Number(e.target.value))} />
+                  <NumberInput min={0} step="any" value={spacingY} onChange={(e) => setSpacingY(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setSpacingY(0)} />
                 </label>
               )}
             </div>
@@ -389,7 +390,7 @@ export const SuperHatchDialog: React.FC<SuperHatchDialogProps> = ({
             </label>
             <label>
               {tr("Rotation (°)")}
-              <input type="number" step={15} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} />
+              <NumberInput step={15} value={angleDeg} onChange={(e) => setAngleDeg(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setAngleDeg(0)} />
             </label>
             <label>
               {tr("At the edge")}

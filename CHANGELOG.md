@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Number fields read a decimal comma as a decimal point in every UI language. Typing or pasting 12,5 in Properties, SuperHatch, Block Attributes, CAM Studio, Engrave, AI → Laser, Laser Cleanup, 2D Nesting, Split Parts, Gradient or the BOM text height gave 125 without a word; it now gives 12.5, the same as 12.5. The fields still show a point, keep their arrow-key steps, Enter, Escape, Tab and empty-field behaviour, and no longer show the browser's spinner buttons. The command line is unchanged: 12,5 there is still the point (12,5), as in AutoCAD.
+
 ## [1.0.0-beta.37] - 2026-12-23
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.

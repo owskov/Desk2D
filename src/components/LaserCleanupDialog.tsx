@@ -30,6 +30,7 @@ import { readerUnitsMessage } from '../libs/dxf/unitsText';
 import { LC_STUDIO, laserCleanMessage, laserCountsSummary, laserRuleText, lcCount, lcText } from '../libs/laser/laserCleanText';
 import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
+import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 
 const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
@@ -678,19 +679,15 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             </label>
             <label title={tr("End points closer than this are treated as touching (mm). Kept geometry is never moved more than this.")}>
               {tr("tolerance")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short"
                 min={0}
                 max={1}
                 step={0.001}
-                defaultValue={profile.joinToleranceMm}
+                value={profile.joinToleranceMm}
                 key={`tol-${baseProfileId}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (e.target.value.trim() !== '' && Number.isFinite(v) && v >= 0 && v <= 1) patchProfile({ joinToleranceMm: v });
-                  else e.target.value = String(profile.joinToleranceMm);
+                onCommit={(v) => {
+                  if (v !== null && v >= 0 && v <= 1) patchProfile({ joinToleranceMm: v });
                 }}
               />{' '}
               mm
@@ -721,19 +718,16 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             </label>
             <label title={tr("CAD colour number (ACI) of the cut layer (7 = white/black, 1 = red, 3 = green, 5 = blue)")}>
               {tr("colour")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short"
                 min={1}
                 max={255}
                 data-testid="laser-out-color"
-                defaultValue={profile.output.colorAci}
+                value={profile.output.colorAci}
                 key={`aci-${baseProfileId}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Math.round(Number(e.target.value));
-                  if (v >= 1 && v <= 255) patchProfile({ output: { ...profile.output, colorAci: v } });
-                  else e.target.value = String(profile.output.colorAci);
+                onCommit={(v) => {
+                  const aci = v === null ? NaN : Math.round(v);
+                  if (aci >= 1 && aci <= 255) patchProfile({ output: { ...profile.output, colorAci: aci } });
                 }}
               />
             </label>
