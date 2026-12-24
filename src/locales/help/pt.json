@@ -185,6 +185,7 @@
         "Coordenadas relativas: preceda com @ (por exemplo, @50,25) para medir a partir do ponto anterior.",
         "Coordenadas polares: digite @distância<ângulo em graus no sentido anti-horário (por exemplo, @120<45).",
         "Entrada de distância direta: aponte o cursor ao longo de uma guia Orto ou Polar, digite um único número (por exemplo, 250) e pressione Enter.",
+        "Vírgula na linha de comandos: por predefinição, a vírgula separa x e y, por isso 12,5 é o ponto x=12, y=5 (escreva 12.5 para um número). Em Definições pode escolher Separador decimal (12,5): então 12,5 é um número e um ponto escreve-se 10,5;20. Na primeira vez que escrever 12,5 onde se espera um número, o Desk2D pergunta. @ e < funcionam com ambas as opções; scripts, LISP e comandos de IA leem sempre a vírgula como x,y.",
         "Use UCS para mover ou rotacionar a origem de coordenadas de trabalho em alas inclinadas ou subconjuntos rotacionados; clique no botão UCS na Barra de status para redefinir para WCS."
       ],
       "tips": [
@@ -304,7 +305,7 @@
         "UNION combina formas e INTERSECT mantém apenas a sobreposição entre elas. Inicie o comando e clique nas formas (ou selecione antes), depois pressione Enter.",
         "SUBTRACT corta furos: clique primeiro na forma base, depois nos furos e pressione Enter. Se a ordem gerar um resultado vazio, Subtract retorna à primeira etapa para que você selecione novamente.",
         "O botão Concluir informa o que acontece com as formas escolhidas. Ative \"Manter originais\" para adicionar o resultado preservando essas formas nesta operação. Cada nova operação começa com \"Substituir originais\".",
-        "SUPERHATCH (Inserir › Fills & Regions › SuperHatch) preenche uma área com itens: blocos do desenho, símbolos da biblioteca ou sua própria geometria (Sua própria geometria › Selecionar objetos na tela — um bloco é criado automaticamente).",
+        "SUPERHATCH (Inserir › Preenchimentos e regiões › SuperHatch) preenche uma área com itens: blocos do desenho, símbolos da biblioteca ou sua própria geometria (Sua própria geometria › Selecionar objetos na tela — um bloco é criado automaticamente).",
         "Escolha Junta (espaço entre itens) ou espaçamento de centro a centro em unidades do desenho, Grade / Amarração / Amarração ⅓, rotação e o comportamento na borda: cortar itens (revestimentos), apenas itens inteiros ou todos os itens cujo centro esteja dentro (plantas). Use Ctrl+clique em vários itens para misturá-los.",
         "Clique dentro das áreas no desenho: furos e ilhas ficam vazios, a prévia mostra o resultado antes e a linha de comando lista a contagem (inteiros + cortados) e a área — use \"Copiar lista de materiais\" na caixa de diálogo para colar em uma planilha.",
         "GRADIENT usa a mesma detecção de área que HATCH: o contorno tracejado mostra o que será preenchido, os furos são preservados e o preenchimento acompanha seu contorno quando a forma é editada. Cores e ângulo ficam na aba Gradiente das configurações de Hachura e Gradiente.",
@@ -796,7 +797,7 @@
       ],
       "tips": [
         "Se um arquivo continuar abrindo em outro programa, o Windows exige sua confirmação: clique em Abrir Configurações do Windows, escolha Desk2D para esse tipo de arquivo e clique em Definir padrão.",
-        "As estatísticas anônimas de atualização (SO, versão, país — nunca desenhos ou IP) ficam em uma caixa de seleção separada e opcional; as atualizações automáticas funcionam sem elas.",
+        "As estatísticas anônimas de atualização (SO, versão, país, região e fuso horário — nunca desenhos ou endereço IP) ficam em uma caixa de seleção separada e opcional; as atualizações automáticas funcionam sem elas.",
         "Versão do instalador: para devolver um tipo de arquivo ao programa anterior, desmarque-o e clique em Aplicar alterações. Se você escolheu o Desk2D para ele nas Configurações do Windows, altere-o lá (Aplicativos padrão -> Definir um padrão para um tipo de arquivo)."
       ]
     },
@@ -840,7 +841,7 @@
     },
     "sketch-dimensions": {
       "title": "Cotas de esboço: desenhe à mão livre e cote depois (SKETCHDIM)",
-      "summary": "Desenhe um contorno aproximado, clique em um lado, posicione a cota e digite o comprimento: a cota controla a geometria. Cotas controladas aparecem entre parênteses.",
+      "summary": "Desenhe um contorno aproximado, clique em um lado, um círculo, um arco ou duas linhas, posicione a cota e digite o valor: a cota controla a geometria. Cotas controladas aparecem entre parênteses.",
       "keywords": [
         "esboço",
         "cota de esboço",
@@ -851,18 +852,24 @@
         "inventor",
         "paramétrico",
         "comprimento",
+        "raio",
+        "diâmetro",
+        "ângulo",
         "referência"
       ],
       "steps": [
         "Ative Mostrar recursos de prévia / experimentais nas Configurações, abra a guia Paramétrico e clique em Cota esboço (ou digite SKETCHDIM).",
-        "Desenhe primeiro a forma de modo aproximado com LINE, PLINE ou RECTANG. As medidas não precisam estar certas.",
-        "Clique em uma linha ou em um lado reto de polilinha. Uma cota acompanha o cursor: clique onde ficará a linha de cota (o OSNAP funciona). Alinhada, Horizontal e Vertical na linha de comando mudam o que é medido.",
-        "Digite o comprimento na caixa da cota e pressione Enter: a geometria muda na hora. Enter sem um novo valor mantém o comprimento atual. Esc cancela a cota em andamento.",
-        "Clique duas vezes em uma cota depois para digitar um novo valor. Ctrl+Z desfaz uma cota ou uma alteração de cada vez.",
-        "Quando outras regras já fixam um comprimento, a cota é controlada: aparece entre parênteses e apenas informa o comprimento. Selecione uma cota e pressione Delete para removê-la junto com sua regra."
+        "Desenhe primeiro a forma de modo aproximado com LINE, PLINE, RECTANG, CIRCLE ou ARC. As medidas não precisam estar certas.",
+        "Comprimento: clique em uma linha ou em um lado reto de polilinha. Uma cota acompanha o cursor: clique onde ficará a linha de cota (o OSNAP funciona). Alinhada, Horizontal e Vertical na linha de comando mudam o que é medido.",
+        "Raio ou diâmetro: clique em um círculo, um arco ou um trecho curvo de polilinha. Clique onde ficará a cota. Raio e Diâmetro na linha de comando alternam entre R e Ø.",
+        "Ângulo: clique em uma linha e depois em uma segunda linha ou lado reto que não seja paralelo. Mova o mouse para dentro do ângulo desejado (a cota mostra qual) e clique para posicioná-la.",
+        "Digite o valor na caixa da cota e pressione Enter: a geometria muda na hora. Tanto 12,5 quanto 12.5 funcionam. Enter sem um novo valor mantém o valor atual. Esc na caixa volta para que você possa clicar em outro objeto; um segundo Esc encerra a ferramenta.",
+        "Se outras cotas ou regras atrapalharem, a caixa as nomeia em palavras simples e as destaca em vermelho no desenho. Altere ou exclua primeiro essa, ou clique em Adicionar como controlada para manter a nova cota entre parênteses.",
+        "Clique duas vezes em uma cota depois para digitar um novo valor. Ctrl+Z desfaz uma cota ou uma alteração de cada vez. Selecione uma cota e pressione Delete para removê-la junto com sua regra."
       ],
       "tips": [
-        "Selecione uma linha antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione uma polilinha para escolher apenas os lados dela.",
+        "Selecione uma linha, um círculo ou um arco antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione duas linhas para cotar o ângulo entre elas. Selecione uma polilinha para escolher apenas seus lados e arcos.",
+        "Um raio em um trecho curvo de polilinha mantém a curvatura do trecho: as duas extremidades se movem para que o arco tenha o novo raio.",
         "Arquivos DWG e DXF recebem a geometria calculada e as cotas como cotas comuns. As regras de controle são salvas no .f2d."
       ]
     },

@@ -1166,7 +1166,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 )}
               </div>
               <div className="ribbon-group-title">
-                {feat('symbol_library') ? (da ? 'Blokke og symboler' : 'Blocks & Symbols') : (da ? 'Blokke' : 'Blocks')} ({Object.keys(doc.blocks).length})
+                {feat('symbol_library') ? tr('Blocks & Symbols', 'ribbonGroup') : tr('Blocks')} ({Object.keys(doc.blocks).length})
               </div>
             </div>
             <div className="ribbon-group">
@@ -1190,7 +1190,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('regions_boolean_curves') ? (da ? 'Fyld og regioner' : 'Fills & Regions') : (da ? 'Fyld og grænser' : 'Fills & Boundaries')}
+                {tr(feat('regions_boolean_curves') ? 'Fills & Regions' : 'Fills & Boundaries', 'ribbonGroup')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1238,11 +1238,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {da ? [feat('advanced_blocks_xref') && 'Xref', feat('ai_laser_studio') ? 'PDF/AI' : 'PDF',
-                  !feat('advanced_blocks_xref') && 'billede', 'sporing og emner'].filter(Boolean).join(', ')
-                  : feat('advanced_blocks_xref')
+                {tr(feat('advanced_blocks_xref')
                   ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
-                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts')}
+                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
               </div>
             </div>
           </>
@@ -1272,7 +1270,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_annotate_gdt') ? (da ? 'Tekst, tabeller og GD&T' : 'Text, Tables & GD&T') : (da ? 'Tekst og henvisninger' : 'Text & Leaders')}
+                {tr(feat('advanced_annotate_gdt') ? 'Text, Tables & GD&T' : 'Text & Leaders', 'ribbonGroup')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1360,7 +1358,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? (da ? 'Stile og kontrol' : 'Styles & QA') : (da ? 'Tekstsøgning' : 'Text Search')}
+                {tr(feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search', 'ribbonGroup')}
               </div>
             </div>
             {feat('symbol_library') && (
@@ -1498,8 +1496,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="DIMALIGNED"
                     large
                     desc={L(
-                      'Click a line or polyline edge, place the dimension and type the length: the geometry follows. Double-click the dimension later to change it.',
-                      'Klik på en linje eller polylinjekant, placér målet, og skriv længden: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
+                      'Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.',
+                      'Klik på en linje, polylinjekant, cirkel eller bue (eller to linjer for en vinkel), placér målet, og skriv værdien: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
                     )}
                   />
                 )}

@@ -131,6 +131,12 @@ function remnantProblemText(
   }
 }
 
+/** "2500 × 1250 mm (Euro Metal)": the size stays, the name in brackets is shown in the UI language (tekstfejl-samlekort-2). */
+export function sheetPresetLabel(label: string, tr: (text: string, ctx?: string) => string): string {
+  const m = /^(.+) \((.+)\)$/.exec(label);
+  return m ? `${m[1]} (${tr(m[2], 'nestPreset')})` : label;
+}
+
 const PALETTE_COUNT = 10;
 
 interface ImportNotice {
@@ -1173,7 +1179,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   sheets: relabeledResult.sheetsUsed,
                   pct: relabeledResult.utilizationPct.toFixed(1),
                   ms: relabeledResult.durationMs,
-                  engine: usedWorker ? ' · Worker' : '',
+                  engine: usedWorker ? ` · ${__tr('in background', 'nestEngine')}` : '',
                 },
               )}${fillNote}${budgetNote}.`
             : __trFmt('0 parts placed — check sheet size vs part dimensions ({count} oversized).', {
@@ -2040,7 +2046,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 >
                   {presets.map((pr) => (
                     <option key={pr.id} value={pr.id}>
-                      {pr.label}
+                      {sheetPresetLabel(pr.label, __tr)}
                     </option>
                   ))}
                   <option value="custom">{__tr("Custom Size")}</option>
@@ -2943,7 +2949,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <span className="nest-kpi-label">{__tr("Solver")}</span>
                 <strong className="nest-kpi-val mono">
                   {busy
-                    ? __tr('Running…')
+                    ? __tr('Running…', 'nest')
                     : previewInvalidReason === 'error'
                       ? __tr('Failed', 'tekstfejl')
                       : previewInvalidReason === 'cancelled'

@@ -553,7 +553,8 @@ export function anchorsForConstraints(
     } else {
       let index = c.pointIndices?.[0] ?? 0;
       if (c.kind === 'radius' || c.kind === 'diameter') {
-        index = 2;
+        // A circle / arc keeps its centre; a curved polyline segment keeps its first vertex.
+        index = entitiesById.get(first)?.type === 'polyline' ? (c.pointIndices?.[0] ?? 0) : 2;
       } else if (!second && (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist')) {
         // A legacy stored index can differ from the actual first point of the dimension.
         const entity = entitiesById.get(first);

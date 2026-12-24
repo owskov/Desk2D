@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { trFmt, trUi, type AppLanguage } from '../libs/core/i18n';
+import { trUi, type AppLanguage } from '../libs/core/i18n';
 
 // Parser exceptions can contain fragments of a private drawing. Only expose known categories.
 export function drawingFailure(name: string, error: unknown) {
@@ -33,45 +32,4 @@ export function failureReason({ reason }: Failure, lang: AppLanguage) {
     structure: trUi('The contents do not match the expected format.', lang),
     read: trUi('Desk2D could not read the file.', lang),
   }[reason];
-}
-
-export function DrawingOpenNotice({ failures, lang, close, report }: {
-  failures: Failure[];
-  lang: AppLanguage;
-  close: () => void;
-  report: () => void;
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const first = failures[0];
-  const reason = failures.length > 1 ? '' : failureReason(first, lang) + ' ';
-  const title = failures.length === 1
-    ? trFmt('Could not open “{v0}”', { v0: first.name }, lang)
-    : trFmt('Could not open {v0} files', { v0: failures.length }, lang);
-  const drawing = failures.some(f => !f.template), template = failures.some(f => f.template);
-  const check = drawing && template
-    ? trUi('Check that you selected a Desk2D drawing (.f2d) or a template (.f2dt or .dwt).', lang)
-    : drawing ? trUi('Check that you selected a Desk2D drawing (.f2d).', lang)
-      : trUi('Check that you selected a template (.f2dt or .dwt).', lang);
-  return (
-    <div className="drawing-open-notice sw-update-banner" data-testid="drawing-open-notice">
-      <div role="alert" className="sw-update-banner__text">
-        <strong>{title}</strong>
-        <div>{reason}{check} {trUi('Try again with a complete copy of the original. You can keep working in your open tabs.', lang)}</div>
-      </div>
-      <div className="sw-update-banner__actions">
-        <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" onClick={close}>
-          {trUi('Dismiss', lang)}
-        </button>
-        <button type="button" className="sw-update-banner__btn" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          {trUi('Technical details', lang)}
-        </button>
-        <button type="button" className="sw-update-banner__btn" onClick={report}>
-          {trUi('Review error report…', lang)}
-        </button>
-      </div>
-      {(expanded || failures.length > 1) && <ul>
-        {failures.map((f, i) => <li key={i}><bdi>{f.name}</bdi>{expanded && ' — ' + technicalDetail(f, lang)}</li>)}
-      </ul>}
-    </div>
-  );
 }

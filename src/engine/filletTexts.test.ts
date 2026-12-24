@@ -104,7 +104,8 @@ describe('FILLET radius prompt', () => {
 
   it.each(['abc', '-5', '-2,5', '1,000', '25,5,1', '25, 5', '@10,0', 'LINE'])('explains a valid radius after %s', input => {
     const res = handleCommandInput(radius, input, doc, null, 0.5);
-    expect(res.nextState).toBe(radius);
+    // The step is unchanged; bank-f-049 #3 also shows the hint on the canvas instruction.
+    expect(res.nextState).toEqual({ ...radius, notice: HINT });
     expect(res.docPatch).toBeUndefined();
     expect(res.logs).toEqual([HINT]);
   });

@@ -102,6 +102,29 @@ export default {
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return 'Chip names "Zero-length objects (1)"; the check says so and highlights it; back restores A4, 1:2 and the edited title';
       });
+
+      await recordStep('Back on another drawing never brings this drawing\'s choices', 'Plot PDF › item › new tab › ‹ Back to PDF dialog', 'Dialog → tool panel → other tab → dialog', async () => {
+        await openPlot();
+        await scaleBox().fill('1:2');
+        await titleBox().fill('FLANGE K3 REV C');
+        await page.getByTestId('plot-precheck-item-zeroLength').click();
+        await page.getByTestId('preflight-back-to-plot').waitFor({ state: 'visible', timeout: 4000 });
+        await page.locator('.cad-doc-tabs-actions .doc-tab-add').first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName !== 'Flange K3', null, { timeout: 5000 });
+        await waitRaf(page);
+        const back = page.getByTestId('preflight-back-to-plot');
+        assert.ok(await back.isVisible(), 'The check closed when another drawing became active');
+        await back.click();
+        await waitRaf(page);
+        await scaleBox().waitFor({ state: 'visible', timeout: 4000 });
+        assert.notEqual(await titleBox().inputValue(), 'FLANGE K3 REV C', 'Back on the new drawing restored the flange drawing\'s title');
+        assert.notEqual(await scaleBox().inputValue(), '1:2', 'Back on the new drawing restored the flange drawing\'s scale');
+        assert.notEqual((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).activeTabName, 'Flange K3', 'The PDF dialog switched back to the flange drawing');
+        await page.keyboard.press('Escape');
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return 'Check opened on Flange K3, new tab, back: the PDF dialog opens fresh for the new drawing (no REV C title, no 1:2)';
+      });
     } finally {
       await context.close();
     }

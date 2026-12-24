@@ -56,6 +56,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'SAVEALL: Saved Desk2D drawings.zip',
     'SAVEALL: Download started for Desk2D drawings.zip',
     'SAVEAS cancelled. The drawing was closed.',
+    'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
     'Save error (Plan.dwg): Could not write file.',
     'DWGOUT: Cancelled — "Plan" has 2 hidden object(s).',
     'WBLOCK: Cancelled — "Plan" has 1 hidden object(s).',
@@ -135,19 +136,22 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'ENGRAVE: Click inside the part to place "2" (R = rotate +90°, Esc = cancel).',
     'SPLITPARTS: Active drawing cleanup requires Model Space with no active Trace overlay.',
     // Lines of features that came into the shared version alongside this card (integration udvikling-opstart-01):
-    // Academy Mode, Sketch Dim, AI script help and the nesting remnant. Their translation is those features' work.
+    // Academy Mode and AI script help (team/380). Sketch Dim and the nesting remnant are checked (tekstfejl-samlekort-2).
     'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
     // academy-visning (333): the OFF line names the way back.
     'Academy Mode OFF. Turn it on again in View → Academy.',
     'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
     'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
-    'SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.',
     'Opened AI script help in Scripts & Macros. Describe the task; nothing runs until you click Run.',
-    'NESTREMNANT: Cancelled — back to the Nesting Studio.',
-    'NESTREMNANT: Switch to Model Space to pick a remnant outline.',
   ]);
   // Lines the scan cannot fill in (a nested template or a value that must be a command or a noun), with real examples.
   const DYNAMIC: Record<string, string[]> = {
+    // tekstfejl-samlekort-2: the singular/plural choices give each combination; all are the one AIIMPORT summary line.
+    ...Object.fromEntries(['artboard', 'artboards'].flatMap((a) => ['vector2', 'vectors2'].flatMap((v) => ['text2', 'texts2'].map((t) => [
+      `AIIMPORT: Imported "2" [2] (2 ${a}, 2 ${v}, 2 ${t}).`, [
+        'AIIMPORT: Imported "logo.ai" [PDF-compatible .ai] (1 artboard, 40 vectors, 3 texts).',
+        'AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboards, 40 vectors (2 circles, 1 arc), 1 text — 2 layers: Cut, Engrave).'],
+    ])))),
     'Download started for ': ['Download started for “Plan.dwg”.'],
     'IMPORTREDLINES: Not imported — "2" belongs to 2.': ['IMPORTREDLINES: Not imported — "notes.json" belongs to another drawing.',
       'IMPORTREDLINES: Not imported — "notes.json" belongs to "Office".'],
@@ -186,9 +190,6 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'SAVEAS: 2 "2" (2 bytes).': ['SAVEAS: Saved "Plan.dwg" (20480 bytes).', 'SAVEAS: Download started for "Plan.dwg" (20480 bytes).'],
     'EXPORTALLPDF: Exported 2 2 to "2" (2 bytes).': ['EXPORTALLPDF: Exported 3 sheet(s) to "sheets.pdf" (5000 bytes).'],
     'BATCHEXPORT: Exported 2 2 to "2" (2 bytes).': ['BATCHEXPORT: Exported 1 drawing(s) to "batch.zip" (5000 bytes).'],
-    'AIIMPORT: Imported "2" [2] (2 artboard(s), 2 vectors2, 2 texts2).': [
-      'AIIMPORT: Imported "logo.ai" [PDF-compatible .ai] (1 artboard(s), 40 vectors, 3 texts).',
-      'AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboard(s), 40 vectors (2 circles, 1 arc), 1 texts — 2 layer(s): Cut, Engrave).'],
     'XATTACH: Loaded "2" (2 objects). 2': ['XATTACH: Loaded "site.dxf" (12 objects). Specify insertion point:'],
     'PLACEBLOCK: Done (2 placed)2.': ['PLACEBLOCK: Done (3 placed).', 'PLACEBLOCK: Done (1 placed) — starting LINE.'],
     '2: Finished — starting 2.': ['ROOMTAG: Finished — starting LINE.'],
@@ -220,7 +221,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     expect(appLines()).toEqual(expect.arrayContaining([
       // The PURGE "Found …" line is built by purgeFoundText since it got singular and plural; purgeHistoryLine shows it.
       'SHAREVIEWER: Saved "2_review.html" on this computer (nothing is uploaded).',
-      'Exported viewport snapshot "2.png".', 'BEDIT: Deleted block "2" and 2 model insertion(s).',
+      'Exported viewport snapshot "2.png".', 'BEDIT: Deleted block "2" and 2 model insertions.',
     ]));
     expect(appLines().length).toBeGreaterThanOrEqual(130);
   });
@@ -271,7 +272,7 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     // As App.tsx's downloadText: the app.history key, with the English text as fallback.
     const { formatUi, tUi } = await import('./i18n');
     const trFmt = (english: string, vars: { name: string }, lang: AppLanguage) => formatUi(tUi('app.history::' + english, lang, english), vars);
-    const keys = ['Did “{name}” finish downloading? Confirm to clear the *.',
+    const keys = ['Has “{name}” finished downloading? Click Download verified to remove the * from the tab.',
       'Check that “{name}” finished downloading and is in your folder before closing.'];
     for (const lang of OTHER_LANGS) {
       for (const key of keys) {
@@ -280,7 +281,7 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
         expect(shown, `${lang}: ${key}`).not.toBe(trFmt(key, { name: 'Plan.dwg' }, 'en'));
       }
     }
-    expect(trFmt(keys[0], { name: 'Plan.dwg' }, 'da')).toBe('Er “Plan.dwg” hentet? Bekræft for at fjerne stjernen *.');
+    expect(trFmt(keys[0], { name: 'Plan.dwg' }, 'da')).toBe('Er “Plan.dwg” hentet? Klik på Filen er hentet for at fjerne * fra fanen.');
     expect(trFmt(keys[1], { name: 'Plan.dwg' }, 'en')).toBe('Check that “Plan.dwg” finished downloading and is in your folder before closing.');
   });
 });

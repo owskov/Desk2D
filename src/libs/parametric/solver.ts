@@ -9,6 +9,7 @@ import {
 } from '../geom/index';
 import { evalParamExpr, resolveParameters } from './expressions';
 import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
+import { bulgeRadiusPerChord, polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 export interface SolveResult {
   doc: CadDocument;
@@ -951,6 +952,21 @@ function compile(c: ParametricConstraint, entities: Map<string, CadEntity>, fixe
         return len(correction);
       }
       case 'radius': case 'diameter': {
+        if (a.type === 'polyline' && !b) {
+          // A curved polyline segment keeps its included angle: the radius follows the chord (bulgeSegment.ts).
+          const start = polylineSegmentStart(a, ia, ib);
+          const bulge = polylineSegmentBulge(a, ia, ib);
+          if (start < 0 || !bulge || n <= 0) return Infinity;
+          const end = polylineSegmentEnd(a, start);
+          const p = point(a, start), q = point(a, end);
+          if (!p || !q) return Infinity;
+          const v = sub(q, p);
+          const chord = len(v);
+          if (chord <= 1e-12) return Infinity;
+          const perChord = bulgeRadiusPerChord(bulge) * (c.kind === 'diameter' ? 2 : 1);
+          adjustPoints(start, end, scale(unit(v), n / perChord - chord));
+          return Math.abs(chord * perChord - n);
+        }
         if (!round(a) || n < 0) return Infinity;
         const factor = c.kind === 'diameter' ? 2 : 1;
         if (put !== measure && !lockA) put({ ...a, radius: n / factor });

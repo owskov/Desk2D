@@ -184,6 +184,7 @@
         "Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.",
         "Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).",
         "Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.",
+        "Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.",
         "Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS."
       ],
       "tips": [
@@ -772,7 +773,7 @@
       ],
       "tips": [
         "If a file still opens in another program, Windows wants you to confirm the change: click Open Windows Settings, choose Desk2D for that file type, then Set default.",
-        "Anonymous update statistics (OS, version, country — never drawings or IP) are a separate, optional checkbox; automatic updates work without them.",
+        "Anonymous update statistics (OS, version, country, region and time zone — never drawings or IP address) are a separate, optional checkbox; automatic updates work without them.",
         "Installer version: to switch a file type back, untick it and click Apply changes: it goes back to the program it used before. If you picked Desk2D for it in Windows Settings, change it there instead (Default apps -> Set a default for a file type)."
       ]
     },
@@ -815,7 +816,7 @@
     },
     "sketch-dimensions": {
       "title": "Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)",
-      "summary": "Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.",
+      "summary": "Draw a rough outline, then click an edge, a circle, an arc or two lines, place the dimension and type the value: the dimension drives the geometry. Driven dimensions are shown in parentheses.",
       "keywords": [
         "sketch",
         "sketchdim",
@@ -825,18 +826,24 @@
         "inventor",
         "parametric",
         "length",
+        "radius",
+        "diameter",
+        "angle",
         "reference"
       ],
       "steps": [
         "Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).",
-        "Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.",
-        "Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.",
-        "Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.",
-        "Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.",
-        "When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule."
+        "Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.",
+        "Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.",
+        "Radius or diameter: click a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.",
+        "Angle: click a line, then a second line or straight edge that is not parallel. Move the mouse into the angle you want (the dimension shows which one) and click to place it.",
+        "Type the value in the box in the dimension and press Enter: the geometry changes at once. Both 12,5 and 12.5 work. Enter without a new value keeps the current value. Esc in the box goes back so you can click another object; Esc again ends the tool.",
+        "If other dimensions or rules are in the way, the box names them in plain words and outlines them in red on the drawing. Change or delete that one first, or click Add as driven to keep the new dimension in parentheses.",
+        "Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule."
       ],
       "tips": [
-        "Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.",
+        "Select one line, circle or arc before you click Sketch Dim to go straight to placing its dimension. Select two lines to dimension the angle between them. Select one polyline to pick only its edges and arcs.",
+        "A radius on a curved polyline segment keeps the segment's bend: the two end points move so the arc gets the new radius.",
         "DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d."
       ]
     },
