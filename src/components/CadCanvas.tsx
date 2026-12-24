@@ -97,7 +97,7 @@ import {
   scaleFactorFromDrag,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
-import { normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
+import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -2699,10 +2699,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitDynInput = (suppressConstraints = false) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
-    // "Comma on the command line" (#252): a comma typed here without an angle is sent as typed, so it gives the same
-    // result, the same one-time question and the same history note as on the command line, with the same choice.
-    if (dynDist.trim().includes(',') && !dynAng.trim()) {
-      onCommandInput(dynDist.trim(), suppressConstraints || ctrlHeld ? { suppressConstraints: true } : undefined);
+    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
+    const commaText = cursorCommaText(activeCommand, dynDist, dynAng);
+    if (commaText !== null) {
+      onCommandInput(commaText, suppressConstraints || ctrlHeld ? { suppressConstraints: true } : undefined);
       setDynDist('');
       setDynAng('');
       setDynFieldFocused(null);

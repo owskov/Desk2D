@@ -242,7 +242,26 @@ export default {
         await typeCli('100,100');
         await typeCli('12.5');
         assert(near((await circles())[2]?.radius, 12.5), '12.5 is always the number');
-        return 'Settings switched to x,y; 12,5 gave the point with a history note in both the command line and DYN; 12.5 gave 12.5';
+        // ROTATE's only field at the cursor is the angle: 12,5 there is the point (12,5) too, as on the command line.
+        await fresh();
+        for (const t of ['LINE', '0;0', '10;0', '']) await submitCli(page, t);
+        await cli.click();
+        await page.keyboard.press('Control+a');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length >= 1, null, { timeout: 3000 });
+        await submitCli(page, 'ROTATE');
+        const o = await worldToPagePoint(page, 0, 0);
+        await page.mouse.click(o.x, o.y);
+        await page.mouse.move(o.x + 80, o.y - 20);
+        await waitRaf(page);
+        await page.locator('body').evaluate(() => (document.activeElement instanceof HTMLElement) && document.activeElement.blur());
+        await page.keyboard.type('12,5');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        const rl = (await lines())[0];
+        const want = Math.atan2(5, 12);
+        assert(rl && near(rl.p2.x, 10 * Math.cos(want), 1e-3) && near(rl.p2.y, 10 * Math.sin(want), 1e-3), `ROTATE 12,5 at the cursor with x,y must turn towards (12,5), got ${JSON.stringify(rl?.p2)}`);
+        assert(await logsHave(/12,5 was read as the point \(12, 5\)/), 'History must say ROTATE 12,5 at the cursor was read as a point');
+        return 'Settings switched to x,y; 12,5 gave the point with a history note on the command line, in DYN and in the ROTATE angle field; 12.5 gave 12.5';
       });
 
       await recordStep('Settings, nothing chosen yet', 'Fresh profile > paste 12,5 at a radius > Esc > Settings > pick Separates x and y > Save', 'A pasted value asks like typed; not chosen yet is shown; picking saves', async () => {
