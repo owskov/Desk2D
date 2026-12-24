@@ -361,6 +361,7 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^Pasted (\d+) object\(s\) into active Trace\.$/, 'Pasted {count} object(s) into active Trace.', ['count']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
+  [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
   [/^ARRAY \(Rectangular\): Created (\d+) associative copies \((\d+)×(\d+)\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
     'ARRAY (Rectangular): Created {count} associative copies ({rows}×{cols}). Edit live with ARRAYEDIT (AE).', ['count', 'rows', 'cols']],
   [/^ARRAY \(Polar\): Created (\d+) associative copies \((\d+) total items over (-?\d+(?:\.\d+)?)°\)\. Edit live with ARRAYEDIT \(AE\)\.$/,
@@ -996,7 +997,7 @@ export function danishHistoryLine(line: string): string {
     .replace(/^POLYGON created \((\d+) sides, R=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, R=$2).')
     .replace(/^POLYGON \(Edge\) created \((\d+) sides, edge=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, kantlængde $2).');
   if (line.startsWith('OFFSET: ')) return line.replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.');
-  if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Åbnede en tom $1-tegning $2.');
+  if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));
   if (line.startsWith('Desk2D v')) return line.replace(/^(Desk2D v\S+) — Strictly 2D CAD Studio: .+$/, '$1 — 2D CAD med lag, blokke, målsætning og præcisionstegning.');
