@@ -99,7 +99,7 @@ for (const n of counts) {
   add(`move all ${n}`, (l) => cam.camMoveAllBordersText(n, l), (l) => pick(l,
     `Move all ${n} to DEFPOINTS (never cut)`, `Flyt alle ${n} til DEFPOINTS (skæres aldrig)`));
   add(`reference layer ${n}`, (l) => cam.camReferenceLayerText(n, '0', l), (l) => pick(l,
-    `${n} closed outline${n === 1 ? '' : 's'} on layer 0`, `${n} lukkede omrids på laget 0`));
+    `${n} closed outline${n === 1 ? '' : 's'} on layer 0`, `${n} ${n === 1 ? 'lukket' : 'lukkede'} omrids på laget 0`));
   add(`hidden kerf ${n}`, (l) => cam.camHiddenKerfText(n, 'CAM_KERF', l), (l) => pick(l,
     (n === 1 ? '1 kerf toolpath is on a hidden CAM_KERF layer and is ignored — show the layer to use it.'
       : `${n} kerf toolpaths are on a hidden CAM_KERF layer and are ignored — show the layer to use them.`),
@@ -179,9 +179,9 @@ add('make kerf', (l) => cam.camMakeKerfForBitText(toolDiaDoc, units, l), (l) => 
 const k = (key: string, vars: Record<string, string | number>) => (l: AppLanguage) => trFmt(key, vars, l);
 add('dwg kept', k('Desk2D reopens {v0} saved viewports from the {v1} file. Other CAD programs show the sheets from this file without these viewports.', { v0: 2, v1: '.dwt' }), (l) => pick(l,
   'Desk2D reopens 2 saved viewports from the .dwt file. Other CAD programs show the sheets from this file without these viewports.',
-  'Desk2D genåbner 2 gemte viewports fra .dwt-filen. Andre CAD-programmer viser arkene fra denne fil uden disse viewports.'));
+  'Desk2D genåbner 2 gemte visningsvinduer fra .dwt-filen. Andre CAD-programmer viser arkene fra denne fil uden disse visningsvinduer.'));
 add('dwg limits', k('Viewport export limits: {v0} omitted, {v1} saved without layer settings.', { v0: 1, v1: 3 }), (l) => pick(l,
-  'Viewport export limits: 1 omitted, 3 saved without layer settings.', 'Grænser for viewport-eksport: 1 udeladt, 3 gemt uden lagindstillinger.'));
+  'Viewport export limits: 1 omitted, 3 saved without layer settings.', 'Grænser for eksport af visningsvinduer: 1 udeladt, 3 gemt uden lagindstillinger.'));
 add('dwg simplified', k('Written as basic geometry: {v0}.', { v0: 'SPLINE × 2' }), (l) => pick(l, 'Written as basic geometry: SPLINE × 2.', 'Skrevet som grundgeometri: SPLINE × 2.'));
 add('dwg skipped', k('Omitted objects: {v0}.', { v0: 'IMAGE × 1' }), (l) => pick(l, 'Omitted objects: IMAGE × 1.', 'Udeladte objekter: IMAGE × 1.'));
 add('dwg block meta', k('Desk2D block settings omitted: {v0}.', { v0: 'A, B' }), (l) => pick(l, 'Desk2D block settings omitted: A, B.', 'Desk2D-blokindstillinger udeladt: A, B.'));
@@ -196,7 +196,7 @@ for (const n of counts) {
     ? '{v0} hidden object in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.'
     : '{v0} hidden objects in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.', { v0: n }), (l) => pick(l,
     `${n} hidden object${n === 1 ? '' : 's'} in Model Space. You will choose whether to show all objects or export visible objects only before writing the DWG.`,
-    `${n} skjult${n === 1 ? ' objekt' : 'e objekter'} i Model Space. Du vælger, om alle objekter skal vises, eller om kun synlige objekter skal eksporteres, før DWG-filen skrives.`));
+    `${n} skjult${n === 1 ? ' objekt' : 'e objekter'} i Modelrum. Du vælger, om alle objekter skal vises, eller om kun synlige objekter skal eksporteres, før DWG-filen skrives.`));
   add(`locked layer ${n}`, k('{v0} selected object(s) are on a locked layer.', { v0: n }), (l) => pick(l,
     `${n} selected object(s) are on a locked layer.`, `${n} valgt(e) objekt(er) ligger på et låst lag.`));
   add(`hidden layer ${n}`, k('{v0} selected object(s) are on a hidden layer.', { v0: n }), (l) => pick(l,

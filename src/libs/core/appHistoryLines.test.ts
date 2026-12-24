@@ -318,7 +318,7 @@ describe('UT r2 findings in this card (oversaet-rest-app-01)', () => {
   it('writes the Batch export DXF notes in the UI language (bug 7)', () => {
     const notice = 'Plan.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text';
     expect(batchNotice(notice, 'en')).toBe(notice);
-    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
+    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: henvisningslinjer gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
     for (const lang of OTHER_LANGS) {
       expect(batchNotice(notice, lang), lang).toMatch(/^Plan\.dxf: /);
       expect(batchNotice(notice, lang), lang).not.toMatch(/leaders exported|grid lines/);
