@@ -3522,6 +3522,14 @@ const HelpModal: React.FC<{
     return s.at === 'ribbon' && `tab:${s.tab}` === fnFilter;
   }), [sections, fnFilter]);
 
+  // Open fast: draw the first Ribbon sections at once and the remaining ~300 functions one frame later.
+  const [fullList, setFullList] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setFullList(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const listedSections = fullList ? visibleSections : visibleSections.slice(0, 3);
+
   // The function shown in the answer card: the user's pick, else the best search answer, else the first in the list.
   const fallback = isSearching
     ? fnSearch.best?.fn ?? previewHits[0]?.fn
@@ -3858,7 +3866,7 @@ const HelpModal: React.FC<{
                   ))}
                 </div>
               )}
-              {!isSearching && visibleSections.map((sec) => (
+              {!isSearching && listedSections.map((sec) => (
                 <section key={sec.key} className="help-fn-section" aria-label={sec.title}>
                   <h4 className="help-fn-section-title">{sec.title}</h4>
                   <div className="help-fn-list">
