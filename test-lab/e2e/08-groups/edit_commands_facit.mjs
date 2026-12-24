@@ -17,7 +17,7 @@ export default {
         await setup.locator('.btn-secondary').click();
         await setup.waitFor({ state: 'detached', timeout: 4000 });
       }
-      const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, visible: true };
+      const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true };
       /** Open a drawing with exactly these objects, as a native file through the app's own Open input. */
       const open = async (name, entities, zoom) => {
         await ctx.startBlankViaRibbon(page);
@@ -59,7 +59,7 @@ export default {
         assert(JSON.stringify((await getActiveDoc(page)).entities) === JSON.stringify(before), 'One Ctrl+Z must restore the drawing');
       };
 
-      await recordStep('ROTATE a table (G4)', 'Click table and line, Ribbon > Rotate, click base 0,0, type 90 Enter',
+      await recordStep('ROTATE a table (G4)', 'Click table and line, Ribbon > Rotate, type base 0,0, type 90 Enter',
         'Line turned 90°; 20×10 table moved with its centre to (5,10), still horizontal; history names the table; one Undo', async () => {
           await open('edit-facit-table.f2d', [
             { id: 'tb', type: 'table', position: { x: 0, y: 0 }, rows: 2, cols: 2, colWidths: [10, 10], rowHeights: [5, 5], cells: [['a', 'b'], ['c', 'd']], textHeight: 2 },
@@ -71,7 +71,7 @@ export default {
           await click(35, 0);
           assert((await summary()).selectionIds.length === 2, 'Both the table and the line must be selected');
           await ribbon('ROTATE');
-          await click(0, 0);
+          await submitCli(page, '0,0');
           await submitCli(page, '90');
           const e = await byId();
           assert(nearPt(e.tb.position, -5, 15) && e.tb.colWidths.join() === '10,10', `Table must keep its size around the turned centre, got ${JSON.stringify(e.tb.position)}`);
@@ -82,7 +82,7 @@ export default {
           return 'Table at (-5,15) 20×10, line (0,30)-(0,40), 2 history lines, one Undo';
         });
 
-      await recordStep('STRETCH dimensions with a jog and a break (G5)', 'Type STRETCH, crossing window by 2 clicks, base and second point by click',
+      await recordStep('STRETCH dimensions with a jog and a break (G5)', 'Type STRETCH, crossing window by 2 clicks, type base 0,0 and second point 10,5',
         'Jog vertex, break mark, defpoints and text inside the window move by (10,5); one Undo', async () => {
           await open('edit-facit-stretch.f2d', [
             { id: 'jd', type: 'dimension', dimType: 'jogged', p1: { x: 50, y: 50 }, p2: { x: 70, y: 50 }, textPos: { x: 80, y: 40 }, jogPoint: { x: 50, y: 20 } },
@@ -93,8 +93,8 @@ export default {
           await submitCli(page, 'STRETCH');
           await click(-10, 10);
           await click(100, 130);
-          await click(0, 0);
-          await click(10, 5);
+          await submitCli(page, '0,0');
+          await submitCli(page, '10,5');
           const e = await byId();
           assert(nearPt(e.jd.jogPoint, 60, 25) && nearPt(e.jd.p1, 60, 55), `Jog vertex must follow, got ${JSON.stringify(e.jd)}`);
           assert(nearPt(e.bd.breaks?.[0], 40, 125) && nearPt(e.bd.textPos, 40, 125), `Break mark must follow, got ${JSON.stringify(e.bd)}`);
@@ -102,7 +102,7 @@ export default {
           return 'jogPoint (60,25), break (40,125), one Undo';
         });
 
-      await recordStep('MOVE several object types at once', 'Window select, Ribbon > Move, click base 0,0, click 5,3',
+      await recordStep('MOVE several object types at once', 'Window select by mouse drag, Ribbon > Move, type base 0,0 and 5,3',
         'Line, circle, text and hatch all move by (5,3); one Undo restores all', async () => {
           await open('edit-facit-move.f2d', [
             { id: 'l', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } },
@@ -122,7 +122,7 @@ export default {
           await waitRaf(page);
           assert((await summary()).selectionIds.length === 4, `The window must select all 4 objects, got ${(await summary()).selectionIds.length}`);
           await ribbon('MOVE');
-          await click(0, 0);
+          await submitCli(page, '0,0');
           await submitCli(page, '5,3');
           const e = await byId();
           assert(nearPt(e.l.p1, 5, 3) && nearPt(e.l.p2, 15, 3), 'Line must move by (5,3)');
