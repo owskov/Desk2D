@@ -1057,8 +1057,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       setHoveredPlacement(null);
       setStatusMsg(
         composite.parts.length === 0
-          ? `No closed 2D parts detected. Drop CAD files (${NESTING_SUPPORTED_EXT_LABEL}) or draw closed contours.`
-          : 'Enable at least one part (Qty >= 1) in the Parts sheet to run nesting.',
+          ? __trFmt('No closed 2D parts detected. Drop CAD files ({ext}) or draw closed contours.', { ext: NESTING_SUPPORTED_EXT_LABEL })
+          : __tr('Enable at least one part (Qty >= 1) in the Parts sheet to run nesting.'),
       );
       return;
     }
@@ -1446,9 +1446,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         setStatusMsg(
           parsed.invalidLines.length > 0
             ? startCol === 'rot'
-              ? 'No rows updated from paste — header row does not match the Rotation column.'
-              : 'No rows updated from paste — unreadable, duplicate, or misplaced column header row.'
-            : 'Clipboard had no pasteable Qty/Rotation values.',
+              ? __tr('No rows updated from paste — header row does not match the Rotation column.')
+              : __tr('No rows updated from paste — unreadable, duplicate, or misplaced column header row.')
+            : __tr('Clipboard had no pasteable Qty/Rotation values.'),
         );
         return;
       }
@@ -1867,10 +1867,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 }}
                 title={
                   selectedPartIds.length > 0
-                    ? `Use ${selectedPartIds.length} selected entities (+ added files)`
+                    ? __trFmt('Use {count} selected entities (+ added files)', { count: selectedPartIds.length })
                     : selectedIds.size > 0
                       ? __tr("Only the remnant is selected. Select the parts as well, or nest every part in the drawing (Whole Drawing).")
-                      : 'No entities selected in drawing'
+                      : __tr('No entities selected in drawing')
                 }
               >
                 {__tr("Selected (")}{selectedPartIds.length})
@@ -2038,7 +2038,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </select>
               </label>
               <label className="nest-inline-field nest-num-field">
-                <span>W ({doc.settings.units})</span>
+                <span>{__trFmt('W ({units})', { units: doc.settings.units }, 'nestSheet')}</span>
                 <input
                   data-testid="nest-sheet-w"
                   type="number"
@@ -2068,7 +2068,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 ⇄
               </button>
               <label className="nest-inline-field nest-num-field">
-                <span>H ({doc.settings.units})</span>
+                <span>{__trFmt('H ({units})', { units: doc.settings.units }, 'nestSheet')}</span>
                 <input
                   data-testid="nest-sheet-h"
                   type="number"
@@ -2284,7 +2284,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
                 <strong className="nest-dropzone-title">{__tr("Add or Drop Part Files to Nest")}</strong>
                 <p className="nest-dropzone-sub">
-                  {__tr("No closed 2D parts detected in")} {effectiveScope === 'selection' ? 'current selection' : 'drawing'}{__tr(". Drop 1 or 50 CAD files here (")}{NESTING_SUPPORTED_EXT_LABEL}{__tr(") — then edit Qty &amp; Rotation like a spreadsheet.")}
+                  {effectiveScope === 'selection'
+                    ? __trFmt('No closed 2D parts detected in the current selection. Drop 1 or 50 CAD files here ({ext}) — then edit Qty & Rotation like a spreadsheet.', { ext: NESTING_SUPPORTED_EXT_LABEL })
+                    : __trFmt('No closed 2D parts detected in the drawing. Drop 1 or 50 CAD files here ({ext}) — then edit Qty & Rotation like a spreadsheet.', { ext: NESTING_SUPPORTED_EXT_LABEL })}
                 </p>
                 <div className="nest-dropzone-actions">
                   <button
@@ -2473,7 +2475,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   <select
                     data-testid="nest-bulk-rot"
                     className="nest-bulk-rot-select"
-                    aria-label={isFiltered ? 'Set rotation for visible filtered parts' : 'Set rotation for all parts'}
+                    aria-label={isFiltered ? __tr('Set rotation for visible filtered parts') : __tr('Set rotation for all parts')}
                     value={bulkRotValue}
                     onChange={(e) => {
                       const val = e.target.value as NestPartRotOverride | '';
@@ -2784,7 +2786,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                   className={`nest-status-pill ${
                                     !enabled ? 'muted' : unplacedReason || placed < qty ? 'warn' : 'ok'
                                   }`}
-                                  title={unplacedReason ?? (enabled ? `Placed ${placed} copies` : 'Excluded (Qty = 0)')}
+                                  title={unplacedReason ?? (enabled ? __trFmt('Placed {count} copies', { count: placed }) : __tr('Excluded (Qty = 0)'))}
                                 >
                                   {statusBadge}
                                 </span>
@@ -3083,14 +3085,14 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                               ? remnantProblemText(remnant, __tr, doc.settings.units, dimPrec)
                               : __tr('Pick the remnant outline on the canvas: click "Pick Objects on Canvas →".')
                           : composite.parts.length === 0
-                            ? 'Live sheet preview appears here automatically as soon as parts are added.'
+                            ? __tr('Live sheet preview appears here automatically as soon as parts are added.')
                             : totalRequestedCopies === 0
-                              ? 'All parts are disabled (Qty = 0) — set Qty >= 1 in the Parts sheet to nest.'
+                              ? __tr('All parts are disabled (Qty = 0) — set Qty >= 1 in the Parts sheet to nest.')
                               : !previewResult
-                                ? 'Preparing sheet preview…'
+                                ? __tr('Preparing sheet preview…')
                                 : remnantMode
                                   ? __tr('No part fits on the remnant inside its margin. Lower the margin or gap, allow rotation, or pick a larger remnant.')
-                                  : 'Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.'}
+                                  : __tr('Parts exceed usable sheet dimensions — try a larger sheet preset or smaller sheet margin.')}
                   </div>
                 </div>
               ) : (
@@ -3291,7 +3293,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         {/* Footer Action Bar */}
         <div className="modal-footer nest-studio-footer">
           <div className="nest-status-text" data-testid="nest-status" role="status" aria-live="polite">
-            {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? 'Preparing sheet preview…' : 'Ready.')}
+            {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
             <button
