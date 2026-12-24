@@ -15,7 +15,7 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
@@ -482,18 +482,7 @@ export function switchDocumentUnits(
             ...(e.dynamicValues.stretchY !== undefined ? { stretchY: e.dynamicValues.stretchY * factor } : {}),
           }
         : undefined;
-      const nextAttOv = e.attributeOverrides
-        ? Object.fromEntries(
-            Object.entries(e.attributeOverrides).map(([k, ov]) => [
-              k,
-              {
-                ...ov,
-                ...(ov.position ? { position: pt(ov.position.x * factor, ov.position.y * factor) } : {}),
-                ...(ov.height !== undefined ? { height: ov.height * factor } : {}),
-              },
-            ]),
-          )
-        : undefined;
+      const nextAttOv = e.attributeOverrides ? transformAttributeOverrides(e.attributeOverrides, { a: factor, b: 0, c: 0, d: factor, e: 0, f: 0 }) : undefined;
       return {
         ...e,
         position: nextPos,

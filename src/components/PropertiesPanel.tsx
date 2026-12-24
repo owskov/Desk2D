@@ -16,8 +16,10 @@ import {
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
+  followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
+  InsertEntity,
   getEntityMetrics,
   isEntityLocked,
   LinetypeName,
@@ -198,6 +200,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return c;
     });
   };
+
+  /** Insert X, Y, rotation and scale: imported attribute text keeps its place on the block (#176). */
+  const updateInsertPlacement = (fn: (copy: InsertEntity) => void) => updateSingle((c) => {
+    if (c.type !== 'insert') return;
+    const before = cloneEntity(c);
+    fn(c);
+    const after = followInsertPlacement(before, c);
+    if (after !== c) c.attributeOverrides = after.attributeOverrides;
+  });
 
   /** Merge cut-list fields and drop empty ones, so clearing every field removes the metadata entirely. */
   const setCutMeta = (c: CadEntity, patch: NonNullable<CadEntity['cutListMeta']>) => {
@@ -944,11 +955,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'insert' && (
                   <>
                     <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{single.blockName}</strong></div>
-                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.x = v; }))}
-                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.y = v; }))}
-                    {numField('Scale X', single.scaleX, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleX = v; }), 0.1)}
-                    {numField('Scale Y', single.scaleY, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleY = v; }), 0.1)}
-                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'insert') c.rotation = v * DEG2RAD; }), 15)}
+                    {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
+                    {numField('Scale X', single.scaleX, (v) => updateInsertPlacement((c) => { if (v !== 0) c.scaleX = v; }), 0.1)}
+                    {numField('Scale Y', single.scaleY, (v) => updateInsertPlacement((c) => { if (v !== 0) c.scaleY = v; }), 0.1)}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateInsertPlacement((c) => { c.rotation = v * DEG2RAD; }), 15)}
                   </>
                 )}
 

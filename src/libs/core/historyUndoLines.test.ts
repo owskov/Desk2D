@@ -79,7 +79,10 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   });
 
   it('keeps the UNDO command name and its keywords in the UNDO command results', () => {
-    expect(commandHistoryLine('UNDO: Reverted 3 operation(s).', 'da')).toBe('UNDO: Fortrød 3 handling(er).');
+    expect(commandHistoryLine('UNDO: Reverted 3 operations.', 'da')).toBe('UNDO: Fortrød 3 handlinger.');
+    expect(commandHistoryLine('UNDO: Reverted 1 operation.', 'da')).toBe('UNDO: Fortrød 1 handling.');
+    // A line written before tekstfejl-samlekort-2 is shown with the right number too.
+    expect(commandHistoryLine('UNDO: Reverted 1 operation(s).', 'da')).toBe('UNDO: Fortrød 1 handling.');
     expect(commandHistoryLine('UNDO Control set to NONE.', 'de')).toBe('UNDO Control auf NONE gesetzt.');
     expect(commandHistoryLine('UNDO: Unrecognized option "XYZ".', 'zh')).toBe('UNDO：未知选项 "XYZ"。');
   });

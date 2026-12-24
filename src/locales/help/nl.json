@@ -193,6 +193,7 @@
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -321,7 +322,7 @@
         "UNION voegt vormen samen, INTERSECT behoudt alleen de overlap. Start de opdracht, klik de vormen aan (of selecteer vooraf) en druk op Enter.",
         "SUBTRACT snijdt gaten uit: klik eerst op de basisvorm, daarna op de gaten en druk op Enter. Als de volgorde een leeg resultaat zou geven, keert Subtract terug naar de eerste stap zodat je opnieuw kunt kiezen.",
         "De knop Gereed geeft aan wat er met de gekozen vormen gebeurt. Schakel \"Originelen behouden\" in om het resultaat toe te voegen en die vormen voor deze bewerking te behouden. Elke nieuwe bewerking start met \"Originelen vervangen\".",
-        "SUPERHATCH (Invoegen › Fills & Regions › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
+        "SUPERHATCH (Invoegen › Vullingen & regio's › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
         "Kies Voeg (tussenruimte) of Hart-op-hart-afstand in tekeningeenheden, Raster / Halfsteensverband / ⅓-verband, rotatie en randafwerking: gesneden objecten (tegels), alleen hele objecten, of elk object waarvan het middelpunt binnen ligt (planten). Ctrl+klik op meerdere objecten om ze te mengen.",
         "Klik binnen gebieden in de tekening: gaten en eilanden blijven vrij, het voorbeeld toont eerst het resultaat en de opdrachtregel geeft de telling (heel + gesneden) en oppervlakte — gebruik \"Materiaallijst kopiëren\" in het dialoogvenster voor een spreadsheet.",
         "GRADIENT gebruikt dezelfde gebiedsdetectie als HATCH: de stippellijn toont wat gevuld wordt, gaten blijven open en de vulling volgt de begrenzing wanneer de vorm wordt aangepast. Kleuren en hoek stel je in op het tabblad Kleurverloop van de instellingen voor Arcering & Kleurverloop.",
@@ -836,7 +837,7 @@
       ],
       "tips": [
         "Opent een bestand toch in een ander programma, dan wil Windows dat je de wijziging bevestigt: klik op Windows-instellingen openen, kies Desk2D voor dat bestandstype en klik op Standaard instellen.",
-        "Anonieme updatestatistieken (besturingssysteem, versie, land — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
+        "Anonieme updatestatistieken (besturingssysteem, versie, land, regio en tijdzone — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
         "Installatieversie: om een bestandstype terug te zetten vink je het uit en klik je op Wijzigingen toepassen: het keert terug naar het vorige programma. Heb je Desk2D ervoor gekozen in Windows-instellingen, wijzig het dan daar (Standaard-apps → Een standaard instellen voor een bestandstype)."
       ]
     },
@@ -881,7 +882,7 @@
     },
     "sketch-dimensions": {
       "title": "Schetsmaten: grof tekenen, daarna maatvoeren (SKETCHDIM)",
-      "summary": "Teken een grove omtrek, klik op een zijde, plaats de maat en typ de lengte: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
+      "summary": "Teken een grove omtrek, klik op een zijde, een cirkel, een boog of twee lijnen, plaats de maat en typ de waarde: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
       "keywords": [
         "schets",
         "schetsmaat",
@@ -889,21 +890,28 @@
         "sturend",
         "gestuurd",
         "maat",
+        "maatvoering",
         "inventor",
         "parametrisch",
         "lengte",
+        "straal",
+        "diameter",
+        "hoek",
         "referentie"
       ],
       "steps": [
         "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
-        "Teken de vorm eerst grof met LINE, PLINE of RECTANG. De maten hoeven nog niet te kloppen.",
-        "Klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
-        "Typ de lengte in het vak in de maat en druk op Enter: de geometrie verandert meteen. Enter zonder nieuwe waarde behoudt de huidige lengte. Esc annuleert de maat waarmee u bezig bent.",
-        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan.",
-        "Als andere regels een lengte al vastleggen, wordt de maat gestuurd: hij staat tussen haakjes en toont alleen de lengte. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
+        "Teken de vorm eerst grof met LINE, PLINE, RECTANG, CIRCLE of ARC. De maten hoeven nog niet te kloppen.",
+        "Lengte: klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
+        "Straal of diameter: klik op een cirkel, een boog of een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
+        "Hoek: klik op een lijn en daarna op een tweede lijn of rechte zijde die niet parallel is. Beweeg de muis in de gewenste hoek (de maat laat zien welke) en klik om hem te plaatsen.",
+        "Typ de waarde in het vak in de maat en druk op Enter: de geometrie verandert meteen. Zowel 12,5 als 12.5 werkt. Enter zonder nieuwe waarde behoudt de huidige waarde. Esc in het vak gaat terug zodat u op een ander object kunt klikken; nog een keer Esc stopt het gereedschap.",
+        "Als andere maten of regels in de weg zitten, noemt het vak ze in gewone woorden en omlijnt ze rood in de tekening. Wijzig of verwijder die eerst, of klik op Als gestuurde maat om de nieuwe maat tussen haakjes te houden.",
+        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
       ],
       "tips": [
-        "Selecteer één lijn voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer één polylijn om alleen de zijden daarvan te kunnen kiezen.",
+        "Selecteer één lijn, cirkel of boog voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer twee lijnen om de hoek ertussen te maatvoeren. Selecteer één polylijn om alleen de zijden en bogen daarvan te kunnen kiezen.",
+        "Een straal op een gebogen polylijnsegment behoudt de welving van het segment: de twee eindpunten verschuiven zodat de boog de nieuwe straal krijgt.",
         "DWG- en DXF-bestanden krijgen de berekende geometrie en de maten als gewone maatvoering. De sturende regels worden in .f2d opgeslagen."
       ]
     },

@@ -1,7 +1,7 @@
-import { fitDockedCamera } from '../libs/ui/fitAroundPanels';
+import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
-import { commandPrompt } from '@core/commandDisplay';
+import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bumpTestOverlayPaintRevision,
@@ -11,12 +11,13 @@ import {
   registerTestHookProviders,
   TEST_HOOKS_ENABLED,
 } from '@core/testHooks';
-import { BBox, bboxCenter, bboxFromRect, bboxSize, dist, isBBoxValid, Point2D } from '@geom/index';
+import { BBox, bboxCenter, bboxFromRect, bboxSize, dist, isBBoxValid, nearestPolylineSegment, Point2D } from '@geom/index';
 import {
   applyDynamicGripAction,
   applyEntityGripMove,
   BlockAttributeDef,
   CadDocument,
+  type CadEntity,
   CameraState,
   collectStretchPointsInBoxes,
   computeQuickMeasure,
@@ -58,14 +59,15 @@ import {
   exactValueText,
   dimensionValueMustBePositive,
   isDrivenDimension,
-  measureSketchEdge,
-  refreshSketchEdge,
+  measureSketchTarget,
+  sketchConflictBands,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchDimensionTextPoint,
-  sketchEdgeFromDimension,
+  sketchTargetAwayPoint,
+  sketchTargetFromDimension,
 } from '@parametric/index';
-import { sketchDimValueAnchor } from '../engine/sketchDimCommands';
+import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
 import {
   BADGE_FONT_SANS,
@@ -97,7 +99,7 @@ import {
   scaleFactorFromDrag,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
-import { normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
+import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -136,6 +138,8 @@ interface CadCanvasProps {
   theme: 'dark' | 'light';
   /** True while a blocking modal dialog is open over the canvas (clears transient box selection). */
   modalOpen?: boolean;
+  /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
+  keepDrawingWhole?: boolean;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   uxOverlay?: UxCanvasOverlay | null;
@@ -185,7 +189,9 @@ interface CadCanvasProps {
    * SKETCHDIM (Preview, parametric group on): a double-clicked dimension on one line / polyline edge gets a value box
    * in its text; Enter calls this. `true` = applied, a string = the reason it could not be applied.
    */
-  onSketchDimValue?: (dimId: string, expression: string) => boolean | string;
+  onSketchDimValue?: (dimId: string, expression: string) => boolean | string | { message: string; blockers?: string[] };
+  /** SKETCHDIM: make the dimension in the value box a driven one in parentheses (offered on a conflict). */
+  onSketchDimMakeDriven?: (dimId: string) => void;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -213,7 +219,7 @@ const angleHud = { width: 104, height: 34, gap: 48, margin: 8 };
 
 function stripLeadingCommandName(cmdName: string, prompt: string): string {
   const esc = cmdName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return prompt.replace(new RegExp(`^${esc}\\s*:?\\s*`, 'i'), '');
+  return prompt.replace(new RegExp(`^${esc}\\s*[:：]?\\s*`, 'i'), '');
 }
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
@@ -223,6 +229,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   activeCommand,
   theme,
   modalOpen,
+  keepDrawingWhole,
   quickMeasureActive,
   compareOverlay,
   uxOverlay,
@@ -256,6 +263,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onUpdateConstraint,
   onDeleteConstraint,
   onSketchDimValue,
+  onSketchDimMakeDriven,
   constraintFocusRequest,
   onSelectedConstraintChange,
   onShowHiddenConstraints,
@@ -293,6 +301,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [snap, setSnap] = useState<SnapResult | null>(null);
   const bannerStackRef = useRef<HTMLDivElement>(null);
   const [filletSlot, setFilletSlot] = useState<BannerSlot>('top');
+  // FILLET and CHAMFER share the corner pick: its marking and the two places of the instruction (bank-f-049).
+  const cornerTool = activeCommand?.name === 'FILLET' || activeCommand?.name === 'CHAMFER';
+  const cornerFirstId = cornerTool ? activeCommand?.entityIds?.[0] : undefined;
+  const cornerFirstClick = cornerTool ? activeCommand?.clickPoints?.[0] : undefined;
+  /** The picked edge of a polyline (a Rect side) as a line, so only that edge is marked and kept clear. */
+  const cornerPickEdge = useMemo((): CadEntity | null => {
+    const first = cornerFirstId ? doc.entities.find((e) => e.id === cornerFirstId) : undefined;
+    if (first?.type !== 'polyline' || !cornerFirstClick) return null;
+    const k = nearestPolylineSegment(first.vertices, first.closed, cornerFirstClick);
+    if (k < 0) return null;
+    const a = first.vertices[k];
+    const b = first.vertices[(k + 1) % first.vertices.length];
+    const { vertices: _vertices, closed: _closed, ...style } = first;
+    return { ...style, id: `${first.id}#edge`, type: 'line', p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } } as CadEntity;
+  }, [cornerFirstId, cornerFirstClick, doc.entities]);
   const [osnapMenu, setOsnapMenu] = useState<{ x: number; y: number } | null>(null);
   // FR-017: True one-shot OSNAP override armed via Shift+Right-Click and consumed on next pick
   const [oneShotOsnap, setOneShotOsnap] = useState<{
@@ -349,9 +372,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
   /** SKETCHDIM: the dimension whose value box is open after a double-click. */
-  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null } | null>(null);
+  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null; blockers?: string[] } | null>(null);
   // The double-click that opened the edit selected the dimension. Closing the edit ends that selection too, so the
   // next plain click does not add to it (User Test R3).
+  /** Screen box of the rules in a SKETCHDIM conflict (outlined in red), so the value box does not cover them. */
+  const sketchConflictScreenRect = (ids: readonly string[] | undefined) => {
+    if (!ids?.length) return null;
+    const bands = sketchConflictBands(doc, ids);
+    if (!bands.length) return null;
+    const pane = getActivePane();
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of bands) {
+      for (const p of [b.p1, b.p2]) {
+        const sp = paneWorldToScreen(p, pane);
+        minX = Math.min(minX, sp.x); maxX = Math.max(maxX, sp.x);
+        minY = Math.min(minY, sp.y); maxY = Math.max(maxY, sp.y);
+      }
+    }
+    return { minX, minY, maxX, maxY };
+  };
   const closeSketchDimEdit = () => {
     setSketchDimEdit(null);
     onSelectChange(new Set());
@@ -383,6 +422,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCamChangeRef.current = onCameraChange;
   const tiledVportsRef = useRef(doc.tiledVports);
   tiledVportsRef.current = doc.tiledVports;
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const keepWholeRef = useRef(keepDrawingWhole);
+  keepWholeRef.current = keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useEffect(() => {
@@ -882,6 +925,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const academyDockWidth = () =>
       el.closest('.cad-workspace')?.querySelector<HTMLElement>(':scope > .academy-dock')?.offsetWidth ?? 0;
     let academyWidth = academyDockWidth();
+    // Screen x of the canvas's left edge: a side panel on the left moves it when it opens or closes.
+    let left = el.getBoundingClientRect().left;
     const update = (rect: DOMRect) => {
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
@@ -910,13 +955,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width !== prev.width) {
         const cur = camRef.current;
         const placing = el.closest('.cad-workspace')?.querySelector(':scope > .symbol-palette');
-        if (academyResized) {
-          // Opening, folding or closing the Academy column keeps every point of the drawing where it was on
-          // screen (the column only covers or reveals the canvas's right edge), instead of re-centring it.
+        if (academyResized || (!placing && !paletteFit)) {
+          // Opening, folding or closing a side panel (Layers, Properties, the Academy column …) keeps every point
+          // of the drawing where it was on screen: the panel only covers or reveals an edge of the canvas, and
+          // the view is not re-centred (bank-f-049 #4). A panel on the left also moves the canvas's left edge.
           // The main camera drives pane 0, which is half the width in the side-by-side layouts (computeTiledViewportRects).
           const half = tiledVportsRef.current === '2v' || tiledVportsRef.current === '4';
           const paneDelta = half ? Math.floor(next.width / 2) - Math.floor(prev.width / 2) : next.width - prev.width;
-          const anchored = { ...cur, x: cur.x + paneDelta / (2 * cur.zoom) };
+          const anchored = { ...cur, x: cur.x + (paneDelta / 2 + rect.left - left) / cur.zoom };
           camRef.current = anchored;
           onCamChangeRef.current(anchored);
         } else if (placing && !paletteFit && next.width < prev.width) {
@@ -930,11 +976,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
         const cur = camRef.current;
         const anchored = { ...cur, y: cur.y + (prev.height - next.height) / (2 * cur.zoom) };
-        camRef.current = anchored;
-        onCamChangeRef.current(anchored);
+        const d = docRef.current;
+        const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
+        const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
+        camRef.current = kept ?? anchored;
+        onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;
       windowHeight = window.innerHeight;
+      left = rect.left;
       // ResizeObserver also reports the initial measurement and fractional CSS changes.
       if (prev?.width === next.width && prev.height === next.height) return;
       prevSizeRef.current = next;
@@ -1170,6 +1220,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
+    } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
+      // SKETCHDIM value box on a placed dimension: outline the dimension or rule in the way in red.
+      rubberBands = sketchConflictBands(doc, sketchDimEdit.blockers);
     }
 
     const qmOverlay =
@@ -1272,9 +1325,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
     }
-    // FILLET: show the first picked line as selected while the user aims for the second.
-    if (!stretchOverlay && activeCommand?.name === 'FILLET' && activeCommand.entityIds?.length) {
-      stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
+    // FILLET / CHAMFER: show the first picked line (or only the picked edge of a polyline) as selected while the user
+    // aims for the second.
+    if (!stretchOverlay && cornerTool && activeCommand?.entityIds?.length) {
+      stretchOverlay = cornerPickEdge
+        ? { extraEntities: [cornerPickEdge] }
+        : { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
@@ -1517,6 +1573,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     selectedConstraintHit,
     uxOverlay,
     wireOverlay,
+    sketchDimEdit,
   ]);
 
   // Smooth fade repaint loop ONLY while a transient post-action flash is active (< 1.5 s)
@@ -2110,7 +2167,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const gripDim = doc.entities.find((x) => x.id === activeGrip.entityId);
         const gripSp = paneWorldToScreen(activeGrip.point, targetPane);
         if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
-            sketchEdgeFromDimension(doc, gripDim)) {
+            sketchTargetFromDimension(doc, gripDim)) {
           blockGripPress.current = null;
           setActiveGrip(null);
           setSnap(null);
@@ -2263,7 +2320,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
       const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
       const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
-      if (dimHit?.type === 'dimension' && sketchEdgeFromDimension(doc, dimHit)) {
+      if (dimHit?.type === 'dimension' && sketchTargetFromDimension(doc, dimHit)) {
         setSelectedConstraintHit(null);
         setSketchDimEdit({ dimId: dimHit.id, error: null });
         onSelectChange(new Set([dimHit.id]));
@@ -2699,6 +2756,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitDynInput = (suppressConstraints = false) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
+    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
+    const commaText = cursorCommaText(activeCommand, dynDist, dynAng);
+    if (commaText !== null) {
+      onCommandInput(commaText, suppressConstraints || ctrlHeld ? { suppressConstraints: true } : undefined);
+      setDynDist('');
+      setDynAng('');
+      setDynFieldFocused(null);
+      setDynAnchor(null);
+      dynDistRef.current?.blur();
+      dynAngRef.current?.blur();
+      return;
+    }
     const effectiveSuppress = suppressConstraints || ctrlHeld;
     const base = activeCommand.basePoint;
     const livePt = liveInference ? liveInference.point : snap ? snap.point : cursorWorld ?? base;
@@ -2754,15 +2823,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
-  // FILLET: the instruction has two fixed places, top (default) and bottom. It moves only when the
-  // picked line, the view or the text changes, never with the pointer (commandBannerSlot.ts).
-  const filletPicked = activeCommand?.name === 'FILLET' && !splitView && doc.activeSpace === 'model'
-    ? activeCommand.entityIds : undefined;
-  const filletPickKey = filletPicked?.join(',') ?? '';
+  // FILLET / CHAMFER: the instruction has two fixed places, top (default) and bottom. It moves only when the
+  // picked line, a constraint badge, the view or the text changes, never with the pointer (commandBannerSlot.ts).
+  const filletPicked = cornerTool && !splitView && doc.activeSpace === 'model' ? (activeCommand?.entityIds ?? []) : undefined;
+  const filletPickKey = filletPicked ? `${activeCommand?.name}:${filletPicked.join(',')}` : '';
   useLayoutEffect(() => {
     const stack = bannerStackRef.current;
     const pane = containerRef.current;
-    if (!filletPickKey || !stack || !pane) {
+    if (!filletPicked || !stack || !pane) {
       setFilletSlot('top');
       return;
     }
@@ -2772,12 +2840,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const y = s.top - p.top - 8;
     const h = s.height + 16;
     const top = { x: s.left - p.left, y: filletSlot === 'bottom' ? size.height - y - h : y, w: s.width, h };
-    setFilletSlot(filletBannerSlot(doc, filletPickKey.split(','), top, size.height,
-      (pt) => screenToWorld(pt, doc.camera, size.width, size.height)));
+    // A picked polyline counts only with its picked edge; the rest of a Rect may well run under the instruction.
+    const pickDoc = cornerPickEdge ? { ...doc, entities: [cornerPickEdge] } : doc;
+    const pickIds = cornerPickEdge ? [cornerPickEdge.id] : filletPicked;
+    // Constraint badges, drawn with the same measured layout as on the canvas (bank-f-049 #6).
+    let badges: { x: number; y: number; w: number; h: number }[] = [];
+    if (doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
+      const ctx = overlayCanvasRef.current?.getContext('2d');
+      if (ctx) {
+        ctx.save();
+        ctx.font = BADGE_FONT_SANS;
+      }
+      badges = getCachedConstraintBadges(doc, doc.camera, size.width, size.height,
+        (pt) => worldToScreen(pt, doc.camera, size.width, size.height),
+        ctx ? (t: string) => ctx.measureText(t).width : undefined);
+      if (ctx) ctx.restore();
+    }
+    setFilletSlot(filletBannerSlot(pickDoc, pickIds, top, size.height,
+      (pt) => screenToWorld(pt, doc.camera, size.width, size.height), badges));
     // filletSlot is read only to mirror the measurement; it must not re-trigger the placement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filletPickKey, doc.entities, doc.camera, size, activeCommand?.prompt, uiLang]);
-  const filletDocked = !!filletPickKey && filletSlot === 'bottom';
+  }, [filletPickKey, cornerPickEdge, doc.entities, doc.constraints, doc.settings.showConstraints, doc.camera, size,
+    activeCommand?.prompt, activeCommand?.notice, uiLang]);
+  const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
@@ -3110,7 +3195,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onDoubleClick={(e) => e.stopPropagation()}
         ref={bannerStackRef}
         data-testid="canvas-banner-stack"
-        data-fillet-slot={filletPickKey ? filletSlot : undefined}
+        data-fillet-slot={filletPicked && (filletPicked.length || filletSlot !== 'top') ? filletSlot : undefined}
         className={`canvas-banner-stack${splitView ? ' split-vports' : ''}${filletDocked ? ' dock-bottom' : ''}`}
       >
         {showWire && wireNumbers.length > 1 && (
@@ -3187,7 +3272,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
         {activeCommand && doc.activeSpace === 'model' && (
           <div
-            className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPickKey && filletSlot === 'see-through') ? ' clear-target' : ''}`}
+            className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}
             data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
           >
             {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
@@ -3208,6 +3293,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             )}
             <span className="cmd-badge">{promptName}</span>
             <span className="cmd-prompt">{stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            {activeCommand.notice && (
+              // A refusal or a removed-constraint note, where the user is looking (bank-f-049 #3). Also in the history.
+              <span className="cmd-notice" role="status" data-testid="command-notice">
+                {stripLeadingCommandName(activeCommand.name, commandHistoryLine(activeCommand.notice, uiLang))}
+              </span>
+            )}
             {referenceDirection && dynamicEditor}
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (
@@ -3394,36 +3485,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       )}
 
-      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc cancels. */}
+      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc goes back to picking. */}
       {doc.activeSpace === 'model' && activeCommand?.name === 'SKETCHDIM' && activeCommand.step === 2 && (() => {
         const sd = activeCommand.sketchDim;
-        const anchor = sketchDimValueAnchor(activeCommand, doc);
-        if (!sd || !anchor) return null;
-        const s = paneWorldToScreen(anchor, getActivePane());
-        const placedEdge = sd.edge ? refreshSketchEdge(doc, sd.edge) ?? sd.edge : null;
-        const edgeSp = placedEdge
-          ? paneWorldToScreen({ x: (placedEdge.p.x + placedEdge.q.x) / 2, y: (placedEdge.p.y + placedEdge.q.y) / 2 }, getActivePane())
-          : null;
-        const label = paramMsg(
-          sd.orient === 'horizontal' ? 'sdChipHorizontal' : sd.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
-          undefined,
-          uiLang,
-        );
+        const info = sketchDimValueBoxInfo(activeCommand, doc);
+        if (!sd || !info) return null;
+        const s = paneWorldToScreen(info.anchor, getActivePane());
         return (
           <SketchDimValueBox
-            key={`place:${sd.edge?.entityId}:${sd.place?.x}:${sd.place?.y}:${sd.orient}`}
+            key={info.key}
             x={s.x}
             y={s.y}
             width={size.width}
             height={size.height}
-            awayFrom={edgeSp}
+            awayFrom={paneWorldToScreen(info.away, getActivePane())}
             initialValue={(sd.measured ?? 0).toFixed(doc.settings.precision)}
-            label={label}
+            label={paramMsg(info.labelKey, undefined, uiLang)}
             hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
             error={sd.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
             onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
-            onCancel={onCancelCommand}
+            onCancel={() => onCommandInput?.('REPICK')}
+            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
+            avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
           />
         );
@@ -3433,24 +3517,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {sketchDimEdit && onSketchDimValue && !activeCommand && doc.activeSpace === 'model' && (() => {
         const dim = doc.entities.find((x) => x.id === sketchDimEdit.dimId);
         if (!dim || dim.type !== 'dimension') return null;
-        const source = sketchEdgeFromDimension(doc, dim);
+        const source = sketchTargetFromDimension(doc, dim);
         if (!source) return null;
         const link = sketchDimensionConstraint(doc, dim.id);
-        const measured = measureSketchEdge(source.edge, source.orient).toFixed(doc.settings.precision);
+        const measured = measureSketchTarget(source).toFixed(doc.settings.precision);
         const initial = link
           ? link.expression?.trim() || link.parameterName?.trim() || (link.targetValue !== undefined ? String(link.targetValue) : measured)
           : measured;
         const s = paneWorldToScreen(sketchDimensionTextPoint(dim), getActivePane());
-        const edgeSp = paneWorldToScreen(
-          { x: (source.edge.p.x + source.edge.q.x) / 2, y: (source.edge.p.y + source.edge.q.y) / 2 },
-          getActivePane(),
-        );
-        const hintKey = link ? 'sdBoxHintDriving' : isDrivenDimension(dim) ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
-        const label = paramMsg(
-          source.orient === 'horizontal' ? 'sdChipHorizontal' : source.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
-          undefined,
-          uiLang,
-        );
+        const edgeSp = paneWorldToScreen(sketchTargetAwayPoint(source), getActivePane());
+        const driven = isDrivenDimension(dim);
+        const hintKey = link ? 'sdBoxHintDriving' : driven ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
+        // A conflict offers to keep the dimension as a driven one (in parentheses) right in the box.
+        const action = sketchDimEdit.error && !driven && onSketchDimMakeDriven
+          ? {
+              label: paramMsg(link ? 'sdMakeDriven' : 'sdChipDriven', undefined, uiLang),
+              onClick: () => {
+                onSketchDimMakeDriven(dim.id);
+                closeSketchDimEdit();
+              },
+            }
+          : undefined;
         return (
           <SketchDimValueBox
             key={`edit:${dim.id}`}
@@ -3460,7 +3547,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             height={size.height}
             awayFrom={edgeSp}
             initialValue={initial}
-            label={label}
+            label={paramMsg(sketchDimBoxLabelKey(source), undefined, uiLang)}
             hint={paramMsg(hintKey, undefined, uiLang)}
             error={sketchDimEdit.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
@@ -3471,9 +3558,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               }
               const res = onSketchDimValue(dim.id, v || initial);
               if (res === true) closeSketchDimEdit();
+              else if (typeof res === 'object') setSketchDimEdit({ dimId: dim.id, error: res.message, blockers: res.blockers });
               else setSketchDimEdit({ dimId: dim.id, error: typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang) });
             }}
             onCancel={closeSketchDimEdit}
+            action={action}
+            avoid={sketchConflictScreenRect(sketchDimEdit.blockers)}
             testId="sketch-dim-edit-box"
           />
         );

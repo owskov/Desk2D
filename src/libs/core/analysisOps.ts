@@ -137,15 +137,6 @@ function bboxCenter(e: CadEntity, doc: CadDocument): Point2D | null {
   if (![b.minX, b.maxX, b.minY, b.maxY].every(Number.isFinite)) return null;
   return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
 }
-/** Imported ATTRIB overrides carry absolute positions; move them with the insert so a moved block still matches. */
-function shiftAttributeOverrides(e: CadEntity, dx: number, dy: number): CadEntity {
-  if (e.type !== 'insert' || !e.attributeOverrides) return e;
-  const attributeOverrides: NonNullable<typeof e.attributeOverrides> = {};
-  for (const [tag, ov] of Object.entries(e.attributeOverrides)) {
-    attributeOverrides[tag] = ov.position ? { ...ov, position: { x: ov.position.x + dx, y: ov.position.y + dy } } : ov;
-  }
-  return { ...e, attributeOverrides };
-}
 const movePoint = (e: CadEntity, doc: CadDocument) => e.type === 'insert' ? e.position : bboxCenter(e, doc);
 
 function movedPair(
@@ -154,7 +145,8 @@ function movedPair(
 ): DwgCompareMovedPair | undefined {
   if (b.type !== a.type || b.layer.toLowerCase() !== a.layer.toLowerCase() || Math.hypot(dx, dy) <= tol) return undefined;
   if (a.type === 'insert' && b.type === 'insert' && a.blockName !== b.blockName) return undefined;
-  const shifted = shiftAttributeOverrides(translateEntity(a, dx, dy), dx, dy);
+  // translateEntity also moves imported ATTRIB placement, so a moved block with attributes still matches (#176).
+  const shifted = translateEntity(a, dx, dy);
   // Allow rounding from subtracting world coordinates without letting a large origin mask a shape change.
   const scale = Math.max(Math.abs(pointB.x), Math.abs(pointB.y), Math.abs(dx), Math.abs(dy));
   if (equal(compareSignature(shifted, docA, offLayers), signatureB, Math.max(tol, scale * Number.EPSILON * 8))) {
@@ -402,7 +394,7 @@ type BlockMoveClass = {
 function localizedBlockMove(entity: CadEntity, doc: CadDocument, offLayers?: ReadonlySet<string>) {
   if (entity.type !== 'insert' || !Number.isFinite(entity.position.x) || !Number.isFinite(entity.position.y)) return undefined;
   const dx = -entity.position.x, dy = -entity.position.y;
-  const atOrigin = shiftAttributeOverrides(translateEntity(entity, dx, dy), dx, dy);
+  const atOrigin = translateEntity(entity, dx, dy);
   const signature = compareSignature(atOrigin, doc, offLayers) as Record<string, unknown>;
   let exact = true;
   const values: number[] = [];
