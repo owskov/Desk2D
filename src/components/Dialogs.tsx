@@ -12,6 +12,7 @@ import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/ann
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
+  type TypedCommaMode,
   AppUpdateMode,
   AppUpdateState,
   ApplyAppUpdateOptions,
@@ -44,6 +45,7 @@ import {
   FileAssociationStatusResponse,
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
+  getFeatureGroupLabel,
   getPreExportCheck,
   isPreExportIssue,
   getRibbonTabLabel,
@@ -76,6 +78,7 @@ import {
   TableEntity,
   tUi,
   trBi,
+  trUi,
   updateAssociativeArray,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -146,6 +149,9 @@ export type ActiveDialog =
   | 'package'
   | 'update'
   | V3DialogName;
+
+/** Every dialog except Save As, which only opens with the tab it saves (App.tsx openSaveAsFor, #176). */
+export type ModalDialog = Exclude<ActiveDialog, 'saveAs'>;
 
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
@@ -226,6 +232,9 @@ interface DialogsProps {
   onUpdateHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
+  /** "Comma on the command line" (#252); null = not chosen yet (x,y applies). */
+  commandComma?: TypedCommaMode | null;
+  onUpdateCommandComma?: (mode: TypedCommaMode) => void;
   /** Academy Mode (Preview, off by default). */
   academyMode?: boolean;
   onUpdateAcademyMode?: (enabled: boolean) => void;
@@ -687,6 +696,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
             commandLearningHints={props.commandLearningHints}
+            commandComma={props.commandComma ?? null}
+            onSaveCommandComma={props.onUpdateCommandComma}
             academyMode={Boolean(props.academyMode)}
             onSaveAcademyMode={props.onUpdateAcademyMode}
             appUpdate={props.appUpdate}
@@ -2419,6 +2430,8 @@ const UnitsModal: React.FC<{
   showPreviewFeatures: boolean;
   hiddenRibbonTabs: readonly RibbonTabId[];
   commandLearningHints: boolean;
+  commandComma?: TypedCommaMode | null;
+  onSaveCommandComma?: (mode: TypedCommaMode) => void;
   academyMode?: boolean;
   onSaveAcademyMode?: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
@@ -2455,6 +2468,8 @@ const UnitsModal: React.FC<{
   showPreviewFeatures,
   hiddenRibbonTabs,
   commandLearningHints,
+  commandComma = null,
+  onSaveCommandComma,
   academyMode = false,
   onSaveAcademyMode,
   appUpdate,
@@ -2494,6 +2509,9 @@ const UnitsModal: React.FC<{
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
+  // null = not chosen yet: no radio is checked, and Desk2D still asks the first time (#252).
+  const [commaDraft, setCommaDraft] = useState<TypedCommaMode | null>(commandComma ?? null);
+  const pickComma = (mode: TypedCommaMode) => setCommaDraft(mode);
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
@@ -2612,6 +2630,9 @@ const UnitsModal: React.FC<{
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
     }
+    if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
+      onSaveCommandComma?.(commaDraft);
+    }
     // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
     if (previewEnabled && academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
@@ -2677,6 +2698,39 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
             {tUi('settings.commandHints.desc', uiLang)}
           </p>
+          <fieldset className="settings-comma-choice" data-testid="settings-command-comma">
+            <legend><strong>{__tr("Comma on the command line")}</strong></legend>
+            <label className="check-inline">
+              <input
+                type="radio"
+                name="settings-command-comma"
+                value="separator"
+                data-testid="settings-command-comma-separator"
+                checked={commaDraft === 'separator'}
+                onChange={() => pickComma('separator')}
+              />
+              <span>{__tr("Separates x and y (as in most CAD programs)")}</span>
+            </label>
+            <label className="check-inline">
+              <input
+                type="radio"
+                name="settings-command-comma"
+                value="decimal"
+                data-testid="settings-command-comma-decimal"
+                checked={commaDraft === 'decimal'}
+                onChange={() => pickComma('decimal')}
+              />
+              <span>{__tr("Decimal mark (12,5)")}</span>
+            </label>
+            {commaDraft === null && (
+              <p className="prop-hint" data-testid="settings-command-comma-unset" style={{ margin: '2px 0 0' }}>
+                {__tr("Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.")}
+              </p>
+            )}
+            <p className="prop-hint" style={{ margin: '2px 0 0' }}>
+              {__tr("For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.")}
+            </p>
+          </fieldset>
           <label className="check-inline">
             <input
               type="checkbox"
@@ -2785,7 +2839,7 @@ const UnitsModal: React.FC<{
                   return (
                     <tr key={spec.id}>
                       <td>
-                        <strong>{spec.label}</strong>
+                        <strong>{getFeatureGroupLabel(spec, uiLang)}</strong>
                       </td>
                       <td>
                         {spec.tier === 'core' ? (
@@ -3960,7 +4014,8 @@ const TableModal: React.FC<{
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    uiLang === 'da' ? ['POS.', 'BESKRIVELSE', 'ANTAL'] : ['ITEM', 'DESCRIPTION', 'QTY'],
+    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],

@@ -186,6 +186,7 @@
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
         "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
+        "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D nach. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
         "Verwenden Sie UCS, um den Arbeitskoordinaten-Ursprung für schräge Gebäudeflügel oder gedrehte Baugruppen zu verschieben oder zu drehen; klicken Sie in der Statusleiste auf die UCS-Schaltfläche, um auf das WCS zurückzusetzen."
       ],
       "tips": [
@@ -316,7 +317,7 @@
         "UNION vereinigt Formen, INTERSECT behält nur ihre Überlappung. Starten Sie den Befehl, klicken Sie die Formen an (oder wählen Sie sie vorher aus) und drücken Sie Enter.",
         "SUBTRACT schneidet Öffnungen aus: Klicken Sie zuerst die Grundform an, danach die Öffnungen, und drücken Sie Enter. Würde die Reihenfolge ein leeres Ergebnis liefern, kehrt Subtract zum ersten Schritt zurück, damit Sie neu wählen können.",
         "Die Schaltfläche „Fertig“ zeigt an, was mit den gewählten Formen geschieht. Aktivieren Sie „Originale behalten“, um das Ergebnis hinzuzufügen und die Ausgangsformen für diesen Vorgang zu erhalten. Jeder neue Vorgang startet wieder mit „Originale ersetzen“.",
-        "SUPERHATCH (Einfügen › Fills & Regions › SuperSchraffur) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
+        "SUPERHATCH (Einfügen › Füllungen & Regionen › SuperSchraffur) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
         "Wählen Sie Fuge (Abstand zwischen Elementen) oder Achsabstand in Zeichnungseinheiten, Raster / Halbverband / ⅓-Verband, Drehung und Randverhalten: geschnittene Elemente (Fliesen), nur ganze Elemente oder jedes Element, dessen Mittelpunkt innen liegt (Pflanzen). Mit Ctrl+Klick auf mehrere Elemente mischen Sie diese.",
         "Klicken Sie in Bereiche der Zeichnung: Löcher und Inseln bleiben ausgespart, die Vorschau zeigt das Ergebnis zuerst und die Befehlszeile listet Stückzahl (ganz + geschnitten) und Fläche auf — nutzen Sie „Materialliste kopieren“ im Dialog für eine Tabellenkalkulation.",
         "GRADIENT nutzt dieselbe Bereichserkennung wie HATCH: Der gestrichelte Umriss zeigt die Füllfläche, Inseln bleiben ausgespart und die Füllung folgt ihrer Umgrenzung bei Geometrieänderungen. Farben und Winkel stellen Sie auf der Registerkarte „Farbverlauf“ der Schraffur- & Farbverlauf-Einstellungen ein.",
@@ -826,7 +827,7 @@
       ],
       "tips": [
         "Öffnet sich eine Datei weiterhin in einem anderen Programm, verlangt Windows Ihre Bestätigung: Klicken Sie auf „Windows-Einstellungen öffnen“, wählen Sie Desk2D für diesen Dateityp und anschließend „Als Standard festlegen“.",
-        "Anonyme Update-Statistiken (Betriebssystem, Version, Land — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
+        "Anonyme Update-Statistiken (Betriebssystem, Version, Land, Region und Zeitzone — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
         "Installer-Version: Um einen Dateityp wieder zurückzustellen, entfernen Sie den Haken und klicken Sie auf „Änderungen anwenden“ — er kehrt zum zuvor verwendeten Programm zurück. Haben Sie Desk2D dafür in den Windows-Einstellungen gewählt, ändern Sie es dort (Standard-Apps → Standard für einen Dateityp auswählen)."
       ]
     },
@@ -870,7 +871,7 @@
     },
     "sketch-dimensions": {
       "title": "Skizzenmaße: grob zeichnen, dann bemaßen (SKETCHDIM)",
-      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, platzieren Sie das Maß und geben Sie die Länge ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
+      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, einen Kreis, einen Bogen oder zwei Linien, platzieren Sie das Maß und geben Sie den Wert ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
       "keywords": [
         "skizze",
         "skizzenmaß",
@@ -881,18 +882,25 @@
         "bemaßung",
         "inventor",
         "parametrisch",
-        "länge"
+        "länge",
+        "radius",
+        "durchmesser",
+        "winkel",
+        "referenz"
       ],
       "steps": [
         "Aktivieren Sie in den Einstellungen „Vorschau- / Experimentelle Funktionen anzeigen“, öffnen Sie die Registerkarte Parametrisch und klicken Sie auf Skizzenmaß (oder geben Sie SKETCHDIM ein).",
-        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE oder RECTANG. Die Größen müssen noch nicht stimmen.",
-        "Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
-        "Geben Sie die Länge in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Enter ohne neuen Wert behält die aktuelle Länge. Esc bricht das begonnene Maß ab.",
-        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig.",
-        "Wenn andere Regeln eine Länge bereits festlegen, wird das Maß getrieben: Es steht in Klammern und zeigt nur die Länge. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
+        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE, RECTANG, CIRCLE oder ARC. Die Größen müssen noch nicht stimmen.",
+        "Länge: Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
+        "Radius oder Durchmesser: Klicken Sie auf einen Kreis, einen Bogen oder ein gebogenes Polylinien-Segment. Klicken Sie dorthin, wo das Maß liegen soll. Radius und Durchmesser in der Befehlszeile wechseln zwischen R und Ø.",
+        "Winkel: Klicken Sie auf eine Linie und dann auf eine zweite Linie oder gerade Kante, die nicht parallel ist. Bewegen Sie die Maus in den gewünschten Winkel (das Maß zeigt, welcher es ist) und klicken Sie, um ihn zu platzieren.",
+        "Geben Sie den Wert in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Sowohl 12,5 als auch 12.5 funktionieren. Enter ohne neuen Wert behält den aktuellen Wert. Esc im Feld geht zurück, damit Sie ein anderes Objekt anklicken können; ein weiteres Esc beendet das Werkzeug.",
+        "Stehen andere Maße oder Regeln im Weg, nennt das Feld sie in einfachen Worten und umrandet sie in der Zeichnung rot. Ändern oder löschen Sie diese zuerst, oder klicken Sie auf Als getriebenes Maß, um das neue Maß in Klammern zu behalten.",
+        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
       ],
       "tips": [
-        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, um direkt ihr Maß zu platzieren. Wählen Sie eine Polylinie, um nur ihre Kanten anklicken zu können.",
+        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, einen Kreis oder einen Bogen, um direkt dessen Maß zu platzieren. Wählen Sie zwei Linien, um den Winkel zwischen ihnen zu bemaßen. Wählen Sie eine Polylinie, um nur ihre Kanten und Bögen anklicken zu können.",
+        "Ein Radius an einem gebogenen Polylinien-Segment behält die Krümmung des Segments: Die beiden Endpunkte verschieben sich, sodass der Bogen den neuen Radius erhält.",
         "DWG- und DXF-Dateien erhalten die berechnete Geometrie und die Maße als normale Bemaßungen. Die steuernden Regeln werden in .f2d gespeichert."
       ]
     },

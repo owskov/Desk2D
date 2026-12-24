@@ -249,7 +249,8 @@ describe('nest-eksport-rest: every export after NEST can write the sheets only',
     const { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi, trFmt } = await import('@core/i18n');
     const { commandHistoryLine } = await import('@core/commandDisplay');
     await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
-    const line = 'BATCHEXPORT: Exported 1 drawing(s) to "batch.zip" (512 bytes).';
+    // The line as App.tsx writes it (udvikling: "1 drawing" / "N drawings").
+    const line = 'BATCHEXPORT: Exported 1 drawing to "batch.zip" (512 bytes).';
     for (const lang of SUPPORTED_APP_LANGUAGES) {
       if (lang === 'en') continue;
       expect(trUi('PDF (Merged)', lang), lang).not.toBe('PDF (Merged)');

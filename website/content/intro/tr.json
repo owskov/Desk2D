@@ -61,7 +61,7 @@
         "heading": "Dosyayı kontrol edin",
         "paragraphs": [
           "İndirme tamamlanana kadar bekleyin. <code>.f2d</code> dosyasını seçtiğiniz klasörde veya İndirilenler’de bulun.",
-          "<strong lang=\"en\">Did the download finish?</strong> sorusu çıkarsa yalnızca dosyayı bulduktan sonra <strong lang=\"en\">Download verified</strong> seçeneğine tıklayın. Emin değilseniz <strong lang=\"en\">Not verified</strong> seçeneğini seçin ve çizimi açık tutun."
+          "<strong lang=\"en\">Did the download finish?</strong> sorusu çıkarsa yalnızca dosyayı bulduktan sonra <strong lang=\"en\">Download verified</strong> seçeneğine tıklayın. Emin değilseniz <strong lang=\"en\">Not yet</strong> seçeneğini seçin ve çizimi açık tutun."
         ]
       }
     ],
