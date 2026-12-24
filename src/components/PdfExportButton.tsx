@@ -1,6 +1,7 @@
-import React, { useId, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { AppLanguage, CadDocument } from '@core/index';
 import type { SheetSetEntry } from '@export/sheetSetOps';
+import { checkPdfCjkText, type PdfCjkCheck } from '@export/index';
 
 type Source = CadDocument | readonly (Pick<SheetSetEntry, 'doc' | 'fileName' | 'sheetNumber'> & { tabId?: string })[] | null;
 type Warning = { name: string; hidden: number; sheets: string[] };
@@ -53,6 +54,35 @@ const copy: Record<AppLanguage, Copy> = {
   zh: ['各图纸中的隐藏对象', '隐藏对象不会包含在 PDF 中。', '返回', '不含隐藏对象继续'],
 };
 
+// Chinese, Japanese and Korean text: shown before export when a character cannot be embedded in the PDF.
+type CjkCopy = [heading: string, missing: string, unavailable: string, missingLabel: string, proceed: string, checking: string];
+const cjkCopy: Record<AppLanguage, CjkCopy> = {
+  da: ['Asiatiske tegn i PDF’en', 'Disse tekster har tegn, som PDF-skriften ikke indeholder. Hos modtagere uden en passende skrift kan tegnene mangle eller vises som kasser.', 'Skriften til kinesisk, japansk og koreansk kunne ikke hentes (er du offline?). Disse tekster kan kun læses hos modtagere, der selv har sådanne skrifter.', 'Mangler', 'Eksportér alligevel', 'Kontrollerer skrift …'],
+  en: ['Asian characters in the PDF', 'These texts contain characters that the PDF font does not include. Recipients without a suitable font may see them missing or as boxes.', 'The font for Chinese, Japanese and Korean could not be loaded (are you offline?). These texts are only readable for recipients who have such fonts installed.', 'Missing', 'Export anyway', 'Checking font…'],
+  de: ['Asiatische Zeichen in der PDF', 'Diese Texte enthalten Zeichen, die die PDF-Schrift nicht enthält. Bei Empfängern ohne passende Schrift können sie fehlen oder als Kästchen erscheinen.', 'Die Schrift für Chinesisch, Japanisch und Koreanisch konnte nicht geladen werden (sind Sie offline?). Diese Texte sind nur für Empfänger lesbar, die solche Schriften installiert haben.', 'Fehlt', 'Trotzdem exportieren', 'Schrift wird geprüft …'],
+  es: ['Caracteres asiáticos en el PDF', 'Estos textos contienen caracteres que la fuente del PDF no incluye. Los destinatarios sin una fuente adecuada pueden no verlos o verlos como cuadros.', 'No se pudo cargar la fuente para chino, japonés y coreano (¿está sin conexión?). Estos textos solo serán legibles para destinatarios que tengan esas fuentes instaladas.', 'Faltan', 'Exportar de todos modos', 'Comprobando la fuente…'],
+  fr: ['Caractères asiatiques dans le PDF', 'Ces textes contiennent des caractères absents de la police du PDF. Chez les destinataires sans police adaptée, ils peuvent manquer ou apparaître sous forme de carrés.', 'La police pour le chinois, le japonais et le coréen n’a pas pu être chargée (êtes-vous hors ligne ?). Ces textes ne seront lisibles que pour les destinataires qui ont de telles polices installées.', 'Manquants', 'Exporter quand même', 'Vérification de la police…'],
+  it: ['Caratteri asiatici nel PDF', 'Questi testi contengono caratteri non inclusi nel font del PDF. I destinatari senza un font adatto potrebbero non vederli o vederli come riquadri.', 'Impossibile caricare il font per cinese, giapponese e coreano (sei offline?). Questi testi saranno leggibili solo per i destinatari che hanno tali font installati.', 'Mancanti', 'Esporta comunque', 'Verifica del font…'],
+  nl: ['Aziatische tekens in de PDF', 'Deze teksten bevatten tekens die het PDF-lettertype niet bevat. Ontvangers zonder passend lettertype zien ze mogelijk niet of als vakjes.', 'Het lettertype voor Chinees, Japans en Koreaans kon niet worden geladen (bent u offline?). Deze teksten zijn alleen leesbaar voor ontvangers die zulke lettertypen hebben geïnstalleerd.', 'Ontbreekt', 'Toch exporteren', 'Lettertype controleren…'],
+  pl: ['Znaki azjatyckie w pliku PDF', 'Te teksty zawierają znaki, których nie ma w czcionce PDF. U odbiorców bez odpowiedniej czcionki mogą zniknąć lub pojawić się jako kwadraty.', 'Nie udało się wczytać czcionki dla chińskiego, japońskiego i koreańskiego (czy jesteś offline?). Te teksty będą czytelne tylko dla odbiorców, którzy mają takie czcionki.', 'Brakuje', 'Eksportuj mimo to', 'Sprawdzanie czcionki…'],
+  pt: ['Caracteres asiáticos no PDF', 'Estes textos contêm caracteres que a fonte do PDF não inclui. Destinatários sem uma fonte adequada podem não os ver ou vê-los como quadrados.', 'Não foi possível carregar a fonte para chinês, japonês e coreano (está offline?). Estes textos só serão legíveis para destinatários que tenham essas fontes instaladas.', 'Em falta', 'Exportar mesmo assim', 'A verificar a fonte…'],
+  sv: ['Asiatiska tecken i PDF-filen', 'De här texterna har tecken som PDF-teckensnittet inte innehåller. Mottagare utan ett passande teckensnitt kan se dem saknas eller som rutor.', 'Teckensnittet för kinesiska, japanska och koreanska kunde inte hämtas (är du offline?). De här texterna kan bara läsas av mottagare som har sådana teckensnitt installerade.', 'Saknas', 'Exportera ändå', 'Kontrollerar teckensnitt …'],
+  no: ['Asiatiske tegn i PDF-filen', 'Disse tekstene har tegn som PDF-skriften ikke inneholder. Hos mottakere uten en passende skrift kan tegnene mangle eller vises som bokser.', 'Skriften for kinesisk, japansk og koreansk kunne ikke hentes (er du frakoblet?). Disse tekstene kan bare leses av mottakere som har slike skrifter installert.', 'Mangler', 'Eksporter likevel', 'Kontrollerer skrift …'],
+  tr: ['PDF’de Asya karakterleri', 'Bu metinler, PDF yazı tipinde bulunmayan karakterler içeriyor. Uygun yazı tipi olmayan alıcılarda bu karakterler görünmeyebilir veya kutu olarak görünebilir.', 'Çince, Japonca ve Korece yazı tipi yüklenemedi (çevrimdışı mısınız?). Bu metinler yalnızca bu yazı tiplerinin yüklü olduğu alıcılarda okunabilir.', 'Eksik', 'Yine de dışa aktar', 'Yazı tipi denetleniyor…'],
+  zh: ['PDF 中的亚洲文字', '这些文本包含 PDF 字体中没有的字符。没有相应字体的接收者可能看不到这些字符，或只看到方框。', '无法加载中文、日文和韩文字体（是否处于离线状态？）。只有安装了此类字体的接收者才能阅读这些文本。', '缺少', '仍然导出', '正在检查字体…'],
+};
+
+function sourceDocs(source: Source): CadDocument[] {
+  if (!source) return [];
+  if ('entities' in source) return [source];
+  return Array.from(new Set(source.map((e) => e.doc)));
+}
+
+const shortText = (text: string) => {
+  const one = text.replace(/\s+/g, ' ').trim();
+  return one.length > 80 ? `${one.slice(0, 79)}…` : one;
+};
+
 interface Props {
   source: Source;
   lang: AppLanguage;
@@ -64,15 +94,35 @@ interface Props {
 }
 
 export function PdfExportButton({ source, lang, onExport, children, ...buttonProps }: Props) {
-  const [pending, setPending] = useState<{ source: Source; warnings: Warning[] } | null>(null);
+  const [pending, setPending] = useState<{ source: Source; warnings: Warning[]; cjk: PdfCjkCheck | null } | null>(null);
+  const [checking, setChecking] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const latestSource = useRef(source);
+  latestSource.current = source;
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   const id = useId();
   const [heading, message, back, proceed] = copy[lang];
+  const [cjkHeading, cjkMissing, cjkUnavailable, cjkMissingLabel, cjkProceed, cjkChecking] = cjkCopy[lang];
 
-  const request = () => {
-    const warnings = hiddenPdfSources(source);
-    if (warnings.length) setPending({ source, warnings });
+  const request = async () => {
+    if (checking) return;
+    const asked = source;
+    const warnings = hiddenPdfSources(asked);
+    // Loads the bundled CJK font only when the drawing has such text; Latin drawings return at once.
+    setChecking(true);
+    let cjk: PdfCjkCheck | null = null;
+    try {
+      cjk = await checkPdfCjkText(sourceDocs(asked));
+    } catch {
+      cjk = null;
+    } finally {
+      if (mounted.current) setChecking(false);
+    }
+    if (!mounted.current || latestSource.current !== asked) return;
+    const cjkIssue = cjk && !cjk.ok ? cjk : null;
+    if (warnings.length || cjkIssue) setPending({ source: asked, warnings, cjk: cjkIssue });
     else onExport();
   };
   useLayoutEffect(() => {
@@ -100,7 +150,10 @@ export function PdfExportButton({ source, lang, onExport, children, ...buttonPro
     <>
       <button
         type="button" {...buttonProps} ref={trigger} className="btn-primary"
-        onClick={e => { e.preventDefault(); request(); }}
+        disabled={buttonProps.disabled || checking}
+        aria-busy={checking || undefined}
+        title={checking ? cjkChecking : undefined}
+        onClick={e => { e.preventDefault(); void request(); }}
         onKeyDown={e => { if (e.repeat && (e.key === 'Enter' || e.key === 'Escape')) e.preventDefault(); }}
       >
         {children}
@@ -135,18 +188,37 @@ export function PdfExportButton({ source, lang, onExport, children, ...buttonPro
             }
           }}
         >
-          <div className="modal-header"><h3 id={id}>{heading}</h3></div>
+          <div className="modal-header"><h3 id={id}>{pending.warnings.length ? heading : cjkHeading}</h3></div>
           <div className="modal-body confirm-dialog-body" id={id + '-body'} tabIndex={-1}>
-            <p className="confirm-dialog-message">{message}</p>
-            <ul style={{ margin: 0, paddingInlineStart: 0, listStyle: 'none' }}>
-              {pending.warnings.map(({ name, hidden, sheets }, index) => (
-                <li key={index}><bdi>{name}</bdi>{sheets.length > 0 && ` (${sheets.join(', ')})`} · <strong>{hidden}</strong></li>
-              ))}
-            </ul>
+            {pending.warnings.length > 0 && (
+              <>
+                <p className="confirm-dialog-message">{message}</p>
+                <ul style={{ margin: 0, paddingInlineStart: 0, listStyle: 'none' }}>
+                  {pending.warnings.map(({ name, hidden, sheets }, index) => (
+                    <li key={index}><bdi>{name}</bdi>{sheets.length > 0 && ` (${sheets.join(', ')})`} · <strong>{hidden}</strong></li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {pending.cjk && (
+              <div data-testid="pdf-cjk-warning">
+                {pending.warnings.length > 0 && <h4 style={{ margin: '12px 0 4px' }}>{cjkHeading}</h4>}
+                <p className="confirm-dialog-message">{pending.cjk.fontUnavailable ? cjkUnavailable : cjkMissing}</p>
+                <ul style={{ margin: 0, paddingInlineStart: 0, listStyle: 'none' }}>
+                  {pending.cjk.texts.slice(0, 20).map(({ text, missing }, index) => (
+                    <li key={index}>
+                      <bdi>{shortText(text)}</bdi>
+                      {!pending.cjk!.fontUnavailable && <> · {cjkMissingLabel}: <bdi><strong>{missing.join(' ')}</strong></bdi></>}
+                    </li>
+                  ))}
+                  {pending.cjk.texts.length > 20 && <li>… +{pending.cjk.texts.length - 20}</li>}
+                </ul>
+              </div>
+            )}
           </div>
           <div className="modal-footer" style={{ flexWrap: 'wrap' }}>
             <button type="button" className="btn-secondary" onClick={() => finish(false)}>{back}</button>
-            <button type="button" className="btn-primary" onClick={() => finish(true)}>{proceed}</button>
+            <button type="button" className="btn-primary" onClick={() => finish(true)}>{pending.cjk ? cjkProceed : proceed}</button>
           </div>
         </dialog>
       )}
