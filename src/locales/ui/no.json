@@ -5667,5 +5667,17 @@
   "option::Opening width…": "Åpningsbredde…",
   "option::Use outline area": "Bruk omrissets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en vegg eller søyle (for smal eller for liten til et rom) — klikk inne i rommet.",
-  "roomname::Room": "Rom"
+  "roomname::Room": "Rom",
+  "Export the sheets only?": "Eksportere bare platene?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Tegningen inneholder både de opprinnelige delene og de pakkede kopiene på platene. Med en fil av hele tegningen skjærer laseren hver del to ganger.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Bare plater lagrer de pakkede delene ({count}) uten originalene og platerammene. Tegningen din endres ikke.",
+  "Sheets only (recommended)": "Bare plater (anbefalt)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Advarsel: Filen inneholder både de opprinnelige delene og de pakkede kopiene, så en laser skjærer hver del to ganger. For bare platene klikker du Eksporter på båndet og velger Bare plater.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Hele tegningen er lagret med originalene og de pakkede kopiene. Eksporter bare platene til laseren.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting er ferdig. Originalene ligger fortsatt i tegningen. Eksporter bare platene til laseren.",
+  "Export sheets only (DXF)": "Eksporter bare plater (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Bare plater: «{file}» inneholder de pakkede delene ({count}) uten originalene og platerammene.",
+  "Sheets only (packed parts)": "Bare plater (pakkede deler)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Tegningen inneholder både de opprinnelige delene og de pakkede kopiene: «Alle deler» skjærer hver del to ganger.",
+  "Cut the sheets only": "Skjær bare platene"
 }

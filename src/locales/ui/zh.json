@@ -5713,5 +5713,17 @@
   "option::Opening width…": "洞口宽度…",
   "option::Use outline area": "使用轮廓面积",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "此点位于墙或柱内（作为房间太窄或太小）— 请在房间内单击。",
-  "roomname::Room": "房间"
+  "roomname::Room": "房间",
+  "Export the sheets only?": "只导出板材？",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "图纸同时包含原始零件和排在板材上的副本。导出整张图纸会让激光把每个零件切割两次。",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "“仅板材”只保存排好的零件（{count} 个），不含原始零件和板材边框。您的图纸不会改变。",
+  "Sheets only (recommended)": "仅板材（推荐）",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "警告：文件同时包含原始零件和排好的副本，激光会把每个零件切割两次。如只需板材，请在功能区点击“导出”，然后选择“仅板材”。",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "已保存整张图纸，包括原始零件和排好的副本。激光加工请只导出板材。",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "排样完成。原始零件仍在图纸中。激光加工请只导出板材。",
+  "Export sheets only (DXF)": "只导出板材 (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "仅板材：“{file}”包含排好的零件（{count} 个），不含原始零件和板材边框。",
+  "Sheets only (packed parts)": "仅板材（排好的零件）",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "图纸同时包含原始零件和排好的副本：“所有零件”会把每个零件切割两次。",
+  "Cut the sheets only": "只切割板材"
 }

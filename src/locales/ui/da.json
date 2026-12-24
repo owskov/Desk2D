@@ -5704,5 +5704,17 @@
   "option::Opening width…": "Åbningsbredde…",
   "option::Use outline area": "Brug omridsets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en væg eller søjle (for smal eller for lille til et rum) — klik inde i rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "Export the sheets only?": "Eksportér kun pladerne?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Tegningen indeholder både de oprindelige dele og deres pakkede kopier på pladerne. En fil med hele tegningen får laseren til at skære hver del to gange.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Kun plader gemmer de pakkede dele ({count}) uden originalerne og pladerammerne. Din tegning ændres ikke.",
+  "Sheets only (recommended)": "Kun plader (anbefalet)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Advarsel: Filen indeholder både de oprindelige dele og deres pakkede kopier, så en laser skærer hver del to gange. Vil du kun have pladerne, så klik på Eksportér på båndet, og vælg Kun plader.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Hele tegningen er gemt med originalerne og deres pakkede kopier. Eksportér kun pladerne til laseren.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting er færdig. Originalerne ligger stadig i tegningen. Eksportér kun pladerne til laseren.",
+  "Export sheets only (DXF)": "Eksportér kun plader (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Kun plader: »{file}« indeholder de pakkede dele ({count}) uden originalerne og pladerammerne.",
+  "Sheets only (packed parts)": "Kun plader (pakkede dele)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Tegningen indeholder både de oprindelige dele og deres pakkede kopier: »Alle emner« skærer hver del to gange.",
+  "Cut the sheets only": "Skær kun pladerne"
 }

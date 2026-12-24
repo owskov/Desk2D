@@ -5712,5 +5712,17 @@
   "option::Opening width…": "Açıklık genişliği…",
   "option::Use outline area": "Sınır alanını kullan",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Bu nokta bir duvarın veya kolonun içinde (oda için çok dar veya çok küçük) — odanın içine tıklayın.",
-  "roomname::Room": "Oda"
+  "roomname::Room": "Oda",
+  "Export the sheets only?": "Yalnızca levhalar dışa aktarılsın mı?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Çizim hem orijinal parçaları hem de levhalara yerleştirilmiş kopyalarını içeriyor. Çizimin tamamını içeren bir dosyayla lazer her parçayı iki kez keser.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Yalnızca levhalar, yerleştirilmiş parçaları ({count}) orijinaller ve levha çerçeveleri olmadan kaydeder. Çiziminiz değişmez.",
+  "Sheets only (recommended)": "Yalnızca levhalar (önerilen)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Uyarı: Dosya hem orijinal parçaları hem de yerleştirilmiş kopyalarını içeriyor, bu yüzden lazer her parçayı iki kez keser. Yalnızca levhalar için şeritte Dışa Aktar’a tıklayın ve Yalnızca levhalar’ı seçin.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Çizimin tamamı orijinaller ve yerleştirilmiş kopyalarıyla birlikte kaydedildi. Lazer için yalnızca levhaları dışa aktarın.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Yerleştirme tamamlandı. Orijinaller hâlâ çizimde. Lazer için yalnızca levhaları dışa aktarın.",
+  "Export sheets only (DXF)": "Yalnızca levhaları dışa aktar (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Yalnızca levhalar: “{file}” yerleştirilmiş parçaları ({count}) orijinaller ve levha çerçeveleri olmadan içeriyor.",
+  "Sheets only (packed parts)": "Yalnızca levhalar (yerleştirilmiş parçalar)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Çizim hem orijinal parçaları hem de yerleştirilmiş kopyalarını içeriyor: “Tüm parçalar” her parçayı iki kez keser.",
+  "Cut the sheets only": "Yalnızca levhaları kes"
 }

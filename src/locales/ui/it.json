@@ -5667,5 +5667,17 @@
   "option::Opening width…": "Larghezza apertura…",
   "option::Use outline area": "Usa area del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Questo punto è dentro un muro o un pilastro (troppo stretto o troppo piccolo per un locale) — fai clic all’interno del locale.",
-  "roomname::Room": "Locale"
+  "roomname::Room": "Locale",
+  "Export the sheets only?": "Esportare solo le lamiere?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Il disegno contiene i pezzi originali e le loro copie disposte sulle lamiere. Con un file dell’intero disegno il laser taglia ogni pezzo due volte.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Solo lamiere salva i pezzi disposti ({count}) senza gli originali e le cornici delle lamiere. Il disegno non viene modificato.",
+  "Sheets only (recommended)": "Solo lamiere (consigliato)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Avviso: il file contiene i pezzi originali e le loro copie disposte, quindi un laser taglia ogni pezzo due volte. Per avere solo le lamiere, fai clic su Esporta nella barra multifunzione e scegli Solo lamiere.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "L’intero disegno è stato salvato, con gli originali e le loro copie disposte. Per il laser, esporta solo le lamiere.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting completato. Gli originali sono ancora nel disegno. Per il laser, esporta solo le lamiere.",
+  "Export sheets only (DXF)": "Esporta solo lamiere (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Solo lamiere: «{file}» contiene i pezzi disposti ({count}) senza gli originali e le cornici delle lamiere.",
+  "Sheets only (packed parts)": "Solo lamiere (pezzi disposti)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Il disegno contiene i pezzi originali e le loro copie disposte: «Tutti i pezzi» taglia ogni pezzo due volte.",
+  "Cut the sheets only": "Taglia solo le lamiere"
 }

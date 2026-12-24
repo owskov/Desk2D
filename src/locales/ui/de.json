@@ -5667,5 +5667,17 @@
   "option::Opening width…": "Öffnungsbreite…",
   "option::Use outline area": "Umrissfläche verwenden",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Dieser Punkt liegt in einer Wand oder Stütze (zu schmal oder zu klein für einen Raum) — klicken Sie in den Raum.",
-  "roomname::Room": "Raum"
+  "roomname::Room": "Raum",
+  "Export the sheets only?": "Nur die Platten exportieren?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Die Zeichnung enthält die Originalteile und ihre gepackten Kopien auf den Platten. Mit einer Datei der gesamten Zeichnung schneidet der Laser jedes Teil zweimal.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Nur Platten speichert die gepackten Teile ({count}) ohne die Originale und Plattenrahmen. Ihre Zeichnung bleibt unverändert.",
+  "Sheets only (recommended)": "Nur Platten (empfohlen)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Warnung: Die Datei enthält die Originalteile und ihre gepackten Kopien, daher schneidet ein Laser jedes Teil zweimal. Für nur die Platten klicken Sie im Menüband auf Exportieren und wählen Nur Platten.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Die gesamte Zeichnung wurde mit den Originalen und ihren gepackten Kopien gespeichert. Exportieren Sie für den Laser nur die Platten.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Verschachtelung fertig. Die Originale sind noch in der Zeichnung. Exportieren Sie für den Laser nur die Platten.",
+  "Export sheets only (DXF)": "Nur Platten exportieren (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Nur Platten: „{file}“ enthält die gepackten Teile ({count}) ohne die Originale und Plattenrahmen.",
+  "Sheets only (packed parts)": "Nur Platten (gepackte Teile)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Die Zeichnung enthält die Originalteile und ihre gepackten Kopien: „Alle Teile“ schneidet jedes Teil zweimal.",
+  "Cut the sheets only": "Nur die Platten schneiden"
 }
