@@ -631,6 +631,7 @@ const saveFailedMessage = (
       ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
       : `Could not save "${fileName}": the file would be ${mib} MiB, more than the ${limit} MiB the desktop app can save. Nothing was changed — ${isF2d ? 'save as DXF (usually smaller), or split the drawing' : 'split the drawing'}.`;
   }
+  if (res.error?.includes('original drawing is protected')) return trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", lang);
   if (lang === 'da' && res.error?.includes('Choose a new file name')) return 'Vælg et nyt navn til kopien. Eksisterende tegninger er beskyttet.';
   if (lang === 'da' && res.error?.includes('Could not secure')) return 'Sikkerhedskopien kunne ikke gemmes. Kontrollér pladsen, eller brug Gem som med et nyt navn.';
   if (lang === 'da' && res.error?.includes('Save destination unavailable')) {
@@ -4448,7 +4449,7 @@ export const App: React.FC = () => {
           target.saveOrigin!.protectExisting = true;
           return false;
         }
-      } else if (getTauriInvoke() && (origin.protectExisting || !lossless)) {
+      } else if (getTauriInvoke() ? origin.protectExisting || !lossless : lossless && origin.protectExisting && !!origin.handle) {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });

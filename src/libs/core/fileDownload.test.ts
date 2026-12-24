@@ -23,6 +23,24 @@ describe('fileDownload cross-platform save helper', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('never replaces a protected original DWG, even with a save that loses nothing, and binds the new file', async () => {
+    const writer = () => ({ write: vi.fn(), close: vi.fn(), abort: vi.fn().mockResolvedValue(undefined) });
+    const original = { kind: 'file', name: 'Plate.dwg', getFile: vi.fn().mockResolvedValue({ size: 900, lastModified: 1 }),
+      createWritable: vi.fn(async () => writer()) } as any;
+    original.isSameEntry = vi.fn(async (other: unknown) => other === original);
+    const fresh = { kind: 'file', name: 'Plate-2000.dwg', getFile: vi.fn().mockResolvedValue({ size: 4, lastModified: 2 }),
+      createWritable: vi.fn(async () => writer()), isSameEntry: vi.fn(async () => false) } as any;
+    // Opened from a DWG 2018 file: the R2000 save is a full copy of what Desk2D shows, but the original stays.
+    const origin: SaveOrigin = { handle: Promise.resolve(original), protectExisting: true, copy: false };
+    const picker = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(fresh);
+    const save = () => downloadBlobFile(new Blob(['dwg!']), 'Plate.dwg', { win: { showSaveFilePicker: picker }, origin });
+    expect(await save()).toMatchObject({ saved: false, error: expect.stringContaining('original drawing is protected') });
+    expect(original.createWritable).not.toHaveBeenCalled();
+    expect(await save()).toMatchObject({ saved: true, via: 'picker', path: 'Plate-2000.dwg' });
+    expect(origin.protectExisting).toBe(false);
+    expect(origin.destination).toMatchObject({ file: fresh, name: 'Plate-2000.dwg' });
+  });
+
   it('keeps the original binding on cancelled and completed F2D copies, without retrying cancellation', async () => {
     const blob = new Blob(['drawing']);
     const source = { name: 'part.dxf' };

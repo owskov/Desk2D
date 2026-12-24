@@ -353,6 +353,11 @@ async function writeBlobFile(
         if (origin?.copy && origin.protectExisting && (await picked.getFile()).size > 0) {
           throw new Error('Choose a new file name for the copy. Existing drawings are protected.');
         }
+        // A protected original (its version or contents cannot be kept, such as a DWG 2004 or later saved as
+        // R2000) is never replaced, not even by a save that loses nothing Desk2D shows.
+        if (origin?.protectExisting && startIn?.kind === 'file' && await picked.isSameEntry?.(startIn).catch(() => false)) {
+          throw new Error('Choose a new file name. The original drawing is protected.');
+        }
         if (!direct?.file) return;
         const disk = await picked.getFile();
         if (disk.size !== direct.size || disk.lastModified !== direct.modified) {
@@ -372,6 +377,8 @@ async function writeBlobFile(
       if (origin && !origin.copy) {
         origin.handle = Promise.resolve(picked);
         origin.destination = undefined;
+        // The drawing is now bound to the file just written in full; the protected original was not touched.
+        origin.protectExisting = false;
         if (picked.getFile) {
           const disk = await picked.getFile().catch(() => null);
           if (disk?.size === blob.size) origin.destination = {
