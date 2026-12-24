@@ -90,7 +90,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIMBASELINE', aliases: ['DBA'], label: 'Baseline Dim', category: 'annotate', description: 'Chain stacked baseline dimension from last dimension' },
   { name: 'CENTERMARK', aliases: ['CM'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
   { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add bisector centerline between two lines' },
-  { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add center marks and a pitch circle to a pattern of holes in one step' },
+  { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step' },
   { name: 'LEADER', aliases: ['LE', 'MLEADER'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
   { name: 'FIND', aliases: ['REPLACE'], label: 'Find & Replace', category: 'annotate', description: 'Search and replace text across annotations, tables, and dimensions' },
 
