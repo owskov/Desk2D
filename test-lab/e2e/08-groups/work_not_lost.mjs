@@ -465,6 +465,40 @@ export default {
       } finally { await context.close(); }
     });
 
+    // ---------- 8. A window that is meant for another tab stays on that tab ----------
+    // The tab menu's Export PDF and a double-click on a tab switch tab and open the window in one step.
+    // The window belongs to the tab it was opened for, so the guard must not jump back.
+    await step('A window opened for another tab stays on that tab', 'Tab menu Export PDF · double-click Rename', 'Two tabs, the other one targeted', async () => {
+      const { page, context } = await fresh();
+      try {
+        await namedTab(page, 'Alpha', 'a', 0);
+        await namedTab(page, 'Beta', 'b', 500);
+        const ids = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeTabId);
+        const settle = async () => { await waitRaf(page); await page.waitForTimeout(300); await waitRaf(page); };
+        await tab(page, 'Alpha').click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Export PDF…' }).click();
+        await settle();
+        const pdf = await state(page);
+        const pdfName = await activeName(page);
+        await esc(page);
+        await tab(page, 'Beta').click(); await waitRaf(page);
+        await tab(page, 'Alpha').dblclick();
+        await page.getByTestId('rename-drawing-dialog').waitFor();
+        await settle();
+        const ren = await state(page);
+        const renName = await activeName(page);
+        await page.getByTestId('rename-drawing-input').fill('AlphaNew');
+        await page.getByTestId('rename-drawing-confirm-btn').click();
+        await settle();
+        const names = (await page.locator('.cad-doc-tabs-scroll .doc-tab > span:first-child').allTextContents()).map((n) => n.trim());
+        note({ scenario: 'intended-tab', betaId: ids, pdf: { modal: pdf.openModal, active: pdfName }, rename: { modal: ren.openModal, active: renName }, names,
+          ok: pdf.openModal === 'plot' && pdfName.startsWith('Alpha') && ren.openModal === 'renameDrawing' && renName.startsWith('Alpha')
+            && names.some((n) => n.startsWith('AlphaNew')) && names.some((n) => n.startsWith('Beta')) });
+        const r = results.at(-1);
+        return `Export PDF → ${pdf.openModal} on ${pdfName}; Rename → ${ren.openModal} on ${renName}; tabs ${names.join(' | ')}: ${r.ok ? 'ok' : 'FAIL'}`;
+      } finally { await context.close(); }
+    });
+
     if (process.env.WORK_NOT_LOST_OUT) fs.writeFileSync(process.env.WORK_NOT_LOST_OUT, JSON.stringify(results, null, 2));
     const failed = results.filter((r) => !r.ok).map((r) => (r.error ? `${r.scenario} (${r.error})` : r.scenario));
     assert(failed.length === 0, `Work lost or wrong tab in: ${failed.join(', ')}`);
