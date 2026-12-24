@@ -1,9 +1,10 @@
-import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
+import { generateRevCloudVertices, intersectPrimitives, type Point2D } from '@geom/index';
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
+import { createId, detectEnclosedLoops, entityBBox, exactLoopsNetArea, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { getLayerMap, isEntityVisible } from './colors';
 import { countBlocksWithNested } from './blockTally';
+import { findTableName } from './tableNames';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
 export interface DwgCompareResult {
@@ -791,8 +792,8 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   for (const e of result.entities) { if(ids.has(e.id)) issue(`Duplicate id ${e.id}`,()=>{e.id=createId();}); ids.add(e.id);
     if(!result.layers.some(l=>l.name===e.layer)) {
       // Another letter case of an existing layer ("Walls" for WALLS) is that layer: correct the spelling, never move it to 0.
-      const same=getLayerMap(result).get(e.layer.toLowerCase());
-      if(same) issue(`${e.id}: layer ${e.layer} is spelled ${same.name}`,()=>{e.layer=same.name;});
+      const same=findTableName(result.layers.map(l=>l.name),e.layer);
+      if(same!==undefined) issue(`${e.id}: layer ${e.layer} is spelled ${same}`,()=>{e.layer=same;});
       else issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
     }
     const clean=(obj:unknown,path:string):void=>{ if(!obj || typeof obj!=='object') return; for(const [k,v] of Object.entries(obj)) { if(typeof v==='number'&&!Number.isFinite(v)) issue(`${e.id}: non-finite ${path}${k}`,()=>{(obj as Record<string,unknown>)[k]=0;}); else if(typeof v==='object') clean(v,`${path}${k}.`); } }; clean(e,'');
@@ -803,4 +804,4 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   } if(fixErrors) result.entities=kept; return {doc:fixErrors?result:doc,errorsFound:issues.length,errorsFixed:fixed,issues};
 }
 export interface QuickMeasureResult { cursor:Point2D; left?:{point:Point2D;dist:number}; right?:{point:Point2D;dist:number}; up?:{point:Point2D;dist:number}; down?:{point:Point2D;dist:number}; nearestSegmentAngleDeg?:number; enclosedArea?:number }
-export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const loops=detectEnclosedLoops(doc,cursor); if(loops?.length) result.enclosedArea=Math.max(0,polygonArea(loops[0])-loops.slice(1).reduce((n,l)=>n+polygonArea(l),0)); return result; }
+export function computeQuickMeasure(cursor: Point2D, doc: CadDocument): QuickMeasureResult { const result:QuickMeasureResult={cursor:{...cursor}}; let nearest=Infinity; for(const e of doc.entities) { if(!isEntityVisible(e,doc)) continue; for(const prim of entityToPrimitives(e,doc)) for(const [key,dir] of [['left',{x:-1,y:0}],['right',{x:1,y:0}],['up',{x:0,y:1}],['down',{x:0,y:-1}]] as const) { for(const p of intersectPrimitives({kind:'ray',origin:cursor,dir},prim)) { const d=Math.hypot(p.x-cursor.x,p.y-cursor.y); if(!result[key]||d<result[key]!.dist) result[key]={point:p,dist:d}; if(prim.kind==='segment' && d<nearest) {nearest=d; result.nearestSegmentAngleDeg=Math.atan2(prim.p2.y-prim.p1.y,prim.p2.x-prim.p1.x)*180/Math.PI;} } } } const sources:(CadEntity|null)[]=[]; const loops=detectEnclosedLoops(doc,cursor,sources); if(loops?.length) result.enclosedArea=exactLoopsNetArea(doc,loops,sources); return result; }

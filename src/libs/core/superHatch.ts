@@ -1,6 +1,6 @@
-import { booleanLoops2D, Point2D, polygonBooleanArea } from '@geom/index';
+import { booleanLoops2D, fillLoopsArea, Point2D, polygonBooleanArea } from '@geom/index';
 import type { BlockDefinition, CadDocument, CadEntity, CadUnit, InsertEntity } from './types';
-import { cloneEntity, createId, entityBBox, resolveInsertEntities, scaleEntity } from './entityOps';
+import { cloneEntity, createId, entityBBox, exactFillLoopTags, fillExactTags, resolveInsertEntities, scaleEntity } from './entityOps';
 import { pointInLoops } from './fillArea';
 import { computeBlockLocalBounds } from './v4SymbolLibrary';
 
@@ -302,7 +302,9 @@ export function computeSuperHatch(
   const sy = Math.max(0, Number.isFinite(opts.spacingY) ? opts.spacingY : sx);
   const pitchX = opts.spacingMode === 'joint' ? itemW + sx : sx;
   const pitchY = opts.spacingMode === 'joint' ? itemH + sy : sy;
-  const fillArea = polygonBooleanArea(validLoops);
+  // Loops that sample a curve (closed polyline with arcs, circle, a tagged fill) count exactly (area-polylinjebuer-01).
+  const exactTags = exactFillLoopTags(doc, validLoops, undefined, fillExactTags(doc.entities));
+  const fillArea = exactTags ? fillLoopsArea(validLoops, exactTags) : polygonBooleanArea(validLoops);
   const baseStats = { ...emptyStats, fillArea, itemWidth: itemW, itemHeight: itemH, pitchX, pitchY };
   if (!(pitchX > 1e-9) || !(pitchY > 1e-9)) {
     return { inserts: [], stats: baseStats, error: 'Centre-to-centre spacing must be greater than 0.' };

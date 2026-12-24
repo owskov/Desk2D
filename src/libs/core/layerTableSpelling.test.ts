@@ -83,6 +83,15 @@ describe('layer names keep the spelling of the layer table', () => {
     expect(opened.entities[0].layer).toBe('Walls');
   });
 
+  it('uses the shared name key of RENAME: the Turkish ı and Unicode composition do not split a layer', () => {
+    const doc = docWithWalls('Walls');
+    doc.layers.push({ ...doc.layers[1], name: 'KAPI' }, { ...doc.layers[1], name: 'Dør' });
+    doc.entities.push(line('k1', 'kapı'), line('d1', 'dør'), line('e1', 'Cafe\u0301'));
+    doc.layers.push({ ...doc.layers[1], name: 'CAFÉ' });
+    const opened = deserializeProject(serializeProject(doc), 'keys');
+    expect(opened.entities.map((e) => e.layer)).toEqual(['WALLS', 'KAPI', 'Dør', 'CAFÉ']);
+  });
+
   it('AUDIT corrects the spelling instead of moving the object to layer 0', () => {
     const res = auditAndRecoverDocument(docWithWalls('Walls'), true);
     expect(res.doc.entities[0].layer).toBe('WALLS');

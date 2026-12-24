@@ -6,8 +6,11 @@ import {
   angleBetweenPoints,
   arcSweepCCW,
   bulgeToArc,
+  compactExactLoops,
   DEG2RAD,
   dist,
+  exactLoopBuilder,
+  type ExactLoopArea,
   midpoint,
   normalizeAngle,
   Point2D,
@@ -1010,7 +1013,11 @@ function pushUniqueLoopPts(out: Point2D[], pts: readonly Point2D[]): void {
   }
 }
 
-function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
+/**
+ * Hatch boundary loops as sampled points. `exactOut` receives, per loop, its exact area from the bulges and the arc
+ * and ellipse edges (area-polylinjebuer-01): exact = area of the samples + Σ (exact segment − sampled segment).
+ */
+function parseDxfHatchLoops(pairs: DxfPair[], exactOut?: (ExactLoopArea | null)[]): Point2D[][] {
   const loops: Point2D[][] = [];
   // Find boundary loop slices: each starts at code 92 and ends at the next 92, 75, 76, or 98.
   const slices: Array<{ flags: number; body: DxfPair[] }> = [];
@@ -1034,6 +1041,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
   for (const { flags, body } of slices) {
     const isPolylineLoop = (flags & 2) !== 0;
     const pts: Point2D[] = [];
+    const exact = exactLoopBuilder();
 
     if (isPolylineLoop) {
       const verts: PolylineVertex[] = [];
@@ -1064,6 +1072,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
           if (arc) {
             const ap = sampleArc(arc, undefined, 64);
             pushUniqueLoopPts(pts, ap);
+            exact.bulge(v1, v2, v1.bulge, ap);
             continue;
           }
         }
@@ -1120,6 +1129,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               circ.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
             }
             pushUniqueLoopPts(pts, circ);
+            exact.circle(center, radius, circ);
           } else if (isCCW) {
             const ap = sampleArc(
               {
@@ -1133,6 +1143,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               32,
             );
             pushUniqueLoopPts(pts, ap);
+            exact.arc(center, radius, ap);
           } else {
             // CW arc edge: handle both AutoCAD mirrored CW angles (360 - deg) and standard math CW angles
             const acadStart = normalizeAngle((360 - startDeg) * DEG2RAD);
@@ -1162,6 +1173,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               32,
             );
             pushUniqueLoopPts(pts, ap);
+            exact.arc(center, radius, ap);
           }
         } else if (edge.kind === 3) {
           // Elliptic arc edge: center (10,20), majorAxisEnd (11,21), ratio (40), startDeg (50), endDeg (51), isCCW (73)
@@ -1176,7 +1188,9 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
           const endDeg = eNum(51, 360);
           const isCCW = Math.round(eNum(73, 1)) !== 0;
           if (Math.abs(endDeg - startDeg) >= 359.99) {
-            pushUniqueLoopPts(pts, sampleEllipse({ center, rx, ry, rotation }, 64));
+            const full = sampleEllipse({ center, rx, ry, rotation }, 64);
+            pushUniqueLoopPts(pts, full);
+            exact.ellipse(center, rx, ry, rotation, full);
           } else {
             const sRad = normalizeAngle((isCCW ? startDeg : 360 - startDeg) * DEG2RAD);
             const eRad = normalizeAngle((isCCW ? endDeg : 360 - endDeg) * DEG2RAD);
@@ -1184,6 +1198,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
               ? sampleEllipticalArc({ center, rx, ry, rotation, startAngle: sRad, endAngle: eRad }, 48)
               : sampleEllipticalArc({ center, rx, ry, rotation, startAngle: eRad, endAngle: sRad }, 48).reverse();
             pushUniqueLoopPts(pts, sampled);
+            exact.ellipse(center, rx, ry, rotation, sampled);
           }
         } else if (edge.kind === 4) {
           // Spline edge: degree (94), rational (73), periodic (74), knots (40), control points (10,20) + weights (42), fit points (11,21)
@@ -1236,6 +1251,7 @@ function parseDxfHatchLoops(pairs: DxfPair[]): Point2D[][] {
     }
     if (pts.length >= 3) {
       loops.push(pts);
+      exactOut?.push(exact.tag(pts));
     }
   }
   return loops;
@@ -1865,16 +1881,20 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const scale = Math.max(1e-4, num(41, 1));
       const angle = num(52, 0);
 
-      let loops = parseDxfHatchLoops(pairs);
+      const exactTags: (ExactLoopArea | null)[] = [];
+      let loops = parseDxfHatchLoops(pairs, exactTags);
       if (loops.length === 0) return null;
       if (flipOcsX) {
+        // A mirror keeps the exact-area tags valid (any affine map does).
         loops = loops.map((loop) => loop.map((pt) => ({ x: -pt.x, y: pt.y })));
       }
+      const exactLoops = compactExactLoops(exactTags);
+      const exact = exactLoops ? { exactLoops } : {};
       const xd = desk2dXdata(pairs);
       if (xd?.tag === 'REGION') {
         const { transparency: _t, ...regionBase } = base;
         void _t;
-        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18 };
+        return { ...regionBase, type: 'region', loops, fillOpacity: xd.reals[0] ?? 0.18, ...exact };
       }
       if (xd?.tag === 'GRADIENT') {
         // Desk2D's own gradient settings (exact opacity/angle; also for AC1015 files without native records).
@@ -1890,6 +1910,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           color2: xd.strings[2] || xd.strings[1] || '#1e3a8a',
           opacity: xd.reals[0] ?? 1,
           angle: xd.reals[1] ?? 0,
+          ...exact,
         };
       }
       if (num(450, 0) === 1) {
@@ -1914,6 +1935,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           gradientStyle: DXF_GRADIENT_STYLES[str(470, 'LINEAR').trim().toUpperCase()] ?? 'linear',
           angle: Number(((num(460, 0) * 180) / Math.PI).toFixed(6)),
           ...(transparency !== undefined ? { opacity: Number((1 - transparency).toFixed(3)) } : {}),
+          ...exact,
         };
       }
 
@@ -1925,6 +1947,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
         scale,
         angle,
+        ...exact,
       };
     }
 

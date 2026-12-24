@@ -1,4 +1,5 @@
 import { CadDocument, CadEntity, Layer, LinetypeName } from './types';
+import { tableNameKey } from './tableNames';
 
 /**
  * Standard AutoCAD Color Index (ACI) primary + extended colors.
@@ -237,8 +238,13 @@ export function getLayer(doc: CadDocument, name: string) {
 export function withLayerTableSpelling(doc: CadDocument): CadDocument {
   const exact = new Set<string>();
   for (const layer of doc.layers) exact.add(layer.name);
-  const byKey = getLayerMap(doc);
-  const spell = (name: string): string => (exact.has(name) ? name : byKey.get(name.toLowerCase())?.name ?? name);
+  // The shared name key of RENAME (tableNames.ts): letter case, Unicode composition and the Turkish i never split a name.
+  const byKey = new Map<string, string>();
+  for (const layer of doc.layers) {
+    const key = tableNameKey(layer.name);
+    if (!byKey.has(key)) byKey.set(key, layer.name);
+  }
+  const spell = (name: string): string => (exact.has(name) ? name : byKey.get(tableNameKey(name)) ?? name);
   const fixEntity = (entity: CadEntity): CadEntity => {
     let next = entity;
     const layer = spell(entity.layer);

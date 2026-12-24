@@ -195,6 +195,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   DYNBLOCKEDITOR: 'DynBlockEditor',
   RENAMEANONBLOCKS: 'RenameAnonBlocks',
   FINDBLOCKS: 'FindBlocks',
+  RENAME: 'Rename',
 };
 
 export function formatCommandDisplayName(cmdUpper: string): string {
@@ -289,6 +290,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   LAYER: [{ location: 'home' }, { location: 'view' }],
   BLOCK: [{ location: 'home' }, { location: 'insert' }],
   INSERT: [{ location: 'home' }, { location: 'insert' }],
+  RENAME: [{ location: 'insert' }],
   DIST: [{ location: 'home' }, { location: 'view' }],
   AREA: [{ location: 'home' }, { location: 'view' }],
   CAL: [{ location: 'home' }, { location: 'view' }],

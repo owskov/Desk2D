@@ -260,6 +260,8 @@ import {
   readAcademyMode,
   writeAcademyMode,
   writeAcademyPanelCollapsed,
+  findTableName,
+  sameTableName,
   type HelpVideoTutorial,
   nothingToPrintLine,
   nothingToPrintText,
@@ -473,6 +475,7 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -1257,6 +1260,8 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', started, true);
     };
   }, [startupReady]);
+  // Mark panel buttons focused by a mouse click, so their keys go to the command line (see the key handler).
+  useEffect(() => installMouseFocusMarker(document), []);
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
@@ -7403,6 +7408,13 @@ export const App: React.FC = () => {
         appendLogs(['> PURGE', 'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.']);
         return;
       }
+      if (resolved === 'RENAME' && currentTab.beditSession) {
+        recordUsageFriction('command_rejected');
+        clearCliHint();
+        clearRibbonHighlight();
+        appendLogs(['> RENAME', 'RENAME: Save or close the Block Editor (BEDIT) first, then rename.']);
+        return;
+      }
       if (resolved === 'PURGE' && currentTab.beditSession) {
         recordUsageFriction('command_rejected');
         clearCliHint();
@@ -7689,9 +7701,23 @@ export const App: React.FC = () => {
   runCommandByNameRef.current = runCommandByName;
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
+  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
       const trimmed = rawInput.trim();
+      // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
+      // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
+      const lastInstant = placeInstantKeyRef.current;
+      if (
+        !trimmed &&
+        lastInstant?.inCli &&
+        performance.now() - lastInstant.at < 1000 &&
+        (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
+      ) {
+        placeInstantKeyRef.current = null;
+        return;
+      }
       if (activeCommand) {
         if (activeCommand.name === 'UNDO') {
           if (activeCommand.step === 0) {
@@ -7970,7 +7996,7 @@ export const App: React.FC = () => {
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
       const saved = chosen ?? commandComma;
-      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand) || /^['(]/.test(typed)) {
+      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand, typed) || /^['(]/.test(typed)) {
         handleCliSubmit(rawInput, inputMeta);
         return;
       }
@@ -8019,7 +8045,7 @@ export const App: React.FC = () => {
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
-      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!) && promptExpectsNumber(activeCommand!.prompt);
+      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && promptExpectsNumber(activeCommand!.prompt);
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
@@ -9781,8 +9807,6 @@ export const App: React.FC = () => {
   );
 
   const closeTabRef = useRef<(idx: number) => void>(() => {});
-  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
 
   /** The Layers/Properties control the mouse pressed last: Esc on it cancels in the drawing, as in the Ribbon. */
   const sidePanelPointerControlRef = useRef<Element | null>(null);
@@ -9898,10 +9922,14 @@ export const App: React.FC = () => {
           // already makes the button :focus-visible.
           (!target.matches?.(':focus-visible') || target.hasAttribute('data-d2d-pointer-focus')),
       );
+      // A panel button or dropdown (Layers ☀/❄/🔒, a symbol tile, Properties, Academy …) focused by a mouse click: like
+      // the Ribbon, its keys belong to the command line, so LINE + Enter starts LINE and typed x,y answers the running
+      // command. A keyboard user who tabbed to the button keeps Enter and Space on it (lagpanel-fokus-01).
+      const onPointerFocusedCommandBtn = onPointerFocusedHeaderBtn || isMouseFocusedPanelControl(target);
       const onInteractiveControl =
         Boolean(
           target &&
-            !onPointerFocusedHeaderBtn &&
+            !onPointerFocusedCommandBtn &&
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
@@ -10027,7 +10055,9 @@ export const App: React.FC = () => {
         // A button the mouse just clicked (a layer's lock, a dock button) does not own Esc, as in the Ribbon:
         // Esc then cancels in the drawing and the panel stays open.
         const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
-        const pointerFocusedControl = onInteractiveControl && target === sidePanelPointerControlRef.current;
+        // Both marks mean "the mouse just pressed this": the panel's own (any button, link or field) and the shared
+        // mouse-focus mark, which also hands that button's keys to the command line (lagpanel-fokus-01).
+        const pointerFocusedControl = target === sidePanelPointerControlRef.current || isMouseFocusedPanelControl(target);
         if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput && !pointerFocusedControl) {
           e.preventDefault();
           if (sidePanelId === 'layers') closeLayersPanel();
@@ -10041,7 +10071,8 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (!blockedByInput && !isSelectInput) {
+      // A dropdown chosen with the mouse hands letters, Enter and Space to the command line; arrows stay on it.
+      if (!blockedByInput && (!isSelectInput || onPointerFocusedCommandBtn)) {
         if (e.key === 'Delete') {
           if (!e.repeat && !e.isComposing && !cliInputRef.current?.value && selectedIds.size > 0) {
             e.preventDefault();
@@ -10050,14 +10081,16 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
-        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
-        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '')) {
           cliInputRef.current?.focus();
           return;
         }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
+          // A Ribbon button lets go of focus; a panel button hands it to the command line, so the user keeps a place.
           if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
+          else if (onPointerFocusedCommandBtn) cliInputRef.current?.focus({ preventScroll: true });
           e.preventDefault();
           if (cliInputRef.current?.value) cliActions.current?.submit();
           else handleCliSubmit('');
@@ -10065,16 +10098,18 @@ export const App: React.FC = () => {
         }
         // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
         // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
+        // A digit or point sign after R/F starts the next copy's position (R, then 200,0): the rotation stays.
         const lastInstant = placeInstantKeyRef.current;
         // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
         if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
         const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
+        // R and F act at once until a coordinate has been started: also in an empty command line (lagpanel-fokus-01).
+        const placeKeysFree = cliEmpty || (!inCli && !isTextInput);
         const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
         if (
           lastInstant &&
           (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
@@ -10109,14 +10144,13 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           k === 'r'
         ) {
           e.preventDefault();
           const instant = e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep };
+          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli };
           return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
@@ -10126,20 +10160,20 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           (k === 'r' || k === 'f')
         ) {
           e.preventDefault();
           const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0 };
+          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
         // Dock tabs, like Ribbon buttons, keep Enter/Space but allow typing a CAD command.
-        const onCommandButton = target?.tagName === 'BUTTON' &&
-          (target.hasAttribute('data-dock-tab') || target.closest('.cad-header, .cad-ribbon'));
+        // Panel buttons too: a keyboard user on a symbol tile or a layer button types the position or the next command.
+        const onCommandButton = (target?.tagName === 'BUTTON' &&
+          (target.hasAttribute('data-dock-tab') || target.closest('.cad-header, .cad-ribbon'))) || isPanelButton(target);
         if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onCommandButton && e.key !== ' '))) {
           cliInputRef.current?.focus();
         }
@@ -12238,7 +12272,9 @@ export const App: React.FC = () => {
           );
           appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
         }}
-        onCreateBlock={(name, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+          // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
+          const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
             appendLogs(['TRACE mode active: exit Trace before creating or redefining blocks (BLOCK).']);
             return;
@@ -12477,7 +12513,7 @@ export const App: React.FC = () => {
             appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
             return;
           }
-          if (oldName !== nextBlock.name && doc.blocks[nextBlock.name]) {
+          if (oldName !== nextBlock.name && Object.keys(doc.blocks).some((n) => n !== oldName && sameTableName(n, nextBlock.name))) {
             appendLogs([`BEDIT: Block "${nextBlock.name}" already exists. Choose a unique name to avoid overwriting it.`]);
             return;
           }

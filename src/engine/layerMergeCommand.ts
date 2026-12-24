@@ -18,7 +18,7 @@
  */
 
 import type { Point2D } from '@geom/index';
-import { getLayerMap, isEntityVisible, layerMerge, pickBestEntity, type CadDocument, type CadEntity, type Layer } from '@core/index';
+import { isEntityVisible, layerMerge, pickBestEntity, tableNameKey, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 
@@ -28,18 +28,20 @@ export const LAYMRG_TARGET = 'LAYMRG_TARGET';
 export const LAYMRG_CONFIRM = 'LAYMRG_CONFIRM';
 
 const MAX_CHIPS = 6;
-const key = (name: string) => name.toLowerCase();
+/** The shared name key of RENAME (tableNames.ts): names that differ only in letter case are one layer. */
+const key = tableNameKey;
 
-/** The layer `name` refers to, in any letter case, or undefined. */
+/** The layer `name` refers to, in any letter case, or undefined. The exact spelling wins. */
 function findLayer(doc: CadDocument, name: string): Layer | undefined {
-  const trimmed = name.trim();
-  return trimmed ? getLayerMap(doc).get(key(trimmed)) : undefined;
+  const k = key(name);
+  if (!k) return undefined;
+  return doc.layers.find((l) => l.name === name.trim()) ?? doc.layers.find((l) => key(l.name) === k);
 }
 
 /** Layers that always stay: 0 and DEFPOINTS. */
 function isProtected(name: string): boolean {
   const k = key(name);
-  return k === '0' || k === 'defpoints';
+  return k === '0' || k === 'DEFPOINTS';
 }
 
 /** A list of layer names, each in the quotation marks of the UI language ("Doors", « Doors », „Doors”). */
