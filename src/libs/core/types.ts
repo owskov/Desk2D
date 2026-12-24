@@ -695,7 +695,7 @@ export interface InsertEntity extends BaseEntity {
   rotation: number; // radians CCW
   /**
    * Attribute values by key. The key is the tag, except for a second (third, ...) attribute with the same tag on one
-   * copy: it gets the key `TAG (2)` (see `attributeTags`).
+   * copy: it gets its own key, never a field name (see `attributeKey` and `attributeTags`).
    */
   attributes?: Record<string, string>;
   /** The tag written to DXF/DWG for a key that is not the tag itself (a repeated tag on one copy). */
