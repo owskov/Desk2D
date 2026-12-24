@@ -6,7 +6,9 @@ import { deserializeProject, serializeProject } from '@export/projectIO';
 import { nestParts2D, type NestOptions } from './nestingEngine';
 import { resolveNestRemnant } from './nestRemnant';
 import { analyzeNestCandidates } from './camOps';
+import { serializeDrawingForFormat } from '@export/batchFileOps';
 import {
+  hasNestedParts,
   inspectNestExport,
   nestAppliedNotice,
   nestExportQuestionText,
@@ -164,6 +166,19 @@ describe('NEST export: the sheets only, never every part twice', () => {
     expect(second.doubled).toBe(true);
     expect(second.key).not.toBe(before.key);
     expect(second.packedParts).toBe(5);
+  });
+
+  it('an SVG of a nested drawing has no white page rectangle that a cutter would cut (User Test R2b B-2)', () => {
+    const doc = createBlankDocument('mm');
+    const plate = rect(doc, 0, 0, 120, 80);
+    doc.entities.push(plate);
+    const plain = new TextDecoder().decode(serializeDrawingForFormat(doc, 'svg', 'plain').bytes);
+    expect(plain).toMatch(/<rect [^>]*fill="#ffffff"/);
+    const res = nestParts2D(doc, [plate.id], { ...SHEET, quantities: { [plate.id]: 2 }, origin: { x: 500, y: 0 } });
+    const nested = new TextDecoder().decode(serializeDrawingForFormat(res.doc, 'svg', 'nested').bytes);
+    expect(nested).not.toMatch(/<rect [^>]*fill="#ffffff"/);
+    expect(hasNestedParts(res.doc)).toBe(true);
+    expect(hasNestedParts(doc)).toBe(false);
   });
 
   it('NEST again on a nested drawing counts only the originals, also discs and holes (User Test R1 B5)', () => {

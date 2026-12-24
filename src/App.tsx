@@ -383,6 +383,7 @@ import { createWireTablePlacementState, resolveInterruptingCommand } from './eng
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
 import {
   inspectNestExport,
+  hasNestedParts,
   nestAppliedNotice,
   nestExportQuestionText,
   nestExportSheetsLabel,
@@ -4737,13 +4738,14 @@ export const App: React.FC = () => {
   );
 
   const handleExportSvg = useCallback(
-    (overrideDoc?: CadDocument, background = true) => {
+    (overrideDoc?: CadDocument, background?: boolean) => {
       const targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background });
+      // After NEST a white page rectangle would be one more outline for a cutter: never add it then (User Test R2b B-2).
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !hasNestedParts(targetDoc) });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
       appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
     },
@@ -6598,17 +6600,8 @@ export const App: React.FC = () => {
         warnNestExport('DWGOUT', exportableDoc);
         handleExportDwg();
       }
-      else if (res.exportAction === 'dwgModern') {
-        // DWG + DXF writes the whole drawing: say so, and offer the sheets-only DXF (never a question here).
-        const nestInfo = currentTab.beditSession ? undefined : inspectNestExport(exportableDoc);
-        if (nestInfo?.ask) {
-          if (nestInfo.doubled) appendLogs([`DWG + DXF: ${nestExportWarning(uiLang)}`]);
-          const notice = nestExportQuestionText(nestInfo, uiLang).message;
-          nestSheetsNotice.current = { notice, tabId: currentTab.tabId };
-          setFileNotice(notice);
-        }
-        openModal('package', 'dwg');
-      }
+      // DWG + DXF: the Package & Export dialog itself offers Sheets only / Whole drawing after NEST.
+      else if (res.exportAction === 'dwgModern') openModal('package', 'dwg');
       else if (res.exportAction === 'dxf') {
         warnNestExport('DXFOUT', exportableDoc);
         void handleExportDxf();
@@ -10120,7 +10113,7 @@ export const App: React.FC = () => {
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets))}
         onExportDxf={() => void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets))}
-        onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets, !sheets))}
+        onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
         onImportPdf={() => pdfImportInputRef.current?.click()}

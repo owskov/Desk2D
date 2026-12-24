@@ -161,6 +161,26 @@ export default {
         return 'Esc wrote nothing; Whole drawing held 3 of each; the second export did not ask but showed a notice with "Export sheets only"';
       });
 
+      await recordStep('DWG + DXF', 'Ribbon › Output › DWG + DXF', 'The package dialog starts on Sheets only', async () => {
+        await clickRibbonTab(page, 'Output');
+        await page.locator('[data-ribbon-cmd="DWGOUTMODERN"]:visible').first().click();
+        await page.waitForSelector('[data-testid="package-export-dialog"]', { timeout: 4000 });
+        await page.getByTestId('package-nest-choice').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('package-nest-sheets').isChecked(), 'DWG + DXF must start on Sheets only after NEST');
+        const files = [];
+        page.on('download', (d) => files.push(d));
+        await page.getByTestId('package-run').click();
+        await page.getByTestId('package-result').waitFor({ state: 'visible', timeout: 10000 });
+        for (let i = 0; i < 40 && files.length < 2; i++) await page.waitForTimeout(100);
+        const names = files.map((d) => d.suggestedFilename());
+        assert(names.some((n) => /_sheets\.dwg$/.test(n)) && names.some((n) => /_sheets_AC1015\.dxf$/.test(n)), `files: ${names.join(', ')}`);
+        const dxf = files.find((d) => /\.dxf$/.test(d.suggestedFilename()));
+        expectCounts(await readDownload(dxf), QTY, 'DWG + DXF (sheets only)');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[data-testid="package-export-dialog"]'), null, { timeout: 4000 });
+        return `DWG + DXF wrote ${names.join(' + ')}; the DXF held exactly ${QTY} of each part`;
+      });
+
       await recordStep('Undo / Redo', 'Ctrl+Z › Export DXF › Ctrl+Y', 'No question without copies; same answer after Redo', async () => {
         await page.keyboard.press('Control+z');
         await waitRaf(page);

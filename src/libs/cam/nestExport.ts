@@ -59,6 +59,11 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
 
 const isPackedPart = (e: CadEntity) => e.nestCopy?.role === 'part';
 
+/** True when the drawing holds parts packed by NEST (their originals may be gone). */
+export function hasNestedParts(doc: Pick<CadDocument, 'entities'>): boolean {
+  return doc.entities.some(isPackedPart);
+}
+
 /**
  * The cutting file: only the packed parts, at their place on the sheets. The originals, the dashed sheet frames, the
  * sheet labels, other drawing content and Paper Space are left out. The drawing itself is not changed.
