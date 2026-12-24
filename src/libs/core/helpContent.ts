@@ -566,7 +566,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'If a file still opens in another program, Windows wants you to confirm the change: click Open Windows Settings, choose Desk2D for that file type, then Set default.',
-      'Anonymous update statistics (OS, version, country — never drawings or IP) are a separate, optional checkbox; automatic updates work without them.',
+      'Anonymous update statistics (OS, version, country, region and time zone — never drawings or IP address) are a separate, optional checkbox; automatic updates work without them.',
       'Installer version: to switch a file type back, untick it and click Apply changes: it goes back to the program it used before. If you picked Desk2D for it in Windows Settings, change it there instead (Default apps -> Set a default for a file type).',
     ],
     relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],

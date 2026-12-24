@@ -300,7 +300,7 @@
         "UNION combina formas e INTERSECT conserva únicamente su solape. Inicia el comando y haz clic en las formas (o selecciónalas primero), luego pulsa Enter.",
         "SUBTRACT recorta agujeros: haz clic primero en la forma base, luego en los agujeros y pulsa Enter. Si el orden dejara un resultado vacío, Subtract vuelve al primer paso para que puedas elegir de nuevo.",
         "El botón Listo indica qué ocurre con las formas seleccionadas. Activa «Conservar originales» para añadir el resultado manteniendo dichas formas en esta operación. Cada nueva operación comienza con «Reemplazar originales».",
-        "SUPERHATCH (Insertar › Fills & Regions › SuperHatch) rellena un área con elementos: bloques del dibujo, símbolos de la biblioteca o tu propia geometría (Tu propia geometría › Designar objetos en el lienzo; se crea un bloque automáticamente).",
+        "SUPERHATCH (Insertar › Rellenos y regiones › SuperHatch) rellena un área con elementos: bloques del dibujo, símbolos de la biblioteca o tu propia geometría (Tu propia geometría › Designar objetos en el lienzo; se crea un bloque automáticamente).",
         "Elige Junta (separación entre elementos) o Paso entre centros en unidades de dibujo, Rejilla / Aparejo a soga / Aparejo a tercios, rotación y comportamiento en los bordes: cortar elementos (baldosas), solo elementos enteros o todo elemento cuyo centro quede dentro (plantas). Usa Ctrl+clic en varios elementos para mezclarlos.",
         "Haz clic dentro de áreas del dibujo: los agujeros e islas quedan vacíos, la vista previa muestra primero el resultado y la línea de comandos detalla el recuento (enteros + cortados) y el área; usa «Copiar lista de materiales» en el diálogo para llevarlo a una hoja de cálculo.",
         "GRADIENT usa la misma detección de áreas que HATCH: el contorno discontinuo muestra qué se rellenará, se respetan los agujeros y el relleno sigue al contorno al editar la forma. Los colores y el ángulo están en la pestaña Degradado de los ajustes de Sombreado y degradado.",
@@ -782,7 +782,7 @@
       ],
       "tips": [
         "Si un archivo sigue abriéndose en otro programa, Windows requiere confirmar el cambio: haz clic en Abrir Configuración de Windows, elige Desk2D para ese tipo de archivo y pulsa Establecer valor predeterminado.",
-        "Las estadísticas anónimas de actualización (SO, versión, país; nunca dibujos ni IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
+        "Las estadísticas anónimas de actualización (SO, versión, país, región y zona horaria; nunca dibujos ni dirección IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
         "Versión instalador: para devolver un tipo de archivo a su programa anterior, desmárcalo y haz clic en Aplicar cambios. Si elegiste Desk2D en Configuración de Windows, cámbialo allí (Aplicaciones predeterminadas -> Establecer un valor predeterminado para un tipo de archivo)."
       ]
     },

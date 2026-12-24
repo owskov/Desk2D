@@ -502,6 +502,9 @@ import { trBi } from '@core/i18n';
 const downloadText = (english: string, name: string, lang: AppLanguage) =>
   formatUi(tUi('app.history::' + english, lang, english), { name });
 
+/** A save that keeps the protected original: what happened and what to do (tekstfejl-samlekort-2 item 13). */
+const ORIGINAL_PROTECTED = 'The original file is protected, so it is not overwritten. Choose a new name to save a copy.';
+
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
  * callback would keep its whole render, and with it drawings closed meanwhile, in memory.
@@ -654,19 +657,18 @@ const saveFailedMessage = (
     if (/\.dxf$/i.test(fileName)) return trFmt("Could not save \"{v0}\". DXF files must be smaller than 2 GiB. Split the drawing. Nothing was changed.", { v0: fileName }, lang);
     const limit = Math.round(desktopSaveLimit(fileName) / (1024 * 1024));
     const isF2d = /\.f2d$/i.test(fileName);
-    return lang === 'da'
-      ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
-      : `Could not save "${fileName}": the file would be ${mib} MiB, more than the ${limit} MiB the desktop app can save. Nothing was changed — ${isF2d ? 'save as DXF (usually smaller), or split the drawing' : 'split the drawing'}.`;
+    // tekstfejl-samlekort-2: in every UI language, not only Danish.
+    return trFmt(isF2d
+      ? 'Could not save "{v0}": the file would be {v1} MiB, more than the {v2} MiB the desktop app can save. Nothing was changed — save as DXF (usually smaller), or split the drawing.'
+      : 'Could not save "{v0}": the file would be {v1} MiB, more than the {v2} MiB the desktop app can save. Nothing was changed — split the drawing.',
+    { v0: fileName, v1: mib, v2: limit }, lang, 'tekstfejl');
   }
-  if (res.error?.includes('original drawing is protected')) return trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", lang);
-  if (lang === 'da' && res.error?.includes('Choose a new file name')) return 'Vælg et nyt navn til kopien. Eksisterende tegninger er beskyttet.';
-  if (lang === 'da' && res.error?.includes('Could not secure')) return 'Sikkerhedskopien kunne ikke gemmes. Kontrollér pladsen, eller brug Gem som med et nyt navn.';
-  if (lang === 'da' && res.error?.includes('Save destination unavailable')) {
-    return 'Den tidligere filplacering er ikke tilgængelig. Vælg filen igen med Gem som.';
-  }
-  if (lang === 'da' && res.error?.includes('changed outside Desk2D')) {
-    return 'Filen er ændret uden for Desk2D. Brug Gem som til at gemme en separat kopi.';
-  }
+  // tekstfejl-samlekort-2 items 13 and 14: say what happened and what to do, in every UI language.
+  if (res.error?.includes('original drawing is protected')) return trUi(ORIGINAL_PROTECTED, lang, 'tekstfejl');
+  if (res.error?.includes('Choose a new file name')) return trUi('Existing drawings are protected, so none was overwritten. Choose a new name for the copy.', lang, 'tekstfejl');
+  if (res.error?.includes('Could not secure')) return trUi('The backup copy could not be saved. Check the free space, or use Save As with a new name.', lang, 'tekstfejl');
+  if (res.error?.includes('Save destination unavailable')) return trUi('The earlier file location is not available. Choose the file again with Save As.', lang, 'tekstfejl');
+  if (res.error?.includes('changed outside Desk2D')) return trUi('The file was changed outside Desk2D, so it was not overwritten. Use Save As to save a separate copy.', lang, 'tekstfejl');
   return `Save error (${fileName}): ${res.error ?? 'Could not write file.'}`;
 };
 /**
@@ -3590,7 +3592,7 @@ export const App: React.FC = () => {
           } else if (undoneCount === 0) {
             appendLogs([`> UNDO ${count}`, 'Nothing to undo.']);
           } else {
-            appendLogs([`> UNDO ${count}`, `UNDO: Reverted ${undoneCount} operation(s).`]);
+            appendLogs([`> UNDO ${count}`, `UNDO: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}.`]);
           }
         });
         return;
@@ -3737,7 +3739,7 @@ export const App: React.FC = () => {
           } else if (undoneCount === 0) {
             appendLogs([`> UNDO ${opt}`, hadMark ? 'UNDO Back: Already at mark.' : 'Nothing to undo.']);
           } else {
-            appendLogs([`> UNDO ${opt}`, `UNDO Back: Reverted ${undoneCount} operation(s)${hadMark ? ' to mark' : ' (no mark set — reverted to start of history)'}.`]);
+            appendLogs([`> UNDO ${opt}`, `UNDO Back: Reverted ${undoneCount} ${undoneCount === 1 ? 'operation' : 'operations'}${hadMark ? ' to mark' : ' (no mark set — reverted to start of history)'}.`]);
           }
         });
         return;
@@ -4249,7 +4251,7 @@ export const App: React.FC = () => {
       // Every browser download says where the file went (bank-f-044-01 User Test r1).
       const where = browserDownloadNote(name, uiLang, typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ';
       const notice = verify?.notice ?? (verify
-        ? where + downloadText('Did “{name}” finish downloading? Confirm to clear the *.', name, uiLang)
+        ? where + downloadText('Has “{name}” finished downloading? Click Download verified to remove the * from the tab.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
         notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
@@ -4263,7 +4265,7 @@ export const App: React.FC = () => {
       message, confirmTone: 'danger',
       confirmLabel: closing ? (trBi("Download verified – close", "Filen er hentet – luk", uiLang))
         : (trBi("Download verified", "Filen er hentet", uiLang)),
-      cancelLabel: trBi("Not verified", "Ikke bekræftet", uiLang),
+      cancelLabel: trUi('Not yet', uiLang, 'download'),
       onCancel: () => resolve(false), onConfirm: () => resolve(true),
     }));
   }, [uiLang]);
@@ -4593,7 +4595,7 @@ export const App: React.FC = () => {
         }
       } else if (getTauriInvoke() ? origin.protectExisting || (!lossless && !consented)
         : !!origin.choose && !!origin.protectExisting && lossless && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') {
-        setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
+        setFileNotice(trUi(ORIGINAL_PROTECTED, uiLang, 'tekstfejl'));
       }
       // The same test the writer uses to write straight into the bound file, without asking for a place.
       const bound = origin.destination;
@@ -4797,7 +4799,7 @@ export const App: React.FC = () => {
       void runSave(async () => {
         const choice = await askHiddenDwgExport([{ name: snapshotTab.sourceFileName || targetDoc.name, count: hiddenCount }], 'dwg');
         if (choice === 'cancel') {
-          appendLogs([`DWGOUT: Cancelled — "${targetDoc.name}" has ${hiddenCount} hidden object(s).`]);
+          appendLogs([`DWGOUT: Cancelled — "${targetDoc.name}" has ${hiddenCount} hidden ${hiddenCount === 1 ? 'object' : 'objects'}.`]);
           return false;
         }
         const live = tabsRef.current.find((t) => t.tabId === snapshotTab.tabId);
@@ -5426,7 +5428,8 @@ export const App: React.FC = () => {
           if (format === 'pdf-zip' && !res.cancelled) notePdfExportOutcome(res.saved ? 'ok' : 'failed');
         });
         setDialog(null);
-        const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
+        const unitLabel = format === 'pdf-merged' || format === 'pdf-zip'
+          ? (result.count === 1 ? 'sheet' : 'sheets') : (result.count === 1 ? 'drawing' : 'drawings');
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
@@ -5719,7 +5722,7 @@ export const App: React.FC = () => {
         void runSave(async () => {
           const choice = await askHiddenDwgExport([{ name: snapshotTab.sourceFileName || doc.name, count: hiddenCount }], 'dwg');
           if (choice === 'cancel') {
-            appendLogs([`WBLOCK: Cancelled — "${doc.name}" has ${hiddenCount} hidden object(s).`]);
+            appendLogs([`WBLOCK: Cancelled — "${doc.name}" has ${hiddenCount} hidden ${hiddenCount === 1 ? 'object' : 'objects'}.`]);
             return false;
           }
           const live = tabsRef.current.find((t) => t.tabId === snapshotTab.tabId);
@@ -5961,7 +5964,7 @@ export const App: React.FC = () => {
         });
         clearAllCommands();
         recordUsageFileOpen('pdf');
-        appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} page(s), ${res.vectorCount} vectors, ${res.textCount} texts).`]);
+        appendLogs([`PDFIMPORT: Imported "${file.name}" (${res.pageCount} ${res.pageCount === 1 ? 'page' : 'pages'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}).`]);
         return true;
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -5995,9 +5998,9 @@ export const App: React.FC = () => {
         if (res.splineCount > 0) curveParts.push(`${res.splineCount} spline${res.splineCount === 1 ? '' : 's'}`);
         const curveDetail = curveParts.length > 0 ? ` (${curveParts.join(', ')})` : '';
         const formatLabel = res.format === 'pdf-compatible' ? 'PDF-compatible .ai' : 'Legacy PostScript .ai';
-        const layerList = res.layers.length > 0 ? ` — ${res.layers.length} layer(s): ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
+        const layerList = res.layers.length > 0 ? ` — ${res.layers.length} ${res.layers.length === 1 ? 'layer' : 'layers'}: ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
         appendLogs([
-          `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} artboard(s), ${res.vectorCount} vectors${curveDetail}, ${res.textCount} texts${layerList}).`,
+          `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} ${res.artboardCount === 1 ? 'artboard' : 'artboards'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}${curveDetail}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}${layerList}).`,
           'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
@@ -6055,7 +6058,7 @@ export const App: React.FC = () => {
         if (attachedId) setSelectedIds(new Set([attachedId]));
         recordUsageFileOpen('pdf');
         appendLogs([
-          `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} page(s), ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
+          `PDFATTACH: Attached live PDF underlay "${file.name}" (${parsed.pageCount} ${parsed.pageCount === 1 ? 'page' : 'pages'}, ${parsed.widthMm.toFixed(0)}×${parsed.heightMm.toFixed(0)} mm) with OSNAP enabled. Use PDFCLIP to clip or switch pages.`,
         ]);
       } catch (err) {
         recordUsageFriction('import_failed_pdf');
@@ -6221,7 +6224,7 @@ export const App: React.FC = () => {
       cutFromBedit: includesField ? fields : undefined,
       pasteCount: 0,
     });
-    if (!cutSelection) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
+    if (!cutSelection) appendLogs([`Copied ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
     // Also mark the system clipboard, so a later Ctrl+V can tell whether something newer was copied elsewhere.
     // Until (or unless) the browser accepts it, Ctrl+V pastes Desk2D's own objects as before.
     const ownText = ownCopyClipboardText(ents.length, uiLang);
@@ -6263,7 +6266,7 @@ export const App: React.FC = () => {
       { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
-    appendLogs([`Cut ${ents.length} object(s) to clipboard.`]);
+    appendLogs([`Cut ${ents.length} ${ents.length === 1 ? 'object' : 'objects'} to clipboard.`]);
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
   // External content (DXF/SVG text from the system clipboard) keeps its coordinates and never changes Desk2D's own clipboard.
@@ -6348,9 +6351,9 @@ export const App: React.FC = () => {
     }, true);
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));
-      appendLogs([`Pasted ${pasted.length} object(s).`]);
+      appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'}.`]);
     } else {
-      appendLogs([`Pasted ${pasted.length} object(s) into active Trace.`]);
+      appendLogs([`Pasted ${pasted.length} ${pasted.length === 1 ? 'object' : 'objects'} into active Trace.`]);
     }
     // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
     // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
@@ -7308,11 +7311,7 @@ export const App: React.FC = () => {
       if (resolved === 'SKETCHDIM' && !isFeatureEnabled('sketch_dimensions', showPreviewFeatures)) {
         appendLogs([
           `> ${upper}`,
-          trBi(
-            'SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.',
-            'SKETCHDIM er en Preview-funktion. Slå “Show Preview / Experimental Features” til under Indstillinger for at bruge Skitsemål.',
-            uiLang,
-          ),
+          'SKETCHDIM is a Preview feature. Turn on “Show Preview / Experimental Features” in Settings to use Sketch Dim.',
         ]);
         return;
       }
@@ -9927,7 +9926,7 @@ export const App: React.FC = () => {
     setTabs([freshTab]);
     setActiveTabIdx(0);
     setCloseConfirmState(null);
-    appendLogs([`CLOSEALL: Closed ${prevTabs.length} drawing tab(s).`]);
+    appendLogs([`CLOSEALL: Closed ${prevTabs.length} drawing ${prevTabs.length === 1 ? 'tab' : 'tabs'}.`]);
   };
 
   const executeCloseOtherTabs = (keepIdx: number) => {
@@ -9945,7 +9944,7 @@ export const App: React.FC = () => {
     setActiveTabIdx(0);
     reconcileInstanceAutosaveForTabs([keptTab]);
     setCloseConfirmState(null);
-    appendLogs([`CLOSEOTHERS: Closed ${closedTabs.length} other tab(s), kept "${keptTab.doc.name}".`]);
+    appendLogs([`CLOSEOTHERS: Closed ${closedTabs.length} other ${closedTabs.length === 1 ? 'tab' : 'tabs'}, kept "${keptTab.doc.name}".`]);
   };
 
   const tabsChangedNotice = () => trBi("Tabs changed while this question was open. Nothing was closed.",
@@ -10014,7 +10013,7 @@ export const App: React.FC = () => {
       setActiveTabIdx(nextActiveIdx);
       reconcileInstanceAutosaveForTabs(keptTabs);
     }
-    appendLogs([`Closed ${closedTabs.length} saved tab(s).`]);
+    appendLogs([`Closed ${closedTabs.length} saved ${closedTabs.length === 1 ? 'tab' : 'tabs'}.`]);
   };
 
   agentTabOpsRef.current = { closeTab: executeCloseTab, reconcileAutosave: reconcileInstanceAutosaveForTabs };
@@ -10533,7 +10532,7 @@ export const App: React.FC = () => {
                 key={t.tabId}
                 ref={i === safeIdx ? activeTabElRef : null}
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
-                title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
+                title={`${tabFileName}${dirtyMark}${beditSuffix} — ${trUi('Right-click for actions · Double-click to rename', uiLang, 'tekstfejl')}`}
                 onClick={() => {
                   setActiveTabIdx(i);
                   clearAllCommands();
@@ -10970,7 +10969,7 @@ export const App: React.FC = () => {
                 }),
                 true,
               );
-              appendLogs([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing block(s) to "${name}" (My Blocks).`]);
+              appendLogs([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing ${Object.keys(doc.blocks).length === 1 ? 'block' : 'blocks'} to "${name}" (My Blocks).`]);
             }}
             onRotate={(delta) => handleCliSubmit(delta < 0 ? 'R-90' : 'R90')}
             onFlip={() => handleCliSubmit('F')}
@@ -11527,7 +11526,7 @@ export const App: React.FC = () => {
                         }}>{trBi("Download verified", "Filen er hentet", uiLang)}</button>
                     )}
                     <button type="button" className="sw-update-banner__btn" onClick={() => { setFileNotice(null); dropPendingDownload(); }}>
-                      {verifyingDownload ? trBi("Not verified", "Ikke bekræftet", uiLang) : 'OK'}
+                      {verifyingDownload ? trUi('Not yet', uiLang, 'download') : 'OK'}
                     </button>
                   </div>
                 )}
@@ -11890,7 +11889,7 @@ export const App: React.FC = () => {
             );
             if (convertSelection) setSelectedIds(new Set([ins.id]));
             setBlockCreateDraft(null);
-            appendLogs([`BLOCK "${name}" defined (${src.length} entities).`]);
+            appendLogs([`BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`]);
           };
           if (doc.blocks[name] && !allowRedefine) {
             setConfirmRequest({
@@ -12119,7 +12118,7 @@ export const App: React.FC = () => {
               ...(nextTraces ? { traces: nextTraces } : {}),
             };
           }, true);
-          appendLogs([`BEDIT: Updated block definition "${nextBlock.name}" (${nextBlock.entities.length} entities).`]);
+          appendLogs([`BEDIT: Updated block definition "${nextBlock.name}" (${nextBlock.entities.length} ${nextBlock.entities.length === 1 ? 'entity' : 'entities'}).`]);
         }}
         onDeleteBlock={(name: string) => {
           if (doc.activeTraceId) {
@@ -12163,7 +12162,7 @@ export const App: React.FC = () => {
               true,
               { undoLabel: `Delete Block "${name}"` },
             );
-            appendLogs([`BEDIT: Deleted block "${name}" and ${refCount} model insertion(s).`]);
+            appendLogs([`BEDIT: Deleted block "${name}" and ${refCount} model ${refCount === 1 ? 'insertion' : 'insertions'}.`]);
           };
           setConfirmRequest({
             title: trFmt("Delete block \"{v0}\"?", { v0: name }, uiLang),
@@ -12274,7 +12273,7 @@ export const App: React.FC = () => {
                 if (applied && !rejected) recordUsageWorkflowDone('find');
               },
             });
-            appendLogs([`FIND: Replaced ${matchCount} occurrence(s) of "${query}" with "${replacement}".`]);
+            appendLogs([`FIND: Replaced ${matchCount} ${matchCount === 1 ? 'occurrence' : 'occurrences'} of "${query}" with "${replacement}".`]);
           } else {
             appendLogs([`FIND: No matches found for "${query}".`]);
           }

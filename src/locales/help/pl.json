@@ -299,7 +299,7 @@
         "UNION łączy kształty, INTERSECT zachowuje tylko ich część wspólną. Uruchom polecenie i wskaż kształty (lub zaznacz je najpierw), a następnie naciśnij Enter.",
         "SUBTRACT wycina otwory: kliknij najpierw kształt bazowy, potem otwory i naciśnij Enter. Jeśli kolejność dałaby pusty wynik, Subtract wraca do pierwszego kroku, aby można było wskazać ponownie.",
         "Przycisk Gotowe informuje, co stanie się ze wskazanymi kształtami. Włącz „Zachowaj oryginały”, aby dodać wynik i zachować źródłowe kształty w tej operacji. Każda nowa operacja startuje w trybie „Zastąp oryginały”.",
-        "SUPERHATCH (Wstaw › Fills & Regions › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
+        "SUPERHATCH (Wstaw › Wypełnienia i regiony › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
         "Wybierz Spoina (odstęp między elementami) lub rozstaw osiowy w jednostkach rysunku, Siatka / Wiązanie wozówkowe / Wiązanie ⅓, obrót i zachowanie na krawędzi: docinane elementy (płytki), tylko całe elementy lub elementy ze środkiem wewnątrz (rośliny). Przytrzymaj Ctrl i kliknij kilka elementów, aby je mieszać.",
         "Kliknij wewnątrz obszarów na rysunku: otwory i wyspy pozostają puste, podgląd pokazuje najpierw wynik, a wiersz poleceń podaje liczbę (całe + docięte) oraz pole powierzchni — użyj „Kopiuj listę materiałów” w oknie, aby wkleić ją do arkusza kalkulacyjnego.",
         "GRADIENT używa tego samego wykrywania obszarów co HATCH: przerywany kontur pokazuje obszar do wypełnienia, otwory są zachowywane, a wypełnienie podąża za obwiednią po edycji kształtu. Kolory i kąt ustawia się na karcie Gradient w ustawieniach Kreskowanie i gradient.",
@@ -776,7 +776,7 @@
       ],
       "tips": [
         "Jeśli plik nadal otwiera się w innym programie, Windows wymaga potwierdzenia zmiany: kliknij Otwórz ustawienia Windows, wybierz Desk2D dla danego typu pliku, a potem Ustaw jako domyślną.",
-        "Anonimowe statystyki aktualizacji (system, wersja, kraj — nigdy rysunki ani IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
+        "Anonimowe statystyki aktualizacji (system, wersja, kraj, region i strefa czasowa — nigdy rysunki ani adres IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
         "Wersja z instalatora: aby przywrócić poprzedni program dla danego typu pliku, odznacz go i kliknij Zastosuj zmiany. Jeśli wybrano Desk2D w Ustawieniach Windows, zmień to tam (Aplikacje domyślne -> Wybierz wartości domyślne według typu pliku)."
       ]
     },

@@ -13,6 +13,7 @@ import { catalogPrompt } from './commandPromptText';
 import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
+import { placementPromptText } from './placementPromptText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -273,6 +274,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   if (plan) return plan;
   const findBlocks = findBlocksText(prompt, lang);
   if (findBlocks) return findBlocks;
+  const placement = placementPromptText(prompt, lang);
+  if (placement) return placement;
   const live = liveCommandText(prompt, lang, 'prompt');
   if (live) return live;
   // These pick instructions include the command prefix in the translation key.
@@ -466,10 +469,6 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^Exported (".+")\.$/s, 'Exported {file}.', ['file']],
   [/^Invalid input (".*") for (-?[A-Z][A-Z0-9_]*)\.$/s, 'Invalid input {input} for {cmd}.', ['input', 'cmd']],
   [/^Zoomed by (\d*\.?\d+)x\.$/, 'Zoomed by {factor}x.', ['factor']],
-  [/^Pasted (\d+) object\(s\)\.$/, 'Pasted {count} object(s).', ['count']],
-  [/^Copied (\d+) object\(s\) to clipboard\.$/, 'Copied {count} object(s) to clipboard.', ['count']],
-  [/^Cut (\d+) object\(s\) to clipboard\.$/, 'Cut {count} object(s) to clipboard.', ['count']],
-  [/^Pasted (\d+) object\(s\) into active Trace\.$/, 'Pasted {count} object(s) into active Trace.', ['count']],
   [/^(Desk2D v\S+) (— Strictly 2D CAD Studio: .+)$/, (m) => `{version} ${m[2]}`, ['version']],
   [/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'NEW: Opened blank {format} drawing {file}.', ['format', 'file']],
   [/^Already open: (".+")\. Switched to its tab\.$/s, 'Already open: {file}. Switched to its tab.', ['file']],
@@ -483,10 +482,14 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^ARRAYEDIT: Updated the array \((\d+) items\)\.$/, 'ARRAYEDIT: Updated the array ({count} items).', ['count']],
   // UNDO command results (#284). The command name, its options and keywords (ALL/ONE/NONE, ON/OFF) stay.
   [/^UNDO: Expected positive integer step count, got (".*")\.$/s, 'UNDO: Expected positive integer step count, got {input}.', ['input']],
-  [/^UNDO: Reverted (\d+) operation\(s\)\.$/, 'UNDO: Reverted {count} operation(s).', ['count']],
-  [/^UNDO Back: Reverted (\d+) operation\(s\) to mark\.$/, 'UNDO Back: Reverted {count} operation(s) to mark.', ['count']],
-  [/^UNDO Back: Reverted (\d+) operation\(s\) \(no mark set — reverted to start of history\)\.$/,
-    'UNDO Back: Reverted {count} operation(s) (no mark set — reverted to start of history).', ['count']],
+  // tekstfejl-samlekort-2: 1 operation / 2 operations; older "operation(s)" lines still match.
+  [/^UNDO: Reverted (\d+) operations?(?:\(s\))?\.$/,
+    (m) => (m[1] === '1' ? 'UNDO: Reverted 1 operation.' : 'UNDO: Reverted {count} operations.'), ['count']],
+  [/^UNDO Back: Reverted (\d+) operations?(?:\(s\))? to mark\.$/,
+    (m) => (m[1] === '1' ? 'UNDO Back: Reverted 1 operation to mark.' : 'UNDO Back: Reverted {count} operations to mark.'), ['count']],
+  [/^UNDO Back: Reverted (\d+) operations?(?:\(s\))? \(no mark set — reverted to start of history\)\.$/,
+    (m) => (m[1] === '1' ? 'UNDO Back: Reverted 1 operation (no mark set — reverted to start of history).'
+      : 'UNDO Back: Reverted {count} operations (no mark set — reverted to start of history).'), ['count']],
   [/^UNDO Control: Unrecognized mode (".*")\. Use ALL, ONE, or NONE\.$/s, 'UNDO Control: Unrecognized mode {input}. Use ALL, ONE, or NONE.', ['input']],
   [/^UNDO Control set to (\S+)\.$/, 'UNDO Control set to {mode}.', ['mode']],
   [/^UNDO Auto: Unrecognized mode (".*")\. Use ON or OFF\.$/s, 'UNDO Auto: Unrecognized mode {input}. Use ON or OFF.', ['input']],
@@ -775,6 +778,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   // Danish PLACEBLOCK lines keep their own wording in danishHistoryLine.
   const plan = lang === 'da' && line.startsWith('PLACEBLOCK') ? null : floorPlanText(line, lang, FLOOR_PLAN_LOGS, 'log');
   if (plan) return plan;
+  const placement = placementPromptText(line, lang);
+  if (placement) return placement;
   const catalog = catalogHistoryLine(line, lang);
   if (catalog !== null) return catalog;
   const purge = purgeHistoryLine(line, lang);
@@ -1085,7 +1090,7 @@ export function danishHistoryLine(line: string): string {
   if (line === 'SAVEALL cancelled.') return 'Gem alle afbrudt.';
   if (line === 'CLOSE cancelled (drawing was not saved).') return 'Fanen forbliver åben. Tegningen blev ikke gemt.';
   if (line === 'CLOSE cancelled.') return 'Lukning annulleret.';
-  if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entities\)\.$/,
+  if (line.startsWith('BLOCK "')) return line.replace(/^BLOCK (".+") defined \((\d+) entit(?:y|ies)\)\.$/,
     (_, name, n) => `BLOCK · Blokken ${name} oprettet med ${n} ${n === '1' ? 'objekt' : 'objekter'}.`);
   if (line.startsWith('INSERT: Placed block ')) return line.replace(
     /^INSERT: Placed block (".*") at (\(.*\))\.$/, 'INSERT · Blokken $1 placeret ved $2.');
@@ -1130,7 +1135,7 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('BSAVE: Saved ')) return line.replace(/^BSAVE: Saved .+ to (".*")\. All inserts updated\.$/, 'BSAVE · Blokken $1 er gemt. Alle indsættelser er opdateret.');
   const saved = danishSaveLine(line);
   if (saved) return saved;
-  const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)\(s\) to (".+") \((\d+) bytes\)\.$/.exec(line);
+  const exported = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)(?:s|\(s\))? to (".+") \((\d+) bytes\)\.$/.exec(line);
   if (exported) {
     const unit = exported[3] === 'sheet' ? 'ark' : exported[2] === '1' ? 'tegning' : 'tegninger';
     return `${exported[1]}: Eksporterede ${exported[2]} ${unit} til ${exported[4]} (${exported[5]} byte).`;
