@@ -1,4 +1,4 @@
-import { fitDockedCamera } from '../libs/ui/fitAroundPanels';
+import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
@@ -138,6 +138,8 @@ interface CadCanvasProps {
   theme: 'dark' | 'light';
   /** True while a blocking modal dialog is open over the canvas (clears transient box selection). */
   modalOpen?: boolean;
+  /** While a card under the canvas takes room, a drawing shown whole stays whole when the canvas gets lower. */
+  keepDrawingWhole?: boolean;
   quickMeasureActive?: boolean;
   compareOverlay?: DwgCompareResult | null;
   uxOverlay?: UxCanvasOverlay | null;
@@ -227,6 +229,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   activeCommand,
   theme,
   modalOpen,
+  keepDrawingWhole,
   quickMeasureActive,
   compareOverlay,
   uxOverlay,
@@ -419,6 +422,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onCamChangeRef.current = onCameraChange;
   const tiledVportsRef = useRef(doc.tiledVports);
   tiledVportsRef.current = doc.tiledVports;
+  const docRef = useRef(doc);
+  docRef.current = doc;
+  const keepWholeRef = useRef(keepDrawingWhole);
+  keepWholeRef.current = keepDrawingWhole;
 
   // Initialize & freeze secondary pane cameras once when switching tiled VPORTS mode so VP2 never shifts while drawing!
   useEffect(() => {
@@ -969,8 +976,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width === prev.width && next.height !== prev.height) {
         const cur = camRef.current;
         const anchored = { ...cur, y: cur.y + (prev.height - next.height) / (2 * cur.zoom) };
-        camRef.current = anchored;
-        onCamChangeRef.current(anchored);
+        const d = docRef.current;
+        const bb = keepWholeRef.current && d.activeSpace === 'model' && (!d.tiledVports || d.tiledVports === 'single') ? documentBBox(d) : null;
+        const kept = bb && isBBoxValid(bb) ? keepWholeOnShrink(bb, cur, anchored, prev, next) : null;
+        camRef.current = kept ?? anchored;
+        onCamChangeRef.current(camRef.current);
       }
       windowWidth = window.innerWidth;
       windowHeight = window.innerHeight;
