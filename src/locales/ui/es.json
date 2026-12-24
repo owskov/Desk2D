@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Ancho de hueco…",
   "option::Use outline area": "Usar área del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este punto está dentro de un muro o un pilar (demasiado estrecho o pequeño para una estancia) — haga clic dentro de la estancia.",
-  "roomname::Room": "Estancia"
+  "roomname::Room": "Estancia",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} es una función preliminar ({group}). Las funciones preliminares están desactivadas: haz clic en “Activar funciones preliminares” o activa “Mostrar funciones preliminares / experimentales” en Ajustes.",
+  "Preview feature: {group}. Preview is turned off.": "Función preliminar: {group}. Las funciones preliminares están desactivadas.",
+  "Turn on Preview": "Activar funciones preliminares",
+  "featureGroup::AI Chat & Agent Connection": "Chat IA y conexión de agentes",
+  "featureGroup::Academy Mode (Command Videos)": "Modo Academy (vídeos de comandos)",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "Cotas de boceto (cotas que controlan la geometría, como en Inventor)"
 }

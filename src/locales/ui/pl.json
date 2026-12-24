@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Szerokość otworu…",
   "option::Use outline area": "Użyj pola obrysu",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ten punkt leży w ścianie lub słupie (za wąski lub za mały na pomieszczenie) — kliknij wewnątrz pomieszczenia.",
-  "roomname::Room": "Pomieszczenie"
+  "roomname::Room": "Pomieszczenie",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} to funkcja podglądu ({group}). Podgląd jest wyłączony: kliknij „Włącz podgląd” albo włącz „Pokaż funkcje podglądu / eksperymentalne” w Ustawieniach.",
+  "Preview feature: {group}. Preview is turned off.": "Funkcja podglądu: {group}. Podgląd jest wyłączony.",
+  "Turn on Preview": "Włącz podgląd",
+  "featureGroup::AI Chat & Agent Connection": "Czat AI i połączenie agenta",
+  "featureGroup::Academy Mode (Command Videos)": "Tryb Academy (filmy o poleceniach)",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "Wymiary szkicu (wymiary sterujące jak w Inventorze)"
 }

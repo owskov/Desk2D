@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Largura de abertura…",
   "option::Use outline area": "Usar área do contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este ponto está dentro de uma parede ou pilar (demasiado estreito ou pequeno para uma sala) — clique dentro da sala.",
-  "roomname::Room": "Sala"
+  "roomname::Room": "Sala",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} é um recurso de prévia ({group}). A prévia está desativada: clique em “Ativar prévia” ou ative “Mostrar recursos de prévia / experimentais” nas Configurações.",
+  "Preview feature: {group}. Preview is turned off.": "Recurso de prévia: {group}. A prévia está desativada.",
+  "Turn on Preview": "Ativar prévia",
+  "featureGroup::AI Chat & Agent Connection": "Chat de IA e conexão de agentes",
+  "featureGroup::Academy Mode (Command Videos)": "Modo Academy (vídeos de comandos)",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "Cotas de esboço (cotas que controlam a geometria, como no Inventor)"
 }

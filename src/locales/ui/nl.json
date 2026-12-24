@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Openingsbreedte…",
   "option::Use outline area": "Contouroppervlakte gebruiken",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Dit punt ligt in een wand of kolom (te smal of te klein voor een ruimte) — klik binnen de ruimte.",
-  "roomname::Room": "Ruimte"
+  "roomname::Room": "Ruimte",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} is een voorvertoningsfunctie ({group}). Voorvertoning staat uit: klik op “Voorvertoning aanzetten” of zet “Voorvertoning / Experimentele functies tonen” aan in Instellingen.",
+  "Preview feature: {group}. Preview is turned off.": "Voorvertoningsfunctie: {group}. Voorvertoning staat uit.",
+  "Turn on Preview": "Voorvertoning aanzetten",
+  "featureGroup::AI Chat & Agent Connection": "AI-chat en agentverbinding",
+  "featureGroup::Academy Mode (Command Videos)": "Academy-modus (opdrachtvideo’s)",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "Schetsmaten (sturende maten zoals in Inventor)"
 }

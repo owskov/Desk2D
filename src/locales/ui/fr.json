@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Largeur d’ouverture…",
   "option::Use outline area": "Utiliser l’aire du contour",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ce point se trouve dans un mur ou un poteau (trop étroit ou trop petit pour une pièce) — cliquez à l’intérieur de la pièce.",
-  "roomname::Room": "Pièce"
+  "roomname::Room": "Pièce",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} est une fonctionnalité en aperçu ({group}). L’aperçu est désactivé : cliquez sur « Activer l’aperçu » ou activez « Afficher les fonctionnalités en aperçu / expérimentales » dans les Paramètres.",
+  "Preview feature: {group}. Preview is turned off.": "Fonctionnalité en aperçu : {group}. L’aperçu est désactivé.",
+  "Turn on Preview": "Activer l’aperçu",
+  "featureGroup::AI Chat & Agent Connection": "Chat IA et connexion d’agents",
+  "featureGroup::Academy Mode (Command Videos)": "Mode Academy (vidéos des commandes)",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "Cotes d’esquisse (cotes pilotantes comme dans Inventor)"
 }

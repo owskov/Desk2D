@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Öppningsbredd…",
   "option::Use outline area": "Använd konturens area",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punkten ligger i en vägg eller pelare (för smal eller för liten för ett rum) — klicka inuti rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} är en förhandsfunktion ({group}). Förhandsfunktioner är avstängda: klicka på “Slå på förhandsfunktioner” eller slå på “Visa förhands- / experimentella funktioner” i Inställningar.",
+  "Preview feature: {group}. Preview is turned off.": "Förhandsfunktion: {group}. Förhandsfunktioner är avstängda.",
+  "Turn on Preview": "Slå på förhandsfunktioner",
+  "featureGroup::AI Chat & Agent Connection": "AI-chatt och agentanslutning",
+  "featureGroup::Academy Mode (Command Videos)": "Academy-läge (kommandovideor)",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "Skissmått (styrande mått som i Inventor)"
 }

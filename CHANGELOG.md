@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Command Line with Preview features off: a Preview command or its alias (for example TABLE, GCODE or NESTREMNANT) no longer starts when typed or repeated with Enter. A short notice names the Preview feature and offers "Turn on Preview", which turns Preview on and then starts the command in one click. Core commands and aliases are unchanged (when a Core and a Preview command share an alias, Core wins), the suggestion list still shows only Core commands, and scripts, LISP, MCP and the headless CLI keep running every command. Drawings with objects made by Preview features still open, show and save with Preview off. The notice is shown in all 13 app languages, and the AI, Academy Mode and Sketch Dimensions group names are now translated too.
+
 ## [1.0.0-beta.37] - 2026-12-23
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.

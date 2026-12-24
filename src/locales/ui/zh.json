@@ -5713,5 +5713,11 @@
   "option::Opening width…": "洞口宽度…",
   "option::Use outline area": "使用轮廓面积",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "此点位于墙或柱内（作为房间太窄或太小）— 请在房间内单击。",
-  "roomname::Room": "房间"
+  "roomname::Room": "房间",
+  "{cmd} is a Preview feature ({group}). Preview is turned off: click “Turn on Preview”, or turn on “Show Preview / Experimental Features” in Settings.": "{cmd} 是预览功能（{group}）。预览已关闭：请点击“打开预览”，或在“设置”中打开“显示预览 / 实验性功能”。",
+  "Preview feature: {group}. Preview is turned off.": "预览功能：{group}。预览已关闭。",
+  "Turn on Preview": "打开预览",
+  "featureGroup::AI Chat & Agent Connection": "AI 聊天与智能体连接",
+  "featureGroup::Academy Mode (Command Videos)": "Academy 模式（命令视频）",
+  "featureGroup::Sketch Dimensions (Inventor-style driving dimensions)": "草图尺寸（Inventor 式驱动尺寸）"
 }

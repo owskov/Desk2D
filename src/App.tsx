@@ -141,6 +141,8 @@ import {
   HIDDEN_RIBBON_TABS_STORAGE_KEY,
   isCommandStartRejected,
   isCommandVisibleInUi,
+  getPreviewGateForCommand,
+  type FeatureGroupSpec,
   isFeatureEnabled,
   isReservedDashLayerToken,
   Layer,
@@ -246,6 +248,7 @@ import {
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
 } from '@core/index';
+import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
@@ -1660,7 +1663,7 @@ export const App: React.FC = () => {
   const cliActions = useRef<CommandBarActions>(null);
   const [rotationDraft, setRotationDraft] = useState('');
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
-  const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
+  const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -6664,6 +6667,36 @@ export const App: React.FC = () => {
     'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
     uiLang,
   );
+  // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
+  // Preview on and then start the command. History and notice stay in English and are translated when shown.
+  const showPreviewGateNotice = useCallback(
+    (cmd: string, typed: string, group: FeatureGroupSpec) => {
+      recordUsageFriction('command_rejected');
+      clearCliHint();
+      clearRibbonHighlight();
+      appendLogs([`> ${typed.trim().toUpperCase()}`, previewGateLogLine(cmd, group)]);
+      publishOutcome({
+        cmd,
+        summary: previewGateSummary(group),
+        tone: 'info',
+        zero: true,
+        persistent: true,
+        extraAction: {
+          label: previewGateButtonLabel(uiLang),
+          tone: 'primary',
+          testId: 'preview-gate-enable-btn',
+          onClick: () => {
+            setCommandOutcome(null);
+            handleUpdateShowPreviewFeatures(true);
+            // Next tick: the command runs with Preview already on.
+            setTimeout(() => runCommandByNameRef.current?.(typed, true), 0);
+          },
+        },
+      });
+    },
+    [appendLogs, publishOutcome, handleUpdateShowPreviewFeatures, uiLang],
+  );
+
   const runCommandByName = useCallback(
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
@@ -6762,6 +6795,16 @@ export const App: React.FC = () => {
             : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
         ]);
         return;
+      }
+
+      // One shared Preview check from featureRegistry for everything typed or repeated in the Command Line.
+      // Ribbon, menus, scripts, LISP and MCP keep their own paths (docs/FEATURE_GRADUATION.md §1.3).
+      if (effectiveSource === 'cli') {
+        const previewGroup = getPreviewGateForCommand(resolved, showPreviewFeatures);
+        if (previewGroup) {
+          showPreviewGateNotice(resolved, rawCmd, previewGroup);
+          return;
+        }
       }
 
       // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
@@ -7064,6 +7107,7 @@ export const App: React.FC = () => {
       toolPanel?.id,
       closeToolPanel,
       showPreviewFeatures,
+      showPreviewGateNotice,
       aiEnabled,
       uiLang,
       hiddenRibbonTabs,
@@ -7170,6 +7214,12 @@ export const App: React.FC = () => {
         // Typing a command name while a pick tool (WIRECONNECT, ROOMTAG, PLACEBLOCK …) waits ends it cleanly and starts the new one
         const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, doc.customAliases);
         if (interruptCmd) {
+          // A Preview command (Preview off) must not end the running tool: explain it and keep the tool.
+          const interruptGate = getPreviewGateForCommand(interruptCmd, showPreviewFeatures);
+          if (interruptGate) {
+            showPreviewGateNotice(interruptCmd, trimmed, interruptGate);
+            return;
+          }
           if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
             appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
             pendingWorkflowDoneRef.current = null;
@@ -7309,6 +7359,8 @@ export const App: React.FC = () => {
       handleUndo,
       lastCommandName,
       runCommandByName,
+      showPreviewFeatures,
+      showPreviewGateNotice,
       currentTab.lispEnv,
       appendLogs,
       commitDocChange,
