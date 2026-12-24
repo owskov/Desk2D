@@ -820,7 +820,7 @@
     },
     "sketch-dimensions": {
       "title": "Skissmått: rita grovt, måttsätt sedan (SKETCHDIM)",
-      "summary": "Rita en grov kontur, klicka på en kant, placera måttet och skriv längden: måttet styr geometrin. Drivna mått visas inom parentes.",
+      "summary": "Rita en grov kontur, klicka på en kant, en cirkel, en båge eller två linjer, placera måttet och skriv värdet: måttet styr geometrin. Drivna mått visas inom parentes.",
       "keywords": [
         "skiss",
         "skissmått",
@@ -828,21 +828,28 @@
         "styrande",
         "drivet",
         "mått",
+        "måttsättning",
         "inventor",
         "parametrisk",
         "längd",
+        "radie",
+        "diameter",
+        "vinkel",
         "referens"
       ],
       "steps": [
         "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
-        "Rita först formen grovt med LINE, PLINE eller RECTANG. Måtten behöver inte stämma.",
-        "Klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
-        "Skriv längden i rutan i måttet och tryck Enter: geometrin ändras direkt. Enter utan nytt värde behåller den nuvarande längden. Esc avbryter måttet du håller på med.",
-        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget.",
-        "När andra regler redan bestämmer en längd blir måttet drivet: det visas inom parentes och visar bara längden. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
+        "Rita först formen grovt med LINE, PLINE, RECTANG, CIRCLE eller ARC. Måtten behöver inte stämma.",
+        "Längd: klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
+        "Radie eller diameter: klicka på en cirkel, en båge eller ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
+        "Vinkel: klicka på en linje och sedan på en andra linje eller rak kant som inte är parallell. Flytta musen in i den vinkel du vill ha (måttet visar vilken) och klicka för att placera det.",
+        "Skriv värdet i rutan i måttet och tryck Enter: geometrin ändras direkt. Både 12,5 och 12.5 fungerar. Enter utan nytt värde behåller det nuvarande värdet. Esc i rutan går tillbaka så att du kan klicka på ett annat objekt; ett till Esc avslutar verktyget.",
+        "Om andra mått eller regler är i vägen nämner rutan dem med vanliga ord och markerar dem med rött i ritningen. Ändra eller ta bort dem först, eller klicka på Lägg till som drivet för att behålla det nya måttet inom parentes.",
+        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
       ],
       "tips": [
-        "Markera en linje innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera en polylinje för att bara kunna välja dess kanter.",
+        "Markera en linje, cirkel eller båge innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera två linjer för att måttsätta vinkeln mellan dem. Markera en polylinje för att bara kunna välja dess kanter och bågar.",
+        "En radie på ett böjt polylinjesegment behåller segmentets krökning: de två ändpunkterna flyttas så att bågen får den nya radien.",
         "DWG- och DXF-filer får den beräknade geometrin och måtten som vanliga mått. De styrande reglerna sparas i .f2d."
       ]
     },

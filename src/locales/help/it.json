@@ -784,7 +784,7 @@
     },
     "sketch-dimensions": {
       "title": "Quote di schizzo: disegna a grandi linee, poi quota (SKETCHDIM)",
-      "summary": "Disegna un contorno approssimativo, fai clic su un lato, posiziona la quota e digita la lunghezza: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
+      "summary": "Disegna un contorno approssimativo, poi fai clic su un lato, un cerchio, un arco o due linee, posiziona la quota e digita il valore: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
       "keywords": [
         "schizzo",
         "quota di schizzo",
@@ -795,18 +795,24 @@
         "inventor",
         "parametrico",
         "lunghezza",
+        "raggio",
+        "diametro",
+        "angolo",
         "riferimento"
       ],
       "steps": [
         "Attiva Mostra funzioni in anteprima / sperimentali nelle Impostazioni, apri la scheda Parametrico e fai clic su Quota schizzo (oppure digita SKETCHDIM).",
-        "Disegna prima la forma a grandi linee con LINE, PLINE o RECTANG. Le misure non devono essere esatte.",
-        "Fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
-        "Digita la lunghezza nella casella della quota e premi Invio: la geometria cambia subito. Invio senza un nuovo valore mantiene la lunghezza attuale. Esc annulla la quota in corso.",
-        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta.",
-        "Quando altre regole fissano già una lunghezza, la quota è condotta: è mostrata tra parentesi e riporta solo la lunghezza. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
+        "Disegna prima la forma a grandi linee con LINE, PLINE, RECTANG, CIRCLE o ARC. Le misure non devono essere esatte.",
+        "Lunghezza: fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
+        "Raggio o diametro: fai clic su un cerchio, un arco o un tratto curvo di polilinea. Fai clic dove va la quota. Raggio e Diametro nella riga di comando passano da R a Ø.",
+        "Angolo: fai clic su una linea, poi su una seconda linea o un lato rettilineo non parallelo. Sposta il mouse nell’angolo che vuoi (la quota mostra quale) e fai clic per posizionarla.",
+        "Digita il valore nella casella della quota e premi Invio: la geometria cambia subito. Funzionano sia 12,5 sia 12.5. Invio senza un nuovo valore mantiene il valore attuale. Esc nella casella torna indietro per poter fare clic su un altro oggetto; un secondo Esc termina lo strumento.",
+        "Se altre quote o regole sono di ostacolo, la casella le nomina con parole semplici e le segna in rosso nel disegno. Modifica o elimina prima quella, oppure fai clic su Aggiungi come condotta per mantenere la nuova quota tra parentesi.",
+        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
       ],
       "tips": [
-        "Seleziona una linea prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona una polilinea per poter scegliere solo i suoi lati.",
+        "Seleziona una linea, un cerchio o un arco prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona due linee per quotare l’angolo tra loro. Seleziona una polilinea per poter scegliere solo i suoi lati e archi.",
+        "Un raggio su un tratto curvo di polilinea mantiene la curvatura del tratto: i due estremi si spostano in modo che l’arco abbia il nuovo raggio.",
         "I file DWG e DXF ricevono la geometria calcolata e le quote come quote normali. Le regole di comando vengono salvate nel file .f2d."
       ]
     },

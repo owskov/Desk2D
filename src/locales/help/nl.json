@@ -848,7 +848,7 @@
     },
     "sketch-dimensions": {
       "title": "Schetsmaten: grof tekenen, daarna maatvoeren (SKETCHDIM)",
-      "summary": "Teken een grove omtrek, klik op een zijde, plaats de maat en typ de lengte: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
+      "summary": "Teken een grove omtrek, klik op een zijde, een cirkel, een boog of twee lijnen, plaats de maat en typ de waarde: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
       "keywords": [
         "schets",
         "schetsmaat",
@@ -856,21 +856,28 @@
         "sturend",
         "gestuurd",
         "maat",
+        "maatvoering",
         "inventor",
         "parametrisch",
         "lengte",
+        "straal",
+        "diameter",
+        "hoek",
         "referentie"
       ],
       "steps": [
         "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
-        "Teken de vorm eerst grof met LINE, PLINE of RECTANG. De maten hoeven nog niet te kloppen.",
-        "Klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
-        "Typ de lengte in het vak in de maat en druk op Enter: de geometrie verandert meteen. Enter zonder nieuwe waarde behoudt de huidige lengte. Esc annuleert de maat waarmee u bezig bent.",
-        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan.",
-        "Als andere regels een lengte al vastleggen, wordt de maat gestuurd: hij staat tussen haakjes en toont alleen de lengte. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
+        "Teken de vorm eerst grof met LINE, PLINE, RECTANG, CIRCLE of ARC. De maten hoeven nog niet te kloppen.",
+        "Lengte: klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
+        "Straal of diameter: klik op een cirkel, een boog of een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
+        "Hoek: klik op een lijn en daarna op een tweede lijn of rechte zijde die niet parallel is. Beweeg de muis in de gewenste hoek (de maat laat zien welke) en klik om hem te plaatsen.",
+        "Typ de waarde in het vak in de maat en druk op Enter: de geometrie verandert meteen. Zowel 12,5 als 12.5 werkt. Enter zonder nieuwe waarde behoudt de huidige waarde. Esc in het vak gaat terug zodat u op een ander object kunt klikken; nog een keer Esc stopt het gereedschap.",
+        "Als andere maten of regels in de weg zitten, noemt het vak ze in gewone woorden en omlijnt ze rood in de tekening. Wijzig of verwijder die eerst, of klik op Als gestuurde maat om de nieuwe maat tussen haakjes te houden.",
+        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
       ],
       "tips": [
-        "Selecteer één lijn voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer één polylijn om alleen de zijden daarvan te kunnen kiezen.",
+        "Selecteer één lijn, cirkel of boog voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer twee lijnen om de hoek ertussen te maatvoeren. Selecteer één polylijn om alleen de zijden en bogen daarvan te kunnen kiezen.",
+        "Een straal op een gebogen polylijnsegment behoudt de welving van het segment: de twee eindpunten verschuiven zodat de boog de nieuwe straal krijgt.",
         "DWG- en DXF-bestanden krijgen de berekende geometrie en de maten als gewone maatvoering. De sturende regels worden in .f2d opgeslagen."
       ]
     },

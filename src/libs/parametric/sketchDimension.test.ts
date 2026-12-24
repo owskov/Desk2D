@@ -118,7 +118,7 @@ describe('sketch dimension model', () => {
       expect(different.status).toBe('failed');
       expect(different.doc).toBe(bottom.doc);
       // Either way the message names what to change.
-      expect(different.message).toMatch(/Delete one of those dimensions or rules|Remove one of them, or change the value/);
+      expect(different.message).toMatch(/because of the (dimension|rule) “|Delete one of those dimensions or rules|Remove one of them, or change the value/);
     } else {
       // The equal rule may also be stored per polyline edge pair; then the solver path must still refuse a clash.
       expect(same.status).toBe('driving');
@@ -211,7 +211,7 @@ describe('SKETCHDIM command', () => {
     expect(isObjectPickStep(pick)).toBe(true);
     const miss = handleCommandPoint(pick, { x: 500, y: 500 }, doc, 2);
     expect(miss.nextState).toBe(pick);
-    expect(miss.logs?.[0]).toMatch(/no line here|ingen linje her/i);
+    expect(miss.logs?.[0]).toMatch(/no line, circle or arc here|ingen linje, cirkel eller bue her/i);
     const place = handleCommandPoint(pick, { x: 50, y: 1 }, doc, 2).nextState!;
     expect(place).toMatchObject({ step: 1, mode: 'PLACE' });
     expect(isObjectPickStep(place)).toBe(false);

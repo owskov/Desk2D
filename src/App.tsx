@@ -348,7 +348,10 @@ import {
   syncAssociativeDimensions,
   syncAssociativeHatches,
   dimensionValueMustBePositive,
+  makeDimensionDriven,
   makeDimensionDriving,
+  normalizeSketchExpression,
+  trySketchDimensionValue,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchGripAnchor,
@@ -7656,10 +7659,18 @@ export const App: React.FC = () => {
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
   const handleSketchDimValue = useCallback(
-    (dimId: string, expression: string): boolean | string => {
-      const expr = expression.trim();
+    (dimId: string, expression: string): boolean | string | { message: string; blockers?: string[] } => {
+      // 12,5 and 12.5 both work (the same number rule as the command line); the rule stores the normalized text.
+      const expr = normalizeSketchExpression(expression.trim());
       const link = sketchDimensionConstraint(doc, dimId);
       if (link) {
+        // A conflict stays in the value box: it names and outlines the rule in the way and offers Make driven.
+        const tried = currentTab.beditSession ? null : trySketchDimensionValue(doc, dimId, expr, uiLang);
+        if (tried?.status === 'failed') {
+          const msg = tried.message ?? paramMsg('dcBadOrConflict', undefined, uiLang);
+          appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
+          return tried.conflict ? { message: msg, blockers: tried.removableIds } : msg;
+        }
         const num = Number(expr);
         const res = handleUpdateConstraint(link.id, {
           expression: expr,
@@ -7676,7 +7687,7 @@ export const App: React.FC = () => {
       if (trial.status === 'failed') {
         const msg = trial.message ?? paramMsg('dcBadOrConflict', undefined, uiLang);
         appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
-        return msg;
+        return trial.conflict ? { message: msg, blockers: trial.removableIds } : msg;
       }
       commitDocChange(
         (d) => {
@@ -7693,6 +7704,15 @@ export const App: React.FC = () => {
       return true;
     },
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang, handleUpdateConstraint],
+  );
+
+  // SKETCHDIM: keep a dimension as a driven one (in parentheses) — offered in the value box on a conflict.
+  const handleSketchDimMakeDriven = useCallback(
+    (dimId: string) => {
+      commitDocChange((d) => makeDimensionDriven(d, dimId), true, { skipConstraintSolve: true });
+      appendLogs([paramMsg('sdMadeDriven', undefined, uiLang)]);
+    },
+    [commitDocChange, appendLogs, uiLang],
   );
 
   const handleDeleteConstraint = useCallback(
@@ -10394,6 +10414,7 @@ export const App: React.FC = () => {
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
+          onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
           onShowHiddenConstraints={(ids: string[]) => {

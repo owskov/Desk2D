@@ -812,7 +812,7 @@
     },
     "sketch-dimensions": {
       "title": "Skissemål: tegn grovt, sett mål på etterpå (SKETCHDIM)",
-      "summary": "Tegn en grov kontur, klikk på en kant, plasser målet og skriv lengden: målet styrer geometrien. Drevne mål vises i parentes.",
+      "summary": "Tegn en grov kontur, klikk på en kant, en sirkel, en bue eller to linjer, plasser målet og skriv verdien: målet styrer geometrien. Drevne mål vises i parentes.",
       "keywords": [
         "skisse",
         "skissemål",
@@ -820,21 +820,28 @@
         "styrende",
         "drevet",
         "mål",
+        "målsetting",
         "inventor",
         "parametrisk",
         "lengde",
+        "radius",
+        "diameter",
+        "vinkel",
         "referanse"
       ],
       "steps": [
         "Slå på Vis forhåndsvisning / eksperimentelle funksjoner under Innstillinger, åpne fanen Parametrisk og klikk på Skissemål (eller skriv SKETCHDIM).",
-        "Tegn formen grovt først med LINE, PLINE eller RECTANG. Målene trenger ikke å stemme.",
-        "Klikk på en linje eller en rett polylinjekant. Et mål følger markøren: klikk der mållinjen skal ligge (OSNAP virker). Justert, Horisontal og Vertikal på kommandolinjen bytter hva som måles.",
-        "Skriv lengden i feltet i målet og trykk Enter: geometrien endres med en gang. Enter uten ny verdi beholder den nåværende lengden. Esc avbryter målet du holder på med.",
-        "Dobbeltklikk på et mål senere for å skrive en ny verdi. Ctrl+Z angrer ett mål eller én endring om gangen.",
-        "Når andre regler allerede bestemmer en lengde, blir målet drevet: det vises i parentes og viser bare lengden. Merk et mål og trykk Delete for å fjerne det sammen med regelen."
+        "Tegn formen grovt først med LINE, PLINE, RECTANG, CIRCLE eller ARC. Målene trenger ikke å stemme.",
+        "Lengde: klikk på en linje eller en rett polylinjekant. Et mål følger markøren: klikk der mållinjen skal ligge (OSNAP virker). Justert, Horisontal og Vertikal på kommandolinjen bytter hva som måles.",
+        "Radius eller diameter: klikk på en sirkel, en bue eller et buet polylinjesegment. Klikk der målet skal ligge. Radius og Diameter på kommandolinjen bytter mellom R og Ø.",
+        "Vinkel: klikk på en linje og deretter på en andre linje eller rett kant som ikke er parallell. Flytt musen inn i vinkelen du vil ha (målet viser hvilken) og klikk for å plassere det.",
+        "Skriv verdien i feltet i målet og trykk Enter: geometrien endres med en gang. Både 12,5 og 12.5 fungerer. Enter uten ny verdi beholder den nåværende verdien. Esc i feltet går tilbake slik at du kan klikke på et annet objekt; én Esc til avslutter verktøyet.",
+        "Hvis andre mål eller regler er i veien, nevner feltet dem med vanlige ord og markerer dem med rødt på tegningen. Endre eller slett dem først, eller klikk på Legg til som drevet for å beholde det nye målet i parentes.",
+        "Dobbeltklikk på et mål senere for å skrive en ny verdi. Ctrl+Z angrer ett mål eller én endring om gangen. Merk et mål og trykk Delete for å fjerne det sammen med regelen."
       ],
       "tips": [
-        "Merk én linje før du klikker på Skissemål for å gå rett til å plassere målet. Merk én polylinje for bare å kunne velge kantene på den.",
+        "Merk én linje, sirkel eller bue før du klikker på Skissemål for å gå rett til å plassere målet. Merk to linjer for å sette mål på vinkelen mellom dem. Merk én polylinje for bare å kunne velge kantene og buene på den.",
+        "En radius på et buet polylinjesegment beholder krumningen til segmentet: de to endepunktene flyttes slik at buen får den nye radiusen.",
         "DWG- og DXF-filer får den beregnede geometrien og målene som vanlige mål. De styrende reglene lagres i .f2d."
       ]
     },

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sketch dimensions (SKETCHDIM, Preview, off by default) also drive circles, arcs and angles. Click a circle, an arc or a curved polyline segment, choose Radius or Diameter, place the dimension and type the value. Or click two lines, move the mouse into the angle you want and type the angle. Double-click the dimension later to change the value. Both 12,5 and 12.5 work.
+- Sketch dimensions: when other dimensions or rules are in the way, the value box names them in plain words, outlines them in red on the drawing and offers Add as driven (Make driven on a placed dimension).
+
+### Changed
+
+- Sketch dimensions: Esc in the value box goes back to picking an object; Esc again ends the tool.
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
