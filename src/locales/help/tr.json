@@ -184,6 +184,7 @@
         "Göreli koordinatlar: önceki noktadan ölçmek için başına @ ekleyin (örneğin @50,25).",
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
         "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
+        "Komut satırında virgül: varsayılan olarak virgül x ile y’yi ayırır, yani 12,5 x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar’da bunun yerine Ondalık işareti (12,5) seçebilirsiniz: o zaman 12,5 bir sayıdır ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen yere ilk kez 12,5 yazdığınızda Desk2D sorar. @ ve < her iki seçimle de çalışır; betikler, LISP ve yapay zekâ komutları virgülü her zaman x,y olarak okur.",
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın."
       ],
       "tips": [
@@ -296,7 +297,7 @@
         "UNION şekilleri birleştirir, INTERSECT yalnızca örtüşen kısımlarını korur. Komutu başlatıp şekillere tıklayın (veya önce seçin), ardından Enter'a basın.",
         "SUBTRACT delik açar: önce temel şekle, sonra deliklere tıklayın ve Enter'a basın. Sıra boş bir sonuç bırakacaksa Çıkar ilk adıma döner, böylece yeniden seçebilirsiniz.",
         "Bitti düğmesi, seçilen şekillere ne olacağını gösterir. Sonucu eklemek ve bu işlem için o şekilleri korumak üzere \"Orijinalleri koru\" seçeneğini açın. Her yeni işlem \"Orijinallerin yerine koy\" ile başlar.",
-        "SUPERHATCH (Ekle › Fills & Regions › SuperHatch) bir alanı öğelerle doldurur: çizimdeki bloklar, kitaplıktaki semboller veya kendi geometriniz (Kendi geometriniz › Çizim alanında nesne seç — sizin için bir blok oluşturulur).",
+        "SUPERHATCH (Ekle › Dolgular ve bölgeler › SuperHatch) bir alanı öğelerle doldurur: çizimdeki bloklar, kitaplıktaki semboller veya kendi geometriniz (Kendi geometriniz › Çizim alanında nesne seç — sizin için bir blok oluşturulur).",
         "Çizim birimleri cinsinden Derz (öğeler arasındaki boşluk) veya Merkezden merkeze aralığı, Izgara / Yarım kaydırmalı örgü / ⅓ kaydırmalı örgü dizilimini, döndürmeyi ve kenarda ne olacağını seçin: öğeleri kes (karolar), yalnızca tam öğeler veya merkezi içeride kalan her öğe (bitkiler). Öğeleri karıştırmak için birkaç öğeye Ctrl+tıklayın.",
         "Çizimdeki alanların içine tıklayın: delikler ve adalar boş bırakılır, önizleme önce sonucu gösterir ve komut satırı sayıyı (tam + kesik) ve alanı listeler — elektronik tablo için iletişim kutusundaki \"Malzeme listesini kopyala\" seçeneğini kullanın.",
         "GRADIENT, HATCH ile aynı alan algılamayı kullanır: kesikli kontur neyin doldurulacağını gösterir, delikler korunur ve şekil düzenlendiğinde dolgu sınırını takip eder. Renkler ve açı, Tarama ve gradyan ayarlarının Gradyan sekmesindedir.",
@@ -601,7 +602,7 @@
       "steps": [
         "Paftanızı çerçeveler ve antetle önizlemek için alttaki durum çubuğunda Model'den bir Sayfa düzeni sekmesine (ör. Layout1 / Layout2) geçin.",
         "Kâğıt boyutunu (A4–A0, ANSI/Arch), yönlendirmeyi, ölçeği (1:1, 1:50, 1:100, Sığdır), tek renkli yazdırma stilini ve birden çok ölçekli görünüm penceresini yapılandırmak için LAYOUT ve MVIEW'i kullanın.",
-        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın.",
+        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın. Sabit ölçekte pencere, çizim paftanın dışına veya antetin altına taşacaksa uyarır ve tek tıkla düzeltir: paftayı çevir, daha büyük pafta veya daha küçük ölçek. Adını verdiği her dışa aktarma öncesi kontrol maddesi, kontrolü o maddede açar; ‹ PDF penceresine dön seçimlerinizi koruyarak geri döner.",
         "Birden çok sayfa düzenini birlikte dışa aktarmak için PUBLISH'i veya DWG, DXF, F2D, raster altlıkları ve bir bildirim dosyasını tek bir ZIP arşivinde paketlemek için ETRANSMIT'i kullanın."
       ]
     },
@@ -700,7 +701,7 @@
         "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu adlarından tahmin eder (gerekirse değiştirin). Kırmızı = kaldırılan, yeşil = eklenen, mavi = taşınan; eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır.",
         "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir.",
         "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin.",
-        "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır).",
+        "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır). PDF penceresinden açıldığında kontrol edilecek maddeyi adlandırır ve seçimlerinizi koruyarak ‹ PDF penceresine dön seçeneği sunar.",
         "Görünüm › İnceleme izi (Trace): çizimin üzerinde kırmızı bir yorum katmanı; çizimin kendisi hiçbir zaman değişmez. Araçlar › İnceleme için paylaş, müşteriniz için çevrimdışı bir HTML sayfası kaydeder; müşterinin kaydettiği .json dosyası, İşaretlemeleri içe aktar ile yeni (etkin olmayan) bir inceleme katmanı olarak geri gelir."
       ]
     },
@@ -772,7 +773,7 @@
       ],
       "tips": [
         "Bir dosya hâlâ başka bir programda açılıyorsa Windows değişikliği onaylamanızı ister: Windows Ayarlarını aç'a tıklayın, o dosya türü için Desk2D'yi seçin ve ardından Varsayılan olarak ayarla'ya tıklayın.",
-        "Anonim güncelleme istatistikleri (işletim sistemi, sürüm, ülke — asla çizimler veya IP değil) ayrı, isteğe bağlı bir onay kutusudur; otomatik güncellemeler bunlar olmadan da çalışır.",
+        "Anonim güncelleme istatistikleri (işletim sistemi, sürüm, ülke, bölge ve saat dilimi — asla çizimler veya IP adresi değil) ayrı, isteğe bağlı bir onay kutusudur; otomatik güncellemeler bunlar olmadan da çalışır.",
         "Yükleyici sürümü: bir dosya türünü eski haline döndürmek için işaretini kaldırın ve Değişiklikleri uygula'ya tıklayın: dosya türü daha önce kullandığı programa geri döner. Windows Ayarları'nda bu tür için Desk2D'yi seçtiyseniz, bunu orada değiştirin (Varsayılan uygulamalar -> Dosya türü için varsayılan ayarla)."
       ]
     },
@@ -815,7 +816,7 @@
     },
     "sketch-dimensions": {
       "title": "Eskiz ölçüleri: kabaca çizin, sonra ölçülendirin (SKETCHDIM)",
-      "summary": "Kaba bir kontur çizin, bir kenara tıklayın, ölçüyü yerleştirin ve uzunluğu yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
+      "summary": "Kaba bir kontur çizin, bir kenara, daireye, yaya veya iki çizgiye tıklayın, ölçüyü yerleştirin ve değeri yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
       "keywords": [
         "eskiz",
         "eskiz ölçüsü",
@@ -826,18 +827,24 @@
         "inventor",
         "parametrik",
         "uzunluk",
+        "yarıçap",
+        "çap",
+        "açı",
         "referans"
       ],
       "steps": [
         "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
-        "Önce şekli LINE, PLINE veya RECTANG ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
-        "Bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
-        "Uzunluğu ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Yeni değer olmadan Enter geçerli uzunluğu korur. Esc yapılmakta olan ölçüyü iptal eder.",
-        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır.",
-        "Başka kurallar bir uzunluğu zaten belirliyorsa ölçü sürülen ölçü olur: parantez içinde gösterilir ve yalnızca uzunluğu bildirir. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
+        "Önce şekli LINE, PLINE, RECTANG, CIRCLE veya ARC ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
+        "Uzunluk: bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
+        "Yarıçap veya çap: bir daireye, yaya ya da eğri bir çoklu çizgi parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
+        "Açı: bir çizgiye, sonra paralel olmayan ikinci bir çizgiye veya düz kenara tıklayın. Fareyi istediğiniz açının içine getirin (ölçü hangisi olduğunu gösterir) ve yerleştirmek için tıklayın.",
+        "Değeri ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Hem 12,5 hem 12.5 çalışır. Yeni değer olmadan Enter geçerli değeri korur. Kutudaki Esc geri döner, böylece başka bir nesneye tıklayabilirsiniz; bir kez daha Esc aracı bitirir.",
+        "Başka ölçüler veya kurallar engel oluyorsa kutu bunları sade sözlerle belirtir ve çizimde kırmızıyla çerçeveler. Önce onu değiştirin veya silin ya da yeni ölçüyü parantez içinde tutmak için Sürülen ölçü olarak ekle'ye tıklayın.",
+        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
       ],
       "tips": [
-        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi seçin. Yalnızca kenarlarını seçebilmek için bir çoklu çizgi seçin.",
+        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi, daire veya yay seçin. Aralarındaki açıyı ölçülendirmek için iki çizgi seçin. Yalnızca kenarlarını ve yaylarını seçebilmek için bir çoklu çizgi seçin.",
+        "Eğri bir çoklu çizgi parçasındaki yarıçap, parçanın eğimini korur: yay yeni yarıçapı alsın diye iki uç nokta hareket eder.",
         "DWG ve DXF dosyaları hesaplanan geometriyi ve ölçüleri normal ölçüler olarak alır. Yönlendiren kurallar .f2d dosyasına kaydedilir."
       ]
     },
@@ -1640,7 +1647,7 @@
     "layers": {
       "categoryLabel": "Katmanlar, bloklar ve açıklamalar",
       "title": "Bir DWG açın ve katmanlarını yönetin",
-      "summary": "Gelen bir DWG çizimini açın, dikkat dağıtan katmanları kapatın, LAYISO ile tek bir katmanı yalıtın ve LAYON ile her şeyi geri getirin.",
+      "summary": "Gelen bir DWG çizimini açın, dikkat dağıtan katmanları kapatın, LAYISO ile tek bir katmanı izole edin ve LAYON ile her şeyi geri getirin.",
       "langNote": "7 dilde ses + altyazı",
       "keywords": [
         "dwg",
@@ -1988,7 +1995,7 @@
     },
     "select": {
       "categoryLabel": "Çizim ve düzenleme",
-      "title": "İhtiyacınız olanı bulun ve yalıtın",
+      "title": "İhtiyacınız olanı bulun ve izole edin",
       "summary": "QSELECT ile yalnızca tam ihtiyacınız olan nesneleri seçin, ISOLATEOBJECTS ile geri kalan her şeyi gizleyin ve UNISOLATEOBJECTS ile çizimin tamamını geri getirin.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
@@ -2126,8 +2133,8 @@
     },
     "engrave": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF parçalarına dosya adından parça numarasını toplu kazıyın",
-      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek çizgili metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
+      "title": "DXF parçalarına dosya adlarından parça adlarını toplu kazıyın",
+      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek satırlık metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
       "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "gravür",
@@ -2166,7 +2173,7 @@
     "parametric": {
       "categoryLabel": "Hassasiyet ve teknik çizim",
       "title": "Parametrik 2B kısıtlamalar",
-      "summary": "GEOMCONSTRAINT, DCDISTANCE ile sürücü ölçüler ve PARAMETERS içindeki canlı değişkenleri kullanarak bir parçayı köşelerini veya delik hizasını bozmadan yeniden boyutlandırın.",
+      "summary": "Bir parçayı köşelerini veya delik hizasını bozmadan yeniden boyutlandırın: GEOMCONSTRAINT ile kısıtlamalar, DCDISTANCE ile sürücü ölçüler ve PARAMETERS içinde canlı değişkenler kullanın.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
         "parametrik",
@@ -2324,7 +2331,7 @@
     },
     "laserclean": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF dosyalarını lazer kesim için temizleyin (toplu)",
+      "title": "Müşteri DXF dosyalarını lazer kesim için toplu temizleyin",
       "summary": "LASERCLEAN ile bütün bir DXF/DWG çizim grubunda antetleri, ölçüleri, büküm çizgilerini ve kesim dışı katmanları önce/sonra incelemesiyle kaldırın.",
       "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [

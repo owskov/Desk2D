@@ -42,6 +42,7 @@ import {
   isSegmentFullyInsidePolygons,
   matApply,
   matBlockTransform,
+  matInvert,
   matMultiply,
   Matrix2D,
   midpoint,
@@ -77,6 +78,7 @@ import {
 import {
   ArcEntity,
   ArcTextEntity,
+  BlockAttributeDef,
   BlockDefinition,
   DynamicBlockParam,
   CadDocument,
@@ -1067,18 +1069,58 @@ export function clipEntitiesToPolygon(
   return out;
 }
 
+/** Text height of an extra attribute whose ATTRIB had none (only for values set without a source record). */
+const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
+
+/**
+ * The attributes an INSERT carries, in file order: the block's ATTDEFs, then every other tag the INSERT holds.
+ * AutoCAD keeps an ATTRIB on existing copies when its field is removed from or renamed in the block (no ATTSYNC),
+ * and writes a multi-line attribute in older formats under a new tag such as `NOTE_001`. Such an extra
+ * attribute is described by its own ATTRIB values (`attributeOverrides`); the block definition is not changed.
+ */
+export function insertAttributeDefs(insert: InsertEntity, blockDef: BlockDefinition | undefined): BlockAttributeDef[] {
+  const defs = blockDef?.attDefs ?? [];
+  const values = insert.attributes;
+  if (!values) return defs;
+  const known = new Set(defs.map(d => d.tag));
+  const extra: BlockAttributeDef[] = [];
+  for (const tag of Object.keys(values)) {
+    if (known.has(tag)) continue;
+    const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, tag)
+      ? insert.attributeOverrides[tag]
+      : undefined;
+    extra.push({ tag, prompt: tag, defaultValue: '', position: { x: 0, y: 0 }, height: ov?.height ?? EXTRA_ATTRIBUTE_HEIGHT, rotation: 0 });
+  }
+  return extra.length > 0 ? [...defs, ...extra] : defs;
+}
+
+/**
+ * True when one of the insert's attribute values has more than one line. A DXF or DWG ATTRIB holds one line, so the
+ * writers put the lines on one line, separated by spaces, and the save says so.
+ */
+export function hasMultilineAttributeValue(insert: InsertEntity, blockDef: BlockDefinition | undefined): boolean {
+  for (const def of insertAttributeDefs(insert, blockDef)) {
+    const v = insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag) ? insert.attributes[def.tag] : def.defaultValue;
+    if (typeof v === 'string' && /[\r\n]/.test(v)) return true;
+  }
+  return false;
+}
+
 /**
  * Render each `BlockAttributeDef` + `InsertEntity` value into positioned, rotated,
  * and scaled world-space `TextEntity` objects (handling mirrored, negative-scale,
  * flipped, and arbitrarily nested inserts via exact 2×3 affine composition).
+ * `includeExtraAttributes` adds the copy's attributes that have no field in the block (see insertAttributeDefs);
+ * the DXF and DWG writers use it so those values are saved.
  */
 export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
+  options?: { includeExtraAttributes?: boolean },
 ): TextEntity[] {
-  const attDefs = blockDef.attDefs;
-  if (!attDefs || attDefs.length === 0) return [];
+  const attDefs = options?.includeExtraAttributes ? insertAttributeDefs(insert, blockDef) : blockDef.attDefs ?? [];
+  if (attDefs.length === 0) return [];
 
   const dyn = insert.dynamicValues ?? {};
   const extraRot = dyn.extraRotation ?? 0;
@@ -1945,7 +1987,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
 
   if (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged') {
     const r = dist(dim.p1, dim.p2);
-    const ang = angleBetweenPoints(dim.p1, dim.textPos);
+    // Text at the center (as in many DXF diameters) gives no direction: use the stored rim point. Otherwise the
+    // round-off of a save decides the side, and the dimension flips to the opposite rim on the next save.
+    const centered = dist(dim.p1, dim.textPos) <= Math.max(r, 1) * 1e-6;
+    const ang = angleBetweenPoints(dim.p1, centered ? dim.p2 : dim.textPos);
     const rim1 = dim.dimType === 'jogged' ? dim.p2 : polarPoint(dim.p1, r, ang);
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
@@ -4128,6 +4173,98 @@ function transformEntityV4Meta(
   }
 }
 
+export type InsertAttributeOverrides = NonNullable<InsertEntity['attributeOverrides']>;
+
+/**
+ * #176: ATTRIB overrides from a DXF or DWG keep their own placement in the space that holds the insert
+ * (the drawing for a top-level insert, the parent block for a nested one). Map them with the same affine
+ * transform `m` as the insert, so the text follows MOVE, COPY, ROTATE, SCALE, MIRROR and every command built on them.
+ *
+ * Rotation, height and the readable mirror rule match `resolveBlockAttributeTexts` and plain TEXT:
+ * the text direction is mapped through `m`, the height is scaled by the area scale √|det m| (the axis scale for
+ * any similarity, and edits in steps multiply: Scale X 2 → 4 then Scale Y 2 → 4 doubles it), and a mirrored text
+ * that would read upside down is turned 180° with left/right alignment swapped. Both importers store a
+ * left-aligned ATTRIB without `align`, so a missing `align` counts as left here.
+ * Width factor, oblique angle, style, layer, colour and visibility stay as they are, like on TEXT.
+ */
+export function transformAttributeOverrides(overrides: InsertAttributeOverrides, m: Matrix2D): InsertAttributeOverrides {
+  // Translation or a uniform positive scale keeps every angle exactly; skip the trigonometry so nothing drifts.
+  const keepsAngles = m.b === 0 && m.c === 0 && m.a === m.d && m.a > 0;
+  const det = m.a * m.d - m.b * m.c;
+  const scale = keepsAngles ? m.a : Math.sqrt(Math.abs(det));
+  const flipped = det < 0;
+  const out: InsertAttributeOverrides = {};
+  // Own properties even for an odd tag such as `__proto__` from a JSON file.
+  const put = (tag: string, value: InsertAttributeOverrides[string]) =>
+    Object.defineProperty(out, tag, { value, enumerable: true, configurable: true, writable: true });
+  for (const tag of Object.keys(overrides)) {
+    const ov = overrides[tag];
+    if (!ov) {
+      put(tag, ov);
+      continue;
+    }
+    const next = { ...ov };
+    if (ov.position) next.position = matApply(m, ov.position);
+    if (ov.height !== undefined && scale !== 1) next.height = ov.height * scale;
+    if (ov.rotation !== undefined && !keepsAngles) {
+      const cos = Math.cos(ov.rotation);
+      const sin = Math.sin(ov.rotation);
+      let rotation = normalizeAngle(Math.atan2(m.b * cos + m.d * sin, m.a * cos + m.c * sin));
+      if (flipped && rotation > Math.PI * 0.5 + 1e-4 && rotation <= Math.PI * 1.5 + 1e-4) {
+        rotation = normalizeAngle(rotation + Math.PI);
+        const align = ov.align ?? 'left';
+        if (align !== 'center') next.align = align === 'left' ? 'right' : 'left';
+      }
+      next.rotation = rotation;
+    }
+    put(tag, next);
+  }
+  return out;
+}
+
+/** Affine map `T(center) · linear · T(-center)`. */
+function matAboutPoint(center: Point2D, a: number, b: number, c: number, d: number): Matrix2D {
+  return { a, b, c, d, e: center.x - a * center.x - c * center.y, f: center.y - b * center.x - d * center.y };
+}
+
+/** Reflection across the line through `p1` and `p2` (identity for a degenerate axis, like `mirrorPoint`). */
+function matMirrorAxis(p1: Point2D, p2: Point2D): Matrix2D {
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const l2 = dx * dx + dy * dy;
+  if (l2 < EPS) return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const cos2 = (dx * dx - dy * dy) / l2;
+  const sin2 = (2 * dx * dy) / l2;
+  return matAboutPoint(p1, cos2, sin2, sin2, -cos2);
+}
+
+function insertPlacementMatrix(ins: InsertEntity): Matrix2D {
+  const dyn = ins.dynamicValues;
+  return matBlockTransform(
+    ins.position,
+    (ins.rotation || 0) + (dyn?.extraRotation ?? 0),
+    ins.scaleX * (dyn?.flipX ? -1 : 1),
+    ins.scaleY * (dyn?.flipY ? -1 : 1),
+  );
+}
+
+/**
+ * #176: carry imported ATTRIB overrides along when an insert's own placement is edited directly
+ * (Properties X, Y, rotation, scale), by mapping them with `after · before⁻¹`.
+ */
+export function followInsertPlacement(before: InsertEntity, after: InsertEntity): InsertEntity {
+  if (!after.attributeOverrides) return after;
+  const mBefore = insertPlacementMatrix(before);
+  const mAfter = insertPlacementMatrix(after);
+  if (
+    mBefore.a === mAfter.a && mBefore.b === mAfter.b && mBefore.c === mAfter.c &&
+    mBefore.d === mAfter.d && mBefore.e === mAfter.e && mBefore.f === mAfter.f
+  ) return after;
+  const inv = matInvert(mBefore);
+  if (!inv) return after;
+  return { ...after, attributeOverrides: transformAttributeOverrides(after.attributeOverrides, matMultiply(mAfter, inv)) };
+}
+
 export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: number): T {
   const e = cloneEntity(entity);
   const mv = (p: Point2D): Point2D => ({ x: p.x + dx, y: p.y + dy });
@@ -4160,6 +4297,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
     case 'insert':
       e.position = mv(e.position);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mv);
+      if (e.attributeOverrides) e.attributeOverrides = transformAttributeOverrides(e.attributeOverrides, { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy });
       break;
     case 'hatch':
     case 'gradient':
@@ -4366,11 +4504,17 @@ export function rotateEntity<T extends CadEntity>(
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       break;
-    case 'insert':
+    case 'insert': {
       e.position = rt(e.position);
       e.rotation = normalizeAngle(e.rotation + angleRad);
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(rt);
+      if (e.attributeOverrides) {
+        const cos = Math.cos(angleRad);
+        const sin = Math.sin(angleRad);
+        e.attributeOverrides = transformAttributeOverrides(e.attributeOverrides, matAboutPoint(center, cos, sin, -sin, cos));
+      }
       break;
+    }
     case 'hatch':
     case 'gradient':
       transformFillLoops(e, rt);
@@ -4501,6 +4645,7 @@ export function scaleEntity<T extends CadEntity>(
       e.scaleX *= f;
       e.scaleY *= f;
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(sc);
+      if (e.attributeOverrides) e.attributeOverrides = transformAttributeOverrides(e.attributeOverrides, matAboutPoint(center, f, 0, 0, f));
       break;
     case 'hatch':
       transformFillLoops(e, sc);
@@ -4518,6 +4663,7 @@ export function scaleEntity<T extends CadEntity>(
       e.center = sc(e.center);
       e.radius *= absF;
       e.height *= absF;
+      if (e.offsetFromArc) e.offsetFromArc *= absF;
       break;
     case 'xref':
       e.position = sc(e.position);
@@ -4747,6 +4893,7 @@ export function mirrorEntity<T extends CadEntity>(
         e.dynamicValues = { ...e.dynamicValues, extraRotation: -e.dynamicValues.extraRotation };
       }
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(mr);
+      if (e.attributeOverrides) e.attributeOverrides = transformAttributeOverrides(e.attributeOverrides, matMirrorAxis(axisP1, axisP2));
       break;
     case 'hatch':
     case 'gradient':
@@ -5206,6 +5353,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
         e.dynamicValues = { ...e.dynamicValues, extraRotation: -e.dynamicValues.extraRotation };
       }
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
+      if (e.attributeOverrides) e.attributeOverrides = transformAttributeOverrides(e.attributeOverrides, m);
       break;
     case 'xref': {
       // Compose full 2x3 affine matrix m * mInner directly onto child geometry so mirrored & non-uniformly scaled nested XREFs are exact!
@@ -5312,6 +5460,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       e.center = nc;
       e.radius *= avgScale;
       e.height *= avgScale;
+      if (e.offsetFromArc) e.offsetFromArc *= avgScale;
       const ang1 = normalizeAngle(angleBetweenPoints(nc, ns));
       const ang2 = normalizeAngle(angleBetweenPoints(nc, nm));
       const ang3 = normalizeAngle(angleBetweenPoints(nc, ne));
@@ -6876,10 +7025,12 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
       if (idx >= 0 && idx < e.points.length) e.points[idx] = { ...newPos };
       break;
     }
+    case 'insert':
+      // The insertion grip moves the whole block: clip boundary and imported attribute placement included (#176).
+      return { ...translateEntity(e, newPos.x - e.position.x, newPos.y - e.position.y), position: { ...newPos } };
     case 'point':
     case 'text':
     case 'mtext':
-    case 'insert':
       e.position = { ...newPos };
       break;
     case 'dimension':

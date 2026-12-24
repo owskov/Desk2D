@@ -12,6 +12,7 @@ import { placementBlockedReason, type PlaceEntitiesRequest } from '../engine/ann
 import { HatchPatternName, Point2D } from '@geom/index';
 import {
   AppLanguage,
+  type TypedCommaMode,
   AppUpdateMode,
   AppUpdateState,
   ApplyAppUpdateOptions,
@@ -44,6 +45,7 @@ import {
   FileAssociationStatusResponse,
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
+  getFeatureGroupLabel,
   getPreExportCheck,
   isPreExportIssue,
   getRibbonTabLabel,
@@ -76,6 +78,7 @@ import {
   TableEntity,
   tUi,
   trBi,
+  trUi,
   updateAssociativeArray,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -83,7 +86,7 @@ import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, pars
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
-import { computeTiledPdfGrid } from '@export/index';
+import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
@@ -156,6 +159,12 @@ const V3_DIALOG_SET = new Set<string>([
   'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
+/** PDF dialog choices kept while the user checks an item in the Pre-Export Check, restored on the way back. */
+export interface PlotDraft {
+  cfg: LayoutConfig;
+  scaleText: string;
+}
+
 export interface MTextDraft {
   text: string;
   px: number;
@@ -203,7 +212,9 @@ interface DialogsProps {
   blockCreateDraft?: BlockCreateDraft | null;
   mtextDraft?: MTextDraft | null;
   onStartMTextPickPoint?: (draft: MTextDraft) => void;
-  onOpenPreExportCheck?: () => void;
+  /** From the PDF dialog: the item to check and the dialog choices to restore (dialogTab `return`). */
+  onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
+  plotDraft?: PlotDraft | null;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
@@ -229,6 +240,9 @@ interface DialogsProps {
   onUpdateHiddenRibbonTabs: (hiddenTabs: RibbonTabId[]) => void;
   commandLearningHints: boolean;
   onUpdateCommandLearningHints: (enabled: boolean) => void;
+  /** "Comma on the command line" (#252); null = not chosen yet (x,y applies). */
+  commandComma?: TypedCommaMode | null;
+  onUpdateCommandComma?: (mode: TypedCommaMode) => void;
   /** Academy Mode (Preview, off by default). */
   academyMode?: boolean;
   onUpdateAcademyMode?: (enabled: boolean) => void;
@@ -582,6 +596,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
+            initialDraft={props.dialogTab === 'return' ? props.plotDraft ?? undefined : undefined}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
@@ -690,6 +705,8 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             showPreviewFeatures={props.showPreviewFeatures}
             hiddenRibbonTabs={props.hiddenRibbonTabs}
             commandLearningHints={props.commandLearningHints}
+            commandComma={props.commandComma ?? null}
+            onSaveCommandComma={props.onUpdateCommandComma}
             academyMode={Boolean(props.academyMode)}
             onSaveAcademyMode={props.onUpdateAcademyMode}
             appUpdate={props.appUpdate}
@@ -905,17 +922,19 @@ const PlotModal: React.FC<{
   doc: CadDocument;
   uiLang?: AppLanguage;
   initialTiled?: boolean;
+  /** Choices to restore when coming back from the Pre-Export Check. */
+  initialDraft?: PlotDraft;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
-  onOpenPreExportCheck?: () => void;
+  onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onFixDimScale }) => {
+}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onFixDimScale }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
-  const [cfg, setCfg] = useState<LayoutConfig>({
+  const [cfg, setCfg] = useState<LayoutConfig>(() => initialDraft?.cfg ?? {
     // No demo author/number/revision in the title block; an auto sheet name follows its paper.
     ...clearDemoTitleFields(initial),
     name: autoLayoutNameForPaper(initial.name, initial.paperSize),
@@ -952,7 +971,19 @@ const PlotModal: React.FC<{
     [doc, dimFixScale],
   );
   // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
-  const [scaleText, setScaleText] = useState(() => String(cfg.scale));
+  const [scaleText, setScaleText] = useState(() => initialDraft?.scaleText ?? String(cfg.scale));
+  // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
+  // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
+  const plotExtents = useMemo(() => modelPlotExtents(doc), [doc]);
+  const sheetFit = useMemo(
+    () => checkSheetFit(doc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
+    [doc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+  );
+  const openPreExportCheck = (focusKey?: string) => {
+    if (!onOpenPreExportCheck) return;
+    onClose();
+    onOpenPreExportCheck(focusKey, { cfg, scaleText });
+  };
   const scaleInvalid = parsePlotScaleText(scaleText) === null;
 
   const tileGrid = useMemo(
@@ -1013,7 +1044,7 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
-          {(precheckIssues.length > 0 || !dimCheck) && (
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit)) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -1023,20 +1054,78 @@ const PlotModal: React.FC<{
                 ? '⚠ ' + trFmt(precheckIssues.length === 1 ? '{count} item to check before export' : '{count} items to check before export', { count: precheckIssues.length })
                 : tr("✓ Drawing passed pre-export check")}
             </span>
+            {precheckIssues.length > 0 && (
+              // Name every item. Each opens the check on that item; the way back keeps these choices.
+              <span className="plot-precheck-items" data-testid="plot-precheck-items">
+                {precheckIssues.map((c) =>
+                  onOpenPreExportCheck ? (
+                    <button key={c.key} type="button" className="mini-btn" data-testid={`plot-precheck-item-${c.key}`} onClick={() => openPreExportCheck(c.key)}>
+                      {`${tr(c.title)} (${c.count})`}
+                    </button>
+                  ) : (
+                    <span key={c.key} data-testid={`plot-precheck-item-${c.key}`}>{`${tr(c.title)} (${c.count})`}</span>
+                  ),
+                )}
+              </span>
+            )}
             {precheckIssues.length > 0 && onOpenPreExportCheck && (
               <button
                 type="button"
                 className="mini-btn accent"
                 data-testid="plot-open-precheck-btn"
-                onClick={() => {
-                  onClose();
-                  onOpenPreExportCheck();
-                }}
+                onClick={() => openPreExportCheck(precheckIssues[0].key)}
               >
                 {tr("Pre-Export Check →")}
               </button>
             )}
           </div>
+          )}
+          {sheetFit && (
+            <div className="plot-precheck-chip plot-sheet-fit span-2 has-issues" data-testid="plot-sheet-fit" role="alert">
+              <span>
+                {'⚠ ' +
+                  trFmt('At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
+                    scale: `1:${Number(cfg.scale.toFixed(2))}`,
+                    need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
+                    free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
+                  })}
+              </span>
+              <span className="plot-sheet-fit-fixes">
+                {sheetFit.turn && (
+                  <button type="button" className="mini-btn accent" data-testid="plot-fit-turn" onClick={() => setCfg({ ...cfg, orientation: sheetFit.turn! })}>
+                    {tr(sheetFit.turn === 'portrait' ? 'Portrait sheet' : 'Landscape sheet')}
+                  </button>
+                )}
+                {sheetFit.larger && (
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-fit-larger"
+                    onClick={() => {
+                      const { paperSize, orientation } = sheetFit.larger!;
+                      setCfg({ ...cfg, paperSize, orientation, name: autoLayoutNameForPaper(cfg.name, paperSize) });
+                    }}
+                  >
+                    {trFmt('Larger sheet: {paper}', {
+                      paper: sheetFit.larger.orientation === cfg.orientation
+                        ? sheetFit.larger.paperSize
+                        : `${sheetFit.larger.paperSize} ${tr(sheetFit.larger.orientation === 'portrait' ? 'Portrait' : 'Landscape')}`,
+                    })}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="plot-fit-scale"
+                  onClick={() => {
+                    setCfg({ ...cfg, scale: sheetFit.scale });
+                    setScaleText(String(sheetFit.scale));
+                  }}
+                >
+                  {trFmt('Smaller scale: {scale}', { scale: `1:${sheetFit.scale}` })}
+                </button>
+              </span>
+            </div>
           )}
           {dimFixedTo !== null && !dimCheck && (
             <div className="plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
@@ -1806,7 +1895,7 @@ const HatchModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
+        <h3>{showGradient ? tr('Hatch & Gradient Settings (HATCH / GRADIENT)') : tr('Hatch Pattern Settings (HATCH)')}</h3>
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {showGradient && (
@@ -1907,7 +1996,7 @@ const HatchModal: React.FC<{
             onClose();
           }}
         >
-          {showGradient ? 'Apply' : 'Apply Hatch Settings'}
+          {showGradient ? tr('Apply') : tr('Apply Hatch Settings')}
         </button>
       </div>
     </>
@@ -2136,10 +2225,11 @@ const DefaultAppsModal: React.FC<{
     // The baseline is always known once the first status arrives; the ticks follow it only until the user edits them.
     // Types that just turned green (chosen in Windows) are done: they join the ticks AND the baseline.
     const newly = newlyDesk2DTypes(prevDefaultsRef.current, fileAssocStatus.items);
+    const touched = selectionTouchedRef.current;
     setBaselineKey((prev) =>
-      prev === null || !selectionTouchedRef.current ? mergedKey : selectionKeyWith(prev, newly),
+      prev === null || !touched ? mergedKey : selectionKeyWith(prev, newly),
     );
-    if (!selectionTouchedRef.current) setSelected(merged);
+    if (!touched) setSelected(merged);
     else if (newly.length > 0) setSelected((prev) => withTypes(prev, newly));
     // Keep "applied this selection" true after the merge, so kept-type guidance survives (Sol R8).
     if (newly.length > 0) setAppliedKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
@@ -2422,6 +2512,8 @@ const UnitsModal: React.FC<{
   showPreviewFeatures: boolean;
   hiddenRibbonTabs: readonly RibbonTabId[];
   commandLearningHints: boolean;
+  commandComma?: TypedCommaMode | null;
+  onSaveCommandComma?: (mode: TypedCommaMode) => void;
   academyMode?: boolean;
   onSaveAcademyMode?: (enabled: boolean) => void;
   appUpdate?: AppUpdateState;
@@ -2458,6 +2550,8 @@ const UnitsModal: React.FC<{
   showPreviewFeatures,
   hiddenRibbonTabs,
   commandLearningHints,
+  commandComma = null,
+  onSaveCommandComma,
   academyMode = false,
   onSaveAcademyMode,
   appUpdate,
@@ -2497,6 +2591,9 @@ const UnitsModal: React.FC<{
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
+  // null = not chosen yet: no radio is checked, and Desk2D still asks the first time (#252).
+  const [commaDraft, setCommaDraft] = useState<TypedCommaMode | null>(commandComma ?? null);
+  const pickComma = (mode: TypedCommaMode) => setCommaDraft(mode);
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
@@ -2615,6 +2712,9 @@ const UnitsModal: React.FC<{
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
     }
+    if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
+      onSaveCommandComma?.(commaDraft);
+    }
     // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
     if (previewEnabled && academyEnabled !== academyMode) {
       onSaveAcademyMode?.(academyEnabled);
@@ -2680,6 +2780,39 @@ const UnitsModal: React.FC<{
           <p className="prop-hint" style={{ margin: '4px 0 8px' }}>
             {tUi('settings.commandHints.desc', uiLang)}
           </p>
+          <fieldset className="settings-comma-choice" data-testid="settings-command-comma">
+            <legend><strong>{__tr("Comma on the command line")}</strong></legend>
+            <label className="check-inline">
+              <input
+                type="radio"
+                name="settings-command-comma"
+                value="separator"
+                data-testid="settings-command-comma-separator"
+                checked={commaDraft === 'separator'}
+                onChange={() => pickComma('separator')}
+              />
+              <span>{__tr("Separates x and y (as in most CAD programs)")}</span>
+            </label>
+            <label className="check-inline">
+              <input
+                type="radio"
+                name="settings-command-comma"
+                value="decimal"
+                data-testid="settings-command-comma-decimal"
+                checked={commaDraft === 'decimal'}
+                onChange={() => pickComma('decimal')}
+              />
+              <span>{__tr("Decimal mark (12,5)")}</span>
+            </label>
+            {commaDraft === null && (
+              <p className="prop-hint" data-testid="settings-command-comma-unset" style={{ margin: '2px 0 0' }}>
+                {__tr("Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.")}
+              </p>
+            )}
+            <p className="prop-hint" style={{ margin: '2px 0 0' }}>
+              {__tr("For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.")}
+            </p>
+          </fieldset>
           <label className="check-inline">
             <input
               type="checkbox"
@@ -2788,7 +2921,7 @@ const UnitsModal: React.FC<{
                   return (
                     <tr key={spec.id}>
                       <td>
-                        <strong>{spec.label}</strong>
+                        <strong>{getFeatureGroupLabel(spec, uiLang)}</strong>
                       </td>
                       <td>
                         {spec.tier === 'core' ? (
@@ -3963,7 +4096,8 @@ const TableModal: React.FC<{
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    uiLang === 'da' ? ['POS.', 'BESKRIVELSE', 'ANTAL'] : ['ITEM', 'DESCRIPTION', 'QTY'],
+    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],

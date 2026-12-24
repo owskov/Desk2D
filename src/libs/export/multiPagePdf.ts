@@ -25,6 +25,10 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
+  openJogGap,
   dimensionStrokeBreaks,
   dimensionStrokeSegments,
   sampleDimensionStrokes,
@@ -62,6 +66,7 @@ import {
   wrapDimLabel,
 } from '@core/index';
 import { resolvePlotColorSafe } from './v4Export';
+import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
 import {
   classifyCjkPdfFont,
@@ -1670,16 +1675,31 @@ function textOp(
         );
       }
     } else {
-      // CJK via dedicated Adobe Type0 CIDFont (/F4 MS-Gothic Japan1, /F5 STSong-Light GB1, /F6 MalgunGothic Korea1) + /ActualText
+      // CJK: glyphs from the bundled font are embedded (/F7, Identity-H CIDs + ToUnicode); a character the font
+      // lacks is drawn as its embedded .notdef box. Only when the font is not loaded do the characters keep the referenced Adobe CIDFont
+      // (/F4 MS-Gothic Japan1, /F5 STSong-Light GB1, /F6 MalgunGothic Korea1). Each character still advances 1 em.
       const cidFont = run.cjkFont ?? 'F5';
       const paintedCjk = run.visualOverride ?? run.raw;
-      const utf16Hex = encodePdfUtf16BeHex(paintedCjk, false);
       const actualHex = encodePdfUtf16BeHex(paintedCjk, true);
-      parts.push(
-        `/Span << /ActualText <${actualHex}> >> BDC ` +
-          `BT /${cidFont} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
-          `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(rx)} ${n(ry)} Tm <${utf16Hex}> Tj ${squeeze ? '100 Tz ' : ''}ET EMC`,
-      );
+      const chars = Array.from(paintedCjk);
+      const segments: Array<{ at: number; font: string; hex: string }> = [];
+      chars.forEach((ch, k) => {
+        const cid = cjkPdfCid(ch, rawText);
+        const font = cid === null ? cidFont : 'F7';
+        const hex = cid === null ? encodePdfUtf16BeHex(ch, false) : cid.toString(16).toUpperCase().padStart(4, '0');
+        const last = segments[segments.length - 1];
+        if (last && last.font === font) last.hex += hex;
+        else segments.push({ at: k, font, hex });
+      });
+      const shows = segments.map(({ at, font, hex }) => {
+        const sx = rx + at * fontPt * wf * c;
+        const sy = ry + at * fontPt * wf * s;
+        return (
+          `BT /${font} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
+          `${n(c)} ${n(s)} ${n(mC)} ${n(mD)} ${n(sx)} ${n(sy)} Tm <${hex}> Tj ${squeeze ? '100 Tz ' : ''}ET`
+        );
+      });
+      parts.push(`/Span << /ActualText <${actualHex}> >> BDC ${shows.join(' ')} EMC`);
     }
   }
   return parts.join('\n');
@@ -2157,11 +2177,13 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc);
+      // The screen's own geometry (dimensionDisplay.ts): radial leaders, jog lines and inspection frames.
+      const g = dimensionDisplayGeometry(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       solid();
       const hasBreaks = !!entity.breaks?.length;
+      const jogLine = dimensionJogLine(entity, g, doc);
       const basePos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrapped = wrapDimLabel(g.label, wrapW, th);
@@ -2184,14 +2206,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
         for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
       } else if (hasBreaks) {
-        for (const segment of dimensionStrokeSegments(entity, g, doc)) stroke(segment);
+        for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
       } else {
-        stroke([g.dimLineStart, g.dimLineEnd]);
+        for (const segment of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) stroke(segment);
       }
+      if (jogLine) stroke(jogLine.zigzag);
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           stroke([tk.p1, tk.p2]);
@@ -2214,6 +2237,12 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           g.textAngle,
           'center',
         );
+      }
+      // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
+      const inspection = dimensionInspectionFrame(entity, g, doc);
+      if (inspection) {
+        for (const path of inspection.strokes) stroke(path);
+        for (const t of inspection.texts) text(t.text, t.pos, inspection.fontHeight / 1.05, inspection.angle, 'center');
       }
       break;
     }
@@ -2502,6 +2531,41 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
 }
 
 /**
+ * Extents of what a model window plots: visible entities outside frozen layers, without XLINE/RAY.
+ * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
+ */
+export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
+  const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
+  let bb = emptyBBox();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return isBBoxValid(bb) ? bb : null;
+}
+
+/** The model window of a sheet without viewports, in PDF points: inside the border, above the title block. */
+export function layoutModelWindowPt(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>): { x: number; y: number; width: number; height: number } {
+  const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
+  const long = Math.max(paper.width, paper.height);
+  const short = Math.min(paper.width, paper.height);
+  const pageW = (layout.orientation === 'landscape' ? long : short) * MM_TO_PT;
+  const pageH = (layout.orientation === 'landscape' ? short : long) * MM_TO_PT;
+  const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
+  return {
+    x: MARGIN_PT + 4,
+    y: MARGIN_PT + titleH + 4,
+    width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
+    height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
+  };
+}
+
+/** Points per millimetre on a PDF page. */
+export const PDF_PT_PER_MM = MM_TO_PT;
+
+/**
  * Render model space into a page rectangle (points). `scale` 1:N is centered on `center`;
  * 0 fits the extents of the entities visible in this window.
  */
@@ -2519,18 +2583,23 @@ function renderModelWindow(
   const { doc } = ctx;
   const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
 
-  let bb = emptyBBox();
+  // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
+  let bb = modelPlotExtents(doc, frozenLayers) ?? emptyBBox();
   let painted: typeof bb | undefined;
   const fitSheet = scale === 0 && !center && !clipPolygonPt;
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (fitSheet) {
+  if (fitSheet) {
+    // A multiline DIMARC paints its own bounds instead of the generic entity box.
+    let union = emptyBBox();
+    let anyArc = false;
+    for (const e of doc.entities) {
+      if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
+      if (e.type === 'xline' || e.type === 'ray') continue;
       const arc = multilineArcPlotBounds(e, doc);
-      if (arc || painted) painted = bboxUnion(painted ?? bb, arc ?? eb);
+      anyArc ||= !!arc;
+      const eb = arc ?? entityBBox(e, doc);
+      if (isBBoxValid(eb)) union = bboxUnion(union, eb);
     }
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+    if (anyArc) painted = union;
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
@@ -2699,13 +2768,7 @@ function renderLayoutPage(
       );
     }
   } else {
-    const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
-    const rect = {
-      x: MARGIN_PT + 4,
-      y: MARGIN_PT + titleH + 4,
-      width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
-      height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
-    };
+    const rect = layoutModelWindowPt(layout);
     renderModelWindow(ctx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer);
   }
 
@@ -3083,10 +3146,19 @@ function assemblePdfBinary(
     );
   }
 
+  // Embedded CJK glyphs (/F7), only when this export used any: Latin-only PDFs keep their exact bytes.
+  let cjkFontRes = '';
+  const cjkCollector = activeCjkPdfCollector();
+  const cjkObjects = cjkCollector ? cjkPdfFontObjects(cjkCollector, pdfObjects.length + 1) : null;
+  if (cjkObjects) {
+    cjkFontRes = ` /F7 ${pdfObjects.length + 1} 0 R`;
+    for (const o of cjkObjects) pdfObjects.push(o.stream ? makeStreamObj(o.dict, o.stream) : asciiBytes(o.dict));
+  }
+
   const xObjRes = xObjectEntries.length > 0 ? ` /XObject << ${xObjectEntries.join(' ')} >>` : '';
   const extGsRes = extGsEntries.length > 0 ? ` /ExtGState << ${extGsEntries.join(' ')} >>` : '';
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
-  const fontRes = '/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R >>';
+  const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes} >>`;
   const pageObjNums: number[] = [];
 
   for (const page of renderedPages) {
@@ -3169,6 +3241,14 @@ export function exportMultiLayoutPdf(
   layoutIds?: string[],
   options?: PdfExportOptions,
 ): Uint8Array {
+  return withCjkPdfCollector(() => exportMultiLayoutPdfPages(doc, layoutIds, options));
+}
+
+function exportMultiLayoutPdfPages(
+  doc: CadDocument,
+  layoutIds?: string[],
+  options?: PdfExportOptions,
+): Uint8Array {
   const available = doc.layouts.length > 0 ? doc.layouts : [createDefaultLayouts()[0]];
   const layouts = layoutIds
     ? layoutIds.map((id) => {
@@ -3200,6 +3280,13 @@ export function exportMultiLayoutPdf(
  * Publish layouts across MULTIPLE separate `CadDocument` files into a single combined PDF (GAP-09 Sheet Set Manager).
  */
 export function exportMultiDocumentPdf(
+  sheets: ReadonlyArray<{ doc: CadDocument; layout: LayoutConfig }>,
+  options?: PdfExportOptions,
+): Uint8Array {
+  return withCjkPdfCollector(() => exportMultiDocumentPdfPages(sheets, options));
+}
+
+function exportMultiDocumentPdfPages(
   sheets: ReadonlyArray<{ doc: CadDocument; layout: LayoutConfig }>,
   options?: PdfExportOptions,
 ): Uint8Array {
@@ -3330,6 +3417,10 @@ export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions =
  * with configurable overlap and corner registration / cut marks for workshop assembly.
  */
 export function exportTiledPdf(doc: CadDocument, options: TiledPdfOptions = {}): Uint8Array {
+  return withCjkPdfCollector(() => exportTiledPdfPages(doc, options));
+}
+
+function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8Array {
   const grid = computeTiledPdfGrid(doc, options);
   if (grid.totalSheets > MAX_TILED_SHEETS) {
     throw new Error(
@@ -3548,4 +3639,94 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
     );
   }
   return notices;
+}
+
+// ============================================================================
+// CJK text check before export: which texts would not be embedded?
+// ============================================================================
+
+/** CJK ideographs outside the Basic Multilingual Plane (Extension B and later, compatibility supplement). The PDF writer cannot paint them. */
+function isSupplementaryCjkIdeograph(ch: string): boolean {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp >= 0x20000 && cp <= 0x3ffff;
+}
+
+/**
+ * Characters of `text` that textOp paints from a CJK CIDFont (same routing order as textOp), plus supplementary-plane
+ * CJK ideographs, which no PDF font path can paint and therefore always count as missing.
+ */
+export function pdfCjkCharsOf(text: string): string[] {
+  const out: string[] = [];
+  for (const ch of text) {
+    if (ch.length === 2 && isSupplementaryCjkIdeograph(ch)) {
+      out.push(ch);
+      continue;
+    }
+    if (ch.length !== 1 || winAnsiCodeOf(ch) !== null || LIGATURE_EXPANSIONS[ch] || PDF_SYMBOL_MAP[ch]) continue;
+    if (decomposeAccentedGreek(ch) || getVectorStrokeGlyph(ch) || INDIC_SPLIT_VOWELS[ch.charCodeAt(0)]) continue;
+    if (classifyCjkPdfFont(ch, '') !== null) out.push(ch);
+  }
+  return out;
+}
+
+// Keys that hold identifiers, references or binary data rather than text printed on the sheet.
+const NON_PRINTED_KEYS = new Set([
+  'id', 'layer', 'linetype', 'handle', 'ownerId', 'ownerHandle', 'dataUrl', 'blockId', 'blockName', 'style', 'styleName',
+  'textStyle', 'dimStyle', 'dimStyleName', 'font', 'fontFamily', 'fontFile', 'bigFontFile', 'tag', 'prompt', 'url', 'href',
+  'xrefPath', 'path', 'sourcePath', 'fileName', 'plotStyleName', 'groupId', 'materialName', 'hyperlink',
+]);
+
+/** Distinct strings in the drawings that contain CJK characters (entities, blocks, sheets and the drawing name). */
+export function collectPdfCjkTexts(docs: readonly CadDocument[]): string[] {
+  const found = new Set<string>();
+  const seen = new WeakSet<object>();
+  const visit = (value: unknown, depth: number): void => {
+    if (typeof value === 'string') {
+      if (value.length < 20000 && pdfCjkCharsOf(value).length > 0) found.add(value);
+      return;
+    }
+    if (!value || typeof value !== 'object' || depth > 40 || seen.has(value)) return;
+    seen.add(value);
+    if (Array.isArray(value)) {
+      for (const v of value) if (v && (typeof v === 'object' || typeof v === 'string')) visit(v, depth + 1);
+      return;
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (NON_PRINTED_KEYS.has(k)) continue;
+      if (typeof v === 'string' || (v && typeof v === 'object')) visit(v, depth + 1);
+    }
+  };
+  for (const doc of docs) {
+    visit(doc.name, 0);
+    visit(doc.entities, 0);
+    visit(doc.blocks, 0);
+    visit(doc.layouts, 0);
+  }
+  return Array.from(found);
+}
+
+export interface PdfCjkCheck {
+  /** True when no CJK text exists or every CJK character will be embedded. */
+  ok: boolean;
+  /** The bundled font could not be loaded (e.g. offline on first use): every listed text falls back. */
+  fontUnavailable: boolean;
+  /** Affected texts with the characters that will not be embedded. */
+  texts: Array<{ text: string; missing: string[] }>;
+}
+
+/**
+ * Load the bundled CJK font if (and only if) the drawings contain CJK text, then report the texts
+ * whose characters cannot be embedded. Drawings without such characters never read the font.
+ */
+export async function checkPdfCjkText(docs: readonly CadDocument[]): Promise<PdfCjkCheck> {
+  const texts = collectPdfCjkTexts(docs);
+  if (texts.length === 0) return { ok: true, fontUnavailable: false, texts: [] };
+  const font = await loadCjkPdfFont();
+  if (!font) {
+    return { ok: false, fontUnavailable: true, texts: texts.map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text))) })) };
+  }
+  const affected = texts
+    .map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text).filter((ch) => ch.length !== 1 || font.glyphFor(ch.charCodeAt(0)) === 0))) }))
+    .filter((t) => t.missing.length > 0);
+  return { ok: affected.length === 0, fontUnavailable: false, texts: affected };
 }

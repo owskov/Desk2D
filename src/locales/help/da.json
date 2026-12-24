@@ -185,6 +185,7 @@
         "Relative koordinater: sæt @ foran (for eksempel @50,25) for at måle fra det forrige punkt.",
         "Polære koordinater: skriv @afstand<vinkel i grader mod uret (for eksempel @120<45).",
         "Direkte afstand: peg markøren langs en Orto- eller Polar-hjælpelinje, skriv et enkelt tal (for eksempel 250) og tryk Enter.",
+        "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tal). I Indstillinger kan du i stedet vælge Decimaltegn (12,5): så er 12,5 et tal, og et punkt skrives 10,5;20. Første gang du skriver 12,5, hvor Desk2D venter ét tal, spørger Desk2D. @ og < virker med begge valg; scripts, LISP og AI-kommandoer læser altid komma som x,y.",
         "Brug UCS til at flytte eller rotere arbejdskoordinatsystemets origo til skrå fløje eller roterede delsamlinger; klik på UCS-knappen på statuslinjen for at nulstille til WCS."
       ],
       "tips": [
@@ -518,7 +519,7 @@
         "Symboler tegnes i fuld størrelse og konverteres automatisk til tegningens enheder (en 90 cm dør bliver 900 i en mm-tegning). Hver flise viser størrelsen; brug Størrelse % til andre mål. Seneste og ★ Favoritter holder dine mest brugte symboler ét klik væk.",
         "Start -> Plantegning -> Vægåbning (WALLOPENING): klik på en dør eller et vindue placeret på en væg — væggen findes automatisk, døren centreres i den, og der skæres en ret åbning. På MLINE-vægge følger åbningen døren ved MOVE og lukker igen, når døren slettes. Vægge tegnet med LINE/PLINE får en engangsudskæring af begge vægsider; når flere parallelle linjer løber langs døren, klikker du den ene vægside og derefter den anden (parallelle væg-/hulmurslinjer imellem skæres også over). Rummærke måler til vægsiderne: enhver linje fra væg til væg (en skillevæg, en bordpladekant) opdeler rummet.",
         "DXF- og DWG-eksport gemmer MLINE-åbninger som fast væggeometri. Gem et Desk2D .f2d-projekt for at bevare koblingen mellem væggen og dens dør eller vindue.",
-        "Start -> Plantegning -> Rummærke (ROOMTAG): skriv et rumnavn og klik inde i rummet, eller markér først en lukket rumkontur og skriv navnet. Navn og areal skaleres efter rummet og placeres på laget A-ROOM. Fortsæt med at klikke for at mærke flere rum. Ved automatisk detektion kan synlig indvendig geometri som en tegnet søjle reducere det målte areal. Skjul møbel- og gulvmønsterlag for at udelade dem fra detektionen. For at måle hele arealet inden for en lukket kontur skal du markere den og vælge Brug yderkontur, før du skriver navnet.",
+        "Start -> Plantegning -> Rummærke (ROOMTAG): skriv et rumnavn og klik inde i rummet, eller markér først en lukket rumkontur og skriv navnet. Navn og areal skaleres efter rummet og placeres på laget A-ROOM. Fortsæt med at klikke for at mærke flere rum. Ved automatisk detektion kan synlig indvendig geometri som en tegnet søjle reducere det målte areal. Skjul møbel- og gulvmønsterlag for at udelade dem fra detektionen. For at måle hele arealet inden for en lukket kontur skal du markere den og vælge Brug omridsets areal, før du skriver navnet.",
         "Noter -> Forbind ledning (WIRECONNECT): tilslutningsben lyser op under markøren; klik på det første ben og derefter det andet. En stiplet forhåndsvisning viser føringen. Et ben kan forbindes til flere forskellige ben. Hvis to ben allerede deler en ledning, viser værktøjet dens nummer og lader dig vælge et andet ben. Ledninger får unikke numre (W001 …), som vises på tegningen på laget E-WIRE. El-symboler får automatisk betegnelser (F1, S1, H1 …).",
         "Noter -> Ledningsliste (WIREREPORT) viser hver ledning i en tabel med betegnelser, giver mulighed for at hente CSV eller placere listen som tabel på tegningen (klik placeringen). Omnummerér (AUTOWIRENUM) omnummererer W001… i tegningsrækkefølge."
       ],
@@ -644,7 +645,7 @@
       "steps": [
         "Skift fra Model til en Layout-fane (fx Layout1 / Layout2) på statuslinjen nederst for at forhåndsvise dit ark med rammer og tegnehoved.",
         "Brug LAYOUT og MVIEW til at indstille papirstørrelse (A4–A0, ANSI/Arch), retning, målestok (1:1, 1:50, 1:100, Tilpas), monokrom plotstil og flere skalerede visningsvinduer.",
-        "Tryk Ctrl+P eller kør PLOT for at eksportere en skarp, søgbar vektor-PDF direkte fra browseren eller desktopappen.",
+        "Tryk Ctrl+P eller kør PLOT for at eksportere en skarp, søgbar vektor-PDF direkte fra browseren eller desktopappen. Ved en fast målestok advarer dialogen, når tegningen falder uden for arket eller ind under titelblokken, og retter det med ét klik: vend arket, et større ark eller en mindre målestok. Hvert punkt fra tjek før eksport, som den nævner, åbner tjekket på netop det punkt; ‹ Tilbage til PDF-dialogen vender tilbage med dine valg bevaret.",
         "Brug PUBLISH til at eksportere flere layouts samlet, eller ETRANSMIT til at pakke DWG, DXF, F2D, rasterunderlag og manifest i ét ZIP-arkiv."
       ]
     },
@@ -746,7 +747,7 @@
         "Værktøjer › DWG-sammenlign: åbn begge revisioner og klik Sammenlign; dialogen gætter ud fra navnene hvilken tegning der er ældst (ret det om nødvendigt). Rød = fjernet, grøn = tilføjet, blå = flyttet, regnet fra den ældre til den nyere tegning. Resultatkortet bliver liggende ved siden af tegningen med filtre, Eksportér CSV og \"Kopiér tilføjede objekter\" (springer dubletter og nullængde-linjer over).",
         "Værktøjer › Antal: optæller hele tegningen eller din markering, advarer om blokke der ligger oven på hinanden (\"Markér de ekstra kopier\" og tryk Delete), og placerer en optællingstabel der hvor du klikker.",
         "Værktøjer › Stykliste (BOM): én række pr. blok med Antal og én kolonne pr. attribut (fx varenummer). Vælg rækker, bloktyper og kolonner, og klik derefter Hent CSV (brug \";\" til dansk/europæisk Excel) eller placér tabellen på tegningen med live-forhåndsvisning og objektsnap.",
-        "Værktøjer › Tjek før eksport → Rens & klargør forhåndsviser reparationer, overlappende linjer og valgfri Saml på samme lag (0,001 mm). Anvend én gang, fortryd med Ctrl+Z. Gennemgå eventuelle resterende fund før DXF-eksport. Tjekket viser tegningsfejl, nullængde-objekter, Z-højder, løse linjeender, overlappende målsætninger og ovenpåliggende kopier — hvert med \"Markér & zoom\" og en løsning. Kontrollér & ret spørger altid før noget slettes (Ctrl+Z fortryder).",
+        "Værktøjer › Tjek før eksport → Rens & klargør forhåndsviser reparationer, overlappende linjer og valgfri Saml på samme lag (0,001 mm). Anvend én gang, fortryd med Ctrl+Z. Gennemgå eventuelle resterende fund før DXF-eksport. Tjekket viser tegningsfejl, nullængde-objekter, Z-højder, løse linjeender, overlappende målsætninger og ovenpåliggende kopier — hvert med \"Markér & zoom\" og en løsning. Kontrollér & ret spørger altid før noget slettes (Ctrl+Z fortryder). Åbnet fra PDF-dialogen nævner tjekket det punkt, der skal ses på, og tilbyder ‹ Tilbage til PDF-dialogen med dine valg bevaret.",
         "Visning › Gennemgangsspor (Trace): et rødt kommentarlag oven på tegningen; selve tegningen ændres aldrig. Værktøjer › Del til gennemgang gemmer en offline HTML-side til din kunde; deres gemte .json hentes tilbage med Importér noter som et nyt (inaktivt) gennemgangslag."
       ]
     },
@@ -818,7 +819,7 @@
       ],
       "tips": [
         "Hvis en fil stadig åbner i et andet program, vil Windows have dig til at bekræfte ændringen: klik Åbn Windows Indstillinger, vælg Desk2D for filtypen og klik Angiv standard.",
-        "Anonym opdateringsstatistik (OS, version, land — aldrig tegninger eller IP) er et separat, valgfrit afkrydsningsfelt; automatiske opdateringer virker uden.",
+        "Anonym opdateringsstatistik (OS, version, land, region og tidszone — aldrig tegninger eller IP-adresse) er et separat, valgfrit afkrydsningsfelt; automatiske opdateringer virker uden.",
         "Installationsversion: for at skifte en filtype tilbage fjerner du fluebenet og klikker Anvend ændringer, så vender den tilbage til det tidligere program. Hvis du valgte Desk2D i Windows Indstillinger, skal du skifte det der i stedet (Standardapps -> Angiv en standard for en filtype)."
       ]
     },
@@ -861,7 +862,7 @@
     },
     "sketch-dimensions": {
       "title": "Skitsemål: tegn groft, sæt mål på bagefter (SKETCHDIM)",
-      "summary": "Tegn en grov kontur, klik på en kant, placér målet, og skriv længden: målet styrer geometrien. Drevne mål vises i parentes.",
+      "summary": "Tegn en grov kontur, og klik derefter på en kant, en cirkel, en bue eller to linjer, placér målet, og skriv værdien: målet styrer geometrien. Drevne mål vises i parentes.",
       "keywords": [
         "skitse",
         "skitsemål",
@@ -872,18 +873,24 @@
         "inventor",
         "parametrisk",
         "længde",
+        "radius",
+        "diameter",
+        "vinkel",
         "reference"
       ],
       "steps": [
-        "Slå Vis forhåndsvisning / eksperimentelle funktioner til under Indstillinger, åbn fanen Parametrisk, og klik på Skitsemål (eller skriv SKETCHDIM).",
-        "Tegn først formen groft med LINE, PLINE eller RECTANG. Målene behøver ikke at passe.",
-        "Klik på en linje eller en lige polylinjekant. Et mål følger markøren: klik, hvor mållinjen skal ligge (OSNAP virker). Justeret, Vandret og Lodret på kommandolinjen skifter, hvad der måles.",
-        "Skriv længden i feltet i målet, og tryk Enter: geometrien ændres med det samme. Enter uden ny værdi beholder den nuværende længde. Esc annullerer det mål, du er i gang med.",
-        "Dobbeltklik på et mål senere for at skrive en ny værdi. Ctrl+Z fortryder ét mål eller én ændring ad gangen.",
-        "Når andre regler allerede bestemmer en længde, bliver målet drevet: det vises i parentes og viser kun længden. Markér et mål, og tryk Delete for at fjerne det sammen med dets regel."
+        "Slå Vis Preview / Eksperimentelle funktioner til under Indstillinger, åbn fanen Parametrisk, og klik på Skitsemål (eller skriv SKETCHDIM).",
+        "Tegn først formen groft med LINE, PLINE, RECTANG, CIRCLE eller ARC. Målene behøver ikke at passe.",
+        "Længde: klik på en linje eller en lige polylinjekant. Et mål følger markøren: klik, hvor mållinjen skal ligge (OSNAP virker). Justeret, Vandret og Lodret på kommandolinjen skifter, hvad der måles.",
+        "Radius eller diameter: klik på en cirkel, en bue eller et buet stykke af en polylinje. Klik, hvor målet skal ligge. Radius og Diameter på kommandolinjen skifter mellem R og Ø.",
+        "Vinkel: klik på en linje og derefter på en linje eller lige kant mere, der ikke er parallel. Før musen ind i den vinkel, du vil have (målet viser hvilken), og klik for at placere det.",
+        "Skriv værdien i feltet i målet, og tryk Enter: geometrien ændres med det samme. Både 12,5 og 12.5 virker. Enter uden ny værdi beholder den nuværende værdi. Esc i feltet går tilbage, så du kan klikke på et andet objekt; Esc igen afslutter værktøjet.",
+        "Er andre mål eller regler i vejen, nævner feltet dem i almindeligt sprog og viser dem med rødt på tegningen. Ret eller slet først det markerede, eller klik på Tilføj som drevet for at beholde det nye mål i parentes.",
+        "Dobbeltklik på et mål senere for at skrive en ny værdi. Ctrl+Z fortryder ét mål eller én ændring ad gangen. Markér et mål, og tryk Delete for at fjerne det sammen med dets regel."
       ],
       "tips": [
-        "Markér én linje, før du klikker på Skitsemål, for at gå direkte til at placere dens mål. Markér én polylinje for kun at kunne vælge dens kanter.",
+        "Markér én linje, cirkel eller bue, før du klikker på Skitsemål, for at gå direkte til at placere dens mål. Markér to linjer for at sætte mål på vinklen mellem dem. Markér én polylinje for kun at kunne vælge dens kanter og buer.",
+        "En radius på et buet stykke af en polylinje bevarer buens krumning: de to endepunkter flytter sig, så buen får den nye radius.",
         "DWG- og DXF-filer får den beregnede geometri og målene som almindelige mål. De drivende regler gemmes i .f2d."
       ]
     },
@@ -968,7 +975,7 @@
         "Brug Filnavnsregler (+ Trim venstre, + Trim højre, + Erstat) til at udtrække en del af hvert filnavn — fx 1_1234-rev3_dex2.dxf → 1234-rev3 ved at trimme venstre ved 1. \"_\" fra venstre og højre ved 1. \"_\" fra højre. Brug \"Tilføj til alle filer\" for at sætte fælles batchtekst (fx \"charge 41235\") før, efter eller under teksten, eller tilpas skabelonen med pladsholdere som {base|after:_|beforeLast:_}, {part:_:1}, {re:\\d+}, {n:3}.",
         "Klik + Tilføj filer eller + Tilføj mappe (eller slip filer) for at tilføje en batch. Hver række viser filnavnet, teksten der graveres (redigérbar direkte), underlinje, højde, tilpasning og advarsler.",
         "Bladr med piletasterne eller Forrige/Næste og sammenlign Før / Efter. Klik hvor som helst i forhåndsvisningen (eller træk i Efter) for at placere graveringen for den fil; Rotér 90°, Auto-placér, eksakt X / Y og filspecifik højde (H) ligger under forhåndsvisningen.",
-        "For den åbne tegning klikker du Apply to Drawing (Anvend på tegning) (ét Fortryd-trin) eller Placér på lærredet for selv at klikke placeringen med live-forhåndsvisning og objektsnap (en rød boks placeres ikke; R roterer, Esc annullerer og bringer batchen tilbage). Den åbne tegning ændres kun direkte på stedet. For batchfilerne klikker du Save (Gem): intet skrives før da, originaler overskrives aldrig uden spørgsmål, og en rapport (CSV/JSON) medfølger."
+        "For den åbne tegning klikker du Anvend på tegning (ét Fortryd-trin) eller Placér på lærredet for selv at klikke placeringen med live-forhåndsvisning og objektsnap (en rød boks placeres ikke; R roterer, Esc annullerer og bringer batchen tilbage). Den åbne tegning ændres kun direkte på stedet. For batchfilerne klikker du Gem: intet skrives før da, originaler overskrives aldrig uden spørgsmål, og en rapport (CSV/JSON) medfølger."
       ],
       "tips": [
         "Tekst der ikke kan være der ved minimumshøjden, eller som mangler en lukket kontur, markeres \"Tjek\" og gemmes ikke, før du flytter den eller ændrer indstillingerne.",
@@ -1046,9 +1053,9 @@
         "Bladr i listen med ↑/↓ (eller Forrige/Næste) og sammenlign Før/Efter side om side eller med skyderen; fjernede objekter vises stiplet i farve pr. kategori, og røde prikker markerer åbne konturer.",
         "Skriv en note i Note-kolonnen, fravælg Gem for filer du vil springe over, og brug Undtagelser til at slå en regel fra eller til for én enkelt fil.",
         "Under Regler & Output vælger du en profil, slår regler til/fra, angiver Behold lag / Fjern også lag / farver, samling af konturer og output (DXF R12 eller R2000, ét lag og én farve); gem din egen profil.",
-        "Tryk Save (Gem) for at hente en ZIP med de rensede DXF-filer med suffikset _laser. Pak den ud i din outputmappe. Den valgfri CSV/JSON-rapport viser hvad der blev fjernet fra hver fil.",
+        "Tryk Gem for at hente en ZIP med de rensede DXF-filer med suffikset _laser. Pak den ud i din outputmappe. Den valgfri CSV/JSON-rapport viser hvad der blev fjernet fra hver fil.",
         "Hvis en fil har forkert enhedsangivelse, men koordinaterne allerede er i millimeter, vælger du Ret kildeenheder til mm under Undtagelser for den fil.",
-        "For den åbne tegning kan du i stedet klikke Apply to Drawing (Anvend på tegning) — objekterne slettes i ét trin, og ét Fortryd (Ctrl+Z) bringer dem tilbage."
+        "For den åbne tegning kan du i stedet klikke Anvend på tegning — objekterne slettes i ét trin, og ét Fortryd (Ctrl+Z) bringer dem tilbage."
       ],
       "tips": [
         "Regler mærket ◆ bruger geometriheuristik (rammedetektion, undersænkning, ¾-gevindbue, bukkelinjer, centermærker) — tjek efter-forhåndsvisningen og brug Undtagelser, hvis en regel rammer forkert.",
@@ -1778,7 +1785,7 @@
     "dims": {
       "categoryLabel": "Lag, blokke & noter",
       "title": "Målsæt en tegning",
-      "summary": "Placér lineære målsætninger med DIMLINEAR, fortsæt dem rent i kæde med DIMCONTINUE, og angiv afrundede hjørner med DIMRADIUS.",
+      "summary": "Placér lineære målsætninger med DIMLINEAR, kæd dem rent sammen med DIMCONTINUE, og angiv afrundede hjørner med DIMRADIUS.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "målsætning",
@@ -1916,7 +1923,7 @@
     "image": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Gør en scannet skitse til CAD",
-      "summary": "Vedhæft en scanning eller et foto med IMAGEATTACH, beskær med IMAGECLIP, spor til polylinjer med IMAGETRACE og skalér til sand størrelse.",
+      "summary": "Vedhæft en scanning eller et foto med IMAGEATTACH, beskær med IMAGECLIP, spor til polylinjer med IMAGETRACE og skalér til virkelig størrelse.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "billede",
@@ -1977,7 +1984,7 @@
     "edit": {
       "categoryLabel": "Tegning & redigering",
       "title": "Stræk, skalér og juster",
-      "summary": "Ændr størrelse rent med STRETCH, ret tegningsskala med SCALE, og juster objekter langs skrå kanter med ALIGN.",
+      "summary": "Ændr størrelse rent med STRETCH, ret tegningens målestok med SCALE, og juster objekter langs skrå kanter med ALIGN.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "stræk",
@@ -2160,8 +2167,8 @@
     },
     "poweredit": {
       "categoryLabel": "Tegning & redigering",
-      "title": "Ryd op i en leverandør-DXF med Avanceret redigering",
-      "summary": "Brug Start → Redigér → Kalibrér skala (CALIBRATE) til at sætte en kendt afstand i en leverandør-DXF. Fanen Udvidet indeholder også SIMPLIFYCURVES til hakkede PDF-kurver og SLOT til et manglende langhul.",
+      "title": "Ryd op i en leverandør-DXF med værktøjerne under Udvidet",
+      "summary": "Brug Start → Redigér → Kalibrér (CALIBRATE) til at sætte en kendt afstand i en leverandør-DXF. Fanen Udvidet indeholder også SIMPLIFYCURVES til hakkede PDF-kurver og SLOT til et manglende langhul til montering.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "power edit",
@@ -2200,7 +2207,7 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouts & PDF-plot",
-      "title": "Batch-gravér varenumre ud fra filnavnet på DXF-emner",
+      "title": "Batch-gravér emnenavne ud fra filnavnet på DXF-emner",
       "summary": "Fjern job- og årspræfikser fra DXF-filnavne med trim-regler, tjek den automatisk tilpassede enkeltstregstekst med før/efter-skyderen i fuldskærm, ret højden pr. emne, og eksportér alle DXF-filer med et ENGRAVE-lag med ENGRAVETEXT.",
       "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [
@@ -2222,7 +2229,7 @@
     "sheets": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Papirrum-ark og PDF",
-      "summary": "Opret et skarpt 1:50 Papirrum-ark med LAYOUT, placér visningsvinduer med MVIEW, skjul lag pr. visningsvindue med VPLAYER, og eksportér med PUBLISH.",
+      "summary": "Opret et rent papirrumsark i 1:50 med LAYOUT, placér visningsvinduer med MVIEW, skjul lag pr. visningsvindue med VPLAYER, og eksportér med PUBLISH.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "ark",
@@ -2407,7 +2414,7 @@
     },
     "laserclean": {
       "categoryLabel": "Filer, layouts & PDF-plot",
-      "title": "Batchrens kunders DXF-filer til laserskæring",
+      "title": "Batchrens kundernes DXF-filer til laserskæring",
       "summary": "Fjern tegnehoveder, målsætninger, bukkelinjer og ikke-skærende lag i en hel batch af DXF/DWG-tegninger med før/efter-gennemgang ved hjælp af LASERCLEAN.",
       "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [

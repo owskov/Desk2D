@@ -1,6 +1,6 @@
 import { exactPaletteNote, hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
 import { inspectDxfExport } from '@dxf/writer';
-import { aciToHex, createDefaultLayers, hexToClosestAci, type CadDocument, type Layer } from '@core/index';
+import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { tUi, type AppLanguage } from '@core/i18n';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
@@ -16,6 +16,13 @@ function changesColor({ color }: { color?: string }) {
 /** The default drawing template's layers and colors. Such a layer, still empty and in its default color, is not the user's own. */
 const STANDARD_LAYERS = new Map(createDefaultLayers().map(l => [l.name, l.color.toLowerCase()]));
 const isStandard = (l: Layer) => STANDARD_LAYERS.get(l.name) === l.color.trim().toLowerCase();
+
+/** A DWG ATTRIB holds one line: the writer puts the lines of a multi-line value on one line. */
+function hasMultilineAttributes(doc: CadDocument): boolean {
+  const any = (entities: readonly CadEntity[] | undefined) => (entities ?? []).some(e => e.type === 'insert' &&
+    hasMultilineAttributeValue(e, Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined));
+  return any(doc.entities) || Object.values(doc.blocks).some(b => any(b.entities)) || (doc.layouts ?? []).some(l => any(l.paperEntities));
+}
 
 /**
  * All ordinary DWG saves use the same encoder and loss checks, including batch saves.
@@ -34,6 +41,7 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   for (const note of [describeLayoutViewportReport(report.layoutViewports), describeBlockMetaDropped(report.blockMetaDropped)]) {
     if (note) notices.push(note);
   }
+  if (hasMultilineAttributes(safeDoc)) notices.push('Multi-line attribute values saved on one line');
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');

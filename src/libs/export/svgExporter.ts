@@ -26,6 +26,10 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
+  openJogGap,
   dimensionStrokeBreaks,
   dimensionStrokeSegments,
   sampleDimensionStrokes,
@@ -558,7 +562,9 @@ function renderEntitySvg(
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc);
+      // The screen's own geometry (dimensionDisplay.ts): radial leaders, jog lines and inspection frames.
+      const g = dimensionDisplayGeometry(entity, doc);
+      const jogLine = dimensionJogLine(entity, g, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
 
@@ -576,7 +582,7 @@ function renderEntitySvg(
               const lines = sampleDimensionStrokes([cut]);
               return cut.stroke.kind === 'arc' ? lines.flatMap(([a, b]) => outsideArcText(a, b, boxes)) : lines;
             })
-          : dimensionStrokeSegments(entity, g, doc);
+          : openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine);
         for (const [start, end] of segments) {
           parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
         }
@@ -596,8 +602,13 @@ function renderEntitySvg(
         }
         if (commands.length) parts.push(`<path d="${commands.join(' ')}" ${strokeAttrs}/>`);
       } else {
-        parts.push(`<line x1="${fmt(g.dimLineStart.x)}" y1="${Y(g.dimLineStart.y)}" x2="${fmt(g.dimLineEnd.x)}" y2="${Y(g.dimLineEnd.y)}" ${strokeAttrs}/>`);
+        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+          parts.push(`<line x1="${fmt(start.x)}" y1="${Y(start.y)}" x2="${fmt(end.x)}" y2="${Y(end.y)}" ${strokeAttrs}/>`);
+        }
       }
+      const svgPath = (pts: readonly Point2D[]) =>
+        `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'} ${fmt(p.x)} ${Y(p.y)}`).join(' ')}" ${strokeAttrs}/>`;
+      if (jogLine) parts.push(svgPath(jogLine.zigzag));
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           parts.push(`<line x1="${fmt(tk.p1.x)}" y1="${Y(tk.p1.y)}" x2="${fmt(tk.p2.x)}" y2="${Y(tk.p2.y)}" ${strokeAttrs}/>`);
@@ -639,6 +650,16 @@ function renderEntitySvg(
         parts.push(
           `<text fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(th * 1.1)}" text-anchor="middle" transform="rotate(${fmt(rotDeg)} ${fmt(tpos.x)} ${Y(tpos.y)})">${tspans}</text>`,
         );
+      }
+      // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
+      const inspection = dimensionInspectionFrame(entity, g, doc);
+      if (inspection) {
+        for (const path of inspection.strokes) parts.push(svgPath(path));
+        const size = (inspection.fontHeight / 1.05) * 1.1;
+        const deg = -(inspection.angle * RAD2DEG);
+        for (const t of inspection.texts) {
+          parts.push(`<text x="${fmt(t.pos.x)}" y="${Y(t.pos.y)}" fill="${color}" font-family="Inter, Arial, sans-serif" font-size="${fmt(size)}" text-anchor="middle" transform="rotate(${fmt(deg)} ${fmt(t.pos.x)} ${Y(t.pos.y)})">${escXml(t.text)}</text>`);
+        }
       }
       out.push(`<g>${parts.join('')}</g>`);
       break;
