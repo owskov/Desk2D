@@ -180,6 +180,8 @@ import {
   readCommandCommaMode,
   withTypedCommaMode,
   writeCommandCommaMode,
+  setActiveInputUnits,
+  spaceSplitFraction,
   type CommaReading,
   type TypedCommaMode,
   readDefaultDrawingFormat,
@@ -1312,6 +1314,9 @@ export const App: React.FC = () => {
   // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
   const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
   const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
+  // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
+  // used as a second point.
+  const spaceWholeRef = useRef<{ text: string; command: string } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -1881,6 +1886,10 @@ export const App: React.FC = () => {
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
+  // Number fields, the field at the cursor and previews read 6-3/4 in the units of the drawing on screen.
+  useLayoutEffect(() => {
+    setActiveInputUnits(doc.settings.units);
+  }, [doc.settings.units]);
   // Live drawing for async handlers (a file can finish loading after the user switched space or edited).
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
@@ -7952,6 +7961,21 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
+      // "6 3/4" typed with a space: Space ended the input after 6, so 3/4 would be a second point. Refuse it and
+      // show how to write it (broek-indtastning-01).
+      const spaceWhole = spaceWholeRef.current;
+      spaceWholeRef.current = null;
+      if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
+        const split = spaceSplitFraction(spaceWhole.text, rawInput, doc.settings.units);
+        if (split) {
+          appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
+            { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
+          return;
+        }
+      }
+      if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
+        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name };
+      }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
@@ -7959,10 +7983,13 @@ export const App: React.FC = () => {
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
-    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings],
+    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
   );
   const handleTypedCanvasInput = useCallback(
-    (rawInput: string, inputMeta?: CommandPointMeta) => submitTypedInput(rawInput, inputMeta, true),
+    (rawInput: string, inputMeta?: CommandPointMeta) => {
+      spaceWholeRef.current = null;
+      submitTypedInput(rawInput, inputMeta, true);
+    },
     [submitTypedInput],
   );
   const handleCommaChoice = useCallback(
@@ -7983,6 +8010,7 @@ export const App: React.FC = () => {
 
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
+      spaceWholeRef.current = null;
       if (!activeCommand) return;
       if (activeCommand.name === 'UX_PICK') {
         if (activeCommand.mode === 'array-center') {
@@ -9949,7 +9977,7 @@ export const App: React.FC = () => {
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
           if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
           e.preventDefault();
-          if (cliInputRef.current?.value) cliActions.current?.submit();
+          if (cliInputRef.current?.value) cliActions.current?.submit(e.key === ' ');
           else handleCliSubmit('');
           return;
         }

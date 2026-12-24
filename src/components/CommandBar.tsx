@@ -37,7 +37,8 @@ const CLI_SHORT_PREFIX_DEBOUNCE_MS = 340;
 
 export interface CommandBarActions {
   clear(): void;
-  submit(): void;
+  /** `viaSpace`: the line was ended with Space (a space ends the input like Enter). */
+  submit(viaSpace?: boolean): void;
   leaveReferenceAngle(value: string, backwards: boolean): void;
   /** Put text back on the line and focus it (Esc in the comma dialog, a refused comma point). */
   restore(value: string): void;
@@ -46,6 +47,8 @@ export interface CommandBarActions {
 /** Where submitted text came from: pasted text is read like a script (comma = x,y, never a dialog, #252). */
 export interface CommandBarSubmitOrigin {
   pasted?: boolean;
+  /** Ended with Space instead of Enter, so the next text may be the rest of "6 3/4" (broek-indtastning-01). */
+  space?: boolean;
 }
 
 interface CommandBarProps {
@@ -417,7 +420,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     setSelectedAuto(-1);
     setText('');
   };
-  const submitValue = (val: string, suppressConstraints = false) => {
+  const submitValue = (val: string, suppressConstraints = false, viaSpace = false) => {
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
       previewTimerRef.current = null;
@@ -437,12 +440,15 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     editingLine.current = false;
     const pasted = pastedRef.current;
     clearText();
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, pasted ? { pasted: true } : undefined);
+    const origin: CommandBarSubmitOrigin | undefined = pasted || viaSpace
+      ? { ...(pasted ? { pasted: true } : {}), ...(viaSpace ? { space: true } : {}) }
+      : undefined;
+    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, origin);
   };
 
   React.useImperativeHandle(actionsRef, () => ({
     clear: clearText,
-    submit: () => submitValue(text),
+    submit: (viaSpace?: boolean) => submitValue(text, false, Boolean(viaSpace)),
     restore(value: string) {
       editor.edit(value);
       inputRef.current?.focus({ preventScroll: true });
@@ -501,7 +507,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       if (userPickedAuto && verifiedSuggestions.length > 0 && e.key === 'Enter' && text.trim().length > 0) {
         submitValue(verifiedSuggestions[selectedAuto]?.submitToken ?? text, suppressConstraints);
       } else {
-        submitValue(text, suppressConstraints);
+        submitValue(text, suppressConstraints, e.key === ' ');
       }
       return;
     }

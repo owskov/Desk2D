@@ -9225,5 +9225,10 @@
   "option::Done · Replace originals": "Concluído · Substituir originais",
   "option::Done · Add result": "Concluído · Adicionar resultado",
   "option::Keep originals: On": "Manter originais: Ativado",
-  "option::Keep originals: Off": "Manter originais: Desativado"
+  "option::Keep originals: Off": "Manter originais: Desativado",
+  "{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.": "{v0} não foi usado: um espaço encerra a entrada como Enter, então {v1} foi digitado sozinho. Digite {v2} sem espaço. Ctrl+Z desfaz um ponto colocado.",
+  "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} foi lido como {whole} e {frac} = {value}. Para {whole} menos {frac}, digite ({whole})-{frac}.",
+  "{raw} was read as {whole} and {frac} = {value}.": "{raw} foi lido como {whole} e {frac} = {value}.",
+  "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} foi calculado como {whole} menos {frac} = {value}. Para {whole} e {frac}, digite {whole}+{frac}.",
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Entrada inválida \"{input}\" depois de \"{whole}\": um espaço encerra a entrada como Enter. Digite {suggestion} sem espaço."
 }

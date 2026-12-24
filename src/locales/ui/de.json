@@ -9225,5 +9225,10 @@
   "option::Done · Replace originals": "Fertig · Originale ersetzen",
   "option::Done · Add result": "Fertig · Ergebnis hinzufügen",
   "option::Keep originals: On": "Originale behalten: Ein",
-  "option::Keep originals: Off": "Originale behalten: Aus"
+  "option::Keep originals: Off": "Originale behalten: Aus",
+  "{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.": "{v0} wurde nicht verwendet: Ein Leerzeichen beendet die Eingabe wie Enter, daher wurde {v1} allein eingegeben. Geben Sie {v2} ohne Leerzeichen ein. Ctrl+Z macht einen gesetzten Punkt rückgängig.",
+  "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} wurde als {whole} und {frac} = {value} gelesen. Für {whole} minus {frac} geben Sie ({whole})-{frac} ein.",
+  "{raw} was read as {whole} and {frac} = {value}.": "{raw} wurde als {whole} und {frac} = {value} gelesen.",
+  "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} wurde als {whole} minus {frac} = {value} berechnet. Für {whole} und {frac} geben Sie {whole}+{frac} ein.",
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein."
 }

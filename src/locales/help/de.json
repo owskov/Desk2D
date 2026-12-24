@@ -179,7 +179,9 @@
         "wks",
         "ursprung",
         "dynamische eingabe",
-        "f12"
+        "f12",
+        "Bruch",
+        "Zoll"
       ],
       "steps": [
         "Absolute Koordinaten: Geben Sie X,Y ein (z. B. 100,50), um einen Punkt bezogen auf den Ursprung (0,0) zu platzieren.",
@@ -187,6 +189,7 @@
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
         "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
         "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D nach. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
+        "Brüche in Zeichnungen in Zoll und Fuß: 6-3/4 und 6 3/4 sind 6,75 und 3/4 ist 0,75, auch in @6-3/4<0, @1-1/2,2-1/4 und in den Zahlenfeldern der Eigenschaften und Dialoge. In Zeichnungen in Millimetern ist 100-3/4 gleich 100 minus 3/4 (geben Sie 100+3/4 für 100,75 ein). Der Befehlsverlauf zeigt, welche Zahl verwendet wurde. In der Befehlszeile beendet ein Leerzeichen die Eingabe wie Enter, geben Sie also 6-3/4 ohne Leerzeichen ein.",
         "Verwenden Sie UCS, um den Arbeitskoordinaten-Ursprung für schräge Gebäudeflügel oder gedrehte Baugruppen zu verschieben oder zu drehen; klicken Sie in der Statusleiste auf die UCS-Schaltfläche, um auf das WCS zurückzusetzen."
       ],
       "tips": [

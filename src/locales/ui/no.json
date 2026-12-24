@@ -9225,5 +9225,10 @@
   "option::Done · Replace originals": "Ferdig · Erstatt originaler",
   "option::Done · Add result": "Ferdig · Legg til resultat",
   "option::Keep originals: On": "Behold originaler: På",
-  "option::Keep originals: Off": "Behold originaler: Av"
+  "option::Keep originals: Off": "Behold originaler: Av",
+  "{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.": "{v0} ble ikke brukt: et mellomrom avslutter inntastingen som Enter, så {v1} ble tastet inn alene. Skriv {v2} uten mellomrom. Ctrl+Z angrer et punkt som ble satt.",
+  "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} ble lest som {whole} og {frac} = {value}. Skriv ({whole})-{frac} for {whole} minus {frac}.",
+  "{raw} was read as {whole} and {frac} = {value}.": "{raw} ble lest som {whole} og {frac} = {value}.",
+  "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} ble regnet som {whole} minus {frac} = {value}. Skriv {whole}+{frac} for {whole} og {frac}.",
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig inntasting \"{input}\" etter \"{whole}\": et mellomrom avslutter inntastingen som Enter. Skriv {suggestion} uten mellomrom."
 }

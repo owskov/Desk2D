@@ -9225,5 +9225,10 @@
   "option::Done · Replace originals": "Done · Replace originals",
   "option::Done · Add result": "Done · Add result",
   "option::Keep originals: On": "Keep originals: On",
-  "option::Keep originals: Off": "Keep originals: Off"
+  "option::Keep originals: Off": "Keep originals: Off",
+  "{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.": "{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.",
+  "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.",
+  "{raw} was read as {whole} and {frac} = {value}.": "{raw} was read as {whole} and {frac} = {value}.",
+  "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.",
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space."
 }

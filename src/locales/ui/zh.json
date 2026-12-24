@@ -9274,5 +9274,10 @@
   "option::Done · Replace originals": "完成 · 替换原对象",
   "option::Done · Add result": "完成 · 添加结果",
   "option::Keep originals: On": "保留原对象：开",
-  "option::Keep originals: Off": "保留原对象：关"
+  "option::Keep originals: Off": "保留原对象：关",
+  "{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.": "未使用 {v0}：空格会像 Enter 一样结束输入，因此 {v1} 已单独输入。请不带空格输入 {v2}。Ctrl+Z 可撤销已放置的点。",
+  "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} 被读作 {whole} 又 {frac} = {value}。如需 {whole} 减 {frac}，请输入 ({whole})-{frac}。",
+  "{raw} was read as {whole} and {frac} = {value}.": "{raw} 被读作 {whole} 又 {frac} = {value}。",
+  "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} 被计算为 {whole} 减 {frac} = {value}。如需 {whole} 又 {frac}，请输入 {whole}+{frac}。",
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "无效输入 \"{input}\"（在 \"{whole}\" 之后）：空格会像 Enter 一样结束输入。请不带空格输入 {suggestion}。"
 }
