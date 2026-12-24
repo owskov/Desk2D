@@ -1681,7 +1681,7 @@
   "videos": {
     "tour": {
       "categoryLabel": "Kom igång",
-      "title": "Lär känna Desk2D på 3 minuter — En planritning, sex hållplatser",
+      "title": "Lär känna Desk2D på 3 minuter — en planritning, sex hållplatser",
       "summary": "Gå igenom den inbyggda planritningen: navigera i arbetsytan, mät en vägg med DIST och OSNAP, växla lager, öppna F1 Hjälp och exportera en skarp vektor-PDF.",
       "langNote": "Ljud + undertexter på 7 språk",
       "keywords": [
@@ -1860,7 +1860,7 @@
     "blocks": {
       "categoryLabel": "Lager, block och annotering",
       "title": "Återanvänd symboler med block",
-      "summary": "Omvandla geometri till en återanvändbar symbol med BLOCK och stämpla kopior med INSERT, live-spökförhandsvisning och OSNAP.",
+      "summary": "Omvandla geometri till en återanvändbar symbol med BLOCK och stämpla kopior med INSERT, live-förhandsvisning och OSNAP.",
       "langNote": "Ljud + undertexter på 9 språk",
       "keywords": [
         "block",
@@ -2044,7 +2044,7 @@
     "tiles": {
       "categoryLabel": "Filer, layouter och PDF-plottning",
       "title": "Skriv ut en stor ritning på flera A4-ark",
-      "summary": "Dela upp en fullskalig 1:1-ritning över flera A4-sidor med överlappning, passmärken och sidetiketter med TILEDPLOT.",
+      "summary": "Dela upp en fullskalig 1:1-ritning över flera A4-sidor med överlappning, passmärken och bladetiketter med TILEDPLOT.",
       "langNote": "Ljud + undertexter på 9 språk",
       "keywords": [
         "tiledplot",
@@ -2106,7 +2106,7 @@
     "points": {
       "categoryLabel": "Filer, layouter och PDF-plottning",
       "title": "Importera mätpunkter från en CSV- eller TXT-fil",
-      "summary": "Hämta in inmätningskoordinater från CSV eller TXT med IMPORTPOINTS, rita konturer direkt på punkterna med PLINE och OSNAP och lägg till nya punkter med POINT.",
+      "summary": "Hämta in inmätningskoordinater från CSV eller TXT med IMPORTPOINTS, rita gränser direkt på punkterna med PLINE och OSNAP och lägg till nya punkter med POINT.",
       "langNote": "Ljud + undertexter på 9 språk",
       "keywords": [
         "punkter",
@@ -2193,7 +2193,7 @@
     "poweredit": {
       "categoryLabel": "Rita och redigera",
       "title": "Städa upp en leverantörs-DXF med Power Edit-verktyg",
-      "summary": "Använd Start → Redigera → PowerScale (CALIBRATE) för att ange ett känt avstånd i en leverantörs-DXF. Fliken Snabbredigering erbjuder även SIMPLIFYCURVES för hackiga PDF-kurvor och SLOT för ett saknat spårhål.",
+      "summary": "Använd Start → Redigera → PowerScale (CALIBRATE) för att ange ett känt avstånd i en leverantörs-DXF. Fliken Snabbredigering erbjuder även SIMPLIFYCURVES för hackiga PDF-kurvor och SLOT för ett saknat avlångt monteringshål.",
       "langNote": "Ljud + undertexter på 9 språk",
       "keywords": [
         "power edit",
@@ -2214,7 +2214,7 @@
     "xref": {
       "categoryLabel": "Lager, block och annotering",
       "title": "Redigera block och bifoga XREF:er",
-      "summary": "Redigera alla kopior av ett block direkt på plats med BEDIT, uppdatera ett enskilt attribut med ATTEDIT, bifoga en extern planritning med XATTACH och klipp den snyggt med XCLIP.",
+      "summary": "Redigera alla kopior av ett block direkt på plats med BEDIT, uppdatera ett enskilt attribut med ATTEDIT, bifoga en extern planritning med XATTACH och beskär den snyggt med XCLIP.",
       "langNote": "Ljud + undertexter på 9 språk",
       "keywords": [
         "block",
@@ -2233,7 +2233,7 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouter och PDF-plottning",
-      "title": "Batchgravera artikelnummer från filnamnet på DXF-delar",
+      "title": "Batchgravera detaljnamn från filnamnet på DXF-detaljer",
       "summary": "Ta bort jobb- och årsprefix från DXF-filnamn med trimregler, kontrollera den automatiskt anpassade enkelstreckstexten med före/efter-reglaget i helskärm, justera höjden per del och exportera alla DXF-filer med ett ENGRAVE-lager med ENGRAVETEXT.",
       "langNote": "Ljud på 4 språk + undertexter på 19",
       "keywords": [
@@ -2439,7 +2439,7 @@
     },
     "laserclean": {
       "categoryLabel": "Filer, layouter och PDF-plottning",
-      "title": "Laserrensa DXF-filer för laserskärning (batch)",
+      "title": "Batchrensa kundernas DXF-filer för laserskärning",
       "summary": "Ta bort ritningshuvuden, måttsättningar, bockningslinjer och icke-skärande lager i en hel batch av DXF-/DWG-ritningar med före/efter-granskning i LASERCLEAN.",
       "langNote": "Ljud på 4 språk + undertexter på 19",
       "keywords": [

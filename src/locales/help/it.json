@@ -2112,8 +2112,8 @@
     },
     "poweredit": {
       "categoryLabel": "Disegno e modifica",
-      "title": "Ripulire un DXF fornitore con gli strumenti Power Edit",
-      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF ricevuto. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per asole di montaggio mancanti.",
+      "title": "Ripulire un DXF del fornitore con gli strumenti Modifica Pro",
+      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF del fornitore. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per un'asola di montaggio mancante.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "power edit",
@@ -2150,8 +2150,8 @@
     },
     "engrave": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Incidere in batch i codici pezzo dal nome file su parti DXF",
-      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di taglio, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
+      "title": "Incidere in batch i nomi dei pezzi dai nomi file delle parti DXF",
+      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di rimozione, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "incidi",
@@ -2208,7 +2208,7 @@
     },
     "compare": {
       "categoryLabel": "Layer, blocchi e annotazioni",
-      "title": "Confrontare revisioni ed estrarre distinta parti",
+      "title": "Confrontare revisioni ed estrarre la distinta parti",
       "summary": "Individua geometrie rimosse, aggiunte e spostate tra revisioni con DWGCOMPARE, conta i blocchi con COUNT ed esporta una distinta parti / BOM con DATAEXTRACTION.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2246,7 +2246,7 @@
     },
     "regions": {
       "categoryLabel": "Precisione e disegno tecnico",
-      "title": "Operazioni booleane 2D, SuperHatch e Blend",
+      "title": "Operazioni booleane 2D, SuperHatch e Raccordo curva",
       "summary": "Unisci e sottrai forme con REGION e SUBTRACT, conta le piastrelle di pavimentazione con SUPERHATCH, aggiungi sfumature con GRADIENT e raccorda percorsi curvi con BLEND.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2309,8 +2309,8 @@
     },
     "cam": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Scarichi d'angolo CNC, compensazione taglio, lista tagli e G-Code",
-      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una lista tagli pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
+      "title": "Scarichi d'angolo CNC, offset larghezza taglio, distinta di taglio e G-Code",
+      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una distinta di taglio dei pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "cam",
@@ -2351,7 +2351,7 @@
     },
     "laserclean": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Ripulire file DXF per il taglio laser (batch)",
+      "title": "Ripulire in batch i file DXF dei clienti per il taglio laser",
       "summary": "Rimuovi cartigli, quote, linee di piega e layer non di taglio su un intero lotto di disegni DXF/DWG con verifica prima/dopo tramite LASERCLEAN.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [

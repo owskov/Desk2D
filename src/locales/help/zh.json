@@ -2095,7 +2095,7 @@
     },
     "poweredit": {
       "categoryLabel": "绘图与编辑",
-      "title": "使用 Power Edit 工具清理供应商 DXF",
+      "title": "使用增强编辑工具清理供应商 DXF",
       "summary": "使用“主页 → 修改 → PowerScale (CALIBRATE)”在供应商 DXF 中设定已知距离。“增强编辑”选项卡还提供 SIMPLIFYCURVES 用于处理锯齿状的 PDF 曲线，以及 SLOT 用于补画缺失的安装槽。",
       "langNote": "9 种语言的音频 + 字幕",
       "keywords": [
@@ -2133,7 +2133,7 @@
     },
     "engrave": {
       "categoryLabel": "文件、布局与 PDF 打印",
-      "title": "按文件名为 DXF 零件批量雕刻零件编号",
+      "title": "按文件名为 DXF 零件批量雕刻零件名称",
       "summary": "用裁剪规则去掉 DXF 文件名中的任务和年份前缀，在全屏前后对比滑块中检查自动适配的单线文字，按零件调整字高，并用 ENGRAVETEXT 将每个 DXF 连同 ENGRAVE 图层导出。",
       "langNote": "4 种语言音频 + 19 种语言字幕",
       "keywords": [
@@ -2209,7 +2209,7 @@
     },
     "symbols": {
       "categoryLabel": "图层、块与注释",
-      "title": "符号库、智能墙体开洞与电线",
+      "title": "符号库、智能墙洞与导线",
       "summary": "从停靠的 TOOLPALETTES 库中放置按比例缩放的门和符号，使用 WALLOPENING 剪切随块一起移动的智能门洞，并使用 WIRECONNECT 布置实时导线。",
       "langNote": "9 种语言的音频 + 字幕",
       "keywords": [
@@ -2331,7 +2331,7 @@
     },
     "laserclean": {
       "categoryLabel": "文件、布局与 PDF 打印",
-      "title": "批量清理用于激光切割的 DXF 文件",
+      "title": "批量清理客户的 DXF 文件以用于激光切割",
       "summary": "使用 LASERCLEAN 批量删除整批 DXF/DWG 图纸中的标题栏、标注、折弯线和非切割图层，并提供处理前后对比审阅。",
       "langNote": "4 种语言音频 + 19 种语言字幕",
       "keywords": [
