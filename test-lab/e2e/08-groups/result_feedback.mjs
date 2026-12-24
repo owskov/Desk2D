@@ -176,11 +176,12 @@ export default {
           // 2. "Add email" (mouse) puts the cursor in the email field; typing there and Send goes straight through.
           await send();
           await question.waitFor({ timeout: 2000 });
+          // A user types straight away: no wait between the click and the first key (User Test R4 lost typed emails).
           await page.getByRole('button', { name: 'Add email', exact: true }).click();
-          await question.waitFor({ state: 'detached', timeout: 2000 });
-          await page.waitForFunction(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, { timeout: 2000 })
-            .catch(() => { throw new Error('"Add email" must put the cursor in the email field'); });
           await page.keyboard.type('reply@example.com');
+          await question.waitFor({ state: 'detached', timeout: 2000 });
+          const typed = await page.locator('.modal-card input[inputmode="email"]').inputValue();
+          assert(typed === 'reply@example.com', `"Add email" must put the cursor in the email field at once; the field got "${typed}"`);
           assert((await reminder.count()) === 0, 'Reminder disappears once an email is typed');
           await send();
           assert((await question.count()) === 0, 'No question when an email is filled in');

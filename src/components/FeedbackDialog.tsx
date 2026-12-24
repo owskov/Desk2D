@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type AppLanguage,
   BUG_CATEGORIES,
@@ -182,24 +182,39 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   });
   // After a question closes: back to `preferred`; if that control is gone or disabled, fall back to the description
   // box or the first usable control (never a question's own buttons) so focus never drops to <body> behind the modal.
-  const returnFocusToForm = useCallback((preferred: HTMLElement | null) => {
-    window.requestAnimationFrame(() => {
-      // A question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
-      if (dismissStateRef.current.confirmDiscard || dismissStateRef.current.askEmail) return;
-      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
-      const usable = (el: Element | null | undefined): el is HTMLElement =>
-        el instanceof HTMLElement &&
-        document.contains(el) &&
-        !(el as HTMLButtonElement).disabled &&
-        el.offsetParent !== null &&
-        !el.closest('[inert], .feedback-discard-layer');
-      const fallback = card
-        ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
-        : undefined;
-      const target = usable(preferred) ? preferred : fallback;
-      target?.focus();
-    });
+  // Where focus goes once a question has closed. It is applied after React has committed the close, because until then
+  // the form is still inert and cannot take focus (User Test R4: "Add email" left focus on the card).
+  const pendingFocusRef = useRef<{ preferred: HTMLElement | null } | null>(null);
+  const applyPendingFocus = useCallback(() => {
+    const pending = pendingFocusRef.current;
+    // A question was opened again meanwhile (fast repeated Esc): its own effect owns focus now.
+    if (!pending || dismissStateRef.current.confirmDiscard || dismissStateRef.current.askEmail) return;
+    const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+    const usable = (el: Element | null | undefined): el is HTMLElement =>
+      el instanceof HTMLElement &&
+      document.contains(el) &&
+      !(el as HTMLButtonElement).disabled &&
+      el.offsetParent !== null &&
+      !el.closest('[inert], .feedback-discard-layer');
+    const fallback = card
+      ? [card.querySelector('textarea'), ...card.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')].find(usable)
+      : undefined;
+    const target = usable(pending.preferred) ? pending.preferred : fallback;
+    if (!target) return; // still inert: the next commit or the frame after tries again
+    pendingFocusRef.current = null;
+    target.focus();
   }, []);
+  const returnFocusToForm = useCallback(
+    (preferred: HTMLElement | null) => {
+      pendingFocusRef.current = { preferred };
+      // Normally the layout effect below applies it right after the commit; the frame is a backstop.
+      window.requestAnimationFrame(applyPendingFocus);
+    },
+    [applyPendingFocus],
+  );
+  useLayoutEffect(() => {
+    if (!askEmail && !confirmDiscard) applyPendingFocus();
+  }, [askEmail, confirmDiscard, applyPendingFocus]);
   // A question's focused button is about to unmount and the form is inert until the next render: hold focus on the
   // dialog card meanwhile, so it is never on <body> behind the modal, not even for one frame (User Test R3).
   const holdFocusOnCard = useCallback(() => {
@@ -252,11 +267,17 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
     if (showEmailQuestion) addEmailRef.current?.focus();
   }, [showEmailQuestion]);
   // Report sent: drop any question and move focus to "Back to …" (the focused Send button has just unmounted).
-  useEffect(() => {
+  // Focus moves right after the commit that shows it, so it never rests on the card or the page meanwhile (User Test
+  // R4); the frame is a backstop for a host that moves focus later.
+  useLayoutEffect(() => {
     if (!submittedResult) return;
+    pendingFocusRef.current = null;
     setConfirmDiscard(false);
     setAskEmail(false);
-    const raf = window.requestAnimationFrame(() => successBackRef.current?.focus());
+    successBackRef.current?.focus();
+    const raf = window.requestAnimationFrame(() => {
+      if (document.activeElement !== successBackRef.current) successBackRef.current?.focus();
+    });
     return () => window.cancelAnimationFrame(raf);
   }, [submittedResult]);
   const requestDismiss = () => {

@@ -2730,17 +2730,19 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === 'Backdrop keeps my text.', 'Backdrop click on the question closed the dialog or lost the text');
           await waitFocus(testIdFocused, 'feedback-submit', 'Backdrop click on the question must return focus to Send (never behind the dialog)');
 
-          // Closing a question never leaves focus on <body>, not even in the frame before it moves (User Test R3): click
-          // "Add email", press Esc, and read focus right after React has rendered, before the next animation frame.
+          // Closing a question moves focus to its target at once, never via <body> or the card (User Test R3 and R4):
+          // click "Add email", press Esc, and read focus right after React has rendered, before the next animation frame.
           for (const how of ['add', 'esc']) {
             await ask();
-            const body = await page.evaluate(async (h) => {
+            const at = await page.evaluate(async (h) => {
               if (h === 'add') document.querySelector('[data-testid="feedback-email-add"]').click();
               else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
               await new Promise((r) => setTimeout(r, 0));
-              return document.activeElement === document.body || !document.activeElement;
+              const a = document.activeElement;
+              return a?.matches?.('input[inputmode="email"]') ? 'email' : a?.getAttribute?.('data-testid') || a?.tagName || 'none';
             }, how);
-            assert(!body, `${how}: focus was on the page behind the dialog right after the question closed`);
+            const want = how === 'add' ? 'email' : 'feedback-submit';
+            assert(at === want, `${how}: right after the question closed focus was on ${at}, not ${want}`);
             await question.waitFor({ state: 'detached', timeout: 2000 });
             await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
           }
@@ -2825,9 +2827,17 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             await layer.getByTestId('feedback-email-question').waitFor({ state: 'detached', timeout: 2000 });
             assert((await layer.count()) === 1 && (await layer.getByTestId('feedback-description').inputValue()) === 'In-tool report without email.', 'In-tool: Esc on the question must keep the layer and text');
             await waitFocus(testIdFocused, 'feedback-submit', 'In-tool: Esc must return focus to Send');
+            // "Add email" puts the cursor in the field at once: keys typed straight after the click land there (User Test R4).
+            await layer.getByTestId('feedback-submit').click();
+            await layer.getByTestId('feedback-email-add').click();
+            await page.keyboard.type('fast@example.com');
+            const inToolEmail = layer.locator('input[inputmode="email"]');
+            assert((await inToolEmail.inputValue()) === 'fast@example.com', `In-tool: "Add email" must focus the email field at once; it got "${await inToolEmail.inputValue()}"`);
+            await inToolEmail.fill('');
             await layer.getByTestId('feedback-submit').click();
             await layer.getByTestId('feedback-email-send-anyway').click();
             await layer.getByTestId('feedback-success').waitFor({ timeout: 5000 });
+            assert(await page.evaluate(testIdFocused, 'feedback-success-back'), `In-tool: the thank-you must focus "Back to …" at once, got ${await active()}`);
             assert(sent.length === 5 && !/name="contactEmail"/.test(sent[4]), 'In-tool: Send without email must send once without contactEmail');
             await page.keyboard.press('Enter');
             await layer.waitFor({ state: 'detached', timeout: 3000 });
