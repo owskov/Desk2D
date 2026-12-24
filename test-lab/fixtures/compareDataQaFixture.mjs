@@ -106,3 +106,32 @@ export function makeRenumberedLineDxf(revision, { hiddenDestination = false, hid
   out.push(0, 'ENDSEC', 0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }
+
+/**
+ * count-blokke-i-blokke-01: a kitchen with blocks inside blocks (own synthetic geometry). ISLAND holds 3 STOOL;
+ * one more STOOL lies loose at (6000, 1000). Facit: STOOL 4 (1 in the drawing, 3 inside other blocks), ISLAND 1.
+ */
+export function makeNestedKitchenDxf() {
+  const out = [];
+  const g = (c, v) => out.push(String(c), String(v));
+  g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1015'); g(9, '$INSUNITS'); g(70, 4); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'TABLES');
+  g(0, 'TABLE'); g(2, 'LAYER'); g(70, 2);
+  for (const n of ['0', 'FURNITURE']) { g(0, 'LAYER'); g(2, n); g(70, 0); g(62, 7); g(6, 'CONTINUOUS'); }
+  g(0, 'ENDTAB'); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'BLOCKS');
+  const block = (name, fn) => { g(0, 'BLOCK'); g(8, '0'); g(2, name); g(70, 0); g(10, 0); g(20, 0); g(30, 0); g(3, name); fn(); g(0, 'ENDBLK'); g(8, '0'); };
+  const insert = (name, x, y, layer = '0') => { g(0, 'INSERT'); g(8, layer); g(2, name); g(10, x); g(20, y); g(30, 0); g(41, 1); g(42, 1); g(43, 1); g(50, 0); };
+  block('STOOL', () => { g(0, 'CIRCLE'); g(8, '0'); g(10, 0); g(20, 0); g(30, 0); g(40, 200); });
+  block('ISLAND', () => {
+    g(0, 'LWPOLYLINE'); g(8, '0'); g(100, 'AcDbEntity'); g(100, 'AcDbPolyline'); g(90, 4); g(70, 1);
+    for (const [x, y] of [[0, 0], [2400, 0], [2400, 900], [0, 900]]) { g(10, x); g(20, y); }
+    for (const x of [500, 1200, 1900]) insert('STOOL', x, -350);
+  });
+  g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+  insert('ISLAND', 1000, 1000, 'FURNITURE');
+  insert('STOOL', 6000, 1000, 'FURNITURE');
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}

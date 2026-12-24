@@ -575,6 +575,8 @@ export function runCountCheck(doc: CadDocument) {
         kind: i.kind,
         key: i.key,
         count: i.count,
+        // Blocks inside other blocks are part of count; these say where the copies are.
+        ...(i.nestedCount ? { inDrawing: i.looseCount ?? 0, insideOtherBlocks: i.nestedCount } : {}),
         ...(i.warning ? { warning: i.warning } : {}),
       })),
       warnings: res.warnings.slice(0, 30),
