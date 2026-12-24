@@ -2,8 +2,9 @@
 // Post-deploy live verification for desk2d.com and its online /app/ edition.
 // Confirms that production actually serves the expected Desk2D version & commit,
 // that /app/sw.js is NOT cached by Cloudflare/browsers (catching max-age=14400),
-// that /app/ index.html + sw.js + entry bundle are consistent, and that no cookies
-// or AI bundle bytes leak into production.
+// that /app/ index.html + sw.js + entry bundle are consistent, that no cookies
+// or AI bundle bytes leak into production, and that every /v/<slug> video link the
+// app ships redirects to its own YouTube video instead of falling back to the channel.
 //
 // Usage:
 //   node website/tools/verify-live-deploy.mjs
@@ -186,6 +187,36 @@ async function main() {
       `live=${liveCommit || 'none'}`,
     );
   }
+
+  // 6) Video links: F1 Help and Academy open desk2d.com/v/<slug>. A slug the live site does not know falls back
+  //    to the YouTube channel, whose home page plays another film, so every slug in targets.js must resolve live.
+  const targetsSrc = fs.readFileSync(path.join(WEBSITE_DIR, 'functions', 'v', 'targets.js'), 'utf8');
+  const frozen = /VIDEO_TARGETS = Object\.freeze\((\{[\s\S]*?\})\);/.exec(targetsSrc);
+  const targets = frozen ? JSON.parse(frozen[1]) : {};
+  const wrongVideoLinks = [];
+  const slugs = Object.keys(targets).filter((slug) => slug !== 'channel');
+  for (let i = 0; i < slugs.length; i += 8) {
+    await Promise.all(
+      slugs.slice(i, i + 8).map(async (slug) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          const res = await fetch(`${baseUrl}/v/${slug}?notrack=1`, { redirect: 'manual', signal: controller.signal });
+          const location = res.headers.get('location') || '';
+          if (res.status !== 302 || location !== targets[slug]) wrongVideoLinks.push(`${slug} → ${location || `HTTP ${res.status}`}`);
+        } catch (err) {
+          wrongVideoLinks.push(`${slug} → ${err?.message || err}`);
+        } finally {
+          clearTimeout(timer);
+        }
+      }),
+    );
+  }
+  record(
+    slugs.length > 0 && wrongVideoLinks.length === 0,
+    `All ${slugs.length} /v/<slug> video links redirect to their own video (not the channel)`,
+    wrongVideoLinks.length ? `${wrongVideoLinks.length} wrong: ${wrongVideoLinks.slice(0, 5).join('; ')}${wrongVideoLinks.length > 5 ? ' …' : ''}` : '',
+  );
 
   const failed = results.filter((r) => !r.ok);
   console.log('');

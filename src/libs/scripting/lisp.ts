@@ -902,7 +902,7 @@ export function finalizeScriptDocMutation(prevDoc: CadDocument, rawNextDoc: CadD
   }
   if (!isTraceActive) {
     nextDoc = repairDimensionVertexRefs(prevDoc, nextDoc);
-    nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+    nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), prevDoc);
     nextDoc = syncScriptTableFormulas(nextDoc);
   }
   return nextDoc;

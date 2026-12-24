@@ -371,8 +371,15 @@ type Sources = (id: string) => CadEntity | undefined;
 function syncEntities(
   doc: CadDocument,
   hasTarget: (entity: CadEntity) => boolean,
-  update: (entity: CadEntity, source: Sources) => CadEntity,
+  update: (entity: CadEntity, source: Sources, before: Sources) => CadEntity,
+  prev?: CadDocument,
 ): CadDocument {
+  const none: Sources = () => undefined;
+  const lookup = (list: readonly CadEntity[] | undefined): Sources => {
+    if (!list) return none;
+    let map: Map<string, CadEntity> | null = null;
+    return (id) => (map ??= new Map(list.map((e) => [e.id, e]))).get(id);
+  };
   let modelMap: Map<string, CadEntity> | null = null;
   const getModel = (id: string): CadEntity | undefined => {
     if (!modelMap) {
@@ -381,7 +388,7 @@ function syncEntities(
     return modelMap.get(id);
   };
 
-  function sync(scope: CadEntity[], source: Sources): CadEntity[] {
+  function sync(scope: CadEntity[], source: Sources, before: Sources): CadEntity[] {
     let next: CadEntity[] | null = null;
     for (let i = 0; i < scope.length; i++) {
       const ent = scope[i];
@@ -389,7 +396,7 @@ function syncEntities(
         if (next) next[i] = ent;
         continue;
       }
-      const updated = update(ent, source);
+      const updated = update(ent, source, before);
       if (updated !== ent) {
         if (!next) {
           next = scope.slice();
@@ -400,12 +407,13 @@ function syncEntities(
     return next ?? scope;
   }
 
-  const entities = doc.entities.some(hasTarget) ? sync(doc.entities, getModel) : doc.entities;
+  const prevModel = lookup(prev?.entities);
+  const entities = doc.entities.some(hasTarget) ? sync(doc.entities, getModel, prevModel) : doc.entities;
   let blocks = doc.blocks;
   for (const [name, block] of Object.entries(doc.blocks)) {
     if (!block.entities.some(hasTarget)) continue;
     const local = new Map(block.entities.map((e) => [e.id, e]));
-    const members = sync(block.entities, (id) => local.get(id));
+    const members = sync(block.entities, (id) => local.get(id), lookup(prev?.blocks[name]?.entities));
     if (members !== block.entities) {
       if (blocks === doc.blocks) blocks = { ...blocks };
       blocks[name] = { ...block, entities: members };
@@ -415,7 +423,8 @@ function syncEntities(
   for (const [i, layout] of doc.layouts.entries()) {
     if (!layout.paperEntities?.length || !layout.paperEntities.some(hasTarget)) continue;
     const local = new Map(layout.paperEntities.map((e) => [e.id, e]));
-    const members = sync(layout.paperEntities, (id) => local.get(id) ?? getModel(id));
+    const prevPaper = lookup(prev?.layouts.find((l) => l.id === layout.id)?.paperEntities);
+    const members = sync(layout.paperEntities, (id) => local.get(id) ?? getModel(id), (id) => prevPaper(id) ?? prevModel(id));
     if (members !== layout.paperEntities) {
       if (layouts === doc.layouts) layouts = [...layouts];
       layouts[i] = { ...layout, paperEntities: members };
@@ -545,10 +554,34 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
   });
 }
 
-export function syncAssociativeHatches(doc: CadDocument): CadDocument {
-  return syncEntities(doc, isAssociativeHatch, (entity, get) => {
+/** The boundary object is where it was before this edit (same object, or the same outline). */
+function unmoved(before: CadEntity | undefined, now: CadEntity): boolean {
+  if (!before) return false;
+  if (before === now) return true;
+  const a = extractClosedLoop(before);
+  const b = extractClosedLoop(now);
+  return Boolean(a && b) && sameLoops([a!], [b!]);
+}
+
+const sameLoops = (a: readonly Point2D[][], b: readonly Point2D[][]): boolean =>
+  a === b || (a.length === b.length && a.every((l, i) => l === b[i] || (l.length === b[i].length && l.every((p, j) => eqPt(p, b[i][j], 0)))));
+
+/**
+ * Associative hatches and gradients follow their boundary objects. With `prev` (the document before this edit),
+ * a fill that was itself moved, rotated, scaled, mirrored or stretched away from a boundary that stayed where it
+ * was (locked, frozen, off or simply not selected) keeps the shape the user gave it and loses its associativity,
+ * as in AutoCAD; `onDetach` is told so the user gets a notice. Pulling it back onto the unmoved boundary would
+ * silently change its shape, e.g. clip its hole away (skravering-areal-01). Without `prev`, boundaries always win.
+ */
+export function syncAssociativeHatches(
+  doc: CadDocument, prev?: CadDocument, onDetach?: (entity: CadEntity) => void,
+): CadDocument {
+  return syncEntities(doc, isAssociativeHatch, (entity, get, before) => {
     if ((entity.type !== 'hatch' && entity.type !== 'gradient') || !entity.associativeIds?.length) return entity;
     if (isEntityLocked(entity, doc)) return entity;
+    const old = before(entity.id);
+    const edited = old !== undefined && old !== entity && (old.type === 'hatch' || old.type === 'gradient')
+      && !sameLoops(old.associativeBoundary?.loops ?? old.loops, entity.associativeBoundary?.loops ?? entity.loops);
     // Keep index alignment with source IDs even if a previous edit clipped away part of a hole.
     const original = entity.associativeBoundary?.loops ?? entity.loops;
     const loops = original.slice();
@@ -561,9 +594,15 @@ export function syncAssociativeHatches(doc: CadDocument): CadDocument {
       const loop = source.type === 'circle' && previous ? updateCircleFillBoundary(source, previous) : extractClosedLoop(source);
       if (!loop || loop === previous) continue;
       if (previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0))) continue;
+      if (edited && unmoved(before(id), source)) {
+        // The fill moved away from a boundary that stayed: keep the fill as edited, drop the association.
+        const { associativeIds: _ids, associativeBoundary: _boundary, ...rest } = entity;
+        onDetach?.(entity);
+        return rest as CadEntity;
+      }
       loops[i] = loop;
       changed = true;
     }
     return changed ? { ...entity, ...clipEditedFill(original, loops, entity.associativeBoundary) } : entity;
-  });
+  }, prev);
 }

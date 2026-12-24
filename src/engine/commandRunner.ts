@@ -27,6 +27,7 @@ import {
   dist,
   distPointToSegment,
   generateRevCloudVertices,
+  intersectInfiniteLines,
   intersectSegments,
   isBBoxValid,
   normalizeAngle,
@@ -34,7 +35,6 @@ import {
   Point2D,
   pointInPolygon,
   polygonArea,
-  polygonBooleanArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
@@ -84,7 +84,8 @@ import {
   extractClosedLoop,
   getEntityMetrics,
   filletLineAndArc,
-  filletPolylineEntity,
+  sharpenPolylineEntity,
+  refilletPolylineEntity,
   filletTwoLines,
   formatEntityListReport,
   fromOffsetPoint,
@@ -116,6 +117,8 @@ import {
   scaleEntity,
   smartChamferTwoLines,
   smartFilletTwoLines,
+  findCornerFilletArcs,
+  findFilletArcOtherLine,
   SnapResult,
   findStretchAffectedIds,
   stretchEntity,
@@ -125,6 +128,7 @@ import {
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -185,6 +189,7 @@ import {
 } from './sketchDimCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
+import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -278,6 +283,9 @@ export interface ActiveCommandState {
   placeNoun?: string;
   /** PLACEENTITIES: dialog to reopen (with its stashed values) when placement is cancelled. */
   placeReturn?: { dialog: string; tab?: string; draftKey?: string };
+  /** PLACEENTITIES stamping (geometry parts): rotation in degrees (R = +90°), how many copies are placed, and the
+   *  offset that keeps the turned parts' lower-left corner at the cursor. */
+  placeStamp?: { rotation: number; placed: number; shift?: Point2D };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
@@ -929,6 +937,8 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
+  // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
+  if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
@@ -1109,6 +1119,7 @@ export interface CommandActionResult {
     | 'dataLink'
     | 'nesting'
     | 'laserClean'
+    | 'fingerBox'
     | 'aiToLaser'
     | 'engrave'
     | 'superhatch'
@@ -1195,6 +1206,35 @@ function filletFirstPick(state: ActiveCommandState, radius: number): ActiveComma
 }
 
 const FILLET_RADIUS_HINT = 'FILLET: Enter a radius of 0 or more, e.g. 25.';
+
+/** FILLET leaves the geometry as it was (within 1e-7), so it must not add an undo step. */
+const FILLET_SAME_TOL = 1e-7;
+const sameFilletPoint = (a: Point2D, b: Point2D) => Math.abs(a.x - b.x) <= FILLET_SAME_TOL && Math.abs(a.y - b.y) <= FILLET_SAME_TOL;
+function sameRoundedVertices(a: readonly PolylineVertex[], b: readonly PolylineVertex[]): boolean {
+  return a.length === b.length &&
+    a.every((v, i) => sameFilletPoint(v, b[i]) && Math.abs((v.bulge ?? 0) - (b[i].bulge ?? 0)) <= FILLET_SAME_TOL);
+}
+const sameFilletLine = (a: LineEntity, b: LineEntity) => sameFilletPoint(a.p1, b.p1) && sameFilletPoint(a.p2, b.p2);
+/** True for an arc that sweeps (almost) a full circle or nothing at all. */
+function degenerateFilletSweep(a: Extract<CadEntity, { type: 'arc' }>): boolean {
+  const raw = a.clockwise ? a.startAngle - a.endAngle : a.endAngle - a.startAngle;
+  if (Math.abs(raw) >= 2 * Math.PI - 1e-6) return true;
+  const sweep = ((raw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return sweep < 1e-9 || sweep > 2 * Math.PI - 1e-6;
+}
+
+/** Start and end point of an arc in counter-clockwise order. */
+function filletArcEnds(x: Extract<CadEntity, { type: 'arc' }>): [Point2D, Point2D] {
+  const s = { x: x.center.x + x.radius * Math.cos(x.startAngle), y: x.center.y + x.radius * Math.sin(x.startAngle) };
+  const e = { x: x.center.x + x.radius * Math.cos(x.endAngle), y: x.center.y + x.radius * Math.sin(x.endAngle) };
+  return x.clockwise ? [e, s] : [s, e];
+}
+function sameFilletArc(a: Extract<CadEntity, { type: 'arc' }>, b: Extract<CadEntity, { type: 'arc' }>): boolean {
+  const [as, ae] = filletArcEnds(a);
+  const [bs, be] = filletArcEnds(b);
+  return sameFilletPoint(a.center, b.center) && Math.abs(a.radius - b.radius) <= FILLET_SAME_TOL &&
+    sameFilletPoint(as, bs) && sameFilletPoint(ae, be);
+}
 
 /**
  * A typed FILLET radius of 0 or more, or null. A decimal comma counts (25,5 = 25.5) unless the text
@@ -1368,6 +1408,8 @@ export function startCommand(
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
+  const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
+  if (findBlocksStart) return findBlocksStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
@@ -1464,7 +1506,7 @@ export function startCommand(
           )
           .map((e) => e.id),
       );
-      return { nextState: null, selection: ids, logs: [`Selected ${ids.size} objects.`] };
+      return { nextState: null, selection: ids, logs: [historyLineCount(ids.size, 'Selected 1 object.', 'Selected {count} objects.')] };
     }
     case 'QSELECT':
       return { nextState: null, openDialog: 'qselect' };
@@ -1907,7 +1949,7 @@ export function startCommand(
           selection: new Set(),
           erasedEntities: erased,
           erasedConstraints: erasedCons,
-          logs: [`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`],
+          logs: [`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`],
         };
       }
       return {
@@ -2302,7 +2344,9 @@ export function startCommand(
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
           pushUndo: true,
-          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern}${hasAnyAssoc ? ' (associative)' : ''}.`],
+          logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
+            'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
+            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' })],
         };
       }
       return {
@@ -2647,6 +2691,7 @@ function polygonCenter(state: ActiveCommandState, sides: number): ActiveCommandS
 }
 
 // Update both command surfaces together after a point, a mode change or Undo.
+// Other languages build the prompt from these options, so each choice shows the key that works (commandDisplay).
 function polylineGuidance(count: number, mode: string | undefined) {
   const arc = mode === 'arc';
   const canClose = count >= 3;
@@ -2655,7 +2700,7 @@ function polylineGuidance(count: number, mode: string | undefined) {
   return {
     step: count,
     prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${toggle.label}${canClose ? '/Close' : ''}/Undo]${finish ? ' (Enter to finish)' : ''}:`,
-    promptDa: `PLINE Angiv ${arc ? 'buens endepunkt' : 'næste punkt'}, ${toggle.labelDa} [${toggle.keyword}]${canClose ? ', Luk [C]' : ''} eller Fortryd [U]${finish ? ' (Enter afslutter)' : ''}:`,
+    promptDa: undefined,
     options: [
       toggle,
       ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),
@@ -2679,6 +2724,32 @@ function selectedLineAngle(state: ActiveCommandState, doc: CadDocument): number 
 
 export function isPickingRotationReference(state: ActiveCommandState | null | undefined): boolean {
   return state?.name === 'ROTATE' && (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND');
+}
+
+/** ROTATE step that takes a target angle in degrees (plain, Copy or a new reference direction). */
+export function isRotateAngleStep(state: ActiveCommandState | null | undefined): boolean {
+  return state?.name === 'ROTATE' && state.step === 1 && !state.pointModifier &&
+    (!state.mode || state.mode === 'REF_NEW');
+}
+
+/** SCALE by dragging: distance from the base point / 100. Shared by the preview, the cursor readout and the click. */
+export function scaleFactorFromDrag(center: Point2D, cursor: Point2D): number {
+  return Math.max(0.01, dist(center, cursor) / 100);
+}
+
+/**
+ * What a number typed in the field at the cursor means when it is not a distance along the cursor direction.
+ * These steps get the bare number, exactly as the command line does. ROTATE has its own angle editor.
+ */
+export type CursorValueKind = 'factor' | 'angle' | 'width' | 'count';
+export function cursorValueKind(state: ActiveCommandState | null | undefined): CursorValueKind | null {
+  if (!state || state.pointModifier) return null;
+  if (state.name === 'SCALE' && state.step === 1 && !state.mode && state.points.length === 1) return 'factor';
+  if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
+  if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
+  if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
+  if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
+  return null;
 }
 
 function rotateTarget(state: ActiveCommandState, angle: number, precision?: number): CommandActionResult {
@@ -4153,7 +4224,7 @@ export function handleCommandPoint(
       const factor =
         state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6
           ? Math.max(0.001, dist(center, worldPt) / state.numbers![0])
-          : Math.max(0.01, dist(center, worldPt) / 100);
+          : scaleFactorFromDrag(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
       return {
@@ -4441,11 +4512,25 @@ export function handleCommandPoint(
             logs: ['FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.'],
           };
         }
-        const rounded = filletPolylineEntity(hit, radius);
-        if (JSON.stringify(rounded.vertices) === JSON.stringify(hit.vertices)) {
+        // R=0 (AutoCAD): make every tangent corner fillet sharp again instead of rounding with a zero radius.
+        const sharpZero = radius === 0 ? sharpenPolylineEntity(hit) : null;
+        if (sharpZero && sharpZero.sharpened === 0) {
           return {
             nextState: null,
-            logs: [`FILLET (Polyline): Radius ${radius} is too large for polyline segments — no corners modified.`],
+            logs: ['FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.'],
+          };
+        }
+        // R>0 (AutoCAD): an old corner fillet is rounded again with the new radius instead of blocking that corner.
+        const refillet = sharpZero ? null : refilletPolylineEntity(hit, radius);
+        const rounded = sharpZero ? sharpZero.polyline : refillet!.polyline;
+        if (refillet && sameRoundedVertices(rounded.vertices, hit.vertices)) {
+          return {
+            nextState: null,
+            logs: [
+              refillet.replaced > 0
+                ? `FILLET (Polyline): The corners already have radius ${radius} — polyline unchanged.`
+                : `FILLET (Polyline): Radius ${radius} is too large for polyline segments — no corners modified.`,
+            ],
           };
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
@@ -4471,9 +4556,12 @@ export function handleCommandPoint(
           docPatch: applyFilletPoly,
           pushUndo: true,
           logs: [
-            removedCons > 0
-              ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
-              : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
+            sharpZero
+              ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
+                (removedCons > 0 ? ` (removed ${removedCons} invalidated constraint(s)).` : '.')
+              : removedCons > 0
+                ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
+                : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
           ],
         };
       }
@@ -4496,25 +4584,55 @@ export function handleCommandPoint(
       }
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
-      if (first.type === 'line' && hit.type === 'line') {
-        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+      // Two lines: round their corner, or make it sharp with R=0. Also used for R=0 on a fillet arc and one of its lines.
+      const filletLinePair = (l1: LineEntity, l2: LineEntity, click1: Point2D, click2: Point2D): CommandActionResult => {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(l1.id) || c.entityIds.includes(l2.id)))) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
           };
         }
-        const res = smartFilletTwoLines(first, hit, radius, state.clickPoints![0], worldPt, doc);
+        const res = smartFilletTwoLines(l1, l2, radius, click1, click2, doc);
         if (!res) {
           return {
             nextState: filletFirstPick(state, radius),
-            logs: [`FILLET: Cannot apply radius ${radius} (radius too large for segments or lines are parallel).`],
+            logs: [
+              radius === 0 && !intersectInfiniteLines(l1.p1, l1.p2, l2.p1, l2.p2)
+                ? 'FILLET: The lines are parallel — there is no corner to make sharp.'
+                : `FILLET: Cannot apply radius ${radius} (radius too large for segments or lines are parallel).`,
+            ],
           };
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        // A corner that is already rounded (AutoCAD): its old fillet arc(s) go, both for a sharp corner (R=0)
+        // and for a new rounding, which replaces the old one.
+        const oldFilletArcs = findCornerFilletArcs(
+          doc,
+          l1,
+          l2,
+          (arc) =>
+            !isEntityLocked(arc, doc) &&
+            !(doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(arc.id)),
+        );
+        const unchanged =
+          sameFilletLine(res.line1, l1) &&
+          sameFilletLine(res.line2, l2) &&
+          (res.arc ? oldFilletArcs.length === 1 && sameFilletArc(oldFilletArcs[0], res.arc) : oldFilletArcs.length === 0);
+        if (unchanged) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: [
+              res.arc
+                ? `FILLET: The corner already has radius ${radius} — nothing changed.`
+                : 'FILLET: The corner is already sharp — nothing changed.',
+            ],
+          };
+        }
+        const oldFilletArcIds = new Set(oldFilletArcs.map((arc) => arc.id));
         const applyFilletBase = (d: CadDocument): CadDocument => {
-          const beforeFirst = d.entities.find((e): e is LineEntity => e.id === first.id && e.type === 'line');
-          const beforeSecond = d.entities.find((e): e is LineEntity => e.id === hit.id && e.type === 'line');
+          const beforeFirst = d.entities.find((e): e is LineEntity => e.id === l1.id && e.type === 'line');
+          const beforeSecond = d.entities.find((e): e is LineEntity => e.id === l2.id && e.type === 'line');
           let prunedDoc = d;
           if (beforeFirst) {
             prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeFirst, res.line1, resolvePairFast);
@@ -4522,17 +4640,25 @@ export function handleCommandPoint(
           if (beforeSecond) {
             prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeSecond, res.line2, resolvePairFast);
           }
+          if (oldFilletArcIds.size > 0 && prunedDoc.constraints) {
+            prunedDoc = {
+              ...prunedDoc,
+              constraints: prunedDoc.constraints.filter((c) => !c.entityIds.some((id) => oldFilletArcIds.has(id))),
+            };
+          }
           return {
             ...prunedDoc,
             entities: [
-              ...prunedDoc.entities.map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
+              ...prunedDoc.entities
+                .filter((e) => !oldFilletArcIds.has(e.id))
+                .map((e) => (e.id === l1.id ? res.line1 : e.id === l2.id ? res.line2 : e)),
               ...(res.arc ? [res.arc] : []),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
           };
         };
         const previewFilletBase = applyFilletBase(doc);
-        if (curveEditPreflightFails(doc, previewFilletBase, [first.id, hit.id])) {
+        if (curveEditPreflightFails(doc, previewFilletBase, [l1.id, l2.id])) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
@@ -4553,6 +4679,9 @@ export function handleCommandPoint(
               (res.arc?.filletMemory ? ' Use RESTORECORNER to restore the sharp corner.' : ''),
           ],
         };
+      };
+      if (first.type === 'line' && hit.type === 'line') {
+        return filletLinePair(first, hit, state.clickPoints![0], worldPt);
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
@@ -4565,8 +4694,36 @@ export function handleCommandPoint(
         const arcEnt = first.type === 'arc' ? first : hit;
         const clickLine = first.type === 'line' ? state.clickPoints![0] : worldPt;
         const clickArc = first.type === 'arc' ? state.clickPoints![0] : worldPt;
-        const res = filletLineAndArc(lineEnt as LineEntity, arcEnt as Extract<CadEntity, { type: 'arc' }>, radius, clickLine, clickArc);
-        if (!res) {
+        const lineOnly = lineEnt as LineEntity;
+        const arcOnly = arcEnt as Extract<CadEntity, { type: 'arc' }>;
+        // A fillet arc and one of its lines (either pick order) stand for that corner between two lines: R=0 makes
+        // it sharp and another radius replaces the old rounding, exactly as when both lines are picked.
+        const otherLine = findFilletArcOtherLine(doc, lineOnly, arcOnly);
+        if (otherLine) {
+          if (isEntityLocked(otherLine, doc)) {
+            return { nextState: filletFirstPick(state, radius), logs: ['FILLET: Object is on a locked layer.'] };
+          }
+          const mid = (l: LineEntity): Point2D => ({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 });
+          return filletLinePair(lineOnly, otherLine, mid(lineOnly), mid(otherLine));
+        }
+        const res = filletLineAndArc(lineOnly, arcOnly, radius, clickLine, clickArc);
+        if (radius === 0) {
+          // A line and an arc that already meet at an end point have no corner to make sharp (never a 360° arc).
+          const [arcStart, arcEnd] = filletArcEnds(arcOnly);
+          const shared = [lineOnly.p1, lineOnly.p2].find((p) => sameFilletPoint(p, arcStart) || sameFilletPoint(p, arcEnd));
+          const meet = res
+            ? [res.updatedLine.p1, res.updatedLine.p2].find((p) => filletArcEnds(res.updatedArc).some((q) => sameFilletPoint(p, q)))
+            : undefined;
+          const noChange = res && sameFilletLine(res.updatedLine, lineOnly) && sameFilletArc(res.updatedArc, arcOnly);
+          if (noChange || (shared && (!res || (meet && sameFilletPoint(meet, shared))))) {
+            return {
+              nextState: filletFirstPick(state, radius),
+              logs: ['FILLET: The line and arc already meet — nothing changed.'],
+            };
+          }
+        }
+        // A line ending on the arc can yield a full-circle (or empty) arc: never commit that to the cut path.
+        if (!res || [res.updatedArc, res.filletArc].some((a) => a && degenerateFilletSweep(a))) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: [`FILLET: Cannot apply radius ${radius} between selected line and arc.`],
@@ -5057,14 +5214,16 @@ export function handleCommandPoint(
       if (state.mode === 'O') {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
-        if (hit.type === 'region' && hit.loops.length > 0) {
-          // Net area (holes subtracted, all pieces added); perimeter of every boundary, holes included.
-          const area = polygonBooleanArea(hit.loops);
+        if ((hit.type === 'region' || hit.type === 'hatch' || hit.type === 'gradient') && hit.loops.length > 0) {
+          // Net area as drawn, the same number Properties and LIST show; perimeter of every boundary, holes included.
+          const area = getEntityMetrics(hit, doc).area ?? 0;
           let perim = 0;
           for (const l of hit.loops) for (let i = 0; i < l.length; i++) perim += dist(l[i], l[(i + 1) % l.length]);
           return {
             nextState: null,
-            logs: [`AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
+            logs: [hit.type === 'region'
+              ? `AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`
+              : `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
           };
         }
         // Measure circles before contour sampling loses the exact radius.
@@ -5131,8 +5290,9 @@ export function handleCommandPoint(
       const loops = detected.loops;
       if (!loops || loops.length === 0) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
-        const leakHint = gap ? ` Open gap near (${gap.x.toFixed(2)}, ${gap.y.toFixed(2)}).` : '';
-        const summary = `BOUNDARY: No enclosed region found at click point.${leakHint}`;
+        const summary = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
+          gap: gap ? historyPart(' Open gap near ({x}, {y}).', { x: gap.x.toFixed(2), y: gap.y.toFixed(2) }) : '',
+        });
         return {
           nextState: state,
           logs: [summary],
@@ -5153,7 +5313,10 @@ export function handleCommandPoint(
         }
       }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
-      const summary = `BOUNDARY: Created closed polyline boundary (${vertices.length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`;
+      // Always 3 vertices or more: no singular line.
+      const summary = historyLine('BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).', {
+        count: vertices.length, bridged: detected.usedGapBridge ? historyPart(', gap-bridged') : '',
+      });
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, pl] }),
@@ -5534,7 +5697,8 @@ function handleCommandInputInner(
         selection: ids,
         executed: true,
         ...(win ? { zoomAction: { window: win } } : {}),
-        logs: [`AUDIT: Selected ${ids.size} broken object(s) — nothing deleted. Press Delete to remove them, or AUDIT again.`],
+        logs: [historyLineCount(ids.size, 'AUDIT: Selected 1 broken object — nothing deleted. Press Delete to remove it, or AUDIT again.',
+          'AUDIT: Selected {count} broken objects — nothing deleted. Press Delete to remove them, or AUDIT again.')],
       };
     }
     if (t === 'KEEP' || t === 'K' || t === 'N' || t === 'NO') {
@@ -5550,6 +5714,8 @@ function handleCommandInputInner(
   }
   const bxIn = tryHandleBlockXrefInput(state, rawInput, doc);
   if (bxIn) return bxIn;
+  const findBlocksIn = tryHandleFindBlocksInput(state, rawInput, doc);
+  if (findBlocksIn) return findBlocksIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
@@ -5984,7 +6150,7 @@ function handleCommandInputInner(
           nextState: null,
           selection: chosen,
           openDialog: 'block',
-          logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
+          logs: [historyLineCount(chosen.size, 'BLOCK: Selected 1 object — enter block name and base point.', 'BLOCK: Selected {count} objects — enter block name and base point.')],
         };
       }
       if (state.name === 'LIST' && chosen.size === 0) {
@@ -5999,6 +6165,7 @@ function handleCommandInputInner(
         return { nextState: { ...state, prompt, promptDa }, logs: ['BOLTHOLES: Select at least one circle.'] };
       }
       if (state.name === BOLTHOLES_CMD) return boltHolesPicked(state, doc, chosen);
+      if (state.name === 'FINDBLOCKS' && chosen.size === 0) return findBlocksNothingPicked(state);
       if (state.name === 'GROUP' && chosen.size < 2) {
         const prompt = 'GROUP Select at least two objects, then press Enter:';
         return { nextState: { ...state, prompt }, logs: [prompt] };
@@ -7825,6 +7992,8 @@ export function computeCommandPreview(
   doc: CadDocument,
   /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
   viewZoom?: number,
+  /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
+  typed?: { scaleFactor?: number },
 ): CommandPreview {
   if (!state || (state.name === 'ROTATE' && state.mode === 'REF_BASE')) {
     return { entities: [], rubberBands: [] };
@@ -8059,10 +8228,16 @@ export function computeCommandPreview(
 
     case 'SCALE':
       if (state.points.length === 1 && state.entityIds) {
-        const f = Math.max(0.05, dist(state.points[0], cursor) / 100);
+        // Same factor as the click or Enter in this step. Picking the reference length scales nothing yet.
+        const ref = state.numbers?.[0] ?? 0;
+        const f = state.mode === 'REF_BASE' ? null
+          : state.mode === 'REF_NEW' && ref > 1e-6 ? Math.max(0.001, dist(state.points[0], cursor) / ref)
+          : typed?.scaleFactor ?? scaleFactorFromDrag(state.points[0], cursor);
         const ids = new Set(state.entityIds);
-        for (const e of doc.entities) {
-          if (ids.has(e.id)) entities.push(scaleEntity(e, state.points[0], f));
+        if (f !== null) {
+          for (const e of doc.entities) {
+            if (ids.has(e.id)) entities.push(scaleEntity(e, state.points[0], f));
+          }
         }
         rubberBands.push({ p1: state.points[0], p2: cursor });
       }

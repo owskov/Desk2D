@@ -114,7 +114,7 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     let res = input(startCommand('CALIBRATE', doc, new Set()), 'ALL', doc);
     expect(res.nextState?.entityIds).toHaveLength(6);
     expect(res.nextState?.prompt).toMatch(/WHOLE drawing, 6 objects/);
-    expect(res.logs?.join(' ')).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on locked layers skipped/);
+    expect(res.logs?.join(' ')).toMatch(/6 objects, incl\. 1 on hidden layers, 1 on a locked layer skipped/);
     res = handleCommandPoint(res.nextState!, pt(0, 0), doc, 1);
     res = handleCommandPoint(res.nextState!, pt(100, 0), doc, 1);
     res = input(res, '200', doc);
@@ -157,14 +157,14 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     doc.layers.push({ ...doc.layers[0], name: 'LOCKED', locked: true });
     add(doc, { id: 'locked', layer: 'LOCKED', type: 'line', p1: pt(0, -20), p2: pt(100, -20) });
     doc.constraints = [{ id: 'fx', kind: 'fix', entityIds: ['l1'] } as never];
-    for (const [id, reason] of [['locked', /on locked layers/], ['l1', /held by a Fix constraint/]] as const) {
+    for (const [id, reason] of [['locked', /on (?:a )?locked layers?/], ['l1', /held by a Fix constraint/]] as const) {
       const rejected = startCommand('CALIBRATE', doc, new Set([id]));
       expect(rejected.logs?.join(' ')).toMatch(reason);
       expect(rejected.nextState?.mode).toBe('SELECT');
       expect(rejected.docPatch).toBeUndefined();
     }
     const mixed = startCommand('CALIBRATE', doc, new Set(['locked', 'l1', 'l2']));
-    expect(mixed.logs?.join(' ')).toMatch(/1 on locked layers and 1 held by a Fix constraint/);
+    expect(mixed.logs?.join(' ')).toMatch(/1 on a locked layer and 1 held by a Fix constraint/);
     expect(mixed.selection).toEqual(new Set(['l2']));
     expect(mixed.nextState?.entityIds).toEqual(['l2']);
   });
@@ -179,9 +179,9 @@ describe('Power Edit — CALIBRATE never scales the whole drawing silently (RAPP
     const added = { ...doc, entities: [...doc.entities, { ...doc.entities[0], id: 'new' }] };
     const moved = { ...doc, entities: [{ ...doc.entities[0], p1: pt(15, 20) }, ...doc.entities.slice(1)] };
     const delayed = input(preview, 'APPLY', doc).docPatch!;
-    expect(input(active, '200', locked).logs?.join(' ')).toMatch(/on locked layers/);
+    expect(input(active, '200', locked).logs?.join(' ')).toMatch(/on (?:a )?locked layers?/);
     for (const [drawing, reason] of [
-      [locked, /on locked layers/],
+      [locked, /on (?:a )?locked layers?/],
       [fixed, /held by a Fix constraint/],
       [added, /objects to scale have changed/],
       [moved, /objects to scale have changed/],
@@ -455,7 +455,7 @@ describe('Power Edit — clear texts (RAPPORT §4)', () => {
     (l1.p2 as { z?: number }).z = 7;
     expect(countZValues(doc.entities)).toEqual({ zValues: 2, objects: 1 });
     const res = startCommand('FLATTEN', doc, new Set());
-    expect(res.logs?.[0]).toMatch(/Removed 2 Z value\(s\) from 1 object/);
+    expect(res.logs?.[0]).toMatch(/Removed 2 Z values from 1 object/);
   });
 
   it('PURE2D logs its prefix, explains the setting, and can turn it off', () => {
@@ -797,7 +797,7 @@ describe('Power Edit — council round 6 fixes', () => {
     add(doc, { id: 'xr', type: 'xref', name: 'R', fileName: 'r.dxf', position: pt(0, 0), scaleX: 1, scaleY: 1, rotation: 0, opacity: 1, loaded: true, layerOverrides: { HOSTOFF: { visible: true } }, entities: [kid, vis] } as never);
     const res = startCommand('NCOPY', doc, new Set(['xr']));
     expect(res.nextState?.ghostEntities?.length).toBe(1);
-    expect(res.logs?.join(' ')).toMatch(/off or frozen are left out/);
+    expect(res.logs?.join(' ')).toMatch(/off or frozen (?:are|is) left out/);
   });
 });
 
@@ -878,7 +878,7 @@ describe('Power Edit — council round 4 fixes', () => {
     const res = startCommand('NCOPY', doc, new Set(['ins']));
     expect(res.nextState?.mode).toBe('BASE');
     expect(res.nextState?.ghostEntities?.map((e) => e.type)).toEqual(['circle']);
-    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object\(s\) on layers that are off or frozen are left out/);
+    expect(res.logs?.join(' ')).toMatch(/1 visible object.*1 object on layers that are off or frozen is left out/);
   });
 
   it('SPLINEDIT converts a 48-point spline quickly and exactly (Fit -> CV) without a quadratic check', () => {

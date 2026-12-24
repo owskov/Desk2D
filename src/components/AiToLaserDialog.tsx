@@ -37,6 +37,7 @@ import {
   type AiLaserChangeKind,
 } from '../libs/laser/aiToLaser';
 import { useUiI18n } from './UiLanguageContext';
+import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { aiLaserApplySummary, plural } from './aiLaserSummary';
 
@@ -203,10 +204,6 @@ function previewFrame(r: AiLaserResult, fit: PreviewFit) {
   return { baseW: w + pad * 2, baseH: h + pad * 2, cx: (bb.minX + bb.maxX) / 2, cy: (bb.minY + bb.maxY) / 2 };
 }
 
-
-const blurOnEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
-  if (e.key === 'Enter') e.currentTarget.blur();
-};
 
 const AiLaserPreviewSvg = React.memo(function AiLaserPreviewSvg({
   result,
@@ -1171,46 +1168,35 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </label>
             <label title={tr("Optional target physical width in mm (blank = keep exact 1:1 original scale)")}>
               {tr("Target width")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short ailaser-num"
                 min={1}
                 max={10000}
                 step={1}
                 placeholder="1:1"
                 data-testid="ailaser-target-width"
-                defaultValue={options.targetWidthMm ?? ''}
+                value={options.targetWidthMm ?? null}
                 key={`tw-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const raw = e.target.value.trim();
-                  if (!raw) {
+                onCommit={(v) => {
+                  if (v === null) {
                     if (options.targetWidthMm !== null) patchOptions({ targetWidthMm: null });
-                    return;
-                  }
-                  const v = Number(raw);
-                  if (Number.isFinite(v) && v >= 1 && v <= 10000) patchOptions({ targetWidthMm: v });
-                  else e.target.value = options.targetWidthMm ? String(options.targetWidthMm) : '';
+                  } else if (v >= 1 && v <= 10000) patchOptions({ targetWidthMm: v });
                 }}
               />{' '}
               mm
             </label>
             <label title={tr("Auto-close near-closed contours with start/end gap <= value (mm)")}>
               {tr("Close gaps ≤")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short ailaser-num"
                 min={0}
                 max={5}
                 step={0.05}
                 data-testid="ailaser-close-gap"
-                defaultValue={options.closeMicroGapMm}
+                value={options.closeMicroGapMm}
                 key={`gap-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0 && v <= 5) patchOptions({ closeMicroGapMm: v });
-                  else e.target.value = String(options.closeMicroGapMm);
+                onCommit={(v) => {
+                  if (v !== null && v >= 0 && v <= 5) patchOptions({ closeMicroGapMm: v });
                 }}
               />{' '}
               mm
@@ -1228,20 +1214,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
             </label>
             <label title={tr("Max chordal error in mm (default 0.03 mm = zero visible detail loss)")}>
               {tr("Tol")}{' '}
-              <input
-                type="number"
+              <CommitNumberInput
                 className="laser-short ailaser-num"
                 min={0.005}
                 max={0.25}
                 step={0.005}
                 data-testid="ailaser-curve-tol"
-                defaultValue={options.curveToleranceMm}
+                value={options.curveToleranceMm}
                 key={`ct-${options.preset}`}
-                onKeyDown={blurOnEnter}
-                onBlur={(e) => {
-                  const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
-                  else e.target.value = String(options.curveToleranceMm);
+                onCommit={(v) => {
+                  if (v !== null && v >= 0.005 && v <= 0.25) patchOptions({ curveToleranceMm: v });
                 }}
               />{' '}
               mm
@@ -1292,20 +1274,16 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
               <>
                 <label>
                   {tr("Bridge")}{' '}
-                  <input
-                    type="number"
+                  <CommitNumberInput
                     className="laser-short ailaser-num"
                     min={0.5}
                     max={15}
                     step={0.25}
                     data-testid="ailaser-bridge-width"
-                    defaultValue={options.bridgeWidthMm}
+                    value={options.bridgeWidthMm}
                     key={`bw-${options.preset}`}
-                    onKeyDown={blurOnEnter}
-                    onBlur={(e) => {
-                      const v = Number(e.target.value);
-                      if (Number.isFinite(v) && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
-                      else e.target.value = String(options.bridgeWidthMm);
+                    onCommit={(v) => {
+                      if (v !== null && v >= 0.5 && v <= 15) patchOptions({ bridgeWidthMm: v });
                     }}
                   />{' '}
                   mm
@@ -1321,18 +1299,25 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     <option value="2">2</option>
                   </select>
                 </label>
-                <label
-                  className="laser-rule"
-                  title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
-                >
-                  <input
-                    type="checkbox"
-                    data-testid="ailaser-hold-inner-islands"
-                    checked={options.holdInnerIslands === true}
-                    onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
-                  />
-                  <span>{tr("Hold inner islands via neighbours")}</span>
-                </label>
+                {/* Checkbox and its explanation wrap as one unit, so the explanation never lands on another row (bank-f-051-01). */}
+                <span className="ailaser-hold-group">
+                  <label
+                    className="laser-rule"
+                    title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="ailaser-hold-inner-islands"
+                      aria-describedby="ailaser-hold-inner-islands-hint"
+                      checked={options.holdInnerIslands === true}
+                      onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
+                    />
+                    <span>{tr("Hold inner islands via neighbours")}</span>
+                  </label>
+                  <span id="ailaser-hold-inner-islands-hint" className="ailaser-rule-hint" data-testid="ailaser-hold-inner-islands-hint">
+                    {tr("Only for islands that cannot reach the edge of the hole, such as the middle of a grid.")}
+                  </span>
+                </span>
               </>
             )}
             <span className="laser-sep" aria-hidden="true" />

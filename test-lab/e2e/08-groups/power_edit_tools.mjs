@@ -914,7 +914,7 @@ export default {
         await selectIds([[30, 130]]);
         assert((await summary()).selectionIds.includes(line.id), 'the user preselected the locked line');
         await tool('CALIBRATE');
-        assert(/CALIBRATE: Skipped 1 on locked layers/.test((await summary()).lastLogs.at(-1) ?? '')
+        assert(/CALIBRATE: Skipped 1 on a locked layer/.test((await summary()).lastLogs.at(-1) ?? '')
           && /Select unlocked objects without a Fix constraint/.test(await logLines())
           && /Select objects to scale/.test(await prompt.innerText()), 'CALIBRATE visibly explains a locked noun-first pick');
         await esc();
@@ -926,7 +926,7 @@ export default {
         await lock();
         const scaleRev = (await summary()).docRevision;
         await chip(/^Apply$/);
-        assert(/Nothing was scaled.*on locked layers.*restart Calibrate Scale/.test((await summary()).lastLogs.at(-1) ?? '')
+        assert(/Nothing was scaled.*on (?:a )?locked layers?.*restart Calibrate Scale/.test((await summary()).lastLogs.at(-1) ?? '')
           && /Nothing was scaled/.test(await logLines())
           && !(await page.locator('.cli-opt-chip', { hasText: /^Apply$/ }).count()),
         'Calibrate closes the stale preview and explains how to retry');

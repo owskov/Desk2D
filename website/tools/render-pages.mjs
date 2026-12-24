@@ -1,7 +1,7 @@
 // Zero-dependency HTML page renderer for desk2d.com (EN at /, DA at /da/).
 // Scandinavian editorial architecture (NDS v2.0): responsive sticky/rope topbar,
 // 12-column editorial hero, sticky side-index bands, bento captures, multi-column footer.
-import { INTRO_LANGUAGES } from './intro-languages.mjs';
+import { INTRO_LANGUAGES, languageLinks } from './intro-languages.mjs';
 
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -173,6 +173,35 @@ const APP_ICON = `<svg class="btn__icon" viewBox="0 0 20 20" aria-hidden="true">
 const MENU_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 const GLOBE_ICON = `<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2.75 10h14.5M10 2.75c2 2 3 4.4 3 7.25s-1 5.25-3 7.25c-2-2-3-4.4-3-7.25s1-5.25 3-7.25z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>`;
 
+const CHECK_ICON = `<svg class="lang-menu__check" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+// Top-bar language menu (globe) on every page. <details>/<summary> like the section menu: it opens and closes
+// without JavaScript; main.js only adds Escape, outside click and closing when focus leaves. The links come from
+// languageLinks(), the same list as the footer, and the current language is marked with aria-current="page".
+// summaryClass/visible: the EN/DA pages show only the globe next to their EN/DA link; the introduction pages
+// show the globe with the current language code, because the menu is their only language control in the top bar.
+function renderLanguageMenu({ currentPath, slug = '', label, summaryClass = 'topbar__lang topbar__lang--more', visible = '' }) {
+  const links = languageLinks(currentPath, slug).map((l) => (l.current
+    ? `<a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" aria-current="page">${esc(l.nativeName)}${CHECK_ICON}</a>`
+    : `<a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a>`));
+  const name = visible
+    ? `${GLOBE_ICON}<span class="sr-only">${esc(label)}: </span><span class="lang-menu__code">${esc(visible)}</span>`
+    : GLOBE_ICON;
+  return `<details class="lang-menu">
+        <summary class="${esc(summaryClass)} lang-menu__btn"${visible ? '' : ` aria-label="${esc(label)}"`}>${name}</summary>
+        <nav class="lang-menu__panel" aria-label="${esc(label)}">
+          ${links.join('\n          ')}
+        </nav>
+      </details>`;
+}
+
+// Footer language list: the same links as the menu; the current language is named, not linked.
+function renderFooterLanguageItems(currentPath, slug = '') {
+  return languageLinks(currentPath, slug).map((l) => (l.current
+    ? `<li><span class="site-footer__current" aria-current="page" lang="${esc(l.htmlLang)}">${esc(l.nativeName)}</span></li>`
+    : `<li><a href="${esc(l.href)}" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`));
+}
+
 const KEYCAPS = [
   ['L', 'LINE'], ['PL', 'PLINE'], ['C', 'CIRCLE'], ['A', 'ARC'],
   ['REC', 'RECTANG'], ['TR', 'TRIM'], ['EX', 'EXTEND'], ['O', 'OFFSET'],
@@ -289,7 +318,7 @@ function renderHeader({ t, lang, slug, config }) {
       </nav>
       <div class="topbar__actions">
         <a class="topbar__lang mono" href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}" aria-label="${esc(t.nav.langText)}"><span class="lang-name">${esc(t.nav.langText)}</span><span class="lang-code">${esc(t.otherLang.toUpperCase())}</span></a>
-        <a class="topbar__lang topbar__lang--more" href="#languages" aria-label="${esc(t.nav.moreLanguages)}" title="${esc(INTRO_LANGUAGES.map((l) => l.nativeName).join(' · '))}">${GLOBE_ICON}</a>
+        ${renderLanguageMenu({ currentPath: lang === 'en' ? '' : lang, slug, label: t.footer.languages })}
         ${ctaHtml}
       </div>
       <details class="topbar__menu">
@@ -305,8 +334,6 @@ function renderHeader({ t, lang, slug, config }) {
           <a href="${esc(anc('download'))}">${esc(t.nav.getStarted)}</a>
           <a href="${esc(anc('faq'))}">${esc(t.nav.faq)}</a>
           <a href="${esc(slug === 'feedback' ? feedbackHref : anc('feedback'))}"${slug === 'feedback' ? ' aria-current="page"' : ''}>${esc(t.nav.feedback)}</a>
-          ${INTRO_LANGUAGES.map((l) => `<a href="/${esc(l.path)}/" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a>`).join('\n          ')}
-          <a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a>
         </nav>
       </details>
     </div>
@@ -321,7 +348,6 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
   const changelogHref = pageUrl(lang, 'changelog');
   const feedbackHref = pageUrl(lang, 'feedback');
   const cookiesHref = pageUrl(lang, 'cookies');
-  const otherHref = pageUrl(t.otherLang, slug);
   const hasDl = Boolean(config.downloads?.primary?.url);
   const hasDemo = Boolean(config.demo?.url);
   let startLinks = '';
@@ -406,9 +432,7 @@ function renderFooter({ t, lang, slug, config, vars, includeLightbox, extraScrip
         <nav class="site-footer__col" id="languages" aria-label="${esc(t.footer.languages)}">
           <h2 class="site-footer__heading mono">${esc(t.footer.languages)}</h2>
           <ul class="site-footer__list">
-            <li><span class="site-footer__current" aria-current="page" lang="${esc(lang)}">${esc(t.nav.langSelf)}</span></li>
-            <li><a href="${esc(otherHref)}" hreflang="${esc(t.otherLang)}" lang="${esc(t.otherLang)}" data-track-event="lang_switch" data-track-label="${esc(t.otherLang)}">${esc(t.otherLabel)}</a></li>
-            ${INTRO_LANGUAGES.map((l) => `<li><a href="/${esc(l.path)}/" hreflang="${esc(l.hreflang)}" lang="${esc(l.htmlLang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`).join('\n            ')}
+            ${renderFooterLanguageItems(lang === 'en' ? '' : lang, slug).join('\n            ')}
             <li><a href="#top">${esc(t.footer.backTop)}</a></li>
           </ul>
         </nav>
@@ -2251,4 +2275,4 @@ export function renderCookieUi(t, config, cookiesHref) {
   </dialog>`;
 }
 
-export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead };
+export { esc, BRAND_SVG, APP_ICON, DL_ICON, renderHead, renderLanguageMenu };

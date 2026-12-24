@@ -8,7 +8,7 @@
  * - open outlines are always explained with a 1-click Geometry Doctor remediation.
  */
 import { Point2D, sampleArc, samplePolyline } from '@geom/index';
-import { CadDocument, GEOMETRY_DOCTOR_BRANCH_NOTE, entityBBox, isEntityLocked, isEntityVisible, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
+import { CadDocument, entityBBox, isEntityLocked, isEntityVisible, readAppLanguage, runGeometryDoctor, type GeometryDoctorOptions, type GeometryDoctorReport } from '@core/index';
 import {
   applyDogBoneFillets,
   applyKerfToolpathPlan,
@@ -29,6 +29,7 @@ import {
   type CutListReport,
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 const UNIT_TO_MM: Record<CadDocument['settings']['units'], number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
@@ -85,20 +86,52 @@ const scopeOf = (state: ActiveCommandState): string[] | undefined =>
 // GEOMDOCTOR — preview, then Apply / Cancel
 // ============================================================================
 
-/** Future-tense list of the fixes a preview will apply. */
-function doctorPlan(r: GeometryDoctorReport): string {
-  const parts: string[] = [];
-  if (r.loopsClosed > 0) parts.push(`close ${plural(r.loopsClosed, 'nearly-closed outline')}`);
-  if (r.outlinesJoined > 0) parts.push(`join loose lines into ${plural(r.outlinesJoined, 'closed outline')}`);
-  if (r.zeroLengthRemoved > 0) parts.push(`delete ${plural(r.zeroLengthRemoved, 'zero-length object')}`);
-  if (r.duplicatesRemoved > 0) parts.push(`delete ${plural(r.duplicatesRemoved, 'duplicate')}`);
-  if (r.collinearMerged > 0) parts.push(`merge ${plural(r.collinearMerged, 'overlapping line')}`);
-  if (r.verticesCleaned > 0) parts.push(`drop ${plural(r.verticesCleaned, 'repeated corner point')}`);
-  if (r.microGapsHealed > 0) parts.push(`heal ${plural(r.microGapsHealed, 'micro-gap')}`);
-  if (r.polylinesSimplified > 0) parts.push(`simplify ${plural(r.polylinesSimplified, 'noisy polyline')}`);
+/** "Left N loops of loose lines unjoined …" (GEOMETRY_DOCTOR_BRANCH_NOTE) in the UI language. */
+function doctorBranchNote(n: number): HistoryText {
+  return historyCount(n,
+    'Left 1 loop of loose lines unjoined because another line touches or crosses it (a shared edge between two parts, or a divider / score line) – draw each part as its own closed outline (RECTANG or PLINE), or delete the divider, then run Geometry Doctor again.',
+    'Left {count} loops of loose lines unjoined because another line touches or crosses them (a shared edge between two parts, or a divider / score line) – draw each part as its own closed outline (RECTANG or PLINE), or delete the divider, then run Geometry Doctor again.');
+}
+
+/** Future-tense list of the fixes a preview will apply (English in the prompt, the UI language in the history). */
+function doctorPlan(r: GeometryDoctorReport): HistoryText {
+  const parts: HistoryText[] = [];
+  if (r.loopsClosed > 0) parts.push(historyCount(r.loopsClosed, 'close 1 nearly-closed outline', 'close {count} nearly-closed outlines'));
+  if (r.outlinesJoined > 0) parts.push(historyCount(r.outlinesJoined, 'join loose lines into 1 closed outline', 'join loose lines into {count} closed outlines'));
+  if (r.zeroLengthRemoved > 0) parts.push(historyCount(r.zeroLengthRemoved, 'delete 1 zero-length object', 'delete {count} zero-length objects'));
+  if (r.duplicatesRemoved > 0) parts.push(historyCount(r.duplicatesRemoved, 'delete 1 duplicate', 'delete {count} duplicates'));
+  if (r.collinearMerged > 0) parts.push(historyCount(r.collinearMerged, 'merge 1 overlapping line', 'merge {count} overlapping lines'));
+  if (r.verticesCleaned > 0) parts.push(historyCount(r.verticesCleaned, 'drop 1 repeated corner point', 'drop {count} repeated corner points'));
+  if (r.microGapsHealed > 0) parts.push(historyCount(r.microGapsHealed, 'heal 1 micro-gap', 'heal {count} micro-gaps'));
+  if (r.polylinesSimplified > 0) parts.push(historyCount(r.polylinesSimplified, 'simplify 1 noisy polyline', 'simplify {count} noisy polylines'));
   const open = r.remainingOpenLoops.length;
   const branched = r.outlinesBranched ?? 0;
-  return `${parts.length > 0 ? `${parts.join(', ')}.` : 'nothing to join.'}${open > 0 ? ` ${plural(open, 'open endpoint')} will remain.` : ''}${branched > 0 ? ` ${GEOMETRY_DOCTOR_BRANCH_NOTE(branched)}` : ''}`;
+  return historyPart('{fixes}{open}{branch}', {
+    fixes: parts.length > 0 ? historyPart('{list}.', { list: historyJoin(parts) }) : historyPart('nothing to join.'),
+    open: open > 0 ? historyCount(open, ' 1 open endpoint will remain.', ' {count} open endpoints will remain.') : '',
+    branch: branched > 0 ? historyPart(' {note}', { note: doctorBranchNote(branched) }) : '',
+  });
+}
+
+/** The Geometry Doctor summary without its "Geometry Doctor: " prefix (formatGeometryDoctorSummary) in the UI language. */
+export function doctorSummary(r: GeometryDoctorReport): HistoryText {
+  const parts: HistoryText[] = [];
+  if (r.zeroLengthRemoved > 0) parts.push(historyCount(r.zeroLengthRemoved, 'removed 1 zero-length object', 'removed {count} zero-length objects'));
+  if (r.duplicatesRemoved > 0) parts.push(historyCount(r.duplicatesRemoved, 'removed 1 duplicate', 'removed {count} duplicates'));
+  if (r.collinearMerged > 0) parts.push(historyCount(r.collinearMerged, 'merged 1 overlapping line', 'merged {count} overlapping lines'));
+  if (r.verticesCleaned > 0) parts.push(historyCount(r.verticesCleaned, 'removed 1 repeated corner point', 'removed {count} repeated corner points'));
+  if (r.microGapsHealed > 0) parts.push(historyCount(r.microGapsHealed, 'healed 1 micro-gap', 'healed {count} micro-gaps'));
+  if (r.loopsClosed > 0) parts.push(historyCount(r.loopsClosed, 'closed 1 nearly-closed outline', 'closed {count} nearly-closed outlines'));
+  if (r.outlinesJoined > 0) parts.push(historyCount(r.outlinesJoined, 'joined loose lines into 1 closed outline', 'joined loose lines into {count} closed outlines'));
+  if (r.polylinesSimplified > 0) parts.push(historyCount(r.polylinesSimplified, 'simplified 1 noisy polyline', 'simplified {count} noisy polylines'));
+  const open = r.remainingOpenLoops.length;
+  const branched = r.outlinesBranched ?? 0;
+  return historyPart('{fixes}. {open}{branch}', {
+    fixes: parts.length > 0 ? historyJoin(parts) : historyPart('nothing to fix'),
+    open: open === 0 ? historyPart('No open endpoints remain.')
+      : historyCount(open, '1 open endpoint remain (join or close them before cutting).', '{count} open endpoints remain (join or close them before cutting).'),
+    branch: branched > 0 ? historyPart(' {note}', { note: doctorBranchNote(branched) }) : '',
+  });
 }
 
 /**
@@ -113,9 +146,9 @@ function startGeometryDoctor(
 ): CommandActionResult {
   const scopeIds = selectedIds.size > 0 ? [...selectedIds] : undefined;
   const report = doctorReport(doc, scopeIds);
-  const where = scopeIds ? plural(scopeIds.length, 'selected object') : 'the whole drawing';
+  const where = scopeIds ? historyCount(scopeIds.length, '1 selected object', '{count} selected objects') : historyPart('the whole drawing');
   if (report.changedIds.length === 0 && report.removedIds.length === 0) {
-    return { nextState: null, executed: true, logs: [`GEOMDOCTOR (${where}): ${report.summary.replace(/^Geometry Doctor: /, '')}`] };
+    return { nextState: null, executed: true, logs: [historyLine('GEOMDOCTOR ({where}): {summary}', { where, summary: doctorSummary(report) })] };
   }
   return {
     nextState: {
@@ -131,7 +164,7 @@ function startGeometryDoctor(
       entityIds: scopeIds ?? [],
       ...(then ? { pendingText: `${then}|${thenScope ? thenScope.join(',') : '*'}` } : {}),
     },
-    logs: [`GEOMDOCTOR preview (nothing changed yet): ${doctorPlan(report)}`],
+    logs: [historyLine('GEOMDOCTOR preview (nothing changed yet): {plan}', { plan: doctorPlan(report) })],
   };
 }
 
@@ -144,7 +177,7 @@ function handleGeometryDoctorInput(state: ActiveCommandState, up: string, doc: C
     return { nextState: state, logs: ['GEOMDOCTOR: Type Apply (or press Enter) to fix, or Cancel.'] };
   }
   const report = doctorReport(doc, scopeIds);
-  const logs = [`GEOMDOCTOR: ${report.summary.replace(/^Geometry Doctor: /, '')} (Ctrl+Z to undo)`];
+  const logs = [historyLine('GEOMDOCTOR: {summary} (Ctrl+Z to undo)', { summary: doctorSummary(report) })];
   const removed = new Set(report.removedIds);
   const before = new Set(doc.entities.map((e) => e.id));
   // Outlines the doctor joined replace the loose pieces they were made from — they stay in the user's scope
@@ -223,8 +256,9 @@ function cutListStockOptions(units: CadDocument['settings']['units']): Array<{ l
   ];
 }
 
-function openOutlineNote(n: number): string {
-  return `${plural(n, 'open outline')} skipped — a panel must be a closed shape to be measured`;
+function openOutlineNote(n: number): HistoryText {
+  return historyCount(n, '1 open outline skipped — a panel must be a closed shape to be measured',
+    '{count} open outlines skipped — a panel must be a closed shape to be measured');
 }
 
 function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): CommandActionResult {
@@ -235,7 +269,9 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
   const borders = findLikelySheetBorders(doc, scopeIds);
   const borderNote =
     borders.length > 0
-      ? ` ⚠ ${plural(borders.length, 'outline')} enclose${borders.length === 1 ? 's' : ''} other panels, so those count as holes — if it is the sheet border, put it on layer DEFPOINTS.`
+      ? historyCount(borders.length,
+        ' ⚠ 1 outline encloses other panels, so those count as holes — if it is the sheet border, put it on layer DEFPOINTS.',
+        ' ⚠ {count} outlines enclose other panels, so those count as holes — if it is the sheet border, put it on layer DEFPOINTS.')
       : '';
   if (report.rows.length === 0) {
     if (openIds.length > 0) {
@@ -253,19 +289,22 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
           entityIds: scopeIds ?? [],
         },
         selection: new Set(openIds),
-        logs: [`CUTLIST: ${openOutlineNote(openIds.length)} (highlighted).`],
+        logs: [historyLine('CUTLIST: {note} (highlighted).', { note: openOutlineNote(openIds.length) })],
       };
     }
     return {
       nextState: null,
       ...(borders.length > 0 ? { selection: new Set(borders) } : {}),
       outcome: {cmd:'CUTLIST', summary:'No panels found. Draw a closed polyline, rectangle or circle, then run CUTLIST again.', tone:'warn',zero:true},
-      logs: [`CUTLIST: No panels found. Draw each panel as a closed polyline, rectangle or circle — cut-outs inside a panel are counted as its holes automatically.${borderNote}`],
+      logs: [historyLine('CUTLIST: No panels found. Draw each panel as a closed polyline, rectangle or circle — cut-outs inside a panel are counted as its holes automatically.{note}', { note: borderNote })],
     };
   }
   const u = doc.settings.units;
-  const found = `${plural(report.rows.length, 'panel')}${report.holeCount > 0 ? ` (+${plural(report.holeCount, 'hole')} counted inside panels)` : ''}`;
-  const openPart = openIds.length > 0 ? ` · ${openOutlineNote(openIds.length)}` : '';
+  const found = historyPart('{panels}{holes}', {
+    panels: historyCount(report.rows.length, '1 panel', '{count} panels'),
+    holes: report.holeCount > 0 ? historyCount(report.holeCount, ' (+1 hole counted inside panels)', ' (+{count} holes counted inside panels)') : '',
+  });
+  const openPart = openIds.length > 0 ? historyPart(' · {note}', { note: openOutlineNote(openIds.length) }) : '';
   return {
     nextState: {
       name: 'CUTLIST',
@@ -281,7 +320,7 @@ function startCutList(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       pendingText: stock.material,
       numbers: [stock.thickness],
     },
-    logs: [`CUTLIST: Found ${found}${openPart}.`],
+    logs: [historyLine('CUTLIST: Found {found}{open}.', { found, open: openPart })],
   };
 }
 
@@ -335,7 +374,9 @@ function handleCutListInput(state: ActiveCommandState, raw: string, up: string, 
         nextState: null,
         selection: new Set(openIds),
         logs: [
-          `CUTLIST: Geometry Doctor cannot close the ${plural(openIds.length, 'open outline')} automatically (the ends are more than a hair apart). Use JOIN or redraw them as closed polylines (highlighted).`,
+          historyLineCount(openIds.length,
+            'CUTLIST: Geometry Doctor cannot close the 1 open outline automatically (the ends are more than a hair apart). Use JOIN or redraw it as a closed polyline (highlighted).',
+            'CUTLIST: Geometry Doctor cannot close the {count} open outlines automatically (the ends are more than a hair apart). Use JOIN or redraw them as closed polylines (highlighted).'),
         ],
       };
     }
@@ -368,7 +409,8 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
   if (report.rows.length === 0) return { nextState: null, logs: ['CUTLIST: The panels changed — nothing left to list.'] };
   const tbl = cutListToTableEntity(report, doc, worldPt, state.cutListLanguage);
   const { minX, minY, maxX, maxY } = entityBBox(tbl, doc);
-  const openNote = report.skippedOpenIds.length > 0 ? ` ${openOutlineNote(report.skippedOpenIds.length)}: run GEOMDOCTOR, then CUTLIST again.` : '';
+  const openNote = report.skippedOpenIds.length > 0
+    ? historyPart(' {note}: run GEOMDOCTOR, then CUTLIST again.', { note: openOutlineNote(report.skippedOpenIds.length) }) : '';
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, tbl] }),
@@ -378,9 +420,15 @@ function handleCutListPoint(state: ActiveCommandState, worldPt: Point2D, doc: Ca
       zoomAction: { window: [{ x: minX, y: minY }, { x: maxX, y: maxY }], onlyIfClipped: true },
     } : {}),
     logs: [
-      `CUTLIST: Placed cut list (${plural(report.totalParts, 'panel')}${report.holeCount > 0 ? `, ${plural(report.holeCount, 'hole')}` : ''}, ${
-        doc.settings.units === 'in' || doc.settings.units === 'ft' ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`
-      }, ${material} ${thickness} ${doc.settings.units}).${openNote}`,
+      historyLine('CUTLIST: Placed cut list ({panels}{holes}, {area}, {material} {thickness} {units}).{note}', {
+        panels: historyCount(report.totalParts, '1 panel', '{count} panels'),
+        holes: report.holeCount > 0 ? historyCount(report.holeCount, ', 1 hole', ', {count} holes') : '',
+        area: doc.settings.units === 'in' || doc.settings.units === 'ft' ? `${Number((report.totalAreaM2 * 10.7639).toFixed(2))} ft²` : `${report.totalAreaM2} m²`,
+        material,
+        thickness,
+        units: doc.settings.units,
+        note: openNote,
+      }),
     ],
   };
 }
@@ -400,11 +448,11 @@ function cutListPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocu
 type DogboneStyle = 'dogbone' | 'tbone';
 type DogboneCorners = 'auto' | 'convex' | 'concave' | 'all';
 
-const DOGBONE_CORNER_LABEL: Record<DogboneCorners, string> = {
-  auto: 'auto: holes/pockets get every corner, part outlines only their inside corners',
-  convex: 'pocket & hole corners',
-  concave: 'inside corners of part outlines',
-  all: 'every corner',
+const DOGBONE_CORNER_LABEL: Record<DogboneCorners, HistoryText> = {
+  auto: historyPart('auto: holes/pockets get every corner, part outlines only their inside corners'),
+  convex: historyPart('pocket & hole corners'),
+  concave: historyPart('inside corners of part outlines'),
+  all: historyPart('every corner'),
 };
 
 function isClosedPolyline(doc: CadDocument, id: string): boolean {
@@ -441,10 +489,13 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
   // Dog-bones EDIT the outline: a locked layer is protected (it can still be cut as it is)
   const lockedIds = closedIds.filter((id) => isLockedId(doc, id));
   const ids = closedIds.filter((id) => !lockedIds.includes(id));
-  const lockedNote =
-    lockedIds.length > 0 ? `${plural(lockedIds.length, 'outline')} on a locked layer ${lockedIds.length === 1 ? 'was' : 'were'} left unchanged — unlock the layer to add dog-bones to ${lockedIds.length === 1 ? 'it' : 'them'}.` : '';
+  const lockedNote = lockedIds.length > 0
+    ? historyLineCount(lockedIds.length,
+      'DOGBONE: 1 outline on a locked layer was left unchanged — unlock the layer to add dog-bones to it.',
+      'DOGBONE: {count} outlines on a locked layer were left unchanged — unlock the layer to add dog-bones to them.')
+    : '';
   if (ids.length === 0 && lockedIds.length > 0) {
-    return { nextState: null, selection: new Set(lockedIds), logs: [`DOGBONE: ${lockedNote}`] };
+    return { nextState: null, selection: new Set(lockedIds), logs: [lockedNote] };
   }
   if (ids.length === 0) {
     const openIds = [...selectedIds].filter((id) => {
@@ -470,7 +521,11 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       logs:
         selectedIds.size > 0
           ? [
-              `DOGBONE: The selection has no closed outlines${openSel > 0 ? ` (${plural(openSel, 'open outline')} — click "Close the selected outlines first" to repair them)` : ''}. Select closed outlines.`,
+              historyLine('DOGBONE: The selection has no closed outlines{open}. Select closed outlines.', {
+                open: openSel > 0 ? historyCount(openSel,
+                  ' (1 open outline — click "Close the selected outlines first" to repair it)',
+                  ' ({count} open outlines — click "Close the selected outlines first" to repair them)') : '',
+              }),
             ]
           : ['DOGBONE: Select the closed outlines to add router-bit corner reliefs to.'],
     };
@@ -487,7 +542,7 @@ function startDogbone(doc: CadDocument, selectedIds: ReadonlySet<string>): Comma
       mode: 'dogbone:auto',
     },
     selection: new Set(ids),
-    ...(lockedNote ? { logs: [`DOGBONE: ${lockedNote}`] } : {}),
+    ...(lockedNote ? { logs: [lockedNote] } : {}),
   };
 }
 
@@ -510,7 +565,7 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
   if (up === 'CONCAVE') return withMode(curStyle, 'concave');
   if (up === 'ALL') return withMode(curStyle, 'all');
   const dia = Number(raw.trim().replace(',', '.'));
-  if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [`DOGBONE: Enter a positive router bit diameter (${u}).`] };
+  if (!Number.isFinite(dia) || !(dia > 0)) return { nextState: state, logs: [historyLine('DOGBONE: Enter a positive router bit diameter ({units}).', { units: u })] };
   const idSet = new Set(ids);
   const holeIds = new Set(curCorner === 'auto' ? ids.filter((id) => {
     const e = doc.entities.find((x) => x.id === id);
@@ -539,12 +594,23 @@ function handleDogboneInput(state: ActiveCommandState, raw: string, up: string, 
     selection: new Set(ids),
     logs: [
       check.totalCorners > 0
-        ? `DOGBONE: Added ${plural(check.totalCorners, `${curStyle === 'tbone' ? 'T-bone' : 'dog-bone'} relief`)} for a Ø${dia} ${u} bit${curCorner === 'auto' ? ` (${plural(holeIds.size, 'hole/pocket')}, ${plural(ids.length - holeIds.size, 'part outline')})` : ''}. Next: KERFCOMP, then G-code.${
-            staleKerf > 0 ? ` ${plural(staleKerf, 'kerf toolpath')} of these outlines ${staleKerf === 1 ? 'is' : 'are'} now out of date — run Kerf Offset again.` : ''
-          }`
+        ? historyLine('DOGBONE: Added {reliefs} for a Ø{dia} {units} bit{split}. Next: KERFCOMP, then G-code.{stale}', {
+          reliefs: curStyle === 'tbone'
+            ? historyCount(check.totalCorners, '1 T-bone relief', '{count} T-bone reliefs')
+            : historyCount(check.totalCorners, '1 dog-bone relief', '{count} dog-bone reliefs'),
+          dia,
+          units: u,
+          split: curCorner === 'auto' ? historyPart(' ({holes}, {outlines})', {
+            holes: historyCount(holeIds.size, '1 hole/pocket', '{count} hole/pockets'),
+            outlines: historyCount(ids.length - holeIds.size, '1 part outline', '{count} part outlines'),
+          }) : '',
+          stale: staleKerf > 0 ? historyCount(staleKerf,
+            ' 1 kerf toolpath of these outlines is now out of date — run Kerf Offset again.',
+            ' {count} kerf toolpaths of these outlines are now out of date — run Kerf Offset again.') : '',
+        })
         : curCorner === 'auto' || curCorner === 'concave'
-          ? `DOGBONE: Nothing to relieve — these outlines have no inside corners a Ø${dia} ${u} bit cannot reach. Dog-bones are for pockets, slots, notches and holes; a plain part outline needs none.`
-          : `DOGBONE: No corners were relieved for a Ø${dia} ${u} bit (${DOGBONE_CORNER_LABEL[curCorner]}) — the edges may be too short for the bit.`,
+          ? historyLine('DOGBONE: Nothing to relieve — these outlines have no inside corners a Ø{dia} {units} bit cannot reach. Dog-bones are for pockets, slots, notches and holes; a plain part outline needs none.', { dia, units: u })
+          : historyLine('DOGBONE: No corners were relieved for a Ø{dia} {units} bit ({corners}) — the edges may be too short for the bit.', { dia, units: u, corners: DOGBONE_CORNER_LABEL[curCorner] }),
     ],
   };
 }
@@ -594,7 +660,10 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
       logs: [
         plan.sourceIds.length === 0
           ? 'KERFCOMP: No closed part outlines found. Close open outlines with GEOMDOCTOR first.'
-          : `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter (a hole, slot or notch the cutter does not fit). Use a smaller cutter or widen them.`,
+          : historyLineCount(res.collapsedIds.length,
+            'KERFCOMP: Nothing offset — 1 outline narrower than a {width} {units} cutter (a hole, slot or notch the cutter does not fit). Use a smaller cutter or widen it.',
+            'KERFCOMP: Nothing offset — {count} outlines narrower than a {width} {units} cutter (a hole, slot or notch the cutter does not fit). Use a smaller cutter or widen them.',
+            { width: val, units: doc.settings.units }),
       ],
     };
   }
@@ -605,10 +674,31 @@ function handleKerfCompInput(state: ActiveCommandState, raw: string, doc: CadDoc
     selection: new Set(res.createdIds),
     logs: [
       res.createdEntities.length === 0
-        ? `KERFCOMP: Nothing offset — ${plural(res.collapsedIds.length, 'outline')} narrower than a ${val} ${doc.settings.units} cutter; removed ${plural(plan.replacedKerfIds.length, 'earlier kerf path')} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).`
-        : `KERFCOMP (${val} ${doc.settings.units}): ${plural(res.outerCompensated, 'outer outline')} +${val / 2} and ${plural(res.innerCompensated, 'hole')} −${val / 2} on layer ${CAM_KERF_LAYER}${
-        plan.replacedKerfIds.length > 0 ? ` (replaced ${plural(plan.replacedKerfIds.length, 'earlier kerf path')})` : ''
-      }${plan.exactFitIds.length > 0 ? `; ${plural(plan.exactFitIds.length, 'outline')} with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)` : ''}${res.collapsedIds.length > 0 ? `; ${plural(res.collapsedIds.length, 'outline')} narrower than the cutter got no toolpath (use a smaller cutter for them)` : ''}${res.roundedIds.length > 0 ? `; ${plural(res.roundedIds.length, 'outline')} with an inside corner, step or curve the cutter cannot follow exactly: it comes out at the cutter radius (DOGBONE for square inside corners)` : ''}. CNC / CAM Studio cuts these paths instead of the outlines.`,
+        ? historyLine('KERFCOMP: Nothing offset — {narrow} narrower than a {width} {units} cutter; removed {earlier} so they cannot be cut by mistake. Use a smaller cutter (or drill holes that are exactly the bit size).', {
+          narrow: historyCount(res.collapsedIds.length, '1 outline', '{count} outlines'),
+          width: val,
+          units: doc.settings.units,
+          earlier: historyCount(plan.replacedKerfIds.length, '1 earlier kerf path', '{count} earlier kerf paths'),
+        })
+        : historyLine('KERFCOMP ({width} {units}): {outer} +{half} and {inner} −{half} on layer {layer}{replaced}{exact}{collapsed}{rounded}. CNC / CAM Studio cuts these paths instead of the outlines.', {
+          width: val,
+          units: doc.settings.units,
+          half: val / 2,
+          layer: CAM_KERF_LAYER,
+          outer: historyCount(res.outerCompensated, '1 outer outline', '{count} outer outlines'),
+          inner: historyCount(res.innerCompensated, '1 hole', '{count} holes'),
+          replaced: plan.replacedKerfIds.length > 0
+            ? historyCount(plan.replacedKerfIds.length, ' (replaced 1 earlier kerf path)', ' (replaced {count} earlier kerf paths)') : '',
+          exact: plan.exactFitIds.length > 0 ? historyCount(plan.exactFitIds.length,
+            '; 1 outline with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)',
+            '; {count} outlines with a slot, notch or hole exactly the cutter width cut as an exact fit (0.01 % clearance)') : '',
+          collapsed: res.collapsedIds.length > 0 ? historyCount(res.collapsedIds.length,
+            '; 1 outline narrower than the cutter got no toolpath (use a smaller cutter for it)',
+            '; {count} outlines narrower than the cutter got no toolpath (use a smaller cutter for them)') : '',
+          rounded: res.roundedIds.length > 0 ? historyCount(res.roundedIds.length,
+            '; 1 outline with an inside corner, step or curve the cutter cannot follow exactly: it comes out at the cutter radius (DOGBONE for square inside corners)',
+            '; {count} outlines with an inside corner, step or curve the cutter cannot follow exactly: they come out at the cutter radius (DOGBONE for square inside corners)') : '',
+        }),
     ],
   };
 }

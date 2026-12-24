@@ -316,7 +316,7 @@
         "UNION vereinigt Formen, INTERSECT behält nur ihre Überlappung. Starten Sie den Befehl, klicken Sie die Formen an (oder wählen Sie sie vorher aus) und drücken Sie Enter.",
         "SUBTRACT schneidet Öffnungen aus: Klicken Sie zuerst die Grundform an, danach die Öffnungen, und drücken Sie Enter. Würde die Reihenfolge ein leeres Ergebnis liefern, kehrt Subtract zum ersten Schritt zurück, damit Sie neu wählen können.",
         "Die Schaltfläche „Fertig“ zeigt an, was mit den gewählten Formen geschieht. Aktivieren Sie „Originale behalten“, um das Ergebnis hinzuzufügen und die Ausgangsformen für diesen Vorgang zu erhalten. Jeder neue Vorgang startet wieder mit „Originale ersetzen“.",
-        "SUPERHATCH (Einfügen › Fills & Regions › SuperSchraffur) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
+        "SUPERHATCH (Einfügen › Füllungen & Regionen › SuperSchraffur) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
         "Wählen Sie Fuge (Abstand zwischen Elementen) oder Achsabstand in Zeichnungseinheiten, Raster / Halbverband / ⅓-Verband, Drehung und Randverhalten: geschnittene Elemente (Fliesen), nur ganze Elemente oder jedes Element, dessen Mittelpunkt innen liegt (Pflanzen). Mit Ctrl+Klick auf mehrere Elemente mischen Sie diese.",
         "Klicken Sie in Bereiche der Zeichnung: Löcher und Inseln bleiben ausgespart, die Vorschau zeigt das Ergebnis zuerst und die Befehlszeile listet Stückzahl (ganz + geschnitten) und Fläche auf — nutzen Sie „Materialliste kopieren“ im Dialog für eine Tabellenkalkulation.",
         "GRADIENT nutzt dieselbe Bereichserkennung wie HATCH: Der gestrichelte Umriss zeigt die Füllfläche, Inseln bleiben ausgespart und die Füllung folgt ihrer Umgrenzung bei Geometrieänderungen. Farben und Winkel stellen Sie auf der Registerkarte „Farbverlauf“ der Schraffur- & Farbverlauf-Einstellungen ein.",
@@ -461,6 +461,39 @@
         "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
       ]
     },
+    "find-blocks": {
+      "title": "Blöcke finden: Wiederholte Geometrie in Blöcke umwandeln",
+      "summary": "Wählen Sie eine Kopie sich wiederholender Geometrie, z. B. einen aufgelösten Block in einer importierten DXF- oder DWG-Datei. Desk2D findet jede exakte Kopie und wandelt alle in Einfügungen eines neuen Blocks um.",
+      "keywords": [
+        "blöcke finden",
+        "findblocks",
+        "wiederholt",
+        "identisch",
+        "kopien",
+        "duplikat",
+        "aufgelöst",
+        "auflösen",
+        "umwandeln",
+        "block",
+        "blöcke",
+        "einfügen",
+        "dxf",
+        "dwg",
+        "import",
+        "suchen"
+      ],
+      "steps": [
+        "Einfügen › Blöcke finden (FINDBLOCKS): Wählen Sie zuerst eine Kopie der wiederholten Geometrie, oder starten Sie Blöcke finden, klicken Sie auf die Objekte einer Kopie oder ziehen Sie ein Fenster darum, und drücken Sie Enter.",
+        "Desk2D findet jede exakte Kopie, auch verschobene und gedrehte, und hebt sie hervor. Die Befehlszeile zeigt, wie viele Kopien gefunden wurden.",
+        "Drücken Sie Enter oder klicken Sie auf Block erstellen, um den vorgeschlagenen Namen zu verwenden, oder geben Sie einen Namen ein und drücken Sie Enter. Die Auswahl und jede Kopie werden zu Einfügungen des neuen Blocks, und die Einfügungen bleiben ausgewählt. Rückgängig (Ctrl+Z) stellt die lose Geometrie in einem Schritt wieder her. Esc vorher ändert nichts.",
+        "Toleranz (T) legt in Zeichnungseinheiten fest, wie weit Punkte abweichen dürfen. Standard ist ein Millionstel der Größe der Auswahl, mindestens 0,00001. Werden keine Kopien gefunden, schlägt Blöcke finden eine zehnmal größere Toleranz vor."
+      ],
+      "tips": [
+        "Kopien müssen exakt übereinstimmen: dieselben Linien, Polylinien, Bögen, Kreise, Ellipsen und Punkte mit derselben Größe, demselben Layer, derselben Farbe und demselben Linientyp. Gespiegelte oder skalierte Kopien werden nicht umgewandelt. Text, Schraffuren, Bemaßungen und Blöcke können noch nicht verglichen werden.",
+        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert.",
+        "Ähnlich wie Smart Blocks: Search and Convert in AutoCAD, aber ohne KI: Desk2D vergleicht die Geometrie selbst."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliothek, Wandöffnungen, Raumstempel & Elektroleitungen",
       "summary": "Stempeln Sie Türen, Fenster, Möbel und Elektrosymbole schnell aus der angedockten Symbolbibliothek, schneiden Sie Wandöffnungen, stempeln Sie Räume und zeichnen Sie nummerierte Leitungen samt Leitungsliste.",
@@ -542,7 +575,7 @@
         "„Auto“ verwendet bei engen Bohrbildern und abgerundeten Enden ohne gerade Bezugskanten automatisch eine Bohrungstabelle. Ein virtueller unterer linker Bezugspunkt ist die Ecke des umschließenden Rechtecks; bestätigen Sie den Bearbeitungsbezug gesondert. P-Zeilen folgen einer geschlossenen gestuften Kontur. Langlöcher zeigen Breite × Gesamtlänge und Winkel zur X-Achse. Eckausklinkungen zeigen horizontale × vertikale Schenkel an der ursprünglichen Ecke. Aktualisieren Sie Tabellen nach Änderungen.",
         "Fertigungszeichnung → Zeichnungsassistent vergleicht das Modell mit einer zuvor geöffneten Registerkarte. Wählen Sie bis zu zehn Beispiel-Registerkarten aus, um gemeinsame Darstellungseinstellungen vorschlagen zu lassen. Prüfen Sie die Vorschläge, wählen Sie „Vorgeschlagenen Stil verwenden“ und speichern Sie ein benanntes Profil zur Wiederverwendung. Normhinweise dienen als lokale Prüfimpulse — stimmen Sie Spezifikationen und Bezugsangaben stets mit dem Konstrukteur ab.",
         "Firmenvorlage und Referenzen steuern Zeichnungsrahmen, Blattsprache, Hinweisblock und Bemaßungsstil. Ein gewählter XY-Ursprung erzwingt eine Tabelle mit vorzeichenbehafteten Koordinaten entlang der Zeichnungsachsen. P-Zeilen folgen den Kontur-Eckpunkten der Reihe nach. Ein Paar B-Zeilen bezeichnet die Endpunkte einer Linie auf einem Biegelayer — prüfen Sie Biegeangaben separat. Detailvorschläge verwenden Modellkoordinaten.",
-        "Beschriften → Lochbild (BOLTHOLES) setzt Mittelpunktsmarkierungen und einen Lochkreis für ein Lochbild in einem Schritt. Wählen Sie die Löcher zuerst aus, oder starten Sie das Werkzeug, klicken Sie die Löcher an oder ziehen Sie einen Rahmen, und drücken Sie Enter. Die Vorschau zeigt das Ergebnis: Wählen Sie Beides, Mittelpunktsmarkierungen oder Lochkreis, klicken Sie ein Loch an, um es hinzuzufügen oder zu entfernen, und drücken Sie Enter zum Anwenden. Eine Mittelbohrung wird beim Lochkreis nicht berücksichtigt. Liegen die Löcher nicht auf einem Kreis, nennt das Werkzeug das abweichende Loch und zeichnet keinen Lochkreis. Alles kommt auf den Layer CENTER, und Ctrl+Z macht es in einem Schritt rückgängig.",
+        "Beschriften → Lochbild (BOLTHOLES) setzt Mittelpunktsmarkierungen und einen Lochkreis für ein Lochbild in einem Schritt. Bei einem Lochbild zeichnet Beides den Lochkreis durch die Lochmitten, eine radiale Mittellinie durch jedes Loch und eine waagerechte und eine senkrechte Hauptmittellinie durch den Mittelpunkt, wie auf einer technischen Zeichnung. Mittelpunktsmarkierungen setzt ein einfaches Kreuz auf jedes Loch. Mehrere Lochbilder in einer Auswahl, zum Beispiel zwei Flansche, erhalten jeweils einen eigenen Lochkreis und eigene Mittellinien. Wählen Sie die Löcher zuerst aus, oder starten Sie das Werkzeug, klicken Sie die Löcher an oder ziehen Sie einen Rahmen, und drücken Sie Enter. Die Vorschau zeigt das Ergebnis: Wählen Sie Beides, Mittelpunktsmarkierungen oder Lochkreis, klicken Sie ein Loch an, um es hinzuzufügen oder zu entfernen, und drücken Sie Enter zum Anwenden. Eine Mittelbohrung wird beim Lochkreis nicht berücksichtigt. Liegen die Löcher nicht auf einem Kreis, nennt das Werkzeug das abweichende Loch und zeichnet keinen Lochkreis. Alles kommt auf den Layer CENTER, und Ctrl+Z macht es in einem Schritt rückgängig.",
         "Erstellen Sie assoziative Bemaßungen mit DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) und DIMORDINATE (DOR).",
         "Konfigurieren Sie Textstile, Bemaßungstexthöhe, Pfeil-/Schrägstrichstile, Toleranzen und Genauigkeit live im Seitenpanel über STYLE und DIMSTYLE (auch erreichbar über Einstellungen → Bemaßungsstile bearbeiten).",
         "Prüfen Sie Zeichnungsbeschriftungen mit dem Live-Panel SPELL auf Tippfehler — klicken Sie auf ein markiertes Wort, um auf der Zeichenfläche dorthin zu zoomen, Werkstattvorschläge zu übernehmen oder Fachbegriffe in Ihr dauerhaftes Benutzerwörterbuch aufzunehmen.",
@@ -793,7 +826,7 @@
       ],
       "tips": [
         "Öffnet sich eine Datei weiterhin in einem anderen Programm, verlangt Windows Ihre Bestätigung: Klicken Sie auf „Windows-Einstellungen öffnen“, wählen Sie Desk2D für diesen Dateityp und anschließend „Als Standard festlegen“.",
-        "Anonyme Update-Statistiken (Betriebssystem, Version, Land — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
+        "Anonyme Update-Statistiken (Betriebssystem, Version, Land, Region und Zeitzone — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
         "Installer-Version: Um einen Dateityp wieder zurückzustellen, entfernen Sie den Haken und klicken Sie auf „Änderungen anwenden“ — er kehrt zum zuvor verwendeten Programm zurück. Haben Sie Desk2D dafür in den Windows-Einstellungen gewählt, ändern Sie es dort (Standard-Apps → Standard für einen Dateityp auswählen)."
       ]
     },
@@ -1047,6 +1080,42 @@
         "Erhaltene Schneidgeometrie wird niemals verschoben oder skaliert; lose Segmente werden nur verbunden, wenn ihre Endpunkte näher als die Verbindungstoleranz (Standard 0,001 mm) liegen.",
         "Endet eine Datei mit „Keine Schneidgeometrie übrig“, tragen Sie deren Bauteillayer unter „Layer behalten“ ein oder deaktivieren Sie die betreffende Regel für diese Datei.",
         "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Box mit Fingerzinken für Laser & CNC (FINGERBOX)",
+      "summary": "Erzeugen Sie die 5 oder 6 Platten einer Box mit Fingerzinken aus Innen- oder Außenmaß, Materialstärke, Schnittspalt (Kerf) und Zinkenbreite. Die Platten sind geschlossene, kerf-kompensierte Konturen, überlappungsfrei angeordnet und bereit für NEST und DXF-Export.",
+      "keywords": [
+        "box",
+        "box maker",
+        "box-generator",
+        "laserbox",
+        "kiste",
+        "fingerzinken",
+        "zinken",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "schnittspalt",
+        "sperrholz",
+        "mdf",
+        "deckel"
+      ],
+      "steps": [
+        "Öffnen Sie Ausgabe -> Box-Generator (oder geben Sie FINGERBOX / BOXGEN ein).",
+        "Wählen Sie, ob das Maß das Innenmaß (Platz in der Box) oder das Außenmaß ist, und geben Sie Breite (X), Tiefe (Y) und Höhe (Z) ein.",
+        "Geben Sie Materialstärke, Schnittspalt (die Breite, die Laserstrahl oder Fräser entfernt, z. B. 0,15 mm bei einem CO2-Laser in 3-mm-Sperrholz) und Zinkenbreite ein. Jede Kante erhält eine ungerade Anzahl gleicher Zinken nahe dieser Breite; die Übersicht zeigt die tatsächlichen Breiten.",
+        "Aktivieren Sie Mit Deckel für eine geschlossene Box mit 6 Platten, oder deaktivieren Sie es für eine offene Box mit 5 Platten. Die Vorschau aktualisiert sich beim Tippen; ein Wert, der nicht passt, wird rot markiert, mit einer Meldung, was zu ändern ist.",
+        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Strg+Z).",
+        "Die Platten der letzten Kopie bleiben ausgewählt: Öffnen Sie NEST, um sie auf Ihrer Tafel zu verschachteln, oder exportieren Sie DXF/SVG für den Laser."
+      ],
+      "tips": [
+        "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
+        "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
+        "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
+        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
       ]
     },
     "cnc-cam-workflow": {
@@ -2195,9 +2264,9 @@
     },
     "engrave": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "DXF-Teile im Stapel gravieren: Namen kürzen, Stapeltext & Vollbild",
-      "summary": "Kürzen Sie lange Werkstatt-Dateinamen auf saubere Teilenummern, fügen Sie gemeinsamen Stapeltext hinzu, platzieren Sie Gravuren per Klick innerhalb oder außerhalb der Teile und prüfen Sie alles im Vollbild-Zoom mit ENGRAVETEXT.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "title": "Teilenummern aus Dateinamen auf DXF-Teile gravieren (Stapel)",
+      "summary": "Entfernen Sie Auftrags- und Jahrespräfixe mit Kürzungsregeln aus DXF-Dateinamen, prüfen Sie den automatisch eingepassten Einstrichtext im Vollbild-Vorher/Nachher-Regler, passen Sie die Höhe pro Teil an und exportieren Sie alle DXF-Dateien mit ENGRAVE-Layer über ENGRAVETEXT.",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "gravieren",
         "engravetext",
@@ -2314,8 +2383,8 @@
     "ailaser": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "Illustrator-Dateien (.ai) mit 1 Klick fürs Laserschneiden vorbereiten",
-      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER mit Lückenschluss, Schablonenstegen, Bogenanpassung und 5.000-%-Zoomvorschau.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER: Mikrolücken schließen, Überlappungen beheben, 2-mm-Schablonenstege hinzufügen und Vorher/Nachher im Vollbild vergleichen.",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2403,7 +2472,7 @@
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
       "summary": "Entfernen Sie Schriftfelder, Bemaßungen, Biegelinien und Nicht-Schneidlayer aus einem ganzen Stapel von DXF/DWG-Zeichnungen mit Vorher/Nachher-Prüfung über LASERCLEAN.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "laser",
         "laserclean",

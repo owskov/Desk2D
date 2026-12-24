@@ -15,7 +15,20 @@ import {
   type UndoControlMode,
 } from '@scripting/index';
 import { useUiI18n } from './UiLanguageContext';
-import { trBi } from '@core/i18n';
+import { SUPPORTED_APP_LANGUAGES, trBi, trFmt as trFmtLang, trUi, type AppLanguage } from '@core/i18n';
+import {
+  drawingDiffText,
+  loadedFileText,
+  localizeExampleCode,
+  newCommandsReadyText,
+  otherDrawingText,
+  ranBeforeErrorText,
+  runFinishedText,
+  scriptErrorText,
+  scriptFinishedText,
+  selectionText,
+  staleNoteText,
+} from '@core/scriptConsoleText';
 
 // AI script help (AISCRIPT) exists only in builds with AI support; the browser edition compiles it out.
 const SCRIPT_AI_COMPILED =
@@ -188,7 +201,7 @@ export const SCRIPT_LANG_INFO: Record<ScriptLang, { tab: string; ext: string; he
   },
 };
 
-/** Each `label` is an English catalog key: show it with `tr()`. */
+/** Each `label` is an English catalog key: show it with `tr()`. Insert `code` with `localizeExampleCode`. */
 export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: string }>> = {
   scr: [
     {
@@ -204,25 +217,34 @@ export const SCRIPT_EXAMPLES: Record<ScriptLang, Array<{ label: string; code: st
     },
     {
       label: 'New command: number selected holes',
-      code: '; Defines the command NUMBER. Select circles, then type NUMBER.\n(defun c:NUMBER (/ ss i pt)\n  (setq ss (ssget "I" \'((0 . "CIRCLE"))))\n  (if (null ss)\n    (princ "Select some circles first, then run NUMBER.")\n    (progn\n      (setq i 0)\n      (repeat (sslength ss)\n        (setq pt (cdr (assoc 10 (entget (ssname ss i)))))\n        (entmake (list \'(0 . "TEXT") (cons 10 (list (- (car pt) 3) (+ (cadr pt) 12))) \'(40 . 8) (cons 1 (itoa (1+ i)))))\n        (setq i (1+ i))\n      )\n      (princ (strcat (itoa i) " holes numbered."))\n    )\n  )\n  (princ)\n)\n',
+      code: '; Defines the command NUMBER. Select circles, then type NUMBER.\n(defun c:NUMBER (/ ss i pt)\n  (setq ss (ssget "I" \'((0 . "CIRCLE"))))\n  (if (null ss)\n    (princ "Select some circles first, then run NUMBER.")\n    (progn\n      (setq i 0)\n      (repeat (sslength ss)\n        (setq pt (cdr (assoc 10 (entget (ssname ss i)))))\n        (entmake (list \'(0 . "TEXT") (cons 10 (list (- (car pt) 3) (+ (cadr pt) 12))) \'(40 . 8) (cons 1 (itoa (1+ i)))))\n        (setq i (1+ i))\n      )\n      (princ (strcat "Holes numbered: " (itoa i)))\n    )\n  )\n  (princ)\n)\n',
     },
   ],
   js: [
     {
       label: 'Flange with 6 holes',
-      code: '// Flange: 6 holes on a circle + outer ring\nconst r = 40;\nfor (let i = 0; i < 6; i++) {\n  const a = (i * 2 * Math.PI) / 6;\n  cad.addCircle(Math.cos(a) * r, Math.sin(a) * r, 4);\n}\ncad.addCircle(0, 0, r + 15);\ncad.log(`Flange with ${6} holes drawn.`);\n',
+      code: '// Flange: 6 holes on a circle + outer ring\nconst r = 40;\nfor (let i = 0; i < 6; i++) {\n  const a = (i * 2 * Math.PI) / 6;\n  cad.addCircle(Math.cos(a) * r, Math.sin(a) * r, 4);\n}\ncad.addCircle(0, 0, r + 15);\ncad.log("Flange with 6 holes drawn.");\n',
     },
     {
       label: 'Number selected holes',
-      code: '// Select circles first, then Run.\nconst holes = cad.getSelection().filter((e) => e.type === "circle");\nif (holes.length === 0) cad.log("Select some circles first.");\nholes.forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));\ncad.log(`${holes.length} holes numbered.`);\n',
+      code: '// Select circles first, then Run.\nconst holes = cad.getSelection().filter((e) => e.type === "circle");\nif (holes.length === 0) cad.log("Select some circles first.");\nholes.forEach((h, i) => cad.addText(h.cx - 3, h.cy + 12, `${i + 1}`, 8));\ncad.log(`Holes numbered: ${holes.length}`);\n',
     },
   ],
 };
 
 interface OutputLine {
   kind: 'ok' | 'error' | 'info';
+  /** English: this is what goes to the command history. */
   text: string;
+  /** The panel's own text in the UI language; without it `text` is shown as it is (script output, errors). */
+  view?: (lang: AppLanguage) => string;
 }
+
+const trIn = (lang: AppLanguage, text: string) => trUi(text, lang);
+const trFmtIn = (lang: AppLanguage, template: string, vars: Record<string, string | number>) => trFmtLang(template, vars, lang);
+
+/** A line written by the panel itself: English in the history, the UI language on screen (also after a switch). */
+const appLine = (kind: OutputLine['kind'], view: (lang: AppLanguage) => string): OutputLine => ({ kind, text: view('en'), view });
 
 const LANG_ORDER: ScriptLang[] = ['scr', 'lisp', 'js'];
 
@@ -262,13 +284,9 @@ export function diffDrawing(before: CadDocument, after: CadDocument): DrawingDif
   return { created, changed: changedIds.length, changedIds, deleted: prev.size, layers };
 }
 
+/** English (history) text of a run's drawing changes. */
 export function describeDrawingDiff(d: { created: number; changed: number; deleted: number; layers?: number }): string {
-  const parts: string[] = [];
-  if (d.created) parts.push(`${d.created} new object${d.created === 1 ? '' : 's'}`);
-  if (d.changed) parts.push(`${d.changed} changed`);
-  if (d.deleted) parts.push(`${d.deleted} deleted`);
-  if (d.layers) parts.push(`${d.layers} new layer${d.layers === 1 ? '' : 's'}`);
-  return parts.length ? parts.join(', ') : 'no drawing changes';
+  return drawingDiffText(d);
 }
 
 function errorLineOf(msg: string): number | null {
@@ -302,6 +320,20 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   const [aiError, setAiError] = useState<{ lang: ScriptLang; message: string; drawingChanged: boolean } | null>(null);
   const buffersRef = useRef(buffers);
   buffersRef.current = buffers;
+  // An example nobody has changed (also the one each editor starts with) follows the UI language: its comments
+  // and messages. Code from a file, from AI or edited by hand is never touched.
+  const { localeRev } = useUiI18n();
+  useEffect(() => {
+    for (const l of LANG_ORDER) {
+      const b = buffersRef.current[l];
+      if (b.fileName || b.ai) continue;
+      const ex = SCRIPT_EXAMPLES[l].find((e) => SUPPORTED_APP_LANGUAGES.some((ui) => localizeExampleCode(e.code, ui) === b.code));
+      if (!ex) continue;
+      const code = localizeExampleCode(ex.code, uiLang);
+      if (code !== b.code) props.onBufferChange(l, { code });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uiLang, localeRev]);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const pendingFile = useRef<{ lang: ScriptLang; buffer: ScriptBuffer } | null>(null);
   useLayoutEffect(() => {
@@ -400,7 +432,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   const reportError = (msg: string, logs: string[] = [], forLang: ScriptLang = langNowRef.current, drawingChanged = false) => {
-    setOutput([{ kind: 'error', text: msg }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
+    setOutput([{ kind: 'error', text: msg, view: (l) => scriptErrorText(msg, l) }, ...logs.map((t) => ({ kind: 'info' as const, text: t }))], forLang);
     const aiCode = Boolean(buffersRef.current[forLang].ai);
     if (aiCode) setAiError({ lang: forLang, message: msg, drawingChanged });
     props.onLog([`${SCRIPT_LANG_INFO[forLang].run}: ${msg}`]);
@@ -417,14 +449,6 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
   };
 
   /** Short reason for a read-only macro whose output may be stale (it changed nothing, so no "new objects" wording). */
-  const staleNoteFor = (why: string): string => {
-    if (/Paper Space|view changed/.test(why)) return 'the view changed to a layout while the macro ran';
-    if (/current layer/.test(why)) return 'the current layer changed while the macro ran';
-    const layer = /layer "([^"]+)" was (frozen|thawed|turned off|turned on)/.exec(why);
-    if (layer) return `layer "${layer[1]}" was ${layer[2]} while the macro ran`;
-    if (/layer/.test(why)) return 'the layers changed while the macro ran';
-    return 'the drawing changed while the macro ran';
-  };
 
   /** Show the result: bring new AND changed objects into view, and step aside on narrow screens. */
   const finishRun = (changedDrawing: boolean, revealDoc: CadDocument, touched: string[]) => {
@@ -457,11 +481,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const names = [...new Set(actions.map((a) => a.action.replace(/^command:/, '').toUpperCase()))].join(', ');
     lines.push({
       kind: 'info',
-      text: trBi(
-        `Skipped for an AI script: ${names}. Run it yourself if you need it.`,
-        `Sprunget over for et AI-script: ${names}. Kør det selv, hvis du har brug for det.`,
-        uiLang,
-      ),
+      text: trFmt('Skipped for an AI script: {v0}. Run it yourself if you need it.', { v0: names }),
     });
   };
 
@@ -500,18 +520,16 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const diff = diffDrawing(doc, res.doc);
     const lines: OutputLine[] = res.output.map((t) => ({ kind: 'info', text: t }));
     runHostActionsFor(hostActions, aiCode, lines);
-    lines.push({ kind: 'ok', text: `${label} finished: ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` });
+    const counts = { ...diff, created: diff.created.length };
+    lines.push(appLine('ok', (l) => runFinishedText(label, counts, l)));
     const registered = res.registeredCommands.map((c) => c.toUpperCase());
     if (registered.length) {
-      lines.push({
-        kind: 'ok',
-        text: `New command${registered.length > 1 ? 's' : ''} ready: ${registered.join(', ')} — type it in the command line or click Run below.`,
-      });
+      lines.push(appLine('ok', (l) => newCommandsReadyText(registered, l)));
       // Keep a startup copy in sync with the code that just ran.
       const name = startupNameFor(registered);
       if (props.startupActive && !codeOverride && isInStartup(name)) {
         const r = upsertStartupLisp(name, code);
-        if (r.ok) lines.push({ kind: 'info', text: `Startup copy "${name}" updated.` });
+        if (r.ok) lines.push(appLine('info', (l) => trFmtIn(l, 'Startup copy "{name}" updated.', { name })));
       }
     }
     setOutput(lines);
@@ -560,7 +578,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     }
     const diff = diffDrawing(doc, res.doc);
     if (res.error) {
-      const errText = `${res.error}${res.commandsExecuted ? ` (${res.commandsExecuted} command(s) ran before the error)` : ''}`;
+      const errText = ranBeforeErrorText(res.error, res.commandsExecuted);
       reportError(errText, [...res.logs.slice(-6), ...skipped.map((l) => l.text)], langNowRef.current, res.commandsExecuted > 0 && res.doc !== doc);
       // Partial result before the error: show it. On narrow screens the dock steps aside like after a
       // successful run, so the error also goes to the command log where it stays readable.
@@ -572,8 +590,9 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       }
       return;
     }
+    const counts = { ...diff, created: diff.created.length };
     const lines: OutputLine[] = [
-      { kind: 'ok', text: `Script finished: ${res.commandsExecuted} command(s), ${describeDrawingDiff({ ...diff, created: diff.created.length })}.` },
+      appLine('ok', (l) => scriptFinishedText(res.commandsExecuted, counts, l)),
       ...res.logs.slice(-8).map((t) => ({ kind: 'info' as const, text: t })),
       ...skipped,
     ];
@@ -595,7 +614,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const ctrl = new AbortController();
     jsAbortRef.current = ctrl;
     setJsBusy(true);
-    setOutput([{ kind: 'info', text: 'Running…' }], 'js');
+    setOutput([appLine('info', (l) => trUi('Running…', l, 'script'))], 'js');
     props.onBeforeJsRun?.();
     void runJsMacro(buf.code, snapDoc, { selectedIds, signal: ctrl.signal })
       .then((res) => {
@@ -616,18 +635,17 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           const why = check.conflictReason ?? 'Macro result discarded because the drawing changed.';
           if (!changedDrawing) {
             // A read-only macro changed nothing: show its output, with a note that the values may be out of date.
-            const note = staleNoteFor(why);
-            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: `Note: ${note} — these values may be out of date. Run it again to refresh them.` }], 'js');
+            setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => staleNoteText(why, l))], 'js');
             return;
           }
           reportError(why, res.logs, 'js');
           return;
         }
-        const summary = `JavaScript finished: ${describeDrawingDiff(counts)}.`;
+        const summary = appLine('ok', (l) => runFinishedText('JavaScript', counts, l));
         const succeed = (resultDoc: CadDocument) => {
           if (mountedRef.current) setAiError((e) => (e?.lang === 'js' ? null : e));
-          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'ok', text: summary }], 'js');
-          props.onLog([summary]);
+          if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), summary], 'js');
+          props.onLog([summary.text]);
           props.onRunSuccess?.();
           finishRun(changedDrawing, resultDoc, [...res.createdIds, ...(res.modifiedEntities ?? []).map((e) => e.id)]);
         };
@@ -636,7 +654,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           succeed(check.doc);
           return;
         }
-        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), { kind: 'info', text: 'Applying the result…' }], 'js');
+        if (mountedRef.current) setOutput([...res.logs.map((t) => ({ kind: 'info' as const, text: t })), appLine('info', (l) => trIn(l, 'Applying the result…'))], 'js');
         // Report success only once the commit has really been applied (TRACE, constraints… can still reject it).
         props.onCommitDoc((d) => applyJsPluginDelta(d, res, snapDoc), true, {
           onOutcome: (applied, rejected, finalDoc) => {
@@ -667,7 +685,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     jobRef.current++;
     jsAbortRef.current?.abort();
     setJsBusy(false);
-    setOutput([{ kind: 'error', text: 'Macro cancelled.' }], 'js');
+    setOutput([appLine('error', (l) => trIn(l, 'Macro cancelled.'))], 'js');
     taRef.current?.focus({ preventScroll: true });
   };
   cancelRef.current = cancelJs;
@@ -691,7 +709,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         prevLangRef.current = target;
         props.onLangChange(target);
       }
-      setOutput([{ kind: 'info', text: `Loaded "${f.name}" (${txt.split('\n').length} lines). Press ${SCRIPT_LANG_INFO[target].run} to run it.` }], target);
+      const lineTotal = txt.split('\n').length;
+      setOutput([appLine('info', (l) => loadedFileText(f.name, lineTotal, SCRIPT_LANG_INFO[target].run, l))], target);
     });
   };
 
@@ -700,11 +719,12 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const blob = new Blob([buf.code], { type: 'text/plain;charset=utf-8' });
     const res = await downloadBlob(blob, name);
     if (res.cancelled) {
-      setOutput([{ kind: 'info', text: `Save cancelled ("${name}").` }]);
+      setOutput([appLine('info', (l) => trFmtIn(l, 'Save cancelled ("{name}").', { name }))]);
     } else if (!res.saved) {
-      setOutput([{ kind: 'error', text: `Could not save "${name}": ${res.error ?? 'Unknown error'}` }]);
+      const error = res.error ?? 'Unknown error';
+      setOutput([appLine('error', (l) => trFmtIn(l, 'Could not save "{name}": {error}', { name, error: trIn(l, error) }))]);
     } else {
-      setOutput([{ kind: 'info', text: `Saved "${name}".` }]);
+      setOutput([appLine('info', (l) => trFmtIn(l, 'Saved "{name}".', { name }))]);
     }
   };
 
@@ -715,7 +735,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       return;
     }
     setStartupNames(r.files.map((f) => f.name));
-    setStartupMsg(`"${name}" removed from startup.`);
+    setStartupMsg(trFmt('"{name}" removed from startup.', { name }));
   };
 
   const toggleStartup = (on: boolean) => {
@@ -725,7 +745,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       return;
     }
     if (ranCode !== buf.code) {
-      setStartupMsg('The code changed since it last ran — run it again (Ctrl+Enter) before adding it to startup.');
+      setStartupMsg(tr('The code changed since it last ran — run it again (Ctrl+Enter) before adding it to startup.'));
       return;
     }
     const r = upsertStartupLisp(startupName, ranCode);
@@ -734,7 +754,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
       return;
     }
     setStartupNames(r.files.map((f) => f.name));
-    setStartupMsg(`"${startupName}" now loads in every drawing (its commands only — it never changes a drawing on open).`);
+    setStartupMsg(trFmt('"{name}" now loads in every drawing (its commands only — it never changes a drawing on open).', { name: startupName }));
   };
 
   const applyAiProposal = (target: ScriptLang, code: string, meta: Omit<ScriptAiMeta, 'previous' | 'pending'>) => {
@@ -835,7 +855,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             onChange={(e) => {
               const ex = SCRIPT_EXAMPLES[lang][Number(e.target.value)];
               if (ex) {
-                setCode(ex.code, null, false);
+                setCode(localizeExampleCode(ex.code, uiLang), null, false);
                 if (lang === 'lisp') {
                   setNewCommands([]);
                   setStartupMsg(null);
@@ -882,7 +902,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           <textarea
             ref={taRef}
             data-testid="script-editor"
-            aria-label={`${info.tab} code`}
+            aria-label={trFmt('{language} code', { language: info.tab })}
             spellCheck={false}
             value={buf.code}
             onChange={(e) => setCode(e.target.value)}
@@ -909,13 +929,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             </select>
           </label>
           <span className="prop-hint" data-testid="script-selection-info">
-            {selCount
-              ? trBi(
-                  `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`,
-                  `${selCount} valgt${selCount === 1 ? '' : 'e'} objekt${selCount === 1 ? '' : 'er'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'bruges af MOVE/ERASE …'}`,
-                  uiLang,
-                )
-              : trBi('Nothing selected (select objects first if the code should work on them).', 'Intet valgt (vælg objekter først, hvis koden skal arbejde på dem).', uiLang)}
+            {selectionText(selCount, lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : tr('used by MOVE/ERASE…'), uiLang)}
           </span>
         </div>
         <div className="mini-row">
@@ -925,11 +939,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
             data-testid="script-run"
             disabled={jsBusy || (lang === 'js' && !isJsMacroSupported())}
             title={lang === 'js'
-              ? 'Run (Ctrl+Enter). One Ctrl+Z undoes the whole run.'
-              : 'Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.'}
+              ? tr('Run (Ctrl+Enter). One Ctrl+Z undoes the whole run.')
+              : tr('Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.')}
             onClick={run}
           >
-            {jsBusy ? (lang === 'js' ? 'Running…' : 'JS macro running… (Esc cancels)') : tr(info.run)}
+            {jsBusy ? (lang === 'js' ? tr('Running…', 'script') : tr('JS macro running… (Esc cancels)')) : tr(info.run)}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>
@@ -946,14 +960,14 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           <div className="script-output" role="status" aria-live="polite" data-testid="script-output">
             {output.map((o, i) => (
               <div key={i} className={`script-out-${o.kind}`}>
-                {o.text}
+                {o.view ? o.view(uiLang) : o.text}
               </div>
             ))}
           </div>
         )}
         {lang === 'lisp' && loadedNewCommands.length < newCommands.length && (
           <div className="prop-hint" data-testid="script-cmds-other-drawing">
-            {newCommands.filter((c) => !loadedNewCommands.includes(c)).join(', ')} {newCommands.length - loadedNewCommands.length === 1 ? 'is' : 'are'} {tr("loaded in another drawing only — run the file again here to use")} {newCommands.length - loadedNewCommands.length === 1 ? 'it' : 'them'} {tr("in this drawing.")}
+            {otherDrawingText(newCommands.filter((c) => !loadedNewCommands.includes(c)), uiLang)}
           </div>
         )}
         {lang === 'lisp' && loadedNewCommands.length > 0 && (
@@ -974,8 +988,8 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               <span className="script-startup-name">
                 {tr("Load")} {startupName} {tr("in every drawing")}
                 {!props.startupActive
-                  ? <span className="prop-hint"> (enable Preview features in Settings first)</span>
-                  : !inStartup && ranCode !== buf.code && <span className="prop-hint"> (run the edited code first)</span>}
+                  ? <span className="prop-hint"> {tr('(enable Preview features in Settings first)')}</span>
+                  : !inStartup && ranCode !== buf.code && <span className="prop-hint"> {tr('(run the edited code first)')}</span>}
               </span>
             </label>
           </div>
@@ -983,11 +997,11 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
         {startupMsg && lang === 'lisp' && <div role="status" className="prop-hint script-startup-status">{startupMsg}</div>}
         {lang === 'lisp' && startupNames.length > 0 && (
           <details className="script-details">
-            <summary>{props.startupActive ? 'Loaded in every drawing' : 'Startup files (Preview features off)'} ({startupNames.length})</summary>
+            <summary>{props.startupActive ? tr('Loaded in every drawing') : tr('Startup files (Preview features off)')} ({startupNames.length})</summary>
             {startupNames.map((n) => (
               <div key={n} className="mini-row" style={{ justifyContent: 'space-between' }}>
                 <span className="script-startup-name">{n}</span>
-                <button type="button" className="mini-btn" aria-label={`Stop loading ${n}`} onClick={() => removeStartup(n)}>
+                <button type="button" className="mini-btn" aria-label={trFmt('Stop loading {name}', { name: n })} onClick={() => removeStartup(n)}>
                   ×
                 </button>
               </div>

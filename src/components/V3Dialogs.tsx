@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AliasEditor } from './AliasEditor';
+import { historyLine, historyLineCount } from '@core/historyMessage';
 import { ToleranceBuilder } from './ToleranceBuilder';
 import { NumberInput } from './NumberInput';
 import { stashDialogDraft, useDialogDraft } from './dialogDrafts';
@@ -271,7 +272,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
             onAssignToSelection={(st) => {
               const sel = new Set(selectedIds);
               onCommitDoc((d) => ({ ...d, entities: d.entities.map((e) => (sel.has(e.id) ? { ...e, sectionStyleId: st.id } : e)) }), true);
-              onLog([`SECTIONSTYLE: Assigned "${st.name}" to ${sel.size} object(s).`]);
+              onLog([historyLineCount(sel.size, 'SECTIONSTYLE: Assigned "{style}" to 1 object.', 'SECTIONSTYLE: Assigned "{style}" to {count} objects.', { style: st.name })]);
               onSelectIds(sel);
               onClose();
             }}
@@ -304,7 +305,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
               onClick={() => {
                 const st: TextStyle = { name: tsName.trim() || 'Style1', fontFamily: tsFont, height: 0, widthFactor: tsWf, obliqueDeg: tsObl, bold: false, italic: false, ...(tsStroke !== 'none' ? { strokeFont: tsStroke } : {}) };
                 onCommitDoc((d) => applyTextStyleToDoc(d, st, true), true);
-                onLog([`STYLE: Saved & activated Text Style "${st.name}".`]);
+                onLog([historyLine('STYLE: Saved & activated Text Style "{style}".', { style: st.name })]);
               }}
             >
               {__tr("Save & Set Current Text Style")}
@@ -329,7 +330,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                             : e,
                         ),
                       }), true);
-                      onLog([`STYLE: Applied "${s.name}" to ${ids.size} existing text object(s).`]);
+                      onLog([historyLineCount(ids.size, 'STYLE: Applied "{style}" to 1 existing text object.', 'STYLE: Applied "{style}" to {count} existing text objects.', { style: s.name })]);
                       setApplyMsg(`Applied "${s.name}" to ${ids.size} text object(s). Ctrl+Z undoes it.`);
                     }}
                   >
@@ -416,7 +417,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                   altSuffix: 'in',
                 };
                 onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true);
-                onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
+                onLog([historyLine('DIMSTYLE: Saved & activated "{style}".', { style: nextStyle.name })]);
               }}
             >
               {__tr("Save & Set Current DimStyle")}
@@ -437,7 +438,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                         ...(d.dimStyles?.some((x) => x.name === ds.name) ? d : upsertDimStyle(d, ds, false)),
                         entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name } : e)),
                       }), true);
-                      onLog([`DIMSTYLE: Applied "${ds.name}" to ${ids.size} existing dimension(s).`]);
+                      onLog([historyLineCount(ids.size, 'DIMSTYLE: Applied "{style}" to 1 existing dimension.', 'DIMSTYLE: Applied "{style}" to {count} existing dimensions.', { style: ds.name })]);
                       onClose();
                     }}
                   >
@@ -449,7 +450,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     style={{ flex: '0 0 auto' }}
                     onClick={() => {
                       onCommitDoc((d) => setCurrentDimStyle(d, ds), true);
-                      onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
+                      onLog([historyLine('DIMSTYLE: Active dimension style set to "{style}".', { style: ds.name })]);
                     }}
                   >
                     {doc.dimStyle.name === ds.name ? 'Active' : 'Set Current'}
@@ -476,7 +477,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                 onClick={() => {
                   onCommitDoc((d) => saveLayerState(d, lsName.trim() || 'State'), true);
                   setLsName(`State_${layerStates.length + 2}`);
-                  onLog([`LAYERSTATE: Saved snapshot "${lsName}".`]);
+                  onLog([historyLine('LAYERSTATE: Saved snapshot "{name}".', { name: lsName })]);
                 }}
               >
                 {tr('+ Save snapshot', '+ Gem øjebliksbillede')}
@@ -494,7 +495,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                     style={{ flex: '0 0 auto' }}
                     onClick={() => {
                       onCommitDoc((d) => restoreLayerState(d, ls.id), true);
-                      onLog([`LAYERSTATE: Restored "${ls.name}".`]);
+                      onLog([historyLine('LAYERSTATE: Restored "{name}".', { name: ls.name })]);
                     }}
                   >
                     {tr('Restore', 'Gendan')}
@@ -545,7 +546,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                       }),
                       true,
                     );
-                    onLog([`STB: Saved named plot style "${cleanName}" (${stbOut}, ${stbLw} mm, ${stbScreen}% screen).`]);
+                    onLog([historyLine('STB: Saved named plot style "{name}" ({color}, {lw} mm, {screen}% screen).', { name: cleanName, color: stbOut, lw: stbLw, screen: stbScreen })]);
                   }}
                 >
                   {tr('+ Add / update named style (.STB)', '+ Tilføj/opdatér navngiven stil (.STB)')}
@@ -561,7 +562,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                   onClick={() => {
                     const entry: PlotStyleEntry = { sourceColor: ctbSrc, outputColor: ctbOut, lineweightMm: ctbLw, screening: ctbScreen };
                     onCommitDoc((d) => ({ ...d, ctbTable: [...(d.ctbTable ?? []).filter((e) => e.sourceColor !== ctbSrc), entry] }), true);
-                    onLog([`CTB: Mapped ${ctbSrc} -> ${ctbOut} (${ctbLw} mm, ${ctbScreen}% screen).`]);
+                    onLog([historyLine('CTB: Mapped {from} -> {to} ({lw} mm, {screen}% screen).', { from: ctbSrc, to: ctbOut, lw: ctbLw, screen: ctbScreen })]);
                   }}
                 >
                   {tr('+ Add pen rule (.CTB)', '+ Tilføj penneregel (.CTB)')}
@@ -583,7 +584,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                       const bytes = new Uint8Array(await f.arrayBuffer());
                       const parsed = parseAutoCadPlotStyleFile(bytes, f.name);
                       if (parsed.warnings.length > 0) {
-                        onLog(parsed.warnings.map((w) => `PLOTSTYLE warning: ${w}`));
+                        onLog(parsed.warnings.map((w) => historyLine('PLOTSTYLE warning: {warning}', { warning: w })));
                       }
                       if (parsed.kind === 'stb') {
                         if (parsed.stbTable.length === 0) return;
@@ -596,7 +597,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                           }),
                           true,
                         );
-                        onLog([`PLOTSTYLE: Imported ${parsed.stbTable.length} named STB style(s) from "${f.name}".`]);
+                        onLog([historyLineCount(parsed.stbTable.length, 'PLOTSTYLE: Imported 1 named STB style from "{file}".', 'PLOTSTYLE: Imported {count} named STB styles from "{file}".', { file: f.name })]);
                       } else {
                         if (parsed.ctbTable.length === 0) return;
                         onCommitDoc(
@@ -608,10 +609,10 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                           }),
                           true,
                         );
-                        onLog([`PLOTSTYLE: Imported ${parsed.ctbTable.length} CTB pen rule(s) from "${f.name}".`]);
+                        onLog([historyLineCount(parsed.ctbTable.length, 'PLOTSTYLE: Imported 1 CTB pen rule from "{file}".', 'PLOTSTYLE: Imported {count} CTB pen rules from "{file}".', { file: f.name })]);
                       }
                     } catch (err) {
-                      onLog([`PLOTSTYLE import failed: ${err instanceof Error ? err.message : String(err)}`]);
+                      onLog([historyLine('PLOTSTYLE import failed: {error}', { error: err instanceof Error ? err.message : String(err) })]);
                     } finally {
                       inputEl.value = '';
                     }
@@ -665,7 +666,7 @@ const StylesModal: React.FC<V3DialogsProps> = ({ initialTab, doc, selectedIds, o
                         }),
                         true,
                       );
-                      onLog([`PLOTSTYLE: Switched active plot style mode to ${mode.toUpperCase()}.`]);
+                      onLog([historyLine('PLOTSTYLE: Switched active plot style mode to {mode}.', { mode: mode.toUpperCase() })]);
                     }}
                   >
                     {mode === 'ctb' ? tr('CTB · by colour', 'CTB · efter farve') : tr('STB · named styles', 'STB · navngivne stile')}
@@ -810,7 +811,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     title={tr("Make it a normal block in this drawing and merge its layers into yours (XBIND › Insert)")}
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'insert'), true);
-                      onLog([`XBIND: Inserted Xref "${xr.name}" as a block, layers merged (clipping kept).`]);
+                      onLog([historyLine('XBIND: Inserted Xref "{name}" as a block, layers merged (clipping kept).', { name: xr.name })]);
                     }}
                   >
                     {tr("Insert")}
@@ -821,7 +822,7 @@ const XrefModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog,
                     title={`Make it a block but keep its layers apart as "${xr.name}$0$LAYER" (XBIND › Bind)`}
                     onClick={() => {
                       onCommitDoc((d) => bindXrefIntoDocument(d, xr.id, 'bind'), true);
-                      onLog([`XBIND: Bound Xref "${xr.name}" as a block, layers kept as "${xr.name}$0$<layer>" (clipping kept).`]);
+                      onLog([historyLine('XBIND: Bound Xref "{name}" as a block, layers kept as "{name}$0$<layer>" (clipping kept).', { name: xr.name })]);
                     }}
                   >
                     {tr("Bind")}
@@ -903,7 +904,7 @@ const SpellModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
       }),
       true,
     );
-    onLog([`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${ids.size} object(s).`]);
+    onLog([historyLineCount(ids.size, 'SPELL: Replaced "{word}" with "{fixed}" in 1 object.', 'SPELL: Replaced "{word}" with "{fixed}" in {count} objects.', { word: group[0].word, fixed })]);
   };
 
   return (
@@ -1084,7 +1085,7 @@ const FieldModal: React.FC<V3DialogsProps> = ({ doc, onClose, onCommitDoc, onLog
               return;
             }
             onCommitDoc((d) => ({ ...d, entities: [...d.entities, ent] }), true);
-            onLog([`FIELD: Placed dynamic field "${preview}" at the view centre.`]);
+            onLog([historyLine('FIELD: Placed dynamic field "{field}" at the view centre.', { field: preview })]);
             onClose();
           }}
           title={tr("Close the dialog and place the field text on the canvas (ghost preview + OSNAP)")}

@@ -61,7 +61,7 @@
         "heading": "Confira o arquivo",
         "paragraphs": [
           "Aguarde o download terminar. Procure o arquivo <code>.f2d</code> na pasta que você escolheu ou em Downloads.",
-          "Se aparecer a pergunta <strong>O download foi concluído?</strong>, clique em <strong>Download verificado</strong> somente depois de encontrar o arquivo. Se não tiver certeza, escolha <strong>Não verificado</strong> e mantenha o desenho aberto."
+          "Se aparecer a pergunta <strong>O download foi concluído?</strong>, clique em <strong>Download verificado</strong> somente depois de encontrar o arquivo. Se não tiver certeza, escolha <strong>Ainda não</strong> e mantenha o desenho aberto."
         ]
       }
     ],
@@ -125,7 +125,7 @@
     },
     {
       "question": "Quais dados esta página coleta?",
-      "answer": "<p>Salvamos sua preferência de cookies. Se você permitir, medimos as visitas a esta página e os cliques em “Abrir no navegador”, no download e nos links dos vídeos. Seus desenhos não entram nessas estatísticas. Os links do YouTube abrem em outro site.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (em inglês)</a>"
+      "answer": "<p>Salvamos sua preferência de cookies. Se você permitir, medimos as visitas a esta página e os cliques em “Abrir no navegador”, no download e nos links dos vídeos. O servidor deduz o país sem guardar seu endereço IP. Seus desenhos não entram nessas estatísticas. Os links do YouTube abrem em outro site.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (em inglês)</a>"
     }
   ],
   "footer": {
@@ -151,7 +151,7 @@
     "necessaryDesc": "Salva sua preferência de cookies (d2d_consent).",
     "necessaryBadge": "Sempre ativo",
     "analyticsTitle": "Estatísticas",
-    "analyticsDesc": "Medimos as visitas, o domínio do site de origem e os cliques. O cookie de sessão (d2d_sid) vale por 30 minutos. Sem anúncios e sem rastreamento entre sites.",
+    "analyticsDesc": "Medimos as visitas com idioma e tamanho de tela, o domínio do site de origem e os cliques. O servidor deduz o país sem guardar seu endereço IP. O cookie de sessão (d2d_sid) vale por 30 minutos. Sem anúncios e sem rastreamento entre sites.",
     "saveBtn": "Salvar preferências",
     "closeAria": "Fechar configurações de cookies"
   }

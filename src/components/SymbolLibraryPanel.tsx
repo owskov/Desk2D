@@ -24,6 +24,7 @@ import {
   StandardPartKind,
 } from '@niche/index';
 import { SymbolSvgPreview } from './SymbolPreview';
+import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 
 /**
@@ -34,6 +35,9 @@ import { useUiI18n } from './UiLanguageContext';
  */
 
 type CatKey = 'Recent' | 'Favorites' | 'All' | ExpandedSymbolCategory | 'ISOParts';
+
+/** Catalog context of this panel's own texts (#327). */
+const TF = 'tekstfejl';
 
 const CATEGORY_TABS: Array<{ key: CatKey; label: string }> = [
   { key: 'Recent', label: 'Recent' },
@@ -311,7 +315,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   const showIsoBar = (cat === 'ISOParts' || cat === 'Mechanical' || (cat === 'All' && hasQuery)) && isoTiles.length > 0;
   const hasMetric = isoSearch.items.some((i) => i.isMetricFastener);
   const preferredStdPartKind: StandardPartKind | undefined = isoSearch.items.length === 1 ? isoSearch.items[0].kind : undefined;
-  const catLabel = CATEGORY_TABS.find((c) => c.key === cat)?.label ?? cat;
+  const catLabel = tr(CATEGORY_TABS.find((c) => c.key === cat)?.label ?? cat, TF);
 
   return (
     <div className={`symlib${docked ? ' symlib-docked' : ''}`} data-testid="symbol-library">
@@ -339,7 +343,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
             className={`symlib-cat${cat === c.key ? ' active' : ''}`}
             onClick={() => setCat(c.key)}
           >
-            {tr(c.label, 'symbolCategory')}
+            {tr(c.label, TF)}
             <span className="symlib-cat-count">{counts[c.key] ?? 0}</span>
           </button>
         ))}
@@ -431,10 +435,11 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
         <div className="symlib-empty" data-testid="symbol-empty-state">
           <span>
             {cat === 'Recent'
-              ? 'Symbols you place show up here.'
+              ? tr('Symbols you place show up here.', TF)
               : cat === 'Favorites'
-                ? 'Star ☆ a symbol to keep it here.'
-                : `No symbols${cat !== 'All' ? ` in ${catLabel}` : ''}${hasQuery ? ` for "${query.trim()}"` : ''}.`}
+                ? tr('Star ☆ a symbol to keep it here.', TF)
+                : formatUi(tr(cat !== 'All' ? (hasQuery ? 'No symbols in {category} for "{query}".' : 'No symbols in {category}.') : (hasQuery ? 'No symbols for "{query}".' : 'No symbols.'), TF),
+                  { category: catLabel, query: query.trim() })}
           </span>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {cat !== 'All' && (
@@ -450,7 +455,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
           </div>
         </div>
       ) : (
-        <div className="symlib-grid" data-testid="symbol-grid" role="list" aria-label={`${catLabel} symbols`}>
+        <div className="symlib-grid" data-testid="symbol-grid" role="list" aria-label={formatUi(tr('{category} symbols', TF), { category: catLabel })}>
           {shown.map((t) => {
             const isActive = Boolean(activeBlockName) && t.block.name === activeBlockName;
             const starred = favorites.includes(t.id);
@@ -604,10 +609,10 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
             type="button"
             className="mini-btn"
             data-testid={`symbol-palette-tool-${t.cmd.toLowerCase()}`}
-            title={tr(t.title)}
+            title={tr(t.title, TF)}
             onClick={() => onRunCommand(t.cmd)}
           >
-            {tr(t.label)}
+            {tr(t.label, TF)}
           </button>
         ))}
       </div>

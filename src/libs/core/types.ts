@@ -29,6 +29,8 @@ export interface Layer {
   sourceTrueColor?: string;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight: number; // in mm e.g. 0.25
+  /** The source DWG layer's lineweight was Default (shown as 0.25 mm). A DWG save keeps Default while it stays 0.25. */
+  lineweightDefault?: true;
   visible: boolean;
   frozen: boolean;
   locked: boolean;

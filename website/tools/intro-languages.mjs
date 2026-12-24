@@ -33,3 +33,22 @@ function loadIntroLanguages() {
 }
 
 export const INTRO_LANGUAGES = Object.freeze(loadIntroLanguages());
+
+// Every language of the site, in menu order: the two full sites first, then the introduction pages.
+// The top-bar language menu and the footer language list on every page are built from this one list.
+export const SITE_LANGUAGES = Object.freeze([
+  Object.freeze({ path: '', full: true, htmlLang: 'en', hreflang: 'en', code: 'EN', nativeName: 'English', track: 'en' }),
+  Object.freeze({ path: 'da', full: true, htmlLang: 'da', hreflang: 'da', code: 'DA', nativeName: 'Dansk', track: 'da' }),
+  ...INTRO_LANGUAGES.map((l) => Object.freeze({
+    path: l.path, full: false, htmlLang: l.htmlLang, hreflang: l.hreflang, code: l.code, nativeName: l.nativeName, track: l.track,
+  })),
+]);
+
+// Where each language link points from a page. English and Danish have every page, so they keep the subpage
+// (slug); an introduction page exists only as a home page, so a subpage such as /cookies/ links to its home page.
+export function languageLinks(currentPath, slug = '') {
+  return SITE_LANGUAGES.map((l) => {
+    const base = l.path ? `/${l.path}/` : '/';
+    return { ...l, href: l.full && slug ? `${base}${slug}/` : base, current: l.path === currentPath };
+  });
+}

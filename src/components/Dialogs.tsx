@@ -44,6 +44,7 @@ import {
   FileAssociationStatusResponse,
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
+  getFeatureGroupLabel,
   getPreExportCheck,
   isPreExportIssue,
   getRibbonTabLabel,
@@ -76,6 +77,7 @@ import {
   TableEntity,
   tUi,
   trBi,
+  trUi,
   updateAssociativeArray,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -94,6 +96,7 @@ import type { StandardPartKind } from '@niche/index';
 import { FeedbackDialog } from './FeedbackDialog';
 import { interceptFeedbackDismiss } from './feedbackDismissGuard';
 import { SuperHatchDialog } from './SuperHatchDialog';
+import { FingerBoxDialog } from './FingerBoxDialog';
 import type { SuperHatchOptions } from '@core/index';
 import { PackageExportDialog } from './PackageExportDialog';
 import { PdfExportButton } from './PdfExportButton';
@@ -124,6 +127,7 @@ export type ActiveDialog =
   | 'engrave'
   | 'splitParts'
   | 'laserClean'
+  | 'fingerBox'
   | 'aiToLaser'
   | 'array'
   | 'block'
@@ -144,6 +148,9 @@ export type ActiveDialog =
   | 'package'
   | 'update'
   | V3DialogName;
+
+/** Every dialog except Save As, which only opens with the tab it saves (App.tsx openSaveAsFor, #176). */
+export type ModalDialog = Exclude<ActiveDialog, 'saveAs'>;
 
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
@@ -564,7 +571,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
     >
       <div
         ref={cardRef}
-        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${docked ? ' modal-docked' : ''}`}
+        className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
         aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : undefined}
@@ -593,6 +600,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             }
           />
         )}
+        {dialog === 'fingerBox' && <FingerBoxDialog doc={doc} onClose={onClose} onStartPlaceEntities={props.onStartPlaceEntities} />}
         {dialog === 'array' && (
           <ArrayModal
             doc={doc}
@@ -1870,10 +1878,10 @@ const HatchModal: React.FC<{
                 <option value="cylindrical">{tr("Cylindrical")}</option>
               </select>
             </label>
-            <label>{tr("Angle (°)")}<input type="number" step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} /></label>
+            <label>{tr("Angle (°)")}<NumberInput step={15} value={gAngle} onChange={(e) => setGAngle(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGAngle(0)} /></label>
             <label>{tr("Colour 1")}<input type="color" value={gColor1} onChange={(e) => setGColor1(e.target.value)} /></label>
             <label>{tr("Colour 2")}<input type="color" value={gColor2} onChange={(e) => setGColor2(e.target.value)} /></label>
-            <label>{tr("Opacity (%)")}<input type="number" min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} /></label>
+            <label>{tr("Opacity (%)")}<NumberInput min={5} max={100} step={5} value={gOpacity} onChange={(e) => setGOpacity(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setGOpacity(0)} /></label>
           </div>
         </div>
       )}
@@ -2782,7 +2790,7 @@ const UnitsModal: React.FC<{
                   return (
                     <tr key={spec.id}>
                       <td>
-                        <strong>{spec.label}</strong>
+                        <strong>{getFeatureGroupLabel(spec, uiLang)}</strong>
                       </td>
                       <td>
                         {spec.tier === 'core' ? (
@@ -3957,7 +3965,8 @@ const TableModal: React.FC<{
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    uiLang === 'da' ? ['POS.', 'BESKRIVELSE', 'ANTAL'] : ['ITEM', 'DESCRIPTION', 'QTY'],
+    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],
