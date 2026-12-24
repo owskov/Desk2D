@@ -2,8 +2,8 @@
 // One slug per channel/video so Cloudflare's cookie-free per-path request counts show
 // which channel brings visitors. Destinations are same-origin paths only (no open redirect).
 // Add a slug here, then share https://desk2d.com/go/<slug>.
-// Chinese (/zh/) variants of the YouTube slugs are derived below, so they are not listed here.
-const LISTED_TARGETS = {
+// Unlisted YouTube video slugs are handled by youtubeLanguageTarget() below.
+export const CAMPAIGN_TARGETS = Object.freeze({
   // YouTube (English descriptions -> /, Danish descriptions -> /da/)
   'yt': '/',
   'yt-da': '/da/',
@@ -236,26 +236,19 @@ const LISTED_TARGETS = {
   'github': '/',
   // Bilibili (Chinese): short, easy-to-type link for video descriptions
   'bili': '/zh/',
-};
+});
 
-// Every listed YouTube slug (yt, yt-*, including shorts and -pin) except the Danish (-da)
-// ones and the excluded test probe also exists as <slug>-zh -> /zh/ for the Chinese videos.
-// Only slugs derived from the list above exist; any other *-zh slug stays unknown.
-const ZH_TARGET = '/zh/';
-const isZhSource = (slug) =>
-  /^yt(?:-|$)/.test(slug) && !slug.endsWith('-da') && !slug.startsWith('yt-test-probe');
+// Unlisted YouTube video slugs (yt-<words>, e.g. a new video) still reach the page in the
+// description's language: ...-da -> /da/, ...-zh -> /zh/. Any other unlisted slug returns null
+// and the caller falls back to the home page. Only these fixed targets are ever returned; the
+// test probe stays out so it gets no Danish or Chinese variant by rule.
+const YOUTUBE_VIDEO_SLUG_RE = /^yt(?:-[a-z0-9]+)+$/;
+const YOUTUBE_SLUG_MAX_LENGTH = 80;
 
-function withChineseYouTubeSlugs(listed) {
-  const all = { ...listed };
-  for (const slug of Object.keys(listed)) {
-    if (!isZhSource(slug)) continue;
-    const zh = `${slug}-zh`;
-    if (Object.prototype.hasOwnProperty.call(listed, zh)) {
-      throw new Error(`go/targets: ${zh} is derived and must not be listed`);
-    }
-    all[zh] = ZH_TARGET;
-  }
-  return all;
+export function youtubeLanguageTarget(slug) {
+  if (slug.length > YOUTUBE_SLUG_MAX_LENGTH || !YOUTUBE_VIDEO_SLUG_RE.test(slug)) return null;
+  if (slug.startsWith('yt-test-probe')) return null;
+  if (slug.endsWith('-da')) return '/da/';
+  if (slug.endsWith('-zh')) return '/zh/';
+  return null;
 }
-
-export const CAMPAIGN_TARGETS = Object.freeze(withChineseYouTubeSlugs(LISTED_TARGETS));

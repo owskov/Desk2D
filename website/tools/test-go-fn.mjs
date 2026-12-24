@@ -3,7 +3,7 @@
 // Verifies same-site 302s, zero cookies, no-store headers, open-redirect resistance and method checks.
 import assert from 'node:assert/strict';
 import { onRequest, resolveCampaignTarget } from '../functions/go/[slug].js';
-import { CAMPAIGN_TARGETS } from '../functions/go/targets.js';
+import { CAMPAIGN_TARGETS, youtubeLanguageTarget } from '../functions/go/targets.js';
 
 const call = (slug, method = 'GET') =>
   onRequest({ request: new Request(`https://desk2d.com/go/${slug}`, { method }), params: { slug } });
@@ -39,27 +39,42 @@ assert.equal(resolveCampaignTarget('x', { x: 'https://evil.example/' }), null);
 assert.equal(resolveCampaignTarget('x', { x: '//evil.example/' }), null);
 assert.equal(resolveCampaignTarget('x', { x: '/../etc' }), null);
 
-// 5) Chinese videos: every listed YouTube slug (also shorts and -pin, not -da) has <slug>-zh -> /zh/
+// 5) Video slugs in Danish and Chinese descriptions reach the page in that language, listed or not
 {
-  const zhSlugs = Object.keys(CAMPAIGN_TARGETS).filter((slug) => slug.endsWith('-zh'));
-  const youtubeSources = Object.keys(CAMPAIGN_TARGETS).filter((slug) =>
-    /^yt(?:-|$)/.test(slug) && !slug.endsWith('-zh') && !slug.endsWith('-da') && !slug.startsWith('yt-test-probe'));
-  assert.ok(youtubeSources.length > 100, 'expected the full YouTube slug list');
-  for (const slug of youtubeSources) {
+  const listedYouTube = Object.keys(CAMPAIGN_TARGETS).filter((slug) =>
+    /^yt(?:-|$)/.test(slug) && !slug.endsWith('-da') && !slug.startsWith('yt-test-probe'));
+  assert.ok(listedYouTube.length > 100, 'expected the full YouTube slug list');
+  for (const slug of listedYouTube) {
     assert.equal(resolveCampaignTarget(`${slug}-zh`), '/zh/', `${slug}-zh must lead to /zh/`);
   }
-  assert.equal(zhSlugs.length, youtubeSources.length, 'only listed YouTube slugs get a -zh variant');
-  for (const slug of ['yt-zh', 'yt-tour-zh', 'yt-shorts-zh', 'yt-gasket-pin-zh', 'yt-cardboardplasma-zh', 'yt-channel-zh']) {
+  // Synthetic video names that are not listed in targets.js
+  for (const [slug, dest] of Object.entries({
+    'yt-example-command-guide-da': '/da/',
+    'yt-example-command-guide-zh': '/zh/',
+    'yt-sample2-da': '/da/',
+    'yt-sample2-zh': '/zh/',
+    'yt-tour-zh': '/zh/', 'yt-shorts-zh': '/zh/', 'yt-gasket-pin-zh': '/zh/', 'yt-zh': '/zh/',
+  })) {
     const res = call(slug);
     assert.equal(res.status, 302);
-    assert.equal(res.headers.get('Location'), '/zh/', `${slug} must redirect to /zh/`);
+    assert.equal(res.headers.get('Location'), dest, `${slug} must redirect to ${dest}`);
     assert.equal(res.headers.get('Set-Cookie'), null);
   }
-  // Danish slugs, the excluded test probe, non-YouTube channels and unknown slugs get no -zh variant
-  for (const slug of ['yt-da-zh', 'yt-tour-da-zh', 'yt-test-probe-zh', 'fb-zh', 'ext-lightburn-zh', 'github-zh', 'yt-unknown-zh', 'yt-tour-zh-zh']) {
+  assert.equal(call('YT-Sample2-ZH').headers.get('Location'), '/zh/');
+  // Anything else unlisted keeps falling back to the home page
+  for (const slug of [
+    'yt-example-command-guide', 'yt-sample2-en', 'yt-test-probe-zh', 'yt-test-probe-x-da',
+    'yt--da', 'yt-sample-', 'yt-da-', 'ytx-sample-da', 'yt_sample-da', 'fb-zh', 'ext-lightburn-zh',
+    'github-zh', 'yt-sample-zh/../', `yt-${'a'.repeat(80)}-da`,
+  ]) {
     assert.equal(resolveCampaignTarget(slug), null, `expected no target for ${slug}`);
     assert.equal(call(slug).headers.get('Location'), '/', `${slug} must behave like any unknown slug`);
   }
+  assert.equal(resolveCampaignTarget(`yt-${'a'.repeat(71)}-da`), '/da/', '80 characters is the limit');
+  // Only the fixed language pages come from the rule, never anything from the address
+  assert.deepEqual(new Set([
+    youtubeLanguageTarget('yt-a-da'), youtubeLanguageTarget('yt-a-zh'), youtubeLanguageTarget('yt-a'),
+  ]), new Set(['/da/', '/zh/', null]));
 }
 
 // 6) Bilibili: one short link to the Chinese page
@@ -80,9 +95,12 @@ for (const [slug, dest] of Object.entries({
   assert.equal(call(slug).headers.get('Location'), dest, `${slug} must still lead to ${dest}`);
 }
 for (const [slug, dest] of Object.entries(CAMPAIGN_TARGETS)) {
-  if (slug.endsWith('-zh') || slug === 'bili') continue;
+  if (slug === 'bili') continue;
   assert.notEqual(dest, '/zh/', `${slug} is not a Chinese link`);
 }
+// A listed slug keeps its own target even when it looks like a language variant
+assert.equal(resolveCampaignTarget('yt-app-da'), '/app/');
+assert.equal(resolveCampaignTarget('yt-test-probe-da'), '/da/');
 
 // 8) Other methods are refused
 {

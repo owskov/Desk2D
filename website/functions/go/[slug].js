@@ -2,7 +2,7 @@
 // Cookie-free, tracking-free 302 campaign redirect to a same-site landing page (targets.js).
 // No query parameters, cookies or identifiers are added: Cloudflare's aggregate per-path
 // request counts are the only measurement.
-import { CAMPAIGN_TARGETS } from './targets.js';
+import { CAMPAIGN_TARGETS, youtubeLanguageTarget } from './targets.js';
 
 const SLUG_RE = /^[a-z0-9-]+$/;
 const SAME_SITE_PATH_RE = /^\/(?!\/)[A-Za-z0-9/_.-]*$/;
@@ -10,8 +10,9 @@ const SAME_SITE_PATH_RE = /^\/(?!\/)[A-Za-z0-9/_.-]*$/;
 export function resolveCampaignTarget(rawSlug, targets = CAMPAIGN_TARGETS) {
   const slug = String(rawSlug || '').trim().toLowerCase();
   if (!slug || !SLUG_RE.test(slug)) return null;
-  if (!Object.prototype.hasOwnProperty.call(targets, slug)) return null;
-  const dest = targets[slug];
+  const dest = Object.prototype.hasOwnProperty.call(targets, slug)
+    ? targets[slug]
+    : youtubeLanguageTarget(slug);
   if (typeof dest !== 'string' || !SAME_SITE_PATH_RE.test(dest) || dest.includes('..')) return null;
   return dest;
 }
