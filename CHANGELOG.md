@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Saving as DWG keeps linear, aligned, angular, radius, diameter and ordinate dimensions as real dimensions. Desk2D, AutoCAD and other CAD programs open them as dimensions you can edit, instead of loose lines and text. Arc length and jogged dimensions, and dimensions with breaks or an inspection frame, still become loose lines in DWG, and the save notice now names them.
+
 ### Fixed
 
 - Opening a DWG no longer turns X ordinate dimensions into Y ordinates. Before, an X ordinate showed the wrong value, for example "Y=0" instead of "X=100", and saving kept the wrong axis. All earlier versions were affected. Open the original DWG again to get the correct dimensions.

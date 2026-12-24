@@ -24,7 +24,8 @@ function loweredParts(note: string): Lowered[] | null {
 }
 
 /** Object types named in the notice. Anything else is counted as "other objects". */
-const LOWERED_NAMES = new Set(['dimension', 'hatch', 'leader', 'table', 'spline']);
+const LOWERED_NAMES = new Set(['dimension', 'arclengthdimension', 'joggeddimension', 'brokendimension', 'inspectiondimension',
+  'hatch', 'leader', 'table', 'spline']);
 
 /** `3 dimensions and 1 hatch`, each type once, the named types first. */
 function loweredList(items: readonly Lowered[], lang: AppLanguage) {

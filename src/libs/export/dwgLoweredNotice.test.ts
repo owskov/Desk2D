@@ -7,15 +7,18 @@ import { parseDwg } from '@dwg/reader';
 import { copyWarning, hasLoweredObjects, loweredNote, saveDetail } from './saveNotice';
 import { editableCopyFormats, serializeDrawingDwg } from './drawingDwg';
 
-/** gem-dwg-maal-besked-01: a DWG save that turns dimensions into loose lines says so on screen and offers a way on. */
+/**
+ * A DWG save that turns objects into loose lines says so on screen and offers a way on. Linear, aligned, angular,
+ * radius, diameter and ordinate dimensions are native DWG dimensions; an arc-length dimension still becomes lines.
+ */
 
 function drawing(extra: (base: ReturnType<typeof makeBaseProps>) => CadEntity[] = () => []): CadDocument {
   const doc = createBlankDocument();
   const base = makeBaseProps(doc);
   doc.entities = [
     { ...base, id: 'edge', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
-    { ...base, id: 'dim', layer: 'DIMENSIONS', type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
-      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -15 } },
+    { ...base, id: 'dim', layer: 'DIMENSIONS', type: 'dimension', dimType: 'arcLength',
+      p1: { x: 0, y: 0 }, p2: { x: 25, y: 0 }, p3: { x: 0, y: 25 }, textPos: { x: 30, y: 30 } },
     ...extra(base),
   ] as CadEntity[];
   return doc;
@@ -26,42 +29,44 @@ const copy = (doc: CadDocument, fileName = 'Drawing1.dwg') => ({ fileName, notic
 describe('DWG save of dimensions', () => {
   beforeAll(async () => { await Promise.all(SUPPORTED_APP_LANGUAGES.map(loadAppLanguage)); });
 
-  it('counts the objects written as loose geometry without changing the DWG geometry', async () => {
-    const doc = drawing();
+  it('counts only the dimensions written as loose geometry; the others stay dimensions', async () => {
+    const doc = drawing(base => [
+      { ...base, id: 'lin', type: 'dimension', dimType: 'linear', linearDir: 'horizontal',
+        p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -15 } },
+    ] as CadEntity[]);
     const { bytes, notices } = serializeDrawingDwg(doc);
-    expect(notices).toContain('Converted to plain geometry (dimension × 1)');
-    // Same file as before this change: the dimension is still written as lines, fills and its text (K3: 2 → 7 objects).
+    expect(notices).toContain('Converted to plain geometry (arcLengthDimension × 1)');
     const back = (await parseDwg(bytes, 'Drawing1.dwg')).doc.entities;
-    expect(back.filter(e => e.type === 'dimension')).toHaveLength(0);
-    expect(back).toHaveLength(7);
-    expect(back.find(e => e.type === 'text')).toMatchObject({ text: '100.00' });
+    expect(back.filter(e => e.type === 'dimension')).toMatchObject([{ dimType: 'linear', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } }]);
+    // The arc-length dimension: its arc, extension lines, arrows and text, as before.
+    expect(back.find(e => e.type === 'text')).toMatchObject({ text: '⌒39.27' });
   });
 
   it('says on screen, in English and Danish, that the dimension can no longer be edited, and how to keep it', () => {
     const en = copyWarning([copy(drawing())], 'en');
-    expect(en).toContain('Drawing1.dwg: 1 dimension was saved as loose lines and can no longer be edited in the DWG file.');
+    expect(en).toContain('Drawing1.dwg: 1 arc length dimension was saved as loose lines and can no longer be edited in the DWG file.');
     expect(en).toContain('Save as .f2d to keep it editable.');
     expect(en).not.toContain('Content was changed or omitted');
     expect(en).not.toContain('Also save as .f2d to retain Desk2D data.');
     // The palette sentence for the DIMENSIONS layer stays, after the dimension sentence.
-    expect(en.indexOf('1 dimension')).toBeLessThan(en.indexOf('palette'));
+    expect(en.indexOf('1 arc length dimension')).toBeLessThan(en.indexOf('palette'));
     const da = copyWarning([copy(drawing())], 'da');
-    expect(da).toContain('Drawing1.dwg: 1 mål er gemt som løse streger og kan ikke længere redigeres i DWG-filen.');
+    expect(da).toContain('Drawing1.dwg: 1 buelængdemål er gemt som løse streger og kan ikke længere redigeres i DWG-filen.');
     expect(da).toContain('Gem som .f2d, så det stadig kan redigeres.');
     expect(da).not.toContain('Indhold er ændret');
   });
 
   it('counts several dimensions and other objects per kind', () => {
     const doc = drawing(base => [
-      { ...base, id: 'd2', type: 'dimension', dimType: 'aligned', p1: { x: 0, y: 0 }, p2: { x: 30, y: 40 }, textPos: { x: 10, y: 30 } },
-      { ...base, id: 'd3', type: 'dimension', dimType: 'radius', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 30, y: 10 } },
+      { ...base, id: 'd2', type: 'dimension', dimType: 'arcLength', p1: { x: 0, y: 0 }, p2: { x: 30, y: 0 }, p3: { x: 0, y: 30 }, textPos: { x: 35, y: 35 } },
+      { ...base, id: 'd3', type: 'dimension', dimType: 'arcLength', p1: { x: 0, y: 0 }, p2: { x: 40, y: 0 }, p3: { x: 0, y: 40 }, textPos: { x: 45, y: 45 } },
       { ...base, id: 'h', type: 'hatch', pattern: 'ANSI31', angle: 0, scale: 1,
         loops: [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]] },
     ] as CadEntity[]);
     const en = copyWarning([copy(doc)], 'en');
-    expect(en).toContain('Drawing1.dwg: 3 dimensions and 1 hatch were saved as loose lines');
+    expect(en).toContain('Drawing1.dwg: 3 arc length dimensions and 1 hatch were saved as loose lines');
     expect(en).toContain('Save as .f2d to keep them editable.');
-    expect(copyWarning([copy(doc)], 'da')).toContain('3 mål og 1 skravering er gemt som løse streger');
+    expect(copyWarning([copy(doc)], 'da')).toContain('3 buelængdemål og 1 skravering er gemt som løse streger');
   });
 
   it('names a type it has no word for as objects, and as other objects next to a named one', () => {
@@ -84,10 +89,10 @@ describe('DWG save of dimensions', () => {
     const doc = drawing();
     doc.customProperties = { material: 'steel' };
     const both = copyWarning([copy(doc)], 'en');
-    expect(both).toContain('1 dimension was saved as loose lines');
+    expect(both).toContain('1 arc length dimension was saved as loose lines');
     expect(both).toContain('Content was changed or omitted. See the command history.');
     const log = copyWarning([copy(drawing())], 'en', { log: true });
-    expect(log).not.toContain('1 dimension');
+    expect(log).not.toContain('1 arc length dimension');
     expect(saveDetail('Converted to plain geometry (dimension × 1)', 'en')).toBe('DWG · saved as loose lines, no longer editable: 1 dimension');
     expect(saveDetail('Converted to plain geometry (dimension × 1)', 'da')).toBe('DWG · gemt som løse streger, kan ikke længere redigeres: 1 mål');
   });
@@ -106,20 +111,36 @@ describe('DWG save of dimensions', () => {
 });
 
 describe('the way on after a lowered DWG save', () => {
-  it('offers .f2d and DXF when DXF keeps every object, and DXF really keeps the dimensions editable', () => {
-    const doc = drawing(base => [
-      { ...base, id: 'd2', type: 'dimension', dimType: 'aligned', p1: { x: 0, y: 0 }, p2: { x: 30, y: 40 }, textPos: { x: 10, y: 30 } },
-      { ...base, id: 'd3', type: 'dimension', dimType: 'radius', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 30, y: 10 } },
-      { ...base, id: 'd4', type: 'dimension', dimType: 'diameter', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 30, y: 10 } },
-      { ...base, id: 'd5', type: 'dimension', dimType: 'angular', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, p3: { x: 0, y: 20 }, textPos: { x: 15, y: 15 } },
-    ] as CadEntity[]);
+  it('offers .f2d and DXF when DXF keeps every object, and DXF really keeps the hatch editable', () => {
+    const doc = createBlankDocument();
+    doc.entities = [{ ...makeBaseProps(doc), id: 'h', type: 'hatch', pattern: 'ANSI31', angle: 0, scale: 1,
+      loops: [[{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }]] } as CadEntity];
     const { notices } = serializeDrawingDwg(doc);
     expect(hasLoweredObjects(notices)).toBe(true);
     expect(editableCopyFormats(doc, notices)).toEqual(['f2d', 'dxf']);
     const back = parseDxf(writeDxf(doc), 'Drawing1.dxf').entities;
-    expect(back.filter(e => e.type === 'dimension').map(e => e.type === 'dimension' && e.dimType))
-      .toEqual(['linear', 'aligned', 'radius', 'diameter', 'angular']);
-    expect(back.find(e => e.type === 'dimension' && e.dimType === 'linear')).toMatchObject({ p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } });
+    expect(back.filter(e => e.type === 'hatch')).toHaveLength(1);
+  });
+
+  it('offers only .f2d for an arc-length dimension, which DXF also writes as lines', () => {
+    const { notices } = serializeDrawingDwg(drawing());
+    expect(editableCopyFormats(drawing(), notices)).toEqual(['f2d']);
+  });
+
+  it('offers nothing for ordinary dimensions: DWG keeps them editable', () => {
+    const doc = createBlankDocument();
+    const base = makeBaseProps(doc);
+    doc.entities = [
+      { ...base, id: 'd1', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -15 } },
+      { ...base, id: 'd2', type: 'dimension', dimType: 'aligned', p1: { x: 0, y: 0 }, p2: { x: 30, y: 40 }, textPos: { x: 10, y: 30 } },
+      { ...base, id: 'd3', type: 'dimension', dimType: 'radius', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 30, y: 10 } },
+      { ...base, id: 'd4', type: 'dimension', dimType: 'diameter', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, textPos: { x: 30, y: 10 } },
+      { ...base, id: 'd5', type: 'dimension', dimType: 'angular', p1: { x: 0, y: 0 }, p2: { x: 20, y: 0 }, p3: { x: 0, y: 20 }, textPos: { x: 15, y: 15 } },
+      { ...base, id: 'd6', type: 'dimension', dimType: 'ordinate', ordinateAxis: 'x', p1: { x: 20, y: 0 }, p2: { x: 20, y: -20 }, textPos: { x: 20, y: -20 } },
+    ] as CadEntity[];
+    const { notices } = serializeDrawingDwg(doc);
+    expect(hasLoweredObjects(notices)).toBe(false);
+    expect(editableCopyFormats(doc, notices)).toEqual([]);
   });
 
   it('offers only .f2d when DXF would also simplify something', () => {
