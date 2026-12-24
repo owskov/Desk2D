@@ -12,6 +12,7 @@ import {
   translateEntity,
 } from './entityOps';
 import { computeQuickMeasure, extractDrawingData } from './analysisOps';
+import { offsetEntity } from './modifyOps';
 import { evaluateFieldText } from '../scripting/fieldsAndFormulas';
 import { measureArea } from '../agent/inspect';
 import { createOutlineRoomTag, createRoomAreaTag } from '../niche/nicheOps';
@@ -85,6 +86,23 @@ describe('AREA › Object', () => {
   it('a circle of two half arcs: π·10⁶ like CIRCLE', () => {
     const e = pline(ARC_AREA_FACIT.halfCircles.vertices);
     expect(areaObject(docWith(e), { x: 0, y: 1000 })).toContain('Area = 3141592.65 mm² | Perimeter = 6283.19 mm');
+  });
+
+  it('a closed polyline of only two arcs (circle r50, common in DXF) is a closed boundary: 7853.98', () => {
+    const e = pline([{ x: -50, y: 0, bulge: 1 }, { x: 50, y: 0, bulge: 1 }]);
+    expect(areaObject(docWith(e), { x: 0, y: 50 })).toContain('Area = 7853.98 mm² | Perimeter = 314.16 mm');
+  });
+
+  it('100 × 50 with a half circle r50 on top: 8926.99 / 357.08 in AREA and LIST, 10801.66 after OFFSET 5', () => {
+    const e = pline([{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50, bulge: 1 }, { x: 0, y: 50 }]);
+    const doc = docWith(e);
+    expect(areaObject(doc, { x: 50, y: 0 })).toContain('Area = 8926.99 mm² | Perimeter = 357.08 mm');
+    const list = formatEntityListReport(e, doc).join('\n');
+    expect(list).toContain('Area=8926.99');
+    expect(list).toContain('357.08');
+    const out = offsetEntity(e, 5, { x: 50, y: -100 })!;
+    expect(out.type).toBe('polyline');
+    expect(getEntityMetrics(out, docWith(out)).area!.toFixed(2)).toBe('10801.66');
   });
 
   it('ellipse: exact πab and the exact perimeter', () => {
