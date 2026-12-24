@@ -1,4 +1,5 @@
 import { trUi, UI_TRANSLATIONS, formatUi, type AppLanguage } from './i18n';
+import { catalogPrompt } from './commandPromptText';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -328,6 +329,8 @@ function fill(line: string, lang: AppLanguage): string | null {
     names.forEach((name, i) => { if (name && m[i + 1] !== undefined) values[name] = m[i + 1]; });
     // A reason the app knows (the redline import errors) is shown in the UI language too.
     if (values.error !== undefined) values.error = lookup(values.error, lang) ?? values.error;
+    // The XATTACH line ends with the placement prompt, in the UI language like the prompt itself (oversaet-prompter-rest).
+    if (values.prompt !== undefined) values.prompt = catalogPrompt(values.prompt, lang) ?? values.prompt;
     return lookup(key, lang, values);
   }
   return null;

@@ -369,7 +369,9 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     onPublishOutcome({
       cmd: 'FIND',
       summary:
-        trFmt("Replaced {v0} occurrence(s) of \"{v1}\" with \"{v2}\"", { v0: snap.count, v1: query, v2: replacement }, uiLang),
+        // One key for 1 and one for more, so no language shows "occurrence(s)" (oversaet-prompter-rest).
+        trFmt(snap.count === 1 ? "Replaced 1 occurrence of \"{v1}\" with \"{v2}\"" : "Replaced {v0} occurrences of \"{v1}\" with \"{v2}\"",
+          { v0: snap.count, v1: query, v2: replacement }, uiLang),
       tone: 'success',
       changedIds: snap.changedIds,
     });
