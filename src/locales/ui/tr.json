@@ -9273,6 +9273,7 @@
   "RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:": "RENAME: Yeniden adlandır [Blok/Katman/Metin stili/Ölçü stili] <Blok>:",
   "RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).": "RENAME: B (blok), L (katman), T (metin stili) veya D (ölçü stili) yazın.",
   "RENAME: The drawing has no named blocks yet.": "RENAME: Çizimde henüz adı olan blok yok.",
+  "RENAME: The drawing has no text styles yet.": "RENAME: Çizimde henüz yazı stili yok.",
   "RENAME: A name cannot be empty, start with * or contain < > / \\ \" : ; ? * | , = or `. Type another name.": "RENAME: Bir ad boş olamaz, * ile başlayamaz ve < > / \\ \" : ; ? * | , = ` karakterlerini içeremez. Başka bir ad yazın.",
   "RENAME: That is the current name. Type a new name, or press Esc.": "RENAME: Bu, şu anki ad. Yeni bir ad yazın veya Esc tuşuna basın.",
   "RENAME: Save or close the Block Editor (BEDIT) first, then rename.": "RENAME: Önce Blok düzenleyiciyi (BEDIT) kaydedin veya kapatın, sonra yeniden adlandırın.",

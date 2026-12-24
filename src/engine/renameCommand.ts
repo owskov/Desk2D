@@ -75,7 +75,7 @@ function kindState(): ActiveCommandState {
 function oldNameState(doc: CadDocument, kind: NamedTableKind, suggested?: string): CommandActionResult {
   const names = tableNamesOf(doc, kind);
   if (names.length === 0) {
-    return { nextState: null, executed: true, logs: ['RENAME: The drawing has no named blocks yet.'] };
+    return { nextState: null, executed: true, logs: [kind === 'block' ? 'RENAME: The drawing has no named blocks yet.' : 'RENAME: The drawing has no text styles yet.'] };
   }
   const def = suggested && names.includes(suggested) ? suggested : names[0];
   const chips = [def, ...names.filter((n) => n !== def)].slice(0, MAX_CHIPS);

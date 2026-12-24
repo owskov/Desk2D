@@ -89,6 +89,11 @@ describe('RENAME command (F16–F23)', () => {
   it('an unknown kind or old name explains what to type', () => {
     expect(run(drawing(), ['X']).logs.at(-1)).toBe('RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).');
     expect(run(drawing(), ['B', 'Nope']).logs.at(-1)).toBe('RENAME: No block named "Nope". Type a name from the list.');
+    const bare = drawing();
+    bare.blocks = {};
+    bare.textStyles = [];
+    expect(run(bare, ['B']).logs.at(-1)).toBe('RENAME: The drawing has no named blocks yet.');
+    expect(run(bare, ['T']).logs.at(-1)).toBe('RENAME: The drawing has no text styles yet.');
   });
 
   it('shows every prompt and message in all 13 languages, names unchanged', () => {
@@ -102,6 +107,8 @@ describe('RENAME command (F16–F23)', () => {
       'RENAME: The name "dør" is already used by "DØR". Type another name.',
       'RENAME: A name cannot be empty, start with * or contain < > / \\ " : ; ? * | , = or `. Type another name.',
       'RENAME: Save or close the Block Editor (BEDIT) first, then rename.',
+      'RENAME: The drawing has no named blocks yet.',
+      'RENAME: The drawing has no text styles yet.',
     ];
     for (const lang of SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en')) {
       for (const line of lines) {

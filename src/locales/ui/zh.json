@@ -9274,6 +9274,7 @@
   "RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:": "RENAME: 重命名 [块/图层/文字样式/标注样式] <块>:",
   "RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).": "RENAME: 输入 B（块）、L（图层）、T（文字样式）或 D（标注样式）。",
   "RENAME: The drawing has no named blocks yet.": "RENAME: 图形中还没有已命名的块。",
+  "RENAME: The drawing has no text styles yet.": "RENAME: 图形中还没有文字样式。",
   "RENAME: A name cannot be empty, start with * or contain < > / \\ \" : ; ? * | , = or `. Type another name.": "RENAME: 名称不能为空，不能以 * 开头，也不能包含 < > / \\ \" : ; ? * | , = `。请输入其他名称。",
   "RENAME: That is the current name. Type a new name, or press Esc.": "RENAME: 这是当前名称。请输入新名称，或按 Esc。",
   "RENAME: Save or close the Block Editor (BEDIT) first, then rename.": "RENAME: 请先保存或关闭块编辑器（BEDIT），然后再重命名。",

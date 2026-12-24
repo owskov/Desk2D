@@ -9225,6 +9225,7 @@
   "RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:": "RENAME: Renombrar [Bloque/Capa/Estilo de texto/Estilo de cota] <Bloque>:",
   "RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).": "RENAME: Escriba B (bloque), L (capa), T (estilo de texto) o D (estilo de cota).",
   "RENAME: The drawing has no named blocks yet.": "RENAME: El dibujo todavía no tiene bloques con nombre.",
+  "RENAME: The drawing has no text styles yet.": "RENAME: El dibujo todavía no tiene estilos de texto.",
   "RENAME: A name cannot be empty, start with * or contain < > / \\ \" : ; ? * | , = or `. Type another name.": "RENAME: Un nombre no puede estar vacío, empezar por * ni contener < > / \\ \" : ; ? * | , = `. Escriba otro nombre.",
   "RENAME: That is the current name. Type a new name, or press Esc.": "RENAME: Ese es el nombre actual. Escriba un nombre nuevo, o pulse Esc.",
   "RENAME: Save or close the Block Editor (BEDIT) first, then rename.": "RENAME: Guarde o cierre primero el Editor de bloques (BEDIT) y después cambie el nombre.",

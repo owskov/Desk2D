@@ -176,6 +176,7 @@ const RENAME_LINES: ReadonlySet<string> = new Set([
   'RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:',
   'RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).',
   'RENAME: The drawing has no named blocks yet.',
+  'RENAME: The drawing has no text styles yet.',
   'RENAME: A name cannot be empty, start with * or contain < > / \\ " : ; ? * | , = or `. Type another name.',
   'RENAME: That is the current name. Type a new name, or press Esc.',
   'RENAME: Save or close the Block Editor (BEDIT) first, then rename.',

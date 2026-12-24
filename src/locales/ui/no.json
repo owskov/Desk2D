@@ -9225,6 +9225,7 @@
   "RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:": "RENAME: Gi nytt navn til [Blokk/Lag/Tekststil/Målstil] <Blokk>:",
   "RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).": "RENAME: Skriv B (blokk), L (lag), T (tekststil) eller D (målstil).",
   "RENAME: The drawing has no named blocks yet.": "RENAME: Tegningen har ingen navngitte blokker ennå.",
+  "RENAME: The drawing has no text styles yet.": "RENAME: Tegningen har ingen tekststiler ennå.",
   "RENAME: A name cannot be empty, start with * or contain < > / \\ \" : ; ? * | , = or `. Type another name.": "RENAME: Et navn kan ikke være tomt, begynne med * eller inneholde < > / \\ \" : ; ? * | , = `. Skriv et annet navn.",
   "RENAME: That is the current name. Type a new name, or press Esc.": "RENAME: Det er det nåværende navnet. Skriv et nytt navn, eller trykk Esc.",
   "RENAME: Save or close the Block Editor (BEDIT) first, then rename.": "RENAME: Lagre eller lukk Blokkredigering (BEDIT) først, og gi deretter nytt navn.",
