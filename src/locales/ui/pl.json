@@ -5679,5 +5679,8 @@
   "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Tylko arkusze: „{file}” zawiera rozmieszczone części ({count}) bez oryginałów i ramek arkuszy.",
   "Sheets only (packed parts)": "Tylko arkusze (rozmieszczone części)",
   "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Rysunek zawiera oryginalne części i ich rozmieszczone kopie: „Wszystkie części” wytnie każdą część dwa razy.",
-  "Cut the sheets only": "Wytnij tylko arkusze"
+  "Cut the sheets only": "Wytnij tylko arkusze",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oprócz rozmieszczonych części rysunek zawiera ramki i etykiety arkuszy. Z plikiem całego rysunku laser wytnie także je.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting zakończony. Do lasera wyeksportuj tylko arkusze, bez ramek i etykiet arkuszy.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze."
 }

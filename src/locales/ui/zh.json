@@ -5725,5 +5725,8 @@
   "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "仅板材：“{file}”包含排好的零件（{count} 个），不含原始零件和板材边框。",
   "Sheets only (packed parts)": "仅板材（排好的零件）",
   "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "图纸同时包含原始零件和排好的副本：“所有零件”会把每个零件切割两次。",
-  "Cut the sheets only": "只切割板材"
+  "Cut the sheets only": "只切割板材",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "除排好的零件外，图纸还包含板材边框和标签。导出整张图纸会让激光把它们也切割出来。",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "排样完成。激光加工请只导出板材，不含板材边框和标签。",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "已按您之前为此排样所做的选择导出整张图纸。激光加工请只导出板材。"
 }

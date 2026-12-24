@@ -5679,5 +5679,8 @@
   "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Solo chapas: «{file}» contiene las piezas empaquetadas ({count}) sin los originales ni los marcos de chapa.",
   "Sheets only (packed parts)": "Solo chapas (piezas empaquetadas)",
   "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "El dibujo contiene las piezas originales y sus copias empaquetadas: «Todas las piezas» corta cada pieza dos veces.",
-  "Cut the sheets only": "Cortar solo las chapas"
+  "Cut the sheets only": "Cortar solo las chapas",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Además de las piezas empaquetadas, el dibujo contiene los marcos y las etiquetas de las chapas. Con un archivo del dibujo completo, el láser también los corta.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Anidado terminado. Para el láser, exporte solo las chapas, sin marcos ni etiquetas de chapa.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Se exportó el dibujo completo, como eligió antes para este anidado. Para el láser, exporte solo las chapas."
 }

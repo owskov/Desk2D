@@ -11,11 +11,15 @@ export interface NestExportInfo {
   originals: number;
   /** True when a file of the whole drawing would hold both the originals and their packed copies. */
   doubled: boolean;
+  /** NEST sheet frames and labels in the drawing (a laser would cut them as well). */
+  sheetMarks: number;
+  /** Ask before a whole-drawing export: originals are doubled, or sheet frames/labels would be cut. */
+  ask: boolean;
   /** The NEST runs involved. An answer is remembered for exactly this key. */
   key: string;
 }
 
-export const NO_NEST_EXPORT: NestExportInfo = { packedParts: 0, originals: 0, doubled: false, key: '' };
+export const NO_NEST_EXPORT: NestExportInfo = { packedParts: 0, originals: 0, doubled: false, sheetMarks: 0, ask: false, key: '' };
 
 /** Reads the drawing only: it is never changed. Undo, Save and reopening .f2d give the same answer for the same drawing. */
 export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExportInfo {
@@ -31,19 +35,24 @@ export function inspectNestExport(doc: Pick<CadDocument, 'entities'>): NestExpor
   const places = new Set<string>();
   const originals = new Set<string>();
   const runs = new Set<string>();
+  let sheetMarks = 0;
   for (const e of doc.entities) {
     const tag = e.nestCopy;
+    if (tag?.role === 'sheet') sheetMarks++;
     if (tag?.role !== 'part') continue;
     places.add(`${tag.run}:${tag.place ?? e.id}`);
+    runs.add(tag.run);
     const live = (tag.sourceIds ?? []).filter((id) => ids.has(id));
     if (live.length === 0) continue;
     originals.add(live.join(','));
-    runs.add(tag.run);
   }
+  const doubled = originals.size > 0;
   return {
     packedParts: places.size,
     originals: originals.size,
-    doubled: originals.size > 0,
+    doubled,
+    sheetMarks,
+    ask: doubled || sheetMarks > 0,
     key: [...runs].sort().join('|'),
   };
 }
@@ -69,10 +78,15 @@ export type NestExportChoice = 'sheets' | 'whole' | 'cancel';
 export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) {
   return {
     title: trUi('Export the sheets only?', lang),
-    message: trUi(
-      'The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.',
-      lang,
-    ),
+    message: info.doubled
+      ? trUi(
+        'The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.',
+        lang,
+      )
+      : trUi(
+        'Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.',
+        lang,
+      ),
     detail: trFmt(
       'Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.',
       { count: info.packedParts },
@@ -100,9 +114,16 @@ export function nestSavedWholeNotice(lang: AppLanguage): string {
   );
 }
 
-/** Shown when NEST has placed the copies next to the originals. */
-export function nestAppliedNotice(lang: AppLanguage): string {
-  return trUi('Nesting done. The originals are still in the drawing. For the laser, export the sheets only.', lang);
+/** Shown when NEST has placed the copies next to the originals (or replaced them; the frames are still there). */
+export function nestAppliedNotice(lang: AppLanguage, doubled = true): string {
+  return doubled
+    ? trUi('Nesting done. The originals are still in the drawing. For the laser, export the sheets only.', lang)
+    : trUi('Nesting done. For the laser, export the sheets only, without the sheet frames and labels.', lang);
+}
+
+/** An export that used the answer "Whole drawing" given earlier for this nest: never silent. */
+export function nestRememberedWholeNotice(lang: AppLanguage): string {
+  return trUi('Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.', lang);
 }
 
 export function nestExportSheetsLabel(lang: AppLanguage): string {

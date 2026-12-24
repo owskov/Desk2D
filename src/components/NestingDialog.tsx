@@ -334,7 +334,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     if (!includeBaseDoc) return [];
     if (effectiveScope === 'selection' && selectedPartIds.length > 0) return selectedPartIds;
     return doc.entities
-      .filter((e) => !(e.type === 'polyline' && e.nestedOutput) && !remnantEntityIds?.has(e.id))
+      .filter((e) => !(e.type === 'polyline' && e.nestedOutput) && !e.nestCopy && !remnantEntityIds?.has(e.id))
       .map((e) => e.id);
   }, [doc.entities, effectiveScope, includeBaseDoc, remnantEntityIds, selectedPartIds]);
 

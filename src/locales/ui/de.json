@@ -5679,5 +5679,8 @@
   "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Nur Platten: „{file}“ enthält die gepackten Teile ({count}) ohne die Originale und Plattenrahmen.",
   "Sheets only (packed parts)": "Nur Platten (gepackte Teile)",
   "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Die Zeichnung enthält die Originalteile und ihre gepackten Kopien: „Alle Teile“ schneidet jedes Teil zweimal.",
-  "Cut the sheets only": "Nur die Platten schneiden"
+  "Cut the sheets only": "Nur die Platten schneiden",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Neben den gepackten Teilen enthält die Zeichnung die Plattenrahmen und Beschriftungen. Mit einer Datei der gesamten Zeichnung schneidet der Laser auch diese.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Verschachtelung fertig. Exportieren Sie für den Laser nur die Platten, ohne Plattenrahmen und Beschriftungen.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Die gesamte Zeichnung wurde exportiert, wie Sie es zuvor für diese Verschachtelung gewählt haben. Exportieren Sie für den Laser nur die Platten."
 }

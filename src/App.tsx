@@ -387,6 +387,7 @@ import {
   nestExportQuestionText,
   nestExportSheetsLabel,
   nestExportWarning,
+  nestRememberedWholeNotice,
   nestSavedWholeNotice,
   nestSheetsExportedLog,
   nestSheetsOnlyDoc,
@@ -4736,13 +4737,13 @@ export const App: React.FC = () => {
   );
 
   const handleExportSvg = useCallback(
-    (overrideDoc?: CadDocument) => {
+    (overrideDoc?: CadDocument, background = true) => {
       const targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: true });
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
       appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
     },
@@ -4757,10 +4758,11 @@ export const App: React.FC = () => {
     async (ext: 'dxf' | 'dwg' | 'svg', run: (sheetsDoc?: CadDocument) => unknown) => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
-      if (!info?.doubled) {
+      if (!info?.ask) {
         await run();
         return;
       }
+      const remembered = nestExportAnswers.current.get(tab.tabId);
       const choice = await chooseNestExport(tab.tabId, info);
       if (choice === 'cancel') return;
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
@@ -4770,6 +4772,13 @@ export const App: React.FC = () => {
       }
       if (choice === 'whole') {
         await run();
+        // The earlier answer is used without asking again, but never silently (User Test R1 B1/B2).
+        if (remembered?.key === info.key) {
+          if (info.doubled) appendLogs([nestExportWarning(uiLang)]);
+          const notice = nestRememberedWholeNotice(uiLang);
+          nestSheetsNotice.current = { notice, tabId: tab.tabId };
+          setFileNotice(notice);
+        }
         return;
       }
       const sheets = nestSheetsOnlyDoc(tab.doc);
@@ -5137,7 +5146,10 @@ export const App: React.FC = () => {
       const warning = complete ? '' : copyWarning(copies, uiLang, { zip, closing: options?.closing });
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
-        ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : [])]);
+        ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : []),
+        // Save All keeps every drawing whole; a DXF/DWG of a nested drawing says that it holds the originals too.
+        ...artifacts.filter(a => /\.(dxf|dwg)$/i.test(a.fileName) && inspectNestExport(sources[a.tabIndex].doc).doubled)
+          .map(a => a.fileName + ' · ' + nestExportWarning(uiLang))]);
       if (arrayNotice) setFileNotice(arrayNotice);
       else if (warning && !partialVerify) setFileNotice(warning);
       if (options?.preserveRecovery) return confirmed && complete;
@@ -6587,6 +6599,14 @@ export const App: React.FC = () => {
         handleExportDwg();
       }
       else if (res.exportAction === 'dwgModern') {
+        // DWG + DXF writes the whole drawing: say so, and offer the sheets-only DXF (never a question here).
+        const nestInfo = currentTab.beditSession ? undefined : inspectNestExport(exportableDoc);
+        if (nestInfo?.ask) {
+          if (nestInfo.doubled) appendLogs([`DWG + DXF: ${nestExportWarning(uiLang)}`]);
+          const notice = nestExportQuestionText(nestInfo, uiLang).message;
+          nestSheetsNotice.current = { notice, tabId: currentTab.tabId };
+          setFileNotice(notice);
+        }
         openModal('package', 'dwg');
       }
       else if (res.exportAction === 'dxf') {
@@ -10100,7 +10120,7 @@ export const App: React.FC = () => {
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets))}
         onExportDxf={() => void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets))}
-        onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
+        onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets, !sheets))}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
         onImportPdf={() => pdfImportInputRef.current?.click()}
@@ -11978,8 +11998,9 @@ export const App: React.FC = () => {
                   appendLogs([logMsg]);
                   if (zoomExtents) handleZoomExtents();
                   // The originals stay where they are: offer the cutting file of the sheets in one click.
-                  if (nestedDoc && inspectNestExport(nestedDoc).doubled) {
-                    const notice = nestAppliedNotice(uiLang);
+                  const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;
+                  if (nestInfo?.ask) {
+                    const notice = nestAppliedNotice(uiLang, nestInfo.doubled);
                     nestSheetsNotice.current = { notice, tabId: nestTabId };
                     setFileNotice(notice);
                   }

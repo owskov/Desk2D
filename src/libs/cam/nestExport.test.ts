@@ -5,7 +5,15 @@ import { writeDxf } from '@dxf/index';
 import { deserializeProject, serializeProject } from '@export/projectIO';
 import { nestParts2D, type NestOptions } from './nestingEngine';
 import { resolveNestRemnant } from './nestRemnant';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestSheetsOnlyDoc } from './nestExport';
+import { analyzeNestCandidates } from './camOps';
+import {
+  inspectNestExport,
+  nestAppliedNotice,
+  nestExportQuestionText,
+  nestExportWarning,
+  nestRememberedWholeNotice,
+  nestSheetsOnlyDoc,
+} from './nestExport';
 
 function rect(doc: CadDocument, x: number, y: number, w: number, h: number): PolylineEntity {
   return {
@@ -130,7 +138,10 @@ describe('NEST export: the sheets only, never every part twice', () => {
     expect(inspectNestExport(doc).doubled).toBe(false);
     const res = nestParts2D(doc, [a.id, b.id, c.id], { ...SHEET, quantities: { [a.id]: 2 }, origin: { x: 400, y: 0 } });
     const withoutOriginals = { ...res.doc, entities: res.doc.entities.filter((e) => ![a.id, b.id, c.id].includes(e.id)) };
-    expect(inspectNestExport(withoutOriginals)).toMatchObject({ doubled: false, packedParts: 4, originals: 0 });
+    // "Replace originals": nothing is doubled, but the sheet frame would still be cut (User Test R1 B4).
+    expect(inspectNestExport(withoutOriginals)).toMatchObject({ doubled: false, packedParts: 4, originals: 0, sheetMarks: 1, ask: true });
+    const bare = { ...withoutOriginals, entities: withoutOriginals.entities.filter((e) => e.nestCopy?.role === 'part') };
+    expect(inspectNestExport(bare)).toMatchObject({ doubled: false, sheetMarks: 0, ask: false });
     // Undo restores the drawing before NEST: no packed copies left.
     expect(inspectNestExport(doc).doubled).toBe(false);
     // Deleting one original leaves the others doubled.
@@ -155,10 +166,22 @@ describe('NEST export: the sheets only, never every part twice', () => {
     expect(second.packedParts).toBe(5);
   });
 
+  it('NEST again on a nested drawing counts only the originals, also discs and holes (User Test R1 B5)', () => {
+    const doc = createBlankDocument('mm');
+    const plate = rect(doc, 0, 0, 120, 80);
+    const hole = circle(doc, 60, 40, 10);
+    const disc = circle(doc, 300, 50, 25);
+    doc.entities.push(plate, hole, disc);
+    const res = nestParts2D(doc, [plate.id, hole.id, disc.id], { ...SHEET, quantities: { [plate.id]: 3, [disc.id]: 2 }, origin: { x: 500, y: 0 } });
+    expect(res.placedCount).toBe(5);
+    const again = analyzeNestCandidates(res.doc, res.doc.entities.map((e) => e.id), { excludeNestedOutput: true });
+    expect(new Set(again.closedIds)).toEqual(new Set([plate.id, hole.id, disc.id]));
+  });
+
   it('the question and the command-line warning are translated in all 13 languages', async () => {
     const { SUPPORTED_APP_LANGUAGES, loadAppLanguage } = await import('@core/i18n');
     await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
-    const info = { packedParts: 4, originals: 2, doubled: true, key: 'k' };
+    const info = { packedParts: 4, originals: 2, doubled: true, sheetMarks: 1, ask: true, key: 'k' };
     const en = nestExportQuestionText(info, 'en');
     expect(en.sheets).toBe('Sheets only (recommended)');
     for (const lang of SUPPORTED_APP_LANGUAGES) {
@@ -169,6 +192,11 @@ describe('NEST export: the sheets only, never every part twice', () => {
       }
       expect(t.detail).toContain('4');
       expect(nestExportWarning(lang), lang).not.toBe(nestExportWarning('en'));
+      const frames = { ...info, doubled: false, sheetMarks: 2, ask: true };
+      expect(nestExportQuestionText(frames, lang).message, lang).not.toBe(nestExportQuestionText(frames, 'en').message);
+      expect(nestAppliedNotice(lang, false), lang).not.toBe(nestAppliedNotice('en', false));
+      expect(nestAppliedNotice(lang), lang).not.toBe(nestAppliedNotice('en'));
+      expect(nestRememberedWholeNotice(lang), lang).not.toBe(nestRememberedWholeNotice('en'));
     }
   });
 });

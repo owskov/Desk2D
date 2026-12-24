@@ -5716,5 +5716,8 @@
   "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Kun plader: »{file}« indeholder de pakkede dele ({count}) uden originalerne og pladerammerne.",
   "Sheets only (packed parts)": "Kun plader (pakkede dele)",
   "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Tegningen indeholder både de oprindelige dele og deres pakkede kopier: »Alle emner« skærer hver del to gange.",
-  "Cut the sheets only": "Skær kun pladerne"
+  "Cut the sheets only": "Skær kun pladerne",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Ud over de pakkede dele indeholder tegningen pladerammerne og etiketterne. En fil med hele tegningen får laseren til også at skære dem.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting er færdig. Eksportér kun pladerne til laseren, uden pladerammer og etiketter.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hele tegningen er eksporteret, som du valgte tidligere for denne nesting. Eksportér kun pladerne til laseren."
 }

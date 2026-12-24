@@ -5679,5 +5679,8 @@
   "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Tôles uniquement : « {file} » contient les pièces imbriquées ({count}) sans les originaux ni les cadres de tôle.",
   "Sheets only (packed parts)": "Tôles uniquement (pièces imbriquées)",
   "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Le dessin contient les pièces d’origine et leurs copies imbriquées : « Toutes les pièces » découpe chaque pièce deux fois.",
-  "Cut the sheets only": "Découper uniquement les tôles"
+  "Cut the sheets only": "Découper uniquement les tôles",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "En plus des pièces imbriquées, le dessin contient les cadres et les étiquettes des tôles. Avec un fichier du dessin entier, le laser les découpe aussi.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Imbrication terminée. Pour le laser, exportez uniquement les tôles, sans cadres ni étiquettes de tôle.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Le dessin entier a été exporté, comme vous l’avez choisi pour cette imbrication. Pour le laser, exportez uniquement les tôles."
 }

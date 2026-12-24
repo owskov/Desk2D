@@ -156,7 +156,9 @@ export default {
         const [again] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await exportDxfButton()).click()]);
         assert(!(await dialog.isVisible()), 'the question must not come again for the same nest');
         expectCounts(await readDownload(again), QTY + 1, 'Second export (remembered: whole drawing)');
-        return 'Esc wrote nothing; Whole drawing held 3 of each; the second export did not ask';
+        // ...but it is never silent: a notice says the copies are included and offers the sheets only.
+        await page.getByTestId('file-notice-nest-sheets').waitFor({ state: 'visible', timeout: 5000 });
+        return 'Esc wrote nothing; Whole drawing held 3 of each; the second export did not ask but showed a notice with "Export sheets only"';
       });
 
       await recordStep('Undo / Redo', 'Ctrl+Z › Export DXF › Ctrl+Y', 'No question without copies; same answer after Redo', async () => {
