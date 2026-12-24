@@ -97,6 +97,7 @@ import {
   SplineEntity,
   PolylineEntity,
   RegionEntity,
+  TableEntity,
   TextEntity,
   TextStyle,
   UcsState,
@@ -4639,6 +4640,22 @@ export function pickBestEntity(
   return bestCurve ?? bestFill ?? interior;
 }
 
+/** Table outer size, including the title band the renderer adds above the rows. */
+function tableSize(t: TableEntity): { w: number; h: number } {
+  const w = t.colWidths.reduce((a, b) => a + b, 0);
+  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * 2.2 : 0);
+  return { w, h };
+}
+
+/** New top-left corner of a horizontal table whose centre is mapped by `map` and whose size is scaled by sx/sy. */
+function moveTableCentre(t: TableEntity, map: (p: Point2D) => Point2D, sx = 1, sy = 1, textScale = 1): Point2D {
+  const { w, h } = tableSize(t);
+  const c = map({ x: t.position.x + w / 2, y: t.position.y - h / 2 });
+  const nw = t.colWidths.reduce((a, b) => a + b * sx, 0);
+  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * 2.2 : 0);
+  return { x: c.x - nw / 2, y: c.y + nh / 2 };
+}
+
 export function rotateEntity<T extends CadEntity>(
   entity: T,
   center: Point2D,
@@ -4754,7 +4771,9 @@ export function rotateEntity<T extends CadEntity>(
       e.points = e.points.map(rt);
       break;
     case 'table':
-      e.position = rt(e.position);
+      // gns-rediger-01 (G4): a table has no rotation and always stays horizontal and readable. Its centre follows the
+      // rotation, so it stays with the rotated drawing instead of swinging around its top-left corner.
+      e.position = moveTableCentre(e, rt);
       break;
     case 'image':
     case 'pdfunderlay':
@@ -5821,7 +5840,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
           y: Math.max(...corners.map((c) => c.y)),
         };
       } else {
-        e.position = tx(e.position);
+        e.position = moveTableCentre(e, tx, sx, sy, avgScale);
       }
       e.colWidths = e.colWidths.map((w) => w * sx);
       e.rowHeights = e.rowHeights.map((h) => h * sy);
@@ -5884,7 +5903,8 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
         pointInAnyBox(entity.p1, boxes) ||
         pointInAnyBox(entity.p2, boxes) ||
         (entity.p3 ? pointInAnyBox(entity.p3, boxes) : false) ||
-        pointInAnyBox(entity.textPos, boxes)
+        pointInAnyBox(entity.textPos, boxes) ||
+        (entity.jogPoint ? pointInAnyBox(entity.jogPoint, boxes) : false)
       );
     case 'leader':
       if (entity.points.some((p) => pointInAnyBox(p, boxes))) return true;
@@ -5947,6 +5967,7 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p2);
       if (entity.p3) pushIf(entity.p3);
       pushIf(entity.textPos);
+      if (entity.jogPoint) pushIf(entity.jogPoint);
       break;
     case 'leader':
       for (const p of entity.points) {
@@ -6023,6 +6044,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
+      // gns-rediger-01 (G5): the jog vertex and the break marks inside the window move with the dimension.
+      if (e.jogPoint) e.jogPoint = mvIf(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(mvIf);
       transformOrdinateFrame(e, mvIf);
       break;
     case 'leader':

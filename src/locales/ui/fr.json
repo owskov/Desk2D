@@ -7790,6 +7790,8 @@
   "ROTATE: Rotated {count} objects by {angle}°.": "ROTATE : {count} objets pivotés de {angle}°.",
   "ROTATE: Copied & rotated 1 object by {angle}°.": "ROTATE : 1 objet copié et pivoté de {angle}°.",
   "ROTATE: Copied & rotated {count} objects by {angle}°.": "ROTATE : {count} objets copiés et pivotés de {angle}°.",
+  "ROTATE: 1 table moved but not turned — tables always stay horizontal.": "ROTATE : 1 tableau déplacé mais pas pivoté — les tableaux restent toujours horizontaux.",
+  "ROTATE: {count} tables moved but not turned — tables always stay horizontal.": "ROTATE : {count} tableaux déplacés mais pas pivotés — les tableaux restent toujours horizontaux.",
   "SCALE: Pick a point away from the base point.": "SCALE : choisissez un point à l'écart du point de base.",
   "SCALE: Copy mode active (originals will be preserved).": "SCALE : mode copie actif (les originaux sont conservés).",
   "SCALE: Scale factor must be greater than 0.": "SCALE : le facteur d'échelle doit être supérieur à 0.",

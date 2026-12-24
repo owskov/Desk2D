@@ -7206,6 +7206,8 @@
   "ROTATE: Rotated {count} objects by {angle}°.": "ROTATE: Drejede {count} objekter {angle}°.",
   "ROTATE: Copied & rotated 1 object by {angle}°.": "ROTATE: Kopierede og drejede 1 objekt {angle}°.",
   "ROTATE: Copied & rotated {count} objects by {angle}°.": "ROTATE: Kopierede og drejede {count} objekter {angle}°.",
+  "ROTATE: 1 table moved but not turned — tables always stay horizontal.": "ROTATE: 1 tabel flyttet, men ikke drejet. Tabeller er altid vandrette.",
+  "ROTATE: {count} tables moved but not turned — tables always stay horizontal.": "ROTATE: {count} tabeller flyttet, men ikke drejet. Tabeller er altid vandrette.",
   "SCALE: Pick a point away from the base point.": "SCALE: Vælg et punkt væk fra basispunktet.",
   "SCALE: Copy mode active (originals will be preserved).": "SCALE: Kopi er slået til (originalerne bevares).",
   "SCALE: Scale factor must be greater than 0.": "SCALE: Skalafaktoren skal være større end 0.",

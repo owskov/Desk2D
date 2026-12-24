@@ -7779,6 +7779,8 @@
   "ROTATE: Rotated {count} objects by {angle}°.": "ROTATE: {count} nesne {angle}° döndürüldü.",
   "ROTATE: Copied & rotated 1 object by {angle}°.": "ROTATE: 1 nesne kopyalandı ve {angle}° döndürüldü.",
   "ROTATE: Copied & rotated {count} objects by {angle}°.": "ROTATE: {count} nesne kopyalandı ve {angle}° döndürüldü.",
+  "ROTATE: 1 table moved but not turned — tables always stay horizontal.": "ROTATE: 1 tablo taşındı ancak döndürülmedi — tablolar her zaman yatay kalır.",
+  "ROTATE: {count} tables moved but not turned — tables always stay horizontal.": "ROTATE: {count} tablo taşındı ancak döndürülmedi — tablolar her zaman yatay kalır.",
   "SCALE: Pick a point away from the base point.": "SCALE: Taban noktasından uzakta bir nokta seçin.",
   "SCALE: Copy mode active (originals will be preserved).": "SCALE: Kopyalama modu etkin (asıllar korunacak).",
   "SCALE: Scale factor must be greater than 0.": "SCALE: Ölçek çarpanı 0'dan büyük olmalıdır.",

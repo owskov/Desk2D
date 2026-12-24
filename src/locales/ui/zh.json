@@ -7779,6 +7779,8 @@
   "ROTATE: Rotated {count} objects by {angle}°.": "ROTATE：已将 {count} 个对象旋转 {angle}°。",
   "ROTATE: Copied & rotated 1 object by {angle}°.": "ROTATE：已复制并将 1 个对象旋转 {angle}°。",
   "ROTATE: Copied & rotated {count} objects by {angle}°.": "ROTATE：已复制并将 {count} 个对象旋转 {angle}°。",
+  "ROTATE: 1 table moved but not turned — tables always stay horizontal.": "ROTATE：已移动 1 个表格，但未旋转——表格始终保持水平。",
+  "ROTATE: {count} tables moved but not turned — tables always stay horizontal.": "ROTATE：已移动 {count} 个表格，但未旋转——表格始终保持水平。",
   "SCALE: Pick a point away from the base point.": "SCALE：请选择远离基点的点。",
   "SCALE: Copy mode active (originals will be preserved).": "SCALE：复制模式已启用（保留原对象）。",
   "SCALE: Scale factor must be greater than 0.": "SCALE：比例因子必须大于 0。",

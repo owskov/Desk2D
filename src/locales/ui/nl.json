@@ -7790,6 +7790,8 @@
   "ROTATE: Rotated {count} objects by {angle}°.": "ROTATE: {count} objecten {angle}° gedraaid.",
   "ROTATE: Copied & rotated 1 object by {angle}°.": "ROTATE: 1 object gekopieerd en {angle}° gedraaid.",
   "ROTATE: Copied & rotated {count} objects by {angle}°.": "ROTATE: {count} objecten gekopieerd en {angle}° gedraaid.",
+  "ROTATE: 1 table moved but not turned — tables always stay horizontal.": "ROTATE: 1 tabel verplaatst maar niet gedraaid — tabellen blijven altijd horizontaal.",
+  "ROTATE: {count} tables moved but not turned — tables always stay horizontal.": "ROTATE: {count} tabellen verplaatst maar niet gedraaid — tabellen blijven altijd horizontaal.",
   "SCALE: Pick a point away from the base point.": "SCALE: Kies een punt weg van het basispunt.",
   "SCALE: Copy mode active (originals will be preserved).": "SCALE: Kopieermodus actief (originelen blijven behouden).",
   "SCALE: Scale factor must be greater than 0.": "SCALE: De schaalfactor moet groter zijn dan 0.",
