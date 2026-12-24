@@ -1,6 +1,6 @@
 // dxf-besked-erstattet-01: opening a DXF or DWG says in one line what reading it replaced (linetypes Desk2D does not
 // have, SOLID/TRACE/3DFACE as solid-fill hatches, polyface meshes, hatch patterns), in the UI language, without a dialog,
-// and says nothing for a file where nothing was replaced. XATTACH, the sheet set and opening several files at once say it too.
+// and says nothing for a file where nothing was replaced. XATTACH, the sheet set, Split Parts and opening several files at once say it too.
 // All files are synthetic.
 import { selectLanguage } from '../select-language.mjs';
 
@@ -29,8 +29,8 @@ const SITE_DA = 'Erstattet ved indlæsning af "site.dxf": stregtyper GAS_LINE �
 
 export default {
   id: 'open_replacements',
-  title: 'Opening a DXF says in one line what was replaced, in the UI language; nothing for a clean file; XATTACH and Sheet Set too',
-  commands: ['OPEN', 'XATTACH', 'SHEETSET'],
+  title: 'Opening a DXF says in one line what was replaced, in the UI language; nothing for a clean file; XATTACH, Sheet Set and Split Parts too',
+  commands: ['OPEN', 'XATTACH', 'SHEETSET', 'SPLITPARTS'],
   async run(ctx) {
     const { assert, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
@@ -111,6 +111,22 @@ export default {
         await status.waitFor({ timeout: 8000 });
         const text = await status.innerText();
         assert(text.includes(SITE_EN), `The sheet set must say what reading the DXF replaced: ${JSON.stringify(text)}`);
+        await page.keyboard.press('Escape');
+        return text;
+      });
+
+      await recordStep('Load the DXF into Split Parts', 'SPLITPARTS > Load File…', 'Split Parts says it too', async () => {
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        await ctx.submitCli(page, 'SPLITPARTS');
+        const dialog = page.getByTestId('split-parts-dialog');
+        await dialog.waitFor({ timeout: 5000 });
+        await pick(dialog.getByRole('button', { name: /Load (CAD )?File/ }).first(), [file('site.dxf', SITE)]);
+        const notice = dialog.locator('.split-notice[role="status"]').filter({ hasText: 'site.dxf' });
+        await notice.waitFor({ timeout: 8000 });
+        const text = await notice.innerText();
+        const expected = 'site.dxf: Replaced when reading: linetypes GAS_LINE → CONTINUOUS (1 layer); ACAD_ISO02W100 → DASHED (1 object);'
+          + ' 1 SOLID object → solid-fill hatch';
+        assert(text.includes(expected), `Split Parts must say what reading the DXF replaced: ${JSON.stringify(text)}`);
         await page.keyboard.press('Escape');
         return text;
       });
