@@ -2933,7 +2933,7 @@
   "dwgAsk.saveDwg": "DWG olarak kaydet",
   "dwgAsk.alsoF2d": "Ayrıca .f2d kaydet (önerilir)",
   "dwgAsk.cancel": "İptal",
-  "dwgForeign.intro": "Yeni DWG, Desk2D'de gördüklerinizi içerir. Gruplar, adlandırılmış görünümler ve stiller gibi bazı AutoCAD verileri dahil değildir.",
+  "dwgForeign.intro": "Yeni DWG, Desk2D'de gördüklerinizi içerir. Gruplar, adlandırılmış görünümler ve stiller gibi orijinal dosyadaki bazı veriler dahil değildir.",
   "dwgForeign.leftOut": "Orijinal açılırken atlananlar: {list}.",
   "dwgForeign.image.one": "1 resim",
   "dwgForeign.image.many": "{n} resim",

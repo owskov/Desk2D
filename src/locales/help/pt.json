@@ -466,8 +466,7 @@
       ],
       "tips": [
         "As cópias devem corresponder exatamente: as mesmas linhas, polilinhas, arcos, círculos, elipses e pontos com o mesmo tamanho, camada, cor e tipo de linha. Cópias espelhadas ou em escala não são convertidas. Textos, hachuras, cotas e blocos ainda não podem ser comparados.",
-        "Objetos ocultos, objetos em camadas bloqueadas e objetos usados por restrições, cotas associativas, hachuras ou matrizes não são alterados.",
-        "Semelhante ao Smart Blocks: Search and Convert do AutoCAD, mas sem IA: o Desk2D compara a própria geometria."
+        "Objetos ocultos, objetos em camadas bloqueadas e objetos usados por restrições, cotas associativas, hachuras ou matrizes não são alterados."
       ]
     },
     "symbol-library-domain-tools": {

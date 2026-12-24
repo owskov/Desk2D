@@ -453,8 +453,7 @@
       ],
       "tips": [
         "Las copias deben coincidir exactamente: las mismas líneas, polilíneas, arcos, círculos, elipses y puntos con el mismo tamaño, capa, color y tipo de línea. Las copias reflejadas o escaladas no se convierten. Los textos, sombreados, cotas y bloques aún no se pueden comparar.",
-        "Los objetos ocultos, los objetos en capas bloqueadas y los objetos usados por restricciones, cotas asociativas, sombreados o matrices no se modifican.",
-        "Similar a Smart Blocks: Search and Convert de AutoCAD, pero sin IA: Desk2D compara la propia geometría."
+        "Los objetos ocultos, los objetos en capas bloqueadas y los objetos usados por restricciones, cotas asociativas, sombreados o matrices no se modifican."
       ]
     },
     "symbol-library-domain-tools": {

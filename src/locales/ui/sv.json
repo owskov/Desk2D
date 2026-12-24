@@ -2976,7 +2976,7 @@
   "dwgAsk.saveDwg": "Spara som DWG",
   "dwgAsk.alsoF2d": "Spara även en .f2d (rekommenderas)",
   "dwgAsk.cancel": "Avbryt",
-  "dwgForeign.intro": "Den nya DWG-filen har det du ser i Desk2D. Viss AutoCAD-data kommer inte med, till exempel grupper, namngivna vyer och stilar.",
+  "dwgForeign.intro": "Den nya DWG-filen har det du ser i Desk2D. Viss data från originalfilen kommer inte med, till exempel grupper, namngivna vyer och stilar.",
   "dwgForeign.leftOut": "Utelämnat när originalet öppnades: {list}.",
   "dwgForeign.image.one": "1 bild",
   "dwgForeign.image.many": "{n} bilder",

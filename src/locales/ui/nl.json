@@ -2976,7 +2976,7 @@
   "dwgAsk.saveDwg": "Opslaan als DWG",
   "dwgAsk.alsoF2d": "Ook een .f2d opslaan (aanbevolen)",
   "dwgAsk.cancel": "Annuleren",
-  "dwgForeign.intro": "De nieuwe DWG bevat wat u in Desk2D ziet. Sommige AutoCAD-gegevens zijn niet opgenomen, zoals groepen, benoemde aanzichten en stijlen.",
+  "dwgForeign.intro": "De nieuwe DWG bevat wat je in Desk2D ziet. Sommige CAD-gegevens zijn niet opgenomen, zoals groepen, benoemde aanzichten en stijlen.",
   "dwgForeign.leftOut": "Weggelaten bij het openen van het origineel: {list}.",
   "dwgForeign.image.one": "1 afbeelding",
   "dwgForeign.image.many": "{n} afbeeldingen",

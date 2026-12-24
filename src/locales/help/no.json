@@ -467,8 +467,7 @@
       ],
       "tips": [
         "Kopier må stemme nøyaktig: de samme linjene, polylinjene, buene, sirklene, ellipsene og punktene med samme størrelse, lag, farge og linjetype. Speilvendte eller skalerte kopier blir ikke konvertert. Tekst, skraveringer, målsettinger og blokker kan ennå ikke sammenlignes.",
-        "Skjulte objekter, objekter på låste lag og objekter som brukes av betingelser, assosiative målsettinger, skraveringer eller matriser, blir ikke endret.",
-        "Ligner på Smart Blocks: Search and Convert i AutoCAD, men uten AI: Desk2D sammenligner selve geometrien."
+        "Skjulte objekter, objekter på låste lag og objekter som brukes av betingelser, assosiative målsettinger, skraveringer eller matriser, blir ikke endret."
       ]
     },
     "symbol-library-domain-tools": {

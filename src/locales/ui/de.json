@@ -2976,7 +2976,7 @@
   "dwgAsk.saveDwg": "Als DWG speichern",
   "dwgAsk.alsoF2d": "Auch als .f2d speichern (empfohlen)",
   "dwgAsk.cancel": "Abbrechen",
-  "dwgForeign.intro": "Die neue DWG enthält, was Sie in Desk2D sehen. Einige AutoCAD-Daten fehlen, etwa Gruppen, benannte Ansichten und Stile.",
+  "dwgForeign.intro": "Die neue DWG enthält, was Sie in Desk2D sehen. Einige DWG-spezifische Daten fehlen, etwa Gruppen, benannte Ansichten und Stile.",
   "dwgForeign.leftOut": "Beim Öffnen des Originals ausgelassen: {list}.",
   "dwgForeign.image.one": "1 Bild",
   "dwgForeign.image.many": "{n} Bilder",

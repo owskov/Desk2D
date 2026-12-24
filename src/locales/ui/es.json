@@ -2976,7 +2976,7 @@
   "dwgAsk.saveDwg": "Guardar como DWG",
   "dwgAsk.alsoF2d": "Guardar también un .f2d (recomendado)",
   "dwgAsk.cancel": "Cancelar",
-  "dwgForeign.intro": "El nuevo DWG tiene lo que ve en Desk2D. Algunos datos de AutoCAD no se incluyen, como grupos, vistas guardadas y estilos.",
+  "dwgForeign.intro": "El nuevo DWG tiene lo que ve en Desk2D. Algunos datos específicos de DWG no se incluyen, como grupos, vistas guardadas y estilos.",
   "dwgForeign.leftOut": "Omitido al abrir el original: {list}.",
   "dwgForeign.image.one": "1 imagen",
   "dwgForeign.image.many": "{n} imágenes",
