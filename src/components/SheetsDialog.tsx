@@ -220,9 +220,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const before = prevDefaultRef.current;
     prevDefaultRef.current = defaultSelection;
     if (before === defaultSelection) return;
+    const touched = userTouchedRef.current;
     setPublishIds((prev) => {
       const next = new Set(prev);
-      const touched = userTouchedRef.current;
       for (const id of defaultSelection) if (!before.has(id) && !touched.has(id)) next.add(id);
       for (const id of before) if (!defaultSelection.has(id) && !touched.has(id)) next.delete(id);
       for (const id of next) if (!publishDoc.layouts.some((l) => l.id === id)) next.delete(id);

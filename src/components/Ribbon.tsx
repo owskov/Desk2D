@@ -663,11 +663,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
     [activeCommand, uiLang, localeRev, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand, props.onToolButton],
   );
   const toggleFileMenu = () => {
+    const anchor = fileMenuBtnRef.current?.getBoundingClientRect() ?? null;
     setFileMenuOpen((prev) => {
       const next = !prev;
-      if (next && fileMenuBtnRef.current) {
-        setFileMenuAnchor(fileMenuBtnRef.current.getBoundingClientRect());
-      }
+      if (next && anchor) setFileMenuAnchor(anchor);
       return next;
     });
   };

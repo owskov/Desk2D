@@ -544,10 +544,12 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         setRunProgress(null);
       }
       busyRef.current = false;
+      // The Map itself is stable; read it when React applies the update, as before.
+      const revs = revRef.current;
       setItems((prev) =>
         prev.map((it) => {
           if (it.id !== next.id) return it;
-          if ((revRef.current.get(it.id) ?? 0) !== rev) return { ...it, status: 'queued' };
+          if ((revs.get(it.id) ?? 0) !== rev) return { ...it, status: 'queued' };
           const warnings = outcome.warnings ?? [];
           return {
             ...it,
@@ -1784,7 +1786,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
     // after re-processing that old snapshot) would add its joined contours a second time.
-    setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
+    const appliedRev = revRef.current.get(selected.id) ?? 0;
+    setApplied((m) => new Map(m).set(selected.id, appliedRev));
     // Close only when nothing else is in the studio: any other file (processed or not) or a note
     // keeps it open, so Apply never throws batch work away.
     const otherWork = items.some((it) => it.id !== selected.id) || selected.note.trim() !== '';

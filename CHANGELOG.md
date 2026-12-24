@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The canvas no longer goes down with "Cannot read properties of null (reading 'startPanX')" when you release the mouse right after moving it on a layout sheet, for example in a quick double click on the title block or a short drag on a busy PC. The sheet pan is now worked out before it is handed to React. Other places that read a changing value at the same late moment (the command-line anchor, the Batch File Studio, the File and tab menus, 2D Nesting imports, Sheets, the Sheet Set, CAM Studio zoom, file associations and the MCP bridge status) now read it first as well.
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
 - The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.
