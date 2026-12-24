@@ -4548,8 +4548,9 @@ export const App: React.FC = () => {
         (foreignLine ? ' ' + foreignLine : ''));
       else if (settled && (direct && origin.destination?.key || foreignLine && saveRes.via !== 'browser')) {
         if (colorsLine) paletteTold.current.add(target.tabId);
-        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName + (colorsLine ? '. ' + colorsLine : '') +
-          (foreignLine ? '. ' + foreignLine : ''));
+        // Each sentence ends with its own full stop (User Test r3: "colors.." when both were said).
+        setFileNotice([trBi("Saved · ", "Gemt · ", uiLang) + confirmedName + '.', colorsLine, foreignLine].filter(Boolean).join(' ')
+          .replace(/\.$/, colorsLine || foreignLine ? '.' : ''));
       }
       else if (settled && colorsLine && saveRes.via !== 'browser') {
         paletteTold.current.add(target.tabId);
