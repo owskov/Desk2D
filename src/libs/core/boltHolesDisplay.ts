@@ -78,6 +78,9 @@ export function danishBoltHolesText(text: string): string | null {
     const parts = m[1].split(/, | and /).map((part) => {
       const marks = /^center marks on (\d+) holes?$/.exec(part);
       if (marks) return `centermærker på ${holes(marks[1])}`;
+      if (part === 'a center mark in the middle') return 'et centermærke i midten';
+      const middles = /^center marks in (\d+) middles$/.exec(part);
+      if (middles) return `centermærker i ${middles[1]} midter`;
       const radial = /^radial centerlines on (\d+) holes?$/.exec(part);
       if (radial) return `radiale centerlinjer på ${holes(radial[1])}`;
       const axes = /^(\d+) main centerlines?$/.exec(part);

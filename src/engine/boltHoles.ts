@@ -168,6 +168,13 @@ function circumcircle(a: Point2D, b: Point2D, c: Point2D): { center: Point2D; ra
   return { center: { x: a.x + ux, y: a.y + uy }, radius: Math.hypot(ux, uy) };
 }
 
+/** The holes go round the centre: no gap between neighbours of half a turn or more. Three nearly collinear
+ * centres (two flange centres and a hole) give a huge circle that only grazes the holes; this rules it out. */
+function surrounds(holes: readonly HoleCenter[], center: Point2D) {
+  const angles = holes.map((h) => Math.atan2(h.center.y - center.y, h.center.x - center.x)).sort((a, b) => a - b);
+  return angles.every((a, i) => (i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI) - a < Math.PI - 1e-9);
+}
+
 /**
  * The separate bolt patterns the holes form, two or more (two flanges, or two rings of holes around one centre),
  * each with at least 4 holes or 3 of one size and at most one circle in its middle; null when the holes do not
@@ -179,6 +186,7 @@ export function findBoltPatterns(centers: readonly HoleCenter[]): PitchCircleFit
   const fits: PitchCircleFit[] = [];
   while (rest.length) {
     let best: HoleCenter[] | null = null;
+    let bestOff = Infinity, bestRadius = Infinity;
     for (let i = 0; i < rest.length; i++) {
       for (let j = i + 1; j < rest.length; j++) {
         for (let k = j + 1; k < rest.length; k++) {
@@ -186,7 +194,15 @@ export function findBoltPatterns(centers: readonly HoleCenter[]): PitchCircleFit
           if (!c) continue;
           const tol = pitchTolerance(c.radius);
           const on = rest.filter((h) => Math.abs(dist(h.center, c.center) - c.radius) <= tol);
-          if (on.length > (best?.length ?? 2) && trustworthy(on)) best = on;
+          const size = best?.length ?? 2;
+          if (on.length < size || !trustworthy(on) || !surrounds(on, c.center)) continue;
+          // Of two circles through as many centres, the one the holes fit best is the pattern; the other is chance.
+          // When they fit equally well (three holes always fit), the smaller one is: a circle through holes of two
+          // flanges spans both.
+          const off = Math.round((Math.max(...on.map((h) => Math.abs(dist(h.center, c.center) - c.radius))) / tol) * 1000) / 1000;
+          if (on.length > size || off < bestOff || (off === bestOff && c.radius < bestRadius)) {
+            best = on; bestOff = off; bestRadius = c.radius;
+          }
         }
       }
     }
@@ -256,7 +272,7 @@ export function findPitchCircle(centers: readonly HoleCenter[]): PitchCircleResu
 }
 
 /** A pitch circle drawn earlier (CENTER layer or linetype) is annotation, never a hole (User Test r1 bank-f-060). */
-const isCenterAnnotation = (c: CircleEntity) => c.layer === 'CENTER' || c.linetype === 'CENTER';
+const isCenterAnnotation = (e: Pick<CadEntity, 'layer' | 'linetype'>) => e.layer === 'CENTER' || e.linetype === 'CENTER';
 
 /** Circles in the given ids: plain circles plus the circles inside selected blocks, in world coordinates. */
 export function collectHoleCircles(doc: CadDocument, ids: Iterable<string>): { circles: CircleEntity[]; ignored: number } {
@@ -265,7 +281,9 @@ export function collectHoleCircles(doc: CadDocument, ids: Iterable<string>): { c
   let ignored = 0;
   for (const e of doc.entities) {
     if (!want.has(e.id) || !isEntityVisible(e, doc)) continue;
-    if (e.type === 'circle' && !isCenterAnnotation(e)) circles.push(e);
+    // Pitch circles and centerlines drawn before are annotation: neither a hole nor worth a note (User Test r2).
+    if (e.type !== 'insert' && isCenterAnnotation(e)) continue;
+    if (e.type === 'circle') circles.push(e);
     else if (e.type === 'insert') {
       const inner = resolveInsertEntities(e, doc).filter((c): c is CircleEntity => c.type === 'circle' && !isCenterAnnotation(c));
       if (inner.length) circles.push(...inner);
@@ -370,6 +388,7 @@ export function planBoltHoles(doc: CadDocument, centers: readonly HoleCenter[], 
   const covered = (p1: Point2D, p2: Point2D, tol: number) => covering.some((e) => onSegment(p1, e.p1, e.p2, tol) && onSegment(p2, e.p1, e.p2, tol));
   const entities: CadEntity[] = [];
   let marks = 0, axes = 0;
+  const markedCenters: HoleCenter[] = [];
   if (isRadialLayout(mode, fits)) {
     const tol = Math.max(...fits.map((f) => f.tolerance));
     const layouts = fits.map((f) => radialCenterlines(f, 'CENTER'));
@@ -402,7 +421,7 @@ export function planBoltHoles(doc: CadDocument, centers: readonly HoleCenter[], 
       const lines = createCenterMark(fake, planDoc);
       const tol = h.radius * 1e-6;
       const fresh = lines.filter((l) => !covered(l.p1, l.p2, tol));
-      if (fresh.length) marks++;
+      if (fresh.length) { marks++; markedCenters.push(h); }
       covering.push(...fresh);
       entities.push(...fresh);
     }
@@ -425,7 +444,7 @@ export function planBoltHoles(doc: CadDocument, centers: readonly HoleCenter[], 
       entities.push(circle);
     }
   }
-  return { entities, marks, axes, circles, circleFits, radial: isRadialLayout(mode, fits), layers: hasCenter ? null : planDoc.layers };
+  return { entities, marks, markedCenters, axes, circles, circleFits, radial: isRadialLayout(mode, fits), layers: hasCenter ? null : planDoc.layers };
 }
 
 // The user's last choice in this session (not stored in the drawing).
@@ -495,16 +514,21 @@ export function startBoltHoles(doc: CadDocument, ids: ReadonlySet<string>, reque
   const notesDa: string[] = [];
   // Also when it fell back to center marks by itself, so the reason is not only in the history.
   if (!pitch.ok && !fits.length && (mode !== 'marks' || !requested)) {
-    notes.push(`No pitch circle: ${pitch.reason}`);
-    notesDa.push(`Ingen delecirkel: ${pitch.reasonDa}`);
+    const already = (t: string) => (mode === 'marks' ? t.replace(/, or choose Center marks\.$/, '.').replace(/, eller vælg Centermærker\.$/, '.') : t);
+    notes.push(`No pitch circle: ${already(pitch.reason)}`);
+    notesDa.push(`Ingen delecirkel: ${already(pitch.reasonDa)}`);
   }
-  // With pitch circles the holes are the holes of the patterns; a circle in the middle (bore or outline) is not one.
-  const patternHoles = mode !== 'marks' ? fits.flatMap((f) => f.holes) : [];
-  const middles = mode !== 'marks' ? fits.flatMap((f) => (f.middle ? [f.middle] : [])) : [];
+  // With pitch circles the holes are the holes of the patterns; a circle in the middle (bore or outline) is not one,
+  // also with Center marks (User Test r2).
+  const patternHoles = fits.flatMap((f) => f.holes);
+  const middles = fits.flatMap((f) => (f.middle ? [f.middle] : []));
   const middleCircles = middles.reduce((n, m) => n + m.count, 0);
   if (middleCircles) {
     const one = middleCircles === 1;
-    if (plan.radial) {
+    if (mode === 'marks') {
+      notes.push(one ? 'the circle in the middle also gets a center mark' : `the circles in the middle also get ${middles.length === 1 ? 'a center mark' : 'center marks'}`);
+      notesDa.push(one ? 'cirklen i midten får også et centermærke' : `cirklerne i midten får også ${middles.length === 1 ? 'et centermærke' : 'centermærker'}`);
+    } else if (plan.radial) {
       notes.push(one ? 'the circle in the middle gets the main centerlines' : 'the circles in the middle get the main centerlines');
       notesDa.push(one ? 'cirklen i midten får hovedcenterlinjerne' : 'cirklerne i midten får hovedcenterlinjerne');
     } else {
@@ -601,7 +625,12 @@ function apply(state: ActiveCommandState, doc: CadDocument): CommandActionResult
   if (plan.radial) {
     if (plan.marks) parts.push(`radial centerlines on ${holesWord(plan.marks)}`);
     if (plan.axes) parts.push(plan.axes === 1 ? '1 main centerline' : `${plan.axes} main centerlines`);
-  } else if (plan.marks) parts.push(`center marks on ${holesWord(plan.marks)}`);
+  } else if (plan.marks) {
+    const middles = new Set(fits.flatMap((f) => (f.middle ? [f.middle] : [])));
+    const inMiddle = plan.markedCenters.filter((h) => middles.has(h)).length;
+    if (plan.marks > inMiddle) parts.push(`center marks on ${holesWord(plan.marks - inMiddle)}`);
+    if (inMiddle) parts.push(inMiddle === 1 ? 'a center mark in the middle' : `center marks in ${inMiddle} middles`);
+  }
   if (plan.circleFits.length) parts.push(circlesSummary(plan.circleFits));
   return {
     nextState: null,
