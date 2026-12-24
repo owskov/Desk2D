@@ -11,6 +11,7 @@
 
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { selectLanguage } from '../select-language.mjs';
 
 const PARTS = { 'rect 100x60': 1, 'rect 50x40': 1, 'circle r15': 1 };
 const QTY = 2;
@@ -353,6 +354,57 @@ export default {
         const b = countPdfSubpaths(await bytesOf(whole));
         assert(b - a === 3, `Publish: whole ${b} vs sheets ${a} outlines, the 3 originals must be gone`);
         return `Publish PDF started on Sheets only: ${sheets.suggestedFilename()} ${a} outlines, whole drawing ${b}`;
+      });
+
+      await recordStep('Danish app', 'Sprog DA › Open .f2d › Eksport › Publicér PDF / PDF › Kun plader + tegnehoved', 'Sheets only and the app language both reach Publish PDF and Plot', async () => {
+        await selectLanguage(page, 'da');
+        await openF2d(f2dBytes, 'brackets-da.f2d');
+        const cmd = async (name) => {
+          const btn = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${name}"]`).first();
+          if (!(await btn.isVisible().catch(() => false))) await page.locator('[data-ribbon-tab="output"]').click();
+          await btn.waitFor({ state: 'visible', timeout: 4000 });
+          await btn.click();
+          await waitRaf(page);
+        };
+        const publish = async (choice) => {
+          await cmd('PUBLISH');
+          await page.getByTestId('publish-nest-choice').waitFor({ state: 'visible', timeout: 4000 });
+          assert(await page.getByTestId('publish-nest-sheets').isChecked(), 'Danish Publish PDF starts on Kun plader');
+          if (choice === 'whole') await page.getByTestId('publish-nest-whole').check();
+          await page.getByTestId('sheets-publish-title-block').check();
+          const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('sheets-publish-btn').click()]);
+          await page.keyboard.press('Escape');
+          await modalGone();
+          return { name: pdf.suggestedFilename(), bytes: await bytesOf(pdf) };
+        };
+        const sheets = await publish('sheets');
+        const whole = await publish('whole');
+        for (const pdf of [sheets, whole]) {
+          const text = pdf.bytes.toString('latin1');
+          assert(/\(TEGNINGSTITEL\)/.test(text) && !/\(DRAWING TITLE\)/.test(text), `${pdf.name}: Danish title block`);
+        }
+        assert(/_sheets\.pdf$/.test(sheets.name), `Danish Publish file name: ${sheets.name}`);
+        const a = countPdfSubpaths(sheets.bytes);
+        const b = countPdfSubpaths(whole.bytes);
+        assert(b - a === 3, `Danish Publish: whole ${b} vs Kun plader ${a} outlines, the 3 originals must be gone`);
+
+        await cmd('PLOT');
+        await page.getByTestId('plot-title-block').check();
+        const download = page.locator('.modal-card').getByRole('button', { name: /^Hent vektor-PDF$/ });
+        const [plot] = await Promise.all([
+          page.waitForEvent('download', { timeout: 10000 }),
+          (async () => {
+            await download.click();
+            await dialog.waitFor({ state: 'visible', timeout: 4000 });
+            await page.getByTestId('confirm-dialog-confirm').click();
+          })(),
+        ]);
+        const plotText = (await bytesOf(plot)).toString('latin1');
+        assert(/_sheets_.*\.pdf$/.test(plot.suggestedFilename()), `Danish Plot file name: ${plot.suggestedFilename()}`);
+        assert(/\(TEGNINGSTITEL\)/.test(plotText) && !/\(DRAWING TITLE\)/.test(plotText), 'Danish Plot: Danish title block');
+        await modalGone();
+        await selectLanguage(page, 'en');
+        return `Danish: ${sheets.name} ${a} outlines vs whole ${b}; Plot ${plot.suggestedFilename()}; TEGNINGSTITEL in all three`;
       });
 
       await recordStep('Send as ZIP', 'Open .f2d › Ribbon › Output › Send as ZIP', 'Starts on Sheets only; the DXF in the ZIP holds the ordered parts', async () => {
