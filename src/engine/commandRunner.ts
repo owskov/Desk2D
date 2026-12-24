@@ -163,6 +163,9 @@ import {
   measureBuilderDimensionValue,
   paramMsg,
   exactValueText,
+  adaptRulesToMirror,
+  adaptRulesToRotation,
+  adaptRulesToScale,
 } from '@parametric/index';
 export {
   getConstraintEntityBounds,
@@ -1579,6 +1582,45 @@ function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: s
     { label: 'Finish', keyword: 'DONE' },
     { label: 'Undo', keyword: 'U' },
   ];
+}
+
+/**
+ * ROTATE / SCALE of the selection (not the Copy variant): the moved objects' axis and size rules follow the edit
+ * (`transformRules.ts`), so the re-solve after the commit does not pull the objects back. `logs` says what changed.
+ */
+function rotateSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, ang: number): { doc: CadDocument; logs: string[] } {
+  const rotated: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)) };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+  const adapted = adaptRulesToRotation(moved, ids);
+  return { doc: adapted.doc, logs: adapted.removed > 0 ? [paramMsg('rotateRulesRemoved', { cmd: 'ROTATE', n: adapted.removed })] : [] };
+}
+
+function scaleSelection(d: CadDocument, ids: ReadonlySet<string>, center: Point2D, factor: number): { doc: CadDocument; logs: string[] } {
+  const scaled: CadDocument = { ...d, entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)) };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+  const adapted = adaptRulesToScale(moved, ids, factor);
+  return {
+    doc: adapted.doc,
+    logs: adapted.rescaled > 0 ? [paramMsg('scaleRulesScaled', { cmd: 'SCALE', n: adapted.rescaled, k: Number(factor.toPrecision(6)) })] : [],
+  };
+}
+
+/** ALIGN turns (and with Scale resizes) the objects in place: their axis and size rules follow as for ROTATE / SCALE. */
+function alignSelection(
+  d: CadDocument, byId: ReadonlyMap<string, CadEntity>, ids: ReadonlySet<string>, factor: number,
+): { doc: CadDocument; logs: string[] } {
+  const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => byId.get(e.id) ?? e) };
+  const moved = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
+  // Sizes first, so a scaled horizontal / vertical distance is then judged with its new value.
+  const sized = adaptRulesToScale(moved, ids, factor);
+  const turned = adaptRulesToRotation(sized.doc, ids);
+  return {
+    doc: turned.doc,
+    logs: [
+      ...(turned.removed > 0 ? [paramMsg('rotateRulesRemoved', { cmd: 'ALIGN', n: turned.removed })] : []),
+      ...(sized.rescaled > 0 ? [paramMsg('scaleRulesScaled', { cmd: 'ALIGN', n: sized.rescaled, k: Number(factor.toPrecision(6)) })] : []),
+    ],
+  };
 }
 
 /**
@@ -4447,15 +4489,11 @@ function handleCommandPointInner(
             const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, ang));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const rotated: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, ang) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+          return rotateSelection(d, ids, center, ang).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)),
+        logs: [...rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, ang).logs)],
       };
     }
 
@@ -4499,15 +4537,11 @@ function handleCommandPointInner(
             const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const scaled: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+          return scaleSelection(d, ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(3)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
       };
     }
 
@@ -7730,15 +7764,11 @@ function handleCommandInputInner(
             const copies = cloneEntitySetWithRemap(src, (e) => rotateEntity(e, center, angRad));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const rotated: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? rotateEntity(e, center, angRad) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(rotated).doc, ids).doc;
+          return rotateSelection(d, ids, center, angRad).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)),
+        logs: [...rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)), ...(isCopy ? [] : rotateSelection(doc, ids, center, angRad).logs)],
       };
     }
   }
@@ -7777,15 +7807,11 @@ function handleCommandInputInner(
             const copies = cloneEntitySetWithRemap(src, (e) => scaleEntity(e, center, factor));
             return { ...d, entities: [...d.entities, ...copies] };
           }
-          const scaled: CadDocument = {
-            ...d,
-            entities: d.entities.map((e) => (ids.has(e.id) ? scaleEntity(e, center, factor) : e)),
-          };
-          return rerouteConnectedWires(healSmartWallOpenings(scaled).doc, ids).doc;
+          return scaleSelection(d, ids, center, factor).doc;
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`],
+        logs: [`SCALE: ${isCopy ? 'Copied & scaled' : 'Scaled'} ${ids.size} object(s) by ${factor.toFixed(4)}x.`, ...(isCopy ? [] : scaleSelection(doc, ids, center, factor).logs)],
       };
     }
   }
@@ -8244,6 +8270,9 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   // original. The copies come back in source order.
   const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
   const to = (id: string) => moved.get(id) ?? id;
+  const lostRules = eraseSource
+    ? adaptRulesToMirror({ ...doc, entities: [...doc.entities.filter((e) => !ids.has(e.id)), ...mirrored] }, moved).removed
+    : 0;
   return {
     nextState: null,
     docPatch: (d) => {
@@ -8260,13 +8289,18 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
           })),
         } : {}),
       };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
+      const done = rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
+      // The originals' rules move to their mirrored copies where they still hold (gns-parametrisk-01).
+      return eraseSource ? adaptRulesToMirror(done, moved).doc : done;
     },
     pushUndo: true,
     selection: doc.settings.persistentSelection
       ? new Set(eraseSource ? mirrored.map((e) => e.id) : ids)
       : new Set(),
-    logs: [`MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`],
+    logs: [
+      `MIRROR: Mirrored ${mirrored.length} object(s)${eraseSource ? ' (source erased)' : ''}.`,
+      ...(lostRules > 0 ? [paramMsg('mirrorRulesRemoved', { cmd: 'MIRROR', n: lostRules })] : []),
+    ],
   };
 }
 
@@ -8276,15 +8310,14 @@ function executeAlign(state: ActiveCommandState, doc: CadDocument, doScale: bool
   const srcList = doc.entities.filter((e) => ids.has(e.id));
   const aligned = alignEntities2Point(srcList, s1, d1, s2, d2, doScale);
   const byId = new Map(aligned.map((e) => [e.id, e]));
+  const srcLen = Math.hypot(s2.x - s1.x, s2.y - s1.y);
+  const alignFactor = doScale && srcLen > 1e-9 ? Math.hypot(d2.x - d1.x, d2.y - d1.y) / srcLen : 1;
   return {
     nextState: null,
-    docPatch: (d) => {
-      const nextDoc: CadDocument = { ...d, entities: d.entities.map((e) => byId.get(e.id) ?? e) };
-      return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc, ids).doc;
-    },
+    docPatch: (d) => alignSelection(d, byId, ids, alignFactor).doc,
     pushUndo: true,
     selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`],
+    logs: [`ALIGN: Aligned ${aligned.length} object(s)${doScale ? ' with scaling' : ''}.`, ...alignSelection(doc, byId, ids, alignFactor).logs],
   };
 }
 
