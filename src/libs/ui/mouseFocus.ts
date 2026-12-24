@@ -1,13 +1,13 @@
 /**
  * Panel buttons focused by a mouse click (lagpanel-fokus-01).
  *
- * A click on a button in a side panel (Layers, Properties, Symbol Library, tool panels, Academy, the status bar) leaves
+ * A click on a button in a side panel (Layers, Properties, Symbol Library, tool panels, Academy) leaves
  * the browser focus on that button. In a CAD program the next keys belong to the command line: LINE + Enter must start
  * LINE, typed x,y must answer the running command, and Enter / Space must not click the button again. A keyboard user
  * who moved to the same button with Tab still gets Enter and Space on it.
  *
  * Browsers do not say how an element got focus (`:focus-visible` can turn on with the first key press), so the app
- * marks it itself: the last input before a focus change decides. Fields, lists, menus and dialogs are never treated as
+ * marks it itself: only the element the mouse pressed on counts. Fields, lists, menus and dialogs are never treated as
  * panel buttons, so they keep their keys.
  */
 
@@ -17,8 +17,11 @@ export const MOUSE_FOCUS_ATTR = 'data-d2d-mouse-focus';
 const BUTTON_LIKE =
   'button, [role="button"], [role="switch"], [role="tab"], [role="checkbox"], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="color"]';
 
-/** The panels beside the drawing whose buttons hand the keyboard back to the command line. */
-const PANELS = '.cad-dock-panel, .academy-panel, .cad-statusbar';
+/**
+ * The panels beside the drawing whose buttons hand the keyboard back to the command line. The status bar is not one:
+ * its toggles (POLAR, OSNAP …) answer Enter after a click, as Suite 07 (7.25) requires.
+ */
+const PANELS = '.cad-dock-panel, .academy-panel';
 
 /** Places that keep their own keys: dialogs (also docked ones), menus, lists and the AI chat. */
 const KEEPS_KEYS =
@@ -27,21 +30,22 @@ const KEEPS_KEYS =
 const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
 
 /**
- * Track whether focus last moved because of a pointer press or a key, and mark the focused element with
- * `data-d2d-mouse-focus` when a pointer moved it there. Returns the cleanup.
+ * Mark the focused element with `data-d2d-mouse-focus` when a pointer press on that element (or on its label) gave it
+ * focus. Focus that moves by a key, or that a script hands to another element, is not marked. Returns the cleanup.
  */
 export function installMouseFocusMarker(doc: Document = document): () => void {
-  let lastInput: 'pointer' | 'keyboard' = 'keyboard';
-  const onPointerDown = () => {
-    lastInput = 'pointer';
+  let pressed: Element | null = null;
+  const onPointerDown = (e: Event) => {
+    pressed = e.target instanceof Element ? e.target : null;
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (!MODIFIER_KEYS.has(e.key)) lastInput = 'keyboard';
+    if (!MODIFIER_KEYS.has(e.key)) pressed = null;
   };
   const onFocusIn = (e: FocusEvent) => {
     const el = e.target;
     if (!(el instanceof HTMLElement)) return;
-    if (lastInput === 'pointer') el.setAttribute(MOUSE_FOCUS_ATTR, '');
+    const byPointer = Boolean(pressed && (el.contains(pressed) || pressed.closest('label')?.control === el));
+    if (byPointer) el.setAttribute(MOUSE_FOCUS_ATTR, '');
     else el.removeAttribute(MOUSE_FOCUS_ATTR);
   };
   doc.addEventListener('pointerdown', onPointerDown, true);
