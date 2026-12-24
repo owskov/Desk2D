@@ -77,6 +77,7 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import { isFullEllipseSweep } from './declaredUnits';
 import { SaveTooLargeError } from '@core/memoryGuard';
+import { dimensionAssociationsLostOnSave, planDimensionAssociations, writtenAsFileDimension, type FileDimAssoc } from '@core/dimensionAssociation';
 import { trBi } from '@core/i18n';
 import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawingGroups';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
@@ -95,6 +96,18 @@ interface HandleSeq {
   names?: DxfNames;
   /** The groups being written (grupper-lagtilstande-gem-01): GROUP handle and the written objects per group id. */
   groups?: GroupWriteState;
+  /** The links of associative dimensions being written (maal-kobling-dxf-dwg-01). */
+  dimAssoc?: DimAssocWriteState;
+}
+
+/** maal-kobling-dxf-dwg-01: one DIMASSOC per associative dimension of model space or a sheet. */
+interface DimAssocWriteState {
+  /** Per dimension id: its DIMASSOC, the extension dictionary that holds it, and the refs (geometry as entity ids). */
+  dims: Map<string, { assoc: string; dict: string; plan: FileDimAssoc }>;
+  /** Per geometry id: the DIMASSOC objects that point at it (its reactors). */
+  reactors: Map<string, string[]>;
+  /** The handle each planned dimension and geometry object was written with. */
+  written: Map<string, string>;
 }
 
 interface GroupWriteState {
@@ -185,6 +198,20 @@ class DxfBuilder {
     list.push({ id: e.id, handle });
     groups!.written.set(e.groupId!, list);
     return gh;
+  }
+
+  /**
+   * maal-kobling-dxf-dwg-01: the extension dictionary and DIMASSOC reactors of a top-level object of model space or a
+   * sheet that is an associative dimension or its geometry. Records the handle it is written with.
+   */
+  dimAssocLinks(e: CadEntity, owner: string, handle: string): { dict?: string; reactors: string[] } | undefined {
+    const links = this.handleSeq.dimAssoc;
+    if (!links || !this.handleSeq.groups?.spaces.has(owner)) return;
+    const dim = links.dims.get(e.id);
+    const reactors = links.reactors.get(e.id);
+    if (!dim && !reactors) return;
+    links.written.set(e.id, handle);
+    return dim ? { dict: dim.dict, reactors: [dim.assoc] } : { reactors: reactors! };
   }
 
   claimHandle(preferred?: string): string {
@@ -598,13 +625,70 @@ const GDT_SYMBOL_TO_DXF_CHAR: Record<string, string> = {
   symmetry: 'i',
 };
 
+/**
+ * maal-kobling-dxf-dwg-01: the extension dictionary (ACAD_DIMASSOC) and DIMASSOC object of each associative dimension
+ * written, as other CAD programs write them. Each ref names its object, the kind of point (end, center, node), the
+ * polyline segment and the point.
+ */
+function writeDimAssocObjects(b: DxfBuilder, state: DimAssocWriteState): void {
+  for (const [dimId, { assoc, dict, plan }] of state.dims) {
+    const dimHandle = state.written.get(dimId);
+    if (!dimHandle) continue;
+    b.pair(0, 'DICTIONARY');
+    b.pair(5, dict);
+    b.pair(330, dimHandle);
+    b.pair(100, 'AcDbDictionary');
+    b.pair(280, 1);
+    b.pair(281, 1);
+    b.pair(3, 'ACAD_DIMASSOC');
+    b.pair(360, assoc);
+    b.pair(0, 'DIMASSOC');
+    b.pair(5, assoc);
+    b.pair(102, '{ACAD_REACTORS');
+    b.pair(330, dict);
+    b.pair(102, '}');
+    b.pair(330, dict);
+    b.pair(100, 'AcDbDimAssoc');
+    b.pair(330, dimHandle);
+    const refs = plan.refs.filter((r) => state.written.has(r.geometry));
+    let associativity = 0;
+    let k = 0;
+    for (const bit of [1, 2, 4, 8]) {
+      if (!(plan.associativity & bit)) continue;
+      if (state.written.has(plan.refs[k++].geometry)) associativity |= bit;
+    }
+    b.pair(90, associativity);
+    b.pair(70, 0);
+    b.pair(71, 0);
+    for (const r of refs) {
+      b.pair(1, 'AcDbOsnapPointRef');
+      b.pair(72, r.osnap);
+      b.pair(331, state.written.get(r.geometry)!);
+      b.pair(73, 2);
+      b.pair(91, r.gsMarker);
+      b.pair(40, r.param);
+      b.pair(10, r.point.x);
+      b.pair(20, r.point.y);
+      b.pair(30, 0);
+      b.pair(75, 0);
+    }
+  }
+}
+
 function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPaperSpace = false): string {
   const handle = b.claimHandle(e.dxfHandle);
   b.pair(5, handle);
   const group = b.groupReactor(e, ownerHandle, handle);
-  if (group) {
+  const assoc = b.dimAssocLinks(e, ownerHandle, handle);
+  if (assoc?.dict) {
+    b.pair(102, '{ACAD_XDICTIONARY');
+    b.pair(360, assoc.dict);
+    b.pair(102, '}');
+  }
+  if (group || assoc?.reactors.length) {
     b.pair(102, '{ACAD_REACTORS');
-    b.pair(330, group);
+    if (group) b.pair(330, group);
+    for (const r of assoc?.reactors ?? []) b.pair(330, r);
     b.pair(102, '}');
   }
   b.pair(330, ownerHandle);
@@ -2186,6 +2270,16 @@ function* buildDxfSteps(
     written: new Map(),
     spaces: new Set([modelSpaceRecHandle, paperSpaceRecHandle]),
   };
+  // Associative dimensions (maal-kobling-dxf-dwg-01): DIMASSOC handles are known before the objects that point to them.
+  const dimAssoc: DimAssocWriteState = { dims: new Map(), reactors: new Map(), written: new Map() };
+  for (const space of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
+    for (const [dimId, plan] of planDimensionAssociations(space, writtenAsFileDimension)) {
+      const assoc = b.nextHandle();
+      dimAssoc.dims.set(dimId, { assoc, dict: b.nextHandle(), plan });
+      for (const id of new Set(plan.refs.map((r) => r.geometry))) dimAssoc.reactors.set(id, [...(dimAssoc.reactors.get(id) ?? []), assoc]);
+    }
+  }
+  if (dimAssoc.dims.size) handleSeq.dimAssoc = dimAssoc;
 
   // Pre-build user BLOCK bodies and ENTITIES body sharing `handleSeq` so every emitted native DIMENSION
   // (top-level, inside blocks, or inside unclipped XREFs/dynamic inserts) registers its `*Dk` geometry block!
@@ -2918,6 +3012,7 @@ function* buildDxfSteps(
     b.pair(71, g.selectable ? 1 : 0);
     for (const m of members) b.pair(340, m);
   }
+  writeDimAssocObjects(b, dimAssoc);
   if (layerXdict) {
     b.pair(0, 'DICTIONARY');
     b.pair(5, layerXdict.dict);
@@ -3111,8 +3206,12 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const annotative = annotativeObjectCount(doc);
   const annotativeText = annotative
     ? formatUi(tUi(annotative === 1 ? 'annotativeLoss.dxf.one' : 'annotativeLoss.dxf.many', lang), { n: annotative }) : undefined;
-  const arrayNotice = [arrayText, wireText, annotativeText].filter(Boolean).join(' ') || undefined;
+  // Associative dimensions the DXF can only keep as fixed dimensions (maal-kobling-dxf-dwg-01).
+  const lostLinks = dimensionAssociationsLostOnSave(doc, writtenAsFileDimension);
+  const linkText = lostLinks
+    ? formatUi(tUi(lostLinks === 1 ? 'dimLinkLoss.dxf.one' : 'dimLinkLoss.dxf.many', lang), { n: lostLinks }) : undefined;
+  const arrayNotice = [arrayText, wireText, annotativeText, linkText].filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
-  for (const text of [arrayText, wireText, annotativeText]) if (text) notes.push(text.replace(/[.。]$/, ''));
+  for (const text of [arrayText, wireText, annotativeText, linkText]) if (text) notes.push(text.replace(/[.。]$/, ''));
   return { notes, arrayNotice };
 }

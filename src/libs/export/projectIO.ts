@@ -12,6 +12,7 @@ import {
   MIN_CAMERA_ZOOM,
   sanitizeCustomProperties,
   upgradeLegacyAttributeKeys,
+  withLayerTableSpelling,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
 import { SaveTooLargeError } from '@core/memoryGuard';
@@ -1273,7 +1274,8 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
     ? ({ origin: { x: (src.ucs.origin as { x: number; y: number }).x, y: (src.ucs.origin as { x: number; y: number }).y }, rotation: src.ucs.rotation as number })
     : blank.ucs;
   // Attribute keys of a repeated field saved by a development build after beta.38 (`TAG (n)`) get today's keys.
-  return upgradeLegacyAttributeKeys({
+  // A layer reference saved in another letter case than its layer gets the layer's spelling (laymrg-retning-01).
+  return withLayerTableSpelling(upgradeLegacyAttributeKeys({
     ...blank,
     ...(src as Partial<CadDocument>),
     name: typeof src.name === 'string' && src.name.trim() ? src.name : blank.name,
@@ -1315,5 +1317,5 @@ function projectFromParsedJson(raw: any, fallbackName: string): CadDocument {
         })()
       : undefined,
     camera: validCamera,
-  });
+  }));
 }

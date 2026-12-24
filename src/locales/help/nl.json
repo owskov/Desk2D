@@ -186,7 +186,9 @@
         "wcs",
         "oorsprong",
         "dynamische invoer",
-        "f12"
+        "f12",
+        "breuk",
+        "inch"
       ],
       "steps": [
         "Absolute coördinaten: typ X,Y (bijvoorbeeld 100,50) om een punt ten opzichte van de oorsprong (0,0) te plaatsen.",
@@ -194,6 +196,7 @@
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
         "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
+        "Breuken in tekeningen in inch en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt. Op de opdrachtregel beëindigt een spatie de invoer net als Enter, dus typ 6-3/4 zonder spatie.",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -495,8 +498,7 @@
       ],
       "tips": [
         "Kopieën moeten exact overeenkomen: dezelfde lijnen, polylijnen, bogen, cirkels, ellipsen en punten met dezelfde grootte, laag, kleur en lijntype. Gespiegelde of geschaalde kopieën worden niet omgezet. Tekst, arceringen, maten en blokken kunnen nog niet worden vergeleken.",
-        "Verborgen objecten, objecten op vergrendelde lagen en objecten die door beperkingen, associatieve maten, arceringen of reeksen worden gebruikt, worden niet gewijzigd.",
-        "Vergelijkbaar met Smart Blocks: Search and Convert in AutoCAD, maar zonder AI: Desk2D vergelijkt de geometrie zelf."
+        "Verborgen objecten, objecten op vergrendelde lagen en objecten die door beperkingen, associatieve maten, arceringen of reeksen worden gebruikt, worden niet gewijzigd."
       ]
     },
     "symbol-library-domain-tools": {
