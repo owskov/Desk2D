@@ -111,6 +111,12 @@ export default {
         assert.match(await alert.innerText(), /Nothing on this sheet prints.*Plot turned off.*DEFPOINTS.*In Layers, turn on Plot/s, 'The reason or the next step is missing');
         assert.equal(await pdfButton().isDisabled(), true, 'An empty PDF can still be downloaded');
         assert.equal(await page.getByText('✓ Drawing passed pre-export check').count(), 0, 'Green pre-check while nothing prints');
+        // User Test R1 F4: the button was squeezed to two lines and stuck out of the alert.
+        const box = await alert.boundingBox();
+        const btn = await page.getByTestId('plot-open-layers').boundingBox();
+        assert.ok(btn.x >= box.x && btn.x + btn.width <= box.x + box.width + 0.5 && btn.y + btn.height <= box.y + box.height + 0.5,
+          `Open Layers sticks out of the alert: button ${JSON.stringify(btn)}, alert ${JSON.stringify(box)}`);
+        assert.ok(btn.height < 30, `Open Layers wraps to more than one line (${btn.height.toFixed(0)} px high)`);
         await page.getByTestId('plot-open-layers').click();
         await waitRaf(page);
         await page.getByTestId('layer-manager').waitFor({ state: 'visible', timeout: 4000 });
@@ -140,6 +146,34 @@ export default {
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return 'Publish: reason shown, button disabled, Open Layers enabled; Esc closes';
+      });
+
+      // User Test R1 F1: after 2D Nesting the PDF holds the sheets only, but the sheet warning measured the originals
+      // 4.4 m away as well and asked for a scale that the PDF never needed.
+      const shift = (e, dx, patch) => ({ ...e, ...patch, vertices: e.vertices.map((v) => ({ x: v.x + dx, y: v.y })) });
+      const original = part('orig', '0');
+      await openDrawing('Nested brackets', [layer('DEFPOINTS', { printable: false })], [
+        original,
+        shift(original, 4400, { id: 'copy', nestCopy: { run: 'n1', role: 'part', sourceIds: ['orig'], place: 1 } }),
+        shift(part('frame', 'DEFPOINTS', 300, 200), 4380, { id: 'frame', nestCopy: { run: 'n1', role: 'sheet' } }),
+      ]);
+
+      await recordStep('After nesting, 1:1 on A3 measures the sheets that are printed, not the originals', 'Output › Plot PDF › A3, 1:1 › Download Vector PDF › Sheets only', 'Dialog → question → file', async () => {
+        await clickCmd('PLOT');
+        await scaleBox().fill('1:1');
+        await waitRaf(page);
+        assert.equal(await page.getByTestId('plot-sheet-fit').count(), 0,
+          `The nested originals still trigger the sheet warning: ${await page.getByTestId('plot-sheet-fit').innerText().catch(() => '')}`);
+        const pdf = await download(async () => {
+          await pdfButton().click();
+          await page.getByTestId('confirm-dialog-confirm').click();
+        });
+        const ink = modelInk(pdf.text);
+        assert.ok(Math.abs(ink.width / PT_PER_MM - 120) < 0.5 && Math.abs(ink.height / PT_PER_MM - 60) < 0.5,
+          `${pdf.name}: the packed part is ${(ink.width / PT_PER_MM).toFixed(1)} × ${(ink.height / PT_PER_MM).toFixed(1)} mm, not 120 × 60 mm at 1:1`);
+        assert.ok(ink.minX >= ink.window.x && ink.maxX <= ink.window.x + ink.window.w, `${pdf.name}: the packed part is off the sheet`);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        return `${pdf.name}: no sheet warning; the packed part prints 120 × 60 mm inside the window`;
       });
     } finally {
       await context.close();

@@ -11847,7 +11847,8 @@ div.ribbon-smart-wide {
 
 /* The chip names every item and the sheet warning offers its fixes: wrap rather than squeeze. */
 .plot-precheck-chip:has(.plot-precheck-items),
-.plot-precheck-chip.plot-sheet-fit {
+.plot-precheck-chip.plot-sheet-fit,
+.plot-precheck-chip.plot-nothing-to-print {
   flex-wrap: wrap;
 }
 
@@ -11859,7 +11860,8 @@ div.ribbon-smart-wide {
   min-width: 0;
 }
 
-.plot-precheck-chip.plot-sheet-fit > span:first-child {
+.plot-precheck-chip.plot-sheet-fit > span:first-child,
+.plot-precheck-chip.plot-nothing-to-print > span:first-child {
   flex: 1 1 100%;
   min-width: 0;
   overflow-wrap: anywhere;

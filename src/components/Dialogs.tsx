@@ -92,6 +92,7 @@ import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
+import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
@@ -1010,16 +1011,19 @@ const PlotModal: React.FC<{
   const [scaleText, setScaleText] = useState(() => initialDraft?.scaleText ?? String(cfg.scale));
   // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
   // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
-  const plotExtents = useMemo(() => modelPlotExtents(doc), [doc]);
+  // After 2D Nesting the download writes the sheets only (the recommended and remembered answer), so the warning,
+  // the preview and the empty-sheet check measure those, not the originals beside them (User Test R1 F1).
+  const plotDoc = useMemo(() => (inspectNestExport(doc).ask ? nestSheetsOnlyDoc(doc) : doc), [doc]);
+  const plotExtents = useMemo(() => modelPlotExtents(plotDoc), [plotDoc]);
   const sheetFit = useMemo(
-    () => checkSheetFit(doc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
-    [doc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
+    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
   );
   // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
   const { paperEntities: cfgPaperEntities } = cfg;
   const printsNothing = useMemo(
-    () => sheetPrintsNothing(doc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }),
-    [doc, cfgVps, cfgPaperEntities, cfgTiled],
+    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }),
+    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled],
   );
   const openPreExportCheck = (focusKey?: string) => {
     if (!onOpenPreExportCheck) return;
@@ -1031,14 +1035,14 @@ const PlotModal: React.FC<{
   const tileGrid = useMemo(
     () =>
       cfg.tiledPrint
-        ? computeTiledPdfGrid(doc, {
+        ? computeTiledPdfGrid(plotDoc, {
             paperSize: cfg.paperSize,
             orientation: cfg.orientation,
             scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
             overlapMm: cfg.tileOverlapMm ?? 10,
           })
         : null,
-    [doc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
   );
 
   useEffect(() => {
@@ -1056,7 +1060,7 @@ const PlotModal: React.FC<{
       ctx,
       cssW,
       cssH,
-      doc,
+      plotDoc,
       cfg,
       tileGrid
         ? {
@@ -1070,7 +1074,7 @@ const PlotModal: React.FC<{
           }
         : null,
     );
-  }, [doc, cfg, tileGrid]);
+  }, [plotDoc, cfg, tileGrid]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
