@@ -10,8 +10,10 @@ import { boundXrefChild, originalFont } from '@core/cadExchange';
  * was read, copied or ported; LibreDWG binaries were only used as an external black-box validator.
  *
  * Native entities: LINE, CIRCLE, ARC, LWPOLYLINE, POINT, TEXT, MTEXT, ELLIPSE, SOLID, INSERT
- * (+ ATTRIB / SEQEND) and user BLOCK definitions with ATTDEFs. Every other Desk2D entity
- * (dimensions, hatches, splines, leaders, tables, xrefs, images, …) is lowered to those primitives.
+ * (+ ATTRIB / SEQEND), DIMENSION (linear, aligned, 3-point angular, radius, diameter, ordinate; each with
+ * its anonymous `*D` geometry block, as AutoCAD writes them) and user BLOCK definitions with ATTDEFs.
+ * Every other Desk2D entity (arc-length and jogged dimensions, hatches, splines, leaders, tables, xrefs,
+ * images, …) is lowered to those primitives.
  *
  * Desk2D-only block metadata (dynamic parameters, attribute links, auto-wipeout, connection pins,
  * description) is stored as XDATA under the registered application `DESK2D` on the BLOCK_HEADER
@@ -24,11 +26,13 @@ import { boundXrefChild, originalFont } from '@core/cadExchange';
  * (`*Paper_Space`, `*Paper_Space0`, `*Paper_Space1`, … + LAYOUT objects in `ACAD_LAYOUT`).
  */
 import {
+  arcSweepCCW,
   BBox,
   generateHatchSegments,
   isBBoxValid,
   matBlockTransform,
   Point2D,
+  polarPoint,
   triangulateLoops2D,
 } from '@geom/index';
 import {
@@ -39,13 +43,16 @@ import {
   CadEntity,
   clipEntitiesToPolygon,
   computeDimensionGeometry,
+  ordinateMeasurement,
   computeDimensionTicks,
   DimensionEntity,
   DimStyle,
   documentBBox,
+  effectiveLinearRotation,
   explodeEntity,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
+  aciToHex,
   hexToClosestAci,
   layerColorAci,
   InsertEntity,
@@ -63,6 +70,7 @@ import {
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
+import { dimensionDstyleEntries } from '@dxf/writer';
 
 export interface WriteDwgR2000Options {
   /**
@@ -74,6 +82,13 @@ export interface WriteDwgR2000Options {
 
 /** XDATA application name used for Desk2D block metadata. */
 export const DESK2D_DWG_APPID = 'DESK2D';
+/**
+ * Registered application for Desk2D's exact colors. R2000 stores only the 255 indexed colors, so a color with no
+ * exact index gets the nearest one, and its exact value goes in this XDATA: a 1000 string `#rrggbb` on the object,
+ * and `{"v":1,"layers":{name:"#rrggbb"}}` on the *Model_Space block for layers. Desk2D uses it only while the
+ * file's index is still the nearest to it, so a color changed in another program wins.
+ */
+export const DESK2D_COLOR_APPID = 'DESK2D_COLOR';
 
 // ============================================================================
 // CRC-16 (reflected polynomial 0xA001) as used by every DWG R13–R15 section
@@ -100,6 +115,18 @@ function crc16(data: Uint8Array, start: number, end: number, seed: number): numb
 // ============================================================================
 
 const F64_SCRATCH = new DataView(new ArrayBuffer(8));
+
+/**
+ * The name a dimension written as plain geometry is counted under, so the save notice can say which dimensions
+ * lose their editability: arc length and jogged dimensions, and dimensions with breaks or an inspection frame.
+ */
+export function loweredDimensionType(e: DimensionEntity): string {
+  if (e.dimType === 'arcLength') return 'arcLengthDimension';
+  if (e.dimType === 'jogged' || e.jogPoint) return 'joggedDimension';
+  if (e.inspection) return 'inspectionDimension';
+  if (e.breaks?.length) return 'brokenDimension';
+  return 'dimension';
+}
 
 class BitWriter {
   private buf: Uint8Array;
@@ -360,6 +387,12 @@ const T = {
   LINE: 19,
   POINT: 27,
   SOLID: 31,
+  DIMENSION_ORDINATE: 20,
+  DIMENSION_LINEAR: 21,
+  DIMENSION_ALIGNED: 22,
+  DIMENSION_ANG3PT: 23,
+  DIMENSION_RADIUS: 25,
+  DIMENSION_DIAMETER: 26,
   ELLIPSE: 35,
   DICTIONARY: 42,
   MTEXT: 44,
@@ -524,6 +557,8 @@ function guidFromSeed(seed: string): string {
 interface Sty {
   layer: number;
   color: number;
+  /** The exact color (`#rrggbb`) when `color` is only its nearest index. */
+  rgb?: string;
   /** 0 = ByLayer, 1 = ByBlock, 3 = explicit linetype handle */
   ltFlag: number;
   ltype: number;
@@ -561,7 +596,25 @@ type PrimBody =
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
   | { k: 'insert'; block: number; p: Point2D; sx: number; sy: number; rot: number; attribs: AttribSpec[]; eed?: EedBlock[] }
-  | { k: 'attdef'; t: TextSpec; tag: string; prompt: string; flags: number };
+  | { k: 'attdef'; t: TextSpec; tag: string; prompt: string; flags: number }
+  | {
+      k: 'dimension';
+      /** Object type (`T.DIMENSION_*`). */
+      type: number;
+      /** Text middle point (DXF 11). */
+      textMid: Point2D;
+      /** User text (DXF 1); empty for the measured value. */
+      userText: string;
+      measurement: number;
+      /** Horizontal direction (DXF 51) in radians; for ordinates minus the UCS X axis angle. Missing = 0. */
+      horizDir?: number;
+      /** The type-specific fields after the common dimension data, in file order. */
+      tail: ReadonlyArray<{ p: Point2D } | { bd: number } | { rc: number }>;
+      dimstyle: number;
+      /** BLOCK_HEADER of the anonymous `*D` block holding the drawn geometry. */
+      block: number;
+      eed?: EedBlock[];
+    };
 
 type Prim = PrimBody & { sty: Sty };
 
@@ -571,6 +624,13 @@ interface EedBlock {
 }
 
 /** Build an R2000 EED payload of 1000-group strings (each ≤255 chars, code page ANSI_1252). */
+/** `#rrggbb` when the color is stored as the nearest index `aci` and differs from it, so its exact value is kept. */
+function exactColor(color: string, aci: number): string | undefined {
+  const hex = color.trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(hex) || aci !== hexToClosestAci(hex)) return undefined;
+  return aciToHex(aci).toLowerCase() === hex ? undefined : hex;
+}
+
 function eedStrings(app: number, strings: readonly string[]): EedBlock {
   const data: number[] = [];
   for (const s of strings) {
@@ -579,6 +639,50 @@ function eedStrings(app: number, strings: readonly string[]): EedBlock {
     data.push(0, str.length, (CODEPAGE_ANSI_1252 >>> 8) & 0xff, CODEPAGE_ANSI_1252 & 0xff);
     for (let i = 0; i < str.length; i++) data.push(str.charCodeAt(i) & 0xff);
   }
+  return { app, data };
+}
+
+/**
+ * AutoCAD's per-dimension style overrides as R2000 EED under `ACAD`: 1000 "DSTYLE", 1002 "{", then pairs of
+ * 1070 dimvar code and its value (1040 real, 1070 / 1071 integer, 1000 string), 1002 "}". Null when there is
+ * nothing to override or a value cannot be stored.
+ */
+function dstyleEed(app: number, entries: ReadonlyArray<[number, number, string | number]>): EedBlock | null {
+  if (!entries.length) return null;
+  const data: number[] = [];
+  const bytes = (n: number, size: number) => {
+    for (let i = 0; i < size; i++) data.push(Number((BigInt.asUintN(size * 8, BigInt(n)) >> BigInt(8 * i)) & 0xffn));
+  };
+  const str = (s: string) => {
+    const t = s.slice(0, 255);
+    data.push(0, t.length, (CODEPAGE_ANSI_1252 >>> 8) & 0xff, CODEPAGE_ANSI_1252 & 0xff);
+    for (let i = 0; i < t.length; i++) data.push(t.charCodeAt(i) & 0xff);
+  };
+  const int16 = (n: number) => { data.push(70); bytes(Math.round(n), 2); };
+  str('DSTYLE');
+  data.push(2, 0);
+  for (const [dimvar, code, raw] of entries) {
+    const n = Number(raw);
+    if (code === 1000) {
+      if (!/^[\x20-\x7e]*$/.test(String(raw))) continue;
+      int16(dimvar);
+      str(String(raw));
+    } else if (code === 1040 && Number.isFinite(n)) {
+      int16(dimvar);
+      data.push(40);
+      const f = new DataView(new ArrayBuffer(8));
+      f.setFloat64(0, n, true);
+      for (let i = 0; i < 8; i++) data.push(f.getUint8(i));
+    } else if (code === 1070 && Number.isInteger(Math.round(n)) && Math.abs(n) < 32768) {
+      int16(dimvar);
+      int16(n);
+    } else if (code === 1071 && Number.isFinite(n)) {
+      int16(dimvar);
+      data.push(71);
+      bytes(Math.round(n), 4);
+    }
+  }
+  data.push(2, 1);
   return { app, data };
 }
 
@@ -798,6 +902,7 @@ class R2000Builder {
   private H_VPORT_ACTIVE = 0;
   private H_APPID_ACAD = 0;
   private H_APPID_DESK2D = 0;
+  private H_APPID_COLOR = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -824,6 +929,7 @@ class R2000Builder {
   private anonBlocks: BlockOut[] = [];
   private readonly anonByKey = new Map<string, BlockOut>();
   private nextAnonIndex = 1;
+  private nextDimIndex = 1;
   private readonly usedBlockNames = new Set<string>(['*MODEL_SPACE', '*PAPER_SPACE']);
   private readonly blockByName = new Map<string, BlockOut>();
   private readonly paperSizeByLayout = new Map<number, { w: number; h: number; name: string }>();
@@ -865,6 +971,7 @@ class R2000Builder {
   build(): Uint8Array {
     this.allocateTables();
     this.allocateBlocks();
+    this.attachLayerColors();
     this.lowerAllSpaces();
 
     this.writeControls();
@@ -961,6 +1068,7 @@ class R2000Builder {
     // APPIDs
     this.H_APPID_ACAD = this.alloc();
     this.H_APPID_DESK2D = this.alloc();
+    this.H_APPID_COLOR = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1006,6 +1114,18 @@ class R2000Builder {
       description: '',
       eed: [],
     };
+  }
+
+  /** Exact layer colors that have no palette index of their own, as DESK2D_COLOR XDATA on the *Model_Space block. */
+  private attachLayerColors(): void {
+    const layers: Record<string, string> = {};
+    for (const { name, layer } of this.layers) {
+      const rgb = exactColor(layer.color, layerColorAci(layer));
+      if (rgb) layers[name] = rgb;
+    }
+    if (!Object.keys(layers).length) return;
+    const chunks = jsonEedChunks({ v: 1, layers });
+    if (chunks) this.modelSpace.eed.push(eedStrings(this.H_APPID_COLOR, chunks));
   }
 
   private allocateBlocks(): void {
@@ -1180,9 +1300,11 @@ class R2000Builder {
   private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number }): Sty {
     const layer = this.layerByKey.get((e.layer || '0').toLowerCase()) ?? this.layer0;
     let color = 256;
+    let rgb: string | undefined;
     if (e.color === 'BYBLOCK') color = 0;
     else if (e.color && e.color !== 'BYLAYER') {
       color = e.colorAci && e.colorAci >= 1 && e.colorAci <= 255 ? e.colorAci : hexToClosestAci(e.color);
+      rgb = exactColor(e.color, color);
     }
     let ltFlag = 0;
     let ltype = 0;
@@ -1199,6 +1321,7 @@ class R2000Builder {
       ltype,
       lw: lineweightIndex(e.lineweight),
       ltscale: e.ltscale && e.ltscale > 0 ? e.ltscale : 1,
+      ...(rgb ? { rgb } : {}),
     };
   }
 
@@ -1323,7 +1446,7 @@ class R2000Builder {
 
   private lowerArcLength(out: Prim[], e: DimensionEntity, depth: number, inBlock: string | null, clip?: readonly Point2D[]): void {
     if (depth > 8 || e.visible === false) return;
-    this.noteSimplified(e.type, depth);
+    this.noteSimplified(loweredDimensionType(e), depth);
     const g = computeDimensionGeometry(e, this.doc);
     const { arcs, lines, labels, height } = arcLengthPrimitives(e, g, this.doc);
     const { id, layer, color, colorAci, lineweight, linetype, ltscale } = e;
@@ -1602,10 +1725,97 @@ class R2000Builder {
           this.lowerArcLength(out, e, depth, inBlock);
           return;
         }
+        if (e.type === 'dimension' && this.lowerNativeDimension(out, e, sty, depth, inBlock)) return;
         // leader, mline, wipeout, donut, … -> core explode helper, then re-lower
-        this.noteSimplified(e.type, depth);
+        this.noteSimplified(e.type === 'dimension' ? loweredDimensionType(e) : e.type, depth);
         recurse(explodeEntity(e, doc));
     }
+  }
+
+  /**
+   * Linear, aligned, 3-point angular, radius, diameter and ordinate dimensions become native DIMENSION objects,
+   * so they stay editable dimensions in Desk2D and other CAD programs. The drawn geometry goes into the
+   * dimension's anonymous `*D` block, exactly the lines, fills and text written before, so every program shows
+   * the same picture. The fields mirror the DXF writer's DIMENSION records. Dimensions with Desk2D-only
+   * decorations that DWG has no field for (breaks, inspection frame, jog) stay plain geometry and are counted.
+   */
+  private lowerNativeDimension(out: Prim[], e: DimensionEntity, sty: Sty, depth: number, inBlock: string | null): boolean {
+    const doc = this.doc;
+    if (e.breaks?.length || e.inspection || e.jogPoint) return false;
+    const g = computeDimensionGeometry(e, doc);
+    const p = (pt: Point2D) => ({ p: pt });
+    let type: number;
+    let tail: Array<{ p: Point2D } | { bd: number } | { rc: number }>;
+    let measurement = Number.isFinite(g.value) ? g.value : 0;
+    let horizDir = 0;
+    switch (e.dimType) {
+      case 'linear':
+        type = T.DIMENSION_LINEAR;
+        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: 0 }, { bd: effectiveLinearRotation(e) }];
+        break;
+      case 'aligned':
+        type = T.DIMENSION_ALIGNED;
+        tail = [p(e.p1), p(e.p2), p(g.dimLineEnd), { bd: 0 }];
+        break;
+      case 'angular': {
+        if (!e.p3 || !g.arc) return false;
+        type = T.DIMENSION_ANG3PT;
+        const arcPt = polarPoint(e.p1, g.arc.radius, g.arc.startAngle + arcSweepCCW(g.arc.startAngle, g.arc.endAngle) * 0.5);
+        tail = [p(arcPt), p(e.p2), p(e.p3), p(e.p1)];
+        measurement = (measurement * Math.PI) / 180;
+        break;
+      }
+      case 'radius':
+        type = T.DIMENSION_RADIUS;
+        tail = [p(e.p1), p(g.dimLineEnd), { bd: 0 }];
+        break;
+      case 'diameter':
+        type = T.DIMENSION_DIAMETER;
+        tail = [p(g.dimLineEnd), p(g.dimLineStart),
+          { bd: e.diameterLeader ? Math.hypot(g.textPoint.x - g.dimLineEnd.x, g.textPoint.y - g.dimLineEnd.y) : 0 }];
+        break;
+      case 'ordinate': {
+        type = T.DIMENSION_ORDINATE;
+        // 10-pt (def_pt) = the ordinate origin, horiz_dir = minus the UCS X axis angle; value and axis as Desk2D shows.
+        const { isY, value } = ordinateMeasurement(e);
+        measurement = value;
+        horizDir = -(e.ordinateRotation ?? 0);
+        tail = [p(e.ordinateOrigin ?? { x: 0, y: 0 }), p(e.p1), p(e.textPos), { rc: isY ? 0 : 1 }];
+        break;
+      }
+      default:
+        return false;
+    }
+    const geometry: Prim[] = [];
+    for (const ch of explodeEntity(e, doc) ?? []) this.lowerSafe(geometry, ch, depth + 1, inBlock);
+    let name = '';
+    do name = `*D${this.nextDimIndex++}`;
+    while (this.usedBlockNames.has(name.toUpperCase()));
+    this.usedBlockNames.add(name.toUpperCase());
+    const block = this.newBlockOut(name, 0, { x: 0, y: 0 });
+    block.anonymous = true;
+    block.prims = geometry;
+    this.anonBlocks.push(block);
+    const eed = dstyleEed(this.H_APPID_ACAD, dimensionDstyleEntries(e));
+    out.push({
+      k: 'dimension',
+      sty,
+      type,
+      textMid: g.textPoint,
+      userText: e.textOverride ? encodeMText(e.textOverride) : '',
+      measurement,
+      ...(horizDir ? { horizDir } : {}),
+      tail,
+      dimstyle: this.dimstyleHandle(e.styleName),
+      block: block.header,
+      ...(eed ? { eed: [eed] } : {}),
+    });
+    return true;
+  }
+
+  private dimstyleHandle(name: string | undefined): number {
+    const key = name?.trim() ? sanitizeSymbolName(name.trim(), 'DIMSTYLE').toUpperCase() : '';
+    return (key && this.dimstyles.find((d) => d.name.toUpperCase() === key)?.handle) || this.H_DIMSTYLE_ACTIVE;
   }
 
   private lowerInsert(out: Prim[], e: InsertEntity, depth: number, inBlock: string | null, sty: Sty): void {
@@ -1841,7 +2051,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR]);
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -1892,7 +2102,8 @@ class R2000Builder {
     for (const { handle, name, layer } of this.layers) {
       const { w, sizePos } = this.beginObject(T.LAYER, handle, []);
       this.tableCommon(w, name);
-      const lwIdx = typeof layer.lineweight === 'number' && layer.lineweight >= 0 ? lineweightIndex(layer.lineweight) : LW_DEFAULT;
+      const lwIdx = typeof layer.lineweight === 'number' && layer.lineweight >= 0 &&
+        !(layer.lineweightDefault && layer.lineweight === 0.25) ? lineweightIndex(layer.lineweight) : LW_DEFAULT;
       const plot = layer.printable !== false && name.toUpperCase() !== 'DEFPOINTS';
       const flags =
         (layer.frozen ? 1 : 0) | (layer.visible === false ? 2 : 0) | (layer.locked ? 8 : 0) | (plot ? 16 : 0) | ((lwIdx & 0x1f) << 5);
@@ -1927,6 +2138,7 @@ class R2000Builder {
     for (const [handle, name] of [
       [this.H_APPID_ACAD, 'ACAD'],
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
+      [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
     ] as const) {
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);
@@ -2031,7 +2243,8 @@ class R2000Builder {
     w.B(0); // DIMSE1
     w.B(0); // DIMSE2
     w.BS(1); // DIMTAD
-    w.BS(ds.zeroSuppression ?? (this.isMetric ? 8 : 0)); // DIMZIN
+    // DIMZIN as Desk2D shows it (unset = 0: "100.00"), so the dimensions read the same in every program and after reopening.
+    w.BS(ds.zeroSuppression ?? 0); // DIMZIN
     w.BS(0); // DIMAZIN
     w.BD(txt); // DIMTXT
     w.BD(asz); // DIMCEN
@@ -2051,7 +2264,7 @@ class R2000Builder {
     w.CMC(0); // DIMCLRD
     w.CMC(0); // DIMCLRE
     w.CMC(0); // DIMCLRT
-    w.BS(0); // DIMADEC
+    w.BS(Math.min(dec, 2)); // DIMADEC: Desk2D shows angles with at most 2 decimals
     w.BS(dec); // DIMDEC
     w.BS(dec); // DIMTDEC
     w.BS(2); // DIMALTU
@@ -2059,7 +2272,7 @@ class R2000Builder {
     w.BS(0); // DIMAUNIT
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
-    w.BS(this.isMetric ? 44 : 46); // DIMDSEP (',' / '.')
+    w.BS(46); // DIMDSEP: '.', as Desk2D shows every dimension
     w.BS(0); // DIMTMOVE
     w.BS(0); // DIMJUST
     w.B(0); // DIMSD1
@@ -2276,7 +2489,8 @@ class R2000Builder {
   }
 
   private beginEntity(type: number, handle: number, sty: Sty, entmode: number, eed?: readonly EedBlock[]) {
-    const ctx = this.begin(type, handle, eed);
+    const own = sty.rgb && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND;
+    const ctx = this.begin(type, handle, own ? [...(eed ?? []), eedStrings(this.H_APPID_COLOR, [sty.rgb!])] : eed);
     const w = ctx.w;
     w.B(0); // no graphic preview
     w.BB(entmode);
@@ -2520,6 +2734,39 @@ class R2000Builder {
           this.entityHandles(sctx, sty, 0, handle, 0, 0);
           this.finish(seqend, sctx.w);
         }
+        return;
+      }
+      case 'dimension': {
+        // Open Design Specification §20.4.22–29 (R2000): common dimension data, then the type's fields.
+        const ctx = this.beginEntity(prim.type, handle, sty, entmode, prim.eed);
+        const w = ctx.w;
+        w.BD(0); // extrusion
+        w.BD(0);
+        w.BD(1);
+        w.P2RD(prim.textMid);
+        w.BD(0); // elevation
+        w.RC(3); // flags 1: text at its default place (DXF 70 without 128) | block used by this dimension only (32)
+        w.TV(prim.userText);
+        w.BD(0); // text rotation (0 = along the dimension line)
+        w.BD(prim.horizDir ?? 0); // horizontal direction
+        w.BD(1); // insertion scale x, y, z of the *D block
+        w.BD(1);
+        w.BD(1);
+        w.BD(0); // insertion rotation
+        w.BS(5); // attachment point: middle center
+        w.BS(1); // line spacing style: at least
+        w.BD(1); // line spacing factor
+        w.BD(prim.measurement);
+        w.P2RD({ x: 0, y: 0 }); // 12-pt: insertion point of the *D block
+        for (const f of prim.tail) {
+          if ('p' in f) w.P3BD(f.p.x, f.p.y, 0);
+          else if ('bd' in f) w.BD(f.bd);
+          else w.RC(f.rc);
+        }
+        this.entityHandles(ctx, sty, entmode, owner, prev, next);
+        w.H(5, prim.dimstyle);
+        w.H(5, prim.block);
+        this.finish(handle, w);
         return;
       }
     }

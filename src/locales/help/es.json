@@ -424,6 +424,39 @@
         "Insertar › Enlazar XREF (XATTACH) permite hacer clic donde situar el archivo o pulsar Enter para 0,0. Delimitar XREF (XCLIP) y Unir XREF (XBIND) piden designar una referencia si no hay nada seleccionado. En Unir XREF, elige Insertar para fusionar sus capas con las tuyas o Unir para mantenerlas separadas. Nombrar bloques (RENAMEANONBLOCKS) permite dar nombre a bloques *U… procedentes de otros programas CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Buscar bloques: convertir geometría repetida en bloques",
+      "summary": "Seleccione una copia de geometría que se repite, por ejemplo un bloque descompuesto en un DXF o DWG importado. Desk2D encuentra cada copia exacta y las convierte todas en inserciones de un bloque nuevo.",
+      "keywords": [
+        "buscar bloques",
+        "findblocks",
+        "repetido",
+        "idéntico",
+        "copias",
+        "duplicado",
+        "descompuesto",
+        "descomponer",
+        "convertir",
+        "bloque",
+        "bloques",
+        "insertar",
+        "dxf",
+        "dwg",
+        "importar",
+        "buscar"
+      ],
+      "steps": [
+        "Insertar › Buscar bloques (FINDBLOCKS): seleccione primero una copia de la geometría repetida, o inicie Buscar bloques, haga clic en los objetos de una copia o arrastre una ventana a su alrededor, y pulse Enter.",
+        "Desk2D encuentra cada copia exacta, también las desplazadas y giradas, y las resalta. La línea de comandos muestra cuántas copias se encontraron.",
+        "Pulse Enter o haga clic en Crear bloque para usar el nombre propuesto, o escriba un nombre y pulse Enter. La selección y cada copia se convierten en inserciones del bloque nuevo, y las inserciones quedan seleccionadas. Deshacer (Ctrl+Z) restaura la geometría suelta en un solo paso. Esc antes de eso no cambia nada.",
+        "Tolerancia (T) define, en unidades de dibujo, cuánto pueden diferir los puntos. El valor predeterminado es una millonésima del tamaño de la selección, como mínimo 0.00001. Si no se encuentran copias, Buscar bloques propone una tolerancia diez veces mayor."
+      ],
+      "tips": [
+        "Las copias deben coincidir exactamente: las mismas líneas, polilíneas, arcos, círculos, elipses y puntos con el mismo tamaño, capa, color y tipo de línea. Las copias reflejadas o escaladas no se convierten. Los textos, sombreados, cotas y bloques aún no se pueden comparar.",
+        "Los objetos ocultos, los objetos en capas bloqueadas y los objetos usados por restricciones, cotas asociativas, sombreados o matrices no se modifican.",
+        "Similar a Smart Blocks: Search and Convert de AutoCAD, pero sin IA: Desk2D compara la propia geometría."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Biblioteca de símbolos, huecos en muros, etiquetas de estancia y cableado eléctrico",
       "summary": "Estampa rápidamente puertas, ventanas, mobiliario y símbolos eléctricos desde la Biblioteca de símbolos acoplada, abre huecos en muros, etiqueta estancias y traza cables numerados con lista de cables.",
@@ -503,7 +536,7 @@
         "Automático emplea una tabla de taladros cuando hay posiciones muy juntas o extremos curvos sin aristas rectas de referencia. Una esquina inferior izquierda virtual corresponde al cuadro delimitador; confirma por separado el origen de mecanizado. Las filas P siguen un contorno cerrado escalonado. Las ranuras indican ancho × longitud total y ángulo respecto a X. Los recortes de esquina muestran catetos horizontal × vertical en la esquina original. Actualiza las tablas tras editar.",
         "Plano de taller → Asistente de plano compara el modelo con una pestaña abierta anterior. Selecciona hasta diez pestañas de ejemplo para sugerir ajustes comunes de presentación. Revísalos, elige Usar estilo sugerido y guarda un perfil con nombre para reutilizarlo. Las normas actúan como recordatorios de comprobación local; verifica especificaciones y referencias datum con el diseñador.",
         "Plantilla de empresa y referencias controla el marco, el idioma de la hoja, las notas y el estilo de cota. Un origen XY elegido fuerza una tabla con desfases con signo a lo largo de los ejes del dibujo. Las filas P siguen los vértices del contorno en orden. Un par de filas B indica los extremos de una línea en una capa de plegado; verifica la información de plegado aparte. Las sugerencias de detalle usan coordenadas de Espacio modelo.",
-        "Anotar → Agujeros (BOLTHOLES) añade marcas de centro y un círculo de taladros a un patrón de agujeros en un solo paso. Seleccione primero los agujeros, o inicie la herramienta y haga clic en los agujeros o arrastre un rectángulo, y pulse Intro. La vista previa muestra el resultado: elija Ambos, Marcas de centro o Círculo de taladros, haga clic en un agujero para añadirlo o quitarlo y pulse Intro para aplicar. Un taladro central en el medio queda fuera del círculo de taladros. Si los agujeros no están en un mismo círculo, la herramienta indica qué agujero se desvía y no añade el círculo. Todo va a la capa CENTER y Ctrl+Z lo deshace en un solo paso.",
+        "Anotar → Agujeros (BOLTHOLES) añade marcas de centro y un círculo de taladros a un patrón de agujeros en un solo paso. En un patrón de pernos, Ambos dibuja el círculo de taladros por los centros de los agujeros, una línea de centro radial por cada agujero y una línea de centro principal horizontal y otra vertical por el centro, como en un plano técnico. Marcas de centro pone una cruz sencilla en cada agujero. Si la selección tiene varios patrones, por ejemplo dos bridas, cada uno recibe su propio círculo de taladros y sus líneas de centro. Seleccione primero los agujeros, o inicie la herramienta y haga clic en los agujeros o arrastre un rectángulo, y pulse Intro. La vista previa muestra el resultado: elija Ambos, Marcas de centro o Círculo de taladros, haga clic en un agujero para añadirlo o quitarlo y pulse Intro para aplicar. Un taladro central en el medio queda fuera del círculo de taladros. Si los agujeros no están en un mismo círculo, la herramienta indica qué agujero se desvía y no añade el círculo. Todo va a la capa CENTER y Ctrl+Z lo deshace en un solo paso.",
         "Crea cotas asociativas con DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) y DIMORDINATE (DOR).",
         "Configura estilos de texto, altura de texto de cota, estilo de flecha o trazo, tolerancias y precisión en directo desde el panel lateral con STYLE y DIMSTYLE (también accesible desde Ajustes → Editar estilos de cota).",
         "Revisa erratas en las anotaciones del dibujo con el panel SPELL en vivo: haz clic en cualquier palabra marcada para hacer zoom sobre ella en el lienzo, aplicar sugerencias de taller o añadir términos técnicos a tu diccionario personalizado persistente.",
@@ -991,6 +1024,41 @@
         "La geometría de corte conservada nunca se desplaza ni se escala; los segmentos sueltos solo se unen cuando sus extremos están más cerca que la tolerancia de unión (0.001 mm por defecto).",
         "Si un archivo termina con «No queda geometría de corte», añade su capa de pieza a Capas a conservar o desactiva la regla correspondiente para ese archivo.",
         "¿Un solo dibujo con muchas piezas? Divídelo primero con Dividir piezas (SPLITPARTS), guarda las piezas como archivos DXF y suelta esos archivos en Limpieza láser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Caja con uniones de dedos para láser y CNC (FINGERBOX)",
+      "summary": "Cree las 5 o 6 placas de una caja con uniones de dedos a partir de su medida interior o exterior, el espesor del material, el ancho de corte (kerf) y el ancho de dedo. Las placas son contornos cerrados y compensados, dispuestos sin solaparse y listos para NEST y exportar a DXF.",
+      "keywords": [
+        "caja",
+        "box maker",
+        "generador cajas",
+        "laserbox",
+        "unión de dedos",
+        "dedo",
+        "fingerbox",
+        "boxgen",
+        "láser",
+        "cnc",
+        "kerf",
+        "ancho de corte",
+        "contrachapado",
+        "mdf",
+        "tapa"
+      ],
+      "steps": [
+        "Abra Salida -> Generador cajas (o escriba FINGERBOX / BOXGEN).",
+        "Elija si la medida es la interior (el espacio dentro de la caja) o la exterior, e introduzca ancho (X), profundidad (Y) y altura (Z).",
+        "Introduzca el espesor del material, el ancho de corte (lo que elimina el haz láser o la fresa, p. ej. 0,15 mm para un láser CO2 en contrachapado de 3 mm) y el ancho de dedo. Cada borde recibe un número impar de dedos iguales cercanos a ese ancho; el resumen muestra los anchos reales.",
+        "Marque Con tapa para una caja cerrada de 6 placas o desmárquelo para una caja abierta de 5 placas. La vista previa se actualiza al escribir; un valor que no funciona se marca en rojo con un mensaje que indica qué cambiar.",
+        "Haga clic en Colocar en el lienzo →, mueva el ratón y haga clic para colocar las placas (OSNAP funciona, o escriba x,y). Pulse R (o Girar 90°) para girar 90° la siguiente copia. La colocación sigue activa: haga clic de nuevo para otra caja y termine con Intro, Esc o Listo. Esc antes del primer clic vuelve al cuadro de diálogo con sus valores. Cada copia es un paso de Deshacer (Ctrl+Z).",
+        "Las placas de la última copia quedan seleccionadas: abra NEST para anidarlas en su hoja o exporte DXF/SVG para el láser."
+      ],
+      "tips": [
+        "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",
+        "Mida el ancho de corte con un corte de prueba: corte un cuadrado de 20 mm, mídalo y use 20 menos la medida obtenida. Una unión demasiado floja necesita más ancho de corte; una demasiado apretada, menos.",
+        "Para una fresadora CNC, añada alivios de esquina con Alivios Dogbone (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
+        "Las placas son polilíneas cerradas en la capa actual."
       ]
     },
     "cnc-cam-workflow": {
@@ -2104,9 +2172,9 @@
     },
     "engrave": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
-      "title": "Grabar piezas DXF por lotes: recortar nombres, texto de lote y pantalla completa",
-      "summary": "Recorta nombres largos de archivo de taller en códigos de pieza limpios, añade texto común de lote, haz clic para colocar el grabado dentro o fuera de las piezas y revisa a pantalla completa con ENGRAVETEXT.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "title": "Grabar en lote números de pieza desde el nombre de archivo en piezas DXF",
+      "summary": "Quita prefijos de trabajo y año de los nombres de archivo DXF con reglas de recorte, revisa el texto de un solo trazo ajustado automáticamente con el control antes/después a pantalla completa, ajusta la altura por pieza y exporta cada DXF con una capa ENGRAVE usando ENGRAVETEXT.",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "grabar",
         "grabado",
@@ -2224,8 +2292,8 @@
     "ailaser": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Prepara archivos de Illustrator (.ai) para corte láser en 1 clic",
-      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas listas para láser CUT, SCORE y ENGRAVE en AILASER con cierre de brechas, puentes de plantilla, ajuste de arcos y vista previa al 5000 %.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas CUT, SCORE y ENGRAVE listas para láser en AILASER: cierra microhuecos, corrige solapes, añade puentes de plantilla de 2 mm y compara antes/después a pantalla completa.",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2309,7 +2377,7 @@
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Limpiar archivos DXF para corte láser (por lotes)",
       "summary": "Elimina cajetines, cotas, líneas de plegado y capas sin corte en todo un lote de dibujos DXF/DWG con revisión de antes/después mediante LASERCLEAN.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "láser",
         "laserclean",

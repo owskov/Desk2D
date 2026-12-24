@@ -6,8 +6,8 @@ import { QuickSetup } from './components/QuickSetup';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
 import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
-import { UnsupportedFileNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
-import { classifyOpenFile } from './libs/core/openFileType';
+import { FileOpenNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
+import { classifyOpenFile, withOpenProblem, withoutOpenProblem } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -446,9 +446,9 @@ import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/Comma
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts, purgeFoundText } from '@core/commandDisplay';
+import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -483,7 +483,6 @@ import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engrave
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
-import { trBi } from '@core/i18n';
 import {
   externalPasteDoneMessage,
   externalPasteFailedMessage,
@@ -497,6 +496,11 @@ import {
   type ExternalPasteText,
 } from '@core/externalPaste';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
+import { trBi } from '@core/i18n';
+
+/** The download check banner (F4), from the app.history catalog keys. */
+const downloadText = (english: string, name: string, lang: AppLanguage) =>
+  formatUi(tUi('app.history::' + english, lang, english), { name });
 
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
@@ -654,6 +658,7 @@ const saveFailedMessage = (
       ? `Kunne ikke gemme "${fileName}": filen ville fylde ${mib} MiB, mere end de ${limit} MiB som desktop-appen kan gemme. Intet blev ændret — ${isF2d ? 'gem som DXF (fylder normalt mindre), eller del tegningen op' : 'del tegningen op'}.`
       : `Could not save "${fileName}": the file would be ${mib} MiB, more than the ${limit} MiB the desktop app can save. Nothing was changed — ${isF2d ? 'save as DXF (usually smaller), or split the drawing' : 'split the drawing'}.`;
   }
+  if (res.error?.includes('original drawing is protected')) return trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", lang);
   if (lang === 'da' && res.error?.includes('Choose a new file name')) return 'Vælg et nyt navn til kopien. Eksisterende tegninger er beskyttet.';
   if (lang === 'da' && res.error?.includes('Could not secure')) return 'Sikkerhedskopien kunne ikke gemmes. Kontrollér pladsen, eller brug Gem som med et nyt navn.';
   if (lang === 'da' && res.error?.includes('Save destination unavailable')) {
@@ -1223,6 +1228,11 @@ export const App: React.FC = () => {
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
+  // The notice outlives later successful opens (F-040), so its error report keeps the damaged file it is about.
+  const drawingFailureSources = useRef(new Map<string, CapturedSourceFile | null>());
+  useEffect(() => {
+    if (drawingFailures.length === 0) drawingFailureSources.current.clear();
+  }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
   const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
   const [activeTabIdx, setActiveTabIdx] = useState(0);
@@ -3874,6 +3884,20 @@ export const App: React.FC = () => {
       return { cmd, film };
     });
   };
+  /**
+   * Academy for buttons that act without the command line (Ribbon and File menu export, the status-bar OSNAP
+   * button, F3): the same film as the typed command. A toggle inside a running command keeps that command's film,
+   * as a transparent 'OSNAP does.
+   */
+  const showAcademyFilmForButtonRef = useRef<(cmd: string) => void>(() => {});
+  showAcademyFilmForButtonRef.current = (cmd: string) => {
+    if (TRANSPARENT_COMMANDS.has(cmd) && activeCommandRef.current) return;
+    showAcademyFilmRef.current(cmd);
+  };
+  const handleRibbonToolButton = useCallback(
+    (cmd: string) => showAcademyFilmForButtonRef.current(resolveCommandName(cmd) ?? cmd),
+    [],
+  );
   const toggleAcademyCollapsed = useCallback(() => {
     setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
   }, []);
@@ -4182,14 +4206,12 @@ export const App: React.FC = () => {
   const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
-    const da = uiLang === 'da';
-    const message = da
-      ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
-      : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
+    const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
     if (!closing && !rename) {
+      // Every browser download says where the file went (bank-f-044-01 User Test r1).
+      const where = browserDownloadNote(name, uiLang, typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ';
       const notice = verify?.notice ?? (verify
-        ? (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
-          : 'Did “' + name + '” finish downloading? Confirm to clear the *.')
+        ? where + downloadText('Did “{name}” finish downloading? Confirm to clear the *.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
         notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
@@ -4383,9 +4405,49 @@ export const App: React.FC = () => {
     openModal('saveAs');
   }, [openModal]);
   const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
+  /** Tabs whose user already answered the DWG loss question: it is asked once per drawing. */
+  const askedDwgLoss = useRef(new Set<string>());
+  /** Tabs already told that other programs show the nearest DWG colors: said once per drawing. */
+  const paletteTold = useRef(new Set<string>());
+  /** Tabs opened from another program's DWG that were told what the new DWG lacks: said once per drawing. */
+  const foreignDwgTold = useRef(new Set<string>());
+  /** What a DWG save of a drawing opened from another program's DWG lacks, until said once (director, 24/12). */
+  const foreignDwgLine = useCallback((tab: { tabId: string; saveOrigin?: SaveOrigin }) =>
+    tab.saveOrigin?.foreignDwg && !foreignDwgTold.current.has(tab.tabId) ? foreignDwgNote(tab.saveOrigin.foreignDwg, uiLang) : '',
+  [uiLang]);
+  const saveProjectRef = useRef<((overrideDoc?: CadDocument, keepDirty?: boolean, forceFormat?: DefaultDrawingFormat,
+    target?: DocTabState) => Promise<boolean>) | null>(null);
+  /**
+   * The first interactive save of a drawing as DWG that would lose editable content asks first: save as DWG, also
+   * save a .f2d (recommended), or cancel. Never when only DWG's palette changes colors, and never for the command
+   * line, scripts or host actions (they log the warning instead).
+   */
+  const askDwgLoss = useCallback((tabId: string, notices: readonly string[], foreign = '') => {
+    if (askedDwgLoss.current.has(tabId)) return Promise.resolve('dwg' as const);
+    const q = dwgLossQuestion(notices, uiLang);
+    if (!q) return Promise.resolve('dwg' as const);
+    // What the new DWG lacks from another program's original goes in the same question, never a second dialog.
+    return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
+      title: q.title, message: foreign ? q.message + ' ' + foreign : q.message, detail: q.detail,
+      confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
+      secondaryLabel: q.saveDwg, cancelLabel: q.cancel,
+      onConfirm: () => resolve('both'), onSecondary: () => resolve('dwg'), onCancel: () => resolve('cancel'),
+    })).then(choice => {
+      if (choice !== 'cancel') askedDwgLoss.current.add(tabId);
+      if (choice !== 'cancel' && foreign) foreignDwgTold.current.add(tabId);
+      return choice;
+    });
+  }, [uiLang]);
+  /** After the DWG save the user asked for: the .f2d copy, once the DWG save has finished. */
+  const saveF2dAfter = useCallback((tabId: string) => {
+    setTimeout(() => {
+      const tab = tabsRef.current.find(t => t.tabId === tabId);
+      if (tab) void saveProjectRef.current?.(undefined, false, 'f2d', tab);
+    }, 0);
+  }, []);
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat,
-      target = currentTab, closing = false): Promise<boolean> => runSave(async () => {
+      target = currentTab, closing = false, interactive = false): Promise<boolean> => runSave(async () => {
       const snapshotBedit = target.beditSession;
       if (closing && (target.beditSession?.dirty || !tabsRef.current.some(t => t.tabId === target.tabId && t.editRevision === target.editRevision))) {
         setFileNotice(trBi("The tab changed. Review it before closing.", "Fanen er ændret. Kontrollér tegningen inden lukning.", uiLang));
@@ -4465,10 +4527,36 @@ export const App: React.FC = () => {
         return false;
       }
 
+      let alsoF2d = false;
+      if (interactive && saveFormat === 'dwg') {
+        const choice = await askDwgLoss(target.tabId, notes, foreignDwgLine(target));
+        if (choice === 'cancel') {
+          setFileNotice(null);
+          appendLogs([`Save cancelled ("${savedName}").`]);
+          return false;
+        }
+        alsoF2d = choice === 'both';
+      }
       const lossless = !keepDirty && !notes.length && !snapshotBedit?.dirty;
-      const origin = { ...target.saveOrigin, copy: !lossless };
-      const direct = lossless && !forceFormat && !overrideDoc && !origin.protectExisting;
-      if (direct && origin.destination?.key && origin.destination.name === savedName) {
+      const origin: SaveOrigin = { ...target.saveOrigin, copy: !lossless };
+      // The user answered the DWG question for this drawing (User Test r2 N1). Its own DWG file, bound by an earlier
+      // save or a safe open and never a protected original, takes what DWG loses; with no such file yet the DWG goes to
+      // a new file, and the drawing is bound to it. The tab keeps its * until it is saved as .f2d.
+      const consented = !lossless && interactive && saveFormat === 'dwg' && askedDwgLoss.current.has(target.tabId) &&
+        !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty;
+      const replaceOwn = consented && !origin.protectExisting && !!(origin.destination?.key || origin.destination?.file) &&
+        origin.destination?.name === savedName;
+      if (consented) {
+        origin.replaceOwn = true;
+        if (!replaceOwn) Object.assign(origin, { choose: true, protectExisting: true });
+      }
+      // Any other save that loses content is a copy. In a browser with a file picker the user chooses where it goes,
+      // as on the desktop, and the copy never replaces an existing drawing. Scripts and host actions keep the download.
+      else if (!lossless && interactive && !getTauriInvoke()) Object.assign(origin, { choose: true, protectExisting: true });
+      // A protected original (an opened DWG) is saved to a new file the user picks, also when nothing is lost.
+      else if (interactive && !getTauriInvoke() && origin.protectExisting) origin.choose = true;
+      const direct = (lossless || replaceOwn) && !forceFormat && !overrideDoc && !origin.protectExisting;
+      if (direct && !replaceOwn && origin.destination?.key && origin.destination.name === savedName) {
         if (!await verifyDrawingSave(targetDoc, blobToSave, savedName)) {
           const message = trBi("Could not verify the saved drawing. Original unchanged. Use Save As with a new name.", "Den gemte kopi kunne ikke verificeres. Originalen er urørt. Brug Gem som med et nyt navn.", uiLang);
           setFileNotice(message);
@@ -4476,7 +4564,8 @@ export const App: React.FC = () => {
           target.saveOrigin!.protectExisting = true;
           return false;
         }
-      } else if (getTauriInvoke() && (origin.protectExisting || !lossless)) {
+      } else if (getTauriInvoke() ? origin.protectExisting || (!lossless && !consented)
+        : !!origin.choose && !!origin.protectExisting && lossless && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
       // The same test the writer uses to write straight into the bound file, without asking for a place.
@@ -4518,30 +4607,64 @@ export const App: React.FC = () => {
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless, contentHash }]);
       if (saveRes.via !== 'browser') {
-        refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
+        const live = tabsRef.current.find(t => t.tabId === target.tabId);
+        if (consented) {
+          // The DWG the user agreed to becomes the drawing's own file (new size and time), never a copy binding.
+          const { replaceOwn: _own, choose: _choose, ...written } = origin;
+          if (target.saveOrigin && live?.saveOrigin === target.saveOrigin && live.sourceFileName === target.sourceFileName &&
+              origin.destination?.name === confirmedName) {
+            Object.assign(target.saveOrigin, { ...written, copy: false, protectExisting: false });
+            // The tab shows the file that is now open; it keeps its * until saved as .f2d.
+            if (confirmedName !== target.sourceFileName) {
+              setTabs(prev => prev.map(t => t.tabId === target.tabId && t.sourceFileName === target.sourceFileName
+                ? { ...t, sourceFileName: confirmedName } : t));
+            }
+          }
+        } else refreshSaveBinding(target, live, origin, settled, direct, confirmedName);
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       const copy = [{ fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty }];
-      const warning = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing });
+      const told = paletteTold.current.has(target.tabId);
+      const warning = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, omitPalette: told });
+      // Colors chosen in Desk2D are kept exactly; other programs show the nearest DWG color. Said once per drawing.
+      const colorsLine = !told && info.some(isExactPaletteNote) ? othersNearestNote(confirmedName, uiLang) : '';
+      if (warning && notes.some(isPalette)) paletteTold.current.add(target.tabId);
+      // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
+      const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
+      if (foreignLine) foreignDwgTold.current.add(target.tabId);
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
       if (warning) {
-        const notice = warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
+        const where = saveRes.via === 'browser' ? browserDownloadNote(confirmedName, uiLang,
+          typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ' : '';
+        if (colorsLine) paletteTold.current.add(target.tabId);
+        const notice = where + warning + (colorsLine ? ' ' + colorsLine : '') + (foreignLine ? ' ' + foreignLine : '') + ' ' + trBi("The tab stays marked * until you save as .f2d.",
           "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang);
         editableCopy.current = { notice, tabId: target.tabId, formats: saveFormat === 'dwg' ? editableCopyFormats(targetDoc, notes) : [] };
         setFileNotice(notice);
       }
-      else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
-      else if (settled && direct && origin.destination?.key) {
-        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
+      else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang) +
+        (foreignLine ? ' ' + foreignLine : ''));
+      else if (settled && (direct && origin.destination?.key || foreignLine && saveRes.via !== 'browser')) {
+        if (colorsLine) paletteTold.current.add(target.tabId);
+        // Each sentence ends with its own full stop (User Test r3: "colors.." when both were said).
+        setFileNotice([trBi("Saved · ", "Gemt · ", uiLang) + confirmedName + '.', colorsLine, foreignLine].filter(Boolean).join(' ')
+          .replace(/\.$/, colorsLine || foreignLine ? '.' : ''));
       }
+      else if (settled && colorsLine && saveRes.via !== 'browser') {
+        paletteTold.current.add(target.tabId);
+        setFileNotice(colorsLine);
+      }
+      else if (foreignLine) setFileNotice(prev => (prev ? prev + ' ' : '') + foreignLine);
+      if (alsoF2d) saveF2dAfter(target.tabId);
       // A drawing file keeps the whole drawing; never .f2d: there the packed copies are only kept, not cut.
       if (saveFormat !== 'f2d' && !snapshotBedit) noteNestSavedWhole(target.tabId, targetDoc, !warning);
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, noteNestSavedWhole],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
+  saveProjectRef.current = handleSaveProject;
 
   const askHiddenDwgExport = useCallback(
     (items: ReadonlyArray<HiddenDwgItem>, kind: 'dwg' | 'etransmit' = 'dwg') =>
@@ -4687,7 +4810,7 @@ export const App: React.FC = () => {
         return false;
       }
       appendLogs([
-        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
           : []),
@@ -4921,7 +5044,7 @@ export const App: React.FC = () => {
 
   const handleSaveTabByIndex = useCallback((index: number) => {
     const tab = tabsRef.current[index];
-    if (tab) void handleSaveProject(undefined, false, undefined, tab);
+    if (tab) void handleSaveProject(undefined, false, undefined, tab, false, true);
   }, [handleSaveProject]);
 
   const [saveAsBusy, setSaveAsBusy] = useState(false);
@@ -4989,7 +5112,7 @@ export const App: React.FC = () => {
       try {
         await freeMemoryBeforeLargeSave();
         if (copy2018 && format === 'dwg') {
-          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang === 'da');
+          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang);
           const mimeType = 'application/octet-stream';
           serialized = { fileName: baseName + '.dwg', format, mimeType,
             blob: new Blob([bytes as BlobPart], { type: mimeType }), notices: summarizeDxfExportSimplifications(targetDoc, uiLang) };
@@ -5014,6 +5137,13 @@ export const App: React.FC = () => {
         reportSaveAsFailure(msg);
         appendLogs([msg]);
         return;
+      }
+      // Asked before the file is written. Cancel keeps this dialog open with the user's choices.
+      let alsoF2d = false;
+      if (format === 'dwg' && !copy2018) {
+        const choice = await askDwgLoss(savedTabId, serialized.notices, foreignDwgLine(targetTab));
+        if (choice === 'cancel') return;
+        alsoF2d = choice === 'both';
       }
       // The desktop Save dialog (or the download) takes over: close this dialog so the user can keep working
       // while the file is written. A later failure shows as a notice.
@@ -5050,13 +5180,20 @@ export const App: React.FC = () => {
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
-        const lossy = copyWarning(copy, uiLang);
+        const lossy = copyWarning(copy, uiLang, { omitPalette: paletteTold.current.has(savedTabId) });
+        if (lossy && serialized.notices.some(isPalette)) paletteTold.current.add(savedTabId);
         // A lossy copy never takes over the tab, even when "Update this tab" was ticked: say which tab keeps everything.
         const keptTab = lossy && renameActiveTab && !associate
           ? ' ' + trFmt("This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.", {
             v0: targetTab.sourceFileName ?? formatDrawingFileName(targetTab.doc.name, defaultDrawingFormat), v1: confirmedName }, uiLang)
           : '';
-        const warning = lossy + keptTab;
+        // A plain browser download says where the file went.
+        const where = res.via === 'browser' ? browserDownloadNote(serialized.fileName, uiLang,
+          typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') : '';
+        // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
+        const foreignLine = format === 'dwg' && !copy2018 ? foreignDwgLine(targetTab) : '';
+        if (foreignLine) foreignDwgTold.current.add(savedTabId);
+        const warning = lossy ? (where ? where + ' ' : '') + lossy + keptTab + (foreignLine ? ' ' + foreignLine : '') : '';
         if (arrayNotice) setFileNotice(arrayNotice);
         else if (warning) {
           editableCopy.current = { notice: warning, tabId: savedTabId, formats: format === 'dwg' ? editableCopyFormats(targetDoc, serialized.notices) : [] };
@@ -5066,6 +5203,9 @@ export const App: React.FC = () => {
           if (res.via === 'browser') await checkDownload(serialized.fileName, false);
           else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
         }
+        else if (where && !associate) setFileNotice(where + (foreignLine ? ' ' + foreignLine : ''));
+        else if (foreignLine) setFileNotice(res.via === 'browser' ? foreignLine
+          : trBi("Saved · ", "Gemt · ", uiLang) + confirmedName + '. ' + foreignLine);
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -5096,6 +5236,7 @@ export const App: React.FC = () => {
           ...[...serialized.notices, ...(serialized.info ?? [])].map(n => saveDetail(n, uiLang)),
           ...(warning ? [copyWarning(copy, uiLang, { log: true })] : []),
         ]);
+        if (alsoF2d) saveF2dAfter(savedTabId);
         if ((format === 'dxf' || format === 'dwg' || format === 'svg') && !targetTab.beditSession) {
           noteNestSavedWhole(savedTabId, targetDoc, !arrayNotice && !warning);
         }
@@ -5103,7 +5244,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, noteNestSavedWhole],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -5203,9 +5344,7 @@ export const App: React.FC = () => {
     } catch (err) {
       progressExport({saved:false,cancelled:(err as Error).name==='AbortError',via:''},'other',false);
       const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
-        : uiLang === 'da' && String(err).includes('already exists')
-          ? 'En fil med samme navn findes allerede. Vælg en tom mappe.'
-          : 'SAVEALL: ' + String(err);
+        : saveAllError(err, uiLang);
       setFileNotice(message);
       appendLogs([message]);
       return false;
@@ -5285,7 +5424,7 @@ export const App: React.FC = () => {
         const batchExt = format.startsWith('pdf') ? 'pdf' : format.replace('-zip', '');
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
-          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${n.replace(/\.+$/, '')}.`),
+          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
           ...nestAnswers.filter((a) => a.choice === 'sheets')
             .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(nestSheetsOnlyDoc(a.source.doc).name)}.${batchExt}`, a.info, uiLang)),
           ...nestAnswers.filter((a) => a.choice === 'whole' && a.info.doubled)
@@ -5925,7 +6064,7 @@ export const App: React.FC = () => {
   const handleSelectLanguage = useCallback(
     (language: AppLanguage) => {
       void loadAppLanguage(language).then(() => {
-        appendLogs([tUi('lang.switched', language)]);
+        appendLogs([languageSwitchedLine(language)]);
       });
       if (dialog === 'help') {
         void loadHelpLocale(language);
@@ -7790,7 +7929,11 @@ export const App: React.FC = () => {
         appendLogs(
           back
             ? ['*Cancel*', back.log]
-            : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0 ? `PLACEBLOCK: Done (${activeCommand.step} placed).` : '*Cancel*'],
+            : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0
+              ? `PLACEBLOCK: Done (${activeCommand.step} placed).`
+              : activeCommand.name === PLACE_ENTITIES_CMD && (activeCommand.placeStamp?.placed ?? 0) > 0
+                ? `${activeCommand.pendingText ?? 'PLACE'}: Done — copies placed: ${activeCommand.placeStamp!.placed}.`
+                : '*Cancel*'],
         );
       }
     } else if (toolPanel?.id === 'array') {
@@ -7810,6 +7953,7 @@ export const App: React.FC = () => {
       setCliHistoryExpanded(false);
     } else {
       setDrawingFailures(failures => failures.length ? [] : failures);
+      setUnsupportedOpens(files => files.length ? [] : files);
     }
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
@@ -7847,7 +7991,7 @@ export const App: React.FC = () => {
       { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
-    appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);
+    appendLogs([`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`]);
   }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
   const handleUpdateConstraint = useCallback(
@@ -8164,10 +8308,13 @@ export const App: React.FC = () => {
           // Not a malfunction: say which types work instead of a parser error and an error-report offer.
           const refused = { name: file.name, zip: openKind === 'zip' };
           recordUsageFriction('import_unsupported_type');
-          setUnsupportedOpens(prev => [...prev, refused]);
+          setUnsupportedOpens(prev => withOpenProblem(prev, refused));
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
+        // Opening a listed file again takes its line off the notice; a new failure adds it back (F-040).
+        setUnsupportedOpens(prev => withoutOpenProblem(prev, file.name));
+        setDrawingFailures(prev => withoutOpenProblem(prev, file.name));
         // The same file opened again (ny-fane-navne-dubletfil-01). Same name and the same bytes as the file an
         // open tab came from: switch to that tab instead of a numbered copy. Images are placed in the current
         // drawing and a desktop DXF read by the host cannot be fingerprinted here, so neither is compared.
@@ -8179,8 +8326,7 @@ export const App: React.FC = () => {
           const unsaved = Boolean(open.dirty || open.beditSession?.dirty);
           const notice = formatUi(tUi(unsaved ? 'openDuplicate.switchedUnsaved' : 'openDuplicate.switched', uiLang), { file: file.name });
           duplicateOpenRef.current = { notice, tabId: open.tabId, file, origin };
-          setDrawingFailures([]);
-          setUnsupportedOpens([]);
+          // Only this file's line left the open notice above; other files that did not open stay listed (F-040).
           setActiveTabIdx(duplicate.index);
           clearAllCommands();
           setFileNotice(notice);
@@ -8254,8 +8400,12 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
-          await bindOpenedDrawing(origin, file.name, buf, !result.recoveredWithError && !result.unknownEntityCount &&
-            !opened.settings.unsupportedSourceUnits && new TextDecoder().decode(buf.slice(0, 6)) === 'AC1015');
+          // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
+          // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
+          // save goes to a new file; that file is the drawing's own file from then on.
+          origin ??= {};
+          origin.foreignDwg = result.sourceLosses ?? {};
+          await bindOpenedDrawing(origin, file.name, buf, false);
           const blockCount = Object.keys(opened.blocks).length;
           const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
           if (result.recoveredWithError) {
@@ -8450,7 +8600,8 @@ export const App: React.FC = () => {
         recordUsageFriction(failKey);
         if (/\.(f2d|json|f2dt|dwt)$/i.test(failLower)) {
           const failure = drawingFailure(file.name, err);
-          setDrawingFailures(prev => [...prev, failure]);
+          setDrawingFailures(prev => withOpenProblem(prev, failure));
+          drawingFailureSources.current.set(file.name, openedSource);
           setFailedOpenFile(openedSource);
           recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
           appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
@@ -8494,7 +8645,6 @@ export const App: React.FC = () => {
               rescanNeeded = false;
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
-                if (items.length) { setDrawingFailures([]); setUnsupportedOpens([]); }
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
                   if (item.error === 'too-large' && typeof item.size === 'number') {
@@ -9424,7 +9574,7 @@ export const App: React.FC = () => {
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
       if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
-      if (e.key === 'F3') { e.preventDefault(); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
       if (e.key === 'F5') {
         e.preventDefault();
         runCommandByName('ISOPLANE', false, undefined, 'shortcut');
@@ -9455,7 +9605,7 @@ export const App: React.FC = () => {
           } else if (e.shiftKey) {
             handleOpenSaveAs();
           } else {
-            handleSaveProject();
+            handleSaveProject(undefined, false, undefined, undefined, false, true);
           }
           return;
         }
@@ -9532,9 +9682,11 @@ export const App: React.FC = () => {
         const lastInstant = placeInstantKeyRef.current;
         // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
         if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
+        const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
+        const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
         if (
           lastInstant &&
-          activeCommand?.name === 'PLACEBLOCK' &&
+          (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
           !inCli &&
           !isTextInput &&
           !e.ctrlKey &&
@@ -9546,7 +9698,7 @@ export const App: React.FC = () => {
           k !== 'f' &&
           performance.now() - lastInstant.at < 700 &&
           // a stamp placed since then means the letters were not typed together
-          (activeCommand.step ?? 0) === lastInstant.step
+          placeStep === lastInstant.step
         ) {
           const typed = lastInstant.letter + e.key.toUpperCase();
           const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
@@ -9563,6 +9715,23 @@ export const App: React.FC = () => {
             }
             return;
           }
+        }
+        // While stamping parts (PLACEENTITIES stamp, e.g. FINGERBOX): R rotates 90° (Shift+R = -90°) immediately
+        if (
+          stampingParts &&
+          activeCommand?.mode !== 'LEADER' &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          !inCli &&
+          !isTextInput &&
+          k === 'r'
+        ) {
+          e.preventDefault();
+          const instant = e.shiftKey ? 'R-90' : 'R90';
+          handleCliSubmit(instant);
+          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep };
+          return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
         if (
@@ -9694,7 +9863,7 @@ export const App: React.FC = () => {
       // The name exactly as the tab shows it, with its extension (and number when two tabs share a name).
       const tabName = tabLabels[idx] ?? targetTab?.sourceFileName ?? formatDrawingFileName(targetTab?.doc.name ?? '', defaultDrawingFormat);
       const label = targetTab?.beditSession
-        ? `block "${targetTab.beditSession.blockName}" in "${tabName}"`
+        ? trFmt('block "{block}" in "{drawing}"', { block: targetTab.beditSession.blockName, drawing: tabName }, uiLang, 'tekstfejl')
         : `"${tabName}"`;
       setConfirmRequest({
         title: trBi("Close drawing with unsaved changes?", "Luk tegning med ugemte ændringer?", uiLang),
@@ -9708,7 +9877,7 @@ export const App: React.FC = () => {
         cancelLabel: trBi("Cancel", "Annullér", uiLang),
         onSecondary: !targetTab?.beditSession
           ? () => {
-              void handleSaveProject(undefined, false, undefined, targetTab, true).then((saved) => {
+              void handleSaveProject(undefined, false, undefined, targetTab, true, true).then((saved) => {
                 const latest = tabsRef.current;
                 if (saved && canCloseSavedTabs(latest, [targetTab])) executeCloseTab(latest.findIndex(t => t.tabId === targetTab.tabId));
                 else appendLogs(['CLOSE cancelled (drawing was not saved).']);
@@ -9982,8 +10151,6 @@ export const App: React.FC = () => {
           ]);
         }
         if (files.length > 0) {
-          setDrawingFailures([]);
-          setUnsupportedOpens([]);
           void (async () => {
             for (const file of files) {
               markDirectFile();
@@ -10041,8 +10208,6 @@ export const App: React.FC = () => {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
-            setDrawingFailures([]);
-            setUnsupportedOpens([]);
             void (async () => {
               for (const f of files) {
                 await loadImportedFile(f);
@@ -10122,7 +10287,7 @@ export const App: React.FC = () => {
               }, true);
               recordUsageFileOpen('svg');
               appendLogs([
-                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} entities, ${res.layersCreated.length} layers).`,
+                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
                 ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
               ]);
             });
@@ -10228,8 +10393,6 @@ export const App: React.FC = () => {
               const file = /\.dxf$/i.test(name) ? source : new File([
                 await readDxfFile(source, new AbortController().signal, () => {})
               ], name);
-              setDrawingFailures([]);
-              setUnsupportedOpens([]);
               await loadImportedFile(file, {protectExisting: true});
             } finally {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
@@ -10239,6 +10402,7 @@ export const App: React.FC = () => {
           }
         }} />}
       <Ribbon
+        onToolButton={handleRibbonToolButton}
         welcomeConfirmed={defaults.welcomeConfirmed}
         onOpenWelcome={() => {
           const firstField = document.querySelector<HTMLSelectElement>('#quick-setup select');
@@ -10276,7 +10440,7 @@ export const App: React.FC = () => {
           addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample());
         }}
         onOpenFile={() => fileInputRef.current?.click()}
-        onSaveProject={() => handleSaveProject()}
+        onSaveProject={() => handleSaveProject(undefined, false, undefined, undefined, false, true)}
         onOpenSaveAs={() => handleOpenSaveAs(safeIdx)}
         onSaveAll={() => {
           handleSaveAll();
@@ -10299,8 +10463,14 @@ export const App: React.FC = () => {
         dirtyTabCount={dirtyTabCount}
         closableSavedTabCount={closableSavedTabCount}
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
-        onExportDwg={() => void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets))}
-        onExportDxf={() => void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets))}
+        onExportDwg={() => {
+          showAcademyFilmForButtonRef.current('DWGOUT');
+          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets));
+        }}
+        onExportDxf={() => {
+          showAcademyFilmForButtonRef.current('DXFOUT');
+          void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets));
+        }}
         onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
@@ -10347,7 +10517,6 @@ export const App: React.FC = () => {
                 className={`doc-tab ${i === safeIdx ? 'active' : ''}`}
                 title={`${tabFileName}${dirtyMark}${beditSuffix} — ${uiLang === 'da' ? 'Højreklik for handlinger · Dobbeltklik for at omdøbe' : 'Right-click for actions · Double-click to rename'}`}
                 onClick={() => {
-                  if (i !== safeIdx) { setDrawingFailures([]); setUnsupportedOpens([]); }
                   setActiveTabIdx(i);
                   clearAllCommands();
                 }}
@@ -11207,22 +11376,25 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (<>
-          {unsupportedOpens.length > 0 && (
-            <UnsupportedFileNotice files={unsupportedOpens} lang={uiLang} close={() => setUnsupportedOpens([])}
-              openFile={() => fileInputRef.current?.click()} />
-          )}
-          {drawingFailures.length > 0 && (
-          <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])}
-            report={() => {
-              const da = uiLang === 'da';
-              const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
-              setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
-                : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
-              openModal('feedback', 'bug');
-            }} />
-          )}
-        </>)}
+        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (() => {
+          const reportFailures = () => {
+            const last = drawingFailures.at(-1);
+            const source = last && drawingFailureSources.current.get(last.name);
+            if (source) setFailedOpenFile(source);
+            const da = uiLang === 'da';
+            const details = [...new Set(drawingFailures.map(f => technicalDetail(f, uiLang)))].join(', ');
+            setFeedbackPrefill(da ? `Fejl ved åbning af fil — ${details}\n\nDet gjorde jeg: `
+              : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
+            openModal('feedback', 'bug');
+          };
+          // One card for refused types and damaged drawings together (F-040); damaged drawings alone keep their card.
+          return unsupportedOpens.length > 0
+            ? <FileOpenNotice refused={unsupportedOpens} failures={drawingFailures} lang={uiLang}
+              close={() => { setUnsupportedOpens([]); setDrawingFailures([]); }}
+              openAnother={() => { setUnsupportedOpens([]); fileInputRef.current?.click(); }}
+              report={reportFailures} />
+            : <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])} report={reportFailures} />;
+        })()}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
             {importProgress && <ImportProgress progress={importProgress} da={uiLang === 'da'}/>}
@@ -11358,7 +11530,10 @@ export const App: React.FC = () => {
         subscribeCursorWorld={subscribeCursorWorld}
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
-        onUpdateSettings={updateSettings}
+        onUpdateSettings={(patch) => {
+          if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
+          updateSettings(patch);
+        }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {

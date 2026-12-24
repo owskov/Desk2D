@@ -14,7 +14,7 @@ import svUi from '../../locales/ui/sv.json';
 import trUi from '../../locales/ui/tr.json';
 import zhUi from '../../locales/ui/zh.json';
 import { commandHistoryLine, commandPrompt, danishHistoryLine } from '@core/commandDisplay';
-import { copyWarning, interruptedSave, paletteNote, paletteNotice, saveDetail, standardPaletteNotice } from './saveNotice';
+import { copyWarning, exactPaletteNote, interruptedSave, paletteNote, paletteNotice, saveDetail, standardPaletteNotice } from './saveNotice';
 import { serializeDrawingDwg } from './drawingDwg';
 
 const plate = { fileName: 'Plate.dwg', notices: [paletteNotice], pendingBlock: false };
@@ -42,7 +42,12 @@ it('names the layers and objects whose colors change in the DWG palette', () => 
   const exact = { ...blank, layers: blank.layers.map(l => ({ ...l, color: '#ffffff' })) };
   expect(serializeDrawingDwg(exact)).toMatchObject({ notices: [], info: [] });
   const name = exact.layers[1].name;
-  const one = { ...exact, layers: exact.layers.map((l, i) => (i === 1 ? { ...l, color: '#123457' } : l)) };
+  // A color chosen in Desk2D is kept exactly for Desk2D: only logged, not a loss.
+  const mine = { ...exact, layers: exact.layers.map((l, i) => (i === 1 ? { ...l, color: '#123457' } : l)) };
+  expect(serializeDrawingDwg(mine)).toMatchObject({ notices: [], info: [exactPaletteNote([{ name, from: '#123457', to: 159 }], [])] });
+  expect(saveDetail(serializeDrawingDwg(mine).info[0], 'en')).toMatch(/^DWG palette · Desk2D keeps the exact colors\. Other CAD programs show the nearest palette color\. /);
+  // A true color that came from the opened file is a loss for other programs: named on screen.
+  const one = { ...exact, layers: exact.layers.map((l, i) => (i === 1 ? { ...l, color: '#123457', sourceTrueColor: '#123457' } : l)) };
   // A standard layer whose color the user changed is the user's own: named on screen with its colors, though empty.
   const quiet = serializeDrawingDwg(one).notices[0];
   expect(quiet).toMatch(/^TrueColor mapped to indexed colors \(empty layer ".+" #123457 → ACI \d+\)$/);
@@ -128,30 +133,44 @@ it('only logs empty standard layers that keep their default color', () => {
   for (const l of standard) expect(da).toContain('"' + l.name + '" (' + l.color + ' → ');
   expect(da).toContain('"DIMENSIONS" (#38bdf8 → cyan (ACI 4))');
   expect(saveDetail(note, 'en')).toMatch(/^DWG palette · DWG has only 256 fixed colors, so empty standard layers get the nearest color: "DIMENSIONS" \(#38bdf8 → cyan \(ACI 4\)\), /);
-  // Drawing on a standard layer makes it the user's: named on screen. The other standard layers stay log-only.
+  // Drawing on a standard layer in Desk2D: its exact color is kept for Desk2D, so it is logged, not a loss.
   const line = { id: 'l1', type: 'line', layer: 'DIMENSIONS', color: 'BYLAYER', p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } } as never;
   const drawn = serializeDrawingDwg({ ...blank, entities: [line] });
-  expect(drawn.notices).toEqual([paletteNote([{ name: 'DIMENSIONS', from: '#38bdf8', to: 4 }], 0)]);
-  expect(drawn.info[0]).not.toContain('"DIMENSIONS"');
-  expect(copyWarning([{ fileName: 'Plate.dwg', notices: drawn.notices, pendingBlock: false }], 'da'))
+  expect(drawn.notices).toEqual([]);
+  expect(drawn.info[0]).toBe(exactPaletteNote([{ name: 'DIMENSIONS', from: '#38bdf8', to: 4 }], []));
+  expect(drawn.info[1]).not.toContain('"DIMENSIONS"');
+  // The same layer color read from a DWG made elsewhere is a loss for other programs: named on screen.
+  const fromFile = { ...blank, layers: blank.layers.map(l => (l.name === 'DIMENSIONS' ? { ...l, sourceTrueColor: l.color } : l)) };
+  const opened = serializeDrawingDwg({ ...fromFile, entities: [line] });
+  expect(opened.notices).toEqual([paletteNote([{ name: 'DIMENSIONS', from: '#38bdf8', to: 4 }], 0)]);
+  expect(copyWarning([{ fileName: 'Plate.dwg', notices: opened.notices, pendingBlock: false }], 'da'))
     .toContain('så den nærmeste farve bruges for laget "DIMENSIONS" (#38bdf8 → cyan (ACI 4)).');
-  // A layer the user made, empty or not, is the user's own even if it is named like a standard layer elsewhere.
+  // Said once per drawing: a later save leaves the palette sentence out.
+  expect(copyWarning([{ fileName: 'Plate.dwg', notices: opened.notices, pendingBlock: false }], 'da', { omitPalette: true })).not.toContain('farvepalet');
+  // A layer the user made keeps its exact color too; one from the file, empty or not, is named.
   const own = { ...blank, layers: [...blank.layers, { ...blank.layers[1], name: 'Skilte', color: '#38bdf8' }] };
-  const mine = serializeDrawingDwg(own);
-  expect(mine.notices).toEqual([paletteNote([], 0, [{ name: 'Skilte', from: '#38bdf8', to: 4 }])]);
-  expect(copyWarning([{ fileName: 'Plate.dwg', notices: mine.notices, pendingBlock: false }], 'en'))
+  expect(serializeDrawingDwg(own).notices).toEqual([]);
+  const theirs = { ...blank, layers: [...blank.layers, { ...blank.layers[1], name: 'Skilte', color: '#38bdf8', sourceTrueColor: '#38bdf8' }] };
+  const named = serializeDrawingDwg(theirs);
+  expect(named.notices).toEqual([paletteNote([], 0, [{ name: 'Skilte', from: '#38bdf8', to: 4 }])]);
+  expect(copyWarning([{ fileName: 'Plate.dwg', notices: named.notices, pendingBlock: false }], 'en'))
     .toContain('DWG has only 256 fixed colors, so empty layers get the nearest color: "Skilte" (#38bdf8 → cyan (ACI 4)).');
-  // An object with its own color is the user's choice too: counted per color, with its colors before and after.
-  const red = { id: 'l2', type: 'line', layer: '0', color: '#123457', p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } } as never;
+  // Objects with a true color of their own from the file: counted per color, with their colors before and after.
+  const red = { id: 'l2', type: 'line', layer: '0', color: '#123457', colorTrueColor: true, p1: { x: 0, y: 0 }, p2: { x: 1, y: 0 } } as never;
   const reds = [red, { ...(red as object), id: 'l3', color: '#123457' }, { ...(red as object), id: 'l4', color: '#0000FE' }] as never[];
   expect(serializeDrawingDwg({ ...blank, entities: reds }).notices)
     .toEqual([paletteNote([], [{ count: 2, from: '#123457', to: 159 }, { count: 1, from: '#0000fe', to: 170 }])]);
+  // The same colors chosen in Desk2D are kept: logged only.
+  const plain = reds.map(e => ({ ...(e as object), colorTrueColor: undefined })) as never[];
+  const kept = serializeDrawingDwg({ ...blank, entities: plain });
+  expect(kept.notices).toEqual([]);
+  expect(kept.info[0]).toBe(exactPaletteNote([], [{ count: 2, from: '#123457', to: 159 }, { count: 1, from: '#0000fe', to: 170 }]));
 });
 
 const otherUi: Record<string, Record<string, string>> = { de: deUi, es: esUi, fr: frUi, it: itUi, nl: nlUi, no: noUi, pl: plUi, pt: ptUi, sv: svUi, tr: trUi, zh: zhUi };
 it.each(Object.keys(otherUi))('has the DWG palette keys in %s', lang => {
   const en = Object.keys(enUi).filter(k => k.startsWith('dwgPalette.'));
-  expect(en).toHaveLength(22);
+  expect(en).toHaveLength(24);
   for (const key of en) expect(otherUi[lang][key]?.trim(), key).toBeTruthy();
 });
 

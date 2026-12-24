@@ -11,7 +11,8 @@ Desk2D follows **Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)** and **Keep a 
 ## Microsoft Store
 
 The Microsoft Store workflow runs after a successful release tag push starting
-with `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission. The
+with `v1.0.0-beta.16`. Keep the tag at the tip of `main` until submission, or at
+most one automation-only commit behind it (see below). The
 workflow checks the published MSIX against GitHub's asset digest, SHA256SUMS,
 the expected publisher, identity, architecture and version. It submits a new
 x64 package for certification using the existing immediate publication policy.
@@ -20,9 +21,24 @@ Microsoft still performs certification. An existing draft stops the workflow.
 The final rolling updater step sends a `desk2d-store-release` repository
 dispatch with the numeric release run ID. The Store workflow independently
 checks the run, its completion, the repository, the tag and the commit through
-GitHub before submitting. Only the original beta.16 release allows a single
-follow-up commit limited to the Store handoff repair. Later releases require
-an exact match with the tip of `main`.
+GitHub before submitting. The release commit must be the tip of `main`, or
+`main` may be exactly one child commit ahead when that child only modifies or
+adds files under `.github/` or the post-build automation scripts listed in
+`RELEASE_AUTOMATION` in `scripts/microsoft_store.py`. Anything else, including
+two commits, a merge, a side branch, app code or build and packaging scripts,
+is rejected with `Release must match main`.
+
+Before tagging a beta, run the CI workflow manually (`workflow_dispatch`) on the
+candidate branch. A manual run includes the Windows Edge UI check (Suite 07),
+which a push runs only on `main`. `npm run release:check` also fails early when a
+workflow runs a Test Lab suite without building the profiles it needs.
+Running the release workflow manually on the candidate branch builds the Linux
+packages the same way as the tag does. Both CI and release install the Ubuntu
+packages through `.github/scripts/apt-install.sh`, which limits each download to
+5 minutes and tries three times. Every job in the CI, release and Store workflows
+has a `timeout-minutes` limit, so a stalled step fails the run instead of hanging
+for GitHub's default of 6 hours. `npm run release:check` fails when a job loses
+its limit or a workflow fetches packages without the script.
 
 Add optional `storeNotesEn` and `storeNotesDa` fields to the latest entry in
 `website/content/releases.json` for Store-specific release notes. Otherwise the

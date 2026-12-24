@@ -1,6 +1,15 @@
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 
+/** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
+const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
+  formatUi(tUi('app.history::' + english, lang, english), vars);
+
 export const paletteNotice = 'TrueColor mapped to indexed colors';
+/**
+ * Log-only note: colors chosen in Desk2D that have no exact DWG palette match. Desk2D keeps them exactly (DESK2D_COLOR
+ * XDATA); other programs show the nearest palette color. Not a loss.
+ */
+export const exactPaletteNotice = 'TrueColor kept for Desk2D, indexed colors for other programs';
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
 
@@ -24,7 +33,8 @@ function loweredParts(note: string): Lowered[] | null {
 }
 
 /** Object types named in the notice. Anything else is counted as "other objects". */
-const LOWERED_NAMES = new Set(['dimension', 'hatch', 'leader', 'table', 'spline']);
+const LOWERED_NAMES = new Set(['dimension', 'arclengthdimension', 'joggeddimension', 'brokendimension', 'inspectiondimension',
+  'hatch', 'leader', 'table', 'spline']);
 
 /** `3 dimensions and 1 hatch`, each type once, the named types first. */
 function loweredList(items: readonly Lowered[], lang: AppLanguage) {
@@ -97,12 +107,26 @@ export function paletteNote(layers: readonly PaletteLayer[], objects: number | r
   return parts.length ? paletteNotice + ' (' + parts.join('; ') + ')' : paletteNotice;
 }
 
+/** e.g. `TrueColor kept for Desk2D, indexed colors for other programs (layer "A" #58a6ff → ACI 4)`. */
+export function exactPaletteNote(layers: readonly PaletteLayer[], objects: readonly PaletteObjects[]): string {
+  return paletteNote(layers, objects).replace(paletteNotice, exactPaletteNotice);
+}
+
+/** True for the note of colors Desk2D keeps exactly: other programs show the nearest palette color. */
+export const isExactPaletteNote = (note: string) => note.startsWith(exactPaletteNotice + ' (');
+
 /** e.g. `TrueColor mapped to indexed colors on empty standard layers ("DIMENSIONS" #38bdf8 → ACI 4, "CENTER" #f87171 → ACI 1)`. */
 export function standardPaletteNote(layers: readonly PaletteLayer[]): string {
   return standardPaletteNotice + ' (' + layerItems(layers) + ')';
 }
 
-const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
+/** True for the palette loss note: colors from the file itself that DWG R2000 can only store as indexed colors. */
+export const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
+
+/** Said once per drawing after a DWG save that keeps Desk2D's exact colors: other programs show the nearest ones. */
+export function othersNearestNote(fileName: string, lang: AppLanguage): string {
+  return say('dwgPalette.othersNearest', lang, { file: fileName });
+}
 
 const STRING = String.raw`"(?:[^"\\]|\\.)*"`;
 const LAYER = STRING + String.raw` (?:#[0-9a-f]{3,8}|\?) → ACI \d+`;
@@ -209,29 +233,58 @@ function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
   return sentences.join(' ');
 }
 
-const danishNotes: Record<string, string> = {
-  [paletteNotice]: 'Lag- eller objektfarver er tilpasset DWG-farvepaletten',
-  'Custom properties omitted': 'Brugerdefinerede egenskaber er udeladt',
-  'Drawing metadata omitted': 'Tegningens metadata er udeladt',
-  'Parametric data omitted': 'Parametriske data er udeladt',
-};
+// The notes the DWG writer adds (drawingDwg.ts, r2000Writer.ts). Type names, counts and block names stay as written.
+const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted']);
+const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
+
+/** One part of the layout viewport note ("2 layout viewport(s) are kept … (1 without …)", "1 layout viewport(s) were too large …"). */
+function viewportPart(part: string, lang: AppLanguage): string | null {
+  let m = /^(\d+) layout viewport\(s\) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them(?: \((\d+) without their frozen-layer lists \/ layer overrides, which were too large to store\))?$/.exec(part);
+  if (m) {
+    const kept = say2(one(m[1], '1 layout viewport is kept for reopening in Desk2D but is not a native DWG viewport yet — other CAD programs show that layout without it',
+      '{count} layout viewports are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them'), lang, { count: m[1] });
+    return m[2] ? kept + ' (' + say2('{count} without their frozen-layer lists / layer overrides, which were too large to store', lang, { count: m[2] }) + ')' : kept;
+  }
+  m = /^(\d+) layout viewport\(s\) were too large to store and are not in the file$/.exec(part);
+  if (m) return say2(one(m[1], '1 layout viewport was too large to store and is not in the file', '{count} layout viewports were too large to store and are not in the file'), lang, { count: m[1] });
+  return null;
+}
+
+/** A DWG writer note in the UI language. Unknown notes stay as written. */
+function writerNote(note: string, lang: AppLanguage): string {
+  if (FIXED_NOTES.has(note)) return say2(note, lang);
+  let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
+  if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
+  m = /^Objects omitted \((.*)\)$/s.exec(note);
+  if (m) return say2('Objects omitted ({types})', lang, { types: m[1] });
+  m = /^Converted to plain geometry \((.*)\)$/s.exec(note);
+  if (m) return say2('Converted to plain geometry ({types})', lang, { types: m[1] });
+  m = /^The grips and other Desk2D block data of (.+?)( and (\d+) more)? were too large to store and are not in the file \(geometry and fields are\)\.$/s.exec(note);
+  if (m) {
+    const list = m[3] ? say2('{names} and {count} more', lang, { names: m[1], count: m[3] }) : m[1];
+    return say2('The grips and other Desk2D block data of {list} were too large to store and are not in the file (geometry and fields are).', lang, { list });
+  }
+  if (note.endsWith('.')) {
+    const parts = note.slice(0, -1).split('; ').map(part => viewportPart(part, lang));
+    if (parts.every((part): part is string => part !== null)) return parts.join('; ') + '.';
+  }
+  return note;
+}
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  if (isExactPaletteNote(note)) {
+    const kept = paletteParts(paletteNotice + note.slice(exactPaletteNotice.length));
+    if (kept) return say('dwgPalette.log', lang, { text: say('dwgPalette.exactKept', lang) + ' ' + describePalette(kept, lang, FULL) });
+  }
   const palette = paletteParts(note);
   if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, FULL) });
   const standard = standardParts(note);
   if (standard) return say('dwgPalette.log', lang, { text: say('dwgPalette.standard', lang, { list: layerNames(standard, lang, FULL) }) });
   const lowered = loweredParts(note);
   if (lowered) return say('dwgLowered.log', lang, { list: loweredList(lowered, lang) });
-  if (lang !== 'da') return note;
-  if (Object.hasOwn(danishNotes, note)) return danishNotes[note];
-  return note.replace(/^Objects omitted /, 'Udeladte objekter ')
-    .replace(/^The grips and other Desk2D block data of (.+) were too large to store and are not in the file \(geometry and fields are\)\.$/,
-      'Greb og øvrige blokdata for $1 var for store og er udeladt. Geometri og felter er med.')
-    .replaceAll('layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them',
-      'layoutvisninger kan genåbnes i Desk2D, men vises ikke i andre CAD-programmer')
-    .replace('without their frozen-layer lists / layer overrides, which were too large to store', 'uden lagindstillinger, der var for store til at gemme')
-    .replace('layout viewport(s) were too large to store and are not in the file', 'layoutvisninger var for store og er udeladt');
+  if (lang === 'en') return note;
+  if (note === paletteNotice) return say2(note, lang);
+  return writerNote(note, lang);
 }
 
 interface Copy {
@@ -246,12 +299,13 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   snapshot?: boolean;
   /** The copy for the command history: the palette detail lines there already list every change, so the palette sentence is left out. */
   log?: boolean;
+  /** The palette sentence was already shown for this drawing: it is said once per drawing. */
+  omitPalette?: boolean;
 } = {}): string {
-  const da = lang === 'da';
   const lines: string[] = [];
   if (options.zip) {
     const list = copies.length <= 2 ? copies.map(c => c.fileName).join(', ')
-      : copies.length + (da ? ' tegninger' : ' drawings');
+      : say2('{count} drawings', lang, { count: copies.length });
     lines.push('ZIP · ' + list + '.');
   }
   // Objects written as loose geometry come first: the user can no longer edit them in the DWG file.
@@ -267,7 +321,7 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     }
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
-  if (palette.length && !options.log) {
+  if (palette.length && !options.log && !options.omitPalette) {
     // Every file is named with what changes in it, e.g. "DWG files use … Plate.dwg: DWG has only 256 fixed colors, so …".
     const what = (c: Copy, room: Room) => {
       const detail = c.notices.map(paletteParts).find(Boolean);
@@ -277,26 +331,121 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     else lines.push([say('dwgPalette.files', lang), ...palette.map(c => c.fileName + ': ' + what(c, PER_FILE))].join(' '));
   }
   const block = copies.some(c => c.pendingBlock);
-  if (block) lines.push(da ? 'Ugemte blokændringer er ikke med. Gem blokken (BSAVE), og gem tegningen igen.'
-    : 'Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.');
+  if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
   if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n)))) {
-    lines.push(trBi('Content was changed or omitted. See the command history.', 'Indhold er ændret eller udeladt. Se kommandologgen.', lang));
+    lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
-  if (options.snapshot) lines.push(da ? 'Kopien viser et tidligere trin. Gem igen.' : 'This is an earlier snapshot. Save again.');
+  if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
   if (lowered.length) {
     lines.push(say(lowered.reduce((sum, x) => sum + loweredTotal(x.items), 0) === 1 ? 'dwgLowered.keep.one' : 'dwgLowered.keep.many', lang));
   } else if (copies.some(c => c.notices.length)) {
-    lines.push(trBi('Also save as .f2d to retain Desk2D data.', 'Gem også som .f2d for at bevare Desk2D-data.', lang));
+    lines.push(say2('Also save as .f2d to retain Desk2D data.', lang));
   }
-  if (options.closing) lines.push(da ? 'Fanerne er stadig åbne, fordi ikke alt er gemt.' : 'Tabs remain open because some changes are unsaved.');
+  if (options.closing) lines.push(say2('Tabs remain open because some changes are unsaved.', lang));
   return lines.join(' ');
 }
 
+/**
+ * The question asked the first time a drawing is saved as DWG and that loses editable content (objects written as
+ * loose lines, parametric data, other Desk2D data). Null when nothing is lost but DWG's fixed color palette: then
+ * nothing is asked.
+ */
+/** Sheet (layout) viewports in a DWG save notice: kept only as Desk2D data, or left out because they were too large. */
+function viewportParts(note: string): { kept: number; dropped: number } | null {
+  const kept = Number(/(\d+) layout viewport\(s\) are kept for reopening in Desk2D/.exec(note)?.[1] ?? 0);
+  const dropped = Number(/(\d+) layout viewport\(s\) were too large to store/.exec(note)?.[1] ?? 0);
+  return kept || dropped ? { kept, dropped } : null;
+}
+
+export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+  title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
+} | null {
+  const lowered = notices.map(loweredParts).find(Boolean) ?? null;
+  const viewports = notices.map(viewportParts).find(Boolean) ?? null;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
+  if (!lowered && !viewports && !other) return null;
+  const sentences: string[] = [];
+  if (lowered) {
+    const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
+    sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
+  }
+  // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
+  if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
+  if (viewports?.dropped) {
+    sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
+  }
+  if (other) sentences.push(say('dwgAsk.other', lang));
+  return {
+    title: say('dwgAsk.title', lang),
+    message: sentences.join(' '),
+    detail: say('dwgAsk.detail', lang),
+    saveDwg: say('dwgAsk.saveDwg', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
+}
+
+const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE',
+  'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'POLYLINEMESH', 'POLYLINEPFACE']);
+
+/**
+ * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
+ * (director, 24/12): the new DWG has what Desk2D shows, some AutoCAD data is not included, and the original is
+ * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
+ * objects, and tables that became lines and text.
+ */
+export function foreignDwgNote(losses: { dropped?: Record<string, number>; omitted3d?: number; tables?: number }, lang: AppLanguage): string {
+  const counts = { image: 0, pdf: 0, shape: 0, solid: losses.omitted3d ?? 0, other: 0 };
+  for (const [type, n] of Object.entries(losses.dropped ?? {})) {
+    const key = type === 'IMAGE' ? 'image' : type === 'PDFUNDERLAY' ? 'pdf' : type === 'SHAPE' ? 'shape'
+      : FOREIGN_3D.has(type.replace(/_/g, '')) ? 'solid' : 'other';
+    counts[key] += n;
+  }
+  const parts = (Object.keys(counts) as (keyof typeof counts)[]).filter(k => counts[k] > 0)
+    .map(k => say('dwgForeign.' + k + (counts[k] === 1 ? '.one' : '.many'), lang, { n: counts[k] }));
+  const tables = losses.tables ?? 0;
+  return [
+    say('dwgForeign.intro', lang),
+    ...(parts.length ? [say('dwgForeign.leftOut', lang, { list: joinAnd(parts, lang) })] : []),
+    ...(tables ? [say(tables === 1 ? 'dwgForeign.tables.one' : 'dwgForeign.tables.many', lang, { n: tables })] : []),
+    say('dwgForeign.original', lang),
+  ].join(' ');
+}
+
+/** Said after a lossy save that the browser could only download: where the file went, and why. */
+/** Where a browser download went. Says the browser cannot choose a folder only when it really has no file picker. */
+export function browserDownloadNote(fileName: string, lang: AppLanguage, canChoose = false): string {
+  return say(canChoose ? 'save.browserDownloadsHere' : 'save.browserDownloads', lang, { file: fileName });
+}
+
 export function interruptedSave(lang: AppLanguage, browser: boolean) {
-  const da = lang === 'da';
-  const message = da ? 'Filvalget blev afbrudt. Der blev ikke gemt.' : 'File selection was interrupted. Nothing was saved.';
+  const message = say2('File selection was interrupted. Nothing was saved.', lang);
   if (!browser) return message;
-  return message + (da
-    ? ' Prøv igen, eller hent en kopi med DWG-knappen eller Eksport → Gem .f2d.'
-    : ' Retry or download a copy using the DWG button or Output → Save .f2d.');
+  return message + ' ' + say2('Retry or download a copy using the DWG button or Output → Save .f2d.', lang);
+}
+
+/** How DXF export simplified objects (dxf/writer.ts summarizeDxfExportSimplifications), as Batch export lists them. */
+const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
+  'leaders exported as polyline + solid arrowhead + text',
+  'tables exported as grid lines + text',
+  'MLINEs exported as parallel lines',
+  'MLINE wall openings kept as fixed geometry',
+  'WIPEOUTs exported as boundary polylines',
+  'raster IMAGEs exported as boundary frames',
+  'gradients/regions exported as solid hatch + outline',
+  'ARCTEXT exploded to per-glyph TEXT',
+  'arc-length/jogged dimensions exported as primitives',
+]);
+
+/** A Batch export notice ("<file>: <note>; <note>") in the UI language. The file name and other notes stay as written. */
+export function batchNotice(notice: string, lang: AppLanguage): string {
+  const m = /^([^:]+): (.+)$/s.exec(notice);
+  if (!m || lang === 'en') return notice;
+  return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
+}
+
+/** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
+export function saveAllError(err: unknown, lang: AppLanguage): string {
+  const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
+  return exists ? say2('SAVEALL: {file} already exists. Choose an empty folder.', lang, { file: exists[1] }) : 'SAVEALL: ' + String(err);
 }

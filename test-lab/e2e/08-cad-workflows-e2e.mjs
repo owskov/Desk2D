@@ -48,6 +48,7 @@ export const SUITE08_VERIFIED_COMMANDS = [
   'LAYOUT',
   'AIIMPORT',
   'AILASER',
+  'FINDBLOCKS',
 ];
 
 async function ensurePreviewFeaturesEnabled(page) {

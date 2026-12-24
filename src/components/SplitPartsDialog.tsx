@@ -67,6 +67,10 @@ import {
   type MapView,
 } from './splitPartsView';
 import { useUiI18n } from './UiLanguageContext';
+import {
+  splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice,
+} from './splitPartsSaveText';
+import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { nestSplitPartsNotice, nestSplitPartsScope } from '@cam/nestExport';
 import { noteFileWrite } from '@core/savedDrawing';
@@ -1173,9 +1177,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       switchSource(loaded[0].id);
       setStatusNotice({
         level: errors.length > 0 ? 'warn' : 'info',
-        text: da
-          ? `Indlæste ${loaded.length} fil(er)${errors.length > 0 ? ` (${errors.length} fejlede)` : ''}.`
-          : `Loaded ${loaded.length} file(s)${errors.length > 0 ? ` (${errors.length} failed)` : ''}.`,
+        text: splitLoadedNotice(loaded.length, errors.length, uiLang),
       });
     } else if (errors.length > 0) {
       setStatusNotice({ level: 'error', text: errors[0] });
@@ -1559,15 +1561,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       onDownloadBinary(batch.zip.fileName, batch.zip.bytes, batch.zip.mimeType);
       const freeName = profile.freeFieldName.trim() || 'PartInfo';
       onLog([
-        `SPLITPARTS: Exported ${batch.artifacts.length} part file(s) (.${profile.exportFormat}) to "${batch.zip.fileName}" (${batch.zip.bytes.length} bytes).`,
+        splitExportedLog(batch.artifacts.length, profile.exportFormat, batch.zip.fileName, batch.zip.bytes.length),
         `Text action: ${profile.textAction}${profile.textAction !== 'delete-only' ? ` (free property: "${freeName}")` : ''}.`,
         ...batch.zip.notices.slice(0, 3).map((n) => `Split export notice: ${n}`),
       ]);
       setStatusNotice({
         level: 'info',
-        text: da
-          ? `Eksporterede ${batch.artifacts.length} ${batch.artifacts.length === 1 ? 'emne' : 'emner'} til "${batch.zip.fileName}".`
-          : `Exported ${batch.artifacts.length} ${batch.artifacts.length === 1 ? 'part' : 'parts'} to "${batch.zip.fileName}".`,
+        text: splitExportedNotice(batch.artifacts.length, batch.zip.fileName, uiLang),
       });
     } catch (err) {
       setStatusNotice({ level: 'error', text: err instanceof Error ? err.message : String(err) });
@@ -1686,17 +1686,15 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     const expectedSidecars = (profile.includeBomCsv ? 1 : 0) + (profile.includeManifestJson ? 1 : 0);
     const totalExpected = batch.artifacts.length + (writtenArtifacts.length > 0 ? expectedSidecars : 0);
     onLog([
-      `SPLITPARTS: Saved ${written}/${totalExpected} file(s) to folder "${dirHandle.name || 'selected folder'}"${renamed > 0 ? ` (${renamed} auto-renamed to preserve existing files)` : ''}.`,
+      splitFolderSavedLog(written, totalExpected, dirHandle.name ?? '', renamed),
       ...failed.slice(0, 3).map((e) => `Folder save error: ${e}`),
     ]);
     setStatusNotice({
       level: failed.length > 0 ? 'warn' : 'info',
-      text:
-        failed.length > 0
-          ? trFmt("Saved {v0}/{v1} files ({v2} failed).", { v0: written, v1: totalExpected, v2: failed.length }, uiLang)
-          : da
-            ? `Gemte ${written} filer direkte i mappen "${dirHandle.name || ''}"${renamed > 0 ? ` (${renamed} omdøbt for at bevare eksisterende filer)` : ''}.`
-            : `Saved ${written} files directly to folder "${dirHandle.name || ''}"${renamed > 0 ? ` (${renamed} auto-renamed to preserve existing files)` : ''}.`,
+      text: splitFolderSavedNotice(
+        { written, total: totalExpected, failed: failed.length, renamed, folder: dirHandle.name || '' },
+        uiLang,
+      ),
     });
   };
 
@@ -2167,9 +2165,12 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         {pendingFolderSave && (
           <div className="split-confirm-bar" role="alert" data-testid="split-folder-conflict-bar">
             <span>
-              {da
-                ? `${pendingFolderSave.existingNames.length} fil(er) findes allerede i "${pendingFolderSave.dirHandle.name || 'mappen'}" (${pendingFolderSave.existingNames.slice(0, 3).join(', ')}${pendingFolderSave.existingNames.length > 3 ? ', …' : ''}). Vil du omdøbe nye filer automatisk eller overskrive?`
-                : `${pendingFolderSave.existingNames.length} file(s) already exist in "${pendingFolderSave.dirHandle.name || 'selected folder'}" (${pendingFolderSave.existingNames.slice(0, 3).join(', ')}${pendingFolderSave.existingNames.length > 3 ? ', …' : ''}). Auto-rename new files or overwrite existing?`}
+              {splitAlreadyExistText(
+                pendingFolderSave.existingNames.length,
+                pendingFolderSave.dirHandle.name || '',
+                `${pendingFolderSave.existingNames.slice(0, 3).join(', ')}${pendingFolderSave.existingNames.length > 3 ? ', …' : ''}`,
+                uiLang,
+              )}
             </span>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="mini-btn" onClick={() => setPendingFolderSave(null)}>
@@ -3377,11 +3378,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 </label>
                                 <label className="tiny">
                                   <span>{tr("Qty")}</span>
-                                  <input
-                                    type="number"
+                                  <NumberInput
                                     min={1}
                                     max={99999}
                                     value={rawQty}
+                                    onDraftChange={(t) => t.trim() === '' && updatePartEdit(item.part.id, { quantityDraft: '' })}
                                     onChange={(e) => {
                                       const raw = e.target.value;
                                       const parsed = parseInt(raw, 10);
@@ -3599,11 +3600,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       </label>
                       <label>
                         <span>{trFmt("Proximity Gap ({v0}, 0=auto)", { v0: workingDoc.settings.units }, uiLang)}</span>
-                        <input
-                          type="number"
+                        <NumberInput
                           min={0}
                           step={0.5}
                           value={profile.proximityGap}
+                          onDraftChange={(t) => t.trim() === '' && updateProfile({ proximityGap: 0 })}
                           onChange={(e) => {
                             const v = parseFloat(e.target.value);
                             updateProfile({ proximityGap: Number.isFinite(v) && v >= 0 ? v : 0 });
@@ -3689,11 +3690,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             <span>{tr("Auto (")}{analysis.effectiveSearchDistance.toFixed(0)})</span>
                           </label>
                           {profile.textSearchDistance !== 'auto' && (
-                            <input
-                              type="number"
+                            <NumberInput
                               min={0}
                               step={10}
                               value={profile.textSearchDistance}
+                              onDraftChange={(t) => t.trim() === '' && updateProfile({ textSearchDistance: 0 })}
                               onChange={(e) => {
                                 const v = parseFloat(e.target.value);
                                 updateProfile({ textSearchDistance: Number.isFinite(v) && v >= 0 ? v : 0 });

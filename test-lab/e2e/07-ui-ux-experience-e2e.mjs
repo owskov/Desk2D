@@ -7,6 +7,7 @@ import {
   submitCli,
   submitCliAllowPreview,
   waitForDesk2dReady,
+  worldToPagePoint,
 } from '../harness/browser.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
 import { LabSuiteRunner, assert } from '../harness/runner.mjs';
@@ -109,6 +110,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'STDPART',
   'TILEDPLOT',
   'AILASER',
+  'FINGERBOX',
 ];
 
 const SUITE07_ALIAS_TO_CANONICAL = { CAM: 'GCODEOUT' };
@@ -131,6 +133,8 @@ export const SUITE07_UI_VERIFIED_COMMANDS = Array.from(
     'XATTACH',
     'XCLIP',
     'AIIMPORT',
+    // Insert -> Find Blocks (7.27: Ribbon name, prompt chips, fit, contrast, Escape)
+    'FINDBLOCKS',
     ...SUITE07_TOOL_PANEL_CLI_COMMANDS,
     ...SUITE07_MODAL_CLI_COMMANDS.map((cmd) => SUITE07_ALIAS_TO_CANONICAL[cmd] ?? cmd),
   ]),
@@ -818,6 +822,27 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
+        // FINGERBOX: labels, summary, preview text, the red error and the amber warning must all reach 4.5:1.
+        await submitCli(page, 'FINGERBOX');
+        await page.waitForSelector('.modal-card .fbox-preview svg', { timeout: 4000 });
+        await page.getByLabel(/^Finger width/).fill('2');
+        await page.waitForSelector('.modal-card .fbox-warning', { timeout: 3000 });
+        const fboxOk = await auditModalContrast(page, label, [
+          { name: 'fbox_labels', sel: '.modal-card .fbox-grid label', min: 4.5 },
+          { name: 'fbox_summary', sel: '.modal-card .fbox-summary dd, .modal-card .fbox-summary dt', min: 4.5 },
+          { name: 'fbox_warning', sel: '.modal-card .fbox-warning', min: 4.5 },
+          { name: 'fbox_plate_label', sel: '.modal-card .fbox-plate-label', min: 4.5 },
+        ]);
+        await page.getByLabel(/^Height \(Z\)/).fill('0');
+        await page.waitForSelector('.modal-card .fbox-error', { timeout: 3000 });
+        const fboxErr = await auditModalContrast(page, label, [
+          { name: 'fbox_error', sel: '.modal-card .fbox-error button', min: 4.5 },
+          { name: 'fbox_preview_empty', sel: '.modal-card .fbox-preview-empty', min: 4.5 },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const fboxModal = { results: [...fboxOk.results, ...fboxErr.results], failures: [...fboxOk.failures, ...fboxErr.failures], elementsChecked: fboxOk.elementsChecked + fboxErr.elementsChecked };
+
         await submitCli(page, 'CHECKUPDATE');
         await page.waitForSelector('[data-testid="update-dialog"]', { timeout: 4000 });
         const updateDialogA11y = await page.evaluate(() => {
@@ -940,9 +965,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         if (prevVp) await page.setViewportSize(prevVp);
 
         return {
-          results: [...chrome.results, ...optModal.results, ...feedbackModal.results, ...updateModal.results, ...v4Modal.results, ...nestModal.results],
-          failures: [...chrome.failures, ...optModal.failures, ...feedbackModal.failures, ...updateModal.failures, ...v4Modal.failures, ...nestModal.failures],
-          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + feedbackModal.elementsChecked + updateModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
+          results: [...chrome.results, ...optModal.results, ...feedbackModal.results, ...updateModal.results, ...fboxModal.results, ...v4Modal.results, ...nestModal.results],
+          failures: [...chrome.failures, ...optModal.failures, ...feedbackModal.failures, ...updateModal.failures, ...fboxModal.failures, ...v4Modal.failures, ...nestModal.failures],
+          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + feedbackModal.elementsChecked + updateModal.elementsChecked + fboxModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
         };
       };
 
@@ -2590,6 +2615,113 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       }
       assert(failures.length === 0, `CAM Studio step 4 select clips its text:\n${failures.join('\n')}`);
       return `widest option / room (px): ${notes.join(', ')}`;
+    });
+
+    // 7.33 Insert -> Find Blocks (FINDBLOCKS, Preview): the Ribbon button has an accessible name, the name step's
+    // prompt and option chips fit and pass AA contrast in both themes at 1280 and 1920 px, the 0-found message is
+    // readable, and Escape leaves every step without touching the drawing.
+    await runner.test('7.33 Find Blocks: Ribbon name, prompt + chips fit and AA contrast (dark/light, 1280/1920), 0-found message, Escape without change', async () => {
+      const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
+      try {
+        await page.locator('[data-testid="ribbon-settings"]').click();
+        await page.getByTestId('settings-preview-features-toggle').check();
+        await page.locator('.modal-footer .btn-primary').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const raf = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        const entities = async () => JSON.stringify(JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document.entities);
+        const press = async (k) => { await page.keyboard.press(k); await raf(); };
+        const clickWorld = async (x, y) => {
+          const p = await worldToPagePoint(page, x, y);
+          await page.mouse.move(p.x, p.y);
+          await raf();
+          await page.mouse.click(p.x, p.y);
+          await raf();
+        };
+        // Two equal slanted lines (one copy found) and a lone short line (0 found).
+        for (const cmd of [['LINE', '0,0', '10,4', ''], ['LINE', '40,0', '50,4', ''], ['LINE', '0,20', '3,20', '']]) {
+          for (const input of cmd) await submitCli(page, input);
+          await press('Escape');
+        }
+        for (const input of ['ZOOM', 'W', '-10,-10', '60,30']) await submitCli(page, input);
+        await press('Escape');
+        const before = await entities();
+        const depth = (await summary()).undoDepth;
+        const untouched = async (why) => {
+          assert((await summary()).undoDepth === depth && (await entities()) === before, `${why}: the drawing changed`);
+          assert(!(await summary()).activeCommand, `${why}: Escape must end Find Blocks`);
+        };
+        const fits = async (sel, width, height) => page.evaluate(({ s, w, h }) => Array.from(document.querySelectorAll(s))
+          .filter((el) => el.getBoundingClientRect().width > 0)
+          .map((el) => { const r = el.getBoundingClientRect(); return { t: el.textContent.trim(), ok: r.left >= 0 && r.top >= 0 && r.right <= w + 0.5 && r.bottom <= h + 0.5 }; }),
+        { s: sel, w: width, h: height });
+        const themeToggle = page.getByTitle('Toggle Dark/Light Canvas Theme');
+        const failures = [];
+        const checks = [];
+        for (const [width, height] of [[1280, 720], [1920, 1080]]) {
+          await page.setViewportSize({ width, height });
+          for (const theme of ['dark', 'light']) {
+            const where = `${theme}@${width}`;
+            await page.locator('.ribbon-tab-btn', { hasText: /^Insert$/ }).first().click();
+            const btn = page.getByRole('button', { name: /^Find Blocks/ }).first();
+            await btn.scrollIntoViewIfNeeded();
+            assert(await btn.isVisible(), `${where}: Insert > Find Blocks has no visible button with an accessible name`);
+            await btn.click();
+            await raf();
+            let s = await summary();
+            assert(s.activeCommand?.name === 'FINDBLOCKS' && s.activeCommand.mode === 'SELECT' && !s.openModal, `${where}: verb-first must ask for objects without a modal`);
+            assert(/one copy of the repeated geometry/i.test(await page.getByTestId('cli-prompt').innerText()), `${where}: missing pick prompt`);
+            await press('Escape');
+            await untouched(`${where} pick step`);
+
+            await btn.click();
+            await raf();
+            await clickWorld(5, 2);
+            await press('Enter');
+            s = await summary();
+            assert(s.activeCommand?.mode === 'FINDBLOCKS_NAME', `${where}: expected the name step, got ${s.activeCommand?.mode}`);
+            const chips = page.locator('.cli-opt-chip');
+            const labels = (await chips.allInnerTexts()).map((t) => t.trim());
+            assert(labels.includes('Create Block') && labels.includes('Tolerance'), `${where}: option chips ${JSON.stringify(labels)}`);
+            for (const f of [...await fits('.cli-opt-chip', width, height), ...await fits('[data-testid="cli-prompt"]', width, height)]) {
+              if (!f.ok) failures.push(`${where}: "${f.t.slice(0, 40)}" is cut off by the window`);
+            }
+            const ratios = await auditModalContrast(page, theme, [
+              { name: 'fb_prompt', sel: '[data-testid="cli-prompt"]', min: 4.5 },
+              { name: 'fb_chip', sel: '.cli-opt-chip', min: 4.5 },
+            ]);
+            failures.push(...ratios.failures.filter((f) => f.includes('/fb_')).map((f) => `${width}: ${f}`));
+            checks.push(...ratios.results.filter((r) => r.name.startsWith('fb_')).map((r) => `${where} ${r.name} ${r.ratio}:1`));
+            await press('Escape');
+            await untouched(`${where} name step`);
+
+            await btn.click();
+            await raf();
+            await clickWorld(1.5, 20);
+            await press('Enter');
+            const bar = page.getByTestId('command-outcome-bar');
+            await bar.waitFor({ state: 'visible', timeout: 4000 });
+            assert(/No other exact copies found/i.test(await bar.innerText()), `${where}: 0 found needs a readable message`);
+            const barRatios = await auditModalContrast(page, theme, [{ name: 'fb_outcome', sel: '[data-testid="command-outcome-bar"]', min: 4.5 }]);
+            failures.push(...barRatios.failures.filter((f) => f.includes('/fb_')).map((f) => `${width}: ${f}`));
+            checks.push(...barRatios.results.filter((r) => r.name.startsWith('fb_')).map((r) => `${where} ${r.name} ${r.ratio}:1`));
+            for (const f of await fits('[data-testid="command-outcome-bar"]', width, height)) {
+              if (!f.ok) failures.push(`${where}: the 0-found message is cut off by the window`);
+            }
+            assert((await summary()).activeCommand?.mode === 'FINDBLOCKS_TOL', `${where}: 0 found must offer a larger tolerance`);
+            await press('Escape');
+            await untouched(`${where} 0-found tolerance step`);
+            await press('Escape');
+            await themeToggle.click();
+            await raf();
+          }
+        }
+        assert(failures.length === 0, `Find Blocks layout/contrast failures:\n  - ${failures.join('\n  - ')}`);
+        assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Unexpected browser errors in Find Blocks');
+        return { checks: checks.length, worst: checks.join('; ') };
+      } finally {
+        await context.close();
+      }
     });
   } finally {
     await browser.close();

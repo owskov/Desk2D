@@ -141,6 +141,8 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'ai_laser',
   'ai_laser_studio',
   'academy_mode',
+  'find_blocks',
+  'laser_box_maker',
 ]);
 
 const ALLOWED_USAGE_OPEN_FORMATS = new Set([
@@ -163,6 +165,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'editing-modifying',
   'layers-properties',
   'blocks-xrefs',
+  'find-blocks',
   'symbol-library-domain-tools',
   'dimensions-annotation',
   'parametric-constraints',
@@ -182,6 +185,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   '2d-sheet-nesting',
   'nesting-remnant',
   'engrave-file-name',
+  'finger-joint-box',
   'dxf-laser-cleanup',
   'cnc-cam-workflow',
   'v5-studio-production-tools',
@@ -207,7 +211,7 @@ const ALLOWED_USAGE_COMMANDS = new Set([
   'DIVIDE', 'DOFCHECK', 'DOGBONE', 'DONUT', 'DRAWORDER', 'DUPLICATETAB', 'DWGCOMPARE', 'DWGOUT',
   'DWGOUTMODERN', 'DXFOUT', 'DYNBLOCKEDITOR', 'DYNMODE', 'ELLIPSE', 'ELLIPSEARC', 'ENGRAVETEXT',
   'ERASE', 'ETRANSMIT', 'EXPLODE', 'EXPORTALLPDF', 'EXTEND', 'FEEDBACK', 'FENCE', 'FIELD',
-  'FILLET', 'FILLETRAD', 'FIND', 'FLATTEN', 'GCCOINCIDENT', 'GCCOLLINEAR', 'GCCONCENTRIC',
+  'FILLET', 'FILLETRAD', 'FIND', 'FINDBLOCKS', 'FINGERBOX', 'FLATTEN', 'GCCOINCIDENT', 'GCCOLLINEAR', 'GCCONCENTRIC',
   'GCEQUAL', 'GCFIX', 'GCHORIZONTAL', 'GCODEOUT', 'GCPARALLEL', 'GCPERPENDICULAR', 'GCSMOOTH',
   'GCSYMMETRIC', 'GCTANGENT', 'GCVERTICAL', 'GEAR', 'GEOMCONSTRAINT', 'GEOMDOCTOR', 'GOTOURL',
   'GRADIENT', 'GRANULARUNDO', 'GRAPHSCR', 'GRID', 'GROUP', 'HATCH', 'HATCHLEAKS', 'HELP',
