@@ -6,7 +6,7 @@
 export default {
   id: 'group_save_reopen',
   title: 'Group → save as DXF/DWG → reopen twice keeps the group; a layer state is kept in DXF and named before a DWG save',
-  commands: ['GROUP', 'SAVEAS', 'OPEN', 'LAYER'],
+  commands: ['GROUP', 'SAVEAS', 'OPEN', 'LAYER', 'DWGOUT'],
   async run(ctx) {
     const { assert, submitCli, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, worldToPagePoint, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
@@ -157,6 +157,37 @@ export default {
           assert(JSON.stringify(states) === JSON.stringify(['Plan A']), `The reopened DXF must keep the layer state, got ${JSON.stringify(states)}`);
           await groupSelectsAsOne('DXF reopen with layer state');
           return `Asked: "${asked.slice(0, 120)}…"; reopened DXF states ${states.join(', ')}`;
+        });
+
+      // User Test r1: the top bar's DWG button wrote the copy first and only then pointed to the command history.
+      await recordStep('DWG button names the layer state before writing', 'Top bar > DWG (mouse) > Cancel, then DWG > Save as DWG',
+        'Asks first; Cancel writes nothing; the notice after the copy names the state', async () => {
+          const before = await page.evaluate(async () => {
+            const names = [];
+            for await (const [n] of (await navigator.storage.getDirectory()).entries()) names.push(n);
+            return names.sort();
+          });
+          await page.getByTestId('ribbon-dwg').click();
+          await question.waitFor({ timeout: 6000 });
+          const asked = (await question.innerText()).replace(/\s+/g, ' ');
+          assert(asked.includes('The layer state "Plan A" is not kept in the DWG file.'), `The DWG button must name the layer state first, got "${asked.slice(0, 300)}"`);
+          await page.getByTestId('confirm-dialog-cancel').click();
+          await question.waitFor({ state: 'detached', timeout: 4000 });
+          await page.waitForTimeout(500);
+          const after = await page.evaluate(async () => {
+            const names = [];
+            for await (const [n] of (await navigator.storage.getDirectory()).entries()) names.push(n);
+            return names.sort();
+          });
+          assert(JSON.stringify(after) === JSON.stringify(before), `Cancel must write nothing (${after.filter((n) => !before.includes(n)).join(', ')})`);
+          await page.getByTestId('ribbon-dwg').click();
+          await question.waitFor({ timeout: 6000 });
+          await page.getByTestId('confirm-dialog-secondary').click();
+          const notice = page.getByTestId('file-notice');
+          await page.waitForFunction(() => /Plan A/.test(document.querySelector('[data-testid="file-notice"]')?.textContent ?? ''), null, { timeout: 10000 });
+          const shown = (await notice.innerText()).replace(/\s+/g, ' ');
+          assert(shown.includes('The layer state "Plan A" is not kept in the DWG file.'), `The notice after the DWG copy must name the state, got "${shown.slice(0, 300)}"`);
+          return `Asked, Cancel wrote nothing; after "Save as DWG": "${shown.slice(0, 140)}"`;
         });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

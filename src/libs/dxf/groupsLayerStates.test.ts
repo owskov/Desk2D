@@ -15,7 +15,7 @@ import { parseDxfWithStats } from './parser';
 import { inspectDxfExport, writeDxf } from './writer';
 import { deserializeProject, serializeProject } from '../export/projectIO';
 import { serializeDrawingDwg } from '../export/drawingDwg';
-import { dwgLossQuestion, saveDetail } from '../export/saveNotice';
+import { copyWarning, dwgLossQuestion, saveDetail } from '../export/saveNotice';
 import { parseDwg, writeDwgR2000 } from '@dwg/index';
 
 // grupper-lagtilstande-gem-01 (facit): a group made with GROUP and a saved layer state survive saving as DXF, closing
@@ -305,5 +305,16 @@ describe('groups and layer states in DWG', () => {
     const many = serializeDrawingDwg(two).notices;
     expect(dwgLossQuestion(many, 'en')!.message).toBe('The layer states "Plan A" and "Print, client" are not kept in the DWG file. DXF and .f2d keep them.');
     expect(dwgLossQuestion(many, 'en')!.message).not.toMatch(/parameters/);
+  });
+});
+
+describe('the notice after a DWG save', () => {
+  it('names the layer states the DWG lacks instead of only pointing to the command history', () => {
+    const { notices } = serializeDrawingDwg(saveLayerState(layered(), 'Plan A'));
+    const shown = copyWarning([{ fileName: 'Plan.dwg', notices, pendingBlock: false }], 'en');
+    expect(shown).toContain('The layer state "Plan A" is not kept in the DWG file. DXF and .f2d keep it.');
+    expect(shown).not.toContain('See the command history');
+    expect(copyWarning([{ fileName: 'Plan.dwg', notices, pendingBlock: false }], 'da'))
+      .toContain('Lagtilstanden "Plan A" gemmes ikke i DWG-filen.');
   });
 });

@@ -352,9 +352,18 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     if (palette.length === 1) lines.push(say('dwgPalette.file', lang, { file: palette[0].fileName }) + ' ' + what(palette[0], ONE_FILE));
     else lines.push([say('dwgPalette.files', lang), ...palette.map(c => c.fileName + ': ' + what(c, PER_FILE))].join(' '));
   }
+  // Saved layer states the DWG lacks are named, not only "see the command history" (grupper-lagtilstande-gem-01 User Test r1).
+  const states = copies.map(c => ({ c, names: c.notices.map(layerStatesParts).find(Boolean) }))
+    .filter((x): x is { c: Copy; names: string[] } => !!x.names);
+  if (!options.log) {
+    for (const { c, names } of states) {
+      const text = say(names.length === 1 ? 'dwgAsk.layerStates.one' : 'dwgAsk.layerStates.many', lang, { list: quoted(names, lang) });
+      lines.push(states.length > 1 || options.zip ? c.fileName + ': ' + text : text);
+    }
+  }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
-  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n)))) {
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || !layerStatesParts(n))))) {
     lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
   if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));

@@ -4817,7 +4817,8 @@ export const App: React.FC = () => {
   saveProjectRef.current = handleSaveProject;
 
   const handleExportDwg = useCallback(
-    (overrideDoc?: CadDocument) => {
+    /** `interactive`: the Ribbon/menu button. It asks once before losing content, as a save does; typed DWGOUT and hosts never ask. */
+    (overrideDoc?: CadDocument, interactive = false) => {
       const snapshotTab = currentTab;
       const hasOverride = isCadDoc(overrideDoc);
       const targetDoc = snapshotTab.beditSession
@@ -4828,6 +4829,9 @@ export const App: React.FC = () => {
       const performExport = async (docToWrite: CadDocument) => {
         try {
           const { bytes: dwgBytes, notices: simplifications, info } = serializeDrawingDwg(docToWrite);
+          // Named before the file is written, e.g. saved layer states that DWG files from Desk2D do not hold.
+          const choice = interactive ? await askDwgLoss(snapshotTab.tabId, simplifications) : 'dwg';
+          if (choice === 'cancel') return;
           const name = `${docToWrite.name}.dwg`;
           const result = await downloadBlobWithUsage(
             new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
@@ -4849,6 +4853,7 @@ export const App: React.FC = () => {
           appendLogs([status, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           if (warning) editableCopy.current = { notice: warning, tabId: snapshotTab.tabId, formats: editableCopyFormats(docToWrite, simplifications) };
           setFileNotice(warning || null);
+          if (choice === 'both') saveF2dAfter(snapshotTab.tabId);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
           setFileNotice(message);
@@ -4857,7 +4862,7 @@ export const App: React.FC = () => {
       };
       void performExport(targetDoc);
     },
-    [exportableDoc, currentTab, appendLogs, downloadBlobWithUsage, uiLang],
+    [exportableDoc, currentTab, appendLogs, downloadBlobWithUsage, uiLang, askDwgLoss, saveF2dAfter],
   );
 
   const handleExportDxf = useCallback(
@@ -10693,7 +10698,7 @@ export const App: React.FC = () => {
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => {
           showAcademyFilmForButtonRef.current('DWGOUT');
-          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets));
+          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets, true));
         }}
         onExportDxf={() => {
           showAcademyFilmForButtonRef.current('DXFOUT');
