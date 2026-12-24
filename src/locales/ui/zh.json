@@ -7815,6 +7815,8 @@
   "Removed 1 duplicate and merged {merged} overlapping lines.": "已删除 1 个重复对象并合并 {merged} 条重叠直线。",
   "Removed {removed} duplicates and merged 1 overlapping line.": "已删除 {removed} 个重复对象并合并 1 条重叠直线。",
   "Removed {removed} duplicates and merged {merged} overlapping lines.": "已删除 {removed} 个重复对象并合并 {merged} 条重叠直线。",
+  "1 hidden object was skipped.": "已跳过 1 个隐藏对象。",
+  "{count} hidden objects were skipped.": "已跳过 {count} 个隐藏对象。",
   "OVERKILL (whole drawing): {summary}": "OVERKILL（整个图形）：{summary}",
   "OVERKILL (selection, 1 object): {summary}": "OVERKILL（选择集，1 个对象）：{summary}",
   "OVERKILL (selection, {count} objects): {summary}": "OVERKILL（选择集，{count} 个对象）：{summary}",

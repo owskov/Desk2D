@@ -7826,6 +7826,8 @@
   "Removed 1 duplicate and merged {merged} overlapping lines.": "Removed 1 duplicate and merged {merged} overlapping lines.",
   "Removed {removed} duplicates and merged 1 overlapping line.": "Removed {removed} duplicates and merged 1 overlapping line.",
   "Removed {removed} duplicates and merged {merged} overlapping lines.": "Removed {removed} duplicates and merged {merged} overlapping lines.",
+  "1 hidden object was skipped.": "1 hidden object was skipped.",
+  "{count} hidden objects were skipped.": "{count} hidden objects were skipped.",
   "OVERKILL (whole drawing): {summary}": "OVERKILL (whole drawing): {summary}",
   "OVERKILL (selection, 1 object): {summary}": "OVERKILL (selection, 1 object): {summary}",
   "OVERKILL (selection, {count} objects): {summary}": "OVERKILL (selection, {count} objects): {summary}",

@@ -7826,6 +7826,8 @@
   "Removed 1 duplicate and merged {merged} overlapping lines.": "Tog bort 1 dubblett och slog ihop {merged} överlappande linjer.",
   "Removed {removed} duplicates and merged 1 overlapping line.": "Tog bort {removed} dubbletter och slog ihop 1 överlappande linje.",
   "Removed {removed} duplicates and merged {merged} overlapping lines.": "Tog bort {removed} dubbletter och slog ihop {merged} överlappande linjer.",
+  "1 hidden object was skipped.": "1 dolt objekt hoppades över.",
+  "{count} hidden objects were skipped.": "{count} dolda objekt hoppades över.",
   "OVERKILL (whole drawing): {summary}": "OVERKILL (hela ritningen): {summary}",
   "OVERKILL (selection, 1 object): {summary}": "OVERKILL (markering, 1 objekt): {summary}",
   "OVERKILL (selection, {count} objects): {summary}": "OVERKILL (markering, {count} objekt): {summary}",
