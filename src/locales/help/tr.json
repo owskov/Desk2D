@@ -418,6 +418,39 @@
         "Ekle › Xref iliştir (XATTACH), dosyanın yerleşeceği yere tıklamanızı veya 0,0 için Enter'a basmanızı sağlar. Xref'i kırp (XCLIP) ve Xref'i bağla (XBIND), hiçbir şey seçili değilse bir referans seçmenizi ister. Xref bağla'da katmanlarını sizinkilerle birleştirmek için Ekle'yi, katmanlarını ayrı tutmak için Bağla'yı seçin. Blokları adlandır (RENAMEANONBLOCKS), diğer CAD programlarından gelen *U… bloklarını adlandırmanızı sağlar."
       ]
     },
+    "find-blocks": {
+      "title": "Blokları bul: tekrarlanan geometriyi bloklara dönüştürün",
+      "summary": "Tekrarlanan geometrinin bir kopyasını seçin; örneğin içe aktarılan bir DXF veya DWG dosyasındaki parçalanmış bir blok. Desk2D her tam kopyayı bulur ve hepsini tek bir yeni bloğun eklemelerine dönüştürür.",
+      "keywords": [
+        "blokları bul",
+        "findblocks",
+        "tekrarlanan",
+        "aynı",
+        "kopyalar",
+        "yinelenen",
+        "parçalanmış",
+        "parçala",
+        "dönüştür",
+        "blok",
+        "bloklar",
+        "ekle",
+        "dxf",
+        "dwg",
+        "içe aktar",
+        "ara"
+      ],
+      "steps": [
+        "Ekle › Blokları bul (FINDBLOCKS): önce tekrarlanan geometrinin bir kopyasını seçin ya da Blokları bul komutunu başlatın, bir kopyanın nesnelerine tıklayın veya çevresine bir pencere sürükleyin ve Enter tuşuna basın.",
+        "Desk2D taşınmış ve döndürülmüş olanlar dahil her tam kopyayı bulur ve vurgular. Komut satırı kaç kopya bulunduğunu gösterir.",
+        "Önerilen adı kullanmak için Enter tuşuna basın veya Blok oluştur düğmesine tıklayın ya da bir ad yazıp Enter tuşuna basın. Seçim ve her kopya yeni bloğun eklemelerine dönüşür ve eklemeler seçili kalır. Geri al (Ctrl+Z) dağınık geometriyi tek adımda geri getirir. Bundan önce Esc hiçbir şeyi değiştirmez.",
+        "Tolerans (T), noktaların çizim birimlerinde ne kadar farklı olabileceğini belirler. Varsayılan değer seçimin boyutunun milyonda biridir, en az 0.00001. Kopya bulunamazsa Blokları bul on kat daha büyük bir tolerans önerir."
+      ],
+      "tips": [
+        "Kopyalar tam olarak eşleşmelidir: aynı boyut, katman, renk ve çizgi tipine sahip aynı çizgiler, çoklu çizgiler, yaylar, daireler, elipsler ve noktalar. Aynalanmış veya ölçeklenmiş kopyalar dönüştürülmez. Metinler, taramalar, ölçüler ve bloklar henüz karşılaştırılamaz.",
+        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez.",
+        "AutoCAD'deki Smart Blocks: Search and Convert özelliğine benzer, ancak yapay zekâ kullanmaz: Desk2D geometrinin kendisini karşılaştırır."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Sembol kitaplığı, duvar boşlukları, oda etiketleri ve elektrik kabloları",
       "summary": "Yerleşik Sembol kitaplığından çok sayıda kapı, pencere, mobilya ve elektrik sembolünü hızla yerleştirin, duvar boşlukları açın, odaları etiketleyin ve kablo listesiyle numaralı kablolar çizin.",
@@ -983,6 +1016,41 @@
         "Korunan kesim geometrisi asla taşınmaz veya ölçeklenmez; serbest parçalar yalnızca uç noktaları birleştirme toleransından (varsayılan 0.001 mm) daha yakın olduğunda birleştirilir.",
         "Bir dosya “Kesim geometrisi kalmadı” ile sonuçlanırsa, parça katmanını Tutulacak katmanlar'a ekleyin veya o dosya için eşleşen kuralı kapatın.",
         "Çok parçalı tek bir çizim mi var? Önce Parçaları ayır (SPLITPARTS) ile bölün ve parçaları DXF dosyaları olarak kaydedin, ardından bu dosyaları Lazer temizliği penceresine bırakın."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Lazer ve CNC için parmak geçmeli kutu (FINGERBOX)",
+      "summary": "İç veya dış ölçü, malzeme kalınlığı, kesim genişliği (kerf) ve parmak genişliğinden parmak geçmeli bir kutunun 5 veya 6 plakasını oluşturun. Plakalar telafi edilmiş kapalı konturlardır; üst üste binmeden yerleştirilir, NEST ve DXF dışa aktarma için hazırdır.",
+      "keywords": [
+        "kutu",
+        "box maker",
+        "kutu oluşturucu",
+        "laserbox",
+        "parmak geçme",
+        "parmak",
+        "fingerbox",
+        "boxgen",
+        "lazer",
+        "cnc",
+        "kerf",
+        "kesim genişliği",
+        "kontrplak",
+        "mdf",
+        "kapak"
+      ],
+      "steps": [
+        "Çıktı -> Kutu oluşturucu öğesini açın (veya FINGERBOX / BOXGEN yazın).",
+        "Ölçünün iç ölçü (kutunun içindeki alan) mü yoksa dış ölçü mü olduğunu seçin ve genişlik (X), derinlik (Y) ve yüksekliği (Z) girin.",
+        "Malzeme kalınlığını, kesim genişliğini (lazer ışınının veya frezenin kaldırdığı genişlik; ör. 3 mm kontrplakta CO2 lazer için 0,15 mm) ve parmak genişliğini girin. Her kenar bu genişliğe yakın, tek sayıda eşit parmak alır; özet gerçek genişlikleri gösterir.",
+        "6 plakalı kapalı kutu için Kapaklı seçeneğini işaretleyin veya 5 plakalı açık kutu için işareti kaldırın. Önizleme siz yazarken güncellenir; uygun olmayan bir değer, neyin değişeceğini söyleyen bir mesajla kırmızı işaretlenir.",
+        "Çizim alanına yerleştir → düğmesine tıklayın, fareyi hareket ettirin ve plakaları yerleştirmek için tıklayın (OSNAP çalışır veya x,y yazın). Sonraki kopyayı 90° döndürmek için R tuşuna (veya 90° döndür) basın. Yerleştirme açık kalır: başka bir kutu için yeniden tıklayın, bitirmek için Enter, Esc veya Bitti’ye basın. İlk tıklamadan önce Esc, değerlerinizle iletişim kutusuna döner. Her kopya bir Geri al adımıdır (Ctrl+Z).",
+        "Son kopyanın plakaları seçili kalır: levhanıza yerleştirmek için NEST’i açın veya lazer için DXF/SVG dışa aktarın."
+      ],
+      "tips": [
+        "Konturlar kesim genişliğini zaten içerir: parmaklar bir kesim genişliği daha geniş, yuvalar bir kesim genişliği daha dar çizilir; kesimden sonra ikisi de tam parmak genişliğinde olur. Lazer yazılımınızdaki kerf ofsetini 0 yapın.",
+        "Kesim genişliğini bir deneme kesimiyle ölçün: 20 mm’lik bir kare kesin, ölçün ve 20 eksi ölçülen değeri kullanın. Çok gevşek bir geçme daha büyük, çok sıkı bir geçme daha küçük kesim genişliği ister.",
+        "CNC freze için kare yuva köşelerinin oturması amacıyla Dogbone köşeler (DOGBONE) ile köşe boşlukları ekleyin.",
+        "Plakalar, geçerli katmanda kapalı çoklu çizgilerdir."
       ]
     },
     "cnc-cam-workflow": {
@@ -2079,9 +2147,9 @@
     },
     "engrave": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF parçalarına toplu gravür: adları kısaltma, toplu metin ve tam ekran",
-      "summary": "Uzun atölye dosya adlarını temiz parça kodlarına kısaltın, ortak toplu metin ekleyin, tıklayarak gravürü parçaların içine veya dışına yerleştirin ve ENGRAVETEXT ile tam ekran yakınlaştırmada inceleyin.",
-      "langNote": "9 dilde ses + altyazı",
+      "title": "DXF parçalarına dosya adından parça numarasını toplu kazıyın",
+      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek çizgili metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
+      "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "gravür",
         "engravetext",
@@ -2195,8 +2263,8 @@
     "ailaser": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
       "title": "Illustrator (.ai) dosyalarını lazer kesim için 1 tıkla düzeltin",
-      "summary": "Adobe Illustrator (.ai) dosyalarını AIIMPORT ile içe aktarın ve AILASER'da boşluk onarımı, şablon köprüleri, yay uydurma ve %5.000 yakınlaştırma önizlemesiyle lazere hazır CUT, SCORE ve ENGRAVE çıktısı hazırlayın.",
-      "langNote": "9 dilde ses + altyazı",
+      "summary": "Adobe Illustrator (.ai) dosyalarını AIIMPORT ile içe aktarın ve AILASER'da lazere hazır CUT, SCORE ve ENGRAVE çıktısı hazırlayın: mikro boşlukları kapatın, çakışmaları düzeltin, 2 mm şablon köprüleri ekleyin ve önce/sonra görünümünü tam ekranda karşılaştırın.",
+      "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "ai",
         "illustrator",
@@ -2279,7 +2347,7 @@
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
       "title": "DXF dosyalarını lazer kesim için temizleyin (toplu)",
       "summary": "LASERCLEAN ile bütün bir DXF/DWG çizim grubunda antetleri, ölçüleri, büküm çizgilerini ve kesim dışı katmanları önce/sonra incelemesiyle kaldırın.",
-      "langNote": "9 dilde ses + altyazı",
+      "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "lazer",
         "laserclean",

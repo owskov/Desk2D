@@ -437,6 +437,39 @@
         "Inserir › Anexar XREF (XATTACH) permite clicar onde o arquivo será colocado ou pressionar Enter para 0,0. Recortar Xref (XCLIP) e Vincular XREF (XBIND) pedem para selecionar uma referência quando nada está selecionado. Em Vincular Xref, escolha Inserir para mesclar suas camadas às suas ou Vincular para manter suas camadas separadas. Nomear blocos (RENAMEANONBLOCKS) permite nomear blocos *U… vindos de outros programas CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Localizar blocos: transformar geometria repetida em blocos",
+      "summary": "Selecione uma cópia de uma geometria que se repete, por exemplo um bloco explodido em um DXF ou DWG importado. O Desk2D encontra cada cópia exata e transforma todas em inserções de um novo bloco.",
+      "keywords": [
+        "localizar blocos",
+        "findblocks",
+        "repetido",
+        "idêntico",
+        "cópias",
+        "duplicado",
+        "explodido",
+        "explodir",
+        "converter",
+        "bloco",
+        "blocos",
+        "inserir",
+        "dxf",
+        "dwg",
+        "importar",
+        "pesquisar"
+      ],
+      "steps": [
+        "Inserir › Localizar blocos (FINDBLOCKS): selecione primeiro uma cópia da geometria repetida, ou inicie Localizar blocos, clique nos objetos de uma cópia ou arraste uma janela ao redor dela, e pressione Enter.",
+        "O Desk2D encontra cada cópia exata, inclusive as movidas e giradas, e as destaca. A linha de comando mostra quantas cópias foram encontradas.",
+        "Pressione Enter ou clique em Criar bloco para usar o nome sugerido, ou digite um nome e pressione Enter. A seleção e cada cópia se tornam inserções do novo bloco, e as inserções permanecem selecionadas. Desfazer (Ctrl+Z) restaura a geometria solta em uma única etapa. Esc antes disso não altera nada.",
+        "Tolerância (T) define, em unidades de desenho, quanto os pontos podem diferir. O padrão é um milionésimo do tamanho da seleção, no mínimo 0,00001. Se nenhuma cópia for encontrada, Localizar blocos sugere uma tolerância dez vezes maior."
+      ],
+      "tips": [
+        "As cópias devem corresponder exatamente: as mesmas linhas, polilinhas, arcos, círculos, elipses e pontos com o mesmo tamanho, camada, cor e tipo de linha. Cópias espelhadas ou em escala não são convertidas. Textos, hachuras, cotas e blocos ainda não podem ser comparados.",
+        "Objetos ocultos, objetos em camadas bloqueadas e objetos usados por restrições, cotas associativas, hachuras ou matrizes não são alterados.",
+        "Semelhante ao Smart Blocks: Search and Convert do AutoCAD, mas sem IA: o Desk2D compara a própria geometria."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Biblioteca de símbolos, Aberturas em paredes, Etiquetas de ambiente e Fios elétricos",
       "summary": "Carimbe rapidamente portas, janelas, mobiliário e símbolos elétricos a partir da Biblioteca de símbolos acoplada, abra vãos em paredes, identifique ambientes e desenhe fios numerados com lista de fiação.",
@@ -1009,6 +1042,41 @@
         "A geometria de corte mantida nunca é movida nem escalada; segmentos soltos só são unidos quando suas extremidades estão mais próximas do que a tolerância de união (padrão 0,001 mm).",
         "Se um arquivo terminar com “Nenhuma geometria de corte restante”, adicione a camada da peça em Manter camadas ou desative a regra correspondente para aquele arquivo.",
         "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Caixa com encaixes de dentes para laser e CNC (FINGERBOX)",
+      "summary": "Crie as 5 ou 6 placas de uma caixa com encaixes de dentes a partir da medida interna ou externa, espessura do material, largura do corte (kerf) e largura do dente. As placas são contornos fechados e compensados, dispostos sem sobreposição e prontos para NEST e exportação DXF.",
+      "keywords": [
+        "caixa",
+        "box maker",
+        "gerador caixas",
+        "laserbox",
+        "encaixe de dentes",
+        "dente",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "largura do corte",
+        "compensado",
+        "mdf",
+        "tampa"
+      ],
+      "steps": [
+        "Abra Saída -> Gerador caixas (ou digite FINGERBOX / BOXGEN).",
+        "Escolha se a medida é interna (o espaço dentro da caixa) ou externa e informe largura (X), profundidade (Y) e altura (Z).",
+        "Informe a espessura do material, a largura do corte (o que o feixe do laser ou a fresa remove, p. ex. 0,15 mm para um laser CO2 em compensado de 3 mm) e a largura do dente. Cada borda recebe um número ímpar de dentes iguais próximos dessa largura; o resumo mostra as larguras reais.",
+        "Marque Com tampa para uma caixa fechada com 6 placas ou desmarque para uma caixa aberta com 5 placas. A prévia é atualizada enquanto você digita; um valor que não funciona fica vermelho com uma mensagem dizendo o que mudar.",
+        "Clique em Posicionar na tela →, mova o mouse e clique para posicionar as placas (OSNAP funciona, ou digite x,y). Pressione R (ou Rotacionar 90°) para girar a próxima cópia em 90°. O posicionamento continua ativo: clique de novo para outra caixa e termine com Enter, Esc ou Concluído. Esc antes do primeiro clique volta à caixa de diálogo com seus valores. Cada cópia é uma etapa de Desfazer (Ctrl+Z).",
+        "As placas da última cópia ficam selecionadas: abra o NEST para encaixá-las na sua chapa ou exporte DXF/SVG para o laser."
+      ],
+      "tips": [
+        "Os contornos já incluem a largura do corte: os dentes são desenhados uma largura de corte mais largos e os encaixes uma mais estreitos, então após o corte ambos têm exatamente a largura do dente. Defina a compensação de kerf do software do laser como 0.",
+        "Meça a largura do corte com um corte de teste: corte um quadrado de 20 mm, meça-o e use 20 menos a medida. Um encaixe frouxo demais pede uma largura de corte maior; um apertado demais, menor.",
+        "Para uma fresadora CNC, adicione alívios de canto com Alívios (DOGBONE) para que os cantos quadrados dos encaixes se ajustem.",
+        "As placas são polilinhas fechadas na camada atual."
       ]
     },
     "cnc-cam-workflow": {
@@ -2150,9 +2218,9 @@
     },
     "engrave": {
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
-      "title": "Gravar peças DXF em lote: aparar nomes, texto em lote e tela cheia",
-      "summary": "Encurte nomes longos de arquivos da oficina em códigos de peça limpos, adicione texto compartilhado em lote, clique para posicionar a gravação dentro ou fora das peças e revise em zoom de tela cheia com ENGRAVETEXT.",
-      "langNote": "Áudio + legendas em 9 idiomas",
+      "title": "Gravar em lote números de peça a partir do nome do arquivo em peças DXF",
+      "summary": "Remova prefixos de trabalho e ano dos nomes de arquivos DXF com regras de corte, confira o texto de traço único ajustado automaticamente no controle antes/depois em tela cheia, ajuste a altura por peça e exporte cada DXF com uma camada ENGRAVE usando ENGRAVETEXT.",
+      "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "gravar",
         "engrave",
@@ -2269,8 +2337,8 @@
     "ailaser": {
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
       "title": "Corrigir arquivos do Illustrator (.ai) para corte a laser em 1 clique",
-      "summary": "Importe arquivos do Adobe Illustrator (.ai) com AIIMPORT e prepare saídas CUT, SCORE e ENGRAVE prontas para laser em AILASER com reparo de lacunas, pontes de estêncil, ajuste de arcos e prévia com zoom de 5.000%.",
-      "langNote": "Áudio + legendas em 9 idiomas",
+      "summary": "Importe arquivos do Adobe Illustrator (.ai) com AIIMPORT e prepare saídas CUT, SCORE e ENGRAVE prontas para laser no AILASER: feche microfolgas, corrija sobreposições, adicione pontes de estêncil de 2 mm e compare antes/depois em tela cheia.",
+      "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2356,7 +2424,7 @@
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
       "title": "Limpar arquivos DXF para corte a laser (em lote)",
       "summary": "Remova carimbos, cotas, linhas de dobra e camadas sem corte em um lote inteiro de desenhos DXF/DWG com revisão antes/depois usando LASERCLEAN.",
-      "langNote": "Áudio + legendas em 9 idiomas",
+      "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "laser",
         "laserclean",

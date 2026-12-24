@@ -29,6 +29,7 @@ import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
 import { PdfExportButton } from './PdfExportButton';
 import { useUiI18n } from './UiLanguageContext';
+import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 
 /**
  * Sheets & Viewports dialog (LAYOUT / PAGESETUP / PUBLISH) for preview group `sheets_publish_packaging`.
@@ -254,7 +255,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     }
     if (trimmed === activeLayout.name) return;
     updateLayout(activeLayout.id, (l) => ({ ...l, name: trimmed }));
-    onLog([`LAYOUT: Renamed sheet "${activeLayout.name}" to "${trimmed}".`]);
+    onLog([historyLine('LAYOUT: Renamed sheet "{from}" to "{to}".', { from: activeLayout.name, to: trimmed })]);
   };
 
   const deleteActiveLayout = () => {
@@ -277,7 +278,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     );
     if (remaining[0]) setSelId(remaining[0].id);
     setConfirmDeleteId(null);
-    onLog([`LAYOUT: Deleted sheet "${activeLayout.name}" (Ctrl+Z restores it).`]);
+    onLog([historyLine('LAYOUT: Deleted sheet "{name}" (Ctrl+Z restores it).', { name: activeLayout.name })]);
   };
 
   const addLayout = () => {
@@ -298,7 +299,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onCommitDoc((d) => ({ ...d, layouts: [...d.layouts, nl], activeSpace: nl.id }), true);
     setSelId(nl.id);
     setNewName('');
-    onLog([`LAYOUT: Created sheet "${nl.name}" (${nl.paperSize} ${nl.orientation}).`]);
+    onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {
+      name: nl.name, paper: nl.paperSize, orientation: historyPart(nl.orientation === 'portrait' ? 'portrait' : 'landscape'),
+    })]);
   };
 
   const startViewportPlacement = () => {
@@ -336,7 +339,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     setArrangeMsg(free === 1
       ? t('Arranged 1 viewport(s) — the sheet is shown when you close this window.', 'Arrangerede 1 visningsvindue — arket vises, når du lukker vinduet.')
       : trFmt('Arranged {v0} viewport(s) — the sheet is shown when you close this window.', { v0: free }, uiLang));
-    onLog([`MVIEW: Arranged ${free} viewport(s) to fill the drawing area of "${activeLayout.name}" (locked viewports stay in place).`]);
+    onLog([historyLineCount(free,
+      'MVIEW: Arranged 1 viewport to fill the drawing area of "{sheet}" (locked viewports stay in place).',
+      'MVIEW: Arranged {count} viewports to fill the drawing area of "{sheet}" (locked viewports stay in place).',
+      { sheet: activeLayout.name })]);
   };
 
   const selectedSheetIds = publishDoc.layouts.filter(l => publishIds.has(l.id)).map(l => l.id);
@@ -360,13 +366,15 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       { v0: fileName, v1: ids.length, v2: Math.round(bytes.length / 1024) }, uiLang);
       setPublishResult(msg);
       onLog([
-        `PUBLISH: Exported ${ids.length}-sheet Vector PDF "${fileName}"${publishLayers ? ' with PDF layers (OCG)' : ''}.`,
-        ...(notices.length > 0 ? [`PDF export notice: ${notices.join('; ')}.`] : []),
+        historyLineCount(ids.length, 'PUBLISH: Exported 1-sheet Vector PDF "{file}"{layers}.', 'PUBLISH: Exported {count}-sheet Vector PDF "{file}"{layers}.', {
+          file: fileName, layers: publishLayers ? historyPart(' with PDF layers (OCG)') : '',
+        }),
+        ...(notices.length > 0 ? [historyLine('PDF export notice: {notices}.', { notices: notices.join('; ') })] : []),
       ]);
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err);
       setPublishResult(`PUBLISH failed: ${m}`);
-      onLog([`PUBLISH failed: ${m}`]);
+      onLog([historyLine('PUBLISH failed: {error}', { error: m })]);
       notePdfExportOutcome('failed');
     }
   };
@@ -483,7 +491,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <div className="sheet-overview-name">
                       {l.name} · {vps.length === 0
                         ? t('auto view', 'auto-visning')
-                        : da ? windowCount(vps.length) : `${vps.length} viewport${vps.length === 1 ? '' : 's'}`}
+                        : da ? windowCount(vps.length) : renderHistoryText(historyCount(vps.length, '1 viewport', '{count} viewports'), uiLang)}
                     </div>
                     <div className="sheet-overview-pills">
                       <span className="sheet-meta-pill">{l.paperSize}</span>

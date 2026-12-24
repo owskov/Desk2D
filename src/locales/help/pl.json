@@ -421,6 +421,39 @@
         "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wbuduj XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W Wiąż XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wiąż, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Znajdź bloki: zamiana powtarzającej się geometrii na bloki",
+      "summary": "Wybierz jedną kopię powtarzającej się geometrii, np. rozbity blok w zaimportowanym pliku DXF lub DWG. Desk2D znajduje każdą dokładną kopię i zamienia je wszystkie na wstawienia jednego nowego bloku.",
+      "keywords": [
+        "znajdź bloki",
+        "findblocks",
+        "powtarzający",
+        "identyczny",
+        "kopie",
+        "duplikat",
+        "rozbity",
+        "rozbij",
+        "konwertuj",
+        "blok",
+        "bloki",
+        "wstaw",
+        "dxf",
+        "dwg",
+        "import",
+        "szukaj"
+      ],
+      "steps": [
+        "Wstaw › Znajdź bloki (FINDBLOCKS): najpierw wybierz jedną kopię powtarzającej się geometrii albo uruchom Znajdź bloki, kliknij obiekty jednej kopii lub przeciągnij wokół niej okno i naciśnij Enter.",
+        "Desk2D znajduje każdą dokładną kopię, także przesunięte i obrócone, i je podświetla. Wiersz poleceń pokazuje, ile kopii znaleziono.",
+        "Naciśnij Enter lub kliknij Utwórz blok, aby użyć proponowanej nazwy, albo wpisz nazwę i naciśnij Enter. Zaznaczenie i każda kopia stają się wstawieniami nowego bloku, a wstawienia pozostają zaznaczone. Cofnij (Ctrl+Z) przywraca luźną geometrię w jednym kroku. Esc przed tym niczego nie zmienia.",
+        "Tolerancja (T) określa w jednostkach rysunku, o ile mogą różnić się punkty. Domyślnie jest to jedna milionowa rozmiaru zaznaczenia, co najmniej 0,00001. Gdy nie znaleziono kopii, Znajdź bloki proponuje dziesięć razy większą tolerancję."
+      ],
+      "tips": [
+        "Kopie muszą pasować dokładnie: te same linie, polilinie, łuki, okręgi, elipsy i punkty o tym samym rozmiarze, warstwie, kolorze i rodzaju linii. Kopie lustrzane lub przeskalowane nie są zamieniane. Teksty, kreskowania, wymiary i bloki nie mogą jeszcze być porównywane.",
+        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane.",
+        "Podobne do Smart Blocks: Search and Convert w AutoCAD, ale bez AI: Desk2D porównuje samą geometrię."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Biblioteka symboli, otwory w ścianach, etykiety pomieszczeń i przewody elektryczne",
       "summary": "Szybko wstawiaj drzwi, okna, meble i symbole elektryczne z zadokowanej Biblioteki symboli, wycinaj otwory w ścianach, opisuj pomieszczenia i prowadź numerowane przewody z listą połączeń.",
@@ -980,6 +1013,42 @@
         "Zachowana geometria cięcia nigdy nie jest przesuwana ani skalowana; luźne segmenty są łączone tylko wtedy, gdy ich końce leżą bliżej niż tolerancja łączenia (domyślnie 0,001 mm).",
         "Jeśli po czyszczeniu plik ma komunikat „Nie pozostała żadna geometria cięcia”, dodaj warstwę części do Warstw do zachowania lub wyłącz odpowiednią regułę dla tego pliku.",
         "Jeden rysunek z wieloma częściami? Podziel go najpierw narzędziem Podziel części (SPLITPARTS) i zapisz części jako pliki DXF, a potem wrzuć je do Czyszczenia pod laser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Pudełko na wczepy palcowe do lasera i CNC (FINGERBOX)",
+      "summary": "Utwórz 5 lub 6 płyt pudełka na wczepy palcowe na podstawie wymiaru wewnętrznego lub zewnętrznego, grubości materiału, szerokości cięcia (kerf) i szerokości zęba. Płyty to zamknięte, skompensowane kontury, rozłożone bez nakładania i gotowe do NEST i eksportu DXF.",
+      "keywords": [
+        "pudełko",
+        "box maker",
+        "generator pudełek",
+        "laserbox",
+        "skrzynka",
+        "wczepy palcowe",
+        "ząb",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "szerokość cięcia",
+        "sklejka",
+        "mdf",
+        "pokrywa"
+      ],
+      "steps": [
+        "Otwórz Wyjście -> Generator pudełek (lub wpisz FINGERBOX / BOXGEN).",
+        "Wybierz, czy wymiar jest wewnętrzny (miejsce w pudełku), czy zewnętrzny, i wpisz szerokość (X), głębokość (Y) i wysokość (Z).",
+        "Wpisz grubość materiału, szerokość cięcia (to, co usuwa wiązka lasera lub frez, np. 0,15 mm dla lasera CO2 w sklejce 3 mm) i szerokość zęba. Każda krawędź dostaje nieparzystą liczbę równych zębów zbliżonych do tej szerokości; podsumowanie pokazuje rzeczywiste szerokości.",
+        "Zaznacz Z pokrywą dla zamkniętego pudełka z 6 płyt lub odznacz dla otwartego z 5 płyt. Podgląd aktualizuje się podczas pisania; nieprawidłowa wartość jest zaznaczona na czerwono z komunikatem, co zmienić.",
+        "Kliknij Wstaw na rysunek →, przesuń mysz i kliknij, aby wstawić płyty (OSNAP działa, albo wpisz x,y). Naciśnij R (lub Obróć o 90°), aby obrócić następną kopię o 90°. Wstawianie trwa dalej: kliknij ponownie, aby dodać kolejne pudełko, i zakończ klawiszem Enter, Esc lub przyciskiem Gotowe. Esc przed pierwszym kliknięciem wraca do okna dialogowego z Twoimi wartościami. Każda kopia to jeden krok Cofnij (Ctrl+Z).",
+        "Płyty ostatniej kopii pozostają zaznaczone: otwórz NEST, aby rozmieścić je na arkuszu, lub wyeksportuj DXF/SVG do lasera."
+      ],
+      "tips": [
+        "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
+        "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
+        "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
+        "Płyty to zamknięte polilinie na bieżącej warstwie."
       ]
     },
     "cnc-cam-workflow": {
@@ -2099,9 +2168,9 @@
     },
     "engrave": {
       "categoryLabel": "Pliki, układy i drukowanie PDF",
-      "title": "Wsadowe grawerowanie części DXF: przycinanie nazw, tekst seryjny i pełny ekran",
-      "summary": "Skracaj długie nazwy plików produkcyjnych do czytelnych kodów części, dodawaj wspólny tekst seryjny, umieszczaj grawer wewnątrz lub na zewnątrz części i sprawdzaj podgląd na pełnym ekranie w ENGRAVETEXT.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "title": "Grawerowanie wsadowe numerów części z nazw plików na częściach DXF",
+      "summary": "Usuń prefiksy zlecenia i roku z nazw plików DXF regułami przycinania, sprawdź automatycznie dopasowany tekst jednokreskowy suwakiem przed/po na pełnym ekranie, dostosuj wysokość dla każdej części i wyeksportuj każdy DXF z warstwą ENGRAVE za pomocą ENGRAVETEXT.",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "graweruj",
         "engravetext",
@@ -2217,8 +2286,8 @@
     "ailaser": {
       "categoryLabel": "Pliki, układy i drukowanie PDF",
       "title": "Przygotuj pliki Illustrator (.ai) pod cięcie laserowe 1 kliknięciem",
-      "summary": "Importuj pliki Adobe Illustrator (.ai) przez AIIMPORT i przygotuj gotowe warstwy CUT, SCORE i ENGRAVE w AILASER z naprawą szczelin, mostkami szablonowymi, dopasowaniem łuków i podglądem 5000%.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "summary": "Importuj pliki Adobe Illustrator (.ai) poleceniem AIIMPORT i przygotuj gotowe do lasera wyjścia CUT, SCORE i ENGRAVE w AILASER: zamknij mikroszczeliny, popraw nakładania, dodaj mostki szablonowe 2 mm i porównaj przed/po na pełnym ekranie.",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2303,7 +2372,7 @@
       "categoryLabel": "Pliki, układy i drukowanie PDF",
       "title": "Wsadowe czyszczenie plików DXF pod cięcie laserowe",
       "summary": "Usuwaj tabelki rysunkowe, wymiary, linie gięcia i warstwy nieprzeznaczone do cięcia z całej partii plików DXF/DWG z podglądem przed/po w LASERCLEAN.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "laser",
         "laserclean",

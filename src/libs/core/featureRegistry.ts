@@ -50,7 +50,9 @@ export type FeatureGroupId =
   | 'dxf_laser_cleanup'
   | 'ai_laser_studio'
   | 'academy_mode'
-  | 'sketch_dimensions';
+  | 'sketch_dimensions'
+  | 'find_blocks'
+  | 'laser_box_maker';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -441,6 +443,30 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['SKETCHDIM'],
     primaryCommands: ['SKETCHDIM'],
     ribbonTabs: ['parametric'],
+  },
+  {
+    id: 'find_blocks',
+    label: 'Find Blocks',
+    summary: 'Turn repeated loose geometry (for example exploded blocks in imported DXF/DWG) into inserts of one new block.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/find_blocks.mjs',
+    commands: ['FINDBLOCKS'],
+    primaryCommands: ['FINDBLOCKS'],
+    ribbonTabs: ['insert'],
+  },
+  {
+    id: 'laser_box_maker',
+    label: 'Finger-Joint Box Generator (Laser / CNC)',
+    summary: 'Generate the 5 or 6 plates of a finger-joint box from inside or outside size, material thickness, kerf and finger width — closed, kerf-compensated outlines with live preview, placed on the canvas and ready for NEST and DXF export.',
+    tier: 'preview',
+    l3TestLabVerified: false,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/laser_box_maker.mjs',
+    commands: ['FINGERBOX'],
+    primaryCommands: ['FINGERBOX'],
+    ribbonTabs: ['output'],
   },
 ];
 

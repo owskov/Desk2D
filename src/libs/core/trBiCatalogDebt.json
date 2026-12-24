@@ -23,7 +23,7 @@
     },
     "src/components/ScriptConsolePanel.tsx": {
       "card": "oversaet-preview-academy-ai",
-      "reason": "AI script help lines (281, Preview, off by default), plus the two Script Console selection lines that 281 put through trBi. Those two were English in every language before 281 and now also have Danish."
+      "reason": "AI script help lines (281, Preview, off by default). The two Script Console selection lines have keys in every catalog now."
     }
   },
   "entries": {
@@ -125,9 +125,7 @@
     "src/components/ScriptConsolePanel.tsx": [
       "`Skipped for an AI script: ${names}. Run it yourself if you need it.`",
       "AI suggestion is in the editor. Check it, then click Run, Edit or Discard.",
-      "AI suggestion discarded. Your earlier code is back.",
-      "`${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget \"I\")' : 'used by MOVE/ERASE…'}`",
-      "Nothing selected (select objects first if the code should work on them)."
+      "AI suggestion discarded. Your earlier code is back."
     ]
   }
 }

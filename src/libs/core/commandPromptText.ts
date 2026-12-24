@@ -1,0 +1,178 @@
+import { tUi, type AppLanguage } from './i18n';
+
+// UT bank-f-033-02 F9: the command-line prompt and the canvas banner stayed English in the languages without
+// their own prompt texts, while the history line under them was translated. Each prompt here has a catalog key
+// under `prompt.*` in all 13 languages. The engine keeps writing the English prompt; this only changes what is shown.
+//
+// A prompt is split into the command name, an optional mode such as (SER) or (2P), and the instruction. Numbers
+// in the instruction become {v0}, {v1} … and every [option list] becomes {o0}, {o1} …, so command names, option
+// keywords and values are copied unchanged into the translated text.
+//
+// LINE and PLINE prompts are handled on the text-error card tekstfejl-samlekort-01 (items 10 and 11) and are left out.
+
+/** English instruction template → catalog key. The English catalog value is the template itself. */
+export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]> = [
+  // Shared select and pick steps (MOVE, COPY, ROTATE, SCALE, ARRAY, QDIM …)
+  ['prompt.select.objects', 'Select objects (click to pick, Enter when done):'],
+  ['prompt.select.more', '({v0} selected) Click more objects or press Enter to continue:'],
+  ['prompt.select.picked', '{v0} object(s) selected — click more or press Enter:'],
+  ['prompt.select.windowFirst', '(Window) Specify first corner:'],
+  ['prompt.select.windowOpposite', '(Window) Specify opposite corner:'],
+  ['prompt.select.crossingFirst', '(Crossing) Specify first corner:'],
+  ['prompt.select.crossingOpposite', '(Crossing) Specify opposite corner:'],
+  ['prompt.point.base', 'Specify base point:'],
+  ['prompt.point.start', 'Specify start point:'],
+  ['prompt.point.center', 'Specify center point:'],
+  // MOVE, COPY
+  ['prompt.move.second', 'Specify second point of displacement:'],
+  ['prompt.copy.destination', 'Specify destination point (click multiple or Esc to finish):'],
+  // ROTATE
+  ['prompt.rotate.angle', 'Specify rotation angle or {o0}:'],
+  ['prompt.rotate.copyAngle', '(Copy) Specify rotation angle or {o0}:'],
+  ['prompt.rotate.refTwo', '{v0}/{v1} · Pick two reference points or type degrees + Enter'],
+  ['prompt.rotate.refTwoLine', '{v0}/{v1} · Pick two reference points, Use line {v2}° or type degrees + Enter'],
+  ['prompt.rotate.refSecond', '{v0}/{v1} · Pick second reference point or type degrees + Enter'],
+  ['prompt.rotate.refDirection', '{v0}/{v1} · Ref {v2}° · Click direction or type absolute angle + Enter'],
+  // SCALE
+  ['prompt.scale.factor', 'Specify scale factor or {o0}:'],
+  ['prompt.scale.copyFactor', '(Copy) Specify scale factor or {o0}:'],
+  ['prompt.scale.refLength', '(Reference) Enter reference length:'],
+  ['prompt.scale.newLength', '(Ref={v0}) Enter new length:'],
+  // CIRCLE
+  ['prompt.circle.center', 'Specify center point or {o0}:'],
+  ['prompt.circle.radius', 'Specify radius or {o0}:'],
+  ['prompt.circle.diameter', 'Specify diameter of circle:'],
+  ['prompt.circle.first', 'Specify first point on circle:'],
+  ['prompt.circle.second', 'Specify second point on circle:'],
+  ['prompt.circle.third', 'Specify third point on circle:'],
+  ['prompt.circle.diameterEnd', 'Specify second endpoint of diameter:'],
+  ['prompt.circle.tangentFirst', 'Select first tangent line or circle:'],
+  ['prompt.circle.tangentSecond', 'Select second tangent line/circle:'],
+  ['prompt.circle.ttrRadius', 'Enter radius and press Enter:'],
+  // ARC
+  ['prompt.arc.start', 'Specify start point or {o0}:'],
+  ['prompt.arc.second', 'Specify second point on arc:'],
+  ['prompt.arc.end', 'Specify end point of arc:'],
+  ['prompt.arc.startOfArc', 'Specify start point of arc:'],
+  ['prompt.arc.tangentEnd', 'Specify end point tangent to last line/arc:'],
+  ['prompt.arc.radius', 'Enter radius (positive=minor, negative=major) or pick point:'],
+  ['prompt.arc.angleSigned', 'Enter included angle in degrees (positive=CCW, negative=CW):'],
+  ['prompt.arc.angleOrPoint', 'Enter included angle in degrees (or click angle point):'],
+  ['prompt.arc.angle', 'Enter included angle in degrees:'],
+  ['prompt.arc.direction', 'Specify tangent direction point from start:'],
+  ['prompt.arc.chordSigned', 'Enter chord length (positive=minor, negative=major):'],
+  ['prompt.arc.chord', 'Enter chord length:'],
+  // RECTANG
+  ['prompt.rectang.first', 'Specify first corner point or {o0}:'],
+  ['prompt.rectang.opposite', 'Specify opposite corner or {o0}:'],
+  ['prompt.rectang.chamfer', 'Specify chamfer distance for rectangles:'],
+  ['prompt.rectang.fillet', 'Specify fillet radius for rectangles:'],
+  ['prompt.rectang.rotation', 'Specify rotation angle (degrees):'],
+  ['prompt.rectang.length', 'Specify length (width X):'],
+  ['prompt.rectang.chamferFirst', '(Chamfer={v0}) Specify first corner point:'],
+  ['prompt.rectang.filletFirst', '(Fillet={v0}) Specify first corner point:'],
+  ['prompt.rectang.rotFirst', '(Rot={v0}°) Specify first corner point:'],
+  ['prompt.rectang.rotOpposite', '(Rot={v0}°) Specify opposite corner or {o0}:'],
+  ['prompt.rectang.height', '(Width={v0}) Specify height (Y):'],
+  // TRIM, EXTEND
+  ['prompt.trim.segment', 'Click a segment to trim at the nearest intersections or {o0} for one cut:'],
+  ['prompt.trim.boundary', 'Click the cutting boundary to use for the next cut:'],
+  ['prompt.trim.oneCut', 'Click the segment to cut against this boundary only (Esc cancels):'],
+  ['prompt.trim.atIntersections', 'Click object segment to trim at intersections (Esc/Enter to finish):'],
+  ['prompt.extend.end', 'Click near end of line/arc/polyline to extend to boundary (Esc/Enter to finish):'],
+  // OFFSET. "Current" and "Source" are the option keywords of [Source/Current]; each layer choice has its own key.
+  ['prompt.offset.distance', 'Specify distance <{v0}> or click object · Layer: Current {o0}:'],
+  ['prompt.offset.distanceSource', 'Specify distance <{v0}> or click object · Layer: Source {o0}:'],
+  ['prompt.offset.selectOrDistance', '(Dist={v0}) Select object or enter distance · Layer: Current {o0}:'],
+  ['prompt.offset.selectOrDistanceSource', '(Dist={v0}) Select object or enter distance · Layer: Source {o0}:'],
+  ['prompt.offset.select', '(Dist={v0}) Select object to offset · Layer: Current:'],
+  ['prompt.offset.selectSource', '(Dist={v0}) Select object to offset · Layer: Source:'],
+  ['prompt.offset.side', '(Dist={v0}) Click side to offset:'],
+  ['prompt.offset.next', '(Dist={v0}) Select next object to offset or type new distance · Layer: Current:'],
+  ['prompt.offset.nextSource', '(Dist={v0}) Select next object to offset or type new distance · Layer: Source:'],
+  // FILLET
+  ['prompt.fillet.first', '(R={v0}) Select first line or arc {o0}:'],
+  ['prompt.fillet.second', '(R={v0}) Select second line or arc:'],
+  ['prompt.fillet.radius', 'Enter fillet radius ({v0} or more) <{v1}>:'],
+  ['prompt.fillet.polyline', '(Polyline R={v0}) Select polyline to round all corners:'],
+  // ERASE
+  ['prompt.erase.pick', 'Click objects to erase or type ALL (Esc to finish):'],
+  // DIM*
+  ['prompt.dim.firstOrigin', 'Specify first extension line origin:'],
+  ['prompt.dim.secondOrigin', 'Specify second extension line origin:'],
+  ['prompt.dim.nextOrigin', 'Specify next extension line origin (Esc to finish):'],
+  ['prompt.dim.lineLocation', 'Specify dimension line location:'],
+  ['prompt.dim.labelLocation', 'Specify dimension label location:'],
+  ['prompt.dim.textLocation', 'Specify dimension text location:'],
+  ['prompt.dim.circleOrArc', 'Select circle or arc:'],
+  ['prompt.dim.pickCircleOrArc', 'Pick a Circle or Arc:'],
+  ['prompt.dim.vertex', 'Specify angle vertex point:'],
+  ['prompt.dim.firstRay', 'Specify point on first ray:'],
+  ['prompt.dim.secondRay', 'Specify point on second ray:'],
+  ['prompt.dim.arcLocation', 'Specify dimension arc location:'],
+  ['prompt.dim.arcSelect', 'Select arc to dimension arc length:'],
+  ['prompt.dim.arcLengthLocation', 'Specify arc length dimension location:'],
+  ['prompt.dim.feature', 'Specify feature location point:'],
+  ['prompt.dim.leaderEnd', 'Specify leader endpoint (horizontal=Y, vertical=X):'],
+  ['prompt.dim.jogCenter', 'Specify jogged override center location:'],
+  ['prompt.dim.qdimSelect', 'Select the objects to dimension (holes, lines, edges) on the canvas (click, or W/C window), then press Enter:'],
+  ['prompt.dim.qdimPlace', '({v0} objects · {v1} distinct X / {v2} distinct Y positions): Click where the dimension line goes {o0}:'],
+  ['prompt.dim.breakPick', 'Automatically break crossings on all visible dimensions, or click a dimension line for a manual gap:'],
+  ['prompt.dim.spaceSelect', 'Select {v0} or more parallel dimensions (the first one stays put) on the canvas (click, or W/C window), then press Enter:'],
+];
+
+const KEY_BY_TEMPLATE: ReadonlyMap<string, string> = new Map(PROMPT_KEYS.map(([key, template]) => [template, key]));
+
+/** Commands whose prompt words belong to another task (see the note at the top). */
+const SKIPPED_COMMANDS: ReadonlySet<string> = new Set(['LINE', 'PLINE']);
+
+const HEAD = /^([A-Z][A-Z0-9_-]*)(: | )(.+)$/s;
+// A mode the user chose, kept as typed: (SER), (2P), (TTR), (Continue), (Center-Start-End) … but not the
+// parts that are translated words or carry a value: (Copy), (Reference), (Window), (Crossing), (Dist=5), (3 selected).
+const MODE = /^\(([A-Za-z0-9]+(?:-[A-Za-z]+)*)\) (.+)$/s;
+const WORD_QUALIFIERS: ReadonlySet<string> = new Set(['Copy', 'Reference', 'Window', 'Crossing']);
+const NUMBER = /-?\d+(?:\.\d+)?(?:e[+-]?\d+)?/g;
+
+export interface PromptTemplate {
+  readonly key: string;
+  readonly head: string;
+  readonly mode: string | null;
+  readonly values: Readonly<Record<string, string>>;
+}
+
+/** Splits an English prompt into its catalog key and values, or null when the prompt has no key. */
+export function promptTemplate(prompt: string): PromptTemplate | null {
+  const head = HEAD.exec(prompt);
+  if (!head || SKIPPED_COMMANDS.has(head[1])) return null;
+  let rest = head[3];
+  let mode: string | null = null;
+  const modeHit = MODE.exec(rest);
+  if (modeHit && !WORD_QUALIFIERS.has(modeHit[1]) && !/^\d+$/.test(modeHit[1])) {
+    mode = modeHit[1];
+    rest = modeHit[2];
+  }
+  const values: Record<string, string> = {};
+  let numbers = 0;
+  let options = 0;
+  const template = rest.split(/(\[[^\]]*\])/).map((part, i) => {
+    if (i % 2) {
+      values[`o${options}`] = part;
+      return `{o${options++}}`;
+    }
+    return part.replace(NUMBER, (value) => {
+      values[`v${numbers}`] = value;
+      return `{v${numbers++}}`;
+    });
+  }).join('');
+  const key = KEY_BY_TEMPLATE.get(template);
+  return key ? { key, head: head[1] + head[2], mode, values } : null;
+}
+
+/** The prompt in the UI language from the `prompt.*` catalog keys, or null when the prompt has no key. */
+export function catalogPrompt(prompt: string, lang: AppLanguage): string | null {
+  if (lang === 'en') return null;
+  const hit = promptTemplate(prompt);
+  if (!hit) return null;
+  const text = tUi(hit.key, lang).replace(/\{(\w+)\}/g, (match, name: string) => hit.values[name] ?? match);
+  return `${hit.head}${hit.mode ? `(${hit.mode}) ` : ''}${text}`;
+}

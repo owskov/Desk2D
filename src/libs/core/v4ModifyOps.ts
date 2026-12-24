@@ -344,6 +344,84 @@ export function smartFilletTwoLines(
 }
 
 /**
+ * FILLET R=0 on a corner that is already rounded (AutoCAD convention): finds the old fillet arcs between two
+ * loose lines so they can be removed when the lines are extended to their sharp corner.
+ * - By geometry: an arc that starts at the end of one line and finishes at the end of the other — the ends
+ *   nearest the corner — and is tangent to both. This also finds imported fillets without memory.
+ * - By memory: an arc that FILLET made between exactly these two lines at this corner (filletMemory), also
+ *   when a later FILLET with another radius left it behind.
+ * A fillet whose lines were moved to another corner is left alone. `canRemove` lets the caller skip locked or
+ * anchored arcs.
+ */
+export function findCornerFilletArcs(
+  doc: CadDocument,
+  l1: LineEntity,
+  l2: LineEntity,
+  canRemove: (arc: ArcEntity) => boolean = () => true,
+): ArcEntity[] {
+  const hit = intersectInfiniteLines(l1.p1, l1.p2, l2.p1, l2.p2);
+  if (!hit) return [];
+  const corner = hit.point;
+  const nearEnd = (l: LineEntity) => (dist(l.p1, corner) <= dist(l.p2, corner) ? l.p1 : l.p2);
+  const end1 = nearEnd(l1);
+  const end2 = nearEnd(l2);
+  const linesOpen = dist(end1, corner) > 1e-9 && dist(end2, corner) > 1e-9;
+  const dir = (l: LineEntity) => {
+    const len = dist(l.p1, l.p2);
+    return len > 1e-12 ? { x: (l.p2.x - l.p1.x) / len, y: (l.p2.y - l.p1.y) / len } : null;
+  };
+  const d1 = dir(l1);
+  const d2 = dir(l2);
+  if (!d1 || !d2) return [];
+  // Tangent at an arc end point = the radius there is perpendicular to the line.
+  const tangentAt = (arc: { center: Point2D; radius: number }, p: Point2D, d: { x: number; y: number }) =>
+    Math.abs(((p.x - arc.center.x) * d.x + (p.y - arc.center.y) * d.y) / arc.radius) <= 1e-4;
+  const cornerTol = Math.max(1e-6, (dist(end1, corner) + dist(end2, corner)) * 1e-6);
+  const found: ArcEntity[] = [];
+  for (const e of doc.entities) {
+    if (e.type !== 'arc' || e.id === l1.id || e.id === l2.id || !(e.radius > 0)) continue;
+    const mem = e.filletMemory;
+    const remembered =
+      mem?.kind === 'fillet' &&
+      ((mem.line1Id === l1.id && mem.line2Id === l2.id) || (mem.line1Id === l2.id && mem.line2Id === l1.id)) &&
+      dist(mem.corner, corner) <= cornerTol;
+    let joins = false;
+    if (!remembered && linesOpen) {
+      const tol = Math.max(1e-6, e.radius * 1e-6);
+      const { start, end } = arcEndpoints(e);
+      const forward = dist(start, end1) <= tol && dist(end, end2) <= tol;
+      const backward = dist(start, end2) <= tol && dist(end, end1) <= tol;
+      joins = (forward || backward) && tangentAt(e, end1, d1) && tangentAt(e, end2, d2);
+    }
+    if ((remembered || joins) && canRemove(e)) found.push(e);
+  }
+  return found;
+}
+
+/**
+ * FILLET R=0 with a line and an arc: when the arc is the fillet of a corner between `line` and another line
+ * (found by memory or by geometry, as in findCornerFilletArcs), returns that other line, so the corner can be
+ * made sharp. Only lines with an end point on one of the arc's end points are candidates.
+ */
+export function findFilletArcOtherLine(doc: CadDocument, line: LineEntity, arc: ArcEntity): LineEntity | null {
+  const { start, end } = arcEndpoints(arc);
+  const tol = Math.max(1e-6, arc.radius * 1e-6);
+  const touches = (p: Point2D) => dist(p, start) <= tol || dist(p, end) <= tol;
+  if (!touches(line.p1) && !touches(line.p2)) return null;
+  const mem = arc.filletMemory?.kind === 'fillet' ? arc.filletMemory : null;
+  const remembered = mem ? (mem.line1Id === line.id ? mem.line2Id : mem.line2Id === line.id ? mem.line1Id : null) : null;
+  const candidates = doc.entities.filter(
+    (e): e is LineEntity =>
+      e.type === 'line' && e.id !== line.id && (e.id === remembered || touches(e.p1) || touches(e.p2)),
+  );
+  for (const other of candidates) {
+    if (!intersectInfiniteLines(line.p1, line.p2, other.p1, other.p2)) continue;
+    if (findCornerFilletArcs(doc, line, other).some((a) => a.id === arc.id)) return other;
+  }
+  return null;
+}
+
+/**
  * FR-006: Smart CHAMFER between two lines that remembers the original intersection corner.
  */
 export function smartChamferTwoLines(

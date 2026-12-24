@@ -3,8 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 // A new drawing is a lossless Desk2D file (.f2d) by default, so its dimensions survive the first Ctrl+S.
-// DWG and DXF stay deliberate choices: Save As still offers them, an opened DWG still saves as DWG with the
-// loose-lines notice, and a default type chosen in Settings is kept. Only synthetic drawings are used.
+// DWG and DXF stay deliberate choices: Save As still offers them, an opened DWG still saves as DWG and keeps its
+// dimensions as dimensions, and a default type chosen in Settings is kept. Only synthetic drawings are used.
 export default {
   id: 'new_drawing_format',
   title: 'New drawing saves as .f2d by default; opened DWG stays DWG; a Settings choice is kept',
@@ -24,6 +24,7 @@ export default {
       };
       const dimensions = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'dimension');
       const drawDimensionWithMouse = async () => {
+        const before = (await dimensions()).length;
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Dim$/i);
         await clickWorld(0, 0);
@@ -31,8 +32,8 @@ export default {
         await clickWorld(30, -12);
         await page.keyboard.press('Escape');
         const dims = await dimensions();
-        assert(dims.length === 1, `Expected one dimension after three clicks, found ${dims.length}`);
-        return dims[0];
+        assert(dims.length === before + 1, `Expected one more dimension after three clicks, found ${dims.length - before}`);
+        return dims[dims.length - 1];
       };
       const saveWith = async (trigger) => {
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), trigger()]);
@@ -41,6 +42,12 @@ export default {
         await download.saveAs(file);
         const verified = page.getByTestId('file-notice-download-verified');
         if (await verified.isVisible().catch(() => false)) await verified.click();
+        // A lossless DWG Save As takes over the tab, so it asks whether the download finished; it did.
+        const dialog = page.getByTestId('confirm-dialog');
+        await dialog.waitFor({ timeout: 1500 }).catch(() => {});
+        if (/Did the download finish\?/.test(await dialog.innerText({ timeout: 200 }).catch(() => ''))) {
+          await page.getByTestId('confirm-dialog-confirm').click();
+        }
         return { name, file };
       };
       const ctrlS = () => page.getByTestId('cli-input').press('Control+s');
@@ -99,27 +106,37 @@ export default {
         const tabBefore = (await activeTitle()).split(' ')[0];
         await page.getByTestId('save-as-filename-input').fill('Bracket');
         await page.getByTestId('save-as-fmt-dwg').click();
-        // DWG turns the dimension into loose lines, so the dialog must not promise to switch this tab to the DWG.
+        // DWG can lose other content, so the dialog must not promise to switch this tab to the DWG.
         const rename = await page.locator('.check-row', { hasText: 'Bracket.dwg' }).innerText();
         assert(/if nothing is lost/i.test(rename), `The rename option must say it only applies without loss, got "${rename}"`);
         const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click());
         assert(saved.name === 'Bracket.dwg', `Save As DWG downloaded "${saved.name}"`);
-        assert((await activeTitle()).startsWith(tabBefore), `The lossless tab must stay "${tabBefore}", got "${await activeTitle()}"`);
-        const notice = await page.getByTestId('file-notice').innerText();
-        assert(notice.includes(`stays "${tabBefore}"`) && /loose lines/i.test(notice), `The notice must say the tab stays ${tabBefore}, got "${notice.slice(0, 300)}"`);
-        return 'Save As preselected .f2d, offered DWG and DXF, wrote Bracket.dwg, kept the lossless tab and said so';
+        const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
+        assert(!/loose lines/i.test(notice), `A linear dimension stays a dimension in DWG, got "${notice.slice(0, 300)}"`);
+        return 'Save As preselected .f2d, offered DWG and DXF and wrote Bracket.dwg without loose lines';
       });
 
-      await recordStep('Opened DWG saves as DWG with the loss notice', 'Open file > Dim > Ctrl+S', 'Customer DWG round trip', async () => {
+      await recordStep('Opened DWG keeps its dimensions', 'Open file > Dim > Ctrl+S > reopen', 'DWG round trip', async () => {
         const dwgFile = path.join(tmp, 'Bracket.dwg');
+        const tabsOpen = await page.locator('.doc-tab').count();
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFile);
-        await page.locator('.doc-tab.active[title^="Bracket.dwg"]').waitFor({ timeout: 15000 });
+        // Save As already named a tab Bracket.dwg, so wait for the newly opened tab itself.
+        await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n + 1 &&
+          (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('Bracket.dwg'), tabsOpen, { timeout: 15000 });
+        const opened = await dimensions();
+        assert(opened.length === 1 && opened[0].dimType === 'linear', `The DWG must open with its linear dimension, found ${JSON.stringify(opened.map(d => d.dimType))}`);
         await drawDimensionWithMouse();
         const saved = await saveWith(ctrlS);
-        assert(saved.name === 'Bracket.dwg', `Ctrl+S on an opened DWG downloaded "${saved.name}"`);
+        assert(saved.name === 'Bracket.dwg', `Ctrl+S on an opened DWG saved "${saved.name}"`);
         const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
-        assert(/loose lines/i.test(notice) && /dimension/i.test(notice), `Expected the DWG loose-lines notice, got "${notice.slice(0, 200)}"`);
-        return 'The opened DWG was saved as Bracket.dwg and the notice named the dimension that became loose lines';
+        assert(!/loose lines/i.test(notice), `Linear dimensions stay dimensions in DWG, got "${notice.slice(0, 200)}"`);
+        const tabsBefore = await page.locator('.doc-tab').count();
+        await page.setInputFiles('[data-testid="file-open-input"]', saved.file);
+        await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n + 1 &&
+          (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('Bracket'), tabsBefore, { timeout: 15000 });
+        const back = await dimensions();
+        assert(back.length === 2 && back.every(d => d.dimType === 'linear'), `Reopened DWG must hold 2 linear dimensions, found ${JSON.stringify(back.map(d => d.dimType))}`);
+        return 'The opened DWG kept its dimension, Ctrl+S saved Bracket.dwg, and reopening it gave both dimensions back as dimensions';
       });
 
       await recordStep('A default chosen in Settings is kept', 'Ribbon Settings > Default New Drawing File Type', 'User picked DWG', async () => {

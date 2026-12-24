@@ -416,6 +416,39 @@
         "Inserisci › Allega XREF (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia XREF (XCLIP) e Incorpora XREF (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Incorpora XREF, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Denomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Trova blocchi: trasformare geometria ripetuta in blocchi",
+      "summary": "Seleziona una copia di una geometria che si ripete, ad esempio un blocco esploso in un DXF o DWG importato. Desk2D trova ogni copia esatta e le trasforma tutte in inserimenti di un nuovo blocco.",
+      "keywords": [
+        "trova blocchi",
+        "findblocks",
+        "ripetuto",
+        "identico",
+        "copie",
+        "duplicato",
+        "esploso",
+        "esplodi",
+        "converti",
+        "blocco",
+        "blocchi",
+        "inserisci",
+        "dxf",
+        "dwg",
+        "importa",
+        "cerca"
+      ],
+      "steps": [
+        "Inserisci › Trova blocchi (FINDBLOCKS): seleziona prima una copia della geometria ripetuta, oppure avvia Trova blocchi, fai clic sugli oggetti di una copia o trascina una finestra intorno, e premi Invio.",
+        "Desk2D trova ogni copia esatta, anche quelle spostate e ruotate, e le evidenzia. La riga di comando mostra quante copie sono state trovate.",
+        "Premi Invio o fai clic su Crea blocco per usare il nome proposto, oppure digita un nome e premi Invio. La selezione e ogni copia diventano inserimenti del nuovo blocco, e gli inserimenti restano selezionati. Annulla (Ctrl+Z) ripristina la geometria sciolta in un solo passaggio. Esc prima di allora non cambia nulla.",
+        "Tolleranza (T) stabilisce, in unità di disegno, quanto possono differire i punti. Il valore predefinito è un milionesimo della dimensione della selezione, almeno 0,00001. Se non vengono trovate copie, Trova blocchi propone una tolleranza dieci volte maggiore."
+      ],
+      "tips": [
+        "Le copie devono corrispondere esattamente: stesse linee, polilinee, archi, cerchi, ellissi e punti con stesse dimensioni, layer, colore e tipo di linea. Le copie specchiate o scalate non vengono convertite. Testi, tratteggi, quote e blocchi non possono ancora essere confrontati.",
+        "Gli oggetti nascosti, quelli su layer bloccati e quelli usati da vincoli, quote associative, tratteggi o serie non vengono modificati.",
+        "Simile a Smart Blocks: Search and Convert di AutoCAD, ma senza IA: Desk2D confronta direttamente la geometria."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Libreria simboli, aperture murarie, etichette vano e fili elettrici",
       "summary": "Inserisci rapidamente porte, finestre, arredi e simboli elettrici dalla Libreria simboli ancorata, ritaglia aperture murarie, etichetta i vani e traccia fili numerati con elenco fili.",
@@ -979,6 +1012,41 @@
         "La geometria di taglio mantenuta non viene mai spostata né scalata; i segmenti sciolti vengono uniti solo quando le loro estremità sono più vicine della tolleranza di unione (predefinita 0.001 mm).",
         "Se un file termina con \"Nessuna geometria di taglio rimasta\", aggiungi il layer delle parti a Mantieni layer oppure disattiva la regola corrispondente per quel file.",
         "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Scatola con giunti a pettine per laser e CNC (FINGERBOX)",
+      "summary": "Crea i 5 o 6 pannelli di una scatola con giunti a pettine dalla misura interna o esterna, dallo spessore del materiale, dalla larghezza di taglio (kerf) e dei denti. I pannelli sono contorni chiusi e compensati, disposti senza sovrapposizioni e pronti per NEST ed esportazione DXF.",
+      "keywords": [
+        "scatola",
+        "box maker",
+        "generatore scatole",
+        "laserbox",
+        "giunto a pettine",
+        "dente",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "larghezza di taglio",
+        "compensato",
+        "mdf",
+        "coperchio"
+      ],
+      "steps": [
+        "Apri Output -> Generatore scatole (o digita FINGERBOX / BOXGEN).",
+        "Scegli se la misura è interna (lo spazio nella scatola) o esterna e inserisci larghezza (X), profondità (Y) e altezza (Z).",
+        "Inserisci lo spessore del materiale, la larghezza di taglio (ciò che rimuove il raggio laser o la fresa, ad es. 0,15 mm per un laser CO2 su compensato da 3 mm) e la larghezza dei denti. Ogni bordo riceve un numero dispari di denti uguali vicini a quella larghezza; il riepilogo mostra le larghezze reali.",
+        "Spunta Con coperchio per una scatola chiusa con 6 pannelli, oppure togli la spunta per una scatola aperta con 5 pannelli. L’anteprima si aggiorna mentre scrivi; un valore non valido diventa rosso con un messaggio che dice cosa cambiare.",
+        "Fai clic su Posiziona sul disegno →, muovi il mouse e fai clic per posizionare i pannelli (OSNAP funziona, oppure digita x,y). Premi R (o Ruota 90°) per ruotare di 90° la copia successiva. Il posizionamento resta attivo: fai clic di nuovo per un’altra scatola, poi termina con Invio, Esc o Fatto. Esc prima del primo clic riporta alla finestra di dialogo con i tuoi valori. Ogni copia è un passo di Annulla (Ctrl+Z).",
+        "I pannelli dell’ultima copia restano selezionati: apri NEST per annidarli sulla lastra oppure esporta DXF/SVG per il laser."
+      ],
+      "tips": [
+        "I contorni includono già la larghezza di taglio: i denti sono disegnati più larghi di un kerf e le cave più strette di un kerf, così dopo il taglio entrambi misurano esattamente la larghezza dei denti. Imposta a 0 la compensazione nel software del laser.",
+        "Misura la larghezza di taglio con un taglio di prova: taglia un quadrato di 20 mm, misuralo e usa 20 meno la misura ottenuta. Un giunto troppo lento richiede un kerf maggiore, uno troppo stretto un kerf minore.",
+        "Per una fresatrice CNC aggiungi gli scarichi d’angolo con Scarichi ang. (DOGBONE) così gli angoli squadrati delle cave combaciano.",
+        "I pannelli sono polilinee chiuse sul layer corrente."
       ]
     },
     "cnc-cam-workflow": {
@@ -2096,9 +2164,9 @@
     },
     "engrave": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Incisione batch su parti DXF: accorcia nomi, testo batch e schermo intero",
-      "summary": "Accorcia i nomi file lunghi d'officina in codici parte puliti, aggiungi un testo di lotto condiviso, fai clic per posizionare l'incisione dentro o fuori le parti e verifica con zoom a schermo intero tramite ENGRAVETEXT.",
-      "langNote": "Audio + sottotitoli in 9 lingue",
+      "title": "Incidere in batch i codici pezzo dal nome file su parti DXF",
+      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di taglio, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
+      "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "incidi",
         "incisione",
@@ -2214,8 +2282,8 @@
     "ailaser": {
       "categoryLabel": "File, layout e stampa PDF",
       "title": "Preparare file Illustrator (.ai) per il taglio laser in 1 clic",
-      "summary": "Importa file Adobe Illustrator (.ai) con AIIMPORT e prepara output pronti per il laser CUT, SCORE ed ENGRAVE in AILASER con chiusura aperture, ponticelli stencil, adattamento archi e anteprima zoom 5.000%.",
-      "langNote": "Audio + sottotitoli in 9 lingue",
+      "summary": "Importa file Adobe Illustrator (.ai) con AIIMPORT e prepara output CUT, SCORE ed ENGRAVE pronti per il laser in AILASER: chiudi i micro-gap, correggi le sovrapposizioni, aggiungi ponti stencil da 2 mm e confronta prima/dopo a schermo intero.",
+      "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2299,7 +2367,7 @@
       "categoryLabel": "File, layout e stampa PDF",
       "title": "Ripulire file DXF per il taglio laser (batch)",
       "summary": "Rimuovi cartigli, quote, linee di piega e layer non di taglio su un intero lotto di disegni DXF/DWG con verifica prima/dopo tramite LASERCLEAN.",
-      "langNote": "Audio + sottotitoli in 9 lingue",
+      "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "laser",
         "laserclean",

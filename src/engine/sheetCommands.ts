@@ -26,6 +26,7 @@ import {
 } from '@core/paperSheet';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
 import { trBi } from '@core/i18n';
+import { historyCount, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 /** Commands from this group that are safe (and meaningful) while a Paper Space sheet is active. */
 export const SHEET_PAPER_SPACE_SAFE_COMMANDS: readonly string[] = [
@@ -99,7 +100,9 @@ export function createMviewPlacementResult(doc: CadDocument, layoutId?: string):
     nextState: makeMviewState(layout, 0, 0, switching ? doc.activeSpace : undefined),
     ...(switching ? { docPatch: (d: CadDocument) => ({ ...d, activeSpace: layout.id }) } : {}),
     logs: [
-      `MVIEW: ${switching ? `Switched to sheet "${layout.name}". ` : ''}Click two corners on the sheet to place a viewport (snaps to margins, title block & other viewports). Esc/Enter when done.`,
+      historyLine('MVIEW: {switched}Click two corners on the sheet to place a viewport (snaps to margins, title block & other viewports). Esc/Enter when done.', {
+        switched: switching ? historyPart('Switched to sheet "{name}". ', { name: layout.name }) : '',
+      }),
     ],
   };
 }
@@ -154,7 +157,7 @@ function vplayerLayerState(doc: CadDocument, layout: LayoutConfig, idx: number, 
 function startVplayer(doc: CadDocument): CommandActionResult {
   const active = doc.layouts.find((l) => l.id === doc.activeSpace);
   let layout = active && (active.viewports?.length ?? 0) > 0 ? active : undefined;
-  let switchLog = '';
+  let switchLog: HistoryText | '' = '';
   let docPatch: CommandActionResult['docPatch'];
   if (!layout) {
     const candidates = findLayoutsWithViewports(doc);
@@ -173,13 +176,13 @@ function startVplayer(doc: CadDocument): CommandActionResult {
       return {
         ...start,
         logs: [
-          `VPLAYER: Sheet "${target.name}" has no viewport yet. Place one now (two clicks on the sheet), then run VPLAYER again to hide/show layers in it.`,
+          historyLine('VPLAYER: Sheet "{name}" has no viewport yet. Place one now (two clicks on the sheet), then run VPLAYER again to hide/show layers in it.', { name: target.name }),
           ...(start.logs ?? []),
         ],
       };
     }
     layout = candidates[0];
-    switchLog = `Switched to sheet "${layout.name}" (the first sheet with viewports). `;
+    switchLog = historyPart('Switched to sheet "{name}" (the first sheet with viewports). ', { name: layout.name });
     const targetId = layout.id;
     docPatch = (d) => ({ ...d, activeSpace: targetId });
   }
@@ -201,7 +204,7 @@ function startVplayer(doc: CadDocument): CommandActionResult {
       },
       ...(docPatch ? { docPatch } : {}),
       expectText: true,
-      logs: [`VPLAYER: ${switchLog}Click the viewport whose layers you want to change.`],
+      logs: [historyLine('VPLAYER: {switched}Click the viewport whose layers you want to change.', { switched: switchLog })],
     };
   }
   return {
@@ -215,7 +218,7 @@ function startVplayer(doc: CadDocument): CommandActionResult {
     },
     ...(docPatch ? { docPatch } : {}),
     expectText: true,
-    logs: switchLog ? [`VPLAYER: ${switchLog}`] : undefined,
+    logs: switchLog ? [historyLine('VPLAYER: {switched}', { switched: switchLog })] : undefined,
   };
 }
 
@@ -233,7 +236,9 @@ export function tryStartSheetCommand(
         nextState: null,
         openDialog: 'layouts',
         dialogTab: 'page',
-        logs: [`PAGESETUP: Opened Page Setup${layout ? ` for sheet "${layout.name}"` : ''} (paper size, orientation, plot scale & title block).`],
+        logs: [layout
+          ? historyLine('PAGESETUP: Opened Page Setup for sheet "{name}" (paper size, orientation, plot scale & title block).', { name: layout.name })
+          : 'PAGESETUP: Opened Page Setup (paper size, orientation, plot scale & title block).'],
       };
     }
     case 'PUBLISH':
@@ -315,7 +320,7 @@ export function tryHandleSheetCommandPoint(
     const layout = doc.layouts.find((l) => l.id === layoutId);
     if (!layout) return { nextState: null, logs: ['MVIEW: The sheet no longer exists.'] };
     if (doc.activeSpace !== layout.id) {
-      return { nextState: state, logs: [`MVIEW: Switch back to sheet "${layout.name}" to place viewports (or press Esc).`] };
+      return { nextState: state, logs: [historyLine('MVIEW: Switch back to sheet "{name}" to place viewports (or press Esc).', { name: layout.name })] };
     }
     // The canvas sends the already-snapped point it showed in the ghost; typed x,y is taken exactly.
     const snapped = clampToSheet(pt, layout);
@@ -354,7 +359,10 @@ export function tryHandleSheetCommandPoint(
       }),
       pushUndo: true,
       logs: [
-        `MVIEW: Added viewport ${vpNumber} on "${layout.name}" (${rect.width}×${rect.height} mm at ${rect.x}, ${rect.y} · ${scaleLabel(scale)}). Click the next corner, or Esc/Enter to finish.`,
+        historyLine('MVIEW: Added viewport {number} on "{name}" ({width}×{height} mm at {x}, {y} · {scale}). Click the next corner, or Esc/Enter to finish.', {
+          number: vpNumber, name: layout.name, width: rect.width, height: rect.height, x: rect.x, y: rect.y,
+          scale: scale > 0 ? scaleLabel(scale) : historyPart('Fit'),
+        }),
         ...(overlap ? [overlap === 'title'
           ? 'MVIEW: Frame overlaps the title block. Undo or edit its position in Sheets.'
           : 'MVIEW: Frames overlap. Undo or edit their positions in Sheets.'] : []),
@@ -374,7 +382,7 @@ export function tryHandleSheetCommandPoint(
       }
     }
     if (idx < 0) return { nextState: state, logs: ['VPLAYER: That click is not inside a viewport — click inside one of the viewport frames.'] };
-    return { nextState: vplayerLayerState(doc, layout, idx, state), expectText: true, logs: [`VPLAYER: Viewport ${idx + 1} selected.`] };
+    return { nextState: vplayerLayerState(doc, layout, idx, state), expectText: true, logs: [historyLine('VPLAYER: Viewport {number} selected.', { number: idx + 1 })] };
   }
   return null;
 }
@@ -413,8 +421,13 @@ export function tryHandleSheetCommandInput(
     if (!trimmed || upper === 'DONE') {
       const back = sheetCommandCancelResult(state);
       if (back) return { nextState: null, docPatch: back.docPatch, logs: [back.log] };
-      const arrangedNote = (state.numbers?.[2] ?? 0) > 0 ? ', viewports arranged' : '';
-      return { nextState: null, logs: [`MVIEW: Done (${placed} viewport${placed === 1 ? '' : 's'} placed${arrangedNote} on "${layout.name}").`] };
+      const arranged = (state.numbers?.[2] ?? 0) > 0;
+      return {
+        nextState: null,
+        logs: [arranged
+          ? historyLineCount(placed, 'MVIEW: Done (1 viewport placed, viewports arranged on "{name}").', 'MVIEW: Done ({count} viewports placed, viewports arranged on "{name}").', { name: layout.name })
+          : historyLineCount(placed, 'MVIEW: Done (1 viewport placed on "{name}").', 'MVIEW: Done ({count} viewports placed on "{name}").', { name: layout.name })],
+      };
     }
     if (upper === 'DIALOG') {
       return { nextState: null, openDialog: 'layouts', dialogTab: 'sheets', logs: ['MVIEW: Opened Sheets & Viewports.'] };
@@ -429,7 +442,9 @@ export function tryHandleSheetCommandInput(
       if (!arranged) {
         return {
           nextState: state,
-          logs: [`MVIEW: No room to arrange around the ${lockedCount} locked viewport(s) — unlock them in Sheets › Viewports or move them first.`],
+          logs: [historyLineCount(lockedCount,
+            'MVIEW: No room to arrange around the 1 locked viewport — unlock it in Sheets › Viewports or move it first.',
+            'MVIEW: No room to arrange around the {count} locked viewports — unlock them in Sheets › Viewports or move them first.')],
         };
       }
       return {
@@ -438,7 +453,12 @@ export function tryHandleSheetCommandInput(
         docPatch: (d) => ({ ...d, layouts: d.layouts.map((l) => (l.id === layout.id ? { ...l, viewports: arranged } : l)) }),
         pushUndo: true,
         logs: [
-          `MVIEW: Arranged ${free.length} viewport(s) to fill the drawing area of "${layout.name}"${lockedCount > 0 ? ` (${lockedCount} locked viewport(s) left in place)` : ''}.`,
+          historyLineCount(free.length,
+            'MVIEW: Arranged 1 viewport to fill the drawing area of "{name}"{locked}.',
+            'MVIEW: Arranged {count} viewports to fill the drawing area of "{name}"{locked}.', {
+              name: layout.name,
+              locked: lockedCount > 0 ? historyCount(lockedCount, ' (1 locked viewport left in place)', ' ({count} locked viewports left in place)') : '',
+            }),
         ],
       };
     }
@@ -447,7 +467,7 @@ export function tryHandleSheetCommandInput(
       const scale = upper === 'FIT' ? 0 : scaleRaw;
       return {
         nextState: { ...state, numbers: [scale, placed, state.numbers?.[2] ?? 0], ...mviewPrompt(state.step, scale, placed) },
-        logs: [`MVIEW: New viewports will use scale ${scaleLabel(scale)}.`],
+        logs: [historyLine('MVIEW: New viewports will use scale {scale}.', { scale: scale > 0 ? scaleLabel(scale) : historyPart('Fit') })],
       };
     }
     const xy = parseXY(trimmed);
@@ -467,7 +487,7 @@ export function tryHandleSheetCommandInput(
     if (state.step === 0) {
       const idx = Math.floor(Number(trimmed)) - 1;
       if (!Number.isInteger(idx) || idx < 0 || idx >= viewports.length) {
-        return { nextState: state, logs: [`VPLAYER: Enter a viewport number from 1 to ${viewports.length}.`] };
+        return { nextState: state, logs: [historyLine('VPLAYER: Enter a viewport number from 1 to {count}.', { count: viewports.length })] };
       }
       return { nextState: vplayerLayerState(doc, layout, idx, state), expectText: true };
     }
@@ -485,18 +505,18 @@ export function tryHandleSheetCommandInput(
       colorRaw = '';
     }
     if (visRaw && !/^(HIDE|OFF|SHOW|ON|RESET|FREEZE|THAW)$/i.test(visRaw)) {
-      return { nextState: state, logs: [`VPLAYER: "${visRaw}" is not an option — use HIDE, SHOW or RESET (e.g. WALLS,,hide or WALLS,#ef4444,show).`] };
+      return { nextState: state, logs: [historyLine('VPLAYER: "{input}" is not an option — use HIDE, SHOW or RESET (e.g. WALLS,,hide or WALLS,#ef4444,show).', { input: visRaw })] };
     }
     if (/^FREEZE$/i.test(visRaw)) visRaw = 'HIDE';
     if (/^THAW$/i.test(visRaw)) visRaw = 'SHOW';
     if (colorRaw && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(colorRaw)) {
-      return { nextState: state, logs: [`VPLAYER: "${colorRaw}" is not a colour — use a hex colour like #ef4444 (e.g. WALLS,#ef4444), or HIDE / SHOW / RESET.`] };
+      return { nextState: state, logs: [historyLine('VPLAYER: "{input}" is not a colour — use a hex colour like #ef4444 (e.g. WALLS,#ef4444), or HIDE / SHOW / RESET.', { input: colorRaw })] };
     }
     const layer = doc.layers.find((l) => l.name.toLowerCase() === (layerRawIn ?? '').toLowerCase());
     if (!layer) {
       return {
         nextState: state,
-        logs: [`VPLAYER: No layer named "${layerRawIn ?? ''}". Layers: ${doc.layers.map((l) => l.name).join(', ')}.`],
+        logs: [historyLine('VPLAYER: No layer named "{name}". Layers: {layers}.', { name: layerRawIn ?? '', layers: doc.layers.map((l) => l.name).join(', ') })],
       };
     }
     const layerName = layer.name;
@@ -504,20 +524,24 @@ export function tryHandleSheetCommandInput(
     const visUp = (visRaw ?? '').toUpperCase();
     let hidden: boolean | null = null; // null = keep
     let colorPatch: string | null | undefined; // undefined = keep, null = clear
-    let what: string;
+    let what: HistoryText;
     if (visUp === 'RESET') {
       hidden = false;
       colorPatch = null;
-      what = `reset "${layerName}" to the normal layer look`;
+      what = historyPart('reset "{name}" to the normal layer look', { name: layerName });
     } else if (!colorRaw && !visUp) {
       // Bare layer name toggles visibility in this viewport only (the most common task).
       hidden = !isHiddenNow;
-      what = `${isHiddenNow ? 'showed' : 'hid'} "${layerName}"`;
+      what = isHiddenNow ? historyPart('showed "{name}"', { name: layerName }) : historyPart('hid "{name}"', { name: layerName });
     } else {
       if (visUp === 'HIDE' || visUp === 'OFF') hidden = true;
       if (visUp === 'SHOW' || visUp === 'ON') hidden = false;
       if (colorRaw) colorPatch = colorRaw;
-      what = `changed "${layerName}"${colorRaw ? ` to ${colorRaw}` : ''}${visUp ? ` (${visUp.toLowerCase()})` : ''}`;
+      what = historyPart('changed "{name}"{color}{visibility}', {
+        name: layerName,
+        color: colorRaw ? historyPart(' to {color}', { color: colorRaw }) : '',
+        visibility: visUp ? ` (${visUp.toLowerCase()})` : '',
+      });
     }
     const applyTo = (v: PaperViewport): PaperViewport => {
       let out = hidden === null ? v : setLayerHiddenInViewport(v, layerName, hidden);
@@ -546,7 +570,9 @@ export function tryHandleSheetCommandInput(
       docPatch: patch,
       pushUndo: true,
       expectText: true,
-      logs: [`VPLAYER: Viewport ${vpIndex + 1} on "${layout.name}": ${what}. Other viewports are unchanged. Type another layer or press Enter when done.`],
+      logs: [historyLine('VPLAYER: Viewport {number} on "{name}": {change}. Other viewports are unchanged. Type another layer or press Enter when done.', {
+        number: vpIndex + 1, name: layout.name, change: what,
+      })],
     };
   }
   return null;
@@ -573,6 +599,6 @@ export function sheetCommandCancelResult(state: ActiveCommandState): { docPatch:
   const space = marker.slice(MVIEW_RETURN_PREFIX.length);
   return {
     docPatch: (d) => ({ ...d, activeSpace: space === 'model' || d.layouts.some((l) => l.id === space) ? space : 'model' }),
-    log: `MVIEW cancelled — no viewport placed, back to ${space === 'model' ? 'Model Space' : 'the previous sheet'}.`,
+    log: space === 'model' ? 'MVIEW cancelled — no viewport placed, back to Model Space.' : 'MVIEW cancelled — no viewport placed, back to the previous sheet.',
   };
 }

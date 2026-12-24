@@ -30,6 +30,7 @@ import {
   inspectNestExport,
 } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
+import { NumberInput } from './NumberInput';
 import {
   camAddedHolesText, camBordersMovedLog, camBorderWarningText, camChooseDrillCycleText, camCompensationNoteText, camCutFileExportedText,
   camDoubleCompText, camDrilledText, camExactFitNote, camExportBlockedText, camFileKerfWidthText, camGcodeBlockedText,
@@ -977,15 +978,15 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 </label>
                 <label style={field}>
                   {tr('Kerf', 'Snitbredde')} ({units})
-                  <input
+                  <NumberInput
                     style={control}
-                    type="number"
                     step={kerfStep}
                     min={0}
                     value={kerfW}
                     disabled={cutter !== 'custom'}
                     title={cutter === 'tool' ? tr('For a router the kerf is the bit diameter — change the bit in step 4.', 'Ved fræsning er snitbredden værktøjets diameter. Skift værktøj i trin 4.') : undefined}
                     onChange={(e) => setCustomKerf(Number(e.target.value))}
+                    onDraftChange={(t) => t.trim() === '' && setCustomKerf(0)}
                   />
                 </label>
               </div>
@@ -1042,17 +1043,17 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                   <label htmlFor="cam-cut-depth" title={`${tr('To cut through: material thickness + about', 'Ved gennemskæring: materialetykkelse plus ca.')} ${camGcodeUnit === 'in' ? tr('0.01 in', '0,01 in') : tr('0.3 mm', '0,3 mm')}`}>
                     {tr('Cut depth', 'Skæredybde')} ({camGcodeUnit})
                   </label>
-                  <input id="cam-cut-depth" ref={cutDepthInputRef} style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth}
+                  <NumberInput id="cam-cut-depth" ref={cutDepthInputRef} style={control} min={0} step={camGcodeUnit === 'in' ? '0.025' : '0.5'} value={cutDepth}
                     aria-invalid={Boolean(cutDepthError)} aria-describedby={cutDepthError ? 'cam-cut-depth-error' : undefined}
-                    onChange={(e) => setCutDepth(Number(e.target.value))} />
+                    onChange={(e) => setCutDepth(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setCutDepth(0)} />
                   {cutDepthError && <p id="cam-cut-depth-error" style={{ ...hint, color: 'var(--amber)' }}>{cutDepthError}</p>}
                 </div>
-                <label style={field}>{tr('Depth per pass', 'Dybde pr. gennemløb')} ({camGcodeUnit})<input style={control} type="number" min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} /></label>
-                <label style={field}>{tr('Feed F', 'Fremføring F')} ({camGcodeUnit}/min)<input style={control} type="number" min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} /></label>
-                <label style={field}>{tr('Spindle S (rpm)', 'Spindel S (omdr./min.)')}<input style={control} type="number" min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} /></label>
+                <label style={field}>{tr('Depth per pass', 'Dybde pr. gennemløb')} ({camGcodeUnit})<NumberInput style={control} min={0} step={camGcodeUnit === 'in' ? '0.01' : '0.25'} value={stepDown} onChange={(e) => setStepDown(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setStepDown(0)} /></label>
+                <label style={field}>{tr('Feed F', 'Fremføring F')} ({camGcodeUnit}/min)<NumberInput style={control} min={1} step={camGcodeUnit === 'in' ? '5' : '50'} value={feedRate} onChange={(e) => setFeedRate(Number(e.target.value))} onDraftChange={(t) => t.trim() === '' && setFeedRate(0)} /></label>
+                <label style={field}>{tr('Spindle S (rpm)', 'Spindel S (omdr./min.)')}<NumberInput style={control} min={0} step={500} value={spindleRpm} data-testid="cam-spindle" onChange={(e) => setSpindleRpm(Math.max(0, Number(e.target.value) || 0))} onDraftChange={(t) => t.trim() === '' && setSpindleRpm(0)} /></label>
                 <label style={field}>
                   {tr('Holding tabs per part', 'Holdetappe pr. emne')}
-                  <input style={control} type="number" min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} />
+                  <NumberInput style={control} min={0} max={16} step={1} value={holdingTabs} onChange={(e) => setHoldingTabs(Math.min(16, Math.max(0, Math.floor(Number(e.target.value) || 0))))} onDraftChange={(t) => t.trim() === '' && setHoldingTabs(0)} />
                 </label>
               </div>
               <p style={hint}>
