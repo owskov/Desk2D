@@ -42,6 +42,7 @@ import {
   CadEntity,
   CadUnit,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   entityBBox,
@@ -2804,7 +2805,6 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 /** Result of a DXF import, with statistics for the import log. */
 export interface DxfParseStats {
   doc: CadDocument;
-  sourceLayerCount: number;
   skippedCount: number;
   skippedTypes: string[];
   /** What reading replaced with something Desk2D has (linetypes, hatch patterns, solid fills, meshes). */
@@ -3947,9 +3947,9 @@ function* parseDxfCore(
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;
   }
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
   return {
     doc,
-    sourceLayerCount: sourceLayerNames.size,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,
