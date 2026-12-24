@@ -1,5 +1,6 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import type {
   DwgArcEntity,
   DwgBlockRecordTableEntry,
@@ -1941,11 +1942,14 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
   if (metaMap.size === 0) return;
   // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
   for (const meta of metaMap.values()) {
-    if (typeof meta.layoutName !== 'string' || !Array.isArray(meta.layoutViewports)) continue;
+    if (typeof meta.layoutName !== 'string') continue;
     // The file stores the layout name escaped (non-ASCII as U+ escapes), like the layout record itself.
     const want = decodeDxfSymbolName(meta.layoutName).trim().toUpperCase();
     const layout = doc.layouts?.find((l) => l.name.trim().toUpperCase() === want);
-    if (!layout || layout.viewports?.length) continue;
+    if (!layout) continue;
+    // Page Setup fields (title block on/off, title, drawing number …).
+    applySheetFieldsFromFile(layout, meta.sheet);
+    if (!Array.isArray(meta.layoutViewports) || layout.viewports?.length) continue;
     // Only well-formed viewports (a malformed payload must not reach the renderer).
     const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
     const vps = (meta.layoutViewports as unknown[])
@@ -2613,6 +2617,7 @@ function convertDwgDatabase(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
+      autoTitle: doc.name,
       // No demo title-block text on imported sheets (the user fills in their own).
       author: '',
       drawingNumber: '',
@@ -2961,6 +2966,8 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateHorizDirMap,
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
+  // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
+  restoreFileTitleBlocks(doc);
   applyOffLayerColors(doc, libredwg, dwgPtr);
   applyLayerExactColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
