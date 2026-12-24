@@ -8,6 +8,8 @@ import { smartDimHistoryLine, smartDimPrompt } from './smartDimDisplay';
 import { scriptHistoryLine } from './scriptConsoleText';
 import { engraveHistoryLine } from '../cam/engraveStudioText';
 import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
+import { historyRestLine, openedDetails } from './historyRestText';
+import { catalogPrompt } from './commandPromptText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -229,10 +231,18 @@ function pickStepHistoryLine(line: string, lang: AppLanguage): string | null {
   return null;
 }
 
-export function commandPrompt(
-  { prompt, promptDa, name, options }: { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] },
-  lang: AppLanguage,
-): string {
+type PromptState = { prompt: string; promptDa?: string; name?: string; options?: readonly CommandChoice[] };
+
+/**
+ * The prompt of the active command step in the UI language. The texts written for Danish, Turkish and Chinese
+ * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
+ */
+export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  const shown = builtInPrompt(state, lang);
+  return shown === state.prompt ? catalogPrompt(state.prompt, lang) ?? shown : shown;
+}
+
+function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
   const roomTag = roomTagText(prompt, lang);
   if (roomTag) return roomTag;
@@ -485,7 +495,7 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
     (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
     ['count', 'entities']],
-  [/^ERASE: Deleted (\d+) object\(s\)\. \(Type OOPS to restore\.\)$/,
+  [/^ERASE: Deleted (\d+) object(?:s|\(s\))?\. \(Type OOPS to restore\.\)$/,
     (m) => (m[1] === '1' ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)'), ['count']],
   [/^GROUP: Grouped (\d+) objects\.$/, 'GROUP: Grouped {count} objects.', ['count']],
   [/^UNGROUP: Ungrouped (\d+) group\(s\)\.$/,
@@ -708,7 +718,7 @@ function inCatalog(key: string): boolean {
 export function catalogHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (CATALOG_HISTORY_LINES.has(line)) return trUi(line, lang, 'log');
-  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang);
+  return fillCatalogTemplate(line, CATALOG_HISTORY_TEMPLATES, lang) ?? runnerResultLine(line, lang) ?? historyRestLine(line, lang);
 }
 
 const LANGUAGE_SWITCHED = /^UI language switched to (.+) \(international CAD commands remain active\)\.$/;
@@ -735,20 +745,6 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (pdfClip !== null) return pdfClip;
   const switched = languageSwitchedHistoryLine(line, lang);
   if (switched) return switched;
-  const picked = pickStepHistoryLine(line, lang);
-  if (picked) return picked;
-  const pline = /^PLINE (created|closed) \((\d+) vertices\)\.$/.exec(line);
-  if (pline) {
-    return trFmt(pline[1] === 'created' ? 'PLINE created ({count} vertices).' : 'PLINE closed ({count} vertices).',
-      { count: pline[2] }, lang, 'tekstfejl');
-  }
-  const erased = /^ERASE: Deleted (\d+) object(?:s|\(s\))?\. \(Type OOPS to restore\.\)$/.exec(line);
-  if (erased) {
-    const n = Number(erased[1]);
-    return trFmt(n === 1 ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)',
-      { count: n }, lang, 'tekstfejl');
-  }
-  if (line === 'ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.') return trUi(line, lang, 'tekstfejl');
   const laserClean = laserCleanHistoryLine(line, lang);
   if (laserClean) return laserClean;
   const findBlocks = findBlocksText(line, lang);
@@ -782,17 +778,40 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   }
   const undo = undoRedoHistoryLine(line, lang);
   if (undo) return undo;
-  if (lang === 'da') return danishHistoryLine(line);
-  // #252: the "Opened" line after a drawing opens. Bracketed import details (version, blocks) are not translated yet.
+  if (lang === 'da') {
+    const da = danishHistoryLine(line);
+    return da !== line ? da : tekstfejlHistoryLine(line, lang) ?? line;
+  }
+  // #252: the "Opened" line after a drawing opens; #308: with its bracketed import details (version, blocks …).
   const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
   if (opened) {
     return trFmt('Opened {file} ({count} entities, {layers} layers){details}.',
-      { file: opened[1], count: opened[2], layers: opened[3], details: opened[4] }, lang);
+      { file: opened[1], count: opened[2], layers: opened[3], details: openedDetails(opened[4], lang) }, lang);
   }
   const dim = /^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/.exec(line);
   if (dim) return trFmt(dim[2] ? '{cmd} created (associative).' : '{cmd} created.', { cmd: dim[1] }, lang);
   if (line === 'Nothing to undo.' || line === 'Nothing to redo.' || line === 'Zoomed to Extents.') return trUi(line, lang);
-  return line;
+  return tekstfejlHistoryLine(line, lang) ?? line;
+}
+
+// Lines translated since #327 (tekstfejl-samlekort). They come after the older translations, so a line the history
+// already showed in the UI language keeps its wording (#284, #290, #308, bank-f-033-02); these cover the rest.
+function tekstfejlHistoryLine(line: string, lang: AppLanguage): string | null {
+  const picked = pickStepHistoryLine(line, lang);
+  if (picked) return picked;
+  const pline = /^PLINE (created|closed) \((\d+) vertices\)\.$/.exec(line);
+  if (pline) {
+    return trFmt(pline[1] === 'created' ? 'PLINE created ({count} vertices).' : 'PLINE closed ({count} vertices).',
+      { count: pline[2] }, lang, 'tekstfejl');
+  }
+  const erased = /^ERASE: Deleted (\d+) object(?:s|\(s\))?\. \(Type OOPS to restore\.\)$/.exec(line);
+  if (erased) {
+    const n = Number(erased[1]);
+    return trFmt(n === 1 ? 'ERASE: Deleted 1 object. (Type OOPS to restore.)' : 'ERASE: Deleted {count} objects. (Type OOPS to restore.)',
+      { count: n }, lang, 'tekstfejl');
+  }
+  if (line === 'ERASE: Erasing objects on a layout sheet is not supported yet — edit the drawing in the Model tab.') return trUi(line, lang, 'tekstfejl');
+  return null;
 }
 
 // "PURGE: <result>" logged by PURGE and the Purge panel. The command word stays; the result is the catalog text.
@@ -1109,15 +1128,9 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('Unknown command "')) return line.replace(/^Unknown command (".*")\. Type HELP for all (?:155\+ )?commands\.$/,
     'Ukendt kommando $1. Skriv HELP for at se alle kommandoer.');
   if (line.startsWith('Opened "')) return line.replace(/^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/,
-    (_, file, count, layers, details: string) => {
+    (_, file, count, layers, details: string) =>
       // DWG details read "[AC1015, 2 blocks]"; DXF details start with the count: "[1 blocks, 3 skipped unsupported (…)]".
-      const info = details.replace(/(, |\[)(\d+) blocks?\b/g, (_, lead, n) => `${lead}${n} ${n === '1' ? 'blok' : 'blokke'}`)
-        .replace(' paper space', ' i papirrum')
-        .replace(/(\d+) skipped unsupported \(/, (_, n) => `${n} ${n === '1' ? 'ikke-understøttet objekt' : 'ikke-understøttede objekter'} sprunget over (`)
-        .replace(' skipped non-2D/proxy', ' ikke-2D- eller proxyobjekter sprunget over')
-        .replace('partial recovery error ', 'delvis gendannelse med fejlkode ');
-      return `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${info}.`;
-    });
+      `Åbnede ${file} (${count} ${count === '1' ? 'objekt' : 'objekter'}, ${layers} lag i filen)${openedDetails(details, 'da')}.`);
   if (/^AI Assistant updated drawing \([^)]+\)\.$/.test(line)) return 'AI-assistenten opdaterede tegningen.';
   if (/^(RECTANG|CIRCLE) created \(.+\)\.$/.test(line)) return line.replace(' created ', ' oprettet ');
   if (line.startsWith('PLINE ')) return line

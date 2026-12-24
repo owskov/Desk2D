@@ -101,10 +101,11 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
     expect(commandOptionLabel('Center', 'TEXT', 'de')).toBe(trUi('Center', 'de', 'option'));
   });
 
-  it('leaves English, Danish and the other languages unchanged', () => {
+  it('leaves English unchanged and the other languages on their catalog keys', () => {
     const prompt = 'FILLET (R=25) Select second line or arc:';
     expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
-    expect(commandPrompt({ prompt }, 'de')).toBe(prompt);
+    // F9 (bank-f-033-02): the other languages show the prompt from its prompt.* catalog key; only da/tr/zh fill live templates.
+    expect(commandPrompt({ prompt }, 'de')).toBe('FILLET (R=25) Zweite Linie oder zweiten Bogen wählen:');
     // Since #297 the result line itself comes from the catalog in every language; only the live texts stay da/tr/zh.
     expect(commandHistoryLine('FILLET: Applied radius 25.', 'de')).toBe('FILLET: Radius 25 angewendet.');
     expect(liveCommandText(prompt, 'de', 'prompt')).toBeNull();
