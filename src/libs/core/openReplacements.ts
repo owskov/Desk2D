@@ -6,10 +6,13 @@ import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue 
 // polygon meshes become polylines through their vertices. A file Desk2D wrote itself has none of these.
 
 export interface OpenReplacements {
-  /** Source linetype name (upper case) → the Desk2D linetype it became, with how many layers and objects used it. */
-  linetypes: Record<string, { to: string; layers: number; objects: number }>;
+  /**
+   * Source linetype name (upper case, as DXF names do not depend on case) → the Desk2D linetype it became, with how
+   * many layers and objects used it. `name` is the spelling the file used first, which the line shows.
+   */
+  linetypes: Record<string, { to: string; layers: number; objects: number; name?: string }>;
   /** Source hatch pattern name (upper case) → the Desk2D pattern it became, with how many hatches used it. */
-  hatchPatterns: Record<string, { to: string; count: number }>;
+  hatchPatterns: Record<string, { to: string; count: number; name?: string }>;
   /** SOLID, TRACE and 3DFACE objects read as solid-filled hatches, per source type. */
   solidFills: Record<string, number>;
   /** Polyface and polygon meshes read as polylines. */
@@ -23,7 +26,7 @@ export function noteLinetype(r: OpenReplacements | undefined, raw: string | unde
   if (!r || !raw) return;
   const u = raw.trim().toUpperCase();
   if (!u || u === mapped || u === 'BYLAYER' || u === 'BYBLOCK') return;
-  const entry = (r.linetypes[u] ??= { to: mapped, layers: 0, objects: 0 });
+  const entry = (r.linetypes[u] ??= { to: mapped, layers: 0, objects: 0, name: raw.trim() });
   if (onLayer) entry.layers++;
   else entry.objects++;
 }
@@ -36,7 +39,7 @@ export function noteHatchPattern(r: OpenReplacements | undefined, raw: string | 
   if (!r || !raw || mapped === 'SOLID') return;
   const u = raw.trim().toUpperCase();
   if (!u || u === mapped) return;
-  (r.hatchPatterns[u] ??= { to: mapped, count: 0 }).count++;
+  (r.hatchPatterns[u] ??= { to: mapped, count: 0, name: raw.trim() }).count++;
 }
 
 export function noteSolidFill(r: OpenReplacements | undefined, type: string): void {
@@ -48,20 +51,20 @@ export function hasOpenReplacements(r: OpenReplacements | undefined | null): r i
     || Object.keys(r.solidFills).length > 0);
 }
 
-/** At most this many source names per target; the rest is "+N more". */
+/** At most this many source names per target; the rest is "+N more" (never "+1 more": one more name is as short). */
 const MAX_NAMES = 4;
 
 function names(list: readonly string[]): HistoryValue {
-  if (list.length <= MAX_NAMES) return list.join(', ');
+  if (list.length <= MAX_NAMES + 1) return list.join(', ');
   return historyPart('{names} +{count} more', { names: list.slice(0, MAX_NAMES).join(', '), count: list.length - MAX_NAMES });
 }
 
 /** Group "source → target" by target, the target with the most uses first. */
-function byTarget<T extends { to: string }>(entries: Record<string, T>, uses: (e: T) => number) {
+function byTarget<T extends { to: string; name?: string }>(entries: Record<string, T>, uses: (e: T) => number) {
   const groups = new Map<string, { names: string[]; total: number; items: T[] }>();
-  for (const [name, e] of Object.entries(entries)) {
+  for (const [key, e] of Object.entries(entries)) {
     const g = groups.get(e.to) ?? { names: [], total: 0, items: [] };
-    g.names.push(name);
+    g.names.push(e.name || key);
     g.total += uses(e);
     g.items.push(e);
     groups.set(e.to, g);

@@ -5845,7 +5845,7 @@
   "cmd.history::FLATTEN: Reset Z=0 on {objects}{blocks}.": "FLATTEN: Satte Z=0 på {objects}{blocks}.",
   "cmd.history::1 object": "1 objekt",
   "cmd.history::{count} objects": "{count} objekter",
-  "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Erstattet ved indlæsning af \"{file}\": {list}. Gem skriver dem sådan.",
+  "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Erstattet ved indlæsning af \"{file}\": {list}. Når du gemmer, skrives de sådan.",
   "cmd.history::Replaced when reading: {list}": "Erstattet ved indlæsning: {list}",
   "cmd.history::linetype {list}": "stregtype {list}",
   "cmd.history::linetypes {list}": "stregtyper {list}",

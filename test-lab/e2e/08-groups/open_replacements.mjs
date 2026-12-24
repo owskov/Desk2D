@@ -1,6 +1,6 @@
 // dxf-besked-erstattet-01: opening a DXF or DWG says in one line what reading it replaced (linetypes Desk2D does not
 // have, SOLID/TRACE/3DFACE as solid-fill hatches, polyface meshes, hatch patterns), in the UI language, without a dialog,
-// and says nothing for a file where nothing was replaced. XATTACH, the sheet set, Split Parts and opening several files at once say it too.
+// and says nothing for a file where nothing was replaced. XATTACH, pasting DXF text, the sheet set, Split Parts and opening several files at once say it too.
 // All files are synthetic.
 import { selectLanguage } from '../select-language.mjs';
 
@@ -25,12 +25,12 @@ const file = (name, text) => ({ name, mimeType: 'application/dxf', buffer: Buffe
 const SITE_EN = 'Replaced when reading "site.dxf": linetypes GAS_LINE → CONTINUOUS (1 layer); ACAD_ISO02W100 → DASHED (1 object);'
   + ' 1 SOLID object → solid-fill hatch. Save writes them this way.';
 const SITE_DA = 'Erstattet ved indlæsning af "site.dxf": stregtyper GAS_LINE → CONTINUOUS (1 lag); ACAD_ISO02W100 → DASHED (1 objekt);'
-  + ' 1 SOLID-objekt → udfyldt skravering. Gem skriver dem sådan.';
+  + ' 1 SOLID-objekt → udfyldt skravering. Når du gemmer, skrives de sådan.';
 
 export default {
   id: 'open_replacements',
-  title: 'Opening a DXF says in one line what was replaced, in the UI language; nothing for a clean file; XATTACH, Sheet Set and Split Parts too',
-  commands: ['OPEN', 'XATTACH', 'SHEETSET', 'SPLITPARTS'],
+  title: 'Opening a DXF says in one line what was replaced, in the UI language; nothing for a clean file; XATTACH, paste, Sheet Set and Split Parts too',
+  commands: ['OPEN', 'XATTACH', 'PASTECLIP', 'SHEETSET', 'SPLITPARTS'],
   async run(ctx) {
     const { assert, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
@@ -100,6 +100,21 @@ export default {
         assert(lines[at - 1] === SITE_EN, `XATTACH must say what was replaced, before its prompt: ${JSON.stringify(lines.slice(-3))}`);
         await page.keyboard.press('Escape');
         return lines[at - 1];
+      });
+
+      await recordStep('Paste the DXF text', 'Ctrl+V on the canvas with DXF text copied in another program', 'Paste says it too', async () => {
+        // Browser events only: never the Windows clipboard. Ctrl+V lets the page take the paste event that follows.
+        await page.evaluate((text) => {
+          document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', ctrlKey: true, bubbles: true, cancelable: true }));
+          const dt = new DataTransfer();
+          dt.setData('text/plain', text);
+          document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        }, SITE);
+        const pasteEn = 'Replaced when reading: linetypes GAS_LINE → CONTINUOUS (1 layer); ACAD_ISO02W100 → DASHED (1 object); 1 SOLID object → solid-fill hatch';
+        await waitLine(pasteEn);
+        const notice = page.getByTestId('file-notice');
+        if (await notice.isVisible()) await notice.getByRole('button', { name: 'OK' }).click();
+        return pasteEn;
       });
 
       await recordStep('Add the DXF to a sheet set', 'Output > Sheet Set > Add more drawings', 'The sheet set says it too', async () => {

@@ -5,7 +5,7 @@ import { parseDxfBytesWithStats, parseDxfWithStats, writeDxf } from '@dxf/index'
 import { parseDwg } from '@dwg/index';
 import { commandHistoryLine } from './commandDisplay';
 import { APP_LANGUAGES, loadAppLanguage } from './i18n';
-import { emptyOpenReplacements, openReplacementsLine, openReplacementsWarning } from './openReplacements';
+import { emptyOpenReplacements, noteHatchPattern, noteLinetype, openReplacementsLine, openReplacementsWarning } from './openReplacements';
 import { parseExternalCadFileForNesting } from '../../components/nestingFileLoader';
 
 const pairs = (...items: (string | number)[]) => items.map(String).join('\n') + '\n';
@@ -51,7 +51,7 @@ const corpus = (path: string) => new Uint8Array(readFileSync(`test-lab/corpus/pu
 describe('what reading a DXF replaced (dxf-besked-erstattet-01)', () => {
   it('counts each replaced linetype, solid fill, mesh and hatch pattern of a DXF', () => {
     const { replaced, doc } = parseDxfWithStats(SYNTHETIC, 'site.dxf');
-    expect(replaced).toEqual({
+    expect(replaced).toMatchObject({
       linetypes: {
         GAS_LINE: { to: 'CONTINUOUS', layers: 1, objects: 0 },
         ZIGZAG: { to: 'CONTINUOUS', layers: 0, objects: 1 },
@@ -73,7 +73,7 @@ describe('what reading a DXF replaced (dxf-besked-erstattet-01)', () => {
       + ' Save writes them this way.');
     expect(commandHistoryLine(line!, 'da')).toBe('Erstattet ved indlæsning af "site.dxf": stregtyper GAS_LINE, ZIGZAG → CONTINUOUS (1 lag, 1 objekt);'
       + ' ACAD_ISO02W100 → DASHED (2 objekter); 2 SOLID/3DFACE-objekter → udfyldte skraveringer; 1 3D-net → polylinje;'
-      + ' skraveringsmønster ANGLE → ANSI31 (1 skravering). Gem skriver dem sådan.');
+      + ' skraveringsmønster ANGLE → ANSI31 (1 skravering). Når du gemmer, skrives de sådan.');
   });
 
   it('is translated in all 13 languages', async () => {
@@ -116,13 +116,27 @@ describe('what reading a DXF replaced (dxf-besked-erstattet-01)', () => {
     expect(openReplacementsLine('x.dxf', r)).toBe('Replaced when reading "x.dxf": linetypes A1, B2, C3, D4 +2 more → CONTINUOUS (6 objects). Save writes them this way.');
     expect(commandHistoryLine(openReplacementsLine('x.dxf', r)!, 'da')).toContain('A1, B2, C3, D4 og 2 til → CONTINUOUS (6 objekter)');
   });
+
+  it('names a fifth name instead of "+1 more"', () => {
+    const r = emptyOpenReplacements();
+    for (const n of ['A1', 'B2', 'C3', 'D4', 'E5']) r.hatchPatterns[n] = { to: 'ANSI31', count: 1 };
+    expect(openReplacementsLine('x.dxf', r)).toBe('Replaced when reading "x.dxf": hatch patterns A1, B2, C3, D4, E5 → ANSI31 (5 hatches). Save writes them this way.');
+  });
+
+  it('shows a name as the file spells it, and counts other spellings with it', () => {
+    const r = emptyOpenReplacements();
+    noteLinetype(r, '1mm Dash', 'DASHED', true);
+    noteLinetype(r, '1MM DASH', 'DASHED');
+    noteHatchPattern(r, 'ar-parq1', 'ANSI31');
+    expect(openReplacementsLine('x.dxf', r)).toBe('Replaced when reading "x.dxf": linetype 1mm Dash → DASHED (1 layer, 1 object); hatch pattern ar-parq1 → ANSI31 (1 hatch). Save writes them this way.');
+  });
 });
 
 describe('what reading a DWG replaced (dxf-besked-erstattet-01)', () => {
   it('reads ACAD_ISO02W100 as DASHED from a DWG, as from the same drawing in DXF, and counts the same replacements', async () => {
     const dwg = await parseDwg(corpus('dwg/r2018-ac1032-sample.dwg'), 'r2018.dwg');
     const dxf = parseDxfBytesWithStats(corpus('dxf-binary/r2018-ac1032-binary.dxf'), 'r2018.dxf');
-    expect(dwg.replaced?.linetypes.ACAD_ISO02W100).toEqual({ to: 'DASHED', layers: 1, objects: 8 });
+    expect(dwg.replaced?.linetypes.ACAD_ISO02W100).toMatchObject({ to: 'DASHED', layers: 1, objects: 8 });
     expect(dwg.replaced?.linetypes).toEqual(dxf.replaced.linetypes);
     expect(dwg.replaced?.hatchPatterns).toEqual(dxf.replaced.hatchPatterns);
     expect(dwg.replaced?.solidFills).toEqual(dxf.replaced.solidFills);
@@ -144,13 +158,13 @@ const FACIT: Record<string, string | null> = {
   'dxf-binary/r12-ac1009-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 334 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
   'dxf/r2004-ac1018-example.dxf': '3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
   'dxf/r2018-ac1032-uncommon.dxf': '1 SOLID object → solid-fill hatch; 2 3D meshes → polylines',
-  'dxf/r2018-ac1032-wipeout-door.dxf': 'linetype 1MM DASH → DASHED (3 objects)',
-  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0 +1 more → ANSI31 (5 hatches)',
+  'dxf/r2018-ac1032-wipeout-door.dxf': 'linetype 1mm DASH → DASHED (3 objects)',
+  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
   'regressions/ai-plan-ezdxf-dstyle-mm.dxf': '1 SOLID object → solid-fill hatch',
   'dwg/r11-ac1009-entities-2d.dwg': '2 SOLID/TRACE objects → solid-fill hatches',
   'dwg/r13-ac1012-example.dwg': '4 SOLID/3DFACE objects → solid-fill hatches',
   'dwg/r2000-ac1015-example.dwg': '3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)',
-  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0 +1 more → ANSI31 (5 hatches)',
+  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
   'dxf/r2000-ac1015-apartment.dxf': null,
   'dxf/r2013-ac1027-flange.dxf': null,
   'dxf/r2013-ac1027-nested-block-dims.dxf': null,
