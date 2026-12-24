@@ -38,7 +38,7 @@
   "param::SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):": "SKETCHDIM: Klik op de lijn, polylijnzijde, cirkel of boog die een maat moet krijgen (Esc stopt):",
   "param::SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:": "SKETCHDIM: Klik op de zijde of boog van de geselecteerde polylijn die een maat moet krijgen:",
   "param::SKETCHDIM: Click where the diameter dimension goes, or choose Radius:": "SKETCHDIM: Klik waar de diametermaat moet komen, of kies Straal:",
-  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:": "SKETCHDIM: Klik waar de maatlijn moet komen ({orient}), of kies Uitgelijnd, Horizontaal of Verticaal. Klik op een tweede lijn voor een hoek:",
+  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:": "SKETCHDIM: Klik waar de maatlijn moet komen ({orient}), of op een tweede lijn voor een hoek:",
   "param::SKETCHDIM: Click where the radius dimension goes, or choose Diameter:": "SKETCHDIM: Klik waar de maat voor de straal moet komen, of kies Diameter:",
   "param::SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:": "SKETCHDIM: Beweeg de muis in de hoek die een maat moet krijgen en klik om hem te plaatsen:",
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Schetsmaten werken op lijnen, polylijnen, cirkels en bogen. Klik op een van die objecten.",

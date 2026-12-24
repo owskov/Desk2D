@@ -38,7 +38,7 @@
   "param::SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):": "SKETCHDIM: Klicken Sie auf die Linie, Polylinienkante, den Kreis oder Bogen, die bemaßt werden soll (Esc beendet):",
   "param::SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:": "SKETCHDIM: Klicken Sie auf die Kante oder den Bogen der gewählten Polylinie, die bemaßt werden soll:",
   "param::SKETCHDIM: Click where the diameter dimension goes, or choose Radius:": "SKETCHDIM: Klicken Sie dorthin, wo das Durchmessermaß liegen soll, oder wählen Sie Radius:",
-  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:": "SKETCHDIM: Klicken Sie dorthin, wo die Maßlinie liegen soll ({orient}), oder wählen Sie Ausgerichtet, Horizontal oder Vertikal. Klicken Sie auf eine zweite Linie für einen Winkel:",
+  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:": "SKETCHDIM: Klicken Sie, wo die Maßlinie liegen soll ({orient}), oder auf eine zweite Linie für einen Winkel:",
   "param::SKETCHDIM: Click where the radius dimension goes, or choose Diameter:": "SKETCHDIM: Klicken Sie dorthin, wo das Radiusmaß liegen soll, oder wählen Sie Durchmesser:",
   "param::SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:": "SKETCHDIM: Bewegen Sie die Maus in den Winkel, der bemaßt werden soll, und klicken Sie, um ihn zu platzieren:",
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Skizzenmaße funktionieren an Linien, Polylinien, Kreisen und Bögen. Klicken Sie auf eines davon.",

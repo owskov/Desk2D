@@ -611,6 +611,75 @@ export default {
         return 'Ø30 → Ø36 and 120° → 100° in the dimension; Undo one step';
       });
 
+      await recordStep('Sketch Dim', 'Command line in all 13 languages at 1280 px', 'Every step fits on one row (User Test R1 bug 1)', async () => {
+        const langs = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
+        const lp = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
+        const problems = [];
+        try {
+          let p = lp.page;
+          const canvasH = async () => (await p.getByTestId('cad-scene-canvas').boundingBox()).height;
+          const at = async (x, y) => {
+            await waitForMeasuredCanvas(p);
+            const pos = await worldToPagePoint(p, x, y);
+            await p.mouse.move(pos.x, pos.y, { steps: 3 });
+            await waitRaf(p);
+            await p.mouse.click(pos.x, pos.y);
+            await waitRaf(p);
+          };
+          const mode = async () => (await p.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).activeCommand?.mode ?? null;
+          for (const lang of langs) {
+            // A fresh tab per language (same profile, so Preview stays on), the language set before the app loads.
+            await p.close();
+            p = await lp.context.newPage();
+            await p.addInitScript((l) => { try { localStorage.setItem('desk2d_ui_language_v1', l); } catch { /* ignore */ } }, lang);
+            await p.goto(ctx.baseUrl + '/', { waitUntil: 'load' });
+            await p.waitForFunction(() => Boolean(window.__DESK2D_TEST__?.getStateSummary), null, { timeout: 15000 });
+            await ctx.startBlankViaRibbon(p);
+            for (const input of ['ZOOM', 'W', '-20,-40', '160,60', 'LINE', '0,0', '50,0']) await submitCli(p, input);
+            await p.keyboard.press('Escape');
+            for (const input of ['LINE', '60,-10', '90,30']) await submitCli(p, input);
+            await p.keyboard.press('Escape');
+            for (const input of ['CIRCLE', '140,0', '10']) await submitCli(p, input);
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await submitCli(p, 'SKETCHDIM');
+            const base = await canvasH();
+            const check = async (label) => {
+              const h = await canvasH();
+              const prompt = (await p.getByTestId('cli-prompt').innerText()).trim();
+              if (Math.abs(h - base) > 1) problems.push(`${lang} ${label}: canvas ${base}→${h}px, prompt "${prompt}"`);
+            };
+            if ((await mode()) !== 'PICK') { problems.push(`${lang}: SKETCHDIM did not start`); continue; }
+            await at(25, 0);
+            await check('length placement');
+            await at(25, 12);
+            await check('length value');
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await at(25, 0);
+            await at(75, 10);
+            await check('angle placement');
+            await at(55, 8);
+            await check('angle value');
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await at(150, 0);
+            await check('diameter placement');
+            await at(156, 14);
+            await check('diameter value');
+            await p.keyboard.press('Escape');
+            await waitRaf(p);
+            await check('pick');
+            await p.keyboard.press('Escape');
+          }
+          assert(!lp.guards.telemetry.pageErrors.length, 'Page errors (languages)');
+        } finally {
+          await lp.context.close();
+        }
+        assert(problems.length === 0, 'The command line must not wrap:\n' + problems.join('\n'));
+        return `${langs.length} languages × 7 steps fit on one command-line row at 1280 px`;
+      });
+
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,
         `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
       return 'SKETCHDIM mouse-first workflow';

@@ -686,7 +686,7 @@
   "param::SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):": "SKETCHDIM：单击要标注的直线、多段线边、圆或圆弧（按 Esc 结束）：",
   "param::SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:": "SKETCHDIM：单击所选多段线中要标注的边或圆弧：",
   "param::SKETCHDIM: Click where the diameter dimension goes, or choose Radius:": "SKETCHDIM：单击直径尺寸的位置，或选择“半径”：",
-  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:": "SKETCHDIM：单击尺寸线的位置（{orient}），或选择“对齐”“水平”或“竖直”。单击第二条直线可标注角度：",
+  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:": "SKETCHDIM：单击尺寸线的位置（{orient}），或单击第二条直线标注角度：",
   "param::SKETCHDIM: Click where the radius dimension goes, or choose Diameter:": "SKETCHDIM：单击半径尺寸的位置，或选择“直径”：",
   "param::SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:": "SKETCHDIM：将鼠标移入要标注的角度，然后单击放置：",
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM：草图尺寸适用于直线、多段线、圆和圆弧。请单击其中之一。",

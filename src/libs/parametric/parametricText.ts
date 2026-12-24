@@ -224,8 +224,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     sdLocked: 'The object is on a locked layer. Unlock the layer and try again.',
     sdPick: 'SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):',
     sdPickInSelection: 'SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:',
-    sdPlace:
-      'SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:',
+    sdPlace: 'SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:',
     sdPlaceRadius: 'SKETCHDIM: Click where the radius dimension goes, or choose Diameter:',
     sdPlaceDiameter: 'SKETCHDIM: Click where the diameter dimension goes, or choose Radius:',
     sdPlaceAngle: 'SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:',
@@ -414,8 +413,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     sdLocked: 'Objektet ligger på et låst lag. Lås laget op, og prøv igen.',
     sdPick: 'SKETCHDIM: Klik på den linje, polylinjekant, cirkel eller bue, der skal have et mål (Esc afslutter):',
     sdPickInSelection: 'SKETCHDIM: Klik på den kant eller bue af den valgte polylinje, der skal have et mål:',
-    sdPlace:
-      'SKETCHDIM: Klik, hvor mållinjen skal ligge ({orient}), eller vælg Justeret, Vandret eller Lodret. Klik på en linje mere for en vinkel:',
+    sdPlace: 'SKETCHDIM: Klik, hvor mållinjen skal ligge ({orient}), eller klik på en linje mere for en vinkel:',
     sdPlaceRadius: 'SKETCHDIM: Klik, hvor radiusmålet skal ligge, eller vælg Diameter:',
     sdPlaceDiameter: 'SKETCHDIM: Klik, hvor diametermålet skal ligge, eller vælg Radius:',
     sdPlaceAngle: 'SKETCHDIM: Før musen ind i den vinkel, der skal have mål, og klik for at placere det:',

@@ -38,7 +38,7 @@
   "param::SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):": "SKETCHDIM: Cliquez sur la ligne, le segment de polyligne, le cercle ou l’arc à coter (Échap termine) :",
   "param::SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:": "SKETCHDIM: Cliquez sur le segment ou l’arc de la polyligne sélectionnée que vous voulez coter :",
   "param::SKETCHDIM: Click where the diameter dimension goes, or choose Radius:": "SKETCHDIM: Cliquez à l’endroit où placer la cote de diamètre, ou choisissez Rayon :",
-  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:": "SKETCHDIM: Cliquez à l’endroit où placer la ligne de cote ({orient}), ou choisissez Alignée, Horizontale ou Verticale. Cliquez sur une seconde ligne pour un angle :",
+  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:": "SKETCHDIM: Cliquez où placer la ligne de cote ({orient}), ou sur une seconde ligne pour un angle :",
   "param::SKETCHDIM: Click where the radius dimension goes, or choose Diameter:": "SKETCHDIM: Cliquez à l’endroit où placer la cote de rayon, ou choisissez Diamètre :",
   "param::SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:": "SKETCHDIM: Déplacez la souris dans l’angle à coter, puis cliquez pour le placer :",
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Les cotes d’esquisse fonctionnent sur les lignes, polylignes, cercles et arcs. Cliquez sur l’un d’eux.",

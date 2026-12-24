@@ -38,7 +38,7 @@
   "param::SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):": "SKETCHDIM: Kliknij linię, krawędź polilinii, okrąg lub łuk do zwymiarowania (Esc kończy):",
   "param::SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:": "SKETCHDIM: Kliknij krawędź lub łuk zaznaczonej polilinii, które chcesz zwymiarować:",
   "param::SKETCHDIM: Click where the diameter dimension goes, or choose Radius:": "SKETCHDIM: Kliknij miejsce wymiaru średnicy albo wybierz Promień:",
-  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:": "SKETCHDIM: Kliknij miejsce linii wymiarowej ({orient}) albo wybierz Wyrównany, Poziomy lub Pionowy. Kliknij drugą linię, aby zwymiarować kąt:",
+  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:": "SKETCHDIM: Kliknij miejsce linii wymiarowej ({orient}) albo drugą linię, aby zwymiarować kąt:",
   "param::SKETCHDIM: Click where the radius dimension goes, or choose Diameter:": "SKETCHDIM: Kliknij miejsce wymiaru promienia albo wybierz Średnica:",
   "param::SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:": "SKETCHDIM: Przesuń mysz do kąta, który chcesz zwymiarować, i kliknij, aby go umieścić:",
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Wymiary szkicu działają na liniach, poliliniach, okręgach i łukach. Kliknij jeden z nich.",

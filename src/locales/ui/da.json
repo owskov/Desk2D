@@ -38,7 +38,7 @@
   "param::SKETCHDIM: Click a line, a polyline edge, a circle or an arc to dimension (Esc ends):": "SKETCHDIM: Klik på den linje, polylinjekant, cirkel eller bue, der skal have et mål (Esc afslutter):",
   "param::SKETCHDIM: Click the edge or arc of the selected polyline that you want to dimension:": "SKETCHDIM: Klik på den kant eller bue af den valgte polylinje, der skal have et mål:",
   "param::SKETCHDIM: Click where the diameter dimension goes, or choose Radius:": "SKETCHDIM: Klik, hvor diametermålet skal ligge, eller vælg Radius:",
-  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or choose Aligned, Horizontal or Vertical. Click a second line for an angle:": "SKETCHDIM: Klik, hvor mållinjen skal ligge ({orient}), eller vælg Justeret, Vandret eller Lodret. Klik på en linje mere for en vinkel:",
+  "param::SKETCHDIM: Click where the dimension line goes ({orient}), or click a second line for an angle:": "SKETCHDIM: Klik, hvor mållinjen skal ligge ({orient}), eller klik på en linje mere for en vinkel:",
   "param::SKETCHDIM: Click where the radius dimension goes, or choose Diameter:": "SKETCHDIM: Klik, hvor radiusmålet skal ligge, eller vælg Diameter:",
   "param::SKETCHDIM: Move the mouse into the angle you want to dimension, and click to place it:": "SKETCHDIM: Før musen ind i den vinkel, der skal have mål, og klik for at placere det:",
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Skitsemål virker på linjer, polylinjer, cirkler og buer. Klik på en af dem.",
