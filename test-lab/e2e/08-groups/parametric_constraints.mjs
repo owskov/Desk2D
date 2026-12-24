@@ -215,11 +215,16 @@ export default {
               await submitCli(page, '120');
               await waitRaf(page);
               const sized = await getActiveDoc(page);
-              const rule = cons(sized)[0];
-              assert(cons(sized).length === 1 && rule.kind === 'distance' && rule.entityIds.length === 1 && rule.entityIds[0] === top,
-                `${label}: expected one single-line dimension`);
+              // dc-maal-hjoerner-01: the leg that meets the line follows it (vertical, 65 long) and the corner gets a
+              // Join points rule; before, the leg stayed behind and the corner opened.
+              const dims = cons(sized).filter((c) => c.category === 'dimensional');
+              const rule = dims[0];
+              assert(dims.length === 1 && rule.kind === 'distance' && rule.entityIds.length === 1 && rule.entityIds[0] === top &&
+                cons(sized).every((c) => c === rule || c.kind === 'coincident'), `${label}: expected one single-line dimension`);
               assert(sameLine(ent(sized, top), { p1: { x: 0, y: 0 }, p2: { x: 120, y: 0 } }, 1e-3), `${label}: incorrect extension`);
-              unchanged(sized);
+              assert(sameLine(ent(sized, leg), { p1: { x: 120, y: 0 }, p2: { x: 120, y: -65 } }, 1e-3), `${label}: the leg must follow the corner`);
+              const moved = ent(sized, hole);
+              assert(near(moved.center.x, 0) && near(moved.center.y, -85) && near(moved.radius, 10), `${label}: circle changed`);
               await visibleBadge([rule.id]);
               await undo();
               const restored = await getActiveDoc(page);
