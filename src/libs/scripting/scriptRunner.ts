@@ -6,6 +6,7 @@ import {
   routeAndProtectActiveTrace,
   suggestCommands,
   withScriptCommaReading,
+  spaceSplitFraction,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import { isPdfClipInput } from '@core/pdfClipText';
@@ -1041,6 +1042,17 @@ function runCadScriptInner(
         const substituted = formatScriptLispFeed(lispEnv.get(varName));
         if (substituted !== null) resolvedToken = substituted;
       }
+    }
+
+    // "6 3/4": the space ends the input, so 6 and 3/4 would become two inputs (two points). Stop before either is
+    // used and show how to write it (broek-indtastning-01).
+    const nextTok = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+    const split = !isLiteralTextStep && !tok.quoted && nextTok && !nextTok.quoted && !nextTok.isLisp && nextTok.lineIdx === tok.lineIdx
+      ? spaceSplitFraction(resolvedToken, nextTok.value, currentDoc.settings?.units ?? null) : null;
+    if (split) {
+      errTokIdx = i + 1;
+      error = `Invalid input "${split.rest}" after "${split.whole}": a space ends the input like Enter. Type ${split.suggestion} without a space.`;
+      break;
     }
 
     const res = handleCommandInput(curState, resolvedToken, currentDoc, null, 5, prevSelection);

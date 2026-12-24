@@ -82,6 +82,10 @@ import {
   trBi,
   trUi,
   updateAssociativeArray,
+  isValidTableName,
+  resolveNewTableName,
+  sameTableName,
+  tableNameKey,
   nothingToPrintText,
   openLayersLabel,
   sheetPrintsNothing,
@@ -1648,7 +1652,7 @@ function selectionBase(doc: CadDocument, ids: ReadonlySet<string>): Point2D {
 
 /** The first free default block name in the user's language: BLOK_1, BLOK_2 … in Danish, BLOCK_1 … otherwise. */
 export function defaultBlockName(existing: readonly string[], da: boolean): string {
-  const taken = new Set(existing.map(n => n.toUpperCase()));
+  const taken = new Set(existing.map(tableNameKey));
   const prefix = da ? 'BLOK_' : 'BLOCK_';
   let i = 1;
   while (taken.has(prefix + i)) i++;
@@ -1677,8 +1681,8 @@ const BlockCreateModal: React.FC<{
   const [convert, setConvert] = useState(initialDraft?.convert ?? true);
   const [confirmRedefine, setConfirmRedefine] = useState(false);
 
-  const normalizedName = name.trim().toUpperCase();
-  const alreadyExists = existingBlockNames.includes(normalizedName);
+  // The name is kept as typed ("Manometr"). A name that already exists in another letter case is that block.
+  const { name: normalizedName, existing: alreadyExists } = resolveNewTableName(existingBlockNames, name);
   const nameError = !normalizedName
     ? (da ? 'Skriv et bloknavn.' : 'Enter a block name.')
     : /[<>/\\":;?*|,=]/.test(normalizedName) && !alreadyExists
@@ -4658,9 +4662,13 @@ const BlockEditorModal: React.FC<{
     }
     return () => onUxOverlayChange(null);
   }, [selected, insertCount, onUxOverlayChange]);
-  const normalizedNewName = newName.trim().toUpperCase();
+  // The new name is kept as typed. Only another block with the same name in any letter case is a collision, so a
+  // change of letter case only (MANOMETR → Manometr) is allowed.
+  const normalizedNewName = newName.trim();
   const renameCollision =
-    normalizedNewName.length > 0 && normalizedNewName !== selected && Boolean(doc.blocks[normalizedNewName]);
+    normalizedNewName.length > 0 && normalizedNewName !== selected &&
+    Object.keys(doc.blocks).some((n) => n !== selected && sameTableName(n, normalizedNewName));
+  const renameInvalid = normalizedNewName.length > 0 && normalizedNewName !== selected && !isValidTableName(normalizedNewName);
   const propsChanged =
     Boolean(blk) &&
     (normalizedNewName !== selected || desc !== (blk?.description ?? '') || bx !== blk?.basePoint.x || by !== blk?.basePoint.y);
@@ -4762,6 +4770,11 @@ const BlockEditorModal: React.FC<{
                 {tr("A block named \"")}{normalizedNewName}{tr("\" already exists. Choose a unique name to avoid overwriting it.")}
               </p>
             )}
+            {renameInvalid && (
+              <p className="span-2 prop-hint" role="alert" style={{ color: 'var(--red)' }}>
+                {tr("A name cannot start with * or contain < > / \\ \" : ; ? * | , = or `.")}
+              </p>
+            )}
             <label className="span-2">{tr("Description")}<input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} /></label>
             <label>{tr("Base Point X")}<NumberInput value={bx} onChange={(e) => setBx(Number(e.target.value))} /></label>
             <label>{tr("Base Point Y")}<NumberInput value={by} onChange={(e) => setBy(Number(e.target.value))} /></label>
@@ -4810,10 +4823,10 @@ const BlockEditorModal: React.FC<{
               type="button"
               className="btn-secondary"
               data-testid="bedit-save-props-btn"
-              disabled={!propsChanged || !normalizedNewName || renameCollision}
+              disabled={!propsChanged || !normalizedNewName || renameCollision || renameInvalid}
               title={tr("Save the new name, description or base point")}
               onClick={() => {
-                if (!blk || renameCollision) return;
+                if (!blk || renameCollision || renameInvalid) return;
                 onUpdate(selected, {
                   ...blk,
                   name: normalizedNewName,

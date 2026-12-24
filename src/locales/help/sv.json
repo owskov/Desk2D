@@ -181,7 +181,9 @@
         "wcs",
         "origo",
         "dynamisk inmatning",
-        "f12"
+        "f12",
+        "bråk",
+        "tum"
       ],
       "steps": [
         "Absoluta koordinater: skriv X,Y (till exempel 100,50) för att placera en punkt relativt origo (0,0).",
@@ -189,6 +191,7 @@
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
         "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
         "Kommatecken på kommandoraden: som standard skiljer ett kommatecken x och y, så 12,5 är punkten x=12, y=5 (skriv 12.5 för ett tal). I Inställningar kan du i stället välja Decimaltecken (12,5): då är 12,5 ett tal och en punkt skrivs 10,5;20. Första gången du skriver 12,5 där Desk2D väntar ett tal frågar Desk2D. @ och < fungerar med båda valen; skript, LISP och AI-kommandon läser alltid kommatecken som x,y.",
+        "Bråk i ritningar i tum och fot: 6-3/4 och 6 3/4 är 6,75 och 3/4 är 0,75, även i @6-3/4<0, @1-1/2,2-1/4 och i sifferfälten i Egenskaper och dialogrutor. I ritningar i millimeter är 100-3/4 lika med 100 minus 3/4 (skriv 100+3/4 för 100,75). Kommandohistoriken visar vilket tal som användes. På kommandoraden avslutar ett mellanslag inmatningen som Enter, så skriv 6-3/4 utan mellanslag.",
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS."
       ],
       "tips": [
@@ -409,7 +412,8 @@
         "Använd lagerreglagen för att slå lager På/Av (☀), Frysa/Tina (❄), Låsa/Låsa upp (🔒) eller Isolera ett enskilt lager (◎ / LAYISO). Återställ isolerade lager med LAYUNISO eller Alla på.",
         "Låt objektens färg, linjetyp och linjetjocklek stå på BYLAYER så att ändringar på ett lager uppdaterar alla objekt på lagret konsekvent.",
         "Slå på LWT i statusfältet för att förhandsgranska verkliga linjetjocklekar i millimeter på skärmen.",
-        "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar."
+        "Kör PURGE för att rensa oanvända lager, block och stilar ur tunga importerade ritningar.",
+        "Infoga › Byt namn (RENAME) ger ett block, ett lager, en textstil eller en måttstil ett nytt namn, och allt som använder det följer med i ett ångra-steg. Namn behåller bokstäverna du skriver: Väggar förblir Väggar, och Väggar och VÄGGAR är samma namn."
       ]
     },
     "blocks-xrefs": {
