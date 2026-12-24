@@ -369,3 +369,34 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
     expect(saveDetail('Parametric data omitted', 'en')).toBe('Parametric data omitted');
   });
 });
+
+describe('paste and attach between drawings with other units (kopi-enheder-01)', () => {
+  const LINES = [
+    'PASTE: Scaled 1/25.4: millimeters to inches.',
+    'PASTE: Scaled 25.4: inches to millimeters.',
+    'PASTE: Scaled 1000: meters to millimeters.',
+    'PASTE: Scaled 12: feet to inches.',
+    'PASTE: Scaled 0.3048: feet to meters.',
+    'PASTE: Scaled 1/10: millimeters to centimeters.',
+    'XATTACH: Scaled 1/25.4: millimeters to inches.',
+    'PASTE: Not scaled: the copied drawing does not declare its units.',
+    'PASTE: Not scaled: this drawing does not declare its units.',
+    'XATTACH: Not scaled: the attached drawing does not declare its units.',
+    'XATTACH: Not scaled: this drawing does not declare its units.',
+  ];
+  it('shows the conversion and the no-units note in every UI language, keeping the command and the numbers', () => {
+    expect(translatedEverywhere(LINES)).toEqual([]);
+    for (const lang of OTHER_LANGS) {
+      const shown = commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', lang);
+      expect(shown, lang).toMatch(/^PASTE/);
+      expect(shown, lang).toMatch(/1\/25[.,]4/);
+      expect(shown, lang).not.toMatch(/millimeters|inches/);
+    }
+    expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'da')).toBe('PASTE: Skaleret 1/25,4: millimeter til tommer.');
+    expect(commandHistoryLine('PASTE: Scaled 0.3048: feet to meters.', 'de')).toBe('PASTE: Skaliert 0,3048: Fuß in Meter.');
+    expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'zh')).toBe('PASTE：已缩放 1/25.4：毫米 转为 英寸。');
+    expect(commandHistoryLine('PASTE: Not scaled: the copied drawing does not declare its units.', 'da'))
+      .toBe('PASTE: Ikke skaleret: den kopierede tegning angiver ingen enhed.');
+    expect(commandHistoryLine('PASTE: Scaled 1/25.4: millimeters to inches.', 'en')).toBe('PASTE: Scaled 1/25.4: millimeters to inches.');
+  });
+});
