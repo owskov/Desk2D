@@ -268,6 +268,13 @@ export function summarizeBatch<R>(items: readonly BatchItem<R>[], canSave?: (ite
   return s;
 }
 
+/** Saveable files that have no current save ("✓ saved"): what the close warning counts. */
+export function countUnsavedOutput<R>(items: readonly BatchItem<R>[], canSave?: (item: BatchItem<R>) => boolean): number {
+  let n = 0;
+  for (const it of items) if (!it.savedAs && isBatchItemSaveable(it, canSave)) n += 1;
+  return n;
+}
+
 /** Included, processed (OK or "check") and accepted by the operation's optional `canSave`. */
 export function isBatchItemSaveable<R>(item: BatchItem<R>, canSave?: (item: BatchItem<R>) => boolean): boolean {
   if (!item.include || (item.status !== 'ready' && item.status !== 'warning')) return false;

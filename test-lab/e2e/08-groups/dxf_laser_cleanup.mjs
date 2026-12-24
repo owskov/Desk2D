@@ -826,6 +826,66 @@ export default {
         return 'Cross-file layer list, row and geometry highlight, reversible toggle and exported content verified';
       });
 
+      // R2-B1: the close warning counts only files that are not saved, and is not shown when all are saved.
+      await recordStep('DXF Laser Cleanup', 'Studio > Save some files > Close', 'Close warning counts only unsaved files', async () => {
+        const closeButton = studio.locator('button.btn-secondary', { hasText: /^Close$/ });
+        const question = page.locator('[data-testid="bfs-confirm-close"]');
+        const keepWorking = question.getByRole('button', { name: 'Keep working' });
+        const savedMarks = studio.locator('[data-testid="bfs-row"] .bfs-saved');
+        const askedText = async () => {
+          await closeButton.click();
+          await question.waitFor({ timeout: 3000 });
+          const text = (await question.innerText()).replace(/\s+/g, ' ');
+          await keepWorking.click();
+          await question.waitFor({ state: 'detached', timeout: 3000 });
+          return text;
+        };
+        const addCleaned = async (names) => {
+          const before = await rows.count();
+          const files = names.map((name, i) => {
+            const file = path.join(tmp, name);
+            fs.writeFileSync(file, buildDxf({ layers: [{ name: 'CUT' }], entities: [{ t: 'CIRCLE', layer: 'CUT', c: [10 + i, 10], r: 4 }] }));
+            return file;
+          });
+          await page.setInputFiles('[data-testid="bfs-file-input"]', files);
+          await waitAllProcessed(before + names.length);
+        };
+        assert(await savedMarks.count() === 3, 'three files are marked saved after the layer ZIP');
+        // Two new files next to three saved ones: only the two are counted.
+        await addCleaned(['late_a.dxf', 'late_b.dxf']);
+        const two = await askedText();
+        assert(/^2 cleaned files are not saved yet\. Close anyway\?/.test(two), `two unsaved files counted, got: ${two}`);
+        // Leave one new file out of the save: one unsaved file, singular.
+        await rowFor('late_b.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        const one = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(one), `one unsaved file counted, got: ${one}`);
+        // Unticking the last unsaved file while the question is open removes the question (no "0 files" text).
+        await closeButton.click();
+        await question.waitFor({ timeout: 3000 });
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        await question.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await studio.isVisible(), 'unticking leaves the studio open');
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').check();
+        const again = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(again), `question asks again after re-ticking, got: ${again}`);
+        // Save all → every saveable file is saved; leaving a saved file out afterwards changes nothing unsaved.
+        await clickedDownload(path.join(tmp, 'close-warning.zip'));
+        assert(await savedMarks.count() === 4, 'four files are marked saved after Save all');
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        await closeButton.click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await question.count() === 0, 'no warning when every file is saved');
+        // Single file: warned before Save, not after.
+        await openStudioViaRibbon();
+        await addCleaned(['single.dxf']);
+        const single = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(single), `single unsaved file counted, got: ${single}`);
+        await clickedDownload(path.join(tmp, 'close-warning-single.zip'));
+        await closeButton.click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        return 'Warning counted 2, then 1 unsaved file next to saved ones; no warning after Save all or after saving a single file';
+      });
+
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);
     } finally {
       await context.close();
