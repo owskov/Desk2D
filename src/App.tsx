@@ -5,9 +5,10 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
-import { drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
+import { drawingFailure, failureToReport, technicalDetail } from './components/DrawingOpenNotice';
 import { FileOpenNotice, closedOpenNoticeText, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
 import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
+import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
@@ -480,7 +481,7 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft, type PlotDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -1403,6 +1404,9 @@ export const App: React.FC = () => {
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
+  // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
+  const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -2571,12 +2575,13 @@ export const App: React.FC = () => {
       setDialogTab(undefined);
       if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
         // Share the single 290px right dock slot so canvas width stays identical (0px jump) on 1280px–1440px
+        const dockBefore = rightDockBeforeToolRef.current;
         setShowLayersPanel((wasLayers) => {
-          if (wasLayers) rightDockBeforeToolRef.current.layers = true;
+          if (wasLayers) dockBefore.layers = true;
           return false;
         });
         setSymbolPaletteOpen((wasSym) => {
-          if (wasSym) rightDockBeforeToolRef.current.symbols = true;
+          if (wasSym) dockBefore.symbols = true;
           return false;
         });
         if (layersHiddenForAiRef.current) {
@@ -3078,7 +3083,8 @@ export const App: React.FC = () => {
         return prev.map((t, i) => (i === targetIdx ? nextTab : t));
       });
       // Tagged in the EXACT same React lane/transition as setTabs; keeps any still-undrained IDs regardless of commit order!
-      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacksRef.current.has(id)), reqId]);
+      const pendingCallbacks = pendingCallbacksRef.current;
+      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacks.has(id)), reqId]);
     },
     [currentTab.tabId, uiLang],
   );
@@ -8550,7 +8556,12 @@ export const App: React.FC = () => {
           appendLogs([`Already open: "${file.name}". Switched to its tab.`]);
           return;
         }
-        if (nativeDxf || lower.endsWith('.dxf')) {
+        // A DXF saved with a .dwg name is read as DXF from its contents (gns-importfejl-01), just as a DWG saved
+        // with a .dxf name is read as DWG below.
+        const dxfInDwg = !nativeDxf && lower.endsWith('.dwg') && file.size > 0 &&
+          looksLikeDxf(new Uint8Array(await file.slice(0, 256).arrayBuffer()));
+        const asDxf = nativeDxf || lower.endsWith('.dxf') || dxfInDwg;
+        if (asDxf) {
           // Don't let two very large buffers claim the same available memory.
           if (file.size > DXF_CONFIRM_BYTES) {
             const previous = largeDxfQueue.current;
@@ -8566,14 +8577,14 @@ export const App: React.FC = () => {
           handleAttachImageFile(file);
           return;
         }
-        if (!nativeDxf && lower.endsWith('.pdf')) {
-          const ok = await handleImportPdfFile(file, openedSource, origin, openedHash);
+        if (!nativeDxf && (lower.endsWith('.pdf') || lower.endsWith('.ai'))) {
+          const ok = await (lower.endsWith('.pdf') ? handleImportPdfFile : handleImportAiFile)(file, openedSource, origin, openedHash);
           setFailedOpenFile(ok ? null : openedSource);
-          return;
-        }
-        if (!nativeDxf && lower.endsWith('.ai')) {
-          const ok = await handleImportAiFile(file, openedSource, origin, openedHash);
-          setFailedOpenFile(ok ? null : openedSource);
+          // The importer has logged why. The file card names the file, so a failed import is not only in the history.
+          if (!ok) {
+            setDrawingFailures(prev => withOpenProblem(prev, drawingFailure(file.name, null, file.size)));
+            drawingFailureSources.current.set(file.name, openedSource);
+          }
           return;
         }
         if (!nativeDxf && lower.endsWith('.svg')) {
@@ -8601,18 +8612,8 @@ export const App: React.FC = () => {
         let opened: CadDocument;
         let sourceLayerCount: number | undefined;
         let extraMsg = '';
-        const looksLikeBinaryDwg = (bytes: Uint8Array): boolean =>
-          bytes.length >= 6 &&
-          bytes[0] === 0x41 &&
-          bytes[1] === 0x43 &&
-          bytes[2] === 0x31 &&
-          bytes[3] === 0x30 &&
-          bytes[4] >= 0x30 &&
-          bytes[4] <= 0x39 &&
-          bytes[5] >= 0x30 &&
-          bytes[5] <= 0x39;
         let dwgRecoveryWarning: string | null = null;
-        if (!nativeDxf && lower.endsWith('.dwg')) {
+        if (!asDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
@@ -8629,7 +8630,7 @@ export const App: React.FC = () => {
             dwgRecoveryWarning = `Warning: DWG "${file.name}" recovered with DWG reader warning/error ${result.recoveredWithError} — drawing may be incomplete.`;
           }
           extraMsg = ` [${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
-        } else if (nativeDxf || lower.endsWith('.dxf')) {
+        } else if (asDxf) {
           // Cancel (Esc or the banner button) and the delayed progress banner are armed before the file is
           // read, so a large drawing can be cancelled from the moment it was chosen.
           const controller = new AbortController();
@@ -8666,7 +8667,9 @@ export const App: React.FC = () => {
           try {
             buf = await readDxfFile(file, controller.signal, percent => report('read', percent));
             if (controller.signal.aborted) throw new DxfImportCancelledError();
-            const bytes = new Uint8Array(buf);
+            // A DXF saved as UTF-16 (Notepad's "Unicode") is read as UTF-8 text; the original file is not overwritten.
+            const utf16 = utf16ToUtf8(new Uint8Array(buf));
+            const bytes = utf16 ?? new Uint8Array(buf);
             if (!looksLikeBinaryDwg(bytes)) {
               report('parse', 0);
               dxfRes = await parseDxfBytesAsync(bytes, file.name, {
@@ -8686,7 +8689,8 @@ export const App: React.FC = () => {
               const scene = dxfRes.doc;
               const version = openedDxfVersion(buf);
               if (origin) origin.dxfVersion = version;
-              await bindOpenedDrawing(origin, file.name, buf, !!version && !dxfRes.skippedCount && !scene.settings.unsupportedSourceUnits);
+              // Saving never writes DXF over a file named .dwg: the first save goes to a new file.
+              await bindOpenedDrawing(origin, file.name, buf, !dxfInDwg && !utf16 && !!version && !dxfRes.skippedCount && !scene.settings.unsupportedSourceUnits);
               rememberComplexDxf(origin, buf, scene);
               if (controller.signal.aborted) throw new DxfImportCancelledError();
               const ready = scenePreparation.current.then(() => prepareImportedScene(scene, controller.signal));
@@ -8734,7 +8738,7 @@ export const App: React.FC = () => {
             sourceLayerCount = dxfRes.sourceLayerCount;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
-            const parts: string[] = [];
+            const parts: string[] = dxfInDwg ? ['DXF detected inside .dwg'] : [];
             if (blockCount > 0) parts.push(`${blockCount} blocks`);
             if (paperCount > 0) parts.push(`${paperCount} paper space`);
             if (dxfRes.skippedCount > 0) {
@@ -8757,14 +8761,14 @@ export const App: React.FC = () => {
             }
             extraMsg = ` [Binary DWT ${result.version}${blockCount > 0 ? `, ${blockCount} blocks` : ''}${paperCount > 0 ? `, ${paperCount} paper space` : ''}${result.unknownEntityCount > 0 ? `, ${result.unknownEntityCount} skipped non-2D/proxy` : ''}${result.recoveredWithError ? `, partial recovery error ${result.recoveredWithError}` : ''}]`;
           } else {
-            const text = new TextDecoder().decode(bytes);
+            const text = decodeDrawingText(bytes);
             opened = deserializeTemplate(text, file.name.replace(/\.(dwt|f2dt)$/i, ''));
             extraMsg = lower.endsWith('.f2dt') ? ' [Desk2D template .f2dt]' : ' [Template .dwt]';
           }
         } else {
           const buf = await file.arrayBuffer();
           await bindOpenedDrawing(origin, file.name, buf, lower.endsWith('.f2d'));
-          opened = deserializeProject(new TextDecoder().decode(buf), file.name.replace(/\.f2d$/i, ''));
+          opened = deserializeProject(decodeDrawingText(buf), file.name.replace(/\.f2d$/i, ''));
         }
         if (opened.settings.unsupportedSourceUnits) {
           appendLogs([`Warning: "${file.name}" — ${opened.settings.unsupportedSourceUnits.replace(' Nothing was changed.', '')} Laser Cleanup asks you to resolve the unit declaration.`]);
@@ -8802,9 +8806,6 @@ export const App: React.FC = () => {
         }
         const msg = (err as Error).message || String(err);
         const failLower = file.name.toLowerCase();
-        if (failLower.endsWith('.dxf')) {
-          setFileNotice(trFmt("Could not open \"{v0}\". See command history.", { v0: file.name }, uiLang));
-        }
         const failKey = failLower.endsWith('.dwg')
           ? 'import_failed_dwg'
           : failLower.endsWith('.dxf')
@@ -8815,18 +8816,18 @@ export const App: React.FC = () => {
                 ? 'import_failed_pdf'
                 : 'import_failed_other';
         recordUsageFriction(failKey);
-        if (/\.(f2d|json|f2dt|dwt)$/i.test(failLower)) {
-          const failure = drawingFailure(file.name, err);
-          setDrawingFailures(prev => withOpenProblem(prev, failure));
-          drawingFailureSources.current.set(file.name, openedSource);
-          setFailedOpenFile(openedSource);
-          recordDiagnosticError('import', technicalDetail(failure, 'en'), undefined, { handled: true });
-          appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang)]);
-          return;
-        }
-        recordDiagnosticError('import', `Error opening "${file.name}": ${msg}`);
+        // Every file that does not open gets a line on the file card with its name and the reason, and the card
+        // offers the error report (gns-importfejl-01, finde-fejl K1). Several files share the one card.
+        const head = 'token' in file || file.size === 0 ? null : new Uint8Array(await file.slice(0, 256).arrayBuffer().catch(() => new ArrayBuffer(0)));
+        const failure = drawingFailure(file.name, err, file.size, !!head && looksLikeDxf(head));
+        setDrawingFailures(prev => withOpenProblem(prev, failure));
+        drawingFailureSources.current.set(file.name, openedSource);
         setFailedOpenFile(openedSource);
-        appendLogs([`Error opening "${file.name}": ${msg} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)`]);
+        // A known category says enough. Only an unexpected error keeps its message for the error report.
+        const known = failure.reason !== 'read';
+        recordDiagnosticError('import', known ? technicalDetail(failure, 'en') : `Error opening "${file.name}": ${msg}`, undefined, { handled: true });
+        appendLogs([trFmt('Could not open "{v0}" — {v1}', { v0: file.name, v1: technicalDetail(failure, uiLang) }, uiLang) +
+          (known ? '' : ` (${msg})`)]);
       } finally {
         releaseLargeDxf?.();
         window.clearTimeout(ownBannerTimer);
@@ -10811,13 +10812,14 @@ export const App: React.FC = () => {
             aria-haspopup="menu"
             aria-expanded={tabMenuState.open}
             onClick={() => {
+              const anchorRect = tabsMenuBtnRef.current?.getBoundingClientRect() ?? null;
               setTabMenuState((prev) =>
                 prev.open && prev.targetTabIdx === null
                   ? { open: false, position: null, anchorRect: null, targetTabIdx: null }
                   : {
                       open: true,
                       position: null,
-                      anchorRect: tabsMenuBtnRef.current?.getBoundingClientRect() ?? null,
+                      anchorRect,
                       targetTabIdx: null,
                     },
               );
@@ -11466,6 +11468,10 @@ export const App: React.FC = () => {
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
               if (action === 'dxf') handleExportDxf();
+              if (action === 'plot') {
+                closeToolPanel();
+                openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
+              }
             }}
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
@@ -11615,7 +11621,7 @@ export const App: React.FC = () => {
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
         drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && (() => {
           const reportFailures = () => {
-            const last = drawingFailures.at(-1);
+            const last = failureToReport(drawingFailures, name => drawingFailureSources.current.get(name));
             const source = last && drawingFailureSources.current.get(last.name);
             if (source) setFailedOpenFile(source);
             const da = uiLang === 'da';
@@ -11632,6 +11638,9 @@ export const App: React.FC = () => {
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
               setUnsupportedOpens([]);
               setDrawingFailures([]);
+              // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
+              const closedNote = closedCardNotice.current;
+              setFileNotice(cur => (cur && cur === closedNote ? null : cur));
               if (fromCard) cliInputRef.current?.focus({ preventScroll: true });
             }}
             openAnother={() => fileInputRef.current?.click()}
@@ -12287,7 +12296,11 @@ export const App: React.FC = () => {
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
-        onOpenPreExportCheck={() => openToolPanel('preflight')}
+        plotDraft={plotReturnDraft?.tabId === currentTab.tabId ? plotReturnDraft.draft : null}
+        onOpenPreExportCheck={(focusKey, draft) => {
+          setPlotReturnDraft(draft ? { tabId: currentTab.tabId, draft } : null);
+          openToolPanel('preflight', draft ? `plot:${focusKey ?? ''}` : undefined);
+        }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
         onOpenCreateBlock={() => runCommandByName('BLOCK')}

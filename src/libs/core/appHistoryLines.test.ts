@@ -318,7 +318,7 @@ describe('UT r2 findings in this card (oversaet-rest-app-01)', () => {
   it('writes the Batch export DXF notes in the UI language (bug 7)', () => {
     const notice = 'Plan.dxf: leaders exported as polyline + solid arrowhead + text; tables exported as grid lines + text';
     expect(batchNotice(notice, 'en')).toBe(notice);
-    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: ledere gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
+    expect(batchNotice(notice, 'da')).toBe('Plan.dxf: henvisningslinjer gemt som polylinje + udfyldt pilespids + tekst; tabeller gemt som gitterlinjer + tekst');
     for (const lang of OTHER_LANGS) {
       expect(batchNotice(notice, lang), lang).toMatch(/^Plan\.dxf: /);
       expect(batchNotice(notice, lang), lang).not.toMatch(/leaders exported|grid lines/);
@@ -353,7 +353,7 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
   });
 
   it('shows the DWG writer notes in every language, keeping type names and counts', () => {
-    const notes = ['Parametric data omitted', 'Custom properties omitted', 'Drawing metadata omitted',
+    const notes = ['Parametric data omitted', 'Custom properties omitted', 'Drawing metadata omitted', 'Multi-line attribute values saved on one line',
       'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted 3 hidden objects (hidden-only block definitions removed)',
       'Objects omitted (MESH, 3DSOLID)', 'Converted to plain geometry (ARCTEXT, TABLE)', 'TrueColor mapped to indexed colors',
       'The grips and other Desk2D block data of "Door", "Tag", "Logo" and 2 more were too large to store and are not in the file (geometry and fields are).',
@@ -361,7 +361,7 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
     for (const lang of OTHER_LANGS) {
       for (const note of notes) expect(saveDetail(note, lang), `${lang}: ${note}`).not.toBe(note);
       expect(saveDetail('Objects omitted (MESH, 3DSOLID)', lang), lang).toContain('MESH, 3DSOLID');
-      expect(saveDetail(notes[8], lang), lang).toContain('"Door", "Tag", "Logo"');
+      expect(saveDetail(notes[9], lang), lang).toContain('"Door", "Tag", "Logo"');
     }
     expect(saveDetail('Parametric data omitted', 'de')).toBe('Parametrische Daten weggelassen');
     expect(saveDetail('Parametric data omitted', 'da')).toBe('Parametriske data er udeladt');

@@ -3007,6 +3007,29 @@ function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrig
   };
 }
 
+/**
+ * POLYGON with a picked radius point (gns-tegn-01): Inscribed puts a corner on the point, Circumscribed puts the
+ * midpoint of an edge on it, so a circumscribed polygon touches what was snapped (as in AutoCAD).
+ */
+function polygonFromRadiusPoint(center: Point2D, sides: number, pick: Point2D, circumscribed: boolean): Point2D[] {
+  const n = Math.max(3, Math.round(sides));
+  const ang = angleBetweenPoints(center, pick);
+  return regularPolygonVertices(center, n, dist(center, pick), circumscribed ? ang - Math.PI / n : ang, circumscribed);
+}
+
+/**
+ * POLYGON with a typed radius (gns-tegn-01): the bottom edge is horizontal (as in AutoCAD), so 4 sides give an
+ * upright square, not a diamond. The first corner is the lowest angle from 0°, so 6 sides keep their corner at 0°.
+ */
+function polygonFromTypedRadius(center: Point2D, sides: number, radius: number, circumscribed: boolean): Point2D[] {
+  const n = Math.max(3, Math.round(sides));
+  const step = (Math.PI * 2) / n;
+  const bottomEdgeStart = -Math.PI / 2 - Math.PI / n;
+  const wrapped = ((bottomEdgeStart % step) + step) % step;
+  const start = wrapped < 1e-12 || step - wrapped < 1e-12 ? 0 : wrapped;
+  return regularPolygonVertices(center, n, radius, start, circumscribed);
+}
+
 export function handleCommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
@@ -3508,6 +3531,10 @@ function handleCommandPointInner(
         };
       }
       const lastIdx = verts.length - 1;
+      // Same rule as LINE: a point on top of the last vertex would add a zero-length segment (gns-tegn-01).
+      if (dist(verts[lastIdx], worldPt) < 1e-6) {
+        return { nextState: state, logs: ['PLINE: Zero-length segment ignored — specify a distinct next point.'] };
+      }
       if (state.mode === 'arc') {
         // Compute smooth tangent arc bulge from previous direction or 90-deg curve
         const prev = verts[lastIdx];
@@ -3984,6 +4011,9 @@ function handleCommandPointInner(
       };
       const plainTypedRect =
         Boolean(pointMeta?.typedPoint) && chamfer === 0 && fillet === 0 && rotRad === 0;
+      // Name the fillet or chamfer only when the corners were cut: one too large for the sides draws sharp corners.
+      const cornerNote = !hasCornerCut ? '' : fillet > 0 ? `, F=${fillet}` : chamfer > 0 ? `, C=${chamfer}` : '';
+      const rotNote = rotDeg !== 0 ? `, Rot=${rotDeg}°` : '';
       const rectMeta: CommandPointMeta = {
         ...pointMeta,
         startSnap: pointMeta?.startSnap ?? state.startSnap ?? null,
@@ -4000,7 +4030,7 @@ function handleCommandPointInner(
         nextState: null,
         docPatch: (d) => appendEntityWithInferredConstraints(d, ent, rectMeta),
         pushUndo: true,
-        logs: [`RECTANG created (${Math.abs(localW).toFixed(prec)} x ${Math.abs(localH).toFixed(prec)}${fillet > 0 ? `, F=${fillet}` : chamfer > 0 ? `, C=${chamfer}` : ''}${rotDeg !== 0 ? `, Rot=${rotDeg}°` : ''}).`],
+        logs: [`RECTANG created (${Math.abs(localW).toFixed(prec)} x ${Math.abs(localH).toFixed(prec)}${cornerNote}${rotNote}).`],
       };
     }
 
@@ -4049,8 +4079,7 @@ function handleCommandPointInner(
       const center = state.points[0];
       const r = dist(center, worldPt);
       if (r < 1e-4) return { nextState: state, logs: ['Radius must be > 0.'] };
-      const startAng = angleBetweenPoints(center, worldPt);
-      const verts = regularPolygonVertices(center, sides, r, startAng, state.mode === 'C');
+      const verts = polygonFromRadiusPoint(center, sides, worldPt, state.mode === 'C');
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
       return {
         nextState: null,
@@ -4065,6 +4094,10 @@ function handleCommandPointInner(
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ELLIPSE Specify endpoint of major axis:', options: [] } };
       }
       if (state.points.length === 1) {
+        // An axis endpoint on the center gives no axis: say so now instead of after the next point (gns-tegn-01).
+        if (dist(state.points[0], worldPt) < 1e-4) {
+          return { nextState: state, logs: ['ELLIPSE: Major and minor axis radii must be greater than 0.'] };
+        }
         return { nextState: { ...state, step: 2, points: [...state.points, worldPt], basePoint: state.points[0], prompt: 'ELLIPSE Specify distance to other axis:', options: [] } };
       }
       const center = state.points[0];
@@ -4084,6 +4117,11 @@ function handleCommandPointInner(
     }
 
     case 'SPLINE': {
+      const lastFit = state.points[state.points.length - 1];
+      // A fit point on top of the previous one adds no shape and can leave a spline of one repeated point (gns-tegn-01).
+      if (lastFit && dist(lastFit, worldPt) < 1e-6) {
+        return { nextState: state, logs: ['SPLINE: Fit point ignored — it is the same as the previous point.'] };
+      }
       const pts = [...state.points, worldPt];
       return {
         nextState: {
@@ -4116,6 +4154,10 @@ function handleCommandPointInner(
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'XLINE Specify through point:', options: [] } };
       }
+      // The same point twice gives no direction; unitDir would quietly make it horizontal (gns-tegn-01).
+      if (dist(state.points[0], worldPt) < 1e-6) {
+        return { nextState: state, logs: ['XLINE: Pick a through point away from the first point.'] };
+      }
       const ent: CadEntity = { ...base(), type: 'xline', origin: state.points[0], dir: unitDir(state.points[0], worldPt) };
       return {
         nextState: { ...state, prompt: 'XLINE Specify another through point (Esc to finish):' },
@@ -4127,6 +4169,9 @@ function handleCommandPointInner(
     case 'RAY': {
       if (state.points.length === 0) {
         return { nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'RAY Specify through point:', options: [] } };
+      }
+      if (dist(state.points[0], worldPt) < 1e-6) {
+        return { nextState: state, logs: ['RAY: Pick a through point away from the start point.'] };
       }
       const ent: CadEntity = { ...base(), type: 'ray', origin: state.points[0], dir: unitDir(state.points[0], worldPt) };
       return {
@@ -7419,7 +7464,7 @@ function handleCommandInputInner(
     if (state.mode !== 'EDGE' && state.step === 1 && parsed.kind === 'number') {
       if (parsed.value <= 0) return { nextState: state, logs: ['Radius must be > 0.'] };
       const sides = state.numbers?.[0] ?? 6;
-      const verts = regularPolygonVertices(state.points[0], sides, parsed.value, 0, state.mode === 'C');
+      const verts = polygonFromTypedRadius(state.points[0], sides, parsed.value, state.mode === 'C');
       const ent: CadEntity = { ...base(), type: 'polyline', vertices: verts, closed: true };
       return {
         nextState: null,
@@ -8339,7 +8384,7 @@ export function computeCommandPreview(
         }
         const r = dist(state.points[0], cursor);
         if (r >= 1e-4) {
-          const verts = regularPolygonVertices(state.points[0], sides, r, angleBetweenPoints(state.points[0], cursor), state.mode === 'C');
+          const verts = polygonFromRadiusPoint(state.points[0], sides, cursor, state.mode === 'C');
           entities.push({ ...base(), type: 'polyline', vertices: verts, closed: true });
           rubberBands.push({ p1: state.points[0], p2: cursor });
         }

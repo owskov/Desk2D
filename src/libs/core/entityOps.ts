@@ -78,6 +78,7 @@ import {
 import {
   ArcEntity,
   ArcTextEntity,
+  BlockAttributeDef,
   BlockDefinition,
   DynamicBlockParam,
   CadDocument,
@@ -1068,18 +1069,58 @@ export function clipEntitiesToPolygon(
   return out;
 }
 
+/** Text height of an extra attribute whose ATTRIB had none (only for values set without a source record). */
+const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
+
+/**
+ * The attributes an INSERT carries, in file order: the block's ATTDEFs, then every other tag the INSERT holds.
+ * AutoCAD keeps an ATTRIB on existing copies when its field is removed from or renamed in the block (no ATTSYNC),
+ * and writes a multi-line attribute in older formats under a new tag such as `NOTE_001`. Such an extra
+ * attribute is described by its own ATTRIB values (`attributeOverrides`); the block definition is not changed.
+ */
+export function insertAttributeDefs(insert: InsertEntity, blockDef: BlockDefinition | undefined): BlockAttributeDef[] {
+  const defs = blockDef?.attDefs ?? [];
+  const values = insert.attributes;
+  if (!values) return defs;
+  const known = new Set(defs.map(d => d.tag));
+  const extra: BlockAttributeDef[] = [];
+  for (const tag of Object.keys(values)) {
+    if (known.has(tag)) continue;
+    const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, tag)
+      ? insert.attributeOverrides[tag]
+      : undefined;
+    extra.push({ tag, prompt: tag, defaultValue: '', position: { x: 0, y: 0 }, height: ov?.height ?? EXTRA_ATTRIBUTE_HEIGHT, rotation: 0 });
+  }
+  return extra.length > 0 ? [...defs, ...extra] : defs;
+}
+
+/**
+ * True when one of the insert's attribute values has more than one line. A DXF or DWG ATTRIB holds one line, so the
+ * writers put the lines on one line, separated by spaces, and the save says so.
+ */
+export function hasMultilineAttributeValue(insert: InsertEntity, blockDef: BlockDefinition | undefined): boolean {
+  for (const def of insertAttributeDefs(insert, blockDef)) {
+    const v = insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag) ? insert.attributes[def.tag] : def.defaultValue;
+    if (typeof v === 'string' && /[\r\n]/.test(v)) return true;
+  }
+  return false;
+}
+
 /**
  * Render each `BlockAttributeDef` + `InsertEntity` value into positioned, rotated,
  * and scaled world-space `TextEntity` objects (handling mirrored, negative-scale,
  * flipped, and arbitrarily nested inserts via exact 2×3 affine composition).
+ * `includeExtraAttributes` adds the copy's attributes that have no field in the block (see insertAttributeDefs);
+ * the DXF and DWG writers use it so those values are saved.
  */
 export function resolveBlockAttributeTexts(
   insert: InsertEntity,
   blockDef: BlockDefinition,
   parentMatrix?: Matrix2D,
+  options?: { includeExtraAttributes?: boolean },
 ): TextEntity[] {
-  const attDefs = blockDef.attDefs;
-  if (!attDefs || attDefs.length === 0) return [];
+  const attDefs = options?.includeExtraAttributes ? insertAttributeDefs(insert, blockDef) : blockDef.attDefs ?? [];
+  if (attDefs.length === 0) return [];
 
   const dyn = insert.dynamicValues ?? {};
   const extraRot = dyn.extraRotation ?? 0;
@@ -1946,7 +1987,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
 
   if (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged') {
     const r = dist(dim.p1, dim.p2);
-    const ang = angleBetweenPoints(dim.p1, dim.textPos);
+    // Text at the center (as in many DXF diameters) gives no direction: use the stored rim point. Otherwise the
+    // round-off of a save decides the side, and the dimension flips to the opposite rim on the next save.
+    const centered = dist(dim.p1, dim.textPos) <= Math.max(r, 1) * 1e-6;
+    const ang = angleBetweenPoints(dim.p1, centered ? dim.p2 : dim.textPos);
     const rim1 = dim.dimType === 'jogged' ? dim.p2 : polarPoint(dim.p1, r, ang);
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;
