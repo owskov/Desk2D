@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Academy Mode (Preview) and AI script help in the Script Console (AISCRIPT, desktop Preview) are now in all 13 UI languages, not only English and Danish. The texts name the buttons as each language shows them (for example View → Academy, Run, Edit, Discard), and the Script Console selection line uses singular and plural correctly ("1 selected object", "3 selected objects").
+- The F1 Help guide for Academy Mode (Preview) is now in all 13 languages too, and the Settings description says what Esc does: Esc in the drawing folds the column (with Always it stays open); ✕, or Esc inside the column, turns Academy Mode off.
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
 - The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.
