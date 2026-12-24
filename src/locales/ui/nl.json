@@ -9225,5 +9225,12 @@
   "option::Done · Replace originals": "Klaar · Originelen vervangen",
   "option::Done · Add result": "Klaar · Resultaat toevoegen",
   "option::Keep originals: On": "Originelen behouden: Aan",
-  "option::Keep originals: Off": "Originelen behouden: Uit"
+  "option::Keep originals: Off": "Originelen behouden: Uit",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Op dit blad wordt niets afgedrukt: elk object ligt op een laag waarvoor Plotten uit staat (zoals DEFPOINTS), op een verborgen of bevroren laag, of is verborgen. Zet in Lagen Plotten aan voor de laag met je tekening en toon de laag. Met Alles tonen haal je verborgen objecten terug.",
+  "Open Layers": "Lagen openen",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: op dit blad wordt niets afgedrukt, dus het is weggelaten.",
+  "No PDF was added to the package.": "Er is geen PDF aan het pakket toegevoegd.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Op dit blad wordt niets afgedrukt: elk object ligt op een laag waarvoor Plotten uit staat (zoals DEFPOINTS), op een verborgen of bevroren laag, of is verborgen. Zet in Lagen Plotten aan voor de laag met je tekening en toon de laag. Met Alles tonen haal je verborgen objecten terug.",
+  "Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "In de geselecteerde tekeningen wordt niets afgedrukt: elk object ligt op een laag waarvoor Plotten uit staat (zoals DEFPOINTS), op een verborgen of bevroren laag, of is verborgen. Zet in Lagen Plotten aan voor de laag met je tekening en toon de laag. Met Alles tonen haal je verborgen objecten terug.",
+  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "Op {scale} heeft de tekening {need} mm nodig, maar het blad heeft maar ruimte voor {free} mm. Op deze schaal valt niets van de tekening op het blad, dus de pagina blijft leeg."
 }

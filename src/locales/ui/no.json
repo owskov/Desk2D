@@ -9225,5 +9225,12 @@
   "option::Done · Replace originals": "Ferdig · Erstatt originaler",
   "option::Done · Add result": "Ferdig · Legg til resultat",
   "option::Keep originals: On": "Behold originaler: På",
-  "option::Keep originals: Off": "Behold originaler: Av"
+  "option::Keep originals: Off": "Behold originaler: Av",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Ingenting på dette arket skrives ut: alle objekter ligger på et lag der Plott er slått av (for eksempel DEFPOINTS), på et skjult eller frosset lag, eller er skjult. Slå på Plott for laget med tegningen din under Lag, og vis laget. Vis alle henter fram skjulte objekter igjen.",
+  "Open Layers": "Åpne Lag",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: ingenting på dette arket skrives ut, så det er utelatt.",
+  "No PDF was added to the package.": "Ingen PDF ble lagt til i pakken.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Ingenting på dette arket skrives ut: alle objekter ligger på et lag der Plott er slått av (for eksempel DEFPOINTS), på et skjult eller frosset lag, eller er skjult. Slå på Plott for laget med tegningen din under Lag, og vis laget. Vis alle henter fram skjulte objekter igjen.",
+  "Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Ingenting i de valgte tegningene skrives ut: alle objekter ligger på et lag der Plott er slått av (for eksempel DEFPOINTS), på et skjult eller frosset lag, eller er skjult. Slå på Plott for laget med tegningen din under Lag, og vis laget. Vis alle henter fram skjulte objekter igjen.",
+  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "Ved {scale} trenger tegningen {need} mm, men arket har bare plass til {free} mm. Ved denne målestokken havner ingenting av tegningen på arket, så siden blir tom."
 }

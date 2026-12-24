@@ -27,6 +27,7 @@ export * from './spatialIndex';
 export * from './helpContent';
 export * from './v4ModifyOps';
 export * from './v4BlockAndDataOps';
+export * from './plotExtents';
 export * from './v4StrokeFonts';
 export * from './v4SymbolLibrary';
 export * from './workerPool';

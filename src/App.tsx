@@ -261,6 +261,10 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
+  nothingToPrintLine,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import {
   ACADEMY_PANEL_WIDTH_STORAGE_KEY,
@@ -4533,6 +4537,8 @@ export const App: React.FC = () => {
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
+  const nothingToPrintNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
@@ -5000,10 +5006,11 @@ export const App: React.FC = () => {
    * Export from the Ribbon, File menu, Plot, WBLOCK of the whole drawing and the typed DXFOUT/DWGOUT/SVGOUT. When the
    * drawing holds both the nested originals and their packed copies, ask: Sheets only (recommended) writes a separate
    * file of the packed parts; the drawing is unchanged. `run` returns false when nothing was written, or the file name.
-   * `cmd` names a typed command: without a question it still warns as before.
+   * `cmd` names a typed command: without a question it still warns as before. `preset` is the answer the user already
+   * gave in a dialog that shows the choice itself (Plot PDF): then nothing is asked.
    */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string, preset?: 'sheets' | 'whole') => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
@@ -5011,8 +5018,10 @@ export const App: React.FC = () => {
         await run();
         return;
       }
-      const choice = await chooseNestExport(tab.tabId, info);
+      const choice = preset ?? (await chooseNestExport(tab.tabId, info));
       if (choice === 'cancel') return;
+      // An answer given in the dialog counts like one given to the question (Batch then keeps Sheets only as well).
+      if (preset === 'sheets') nestExportAnswers.current.set(tab.tabId, { key: info.key, choice: preset });
       // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
       if (!live || live.doc.entities !== tab.doc.entities || live.beditSession) {
@@ -5046,6 +5055,14 @@ export const App: React.FC = () => {
     (layout: LayoutConfig, overrideDoc?: CadDocument) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
+      // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
+      if (sheetPrintsNothing(targetDoc, layout)) {
+        const notice = nothingToPrintText(uiLang);
+        nothingToPrintNotice.current = notice;
+        setFileNotice(notice);
+        appendLogs([nothingToPrintLine('PLOT')]);
+        return false;
+      }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
         pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
@@ -5071,7 +5088,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig) => void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets)),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -5716,7 +5734,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
-      fileNotice !== nestSheetsNotice.current?.notice) {
+      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -11783,6 +11801,13 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === nothingToPrintNotice.current && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
+                        onClick={() => {
+                          setFileNotice(null);
+                          openLayersPanel();
+                        }}>{openLayersLabel(uiLang)}</button>
+                    )}
                     {fileNotice === pasteOpenNoticeRef.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"
                         onClick={() => {
@@ -12974,6 +12999,14 @@ export const App: React.FC = () => {
         tabs={batchTabs}
         uiLang={uiLang}
         onClose={() => setDialog(null)}
+        onOpenLayers={(tabId) => {
+          const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+          if (idx >= 0) {
+            activeTabIdRef.current = tabId;
+            setActiveTabIdx(idx);
+          }
+          openLayersPanel();
+        }}
         onExport={handleBatchExport}
       />
       <CloseAllConfirmDialog

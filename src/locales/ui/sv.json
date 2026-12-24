@@ -9225,5 +9225,12 @@
   "option::Done · Replace originals": "Klar · Ersätt original",
   "option::Done · Add result": "Klar · Lägg till resultat",
   "option::Keep originals: On": "Behåll original: På",
-  "option::Keep originals: Off": "Behåll original: Av"
+  "option::Keep originals: Off": "Behåll original: Av",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Inget på det här arket skrivs ut: alla objekt ligger på ett lager där Plotta är avstängt (till exempel DEFPOINTS), på ett dolt eller fryst lager, eller är dolda. Slå på Plotta för lagret med din ritning under Lager och visa lagret. Visa alla tar fram dolda objekt igen.",
+  "Open Layers": "Öppna lager",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: inget på det här arket skrivs ut, så det har utelämnats.",
+  "No PDF was added to the package.": "Ingen PDF lades till i paketet.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Inget på det här arket skrivs ut: alla objekt ligger på ett lager där Plotta är avstängt (till exempel DEFPOINTS), på ett dolt eller fryst lager, eller är dolda. Slå på Plotta för lagret med din ritning under Lager och visa lagret. Visa alla tar fram dolda objekt igen.",
+  "Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Inget i de valda ritningarna skrivs ut: alla objekt ligger på ett lager där Plotta är avstängt (till exempel DEFPOINTS), på ett dolt eller fryst lager, eller är dolda. Slå på Plotta för lagret med din ritning under Lager och visa lagret. Visa alla tar fram dolda objekt igen.",
+  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "Vid {scale} behöver ritningen {need} mm, men arket har bara plats för {free} mm. Vid den här skalan hamnar inget av ritningen på arket, så sidan blir tom."
 }
