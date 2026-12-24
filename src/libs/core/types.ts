@@ -1088,6 +1088,8 @@ export interface LayoutConfig {
   author: string;
   drawingNumber: string;
   revision: string;
+  /** The title a reader or dialog filled in by itself (the file or drawing name). A title equal to it is not one the user typed. */
+  autoTitle?: string;
   /** Multiple custom Paper Space viewports (MVIEW) */
   viewports?: PaperViewport[];
   /** Entities drawn directly in Paper Space */
@@ -1420,6 +1422,35 @@ export function createDefaultLayers(): Layer[] {
       description: 'Non-printing Construction Geometry',
     },
   ];
+}
+
+/** The layers a new Desk2D drawing has besides 0 and DEFPOINTS. Tools that need one create it when it is missing. */
+const STARTER_LAYERS = new Set(['DIMENSIONS', 'CENTER', 'HIDDEN', 'HATCH', 'TEXT']);
+
+/**
+ * An opened DXF or DWG is read into a blank drawing. Leave out the starter layers the file did not have and nothing
+ * uses, so the drawing keeps the layers it came with. Layer 0 and DEFPOINTS stay. `sourceLayers` are upper case.
+ */
+export function withoutUnusedStarterLayers(doc: CadDocument, sourceLayers: ReadonlySet<string>): Layer[] {
+  const candidates = doc.layers.filter((l) => STARTER_LAYERS.has(l.name) && !sourceLayers.has(l.name.toUpperCase()));
+  if (!candidates.length) return doc.layers;
+  const used = new Set<string>([doc.currentLayer.toUpperCase()]);
+  const scan = (list: readonly CadEntity[] | undefined, depth = 0): void => {
+    if (!list || depth > 16) return;
+    for (const e of list) {
+      used.add((e.layer || '0').toUpperCase());
+      const nested = (e as { entities?: unknown }).entities;
+      if (Array.isArray(nested)) scan(nested as CadEntity[], depth + 1);
+    }
+  };
+  scan(doc.entities);
+  for (const layout of doc.layouts) scan(layout.paperEntities);
+  for (const block of Object.values(doc.blocks)) {
+    scan(block.entities);
+    for (const ad of block.attDefs ?? []) if (ad.layer) used.add(ad.layer.toUpperCase());
+  }
+  const drop = new Set(candidates.filter((l) => !used.has(l.name.toUpperCase())));
+  return drop.size ? doc.layers.filter((l) => !drop.has(l)) : doc.layers;
 }
 
 export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {

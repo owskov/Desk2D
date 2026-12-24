@@ -133,6 +133,7 @@ const LINES: ReadonlySet<string> = new Set([
   'CENTERLINE: Click a Line entity.',
   'CENTERLINE: Added centerline bisector.',
   'DIMARC: Click an Arc entity.',
+  'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',
   'AUDIT: Kept the objects — nothing deleted.',
   'AUDIT: Type Show, Delete or Keep (Enter = Show).',
   'AUDIT: Nothing deleted — the listed objects are gone or now on locked layers.',

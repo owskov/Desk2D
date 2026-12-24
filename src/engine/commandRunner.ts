@@ -138,6 +138,8 @@ import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
   bindDimensionAssociations,
+  pickCurveTarget,
+  polylineSegmentRefs,
   createInferredConstraintsForNewEntity,
   curveEditPreflightFails,
   findCoincidentTarget,
@@ -1396,6 +1398,20 @@ function pickEntityAt(
   filter?: (e: CadEntity) => boolean,
 ): CadEntity | null {
   return pickBestEntity(doc, pt, tol, filter);
+}
+
+/**
+ * The associative refs of a DIMRADIUS / DIMDIAMETER / DIMARC on what `pickCurveTarget` found: the picked circle or
+ * arc, or the polyline segment (`state.numbers[0]`). A curve picked inside a block gives a plain dimension.
+ */
+function curveDimensionBinding(
+  dim: DimensionEntity, doc: CadDocument, state: ActiveCommandState, kind: 'radial' | 'arcLength',
+): DimensionEntity {
+  const entityId = state.entityIds?.[0];
+  if (!entityId) return dim;
+  const segment = state.numbers?.[0];
+  if (segment === undefined) return bindDimensionAssociations(dim, doc, 1e-2, entityId);
+  return { ...dim, ...polylineSegmentRefs(entityId, segment, kind, angleBetweenPoints(dim.p1, dim.p2)) };
 }
 
 function makeRectVerts(p1: Point2D, p2: Point2D): PolylineVertex[] {
@@ -5372,10 +5388,14 @@ function handleCommandPointInner(
     case 'DIMRADIUS':
     case 'DIMDIAMETER': {
       if (state.points.length === 0) {
-        const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'circle' || e.type === 'arc');
-        if (!hit || (hit.type !== 'circle' && hit.type !== 'arc')) {
-          return { nextState: state, logs: [`${state.name}: Click a Circle or Arc.`] };
+        // A circle, an arc or a curved polyline segment (a rounded RECTANG corner), also in a block.
+        const pick = pickCurveTarget(doc, worldPt, pickTol);
+        if (pick.kind !== 'curve') {
+          return { nextState: state, logs: [pick.kind === 'straight'
+            ? `${state.name}: That polyline segment is straight. Click a circle, an arc or a curved segment.`
+            : `${state.name}: Click a Circle or Arc.`] };
         }
+        const hit = pick.target;
         const rimAng = angleBetweenPoints(hit.center, worldPt);
         const rimPt = {
           x: hit.center.x + hit.radius * Math.cos(rimAng),
@@ -5385,7 +5405,8 @@ function handleCommandPointInner(
           nextState: {
             ...state,
             step: 1,
-            entityIds: [hit.id],
+            entityIds: hit.entityId ? [hit.entityId] : [],
+            numbers: hit.segment !== undefined ? [hit.segment] : undefined,
             points: [hit.center, rimPt],
             basePoint: hit.center,
             prompt: `${state.name} Specify dimension label location:`,
@@ -5402,7 +5423,7 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, state.entityIds?.[0]);
+      const ent = curveDimensionBinding(rawDim, doc, state, 'radial');
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -5715,15 +5736,20 @@ function handleCommandPointInner(
 
     case 'DIMARC': {
       if (state.points.length === 0) {
-        const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'arc');
-        if (!hit || hit.type !== 'arc') return { nextState: state, logs: ['DIMARC: Click an Arc entity.'] };
-        const { start, end } = arcEndpoints(hit);
+        const pick = pickCurveTarget(doc, worldPt, pickTol, { circle: false });
+        if (pick.kind !== 'curve' || !pick.target.start || !pick.target.end) {
+          return { nextState: state, logs: [pick.kind === 'straight'
+            ? 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.'
+            : 'DIMARC: Click an Arc entity.'] };
+        }
+        const hit = pick.target;
         return {
           nextState: {
             ...state,
             step: 1,
-            entityIds: [hit.id],
-            points: [hit.center, start, end],
+            entityIds: hit.entityId ? [hit.entityId] : [],
+            numbers: hit.segment !== undefined ? [hit.segment] : undefined,
+            points: [hit.center, hit.start!, hit.end!],
             basePoint: hit.center,
             prompt: 'DIMARC Specify arc length dimension location:',
           },
@@ -5740,7 +5766,7 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, state.entityIds?.[0]);
+      const ent = curveDimensionBinding(rawDim, doc, state, 'arcLength');
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
