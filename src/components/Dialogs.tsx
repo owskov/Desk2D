@@ -2711,8 +2711,8 @@ const UnitsModal: React.FC<{
               </label>
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(
-                  'When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Fold it away, or close it with ✕, or with Esc once no command is running. Closing turns Academy Mode off; View → Academy turns it on again.',
-                  'Når du starter en kommando fra båndet eller kommandolinjen, viser en smal kolonne ved siden af tegningen kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Fold den sammen, eller luk den med ✕, eller med Esc, når ingen kommando kører. Når du lukker den, slås Academy Mode fra; Visning → Academy slår den til igen.',
+                  'When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Esc in the drawing folds it away (with Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off; View → Academy turns it on again.',
+                  'Når du starter en kommando fra båndet eller kommandolinjen, viser en smal kolonne ved siden af tegningen kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Esc i tegningen folder den sammen (med Altid bliver den åben). ✕ eller Esc inde i kolonnen lukker den og slår Academy Mode fra; Visning → Academy slår den til igen.',
                   uiLang,
                 )}
               </p>
