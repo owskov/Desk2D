@@ -1,0 +1,163 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { buildCommandAliasMap, COMMAND_CATALOG, resolveCommandName } from './commands';
+import { isCommandVisibleInUi } from './featureRegistry';
+import {
+  isEarlierBuiltinWord,
+  LATER_ALIASES,
+  UNAVAILABLE_COMMAND_WORDS,
+  UNAVAILABLE_TEXT,
+  unavailableCommandHint,
+  unavailableCommandLines,
+} from './commandWords';
+import { commandHistoryLine } from './commandDisplay';
+import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, type AppLanguage } from './i18n';
+import { createBlankDocument } from './index';
+import { applyDraftingToggle, handleCommandInput, startCommand } from '../../engine/commandRunner';
+import { runCadScript } from '../scripting/scriptRunner';
+
+const OTHER_LANGS = SUPPORTED_APP_LANGUAGES.filter((l): l is Exclude<AppLanguage, 'en'> => l !== 'en');
+
+beforeAll(async () => {
+  await Promise.all(OTHER_LANGS.map((l) => loadAppLanguage(l)));
+});
+
+// The words CAD users type that now start the Desk2D command doing the same thing.
+const NEW_ALIASES: Record<string, string> = {
+  BH: 'HATCH', SU: 'SUBTRACT', IN: 'INTERSECT', QLEADER: 'LEADER', MLD: 'LEADER', CHPROP: 'PROPERTIES', PROPS: 'PROPERTIES',
+  PAINTER: 'MATCHPROP', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK', JOG: 'DIMJOGGED', DST: 'DIMSTYLE', DIMSTY: 'DIMSTYLE',
+  AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
+  DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP',
+};
+
+describe('command words CAD users type', () => {
+  it('starts the matching command for every new alias, also with the _ and . prefixes', () => {
+    for (const [word, cmd] of Object.entries(NEW_ALIASES)) {
+      expect(resolveCommandName(word), word).toBe(cmd);
+      expect(resolveCommandName(`_${word.toLowerCase()}`), word).toBe(cmd);
+      expect(resolveCommandName(`._${word}`), word).toBe(cmd);
+    }
+    expect(new Set(Object.keys(NEW_ALIASES))).toEqual(LATER_ALIASES);
+  });
+
+  it('never changes a word that already worked', () => {
+    // The catalog without the new words: every one of them was unknown, and every other word keeps its meaning.
+    const before = COMMAND_CATALOG.filter((c) => !LATER_ALIASES.has(c.name)).map((c) => ({
+      name: c.name,
+      aliases: c.aliases.filter((a) => !LATER_ALIASES.has(a.toUpperCase())),
+    }));
+    const oldMap = buildCommandAliasMap(before, (name) => isCommandVisibleInUi(name, false));
+    for (const word of LATER_ALIASES) expect(oldMap.has(word), word).toBe(false);
+    for (const [word, cmd] of oldMap) expect(resolveCommandName(word), word).toBe(cmd);
+  });
+
+  it("keeps the user's own shortcuts and LISP commands ahead of the new words", () => {
+    expect(resolveCommandName('BH', { BH: 'LINE' })).toBe('LINE');
+    expect(resolveCommandName('IN', { IN: 'INSERT' })).toBe('INSERT');
+    // A shortcut saved as NR → SU while c:SU was loaded keeps running the LISP command (App: LISP before built-in).
+    expect(isEarlierBuiltinWord('SU')).toBe(false);
+    expect(isEarlierBuiltinWord('su')).toBe(false);
+    // A word that was built in before stays built in (HUL → CIRCLE never turns into c:CIRCLE).
+    expect(isEarlierBuiltinWord('CIRCLE')).toBe(true);
+    expect(isEarlierBuiltinWord('C')).toBe(true);
+    expect(isEarlierBuiltinWord('NUMMERER')).toBe(false);
+  });
+
+  it('says clearly that a missing command is not available and names the closest thing', () => {
+    expect(unavailableCommandLines('dimedit')).toEqual([
+      'DIMEDIT is not available in Desk2D.',
+      UNAVAILABLE_TEXT.dimEdit,
+    ]);
+    expect(unavailableCommandHint('_DDEDIT')).toBe(UNAVAILABLE_TEXT.textEdit);
+    expect(unavailableCommandHint('.TILEMODE')).toBe(UNAVAILABLE_TEXT.tileMode);
+    expect(unavailableCommandLines('XYZZY')).toBeNull();
+    for (const word of ['ED', 'DDEDIT', 'CHPROP', 'COLOR', 'LT', 'BH', 'SU', 'IN', 'DS', 'DIMEDIT', 'DIMOBLIQUE'])
+      expect(resolveCommandName(word) !== null || unavailableCommandHint(word) !== null, word).toBe(true);
+    // An unavailable word is never also a command, and never one of the new aliases.
+    for (const word of UNAVAILABLE_COMMAND_WORDS) {
+      expect(resolveCommandName(word), word).toBeNull();
+      expect(LATER_ALIASES.has(word), word).toBe(false);
+    }
+  });
+
+  it('names only Desk2D commands in the hints', () => {
+    const named = new Set<string>();
+    for (const line of Object.values(UNAVAILABLE_TEXT)) for (const m of line.matchAll(/\b[A-Z]{2,}\b/g)) named.add(m[0]);
+    for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'LTSCALE', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
+      'DIMDIAMETER', 'DDI', 'DIMANGULAR', 'DAN', 'PASTE', 'MOVE', 'BLOCK', 'COPYCLIP', 'COPY', 'QSELECT', 'DRAWORDER', 'AREA',
+      'MSPACE', 'PSPACE', 'ELLIPSE']) {
+      expect(named.has(word), word).toBe(true);
+      expect(resolveCommandName(word), word).not.toBeNull();
+    }
+  });
+
+  it('shows every new line in all 13 languages, without names of other CAD programs', () => {
+    const lines = [
+      'DIMEDIT is not available in Desk2D.',
+      ...Object.entries(UNAVAILABLE_TEXT).filter(([k]) => k !== 'notAvailable').map(([, v]) => v),
+      'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.',
+    ];
+    for (const lang of OTHER_LANGS) {
+      for (const line of lines) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).not.toBe(line);
+        if (line.startsWith('DIMEDIT')) expect(shown).toContain('DIMEDIT');
+      }
+    }
+    const brands = /autocad|autodesk|bricscad|draftsight|zwcad|librecad|qcad|progecad|gstarcad|solidworks/i;
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const dict = UI_TRANSLATIONS[lang] ?? {};
+      for (const line of lines) {
+        for (const key of [line, `app.history::${line}`, '{name} is not available in Desk2D.']) {
+          const v = dict[key];
+          if (typeof v === 'string') expect(brands.test(v), `${lang}: ${v}`).toBe(false);
+        }
+      }
+    }
+  });
+});
+
+describe('the engine', () => {
+  it('answers the ELLIPSE isocircle option with the half-axes and keeps waiting for the center', () => {
+    const doc = createBlankDocument();
+    const start = startCommand('ELLIPSE', doc, new Set());
+    for (const typed of ['I', 'i', 'ISOCIRCLE']) {
+      const res = handleCommandInput(start.nextState!, typed, doc, null, 1);
+      expect(res.nextState).toBe(start.nextState);
+      expect(res.logs).toEqual([UNAVAILABLE_TEXT.isocircle]);
+    }
+  });
+
+  it('switches the F9 grid snap with SNAP, SN and SNAP ON/OFF', () => {
+    const doc = createBlankDocument();
+    const was = Boolean(doc.settings.snapEnabled);
+    const toggled = applyDraftingToggle('SNAP', undefined, doc);
+    expect(toggled.docPatch!(doc).settings.snapEnabled).toBe(!was);
+    expect(toggled.logs).toEqual([`SNAP: ${!was ? 'ON' : 'OFF'}.`]);
+    expect(applyDraftingToggle('SNAP', 'ON', doc).docPatch!(doc).settings.snapEnabled).toBe(true);
+    expect(applyDraftingToggle('SNAP', 'OFF', doc).docPatch!(doc).settings.snapEnabled).toBe(false);
+    expect(resolveCommandName('SNAP ON')).toBe('SNAP');
+    expect(startCommand('SNAP', doc, new Set()).docPatch!(doc).settings.snapEnabled).toBe(!was);
+    expect(commandHistoryLine('SNAP: ON.', 'da')).toBe('SNAP: TIL.');
+  });
+
+  it('tells what to do when AUTOCONSTRAINT has nothing to work on and when LAYDEL picks layer 0', () => {
+    const empty = createBlankDocument();
+    const auto = startCommand('AUTOCONSTRAINT', empty, new Set());
+    expect(auto.logs).toEqual(['AUTOCONSTRAINT: Nothing to constrain: draw lines, arcs or circles first.']);
+    const doc = { ...empty, entities: [{ id: 'l1', type: 'line', layer: '0', p1: { x: 0, y: 0 }, p2: { x: 10, y: 0 } }] } as typeof empty;
+    const del = startCommand('LAYDEL', doc, new Set(['l1']));
+    expect(del.logs).toEqual(['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.']);
+    for (const lang of OTHER_LANGS) {
+      expect(commandHistoryLine(del.logs![0], lang), lang).not.toBe(del.logs![0]);
+      expect(UI_TRANSLATIONS[lang]?.['param::Nothing to constrain: draw lines, arcs or circles first.'], lang).toBeTruthy();
+    }
+  });
+
+  it('names the closest thing in a script that uses an unavailable word, and runs a new alias', () => {
+    const doc = createBlankDocument();
+    const res = runCadScript('DIMEDIT\n', doc);
+    expect(res.error).toBe(`Line 1: Unknown command "DIMEDIT". ${UNAVAILABLE_TEXT.dimEdit}`);
+    const ok = runCadScript('_REDRAW\n', doc);
+    expect(ok.error).toBeUndefined();
+  });
+});

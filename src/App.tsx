@@ -10,6 +10,7 @@ import { FileOpenNotice, closedOpenNoticeText, unsupportedOpenLog, type Unsuppor
 import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
+import { isEarlierBuiltinWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
@@ -773,6 +774,7 @@ function pushUndoToStack(
 const TRANSPARENT_COMMANDS = new Set([
   'ISOPLANE',
   'GRID',
+  'SNAP',
   'ORTHO',
   'POLAR',
   'OSNAP',
@@ -7175,10 +7177,11 @@ export const App: React.FC = () => {
       const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
       // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
       // A shortcut runs LISP only when saved as C:NAME or when its target is not a built-in command
-      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded).
+      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded). A word that became a
+      // built-in alias later (NR → SU with c:SU loaded) keeps running the user's LISP command.
       const rawAliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase() : undefined;
       const aliasTarget =
-        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !resolveCommandName(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
+        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !isEarlierBuiltinWord(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
       const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         recordUsageCommand('LISP_RUN', effectiveSource, { isCustomLisp: true });
@@ -7241,11 +7244,13 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
         const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
+        // A word for something Desk2D does not have: say so and name the closest thing that does the same.
+        const unavailable = shortcutTarget ? null : unavailableCommandLines(rawCmd);
         appendLogs([
           `> ${upper}`,
-          shortcutTarget
-            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
-            : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
+          ...(shortcutTarget
+            ? [`${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`]
+            : unavailable ?? [`Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]),
         ]);
         return;
       }
@@ -7286,7 +7291,7 @@ export const App: React.FC = () => {
         recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs(['> PURGE', 'TRACE mode active: exit Trace before running PURGE on the base drawing.']);
+        appendLogs(['> PURGE', 'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.']);
         return;
       }
       if (resolved === 'PURGE' && currentTab.beditSession) {
@@ -7348,7 +7353,7 @@ export const App: React.FC = () => {
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
         'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-        'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
+        'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),

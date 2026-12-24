@@ -114,7 +114,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'PURGE: Found 1 unused layer(s) and 1 unused block(s) — review in panel.',
     'PURGE: No unused layers or block definitions found.',
     'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.',
-    'TRACE mode active: exit Trace before running PURGE on the base drawing.',
+    'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.',
   ];
   it('translates the share, import, Quick Measure, Smart Dimension and Purge lines (F5, F6, F8)', () => {
     expect(translatedEverywhere(UT_LINES)).toEqual([]);

@@ -131,6 +131,7 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
+import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
@@ -1409,6 +1410,7 @@ function makeRectVerts(p1: Point2D, p2: Point2D): PolylineVertex[] {
 export const DRAFTING_TOGGLE_COMMANDS = new Set([
   'ORTHO',
   'GRID',
+  'SNAP',
   'POLAR',
   'OSNAP',
   'OTRACK',
@@ -1451,6 +1453,16 @@ export function applyDraftingToggle(
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, gridVisible: next } }),
         logs: [`GRID: ${next ? 'ON' : 'OFF'}.`],
+      };
+    }
+    case 'SNAP': {
+      // The same grid snap as F9 and the status bar button.
+      const next = resolveBool(Boolean(doc.settings.snapEnabled));
+      if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for SNAP (use ON or OFF).`] };
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, snapEnabled: next } }),
+        logs: [`SNAP: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'POLAR': {
@@ -2801,6 +2813,7 @@ export function startCommand(
     // ---- DRAFTING SETTING TOGGLES (also callable transparently via 'ORTHO, 'GRID, etc.) ----
     case 'ORTHO':
     case 'GRID':
+    case 'SNAP':
     case 'POLAR':
     case 'OSNAP':
     case 'OTRACK':
@@ -5818,6 +5831,10 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
+  // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
+  if (state.name === 'ELLIPSE' && state.points.length === 0 && /^(I|ISO|ISOCIRCLE)$/i.test(rawInput.trim())) {
+    return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircle] };
+  }
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {

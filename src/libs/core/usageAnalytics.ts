@@ -247,9 +247,13 @@ export const ALLOWED_USAGE_FEATURE_GROUPS: ReadonlySet<string> = new Set([
   'ai_laser',
 ]);
 
+// Commands that are never counted. SNAP is the F9 grid snap as a typed word; counting it would be a new data point,
+// so the server list stays as it is.
+const UNCOUNTED_COMMANDS: ReadonlySet<string> = new Set(['SNAP']);
+
 export const ALLOWED_USAGE_COMMANDS: ReadonlySet<string> = new Set([
-  ...COMMAND_CATALOG.map((cmd) => cmd.name.toUpperCase()),
-  ...FEATURE_REGISTRY.flatMap((spec) => spec.commands.map((cmd) => cmd.toUpperCase())),
+  ...COMMAND_CATALOG.map((cmd) => cmd.name.toUpperCase()).filter((name) => !UNCOUNTED_COMMANDS.has(name)),
+  ...FEATURE_REGISTRY.flatMap((spec) => spec.commands.map((cmd) => cmd.toUpperCase())).filter((name) => !UNCOUNTED_COMMANDS.has(name)),
   '-LAYER',
   'MEASUREGEOM',
   'PLACEBLOCK',
