@@ -8157,15 +8157,26 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  // Erase source: the mirrored objects take the place of the originals and keep their ids, so a wire stays
-  // connected to its mirrored symbol (and is rerouted) instead of going with the erased original.
-  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2), eraseSource ? ids : undefined);
+  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  // Erase source: a wire stays connected to the mirrored symbol (and is rerouted) instead of going with the erased
+  // original. The copies come back in source order.
+  const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
+  const to = (id: string) => moved.get(id) ?? id;
   return {
     nextState: null,
     docPatch: (d) => {
       const nextDoc: CadDocument = {
         ...d,
         entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
+        ...(moved.size && d.wireNets?.length ? {
+          wireNets: d.wireNets.map((n) => ({
+            ...n,
+            entityId: to(n.entityId),
+            labelEntityId: n.labelEntityId && to(n.labelEntityId),
+            from: { ...n.from, insertId: to(n.from.insertId) },
+            to: { ...n.to, insertId: to(n.to.insertId) },
+          })),
+        } : {}),
       };
       return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
     },
