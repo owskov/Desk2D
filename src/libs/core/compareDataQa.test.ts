@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import {
   applyAuditPlan,
   applyPreflightFix,
@@ -855,11 +856,22 @@ describe('Council round 5 regressions', () => {
     ({ ...makeBaseProps(d), id, layer, type: 'insert', blockName, position: { x, y }, scaleX: 1, scaleY: 1, rotation: 0 }) as CadEntity;
 
   it('loose-end check stays fast on big drawings and names the inner block, not the one around it', () => {
-    const big = createBlankDocument('big', 'mm');
-    for (let i = 0; i < 20_000; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
-    const t0 = Date.now();
-    expect(runPreExportCheck(big).find((c) => c.key === 'openEnds')?.count).toBe(40_000);
-    expect(Date.now() - t0).toBeLessThan(2500);
+    // n separate short lines: every one has two loose ends. Pairing each end with every other end grows with the square
+    // of the lines; the check must grow near-linearly (#203: a ratio, not a time limit).
+    const looseLines = (n: number) => {
+      const big = createBlankDocument('big', 'mm');
+      for (let i = 0; i < n; i++) big.entities.push(line(big, `l${i}`, i * 50, 0, i * 50 + 10, 0));
+      return big;
+    };
+    const openEnds = (doc: CadDocument) => runPreExportCheck(doc).find((c) => c.key === 'openEnds')?.count;
+    expect(openEnds(looseLines(20_000))).toBe(40_000);
+    expectGrowth({
+      label: 'loose-end check on separate lines',
+      sizes: [625, 2_500],
+      prepare: looseLines,
+      measure: openEnds,
+      check: (count, n) => expect(count).toBe(2 * n),
+    });
     const d = createBlankDocument('nested', 'mm');
     d.blocks.RING = { name: 'RING', basePoint: { x: 0, y: 0 }, entities: [{ ...makeBaseProps(d), id: 'c', type: 'circle', center: { x: 0, y: 0 }, radius: 1000 } as CadEntity] };
     d.blocks.OPEN = { name: 'OPEN', basePoint: { x: 0, y: 0 }, entities: [line(d, 'o', 0, 0, 100, 0)] };
