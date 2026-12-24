@@ -5,10 +5,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { RUNS_DIR } from '../../harness/runner.mjs';
 import { selectLanguage } from '../select-language.mjs';
 
-const RUNS_DIR = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'), 'test-lab', 'runs');
 const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-9;
 
 export default {
@@ -183,8 +182,6 @@ export default {
       }
 
       await recordStep('Same number', 'All languages', 'Comma = point', async () => {
-        fs.mkdirSync(shots, { recursive: true });
-        fs.writeFileSync(path.join(shots, 'decimal-number-fields.json'), JSON.stringify(observed, null, 2));
         const wrong = [];
         for (const [lang, values] of Object.entries(observed)) {
           for (const [key, value] of Object.entries(values)) if (!near(value, 12.5)) wrong.push(`${lang} ${key} = ${value}`);
@@ -194,6 +191,9 @@ export default {
       });
       assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length, 'Console/page errors');
     } finally {
+      // Written even when a step fails, so a red run still shows every value the geometry got.
+      fs.mkdirSync(shots, { recursive: true });
+      fs.writeFileSync(path.join(shots, 'decimal-number-fields.json'), JSON.stringify(observed, null, 2));
       fs.rmSync(tmp, { recursive: true, force: true });
       await context.close();
     }
