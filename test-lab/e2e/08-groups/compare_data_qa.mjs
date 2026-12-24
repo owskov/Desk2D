@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
+import { makeCrowdedDimensionsDxf, makeMeetingRoomDxf, makeNestedKitchenDxf, makeRenumberedLineDxf } from '../../fixtures/compareDataQaFixture.mjs';
 
 export default {
   id: 'compare_data_qa',
@@ -1140,6 +1140,54 @@ export default {
         await undo();
         assert((await getActiveDoc(page)).entities.length === 2, 'Undo should remove both copied objects');
         return 'Copy adds X=800 and X=900, and Undo restores the older drawing';
+      });
+
+      // count-blokke-i-blokke-01: blocks inside blocks are counted, shown split, selectable, and the parts list agrees.
+      await recordStep('Count', 'Open kitchen DXF > Ribbon > Count > Select on STOOL > Parts List > CSV', 'Visible outcome', async () => {
+        await page.keyboard.press('Escape');
+        const kitchen = path.join(tmpDir, 'NestedKitchen.dxf');
+        fs.writeFileSync(kitchen, makeNestedKitchenDxf());
+        await page.locator('[data-testid="file-open-input"]').setInputFiles(kitchen);
+        await switchTab(/NestedKitchen/);
+        await zoomExtents();
+        await clickRibbonTab(page, 'Tools');
+        await clickRibbonTool(page, /^Count$/i);
+        const countPanel = page.locator('[data-tool-panel="count"]');
+        await countPanel.waitFor({ state: 'visible', timeout: 4000 });
+        const row = page.getByTestId('count-row-STOOL');
+        const rowText = (await row.innerText()).replace(/\s+/g, ' ');
+        assert(/STOOL Block 4 \(1 in the drawing, 3 inside other blocks\)/.test(rowText), `COUNT row for nested stools wrong: ${rowText}`);
+        assert(/\b3\b/.test(await page.getByTestId('count-nested-note').innerText()), 'COUNT does not say that Qty includes the nested blocks');
+        await capture('02-count-nested');
+        // Select on the row picks the loose stool and the island that holds the other three, and zooms to them.
+        await row.getByRole('button', { name: 'Select', exact: true }).click();
+        await waitRaf(page);
+        const doc = await getActiveDoc(page);
+        const idOf = (name) => doc.entities.find((e) => e.type === 'insert' && e.blockName === name)?.id;
+        const sel = [...(await summary()).selectionIds].sort();
+        assert(JSON.stringify(sel) === JSON.stringify([idOf('ISLAND'), idOf('STOOL')].sort()), `Select did not pick the loose stool and the island: ${JSON.stringify(sel)}`);
+        assert(await countPanel.isVisible(), 'Modeless Count panel closed on Select');
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await clickRibbonTool(page, /^Parts List/i);
+        await page.waitForSelector('[data-testid="bom-summary"]', { timeout: 4000 });
+        const scopeAll = page.getByRole('radiogroup', { name: 'Objects to list' }).getByRole('radio', { name: 'Whole drawing' });
+        if (!(await scopeAll.isChecked())) await scopeAll.check();
+        assert(await page.getByTestId('bom-count-nested').isChecked(), 'The parts list does not count nested blocks by default');
+        assert(await page.getByTestId('bom-nested-note').isVisible(), 'The parts list does not explain how an assembly and its parts are counted');
+        const text = (await page.getByTestId('bom-table').innerText()).replace(/\s+/g, ' ');
+        assert(/ISLAND 1 0/.test(text) && /STOOL 4 3/.test(text), `Parts list with nested blocks wrong: ${text}`);
+        await capture('03-dataextraction-nested');
+        const dlP = page.waitForEvent('download', { timeout: 5000 });
+        await page.getByRole('button', { name: 'Download CSV' }).click();
+        const csv = (await readDownload(await dlP)).replace(/^\uFEFF/, '').split('\r\n');
+        assert(csv.some((l) => /^2[;,]STOOL[;,]4[;,]3$/.test(l)), `CSV does not give the same numbers: ${JSON.stringify(csv)}`);
+        await page.getByTestId('bom-count-nested').uncheck();
+        const flat = (await page.getByTestId('bom-table').innerText()).replace(/\s+/g, ' ');
+        assert(/STOOL 1\b/.test(flat) && !/Inside other blocks/.test(await page.getByTestId('bom-table').innerText()), `Turning nested off did not give the placed blocks only: ${flat}`);
+        await page.keyboard.press('Escape');
+        await noModal();
+        return 'COUNT shows STOOL 4 (1 in the drawing, 3 inside other blocks); Select picks the loose stool + island; BOM, table preview and CSV give STOOL 4 / 3';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

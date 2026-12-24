@@ -55,6 +55,7 @@ import {
   hasRichMTextCodes,
   isEntityVisible,
   parseRichMText,
+  plotExtents,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -155,6 +156,11 @@ export interface UxOutcomeFlash {
 }
 
 export interface UxCanvasOverlay {
+  /**
+   * The space the marks belong to ('model' or a layout id). Set: drawn only while that space is shown, also on a
+   * layout sheet. Unset: Model Space only, as before.
+   */
+  space?: string;
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
@@ -1187,7 +1193,9 @@ function renderCadInternal(
       renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
     }
     const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
-    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection)) {
+    // Marks set for this sheet (e.g. the copy ATTEDIT is editing on a title block).
+    const sheetUx = overlay.uxOverlay?.space === activeLayout.id ? overlay.uxOverlay : null;
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx)) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
       // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
@@ -1216,6 +1224,10 @@ function renderCadInternal(
           ghost: true,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
+      }
+      if (sheetUx) {
+        const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height);
       }
     }
     return;
@@ -1563,7 +1575,7 @@ function renderModelPaneOverlay(
   }
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
-  if (overlay.uxOverlay) {
+  if (overlay.uxOverlay && (overlay.uxOverlay.space ?? 'model') === 'model') {
     drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
   }
 
@@ -3376,15 +3388,8 @@ export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]
   }
   const hit = perDoc.get(key);
   if (hit) return hit;
-  const frozen = new Set(frozenLayers.map((n) => n.toLowerCase()));
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
+  const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const out = { size: bboxSize(bb), center: bboxCenter(bb) };
   perDoc.set(key, out);
   return out;
@@ -3443,8 +3448,8 @@ function renderPaperSpaceLayout(
   const drawW = sheetW - margin * 2 - 8;
   const drawH = sheetH - margin * 2 - tbH - 8;
 
-  let bb = documentBBox(doc);
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
+  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
 
@@ -4000,8 +4005,8 @@ export function renderPlotPreview(
   ctx.restore();
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
-  let bb = documentBBox(plotDoc);
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // Same extents as computeTiledPdfGrid and the tiled PDF.
+  const bb = plotExtents(plotDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =

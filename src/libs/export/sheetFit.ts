@@ -1,4 +1,4 @@
-import { PAPER_SIZES_MM, type CadDocument, type LayoutConfig, type PaperSizeName } from '@core/index';
+import { PAPER_SIZES_MM, plotExtents, type CadDocument, type LayoutConfig, type PaperSizeName } from '@core/index';
 import { layoutModelWindowPt, modelPlotExtents, PDF_PT_PER_MM, unitToMm } from './multiPagePdf';
 
 // Before a sheet is exported at a fixed scale: does the drawing fit inside the border and above the
@@ -19,6 +19,8 @@ export interface SheetFitIssue {
   larger?: { paperSize: PaperSizeName; orientation: 'portrait' | 'landscape' };
   /** The nearest smaller standard scale (1:N with a larger N) that fits. Always found. */
   scale: number;
+  /** Nothing that prints falls inside the sheet's window: the page would be empty, not just cut off. */
+  empty: boolean;
 }
 
 const ISO: PaperSizeName[] = ['A4', 'A3', 'A2', 'A1', 'A0'];
@@ -71,7 +73,18 @@ export function checkSheetFit(
     ((extents.maxY - extents.minY) * mmPerUnit) / Math.max(1e-9, free.height + SLACK_MM),
   );
   const scale = STANDARD_SCALES.find((n) => n > layout.scale && n >= need) ?? Math.ceil(need);
+  // The PDF centres the window on the extents. Objects spread far apart (e.g. after 2D Nesting, the whole drawing)
+  // can leave that window with nothing in it (User Test R3 N7).
+  const halfW = free.width / k / 2;
+  const halfH = free.height / k / 2;
+  const cx = (extents.minX + extents.maxX) / 2;
+  const cy = (extents.minY + extents.maxY) / 2;
+  const empty = !doc.entities.some((e) => {
+    const b = plotExtents(doc, [e]);
+    return !!b && b.maxX >= cx - halfW && b.minX <= cx + halfW && b.maxY >= cy - halfH && b.minY <= cy + halfH;
+  });
   return {
+    empty,
     needMm: { width: (extents.maxX - extents.minX) * k, height: (extents.maxY - extents.minY) * k },
     freeMm: free,
     turn,

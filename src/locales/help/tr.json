@@ -698,8 +698,8 @@
       ],
       "steps": [
         "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu adlarından tahmin eder (gerekirse değiştirin). Kırmızı = kaldırılan, yeşil = eklenen, mavi = taşınan; eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır.",
-        "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir.",
-        "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin.",
+        "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir. Diğer blokların içindeki bloklar da sayılır: bir satır örneğin \"TABURE 4 (1 çizimde, 3 diğer blokların içinde)\" gösterir ve Seç, ayrı kopyaları ve kalanları içeren blokları seçer.",
+        "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin. \"Diğer blokların içindeki blokları say\" varsayılan olarak açıktır: başka blokları içeren bir blok (ör. bir mutfak adası) kendi satırını korur ve içindeki her blok kendi satırında bir kez sayılır; böylece hiçbir şey iki kez sayılmaz. Yalnızca doğrudan çizime yerleştirilen blokları listelemek için kapatın. Say, parça listesi, tablosu ve CSV aynı sayıları verir. Gizli veya dondurulmuş katmanlardaki nesneler, blokların içinde de, \"Gizli katmanlardaki nesneleri dahil et\" işaretlenmedikçe sayılmaz.",
         "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır). PDF penceresinden açıldığında kontrol edilecek maddeyi adlandırır ve seçimlerinizi koruyarak ‹ PDF penceresine dön seçeneği sunar.",
         "Görünüm › İnceleme izi (Trace): çizimin üzerinde kırmızı bir yorum katmanı; çizimin kendisi hiçbir zaman değişmez. Araçlar › İnceleme için paylaş, müşteriniz için çevrimdışı bir HTML sayfası kaydeder; müşterinin kaydettiği .json dosyası, İşaretlemeleri içe aktar ile yeni (etkin olmayan) bir inceleme katmanı olarak geri gelir."
       ]
@@ -1574,6 +1574,28 @@
         "esc",
         "durdur",
         "temizle"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (bir yan panelde)",
+      "action": "O paneli kapat (QuickCalc, Katmanlar, Özellikler); çalışan komut devam eder",
+      "context": "Paneller",
+      "keywords": [
+        "kapat",
+        "panel",
+        "escape",
+        "quickcalc",
+        "katmanlar",
+        "özellikler"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Özellikleri göster / gizle",
+      "context": "Paneller",
+      "keywords": [
+        "özellikler",
+        "panel",
+        "properties"
       ]
     },
     "Enter / Space": {

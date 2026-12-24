@@ -278,6 +278,12 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
       'This value cannot be used because of {list} (marked in red on the drawing). Change or delete it first, or choose Make driven.',
     sdConflictDriven:
       'This dimension cannot drive the geometry because of {list} (marked in red on the drawing). Change or delete it first, or keep this dimension driven.',
+    sdCornerOpens:
+      'This value would pull apart a corner where objects meet, so nothing was changed. Try a value closer to the current one, or keep the dimension driven (in parentheses).',
+    sdFilletTooBig:
+      'With this radius the arc no longer fits between its lines, so nothing was changed. Try a smaller value, or keep the dimension driven (in parentheses).',
+    sdOtherEdgesChanged:
+      'To keep the corners together, edges you did not dimension changed length too. Press Ctrl+Z to undo.',
     sdBoxLength: 'Length',
     sdBoxRadius: 'Radius',
     sdBoxDiameter: 'Diameter',
@@ -480,6 +486,12 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
       'Værdien kan ikke bruges på grund af {list} (vist med rødt på tegningen). Ret eller slet først det markerede, eller vælg Gør drevet.',
     sdConflictDriven:
       'Målet kan ikke styre geometrien på grund af {list} (vist med rødt på tegningen). Ret eller slet først det markerede, eller behold målet som drevet.',
+    sdCornerOpens:
+      'Værdien ville rive et hjørne fra hinanden, hvor objekter mødes, så intet er ændret. Prøv en værdi tættere på den nuværende, eller behold målet som drevet (i parentes).',
+    sdFilletTooBig:
+      'Med denne radius kan buen ikke længere være mellem sine linjer, så intet er ændret. Prøv en mindre værdi, eller behold målet som drevet (i parentes).',
+    sdOtherEdgesChanged:
+      'Hjørnerne er holdt samlet, men derfor har andre kanter også fået ny længde, selv om du ikke har målsat dem. Tryk Ctrl+Z for at fortryde.',
     sdBoxLength: 'Længde',
     sdBoxRadius: 'Radius',
     sdBoxDiameter: 'Diameter',

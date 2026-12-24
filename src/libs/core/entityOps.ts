@@ -1604,7 +1604,7 @@ function stretchLocalBlockEntity(
 }
 
 /** Shared visibility-state entity filter used identically by block rendering and pin deformation. */
-function getVisibleBlockEntities(block: BlockDefinition, ins: InsertEntity): readonly CadEntity[] {
+export function getVisibleBlockEntities(block: BlockDefinition, ins: Pick<InsertEntity, 'dynamicValues'>): readonly CadEntity[] {
   const dyn = ins.dynamicValues ?? {};
   if (dyn.visibilityState !== undefined) {
     const visParam = (block.dynamicParams ?? []).find((p) => p.kind === 'visibility' && p.states);
@@ -1664,6 +1664,11 @@ export interface ResolveInsertOptions {
   onUnresolvedBlock?: (insert: InsertEntity) => void;
   /** Lets consumers preserve provenance on text generated from attributes. */
   mapAttributeText?: (text: TextEntity, insert: InsertEntity) => TextEntity;
+  /**
+   * When given, receives for every resolved entity that comes from a nested INSERT the names of those nested blocks
+   * with their effective insert layers, outermost first (the resolved INSERT itself is not included).
+   */
+  blockPaths?: Map<CadEntity, readonly string[]>;
 }
 
 /**
@@ -1797,6 +1802,8 @@ export function resolveInsertEntities(
         const transformedClip = child.clipPolygon.map((p) => matApply(m, p));
         nested = clipEntitiesToPolygon(nested, transformedClip, doc);
       }
+      const paths = options?.blockPaths;
+      if (paths) for (const n of nested) paths.set(n, [child.blockName, effChildLayer, ...(paths.get(n) ?? [])]);
       out.push(...nested);
       continue;
     }
@@ -6095,9 +6102,12 @@ export function explodeEntity(entity: CadEntity, doc: CadDocument, options?: Res
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
       children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
     }
+    const paths = options?.blockPaths;
     return children.map((c) => {
       const next = { ...c, id: createId() } as CadEntity;
       if ('dxfHandle' in next) delete (next as { dxfHandle?: string }).dxfHandle;
+      const path = paths?.get(c);
+      if (path) paths!.set(next, path);
       return next;
     });
   }

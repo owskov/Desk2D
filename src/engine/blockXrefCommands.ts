@@ -80,6 +80,11 @@ function pickState(target: 'ATTEDIT' | 'XCLIP' | 'IMAGECLIP' | 'XBIND' | 'WBLOCK
   };
 }
 
+/** ATTEDIT's canvas pick (the dialog's "pick a block on the drawing" button starts the same step as the command). */
+export function createAttEditPickState(): ActiveCommandState {
+  return pickState('ATTEDIT');
+}
+
 function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   return {
     name: 'XBIND',
@@ -311,8 +316,16 @@ export function tryStartBlockXrefCommand(
 ): CommandActionResult | null {
   switch (cmd) {
     case 'ATTEDIT': {
-      const ins = spaceEntities(doc).find((e) => selectedIds.has(e.id) && e.type === 'insert');
-      if (ins) {
+      const copies = spaceEntities(doc).filter((e) => selectedIds.has(e.id) && e.type === 'insert').length;
+      if (copies > 1) {
+        return {
+          nextState: null,
+          openDialog: 'attributes',
+          dialogTab: 'values',
+          logs: [historyLine('ATTEDIT: {count} copies selected. The marked copy is edited; use Next or Previous, or choose all copies.', { count: copies })],
+        };
+      }
+      if (copies === 1) {
         return { nextState: null, openDialog: 'attributes', dialogTab: 'values', logs: ['ATTEDIT: Edit the values of the selected block (Enter saves).'] };
       }
       const anyWithFields = spaceEntities(doc).some(
