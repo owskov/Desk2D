@@ -54,6 +54,9 @@ import {
   isEntityLocked,
   hasRichMTextCodes,
   isEntityVisible,
+  plotPointMarkSizeMm,
+  pointMarkerShape,
+  POINT_DOT_MM,
   parseRichMText,
   isLargeDocumentForIndex,
   LayoutConfig,
@@ -1980,6 +1983,11 @@ interface DrawCtx {
   forceColor?: string;
   isPaperSpace?: boolean;
   /**
+   * Drawn as on paper (plot preview, sheet tab): point marks take their printed size, as in the PDF.
+   * `windowHeightMm` is the height of the model area, viewport or sheet the point is printed in.
+   */
+  pointPlot?: { pxPerMm: number; windowHeightMm: number };
+  /**
    * The selection is large (`BULK_SELECTION_DRAW_THRESHOLD`+ objects, e.g. Ctrl+A on a huge drawing):
    * selected objects are highlighted in batched strokes without the per-object glow and spline
    * control polygons, which otherwise cost seconds to minutes per frame.
@@ -2353,33 +2361,34 @@ function drawEntity(
     }
 
     case 'point': {
+      // One mark for screen, PNG, plot preview, PDF and SVG (pointMarkerShape). On screen it keeps a
+      // fixed size in pixels; drawn as on paper it takes the printed size (plotPointMarkSizeMm).
+      const shape = pointMarkerShape(doc.settings.pdmode);
+      if (!shape) break;
       const p = toScreen(entity.position);
-      const sz = Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
-      const mode = doc.settings.pdmode;
+      const plot = dc.pointPlot;
+      const sz = plot
+        ? plotPointMarkSizeMm(doc.settings.pdsize, zoom / plot.pxPerMm, plot.windowHeightMm) * plot.pxPerMm
+        : Math.max(4, Math.min(14, doc.settings.pdsize * 0.8));
       ctx.setLineDash([]);
-      if (mode === 0) {
+      ctx.beginPath();
+      for (const [a, b] of shape.lines) {
+        ctx.moveTo(p.x + a.x * sz, p.y - a.y * sz);
+        ctx.lineTo(p.x + b.x * sz, p.y - b.y * sz);
+      }
+      if (shape.circle) {
+        ctx.moveTo(p.x + shape.circle * sz, p.y);
+        ctx.arc(p.x, p.y, shape.circle * sz, 0, Math.PI * 2);
+      }
+      if (shape.square) {
+        const h = shape.square * sz;
+        ctx.rect(p.x - h, p.y - h, 2 * h, 2 * h);
+      }
+      if (shape.lines.length || shape.circle || shape.square) ctx.stroke();
+      if (shape.dot) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, plot ? Math.max(1, (POINT_DOT_MM / 2) * plot.pxPerMm) : 2, 0, Math.PI * 2);
         ctx.fill();
-      } else if (mode === 2 || mode === 34) {
-        ctx.beginPath();
-        ctx.moveTo(p.x - sz, p.y);
-        ctx.lineTo(p.x + sz, p.y);
-        ctx.moveTo(p.x, p.y - sz);
-        ctx.lineTo(p.x, p.y + sz);
-        ctx.stroke();
-        if (mode === 34) {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, sz * 0.65, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else if (mode === 3) {
-        ctx.beginPath();
-        ctx.moveTo(p.x - sz, p.y - sz);
-        ctx.lineTo(p.x + sz, p.y + sz);
-        ctx.moveTo(p.x - sz, p.y + sz);
-        ctx.lineTo(p.x + sz, p.y - sz);
-        ctx.stroke();
       }
       break;
     }
@@ -3533,6 +3542,7 @@ function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: layout.monochrome,
           isPaperSpace: true,
+          pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
         },
         vpCenter.x,
         vpCenter.y,
@@ -3578,6 +3588,7 @@ function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: layout.monochrome,
         isPaperSpace: true,
+        pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
       },
       ctr.x,
       ctr.y,
@@ -3608,6 +3619,7 @@ function renderPaperSpaceLayout(
         ghost: false,
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: layout.monochrome,
+        pointPlot: { pxPerMm, windowHeightMm: ph },
       });
     }
   }
@@ -4038,6 +4050,8 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: layout.monochrome,
       isPaperSpace: true,
+      // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
+      pointPlot: { pxPerMm, windowHeightMm: Math.max(20, tileGrid.sheetH - 20) },
     },
     ctr.x,
     ctr.y,

@@ -44,6 +44,11 @@ import {
   getToleranceDisplayRows,
   hexToRgb,
   isEntityVisible,
+  plotPointMarkSizeMm,
+  pointMarkerReach,
+  pointMarkerShape,
+  POINT_DOT_MM,
+  POINT_MARK_MIN_MM,
   LayoutConfig,
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
@@ -1768,6 +1773,8 @@ interface RenderTarget {
   imageRegistry?: PdfImageRegistry;
   /** Optional map of lower-cased layer name -> PDF OCG resource key (e.g. 'OC_L0') (GAP-05) */
   ocgByLayer?: Map<string, string>;
+  /** Height of the printed window (model area, viewport, tile or sheet) in page points: relative point size. */
+  windowHeightPt: number;
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -2010,12 +2017,20 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'point': {
-      if (doc.settings.pdmode === 1) break;
-      const r = doc.settings.pdsize * 0.5;
-      const { x, y } = entity.position;
+      // The same mark as on screen (PDMODE), sized for paper (PDSIZE, see plotPointMarkSizeMm).
+      const shape = pointMarkerShape(doc.settings.pdmode);
+      if (!shape) break;
+      const s = plotPointMarkSizeMm(doc.settings.pdsize, ptPerUnit / MM_TO_PT, t.windowHeightPt / MM_TO_PT) * MM_TO_PT;
+      const c = tx(entity.position);
+      const at = (p: Point2D): Point2D => ({ x: c.x + p.x * s, y: c.y + p.y * s });
       solid();
-      stroke([{ x: x - r, y }, { x: x + r, y }]);
-      stroke([{ x, y: y - r }, { x, y: y + r }]);
+      for (const [a, b] of shape.lines) ops.push(`${pathOps([at(a), at(b)])} S`);
+      if (shape.circle) ops.push(`${pathOps(circlePoints(c, shape.circle * s, 48))} h S`);
+      if (shape.square) {
+        const h = shape.square * s;
+        ops.push(`${n(c.x - h)} ${n(c.y - h)} ${n(2 * h)} ${n(2 * h)} re S`);
+      }
+      if (shape.dot) ops.push(`${pathOps(circlePoints(c, Math.max((POINT_DOT_MM * MM_TO_PT) / 2, lwPt / 2), 16))} h f`);
       break;
     }
 
@@ -2532,6 +2547,29 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
 }
 
 /**
+ * Box of an entity as plotted. A point with an absolute PDSIZE covers its whole mark, which is printed
+ * at the scale of the sheet; relative marks have a size on paper and are kept clear by `pointMarkPadPt`.
+ */
+function plotEntityBBox(e: CadEntity, doc: CadDocument): ReturnType<typeof emptyBBox> {
+  const eb = entityBBox(e, doc);
+  if (e.type !== 'point' || !(doc.settings.pdsize > 0) || !isBBoxValid(eb)) return eb;
+  const shape = pointMarkerShape(doc.settings.pdmode);
+  const r = shape ? doc.settings.pdsize * pointMarkerReach(shape) : 0;
+  return { minX: eb.minX - r, minY: eb.minY - r, maxX: eb.maxX + r, maxY: eb.maxY + r };
+}
+
+/**
+ * Room (page points) a fitted window keeps free at its edges so no point mark is cut: the relative mark
+ * size, or the smallest mark on paper. 0 when the window shows no points.
+ */
+function pointMarkPadPt(doc: CadDocument, frozen: ReadonlySet<string>, windowHeightPt: number): number {
+  const shape = pointMarkerShape(doc.settings.pdmode);
+  if (!shape || !doc.entities.some((e) => e.type === 'point' && isEntityVisible(e, doc) && !frozen.has(e.layer.toLowerCase()))) return 0;
+  const sizeMm = doc.settings.pdsize > 0 ? POINT_MARK_MIN_MM : plotPointMarkSizeMm(doc.settings.pdsize, 0, windowHeightPt / MM_TO_PT);
+  return Math.max(sizeMm * pointMarkerReach(shape), shape.dot ? POINT_DOT_MM / 2 : 0) * MM_TO_PT;
+}
+
+/**
  * Extents of what a model window plots: visible entities outside frozen layers, without XLINE/RAY.
  * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
  */
@@ -2541,7 +2579,7 @@ export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
     if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
+    const eb = plotEntityBBox(e, doc);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : null;
@@ -2597,7 +2635,7 @@ function renderModelWindow(
       if (e.type === 'xline' || e.type === 'ray') continue;
       const arc = multilineArcPlotBounds(e, doc);
       anyArc ||= !!arc;
-      const eb = arc ?? entityBBox(e, doc);
+      const eb = arc ?? plotEntityBBox(e, doc);
       if (isBBoxValid(eb)) union = bboxUnion(union, eb);
     }
     if (anyArc) painted = union;
@@ -2611,7 +2649,14 @@ function renderModelWindow(
     viewCenter = center ?? bboxCenter(bb);
   } else {
     const size = bboxSize(bb);
-    ptPerUnit = Math.min(rect.width / Math.max(1e-3, size.width), rect.height / Math.max(1e-3, size.height)) * 0.9;
+    // Point marks at the edge of the drawing stay whole; a drawing of one point is plotted 1:1.
+    const pad = pointMarkPadPt(doc, frozen, rect.height);
+    ptPerUnit = size.width <= 1e-9 && size.height <= 1e-9
+      ? unitToMm(doc) * MM_TO_PT
+      : Math.min(
+          Math.max(1, rect.width - 2 * pad) / Math.max(1e-3, size.width),
+          Math.max(1, rect.height - 2 * pad) / Math.max(1e-3, size.height),
+        ) * 0.9;
     viewCenter = bboxCenter(bb);
     if (painted && isBBoxValid(painted)) {
       // Use spare space on the opposite edge first. Only refit an automatic
@@ -2643,6 +2688,7 @@ function renderModelWindow(
     reach: (rect.width + rect.height) / ptPerUnit + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) + Math.hypot(viewCenter.x, viewCenter.y),
     imageRegistry,
     ocgByLayer,
+    windowHeightPt: rect.height,
   };
   const padWorld = 24 / Math.max(1e-6, ptPerUnit);
   const winHalfW = (rect.width * 0.5) / Math.max(1e-6, ptPerUnit) + padWorld;
@@ -2661,6 +2707,7 @@ function renderModelWindow(
       // Per-window / per-tile BBox culling keeps multi-sheet tiled PDFs compact!
       const eb = entityBBox(e, doc);
       if (
+        e.type !== 'point' && // a point mark has its size on paper and may reach in from outside
         isBBoxValid(eb) &&
         (eb.maxX < winMinX || eb.minX > winMaxX || eb.maxY < winMinY || eb.minY > winMaxY)
       ) {
@@ -2794,6 +2841,7 @@ function renderLayoutPage(
       reach: long * 4,
       imageRegistry,
       ocgByLayer,
+      windowHeightPt: pageH,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);
@@ -3377,12 +3425,17 @@ export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions =
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
     if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
+    const eb = plotEntityBBox(e, doc);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  const uMm = unitToMm(doc);
+  if (isBBoxValid(bb)) {
+    // Keep point marks on the poster whole: their room on paper, in drawing units at this scale.
+    const pad = (pointMarkPadPt(doc, new Set(), printableHeightMm * MM_TO_PT) / MM_TO_PT) * (scale / uMm);
+    bb = { minX: bb.minX - pad, minY: bb.minY - pad, maxX: bb.maxX + pad, maxY: bb.maxY + pad };
   }
   if (!isBBoxValid(bb)) bb = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
 
-  const uMm = unitToMm(doc);
   const drawingWidthMm = Math.max(1, ((bb.maxX - bb.minX) * uMm) / scale);
   const drawingHeightMm = Math.max(1, ((bb.maxY - bb.minY) * uMm) / scale);
 

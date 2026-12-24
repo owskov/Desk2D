@@ -208,7 +208,8 @@ export interface DrawingSettings {
   dynInput: boolean;
   showLineweights: boolean;
   ltscale: number;
-  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 34=circle+plus (supports full AutoCAD PDMODE bitmasks)
+  pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
+  /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
   filletRadius: number;
   chamferDist1: number;
