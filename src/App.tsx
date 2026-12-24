@@ -475,6 +475,7 @@ import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQ
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
+import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -4597,7 +4598,7 @@ export const App: React.FC = () => {
    */
   const askDwgLoss = useCallback((tabId: string, notices: readonly string[], foreign = '') => {
     if (askedDwgLoss.current.has(tabId)) return Promise.resolve('dwg' as const);
-    const q = dwgLossQuestion(notices, uiLang);
+    const q = dwgLossQuestionWithLinks(notices, uiLang);
     if (!q) return Promise.resolve('dwg' as const);
     // What the new DWG lacks from another program's original goes in the same question, never a second dialog.
     return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({

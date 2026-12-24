@@ -2,6 +2,7 @@ import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
+import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
  *
@@ -425,6 +426,8 @@ const T = {
 const CLASS_DICTIONARYWDFLT = 500;
 const CLASS_PLACEHOLDER = 501;
 const CLASS_LAYOUT = 502;
+/** Only listed when the drawing has a dimension link (DIMASSOC). */
+const CLASS_DIMASSOC = 503;
 
 const R2000_CLASSES: ReadonlyArray<{ num: number; cpp: string; dxf: string }> = [
   { num: CLASS_DICTIONARYWDFLT, cpp: 'AcDbDictionaryWithDefault', dxf: 'ACDBDICTIONARYWDFLT' },
@@ -627,8 +630,25 @@ type PrimBody =
       eed?: EedBlock[];
     };
 
+/**
+ * The object an entity is written as, when it is one native object of its own kind that a dimension link (DIMASSOC)
+ * can point to (or a native dimension).
+ */
+function isNativePrim(prim: PrimBody, e: CadEntity): boolean {
+  switch (e.type) {
+    case 'line': case 'circle': case 'arc': case 'point': case 'ellipse':
+      return prim.k === e.type;
+    case 'polyline':
+      return prim.k === 'lwpoly' && prim.v.length === e.vertices.length && prim.closed === Boolean(e.closed);
+    case 'dimension':
+      return prim.k === 'dimension';
+    default:
+      return false;
+  }
+}
+
 /** `group`: the Desk2D group id of the model-space or sheet object this was written for (grupper-lagtilstande-gem-01). */
-type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string };
+type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string; src?: string };
 
 interface EedBlock {
   app: number;
@@ -806,6 +826,8 @@ export interface DwgR2000WriteReport {
    * and the block definitions are counted, not the pieces they are lowered to.
    */
   simplified: Record<string, number>;
+  /** Associative dimensions written as fixed dimensions: the file cannot point to their geometry (maal-kobling-dxf-dwg-01). */
+  dimensionLinksLost: number;
   /**
    * Layout MVIEW viewports, stored as DESK2D XDATA (restored when Desk2D reopens the file; other programs do
    * not show them). `trimmed` were kept without their frozen-layer / layer-override lists to fit the XDATA
@@ -855,6 +877,7 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     skipped: builder.skipped,
     skippedByType: builder.skippedByType,
     simplified: builder.simplified,
+    dimensionLinksLost: builder.dimensionLinksLost,
     layoutViewports: { ...builder.layoutViewports },
     blockMetaDropped: [...builder.blockMetaDropped],
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
@@ -983,6 +1006,11 @@ class R2000Builder {
   /** GROUP handle per Desk2D group id, and the GROUP the entity being written points back to. */
   private readonly groupHandles = new Map<string, number>();
   private pendingReactor = 0;
+  /** Dimension links (maal-kobling-dxf-dwg-01): extra reactors and extension dictionary per written entity handle. */
+  private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
+  private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
+  private dimAssocUsed = false;
+  dimensionLinksLost = 0;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1028,6 +1056,7 @@ class R2000Builder {
       }
     }
     this.writeGroups();
+    this.writeDimAssocs();
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
@@ -1300,6 +1329,7 @@ class R2000Builder {
   private lowerTop(out: Prim[], e: CadEntity): void {
     const start = out.length;
     this.lowerSource(out, e, null);
+    if (out.length === start + 1 && isNativePrim(out[start], e)) out[start].src = e.id;
     if (!e.groupId) return;
     for (let i = start; i < out.length; i++) {
       out[i].group = e.groupId;
@@ -2454,6 +2484,76 @@ class R2000Builder {
     this.writeDictionary(this.H_GROUP_DICT, this.H_NOD, entries);
   }
 
+  /**
+   * Dimension links (maal-kobling-dxf-dwg-01): an associative dimension in model space or on a sheet whose geometry is
+   * written in the same space, each as one native object, gets a DIMASSOC in its extension dictionary, and the geometry
+   * points back to it, so the dimension still follows its geometry after the file is opened again. Entity handles are
+   * allocated already; the entities are written after this.
+   */
+  private writeDimAssocs(): void {
+    const spaces: Array<[BlockOut, readonly CadEntity[] | undefined]> = [
+      [this.modelSpace, this.doc.entities],
+      [this.paperSpace, this.firstPaperLayout?.paperEntities],
+      ...this.extraPaper.map((p): [BlockOut, readonly CadEntity[] | undefined] => [p.out, p.layout?.paperEntities]),
+    ];
+    // Dimensions in blocks keep no link; arc length and jogged ones are named as plain geometry already.
+    const linkable = (e: CadEntity) => isAssociativeDim(e) && writtenAsFileDimension(e);
+    for (const block of Object.values(this.doc.blocks)) this.dimensionLinksLost += block.entities.filter(linkable).length;
+    for (const [b, entities] of spaces) {
+      if (!entities?.some(isAssociativeDim)) continue;
+      const handleOf = new Map<string, number>();
+      b.prims.forEach((prim, i) => {
+        if (prim.src) handleOf.set(prim.src, b.handles[i]);
+      });
+      const plan = planDimensionAssociations(entities, (e) => handleOf.has(e.id));
+      this.dimensionLinksLost += entities.filter((e) => linkable(e) && handleOf.has(e.id) && !plan.has(e.id)).length;
+      for (const [dimId, assoc] of plan) {
+        const dim = handleOf.get(dimId)!;
+        const dict = this.alloc();
+        const obj = this.alloc();
+        this.dimAssocLinks.set(dim, { reactors: [obj], xdic: dict });
+        for (const r of assoc.refs) {
+          const g = handleOf.get(r.geometry)!;
+          const link = this.dimAssocLinks.get(g) ?? { reactors: [], xdic: 0 };
+          if (!link.reactors.includes(obj)) link.reactors.push(obj);
+          this.dimAssocLinks.set(g, link);
+        }
+        // The dimension's extension dictionary: owned by the dimension, hard-owns its DIMASSOC.
+        const d = this.beginObject(T.DICTIONARY, dict, []);
+        d.w.BL(1);
+        d.w.BS(1); // cloning: keep existing
+        d.w.RC(1); // hard owner
+        d.w.TV('ACAD_DIMASSOC');
+        this.objectHandles(d.w, d.sizePos, dim, []);
+        d.w.H(2, obj);
+        this.finish(dict, d.w);
+        // AcDbDimAssoc: associativity bits, then one AcDbOsnapPointRef per bit.
+        const { w, sizePos } = this.beginObject(CLASS_DIMASSOC, obj, [dict]);
+        w.BL(assoc.associativity);
+        w.B(0); // not trans-space
+        w.RC(0); // rotated dimension type
+        for (const r of assoc.refs) {
+          w.TV('AcDbOsnapPointRef');
+          w.RC(r.osnap);
+          w.BL(1); // one main object
+          w.BS(2); // subentity type: edge
+          w.BL(r.gsMarker);
+          w.BL(0); // no intersection objects
+          w.BD(r.param);
+          w.BD(r.point.x);
+          w.BD(r.point.y);
+          w.BD(0);
+          w.B(0); // no last point ref
+        }
+        this.objectHandles(w, sizePos, dict, [dict]);
+        w.H(4, dim);
+        for (const r of assoc.refs) w.H(4, handleOf.get(r.geometry)!);
+        this.finish(obj, w);
+        this.dimAssocUsed = true;
+      }
+    }
+  }
+
   private writeDictionariesAndLayouts(): void {
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
@@ -2636,7 +2736,10 @@ class R2000Builder {
     const w = ctx.w;
     // Only the entity itself points to its GROUP, never the ATTRIBs and SEQEND that follow it.
     const reactors = this.pendingReactor && type !== T.BLOCK && type !== T.ENDBLK ? [this.pendingReactor] : [];
+    const link = type !== T.BLOCK && type !== T.ENDBLK ? this.pendingDimAssoc : undefined;
+    if (link) reactors.push(...link.reactors);
     this.pendingReactor = 0;
+    this.pendingDimAssoc = undefined;
     w.B(0); // no graphic preview
     w.BB(entmode);
     w.BL(reactors.length); // reactors
@@ -2647,11 +2750,11 @@ class R2000Builder {
     w.BB(0); // plot style ByLayer
     w.BS(sty.invisible && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND ? 1 : 0); // invisibility (DXF 60)
     w.RC(sty.lw);
-    return { ...ctx, reactors };
+    return { ...ctx, reactors, xdic: link?.xdic ?? 0 };
   }
 
   private entityHandles(
-    ctx: { w: BitWriter; sizePos: number; reactors?: readonly number[] },
+    ctx: { w: BitWriter; sizePos: number; reactors?: readonly number[]; xdic?: number },
     sty: Sty,
     entmode: number,
     owner: number,
@@ -2662,7 +2765,7 @@ class R2000Builder {
     w.patchRL(ctx.sizePos, w.bit);
     if (entmode === 0) w.H(4, owner);
     for (const r of ctx.reactors ?? []) w.H(4, r);
-    w.H(3, 0); // xdictionary
+    w.H(3, ctx.xdic ?? 0); // xdictionary
     w.H(4, prev);
     w.H(4, next);
     w.H(5, sty.layer);
@@ -2695,6 +2798,7 @@ class R2000Builder {
 
   private writeEntity(prim: Prim, handle: number, b: BlockOut, prev: number, next: number): void {
     this.pendingReactor = prim.group ? this.groupHandles.get(prim.group) ?? 0 : 0;
+    this.pendingDimAssoc = this.dimAssocLinks.get(handle);
     const entmode = b.entmode;
     const owner = b.header;
     const sty = prim.sty;
@@ -3106,7 +3210,8 @@ class R2000Builder {
 
   private classesData(): Uint8Array {
     const w = new BitWriter(512);
-    for (const c of R2000_CLASSES) {
+    const classes = this.dimAssocUsed ? [...R2000_CLASSES, { num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : R2000_CLASSES;
+    for (const c of classes) {
       w.BS(c.num);
       w.BS(0); // proxy flags
       w.TV('ObjectDBX Classes');
