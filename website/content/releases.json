@@ -53,6 +53,13 @@
           "commands": [],
           "en": "Many more prompts, history lines and studios appear in all 13 UI languages, files that do not open get one compact notice with a next step, and opening a file that is already open switches to its tab.",
           "da": "Mange flere prompter, historiklinjer og studier vises på alle 13 sprog, filer, der ikke kan åbnes, får én kort besked med et næste skridt, og åbner du en fil, der allerede er åben, skifter Desk2D til dens fane."
+        },
+        {
+          "tagEn": "Known issues",
+          "tagDa": "Kendte fejl",
+          "commands": ["REVERSE", "OVERKILL"],
+          "en": "Also in beta.37, fixed in the next beta: REVERSE can change the shape of splines from DWG or DXF (undo with Ctrl+Z, or use SPLINEDIT → Reverse). OVERKILL can delete a visible object and keep a hidden one (undo with Ctrl+Z, or run UNISOLATEOBJECTS first). The floor plan template is drawn 10 times too small. A block with two attributes of the same name keeps only one of them.",
+          "da": "Findes også i beta.37 og rettes i næste beta: REVERSE kan ændre formen på splines fra DWG eller DXF (fortryd med Ctrl+Z, eller brug SPLINEDIT → Reverse). OVERKILL kan slette et synligt objekt og beholde et skjult (fortryd med Ctrl+Z, eller kør UNISOLATEOBJECTS først). Skabelonen med kontorplan er tegnet 10 gange for lille. Har en blok to attributter med samme navn, bevares kun den ene."
         }
       ]
     },

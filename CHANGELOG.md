@@ -66,6 +66,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - desk2d.com feedback: the spam limit keys its records with a daily secret, so no stored key can lead back to an IP address, and records are deleted once their time window has ended.
 
+### Known issues
+
+All four are also in 1.0.0-beta.37 and will be fixed in the next beta.
+
+- REVERSE can change the shape of a spline from a DWG or DXF file. Undo with Ctrl+Z, or use SPLINEDIT → Reverse instead.
+- OVERKILL can delete a visible object and keep a hidden one. Undo with Ctrl+Z, or run UNISOLATEOBJECTS before OVERKILL.
+- The "Architectural Floor Plan (mm)" template and the Studio_FloorPlan sample are drawn 10 times too small (centimetres marked as millimetres). Scale the drawing by 10 before you use its dimensions.
+- A block with two attributes of the same name keeps only one of them when you open the file.
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
