@@ -1,4 +1,5 @@
 import { type AppLanguage } from '@core/i18n';
+import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
@@ -2067,6 +2068,8 @@ function* buildDxfSteps(
   options?: { version?: DxfExportVersion },
   spill?: HandleSeq['spill'],
 ): Generator<void, DxfBuilder> {
+  // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
+  doc = withFileTitleBlocks(doc);
   // Check the time once per batch in the async consumer. Synchronous callers drain immediately.
   let processed = 0;
   const cleanCustomProps = sanitizeCustomProperties(doc.customProperties);
@@ -2936,6 +2939,7 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
   if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
   if (multilineAttributes) notes.push(trBi('Multi-line attribute values saved on one line', 'Attributværdier med flere linjer er gemt på én linje', lang));
+  for (const issue of titleFieldIssues(doc)) notes.push(describeTitleFieldIssue(issue, lang));
   if (primitiveDimensions) {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }

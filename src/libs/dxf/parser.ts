@@ -1,4 +1,5 @@
 import { importedFont } from '@core/cadExchange';
+import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -3871,6 +3872,8 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
+  restoreFileTitleBlocks(doc);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.

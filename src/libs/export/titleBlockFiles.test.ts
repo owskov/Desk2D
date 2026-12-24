@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest';
+import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type LayoutConfig } from '@core/index';
+import { withFileTitleBlocks } from '@core/titleBlockFile';
+import { parseDwg } from '@dwg/index';
+import { getLibreDwg } from '@dwg/reader';
+import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
+import { serializeDrawingDwg } from './drawingDwg';
+import { saveDetail } from './saveNotice';
+import { verifyDrawingSave } from './verifyDrawingSave';
+import { exportDocumentToPdf } from './pdfExporter';
+
+const LONG = ('Ombygning af kælder og 1. sal, æøå ÆØÅ, 中文图纸说明 — ').repeat(6).slice(0, 300);
+type Fields = Pick<LayoutConfig, 'title' | 'drawingNumber' | 'revision' | 'author' | 'showTitleBlock'>;
+const SHEET1: Fields = { title: 'Plan æøå ÆØÅ 中文图纸', drawingNumber: 'TG-中-01', revision: 'Å', author: 'Søren 李', showTitleBlock: true };
+const SHEET2: Fields = { title: LONG, drawingNumber: 'D-0002/ø', revision: 'B2', author: 'Ann-Kathrin Æbelø', showTitleBlock: true };
+
+function drawing(): CadDocument {
+  const doc = createBlankDocument('Tegning1', 'mm');
+  Object.assign(doc.layouts[0], SHEET1);
+  Object.assign(doc.layouts[1], SHEET2);
+  doc.entities.push({ ...makeBaseProps(doc), id: 'm1', type: 'line', p1: { x: 0, y: 0 }, p2: { x: 1000, y: 500 } });
+  return doc;
+}
+
+/** A sheet from another program: its own title block (frame and text) at the bottom of the paper. */
+function foreignSheet(doc: CadDocument): CadEntity[] {
+  const b = { ...makeBaseProps(doc), layer: '0' };
+  return [
+    { ...b, id: 'f1', type: 'polyline', closed: true, vertices: [{ x: 230, y: 10 }, { x: 410, y: 10 }, { x: 410, y: 50 }, { x: 230, y: 50 }] },
+    { ...b, id: 'f2', type: 'text', position: { x: 235, y: 30 }, text: 'CARIMBO · Projeto 77', height: 4, rotation: 0, align: 'left' },
+  ] as CadEntity[];
+}
+
+const fields = (l: LayoutConfig): Fields =>
+  ({ title: l.title, drawingNumber: l.drawingNumber, revision: l.revision, author: l.author, showTitleBlock: l.showTitleBlock });
+
+async function viaDwg(doc: CadDocument) {
+  return (await parseDwg(serializeDrawingDwg(doc).bytes, 'Tegning1.dwg')).doc;
+}
+const viaDxf = (doc: CadDocument) => parseDxf(writeDxf(doc), 'Tegning1');
+
+/** What another program reads from a DXF: the paper-space INSERTs and their ATTRIB values (no Desk2D comment). */
+function dxfPaperInserts(dxf: string) {
+  const rows = dxf.split(/\r?\n/);
+  const out: Array<{ block: string; attribs: Record<string, string> }> = [];
+  let entities = false;
+  for (let i = 0; i + 1 < rows.length; i += 2) {
+    const code = rows[i].trim(), value = rows[i + 1];
+    if (code === '2' && rows[i - 2]?.trim() === '0' && rows[i - 1] === 'SECTION') entities = value === 'ENTITIES' || value === 'BLOCKS';
+    if (!entities || code !== '0' || (value !== 'INSERT' && value !== 'ATTRIB')) continue;
+    const rec: Record<string, string> = {};
+    for (let k = i + 2; k + 1 < rows.length && rows[k].trim() !== '0'; k += 2) rec[rows[k].trim()] = rec[rows[k].trim()] ?? rows[k + 1];
+    if (value === 'INSERT' && rec['67'] === '1') out.push({ block: rec['2'], attribs: {} });
+    else if (value === 'ATTRIB' && out.length) out[out.length - 1].attribs[rec['2']] = rec['1'];
+  }
+  return out;
+}
+const decodeU = (s: string) => s.replace(/\\U\+([0-9A-F]{4})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
+
+describe.each([
+  ['DWG', viaDwg],
+  ['DXF', viaDxf],
+] as const)('title block fields in %s', (_fmt, save) => {
+  it('survive save → reopen twice on two sheets with different fields (æøå, 中文, 300 characters)', async () => {
+    const once = await save(drawing());
+    expect(once.layouts.map(fields)).toEqual([SHEET1, SHEET2]);
+    const twice = await save(once);
+    expect(twice.layouts.map(fields)).toEqual([SHEET1, SHEET2]);
+    // No copies: nothing new on the sheets and no title-block blocks left in the drawing.
+    expect(twice.layouts.map((l) => l.paperEntities?.length ?? 0)).toEqual([0, 0]);
+    expect(Object.keys(twice.blocks)).toEqual(Object.keys(drawing().blocks));
+  }, 30000);
+
+  it('keep an edited value and a title block switched off', async () => {
+    const once = await save(drawing());
+    once.layouts[0].revision = 'C';
+    once.layouts[1].showTitleBlock = false;
+    const again = await save(once);
+    expect(again.layouts.map(fields)).toEqual([{ ...SHEET1, revision: 'C' }, { ...SHEET2, showTitleBlock: false }]);
+    const third = await save(again);
+    expect(third.layouts.map(fields)).toEqual([{ ...SHEET1, revision: 'C' }, { ...SHEET2, showTitleBlock: false }]);
+    expect(third.layouts.map((l) => l.paperEntities?.length ?? 0)).toEqual([0, 0]);
+  }, 30000);
+
+  it('after reopening, the title block is Desk2D\'s own again: on, editable, and printed once in PDF', async () => {
+    const doc = drawing();
+    doc.layouts[0].drawingNumber = 'TG-4711';
+    const back = await save(await save(doc));
+    const sheet = back.layouts[0];
+    // Nothing of ours is left on the paper, so a check for "the sheet's own title block" finds none.
+    expect(sheet.paperEntities ?? []).toEqual([]);
+    expect(sheet.showTitleBlock).toBe(true);
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(back, sheet));
+    expect(pdf.match(/\(DWG NO\.\)/g)?.length).toBe(1);
+    expect(pdf.match(/TG-4711/g)?.length).toBe(1);
+    // Kept on the sheet, the file's title block would print a second time.
+    const kept = withFileTitleBlocks(back);
+    expect(new TextDecoder('latin1').decode(exportDocumentToPdf(kept, kept.layouts[0])).match(/TG-4711/g)?.length).toBe(2);
+  }, 30000);
+
+  it('keep the fields next to layout viewports and the sheet\'s own objects', async () => {
+    const doc = drawing();
+    doc.layouts[0].viewports = [{ id: 'vp1', x: 20, y: 40, width: 200, height: 150, camera: { x: 500, y: 250, zoom: 1 }, scale: 10, locked: false, frozenLayers: [] }];
+    doc.layouts[0].paperEntities = [{ ...makeBaseProps(doc), id: 'n1', type: 'text', position: { x: 20, y: 250 }, text: 'Note', height: 3.5, rotation: 0, align: 'left' } as CadEntity];
+    const back = await save(await save(doc));
+    expect(back.layouts.map(fields)).toEqual([SHEET1, SHEET2]);
+    expect(back.layouts[0].viewports?.map((v) => [v.x, v.y, v.width, v.height, v.scale])).toEqual([[20, 40, 200, 150, 10]]);
+    expect(back.layouts[0].paperEntities?.map((e) => e.type)).toEqual(['text']);
+  }, 30000);
+
+  it('never adds Desk2D\'s title block to a sheet with its own title block, and leaves that sheet as it is', async () => {
+    const doc = createBlankDocument('Projeto77', 'mm');
+    doc.layouts[0].title = doc.name; // as opened from a file: the title is the file name
+    doc.layouts[0].paperEntities = foreignSheet(doc);
+    const back = await save(doc);
+    expect(back.layouts[0].paperEntities?.map((e) => e.type).sort()).toEqual(['polyline', 'text']);
+    expect(Object.keys(back.blocks).filter((n) => /DESK2D_TITLEBLOCK/i.test(n))).toEqual([]);
+    expect(writeDxf(doc)).not.toMatch(/DESK2D_TITLEBLOCK/);
+    // Even with fields filled in, the sheet's own title block is not covered: the fields stay with Desk2D only.
+    Object.assign(doc.layouts[0], SHEET1);
+    expect(writeDxf(doc)).not.toMatch(/DESK2D_TITLEBLOCK/);
+    const filled = await save(doc);
+    expect(fields(filled.layouts[0])).toEqual(SHEET1);
+    expect(filled.layouts[0].paperEntities?.map((e) => e.type).sort()).toEqual(['polyline', 'text']);
+  }, 30000);
+});
+
+describe('saving to an existing file', () => {
+  it('the check after writing finds the same drawing (the title block in the file is not an extra object)', async () => {
+    const doc = drawing();
+    doc.layouts[0].paperEntities = [{ ...makeBaseProps(doc), id: 'n1', type: 'text', position: { x: 20, y: 250 }, text: 'Note', height: 3.5, rotation: 0, align: 'left' } as CadEntity];
+    const dwg = new Blob([serializeDrawingDwg(doc).bytes as unknown as BlobPart]);
+    expect(await verifyDrawingSave(doc, dwg, 'Tegning1.dwg')).toBe(true);
+    expect(await verifyDrawingSave(doc, new Blob([writeDxf(doc)]), 'Tegning1.dxf')).toBe(true);
+  }, 30000);
+});
+
+describe('what other programs see', () => {
+  it('DXF: one title block with the fields as attributes on each filled-in sheet, in paper space', () => {
+    const dxf = writeDxf(drawing());
+    const inserts = dxfPaperInserts(dxf).filter((i) => /^DESK2D_TITLEBLOCK/.test(i.block)).sort((a, b) => a.block.localeCompare(b.block));
+    expect(inserts.map((i) => i.block)).toEqual(['DESK2D_TITLEBLOCK_1', 'DESK2D_TITLEBLOCK_2']);
+    const attrs = inserts.map((i) => Object.fromEntries(Object.entries(i.attribs).map(([k, v]) => [k, decodeU(v)])));
+    expect(attrs[0]).toEqual({ TITLE: SHEET1.title, DRAWING_NO: SHEET1.drawingNumber, REVISION: SHEET1.revision, DRAWN_BY: SHEET1.author });
+    expect(attrs[1]).toEqual({ TITLE: SHEET2.title, DRAWING_NO: SHEET2.drawingNumber, REVISION: SHEET2.revision, DRAWN_BY: SHEET2.author });
+    // The labels are ordinary text in the block, so the sheet reads like a title block without Desk2D.
+    expect(dxf).toMatch(/\n1\r?\nDRAWING TITLE\r?\n/);
+    expect(dxf).toMatch(/\n1\r?\nDWG NO\.\r?\n/);
+    // Colour 7 (black on paper) without a true colour, also when layer 0 has Desk2D's pale screen colour.
+    const rows = dxf.split(/\r?\n/);
+    const records: Array<Record<string, string>> = [];
+    let inBlock = false;
+    for (let i = 0; i + 1 < rows.length; i += 2) {
+      const code = rows[i].trim(), value = rows[i + 1];
+      if (code === '0' && value === 'BLOCK') inBlock = false;
+      if (code === '2' && value === 'DESK2D_TITLEBLOCK_1' && records.length === 0 && rows[i - 2]?.trim() === '100' && rows[i - 1] === 'AcDbBlockBegin') inBlock = true;
+      if (!inBlock) continue;
+      if (code === '0' && value === 'ENDBLK') break;
+      if (code === '0') records.push({ type: value });
+      else if (records.length) records[records.length - 1][code] = value;
+    }
+    const drawn = records.filter((r) => r.type === 'LINE' || r.type === 'TEXT');
+    expect(drawn.length).toBe(8 + 10);
+    for (const r of drawn) {
+      expect(r['62']).toBe('7');
+      expect(r['420']).toBeUndefined();
+    }
+  });
+
+  it('a long value stays inside its cell: narrower and, if needed, smaller letters', () => {
+    const doc = drawing();
+    const blocks = withFileTitleBlocks(doc).blocks;
+    const title = (n: string) => blocks[n].attDefs!.find((a) => a.tag === 'TITLE')!;
+    expect(title('DESK2D_TITLEBLOCK_1')).toMatchObject({ height: 5 });
+    expect(title('DESK2D_TITLEBLOCK_1').widthFactor).toBeUndefined();
+    const long = title('DESK2D_TITLEBLOCK_2');
+    // A4 landscape: the title cell is 0.48 × 277 mm wide, less 6 mm of padding.
+    const room = 0.48 * 277 - 6;
+    let em = 0;
+    for (const ch of SHEET2.title) em += (ch.codePointAt(0) ?? 0) >= 0x2e80 ? 1 : 0.75;
+    expect(long.widthFactor).toBe(0.3);
+    expect(long.height).toBeGreaterThanOrEqual(1.5);
+    expect(em * long.height * long.widthFactor!).toBeLessThanOrEqual(room + 0.01);
+  });
+
+  it('DWG: the same title block, read the way other programs read the file', async () => {
+    const bytes = serializeDrawingDwg(drawing()).bytes;
+    const ld = await getLibreDwg();
+    const ptr = ld.dwg_read_data(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, 0);
+    const { database } = ld.convertEx(ptr!);
+    ld.dwg_free(ptr!);
+    const recs = database.tables.BLOCK_RECORD.entries as unknown as Array<{ name: string; handle: number | string }>;
+    const paper = new Set(recs.filter((r) => /^\*Paper_Space/i.test(r.name)).map((r) => String(r.handle)));
+    const inserts = (database.entities as unknown as Array<{ type: string; name?: string; ownerBlockRecordSoftId?: number | string; attribs?: Array<{ tag: string; text: { text: string } }> }>)
+      .filter((e) => e.type === 'INSERT' && /^DESK2D_TITLEBLOCK/.test(e.name ?? ''));
+    expect(inserts.map((e) => e.name)).toEqual(['DESK2D_TITLEBLOCK_1', 'DESK2D_TITLEBLOCK_2']);
+    expect(inserts.every((e) => paper.has(String(e.ownerBlockRecordSoftId)))).toBe(true);
+    const attrs = inserts.map((e) => Object.fromEntries((e.attribs ?? []).map((a) => [a.tag, a.text.text])));
+    expect(attrs[0]).toEqual({ TITLE: SHEET1.title, DRAWING_NO: SHEET1.drawingNumber, REVISION: SHEET1.revision, DRAWN_BY: SHEET1.author });
+    expect(attrs[1].TITLE).toBe(SHEET2.title);
+  }, 30000);
+
+  it('a value changed in another program comes back, also without Desk2D\'s own data in the file', () => {
+    const dxf = writeDxf(drawing()).replace('\nTG-\\U+4E2D-01\n', '\nTG-99\n');
+    expect(parseDxf(dxf, 'Tegning1').layouts[0].drawingNumber).toBe('TG-99');
+    // Another program that re-saves the DXF drops the Desk2D comment: the attributes still carry the fields.
+    const plain = dxf.replace(/^999\r?\nDESK2D_LAYOUTS_B64:.*\r?\n/m, '');
+    expect(plain).not.toMatch(/DESK2D_LAYOUTS_B64/);
+    const back = parseDxf(plain, 'Tegning1');
+    expect(back.layouts.slice(0, 2).map(fields)).toEqual([{ ...SHEET1, drawingNumber: 'TG-99' }, SHEET2]);
+    expect(back.layouts.slice(0, 2).map((l) => l.paperEntities?.length ?? 0)).toEqual([0, 0]);
+  });
+
+  it('an untouched sheet and a sheet with the title block off get no title block in the file', () => {
+    expect(writeDxf(createBlankDocument('Tom', 'mm'))).not.toMatch(/DESK2D_TITLEBLOCK/);
+    const off = drawing();
+    off.layouts.forEach((l) => { l.showTitleBlock = false; });
+    expect(writeDxf(off)).not.toMatch(/DESK2D_TITLEBLOCK/);
+  });
+
+  it('writing a file does not change the drawing itself (.f2d, PDF, SVG and print use it unchanged)', () => {
+    const doc = drawing();
+    const before = JSON.stringify(doc);
+    writeDxf(doc);
+    serializeDrawingDwg(doc);
+    expect(JSON.stringify(doc)).toBe(before);
+    const untouched = createBlankDocument('Tom', 'mm');
+    expect(withFileTitleBlocks(untouched)).toBe(untouched);
+  });
+});
+
+describe('what cannot be kept is named before saving', () => {
+  function foreignFilled() {
+    const doc = createBlankDocument('Projeto77', 'mm');
+    doc.layouts[0].paperEntities = foreignSheet(doc);
+    Object.assign(doc.layouts[0], { title: 'Casa 7', drawingNumber: 'P-7', revision: '', author: '' });
+    return doc;
+  }
+
+  it('fields on a sheet with its own title block: named per field, in DWG and DXF and in the user\'s language', async () => {
+    await loadAppLanguage('zh');
+    const dwg = serializeDrawingDwg(foreignFilled()).notices;
+    const note = 'Sheet "Layout 1 (A3)" has its own objects where the title block goes, so Desk2D\'s title block is not added to the file. Desk2D keeps these fields, but other programs do not show them: Title, Drawing no.';
+    expect(dwg).toContain(note);
+    expect(saveDetail(note, 'da')).toBe('Arket »Layout 1 (A3)« har egne objekter, hvor tegningshovedet skal stå, så Desk2D\'s tegningshoved kommer ikke med i filen. Desk2D beholder disse felter, men andre programmer viser dem ikke: Titel, Tegningsnr.');
+    expect(saveDetail(note, 'zh')).toContain('Layout 1 (A3)');
+    expect(saveDetail(note, 'zh')).toContain('标题, 图号');
+    expect(inspectDxfExport(foreignFilled(), 'da').notes).toContain(saveDetail(note, 'da'));
+  });
+
+  it('no note when the fields are kept and shown, or nobody filled them in', () => {
+    expect(serializeDrawingDwg(drawing()).notices.filter((n) => /title block/.test(n))).toEqual([]);
+    expect(inspectDxfExport(drawing()).notes).toEqual([]);
+    const untouched = foreignFilled();
+    Object.assign(untouched.layouts[0], { title: untouched.name, drawingNumber: '' });
+    expect(serializeDrawingDwg(untouched).notices).toEqual([]);
+  });
+
+  it('a field with line breaks: other programs get one line (named), Desk2D keeps the breaks', async () => {
+    const doc = drawing();
+    doc.layouts[0].title = 'Plan\nstueetage';
+    const notices = serializeDrawingDwg(doc).notices;
+    expect(notices).toContain('Sheet "Layout 1 (A3)": other programs show these title block fields on one line: Title');
+    expect(dxfPaperInserts(writeDxf(doc)).find((i) => i.block === 'DESK2D_TITLEBLOCK_1')?.attribs.TITLE).toBe('Plan stueetage');
+    expect((await viaDwg(doc)).layouts[0].title).toBe('Plan\nstueetage');
+    expect(viaDxf(doc).layouts[0].title).toBe('Plan\nstueetage');
+  }, 30000);
+});
