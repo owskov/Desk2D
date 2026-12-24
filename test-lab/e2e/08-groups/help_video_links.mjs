@@ -108,7 +108,9 @@ export default {
     const followClick = async (target) => {
       await page.evaluate(() => {
         window.__filmOpened = [];
-        window.open = (url) => { window.__filmOpened.push(String(url)); return null; };
+        // Answer like a browser that allows the film window: null would mean "blocked", and the app then
+        // opens a plain tab as its fallback (a second call).
+        window.open = (url) => { window.__filmOpened.push(String(url)); return { opener: null, closed: false, focus() {} }; };
         if (!window.__filmLinkTrap) {
           window.__filmLinkTrap = true;
           document.addEventListener('click', (ev) => {
@@ -194,7 +196,9 @@ export default {
         await clickRibbonTool(page, /^MText$/);
         await waitRaf(page);
         const afterMtext = await panel.getAttribute('data-academy-slug').catch(() => null);
-        assert(afterMtext === '' && (await page.getByTestId('academy-empty').isVisible()),
+        // "Pop out by itself" (the standard view) folds the column to its strip when a command has no film.
+        const folded = /\bis-collapsed\b/.test((await panel.getAttribute('class').catch(() => '')) || '');
+        assert(afterMtext === '' && (folded || (await page.getByTestId('academy-empty').isVisible())),
           `MText (Ribbon Annotate) left "${afterMtext}" in the Academy panel instead of its "no film yet" note`);
         await page.keyboard.press('Escape');
         if (await close.isVisible().catch(() => false)) await close.click();
