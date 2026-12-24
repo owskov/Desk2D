@@ -1,6 +1,6 @@
 // dxf-besked-erstattet-01: opening a DXF or DWG says in one line what reading it replaced (linetypes Desk2D does not
 // have, SOLID/TRACE/3DFACE as solid-fill hatches, polyface meshes, hatch patterns), in the UI language, without a dialog,
-// and says nothing for a file where nothing was replaced. XATTACH and opening several files at once say it too.
+// and says nothing for a file where nothing was replaced. XATTACH, the sheet set and opening several files at once say it too.
 // All files are synthetic.
 import { selectLanguage } from '../select-language.mjs';
 
@@ -29,8 +29,8 @@ const SITE_DA = 'Erstattet ved indlÃ¦sning af "site.dxf": stregtyper GAS_LINE â†
 
 export default {
   id: 'open_replacements',
-  title: 'Opening a DXF says in one line what was replaced, in the UI language; nothing for a clean file; XATTACH too',
-  commands: ['OPEN', 'XATTACH'],
+  title: 'Opening a DXF says in one line what was replaced, in the UI language; nothing for a clean file; XATTACH and Sheet Set too',
+  commands: ['OPEN', 'XATTACH', 'SHEETSET'],
   async run(ctx) {
     const { assert, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, getActiveDoc } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });
@@ -100,6 +100,19 @@ export default {
         assert(lines[at - 1] === SITE_EN, `XATTACH must say what was replaced, before its prompt: ${JSON.stringify(lines.slice(-3))}`);
         await page.keyboard.press('Escape');
         return lines[at - 1];
+      });
+
+      await recordStep('Add the DXF to a sheet set', 'Output > Sheet Set > Add more drawings', 'The sheet set says it too', async () => {
+        await clickRibbonTab(page, 'Output');
+        await page.locator('.cad-ribbon-strip [data-ribbon-cmd="SHEETSET"]').first().click();
+        const add = page.locator('.modal-card label', { hasText: /Add more drawings/ }).locator('input[type="file"]');
+        await add.setInputFiles([file('site.dxf', SITE)]);
+        const status = page.locator('.modal-card [role="status"]').filter({ hasText: 'Added 1 drawing file' });
+        await status.waitFor({ timeout: 8000 });
+        const text = await status.innerText();
+        assert(text.includes(SITE_EN), `The sheet set must say what reading the DXF replaced: ${JSON.stringify(text)}`);
+        await page.keyboard.press('Escape');
+        return text;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
