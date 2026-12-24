@@ -1,4 +1,5 @@
 import { importedFont } from '@core/cadExchange';
+import { applyOwnTitleBlockDefault } from '@core/paperSheet';
 import type {
   DwgArcEntity,
   DwgBlockRecordTableEntry,
@@ -2703,6 +2704,8 @@ export function dwgDatabaseToCadDocument(
   doc.blocks = blocks;
   doc.entities = entities;
   restoreDesk2dDynamicInserts(doc);
+  // A sheet with its own title block never gets Desk2D's printed on top of it.
+  applyOwnTitleBlockDefault(doc, doc.layouts);
   return { doc, droppedCount, droppedTypes, tablesLowered };
 }
 
