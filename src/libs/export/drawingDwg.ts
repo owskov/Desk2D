@@ -7,6 +7,7 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
+import { dimensionLinkLossNote } from './saveNotice';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -54,6 +55,8 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (lostWires) notices.push(wireLossNote(lostWires));
   const annotative = annotativeObjectCount(doc);
   if (annotative) notices.push(annotativeLossNote(annotative));
+  // Associative dimensions the file cannot link to their geometry become fixed dimensions (maal-kobling-dxf-dwg-01).
+  if (report.dimensionLinksLost) notices.push(dimensionLinkLossNote(report.dimensionLinksLost));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.

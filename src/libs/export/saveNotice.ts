@@ -310,6 +310,8 @@ function writerNote(note: string, lang: AppLanguage): string {
 }
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  const links = dimensionLinkLossCount(note);
+  if (links) return say(links === 1 ? 'dimLinkLoss.log.one' : 'dimLinkLoss.log.many', lang, { n: links });
   if (isExactPaletteNote(note)) {
     const kept = paletteParts(paletteNotice + note.slice(exactPaletteNotice.length));
     if (kept) return say('dwgPalette.log', lang, { text: say('dwgPalette.exactKept', lang) + ' ' + describePalette(kept, lang, FULL) });
@@ -508,4 +510,34 @@ export function dxfExportNotes(notes: readonly string[], lang: AppLanguage): str
 export function saveAllError(err: unknown, lang: AppLanguage): string {
   const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
   return exists ? say2('SAVEALL: {file} already exists. Choose an empty folder.', lang, { file: exists[1] }) : 'SAVEALL: ' + String(err);
+}
+
+/**
+ * maal-kobling-dxf-dwg-01: e.g. `Dimension links not kept (2)`: associative dimensions a DWG file keeps as fixed
+ * dimensions, because it cannot point to their geometry (in a block, or a kind of point the file has no link for).
+ */
+export function dimensionLinkLossNote(count: number): string {
+  return 'Dimension links not kept (' + count + ')';
+}
+function dimensionLinkLossCount(note: string): number {
+  return Number(/^Dimension links not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+}
+
+/**
+ * The question before a DWG save ({@link dwgLossQuestion}), with the dimensions that become fixed dimensions named in
+ * it: one question, never a second dialog.
+ */
+export function dwgLossQuestionWithLinks(notices: readonly string[], lang: AppLanguage): ReturnType<typeof dwgLossQuestion> {
+  const links = notices.map(dimensionLinkLossCount).find(Boolean) ?? 0;
+  if (!links) return dwgLossQuestion(notices, lang);
+  const q = dwgLossQuestion(notices.filter((n) => !dimensionLinkLossCount(n)), lang);
+  const sentence = say(links === 1 ? 'dimLinkLoss.dwgAsk.one' : 'dimLinkLoss.dwgAsk.many', lang, { n: links });
+  return q ? { ...q, message: q.message + ' ' + sentence } : {
+    title: say('dwgAsk.title', lang),
+    message: sentence,
+    detail: say('dwgAsk.detail', lang),
+    saveDwg: say('dwgAsk.saveDwg', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
 }
