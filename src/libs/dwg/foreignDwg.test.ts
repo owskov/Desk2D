@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createBlankDocument } from '@core/index';
+import { serializeDrawingDwg } from '@export/drawingDwg';
 import { foreignDwgNote } from '@export/saveNotice';
 import { parseDwg } from './reader';
 
@@ -35,4 +37,21 @@ describe('a DWG from another program', () => {
     expect(foreignDwgNote({ dropped: { OLE2FRAME: 2, UNKNOWN: 1 } }, 'en')).toContain('opened: 3 other objects.');
   });
 
+  it('keeps a layer lineweight of Default through a DWG save, and an explicit 0.25 mm stays 0.25 mm', async () => {
+    const opened = (await parseDwg(await read('r2004-ac1018-example.dwg'), 'r2004-ac1018-example.dwg')).doc;
+    const defaults = opened.layers.filter(l => l.lineweightDefault).map(l => l.name);
+    expect(defaults.length).toBeGreaterThan(0);
+    expect(opened.layers.filter(l => l.lineweightDefault).every(l => l.lineweight === 0.25)).toBe(true);
+    const back = (await parseDwg(serializeDrawingDwg(opened).bytes, 'again.dwg')).doc;
+    expect(back.layers.filter(l => l.lineweightDefault).map(l => l.name)).toEqual(expect.arrayContaining(defaults));
+
+    const doc = createBlankDocument('Weights');
+    doc.layers.push({ ...doc.layers[0], name: 'FIXED', lineweight: 0.25 }, { ...doc.layers[0], name: 'DEFAULT', lineweight: 0.25, lineweightDefault: true },
+      { ...doc.layers[0], name: 'CHANGED', lineweight: 0.5, lineweightDefault: true });
+    const again = (await parseDwg(serializeDrawingDwg(doc).bytes, 'Weights.dwg')).doc;
+    const layer = (n: string) => again.layers.find(l => l.name === n);
+    expect([layer('FIXED')?.lineweight, layer('FIXED')?.lineweightDefault]).toEqual([0.25, undefined]);
+    expect([layer('DEFAULT')?.lineweight, layer('DEFAULT')?.lineweightDefault]).toEqual([0.25, true]);
+    expect([layer('CHANGED')?.lineweight, layer('CHANGED')?.lineweightDefault]).toEqual([0.5, undefined]);
+  });
 });

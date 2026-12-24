@@ -2102,7 +2102,8 @@ class R2000Builder {
     for (const { handle, name, layer } of this.layers) {
       const { w, sizePos } = this.beginObject(T.LAYER, handle, []);
       this.tableCommon(w, name);
-      const lwIdx = typeof layer.lineweight === 'number' && layer.lineweight >= 0 ? lineweightIndex(layer.lineweight) : LW_DEFAULT;
+      const lwIdx = typeof layer.lineweight === 'number' && layer.lineweight >= 0 &&
+        !(layer.lineweightDefault && layer.lineweight === 0.25) ? lineweightIndex(layer.lineweight) : LW_DEFAULT;
       const plot = layer.printable !== false && name.toUpperCase() !== 'DEFPOINTS';
       const flags =
         (layer.frozen ? 1 : 0) | (layer.visible === false ? 2 : 0) | (layer.locked ? 8 : 0) | (plot ? 16 : 0) | ((lwIdx & 0x1f) << 5);

@@ -208,6 +208,11 @@ function mapEntityLineweight(lw?: number, isPreR2000 = false): number {
 }
 
 /** Map LibreDWG layer `linewt` enum (`29`/`30`/`31`/absent -> `0.25` mm default, `0..23` -> standard mm table). */
+/** A layer lineweight of Default (or none, before R2000), which Desk2D shows as 0.25 mm. */
+function isDefaultLayerLineweight(lw?: number, isPreR2000 = false): boolean {
+  return lw === undefined || lw === null || lw < 0 || lw === 29 || lw === 30 || lw === 31 || (lw === 0 && isPreR2000);
+}
+
 function mapLayerLineweight(lw?: number, isPreR2000 = false): number {
   if (lw === undefined || lw === null || lw < 0 || lw === 29 || lw === 30 || lw === 31) return 0.25;
   if (lw === 0) return isPreR2000 ? 0.25 : 0;
@@ -2309,6 +2314,7 @@ export function dwgDatabaseToCadDocument(
       colorAci: Math.abs(entry.colorIndex || 7),
       linetype: lt === 'BYLAYER' ? 'CONTINUOUS' : lt,
       lineweight: mapLayerLineweight(entry.lineweight, isPreR2000),
+      ...(isDefaultLayerLineweight(entry.lineweight, isPreR2000) ? { lineweightDefault: true as const } : {}),
       visible: !entry.off && (entry.colorIndex ?? 7) >= 0,
       frozen: !!entry.frozen,
       locked: !!entry.locked,
