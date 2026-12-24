@@ -1314,6 +1314,18 @@ class R2000Builder {
   }
 
   /** Count a top-level object that is written as plain geometry rather than its own editable object. */
+  /**
+   * Half length of the finite line an XLINE or RAY becomes: at least 5000, and always long enough to cross the whole
+   * drawing from `origin`, so a construction line in a drawing drawn in large units does not shrink to a dot.
+   */
+  private infiniteSpan(origin: Point2D): number {
+    const bb = this.bbox;
+    if (!bb) return 5000;
+    const reach = Math.hypot(origin.x - (bb.minX + bb.maxX) / 2, origin.y - (bb.minY + bb.maxY) / 2)
+      + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
+    return Number.isFinite(reach) ? Math.max(5000, reach) : 5000;
+  }
+
   private noteSimplified(type: string, depth: number): void {
     if (depth !== 0) return;
     this.simplified[type] = (this.simplified[type] ?? 0) + 1;
@@ -1586,19 +1598,23 @@ class R2000Builder {
         this.noteSimplified(e.type, depth);
         this.pushPolyline(out, sty, sampleSplineEntity(e, 24), e.closed);
         return;
-      case 'xline':
+      case 'xline': {
         this.noteSimplified(e.type, depth);
+        const span = this.infiniteSpan(e.origin);
         out.push({
           k: 'line',
           sty,
-          p1: { x: e.origin.x - e.dir.x * 5000, y: e.origin.y - e.dir.y * 5000 },
-          p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 },
+          p1: { x: e.origin.x - e.dir.x * span, y: e.origin.y - e.dir.y * span },
+          p2: { x: e.origin.x + e.dir.x * span, y: e.origin.y + e.dir.y * span },
         });
         return;
-      case 'ray':
+      }
+      case 'ray': {
         this.noteSimplified(e.type, depth);
-        out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 } });
+        const span = this.infiniteSpan(e.origin);
+        out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * span, y: e.origin.y + e.dir.y * span } });
         return;
+      }
       case 'text':
         this.pushText(
           out,

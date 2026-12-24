@@ -86,4 +86,21 @@ describe('hidden objects in DWG', () => {
     const again = (await dwgRound(opened)).doc;
     expect(hidden(again)).toEqual(hidden(opened));
   });
+
+  it('keeps the construction line of the public r2004 sample long enough to cross the drawing', async () => {
+    // User Test R1 B2: the sample is drawn in large units; a fixed 10000-unit line was one pixel at Zoom Extents.
+    const opened = (await parseDwg(await read('r2004-ac1018-example.dwg'), 'r2004-ac1018-example.dwg')).doc;
+    const xl = opened.entities.find(e => e.type === 'xline');
+    expect(xl?.layer).toBe('Tavolo 2');
+    const again = (await dwgRound(opened)).doc;
+    const line = again.entities.find(e => e.type === 'line' && e.layer === 'Tavolo 2');
+    expect(line?.type).toBe('line');
+    if (line?.type !== 'line' || xl?.type !== 'xline') return;
+    const xs = opened.entities.flatMap(e => e.type === 'line' ? [e.p1.x, e.p2.x] : e.type === 'polyline' ? e.vertices.map(v => v.x) : []);
+    const width = Math.max(...xs) - Math.min(...xs);
+    expect(Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y)).toBeGreaterThan(2 * width);
+    // Still the same line: through the origin, in the same direction.
+    const cross = (line.p2.x - line.p1.x) * (xl.origin.y - line.p1.y) - (line.p2.y - line.p1.y) * (xl.origin.x - line.p1.x);
+    expect(Math.abs(cross) / Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y)).toBeLessThan(1e-3);
+  });
 });
