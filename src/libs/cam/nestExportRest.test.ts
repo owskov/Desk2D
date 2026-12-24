@@ -228,6 +228,23 @@ describe('nest-eksport-rest: every export after NEST can write the sheets only',
     }
   });
 
+  it('the warning line of Publish PDF and Send as ZIP is shown in every UI language, with its command', async () => {
+    const { SUPPORTED_APP_LANGUAGES, loadAppLanguage } = await import('@core/i18n');
+    const { commandHistoryLine } = await import('@core/commandDisplay');
+    const { nestExportWarning, nestExportWarningLine } = await import('./nestExport');
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
+    expect(nestExportWarningLine('publish')).toBe(`PUBLISH: ${nestExportWarning('en')}`);
+    expect(nestExportWarningLine('etransmit')).toBe(`ETRANSMIT: ${nestExportWarning('en')}`);
+    const line = nestExportWarningLine('publish');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      if (lang === 'en') continue;
+      const shown = commandHistoryLine(line, lang);
+      expect(shown.startsWith('PUBLISH'), lang).toBe(true);
+      expect(shown.endsWith(nestExportWarning(lang)), lang).toBe(true);
+      expect(nestExportWarning(lang), lang).not.toBe(nestExportWarning('en'));
+    }
+  });
+
   it('User Test R1 B7: Batch Export tabs, footer and result line are translated (not only Danish)', async () => {
     const { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi, trFmt } = await import('@core/i18n');
     const { commandHistoryLine } = await import('@core/commandDisplay');

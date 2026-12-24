@@ -29,7 +29,7 @@ import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
 import { PdfExportButton } from './PdfExportButton';
 import { NestExportChoice } from './NestExportChoice';
-import { inspectNestExport, nestExportWarning, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { inspectNestExport, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 
@@ -379,7 +379,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         }),
         ...(notices.length > 0 ? [historyLine('PDF export notice: {notices}.', { notices: notices.join('; ') })] : []),
         ...(sheetsOnly ? [nestSheetsExportedLog(fileName, nestInfo, uiLang)] : []),
-        ...(nestInfo.doubled && !sheetsOnly ? [`PUBLISH: ${nestExportWarning(uiLang)}`] : []),
+        ...(nestInfo.doubled && !sheetsOnly ? [nestExportWarningLine('publish')] : []),
       ]);
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err);

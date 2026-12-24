@@ -8348,5 +8348,6 @@
   "{count} pages → {file}": "{count} 页 → {file}",
   "1 page → {file}": "1 页 → {file}",
   "Use current selection": "使用当前选择",
-  "{count} files → {file}": "{count} 个文件 → {file}"
+  "{count} files → {file}": "{count} 个文件 → {file}",
+  "cmd.history::Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "警告：该文件同时包含原始零件及其排样副本，激光会把每个零件切割两次。激光加工请重新导出并选择“仅板材”。"
 }

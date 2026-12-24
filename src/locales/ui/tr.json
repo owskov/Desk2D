@@ -8347,5 +8347,6 @@
   "{count} pages → {file}": "{count} sayfa → {file}",
   "1 page → {file}": "1 sayfa → {file}",
   "Use current selection": "Geçerli seçimi kullan",
-  "{count} files → {file}": "{count} dosya → {file}"
+  "{count} files → {file}": "{count} dosya → {file}",
+  "cmd.history::Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Uyarı: Dosya hem orijinal parçaları hem de yerleştirilmiş kopyalarını içeriyor, bu yüzden lazer her parçayı iki kez keser. Lazer için yeniden dışa aktarın ve Yalnızca levhalar seçeneğini seçin."
 }

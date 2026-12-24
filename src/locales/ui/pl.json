@@ -8299,5 +8299,6 @@
   "{count} pages → {file}": "Strony: {count} → {file}",
   "1 page → {file}": "1 strona → {file}",
   "Use current selection": "Użyj bieżącego wyboru",
-  "{count} files → {file}": "Pliki: {count} → {file}"
+  "{count} files → {file}": "Pliki: {count} → {file}",
+  "cmd.history::Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Ostrzeżenie: plik zawiera oryginalne części i ich rozmieszczone kopie, więc laser wytnie każdą część dwa razy. Do lasera wyeksportuj ponownie i wybierz Tylko arkusze."
 }

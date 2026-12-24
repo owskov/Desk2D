@@ -19,7 +19,7 @@ import {
 } from '@export/hiddenDwgSave';
 import { exportTemplateDwt } from '@export/templateIO';
 import { inspectDxfExport } from '@dxf/index';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
@@ -211,7 +211,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
               hidden: pkg.hiddenOmittedFromDwg > 0 ? historyCount(pkg.hiddenOmittedFromDwg, ' — DWG omits 1 hidden object', ' — DWG omits {count} hidden objects') : '',
             }),
           ...(sheetsOnly ? [nestSheetsExportedLog(zipName, nestInfo, uiLang)] : []),
-          ...(nestInfo.doubled && !sheetsOnly ? [`ETRANSMIT: ${nestExportWarning(uiLang)}`] : []),
+          ...(nestInfo.doubled && !sheetsOnly ? [nestExportWarningLine('etransmit')] : []),
         ]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };

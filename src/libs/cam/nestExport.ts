@@ -3,6 +3,7 @@
 
 import type { CadDocument, CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
+import { historyLine, historyPart } from '@core/historyMessage';
 
 export interface NestExportInfo {
   /** Packed parts (placements) in the drawing. */
@@ -104,11 +105,18 @@ export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) 
 }
 
 /** Command line, scripts and CLI never stop on a question: they keep writing the whole drawing and say this. */
+const NEST_EXPORT_WARNING =
+  'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.';
+
 export function nestExportWarning(lang: AppLanguage): string {
-  return trUi(
-    'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.',
-    lang,
-  );
+  return trUi(NEST_EXPORT_WARNING, lang);
+}
+
+const NEST_WARNING_COMMANDS = { publish: 'PUBLISH', etransmit: 'ETRANSMIT' } as const;
+
+/** The warning as a history line of a dialog ("PUBLISH: Warning: …"), shown in the UI language also after a switch. */
+export function nestExportWarningLine(dialog: keyof typeof NEST_WARNING_COMMANDS): string {
+  return historyLine('{cmd}: {guidance}', { cmd: NEST_WARNING_COMMANDS[dialog], guidance: historyPart(NEST_EXPORT_WARNING) });
 }
 
 /** Shown after Save as DXF/DWG: the drawing file always keeps the whole drawing. */

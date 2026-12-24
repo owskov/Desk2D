@@ -8299,5 +8299,6 @@
   "{count} pages → {file}": "{count} sidor → {file}",
   "1 page → {file}": "1 sida → {file}",
   "Use current selection": "Använd aktuellt urval",
-  "{count} files → {file}": "{count} filer → {file}"
+  "{count} files → {file}": "{count} filer → {file}",
+  "cmd.history::Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Varning: filen innehåller både originaldelarna och deras packade kopior, så en laser skär varje del två gånger. Exportera igen för lasern och välj Bara skivor."
 }
