@@ -32,6 +32,13 @@ Before tagging a beta, run the CI workflow manually (`workflow_dispatch`) on the
 candidate branch. A manual run includes the Windows Edge UI check (Suite 07),
 which a push runs only on `main`. `npm run release:check` also fails early when a
 workflow runs a Test Lab suite without building the profiles it needs.
+Running the release workflow manually on the candidate branch builds the Linux
+packages the same way as the tag does. Both CI and release install the Ubuntu
+packages through `.github/scripts/apt-install.sh`, which limits each download to
+5 minutes and tries three times. Every job in the CI, release and Store workflows
+has a `timeout-minutes` limit, so a stalled step fails the run instead of hanging
+for GitHub's default of 6 hours. `npm run release:check` fails when a job loses
+its limit or a workflow fetches packages without the script.
 
 Add optional `storeNotesEn` and `storeNotesDa` fields to the latest entry in
 `website/content/releases.json` for Store-specific release notes. Otherwise the

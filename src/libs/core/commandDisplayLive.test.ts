@@ -28,6 +28,9 @@ const logs = [
   'FILLET (Polyline): Rounded polyline corners with radius 25.',
   'FILLET (Polyline): Rounded polyline corners with radius 25 (removed 4 invalidated constraint(s)).',
   'FILLET (Polyline): Radius 999 is too large for polyline segments — no corners modified.',
+  'FILLET (Polyline): Made 4 rounded corner(s) sharp.',
+  'FILLET (Polyline): Made 4 rounded corner(s) sharp (removed 2 invalidated constraint(s)).',
+  'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
   'FILLET: Click a Line or Arc entity (or choose Polyline option).', 'FILLET (Polyline): Click a Polyline to round all corners.',
   'FILLET: Object is on a locked layer.', 'FILLET: Parametric FIX constraint prevents filleting anchored line.',
   'FILLET: Parametric FIX constraint prevents filleting anchored object.',
@@ -101,10 +104,11 @@ describe('FILLET and TEXT instructions with live values in Turkish and Simplifie
     expect(commandOptionLabel('Center', 'TEXT', 'de')).toBe(trUi('Center', 'de', 'option'));
   });
 
-  it('leaves English, Danish and the other languages unchanged', () => {
+  it('leaves English unchanged and the other languages on their catalog keys', () => {
     const prompt = 'FILLET (R=25) Select second line or arc:';
     expect(commandPrompt({ prompt }, 'en')).toBe(prompt);
-    expect(commandPrompt({ prompt }, 'de')).toBe(prompt);
+    // F9 (bank-f-033-02): the other languages show the prompt from its prompt.* catalog key; only da/tr/zh fill live templates.
+    expect(commandPrompt({ prompt }, 'de')).toBe('FILLET (R=25) Zweite Linie oder zweiten Bogen wählen:');
     // Since #297 the result line itself comes from the catalog in every language; only the live texts stay da/tr/zh.
     expect(commandHistoryLine('FILLET: Applied radius 25.', 'de')).toBe('FILLET: Radius 25 angewendet.');
     expect(liveCommandText(prompt, 'de', 'prompt')).toBeNull();

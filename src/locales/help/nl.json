@@ -464,6 +464,39 @@
         "Met Invoegen › XREF koppelen (XATTACH) klik je waar het bestand moet komen of druk je op Enter voor 0,0. XREF bijsnijden (XCLIP) en XREF binden (XBIND) vragen om een referentie aan te wijzen als er niets is geselecteerd. Kies in Xref binden voor Invoegen om de lagen samen te voegen met je eigen lagen, of voor Binden om de lagen apart te houden. Blokken benoemen (RENAMEANONBLOCKS) geeft een naam aan *U…-blokken uit andere CAD-programma's."
       ]
     },
+    "find-blocks": {
+      "title": "Blokken zoeken: herhaalde geometrie omzetten in blokken",
+      "summary": "Selecteer één kopie van geometrie die zich herhaalt, bijvoorbeeld een geëxplodeerd blok in een geïmporteerde DXF of DWG. Desk2D vindt elke exacte kopie en zet ze allemaal om in invoegingen van één nieuw blok.",
+      "keywords": [
+        "blokken zoeken",
+        "findblocks",
+        "herhaald",
+        "identiek",
+        "kopieën",
+        "duplicaat",
+        "geëxplodeerd",
+        "exploderen",
+        "omzetten",
+        "blok",
+        "blokken",
+        "invoegen",
+        "dxf",
+        "dwg",
+        "import",
+        "zoeken"
+      ],
+      "steps": [
+        "Invoegen › Blokken zoeken (FINDBLOCKS): selecteer eerst één kopie van de herhaalde geometrie, of start Blokken zoeken, klik op de objecten van één kopie of sleep er een venster omheen, en druk op Enter.",
+        "Desk2D vindt elke exacte kopie, ook verplaatste en geroteerde, en markeert ze. De opdrachtregel toont hoeveel kopieën er zijn gevonden.",
+        "Druk op Enter of klik op Blok maken om de voorgestelde naam te gebruiken, of typ een naam en druk op Enter. De selectie en elke kopie worden invoegingen van het nieuwe blok, en de invoegingen blijven geselecteerd. Ongedaan maken (Ctrl+Z) herstelt de losse geometrie in één stap. Esc daarvoor verandert niets.",
+        "Tolerantie (T) bepaalt in tekeneenheden hoeveel punten mogen afwijken. Standaard is één miljoenste van de grootte van de selectie, minstens 0,00001. Als er geen kopieën worden gevonden, stelt Blokken zoeken een tien keer grotere tolerantie voor."
+      ],
+      "tips": [
+        "Kopieën moeten exact overeenkomen: dezelfde lijnen, polylijnen, bogen, cirkels, ellipsen en punten met dezelfde grootte, laag, kleur en lijntype. Gespiegelde of geschaalde kopieën worden niet omgezet. Tekst, arceringen, maten en blokken kunnen nog niet worden vergeleken.",
+        "Verborgen objecten, objecten op vergrendelde lagen en objecten die door beperkingen, associatieve maten, arceringen of reeksen worden gebruikt, worden niet gewijzigd.",
+        "Vergelijkbaar met Smart Blocks: Search and Convert in AutoCAD, maar zonder AI: Desk2D vergelijkt de geometrie zelf."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symboolbibliotheek, Wandopeningen, Ruimtelabels & Elektrische leidingen",
       "summary": "Plaats snel deuren, ramen, meubels en elektrosymbolen vanuit de gedockte Symboolbibliotheek, snijd wandopeningen uit, label ruimtes en teken genummerde draden met een draadlijst.",
@@ -1045,6 +1078,41 @@
         "Behouden snijgeometrie wordt nooit verplaatst of geschaald; losse segmenten worden alleen samengevoegd wanneer hun eindpunten dichter bij elkaar liggen dan de samenvoegtolerantie (standaard 0,001 mm).",
         "Eindigt een bestand met “Geen snijgeometrie over”, voeg dan de onderdeellaag toe aan Lagen behouden of schakel de betreffende regel voor dat bestand uit.",
         "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Doos met vingerverbindingen voor laser en CNC (FINGERBOX)",
+      "summary": "Maak de 5 of 6 platen van een doos met vingerverbindingen op basis van de binnen- of buitenmaat, materiaaldikte, snedebreedte (kerf) en vingerbreedte. De platen zijn gesloten, gecompenseerde contouren, zonder overlap neergelegd en klaar voor NEST en DXF-export.",
+      "keywords": [
+        "doos",
+        "box maker",
+        "dozengenerator",
+        "laserbox",
+        "vingerverbinding",
+        "vinger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snedebreedte",
+        "multiplex",
+        "mdf",
+        "deksel"
+      ],
+      "steps": [
+        "Open Uitvoer -> Dozengenerator (of typ FINGERBOX / BOXGEN).",
+        "Kies of de maat de binnenmaat (de ruimte in de doos) of de buitenmaat is, en voer breedte (X), diepte (Y) en hoogte (Z) in.",
+        "Voer de materiaaldikte, de snedebreedte (wat de laserstraal of frees wegneemt, bijv. 0,15 mm voor een CO2-laser in 3 mm multiplex) en de vingerbreedte in. Elke rand krijgt een oneven aantal gelijke vingers dicht bij die breedte; het overzicht toont de werkelijke breedtes.",
+        "Vink Met deksel aan voor een gesloten doos met 6 platen, of uit voor een open doos met 5 platen. De voorvertoning werkt bij terwijl u typt; een waarde die niet werkt wordt rood gemarkeerd met een melding wat u moet wijzigen.",
+        "Klik op Op canvas plaatsen →, beweeg de muis en klik om de platen te plaatsen (OSNAP werkt, of typ x,y). Druk op R (of 90° roteren) om de volgende kopie 90° te draaien. Plaatsen blijft actief: klik opnieuw voor nog een doos en sluit af met Enter, Esc of Klaar. Esc vóór de eerste klik brengt u terug naar het dialoogvenster met uw waarden. Elke kopie is één stap Ongedaan maken (Ctrl+Z).",
+        "De platen van de laatste kopie blijven geselecteerd: open NEST om ze op uw plaat te nesten, of exporteer DXF/SVG voor de laser."
+      ],
+      "tips": [
+        "De contouren bevatten de snedebreedte al: vingers worden één snedebreedte breder en sleuven één snedebreedte smaller getekend, zodat beide na het snijden precies de vingerbreedte zijn. Zet de kerf-offset in uw lasersoftware op 0.",
+        "Meet de snedebreedte met een proefsnede: snijd een vierkant van 20 mm, meet het en gebruik 20 min de gemeten maat. Een te losse verbinding vraagt een grotere snedebreedte, een te strakke een kleinere.",
+        "Voeg voor een CNC-frees hoekvrijdraaiingen toe met Dogbones (DOGBONE), zodat de vierkante sleufhoeken passen.",
+        "De platen zijn gesloten polylijnen op de huidige laag."
       ]
     },
     "cnc-cam-workflow": {
@@ -2147,9 +2215,9 @@
     },
     "engrave": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "DXF-onderdelen in batch graveren: namen inkorten, batchtekst & volledig scherm",
-      "summary": "Kort lange werkplaats-bestandsnamen in tot nette onderdeelcodes, voeg gezamenlijke batchtekst toe, klik om gravures binnen of buiten onderdelen te plaatsen en controleer op volledig scherm met ENGRAVETEXT.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "title": "Onderdeelnummers uit bestandsnamen in batch graveren op DXF-onderdelen",
+      "summary": "Verwijder order- en jaarvoorvoegsels uit DXF-bestandsnamen met trimregels, controleer de automatisch passend gemaakte enkellijnstekst met de voor/na-schuif op volledig scherm, pas de hoogte per onderdeel aan en exporteer elke DXF met een ENGRAVE-laag via ENGRAVETEXT.",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "graveren",
         "engravetext",
@@ -2265,8 +2333,8 @@
     "ailaser": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
-      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER met herstel van openingen, sjabloonbruggen, boogpassing en 5.000% zoomvoorvertoning.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak lasergerede CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2353,7 +2421,7 @@
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
       "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "laser",
         "laserclean",

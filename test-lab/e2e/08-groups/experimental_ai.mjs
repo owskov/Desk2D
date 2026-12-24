@@ -88,7 +88,7 @@ async function runAiScriptWorkflow(ctx) {
           const box = await id('script-ai-proposal').boundingBox();
           assert(box.x >= dock.x - 1 && box.x + box.width <= dock.x + dock.width + 1, 'Suggestion box outside the console');
           await id('script-ai-run').click();
-          await id('script-output').filter({ hasText: /Script finished: 4 command\(s\), 3 new objects/ }).waitFor();
+          await id('script-output').filter({ hasText: /Script finished: 4 commands, 3 new objects/ }).waitFor();
           await id('script-output').filter({ hasText: /Skipped for an AI script: SAVE/ }).waitFor();
           assert(!await id('script-ai-proposal').count(), 'Suggestion still pending after Run');
           now = await summary(page);

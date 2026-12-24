@@ -7,9 +7,9 @@ import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 // Lines with a count get a singular and a plural key.
 
 type Fill = (value: string, lang: AppLanguage) => string;
-type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[], Readonly<Record<string, Fill>>?];
+export type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[], Readonly<Record<string, Fill>>?];
 
-const NUM = '(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
+export const NUM = '(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
 const re = (source: string, flags = '') => new RegExp(`^${source}$`, flags);
 const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
 
@@ -96,6 +96,7 @@ const LINES: ReadonlySet<string> = new Set([
   'FILLET: Rejected because retained parametric constraints could not be satisfied.',
   'FILLET: Select two lines, a line and an arc, or choose Polyline option.',
   'FILLET: Sharp corner created.',
+  'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
   'CHAMFER: Object is on a locked layer.',
   'CHAMFER: Please click a Line entity.',
   'CHAMFER: Parametric FIX constraint prevents chamfering anchored line.',
@@ -195,6 +196,10 @@ const TEMPLATES: readonly Template[] = [
     (m) => (m[2] ? 'FILLET: Applied radius {radius} ({removed}).' : 'FILLET: Applied radius {radius}.'), ['radius', 'removed'],
     { removed: removedFragment('invalidated') }],
   [re(`FILLET: Sharp corner created${REMOVED}\\.`), 'FILLET: Sharp corner created ({removed}).', ['removed'], { removed: removedFragment('invalidated') }],
+  // FILLET Polyline with R=0 (fillet-radius-nul-01): Danish, Turkish and Chinese keep their log:: wording.
+  [re(`FILLET \\(Polyline\\): Made (\\d+) rounded corner\\(s\\) sharp(?:${REMOVED})?\\.`),
+    (m) => `${one(m[1], 'FILLET (Polyline): Made 1 rounded corner sharp', 'FILLET (Polyline): Made {count} rounded corners sharp')}${m[2] ? ' ({removed})' : ''}.`,
+    ['count', 'removed'], { removed: removedFragment('invalidated') }],
   [re(`CHAMFER: Distance \\(${NUM}, ${NUM}\\) exceeds segment length\\.`), 'CHAMFER: Distance ({d1}, {d2}) exceeds segment length.', ['d1', 'd2']],
   [re(`CHAMFER: Applied distances \\(${NUM}, ${NUM}\\)(?:${REMOVED})?\\.`),
     (m) => (m[3] ? 'CHAMFER: Applied distances ({d1}, {d2}) ({removed}).' : 'CHAMFER: Applied distances ({d1}, {d2}).'), ['d1', 'd2', 'removed'],
@@ -262,7 +267,7 @@ function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
 }
 
-function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
+export function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
   for (const [pattern, template, names, fills] of templates) {
     const m = pattern.exec(line);
     if (!m) continue;

@@ -1,7 +1,8 @@
-import { hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
+import { exactPaletteNote, hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
 import { inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hexToClosestAci, type CadDocument, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
+import { tUi, type AppLanguage } from '@core/i18n';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { hiddenDwgObjects, prepareVisibleOnlyDwgDoc } from './hiddenDwgSave';
@@ -39,29 +40,42 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.
+  // Colors chosen in Desk2D are kept exactly for Desk2D (DESK2D_COLOR XDATA) and are only logged: other programs show
+  // the nearest palette color. Only a true color that came from the opened file itself is a loss, for the other
+  // programs that read the file.
   const lists = [doc.entities, ...doc.layouts.map(l => l.paperEntities), ...Object.values(doc.blocks).map(b => b.entities)];
   const used = new Set<string>();
   const objectColors = new Map<string, number>();
+  const keptColors = new Map<string, number>();
   for (const list of lists) {
     for (const e of list ?? []) {
       used.add(e.layer);
       if (changesColor(e)) {
         const from = e.color!.trim().toLowerCase();
-        objectColors.set(from, (objectColors.get(from) ?? 0) + 1);
+        // A fixed index other than the nearest one (set by a tool) cannot carry the exact color: that changes too.
+        const fixed = e.colorAci !== undefined && e.colorAci !== hexToClosestAci(from);
+        const into = e.colorTrueColor || fixed ? objectColors : keptColors;
+        into.set(from, (into.get(from) ?? 0) + 1);
       }
     }
   }
-  const objects = [...objectColors].map(([from, count]) => ({ count, from, to: hexToClosestAci(from) }));
+  const perColor = (m: Map<string, number>) => [...m].map(([from, count]) => ({ count, from, to: hexToClosestAci(from) }));
+  const objects = perColor(objectColors);
   const change = (l: Layer) => {
     const from = l.color.trim().toLowerCase();
     return { name: l.name, from, to: hexToClosestAci(from) };
   };
+  const fromFile = (l: Layer) => l.sourceTrueColor?.trim().toLowerCase() === l.color.trim().toLowerCase();
   const changed = doc.layers.filter(changesColor);
-  const layers = changed.filter(l => used.has(l.name)).map(change);
-  const empty = changed.filter(l => !used.has(l.name) && !isStandard(l)).map(change);
+  const layers = changed.filter(l => used.has(l.name) && fromFile(l)).map(change);
+  const empty = changed.filter(l => !used.has(l.name) && !isStandard(l) && fromFile(l)).map(change);
   const standard = changed.filter(l => !used.has(l.name) && isStandard(l)).map(change);
+  const keptLayers = changed.filter(l => !fromFile(l) && (used.has(l.name) || !isStandard(l))).map(change);
   if (layers.length || objects.length || empty.length) notices.push(paletteNote(layers, objects, empty));
-  return { bytes: report.bytes, notices, info: standard.length ? [standardPaletteNote(standard)] : [] };
+  const info: string[] = [];
+  if (keptLayers.length || keptColors.size) info.push(exactPaletteNote(keptLayers, perColor(keptColors)));
+  if (standard.length) info.push(standardPaletteNote(standard));
+  return { bytes: report.bytes, notices, info };
 }
 
 /**
@@ -77,7 +91,7 @@ export function editableCopyFormats(doc: CadDocument, notices: readonly string[]
 }
 
 /** Explicit copy only. Never hand off fallback R2000 bytes under a 2018 label. */
-export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null, da = false) {
+export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null, lang: AppLanguage = 'en') {
   try {
     const result = await exportDocumentToDwgModern(doc, {
       version: 'AC1032',
@@ -90,8 +104,7 @@ export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null
     });
     return result.bytes;
   } catch {
-    throw new Error(da
-      ? 'Kan ikke oprette og kontrollere DWG 2018. Kontrollér den lokale CAD-konsol, eller vælg DWG R2000.'
-      : 'Cannot create and verify DWG 2018. Check the local CAD Core Console or select DWG R2000.');
+    const english = 'Cannot create and verify DWG 2018. Check the local CAD Core Console or select DWG R2000.';
+    throw new Error(tUi('app.history::' + english, lang, english));
   }
 }

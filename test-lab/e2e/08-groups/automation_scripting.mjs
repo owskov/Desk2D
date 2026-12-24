@@ -161,7 +161,7 @@ export default {
         const d = await doc(page);
         const centers = d.entities.filter((e) => e.type === 'circle').map((e) => `${e.center.x},${e.center.y},${e.radius}`);
         assert(centers.join(' ') === '35,60,6 85,60,6 135,60,6 185,60,6 235,60,6 285,60,6', `Wrong holes: ${centers.join(' ')}`);
-        assert(/Script finished: 6 command\(s\), 6 new objects/.test(await out(page)), `Unexpected output: ${await out(page)}`);
+        assert(/Script finished: 6 commands, 6 new objects/.test(await out(page)), `Unexpected output: ${await out(page)}`);
         await assertReadableOutput();
         const points = [35, 85, 135, 185, 235, 285].map((x) => [x + 6, 60]);
         const pixels = await scenePixels(points, 'Script hole');

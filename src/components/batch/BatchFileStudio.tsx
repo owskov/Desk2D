@@ -45,6 +45,7 @@ import {
 } from '../../libs/batch/batchModel';
 import { useUiI18n } from '../UiLanguageContext';
 import { trFmt, trUi, type AppLanguage as StudioLanguage } from '@core/i18n';
+import { historyCount, historyLine, historyPart, renderHistoryText, writtenHistoryLine, type HistoryText } from '@core/historyMessage';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface BatchColumn<R> {
@@ -371,6 +372,10 @@ function effectiveCanSave<R>(op: BatchOperation<R>): (item: BatchItem<R>) => boo
 
 export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactElement {
   const { tr: __tr, lang: contextLang } = useUiI18n();
+  // UT R3: the studios do not all pass uiLang; the app's UI language is the fallback, not English.
+  const uiLang: StudioLanguage = props.uiLang ?? contextLang;
+  /** A warning or error the operation wrote with historyLine, in the UI language. */
+  const shown = (text: string) => writtenHistoryLine(text, uiLang) ?? text;
   const { operation, onClose, onDownload, onLog } = props;
   const operationRef = useRef(operation);
   operationRef.current = operation;
@@ -1438,6 +1443,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     onLog?.(`${opRef.current.title}: ${msg}`);
   };
 
+  // The save result in the command history: the studio title and the text, both shown in the UI language.
+  const logSave = (title: string, text: HistoryText) => onLog?.(historyLine('{title}: {text}', { title: historyPart(title), text }));
+
   const notSavedBanner = (snap: SaveSnapshot, msg: string): { kind: 'ok' | 'warn'; text: string } => {
     const left = [...snap.failed, ...snap.blocked];
     return left.length > 0
@@ -1895,7 +1903,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             )}
           </td>
           <td>
-            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ?? ''}>
+            <span className={`bfs-status bfs-status-pill-${it.status}`} title={it.error ? shown(it.error) : ''}>
               {statusMap[it.status] ?? it.status}
             </span>
           </td>
@@ -1912,8 +1920,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
               onChange={(e) => rowActionsRef.current.setNote(it.id, e.target.value)}
             />
           </td>
-          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).join('\n')}>
-            {it.error ? <span className="bfs-err-text">{it.error}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
+          <td className="bfs-warn-cell" title={[...it.warnings, it.error ?? ''].filter(Boolean).map(shown).join('\n')}>
+            {it.error ? <span className="bfs-err-text">{shown(it.error)}</span> : it.warnings.length > 0 ? `⚠ ${it.warnings.length}` : ''}
           </td>
           {operation.columns.map((c) => {
             if (c.editable) {
@@ -2301,7 +2309,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             ) : selected.status === 'error' ? (
               <div className="bfs-preview-empty">
                 <div className="bfs-err-text" data-testid="bfs-preview-error">
-                  {selected.error}
+                  {selected.error ? shown(selected.error) : selected.error}
                 </div>
                 <div className="bfs-empty-actions">
                   <button type="button" className="mini-btn accent" onClick={retryErrors}>
@@ -2445,7 +2453,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                 {selected.warnings.length > 0 && (
                   <ul className="bfs-warn-list" data-testid="bfs-warnings">
                     {selected.warnings.map((w, i) => (
-                      <li key={i}>⚠ {w}</li>
+                      <li key={i}>⚠ {shown(w)}</li>
                     ))}
                   </ul>
                 )}
@@ -2475,7 +2483,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                           checked={effective}
                           onChange={(e) => setOverride(selected, r.id, e.target.checked === r.defaultOn ? undefined : e.target.checked)}
                         />
-                        {r.label}
+                        {shown(__tr(r.label))}
                         {ov !== undefined && <span className="bfs-dim">{__tr(" (this file only)")}</span>}
                       </label>
                     );

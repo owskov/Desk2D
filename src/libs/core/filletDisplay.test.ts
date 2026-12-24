@@ -192,7 +192,8 @@ it('lets a typed RESTORECORNER end the repeating FILLET, and says so in the chos
   const notice = 'FILLET: Finished — starting RESTORECORNER.';
   expect(commandHistoryLine(notice, 'en')).toBe(notice);
   expect(commandHistoryLine(notice, 'da')).toBe('FILLET: Afsluttet — starter RESTORECORNER.');
-  expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Finished — starting LINE.');
+  // oversaet-rest-app-01: the same notice from any pick tool (App.tsx) now reads like FILLET's.
+  expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Afsluttet — starter LINE.');
   const missed = 'RESTORECORNER: Pick a fillet arc or chamfer line that can be restored.';
   expect(commandHistoryLine(missed, 'en')).toBe(missed);
   expect(commandHistoryLine(missed, 'da')).toBe('RESTORECORNER: Vælg en afrundingsbue eller affasningslinje, der kan genskabes.');
