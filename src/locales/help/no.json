@@ -1083,7 +1083,8 @@
         "Usikre tilfeller merker filen «Kontroller»: forsenkningsringer eller gjengebuer uten CSK-/M8-henvisning ved hullet, en enkelt linje tvers over et hull, lukkede former med stiplet/senter-linjetype eller på et frosset lag. Den konservative profilen slår av all geometrigjetting og bruker bare lag-/blokknavn, objekttyper og linjetyper.",
         "Skjæregeometri som beholdes blir aldri flyttet eller skalert; løse segmenter slås bare sammen når endepunktene ligger nærmere enn sammenslåingstoleransen (standard 0,001 mm).",
         "Hvis en fil ender med «Ingen skjæregeometri igjen», legger du dellaget til i Behold lag eller slår av den aktuelle regelen for den filen.",
-        "Én tegning med mange deler? Del den først med Del opp deler (SPLITPARTS) og lagre delene som DXF-filer, og slipp deretter filene inn i Laseropprydding."
+        "Én tegning med mange deler? Del den først med Del opp deler (SPLITPARTS) og lagre delene som DXF-filer, og slipp deretter filene inn i Laseropprydding.",
+        "Vil du beholde bøyelinjer som markering, fjerner du haken ved Bøyelinjer under Fjern, eller legger bøyelaget til under Behold lag. De skjæres aldri: de blir på sitt eget lag (BEND eller lagets eget navn) i Etter, etter Bruk på tegning og i den lagrede DXF-filen, så skjæreprogrammet kan hoppe over laget. Er et objekt på et bøyelag ikke en rett linje, spør Laser Clean om det er en bøyelinje eller et skjær før du lagrer."
       ]
     },
     "finger-joint-box": {
