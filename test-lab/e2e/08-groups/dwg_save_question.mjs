@@ -237,24 +237,58 @@ export default {
           });
         });
         const h = helpers(page);
-        await recordStep('Ctrl+S in a DWG tab uses the file picker', 'Open DWG > Dim > Ctrl+S', 'Browser with a file picker', async () => {
-          await h.openFile(bracketDwg);
-          await h.drawLinearDimension(-30);
+        const pickedSize = (name) => page.evaluate(async (n) => {
+          const root = await navigator.storage.getDirectory();
+          return (await (await root.getFileHandle(n)).getFile()).size;
+        }, name);
+        const pickerCalls = () => page.evaluate(() => window.__pickerCalls.slice());
+
+        await recordStep('Ctrl+S in a new DWG tab uses the file picker', 'Settings > DWG > + New > Dim > Ctrl+S', 'Browser with a file picker', async () => {
+          // The user made DWG the default type for new drawings, so the new tab is a .dwg tab.
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          const select = page.locator('label', { hasText: 'Default New Drawing File Type' }).locator('select');
+          await select.waitFor({ timeout: 4000 });
+          await select.selectOption('dwg');
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await page.getByTestId('ribbon-new').click();
+          const tab = await h.title();
+          assert(/^Drawing\d+\.dwg/.test(tab), `The new tab must be a .dwg tab, got "${tab}"`);
+          await h.drawLinearDimension();
           const from = h.downloads.length;
           await h.ctrlS();
           await page.waitForFunction(() => window.__pickerCalls.length === 1, null, { timeout: 8000 });
           await page.waitForTimeout(800);
           assert(h.downloads.length === from, 'Ctrl+S in a DWG tab must not fall back to a download when the browser has a file picker');
-          const size = await page.evaluate(async (name) => {
-            const root = await navigator.storage.getDirectory();
-            return (await (await root.getFileHandle(name)).getFile()).size;
-          }, await page.evaluate(() => window.__pickerCalls[0]));
-          assert(size > 1000, `The picked DWG file must hold the drawing, got ${size} bytes`);
           assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'Nothing is lost, so no question');
-          const name = await page.evaluate(() => window.__pickerCalls[0]);
-          assert(/^Bracket\.dwg$/.test(name), `The picker must suggest Bracket.dwg, got "${name}"`);
+          const [name] = await pickerCalls();
+          assert(/^Drawing\d+\.dwg$/.test(name), `The picker must suggest the tab's DWG name, got "${name}"`);
+          const size = await pickedSize(name);
+          assert(size > 1000, `The picked DWG file must hold the drawing, got ${size} bytes`);
+          await page.waitForFunction(() => !(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('*'), null, { timeout: 6000 });
+          // The tab is now bound to that file: the next Ctrl+S writes it again without asking where.
+          await h.drawLinearDimension(-30);
+          await h.ctrlS();
+          await page.waitForFunction(() => !(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('*'), null, { timeout: 8000 });
+          assert((await pickerCalls()).length === 1 && h.downloads.length === from, 'The second Ctrl+S must write the same file, without a picker or a download');
+          const again = await pickedSize(name);
+          assert(again > size, `The second Ctrl+S must write the larger drawing, got ${again} bytes after ${size}`);
+          return `Ctrl+S opened the file picker for ${name} (${size} bytes), cleared the *, and the next Ctrl+S wrote the same file (${again} bytes); no download`;
+        });
+
+        await recordStep('A lossy DWG save goes to a new file the user picks', 'Arc > Arc Len > Ctrl+S > Save as DWG', 'Browser with a file picker', async () => {
+          await h.drawArcLengthDimension();
+          const calls = (await pickerCalls()).length;
+          const from = h.downloads.length;
+          await h.ctrlS();
+          await h.question.waitFor({ timeout: 6000 });
+          await page.getByTestId('confirm-dialog-secondary').click();
+          await page.waitForFunction((n) => window.__pickerCalls.length === n + 1, calls, { timeout: 8000 });
+          await page.waitForTimeout(800);
+          assert(h.downloads.length === from, 'A lossy DWG save must use the file picker, not a download');
+          assert((await h.title()).includes('*'), 'A lossy DWG copy must keep the tab marked unsaved');
           assert(!picker.guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
-          return `Ctrl+S opened the file picker for ${name} and wrote ${size} bytes, with no download`;
+          return 'After the question, Save as DWG opened the file picker for a new copy; no download, and the tab kept its *';
         });
       } finally {
         await picker.context.close();
