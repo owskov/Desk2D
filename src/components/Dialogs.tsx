@@ -1895,7 +1895,7 @@ const HatchModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
+        <h3>{showGradient ? tr('Hatch & Gradient Settings (HATCH / GRADIENT)') : tr('Hatch Pattern Settings (HATCH)')}</h3>
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {showGradient && (
@@ -1996,7 +1996,7 @@ const HatchModal: React.FC<{
             onClose();
           }}
         >
-          {showGradient ? 'Apply' : 'Apply Hatch Settings'}
+          {showGradient ? tr('Apply') : tr('Apply Hatch Settings')}
         </button>
       </div>
     </>

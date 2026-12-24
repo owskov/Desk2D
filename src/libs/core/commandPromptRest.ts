@@ -250,6 +250,8 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.hatch.islandPickInternal", "(Island={t0}) Pick internal point:"],
   ["prompt.hatch.enterCustomPat", "Enter custom .PAT pattern name:"],
   ["prompt.hatch.patternPickInternal", "(Pattern={t0}) Pick internal point:"],
+  // The first HATCH step (commandRunner HATCH start). The [option list] shows the chip words, like every other prompt.
+  ["prompt.hatch.pickInternalPatternIsland", "Pick internal point (Pattern={t0}, Island={t1}, GapTol={t2}) or {o0}:"],
   // CHAMFER
   ["prompt.chamfer.enterFirstChamfer", "Enter first chamfer distance:"],
   // DIVIDE
