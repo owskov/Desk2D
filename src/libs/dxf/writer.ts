@@ -2912,7 +2912,8 @@ function* buildDxfSteps(
     b.pair(5, ls.layoutHandle);
     b.pair(330, layoutDictHandle);
     b.pair(100, 'AcDbPlotSettings');
-    b.pair(4, `ISO_${lyt?.paperSize ?? 'A3'}_(${pw.toFixed(2)}_x_${ph.toFixed(2)}_MM)`);
+    const media = lyt?.paperSize?.startsWith('ANSI ') ? lyt.paperSize.replace(' ', '_') : `ISO_${lyt?.paperSize ?? 'A3'}`;
+    b.pair(4, `${media}_(${pw.toFixed(2)}_x_${ph.toFixed(2)}_MM)`);
     b.pair(44, pw);
     b.pair(45, ph);
     b.pair(72, 1); // 1 = millimeters

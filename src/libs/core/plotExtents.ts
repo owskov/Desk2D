@@ -1,0 +1,165 @@
+// What a plot actually prints, and its extents. One rule for the PDF writer, the PDF dialog's preview and sheet
+// warning, tiled print, Publish, Batch Export and Send as ZIP: an object prints when it is visible, its layer is
+// on, thawed (also in the viewport) and has Plot turned on. DEFPOINTS and other Plot-off layers never print, so they
+// must not push or shrink the drawing on the sheet. Zoom on screen keeps using documentBBox (everything visible).
+
+import { bboxFromPoints, bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox } from '@geom/index';
+import type { CadDocument, CadEntity, LayoutConfig } from './types';
+import { getLayer, isEntityVisible } from './colors';
+import { clipEntitiesToPolygon, entityBBox, transformEntityByMatrix } from './entityOps';
+import { resolveDynamicInsertEntities } from './blockOps';
+import { resolveEffectiveLayerStyle } from './v4BlockAndDataOps';
+import { trFmt, trUi, type AppLanguage } from './i18n';
+import { historyLine, historyPart } from './historyMessage';
+
+/** The PDF writer stops at this block depth too. */
+const MAX_PLOT_DEPTH = 8;
+
+/** Lower-cased layer names, e.g. the layers frozen in one viewport. */
+export function lowerLayerSet(names?: Iterable<string>): Set<string> {
+  const out = new Set<string>();
+  if (names) for (const n of names) out.add(n.toLowerCase());
+  return out;
+}
+
+/**
+ * True when the PDF prints `entity` (blocks: the reference itself; its contents are checked one by one).
+ * `frozenLayers` holds lower-cased names frozen in the viewport being plotted.
+ */
+export function isEntityPlotted(entity: CadEntity, doc: CadDocument, frozenLayers?: ReadonlySet<string>): boolean {
+  if (!isEntityVisible(entity, doc)) return false;
+  const lower = entity.layer.toLowerCase();
+  if (frozenLayers && frozenLayers.size > 0 && frozenLayers.has(lower)) return false;
+  // getLayer falls back to layer 0 for an unknown name: only the layer of that exact name decides Plot.
+  const layer = getLayer(doc, entity.layer);
+  return !(layer && layer.name.toLowerCase() === lower && layer.printable === false);
+}
+
+/** Does any layer keep its objects off the plot? Without one, every visible object prints. */
+function hasPlotOffLayer(doc: CadDocument): boolean {
+  for (const l of doc.layers) if (l.printable === false) return true;
+  return false;
+}
+
+/** Bounds of the printed part of one object (already known to print itself). */
+function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<string>, depth: number): BBox {
+  if (depth > MAX_PLOT_DEPTH) return emptyBBox();
+  if (entity.type === 'insert') {
+    // The automatic wipeout covers the whole block, also its non-printing contents: entityBBox leaves it out too.
+    const autoWipe = `autowipe_${entity.id}`;
+    let children = resolveDynamicInsertEntities(entity, doc).filter((c) => c.id !== autoWipe);
+    if (children.length === 0) return bboxFromPoints([entity.position]);
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) children = clipEntitiesToPolygon(children, entity.clipPolygon, doc);
+    let bb = emptyBBox();
+    for (const c of children) {
+      if (c.visible === false || !isEntityPlotted(c, doc, frozen)) continue;
+      const eb = printedBBox(c, doc, frozen, depth + 1);
+      if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+    }
+    return bb;
+  }
+  if (entity.type === 'xref') {
+    // An unloaded reference prints nothing; a clipped one prints its clip area, as entityBBox says.
+    if (!entity.loaded) return emptyBBox();
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
+    const xdoc = entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
+      ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) }
+      : doc;
+    const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+    let bb = emptyBBox();
+    for (const child of entity.entities) {
+      const c = transformEntityByMatrix(child, m);
+      if (!isEntityPlotted(c, xdoc, frozen)) continue;
+      const eb = printedBBox(c, xdoc, frozen, depth + 1);
+      if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+    }
+    return bb;
+  }
+  return entityBBox(entity, doc, depth);
+}
+
+export interface PlotExtentsOptions {
+  /** Layers frozen in the viewport being plotted. */
+  frozenLayers?: Iterable<string>;
+  /** Paint bounds of an object when they differ from its entity box (multiline DIMARC). */
+  bounds?: (entity: CadEntity) => BBox | undefined;
+}
+
+/**
+ * Extents of what a plot of these objects prints: no Plot-off (DEFPOINTS), hidden or frozen layers, no hidden
+ * objects, also inside blocks (layer 0 contents take the block's layer), and no XLINE/RAY. Null when nothing prints.
+ */
+export function plotExtents(
+  doc: CadDocument,
+  entities: readonly CadEntity[] = doc.entities,
+  options: PlotExtentsOptions = {},
+): BBox | null {
+  const frozen = lowerLayerSet(options.frozenLayers);
+  // Without a Plot-off or viewport-frozen layer, the printed part of every visible object is its visible part.
+  const deep = frozen.size > 0 || hasPlotOffLayer(doc);
+  let bb = emptyBBox();
+  for (const e of entities) {
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    if (!isEntityPlotted(e, doc, frozen)) continue;
+    const eb = options.bounds?.(e) ?? (deep ? printedBBox(e, doc, frozen, 0) : entityBBox(e, doc));
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return isBBoxValid(bb) ? bb : null;
+}
+
+/** True when any of these objects puts ink on the paper (an XLINE or RAY counts). */
+export function plotsAnything(doc: CadDocument, entities: readonly CadEntity[] = doc.entities, frozenLayers?: Iterable<string>): boolean {
+  if (plotExtents(doc, entities, { frozenLayers })) return true;
+  const frozen = lowerLayerSet(frozenLayers);
+  return entities.some((e) => (e.type === 'xline' || e.type === 'ray') && isEntityPlotted(e, doc, frozen));
+}
+
+/**
+ * The sheet has objects, but none of them prints: every one is on a Plot-off, hidden or frozen layer or hidden.
+ * Then the PDF would be an empty sheet. An empty drawing (no objects at all) is not this case.
+ * Without a layout it is the model plot (Plot without a sheet, tiled print).
+ */
+export function sheetPrintsNothing(doc: CadDocument, layout?: Pick<LayoutConfig, 'viewports' | 'paperEntities' | 'tiledPrint'>): boolean {
+  const paper = layout && !layout.tiledPrint ? layout.paperEntities ?? [] : [];
+  if (doc.entities.length === 0 && paper.length === 0) return false;
+  if (paper.length > 0 && plotsAnything(doc, paper)) return false;
+  const vps = layout && !layout.tiledPrint ? layout.viewports ?? [] : [];
+  if (vps.length === 0) return !plotsAnything(doc);
+  return !vps.some((vp) => plotsAnything(doc, doc.entities, vp.frozenLayers));
+}
+
+/** Shown instead of writing an empty PDF: why nothing prints, and what to do. */
+const NOTHING_TO_PRINT =
+  'Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.';
+
+export function nothingToPrintText(lang: AppLanguage): string {
+  return trUi(NOTHING_TO_PRINT, lang);
+}
+
+/** The same as a history line ("PLOT: Nothing on this sheet prints …"), shown in the UI language also after a switch. */
+export function nothingToPrintLine(cmd: 'PLOT' | 'PUBLISH' | 'EXPORTALLPDF' | 'ETRANSMIT'): string {
+  return historyLine('{cmd}: {guidance}', { cmd, guidance: historyPart(NOTHING_TO_PRINT) });
+}
+
+/** Export All as PDF picks drawings, not one sheet: the same reason and next step, worded for the selected drawings. */
+export function nothingToPrintInDrawingsText(lang: AppLanguage): string {
+  return trUi(
+    'Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.',
+    lang,
+  );
+}
+
+/** The button that leads to the fix. */
+export function openLayersLabel(lang: AppLanguage): string {
+  return trUi('Open Layers', lang);
+}
+
+/** Batch Export: one sheet of several printed nothing and was left out of the file. */
+export function sheetLeftOutText(name: string, lang: AppLanguage): string {
+  return trFmt('{name}: nothing on this sheet prints, so it was left out.', { name }, lang);
+}
+
+/** Send as ZIP: the package was written without its PDF. */
+export function noPackagePdfText(lang: AppLanguage): string {
+  return trUi('No PDF was added to the package.', lang);
+}

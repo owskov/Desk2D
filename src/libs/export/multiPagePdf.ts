@@ -43,8 +43,10 @@ import {
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
+  isEntityPlotted,
   isEntityVisible,
   LayoutConfig,
+  lowerLayerSet,
   layoutStrokeTextSegments,
   LINETYPE_DASHES,
   mtextLineBaselines,
@@ -54,6 +56,7 @@ import {
   PaperViewport,
   parseRichMText,
   PlotStyleEntry,
+  plotExtents,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
@@ -1816,11 +1819,10 @@ function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {
 function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0): void {
   const { ctx, ops, tx, ptPerUnit } = t;
   const doc = ctx.doc;
-  if (depth > 8 || !isEntityVisible(entity, doc)) return;
+  // The same rule as plotExtents: what is skipped here never moves or shrinks the drawing on the sheet.
+  if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
-  if (t.frozen.has(layerName)) return;
   const layerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName);
-  if (layerObj && !layerObj.printable) return;
 
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
@@ -2532,19 +2534,11 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
 }
 
 /**
- * Extents of what a model window plots: visible entities outside frozen layers, without XLINE/RAY.
+ * Extents of what a model window prints (plotExtents): no Plot-off, hidden or frozen layers, no XLINE/RAY.
  * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
  */
 export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
-  const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  return isBBoxValid(bb) ? bb : null;
+  return plotExtents(doc, doc.entities, { frozenLayers });
 }
 
 /** The model window of a sheet without viewports, in PDF points: inside the border, above the title block. */
@@ -2582,7 +2576,7 @@ function renderModelWindow(
   ocgByLayer?: Map<string, string>,
 ): void {
   const { doc } = ctx;
-  const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
+  const frozen = lowerLayerSet(frozenLayers);
 
   // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
   let bb = modelPlotExtents(doc, frozenLayers) ?? emptyBBox();
@@ -2590,17 +2584,16 @@ function renderModelWindow(
   const fitSheet = scale === 0 && !center && !clipPolygonPt;
   if (fitSheet) {
     // A multiline DIMARC paints its own bounds instead of the generic entity box.
-    let union = emptyBBox();
     let anyArc = false;
-    for (const e of doc.entities) {
-      if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-      if (e.type === 'xline' || e.type === 'ray') continue;
-      const arc = multilineArcPlotBounds(e, doc);
-      anyArc ||= !!arc;
-      const eb = arc ?? entityBBox(e, doc);
-      if (isBBoxValid(eb)) union = bboxUnion(union, eb);
-    }
-    if (anyArc) painted = union;
+    const union = plotExtents(doc, doc.entities, {
+      frozenLayers,
+      bounds: (e) => {
+        const arc = multilineArcPlotBounds(e, doc);
+        anyArc ||= !!arc;
+        return arc;
+      },
+    });
+    if (anyArc && union) painted = union;
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
@@ -3373,14 +3366,8 @@ export function computeTiledPdfGrid(doc: CadDocument, options: TiledPdfOptions =
   const stepHeightMm = Math.max(10, printableHeightMm - overlapMm);
   const scale = options.scale && options.scale > 0 ? options.scale : 1;
 
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc)) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  if (!isBBoxValid(bb)) bb = { minX: 0, minY: 0, maxX: 100, maxY: 100 };
+  // Tiles cover what prints: a far-away DEFPOINTS frame must not add empty sheets.
+  const bb = plotExtents(doc) ?? { minX: 0, minY: 0, maxX: 100, maxY: 100 };
 
   const uMm = unitToMm(doc);
   const drawingWidthMm = Math.max(1, ((bb.maxX - bb.minX) * uMm) / scale);
