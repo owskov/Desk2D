@@ -402,8 +402,9 @@ export default {
       fs.mkdirSync(directory, { recursive: true });
       await page.screenshot({ path: path.join(directory, `${width}-${label}.png`) });
     };
-    // The open message counts the layers the Layers panel lists: the file's own layers plus DEFPOINTS, which Desk2D
-    // keeps in every drawing (59bc6668). These sheets do not declare DEFPOINTS, so each count is one more than the file's.
+    // The open message counts the layers the Layers panel lists. An opened file keeps exactly its own layers: Desk2D adds
+    // no DEFPOINTS or other starter layer it did not have (gns-lag-blokke-01). `fileLayers` is the sheet's own count.
+    const openedLine = (name, entities, fileLayers) => `Opened "${name}" (${entities} entities, ${fileLayers} layers).`;
     const openSheet = (name, frameLayer, options) => page.getByTestId('file-open-input').setInputFiles({
       name, mimeType: 'application/dxf', buffer: customerSheetDxf(frameLayer, options),
     });
@@ -450,7 +451,7 @@ export default {
       // Step 2: Build realistic 2-part customer sheet (with bolt hole, BORDER frame, DK/EN labels) + CLI entry + DWG metadata safeguard
       await recordStep('Split Parts Studio', 'CLI SPLITPARTS + Tab 3 DWG Safeguard', 'Border Peel + Actionable Error Guidance', async () => {
         await openSheet('Customer Sheet.dxf', 'RAMME');
-        await page.getByText('Opened "Customer Sheet.dxf" (12 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Customer Sheet.dxf', 12, 3), { exact: true }).last().waitFor({ state: 'attached' });
 
         // Launch via CLI SPLITPARTS command
         await submitCli(page, 'SPLITPARTS');
@@ -724,7 +725,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open layer-0 DXF → Split Parts → Detection & Rules', 'Layer-0 title block and unsaved profile', async () => {
         await openSheet('Layer Zero Sheet.dxf', '0');
-        await page.getByText('Opened "Layer Zero Sheet.dxf" (12 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Layer Zero Sheet.dxf', 12, 2), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         assert(/2 parts/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The layer-0 sheet must show exactly two exportable parts');
         assert(await page.getByRole('checkbox', { name: /Ignore title block/i }).isChecked(), 'The layer-0 title block has to be identified and ignored');
@@ -754,7 +755,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open mixed-layer DXF → filter frame → preview cleanup', 'Protected mixed-layer title block and stacked heading', async () => {
         await openSheet('Mixed Layer Sheet.dxf', 'RAMME', { titleTextLayer: 'LABELS', interiorNote: true });
-        await page.getByText('Opened "Mixed Layer Sheet.dxf" (13 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Mixed Layer Sheet.dxf', 13, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         await page.getByTestId('split-tab-rules').click();
         await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
@@ -778,7 +779,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open single-part layer-0 sheet → Split Parts', 'Layer-0 frame around one part', async () => {
         await openSheet('Single Part Sheet.dxf', '0', { singlePart: true });
-        await page.getByText('Opened "Single Part Sheet.dxf" (10 entities, 3 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Single Part Sheet.dxf', 10, 2), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         assert(/1 part$/.test(await page.getByTestId('split-part-count-pill').innerText()), 'The frame and title block must be excluded even with one cutting part');
         assert(await page.getByText('1/1 part selected', { exact: true }).isVisible(), 'The single-part footer must use the singular label');
@@ -804,7 +805,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open title corner → export ZIP → clean', 'Real cutting lines and edge leader survive title separation', async () => {
         await openSheet('Open Title Corner.dxf', 'RAMME', { openTitle: true, titleTextLayer: 'LABELS' });
-        await page.getByText('Opened "Open Title Corner.dxf" (15 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Open Title Corner.dxf', 15, 3), { exact: true }).last().waitFor({ state: 'attached' });
         for (const input of ['LEADER', '300,30', '322,42', '', 'NOTE: DEBURR THIS EDGE']) await submitCli(page, input);
         await submitCli(page, 'SPLITPARTS');
         assert(await page.getByTestId('split-part-count-pill').innerText() === '2 parts', 'A frame-layer part remains eligible and the open title corner is excluded');
@@ -836,7 +837,7 @@ export default {
         for (const frameState of ['off', 'frozen', 'filtered']) {
           const name = `Title Frame ${frameState}.dxf`;
           await openSheet(name, '0', { frameState, frameStateLayer: 'RAMME', titleLayer: 'RAMME', titleTextLayer: 'LABELS', minimalTitle: true });
-          await page.getByText(`Opened "${name}" (12 entities, 4 layers).`, { exact: true }).last().waitFor({ state: 'attached' });
+          await page.getByText(openedLine(name, 12, 3), { exact: true }).last().waitFor({ state: 'attached' });
           await submitCli(page, 'SPLITPARTS');
           if (frameState === 'filtered') {
             await page.getByTestId('split-tab-rules').click();
@@ -868,7 +869,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open sheet with Part No. and a parts list → export ZIP', 'Keep the sheet numbering and table rows out of cutting files', async () => {
         await openSheet('Title and Parts List.dxf', 'RAMME', { partsList: true });
-        await page.getByText('Opened "Title and Parts List.dxf" (16 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Title and Parts List.dxf', 16, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         assert(await page.getByRole('checkbox', { name: 'Ignore title block', exact: true }).isChecked() &&
           await page.getByRole('checkbox', { name: 'Ignore parts list', exact: true }).isChecked(),
@@ -896,7 +897,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open RAMME sheet with small blanks and an edge note → export', 'A plain sheet border is not a cutting part', async () => {
         await openSheet('Small Blanks.dxf', 'RAMME', { smallBlanks: true });
-        await page.getByText('Opened "Small Blanks.dxf" (5 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Small Blanks.dxf', 5, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 15000 }),
@@ -939,7 +940,7 @@ export default {
         ]) {
           const file = `Standalone Parts List ${kind}.dxf`;
           await openSheet(file, 'RAMME', { detachedPartsList: kind, titleLayer: 'TITLE' });
-          await page.getByText(`Opened "${file}" (${entities} entities, 5 layers).`, { exact: true })
+          await page.getByText(openedLine(file, entities, 4), { exact: true })
             .last().waitFor({ state: 'attached' });
           await submitCli(page, 'SPLITPARTS');
           await page.getByTestId('split-tab-rules').click();
@@ -992,7 +993,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open round blank inside two sheet margins → export ZIP', 'The DXF retains the round blank and excludes both sheet borders', async () => {
         await openSheet('Round Blank with Margins.dxf', '0', { roundBlankWithMargins: true, titleLayer: 'RAMME' });
-        await page.getByText('Opened "Round Blank with Margins.dxf" (4 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Round Blank with Margins.dxf', 4, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 15000 }),
@@ -1015,7 +1016,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open standalone plate with interior label → export ZIP', 'An interior part label retains the standalone outer contour', async () => {
         await openSheet('Standalone Plate.dxf', 'RAMME', { standalonePlate: true });
-        await page.getByText('Opened "Standalone Plate.dxf" (4 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Standalone Plate.dxf', 4, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 15000 }),
@@ -1037,7 +1038,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open inset frame with labelled round blank → export ZIP', 'A custom frame stays out of the round blank DXF', async () => {
         await openSheet('Inset Frame.dxf', 'RAMME', { roundBlankCustom: true });
-        await page.getByText('Opened "Inset Frame.dxf" (4 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Inset Frame.dxf', 4, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 15000 }),
@@ -1063,7 +1064,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Open corner plate with a two-line part label → export ZIP', 'Stacked production data keeps the corner plate eligible', async () => {
         await openSheet('Corner Plate.dxf', 'RAMME', { stackedCorner: true });
-        await page.getByText('Opened "Corner Plate.dxf" (6 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Corner Plate.dxf', 6, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 15000 }),
@@ -1090,7 +1091,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Select A3 plate contours → clean → move → export again', 'Archived scoped metadata stays with the plate geometry', async () => {
         await openSheet('Paper Size Plate.dxf', 'RAMME', { standalonePlate: 'paper' });
-        await page.getByText('Opened "Paper Size Plate.dxf" (3 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Paper Size Plate.dxf', 3, 3), { exact: true }).last().waitFor({ state: 'attached' });
         for (const input of ['LEADER', '0,30', '-18,30', '', 'Pos 7 Plade S235 5mm 2 stk']) await submitCli(page, input);
         for (const input of ['ZOOM', 'E']) await submitCli(page, input);
         await waitRaf(page);
@@ -1140,7 +1141,7 @@ export default {
 
       await recordStep('Split Parts Studio', 'Filter a custom frame with a margin table → export and clean', 'Loose sheet rows stay outside the part BOM and cleanup', async () => {
         await openSheet('Loose Edge Rows.dxf', 'RAMME', { looseEdgeRows: true });
-        await page.getByText('Opened "Loose Edge Rows.dxf" (7 entities, 4 layers).', { exact: true }).last().waitFor({ state: 'attached' });
+        await page.getByText(openedLine('Loose Edge Rows.dxf', 7, 3), { exact: true }).last().waitFor({ state: 'attached' });
         await submitCli(page, 'SPLITPARTS');
         await page.getByTestId('split-tab-rules').click();
         await page.locator('.split-layer-chip', { hasText: 'RAMME' }).click();
@@ -1180,7 +1181,7 @@ export default {
           ['Leader on Sheet Border.dxf', { frameTip: true }, '1_Plade_S235_5mm_2x.dxf,Part_02_1x.dxf', /Pos 2/],
         ]) {
           await openSheet(file, 'RAMME', options);
-          await page.getByText(`Opened "${file}" (${options.productionTitle ? 5 : 4} entities, 4 layers).`, { exact: true })
+          await page.getByText(openedLine(file, options.productionTitle ? 5 : 4, 3), { exact: true })
             .last().waitFor({ state: 'attached' });
           if (options.frameTip) {
             for (const input of ['LEADER', '0,100', '20,110', '', 'Pos 2 Skive S235 5mm 4 stk']) await submitCli(page, input);
@@ -1230,7 +1231,7 @@ export default {
         ]) {
           const file = `Sheet Margin ${kind}.dxf`;
           await openSheet(file, 'RAMME', { marginRows: kind });
-          await page.getByText(`Opened "${file}" (${entities} entities, 4 layers).`, { exact: true })
+          await page.getByText(openedLine(file, entities, 3), { exact: true })
             .last().waitFor({ state: 'attached' });
           if (kind === 'selected') {
             await submitCli(page, 'ZOOM');
