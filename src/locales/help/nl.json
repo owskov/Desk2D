@@ -494,8 +494,7 @@
       ],
       "tips": [
         "Kopieën moeten exact overeenkomen: dezelfde lijnen, polylijnen, bogen, cirkels, ellipsen en punten met dezelfde grootte, laag, kleur en lijntype. Gespiegelde of geschaalde kopieën worden niet omgezet. Tekst, arceringen, maten en blokken kunnen nog niet worden vergeleken.",
-        "Verborgen objecten, objecten op vergrendelde lagen en objecten die door beperkingen, associatieve maten, arceringen of reeksen worden gebruikt, worden niet gewijzigd.",
-        "Vergelijkbaar met Smart Blocks: Search and Convert in AutoCAD, maar zonder AI: Desk2D vergelijkt de geometrie zelf."
+        "Verborgen objecten, objecten op vergrendelde lagen en objecten die door beperkingen, associatieve maten, arceringen of reeksen worden gebruikt, worden niet gewijzigd."
       ]
     },
     "symbol-library-domain-tools": {

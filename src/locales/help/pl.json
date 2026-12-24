@@ -451,8 +451,7 @@
       ],
       "tips": [
         "Kopie muszą pasować dokładnie: te same linie, polilinie, łuki, okręgi, elipsy i punkty o tym samym rozmiarze, warstwie, kolorze i rodzaju linii. Kopie lustrzane lub przeskalowane nie są zamieniane. Teksty, kreskowania, wymiary i bloki nie mogą jeszcze być porównywane.",
-        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane.",
-        "Podobne do Smart Blocks: Search and Convert w AutoCAD, ale bez AI: Desk2D porównuje samą geometrię."
+        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane."
       ]
     },
     "symbol-library-domain-tools": {
