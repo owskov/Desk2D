@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type LayoutConfig } from '@core/index';
-import { withFileTitleBlocks } from '@core/titleBlockFile';
+import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig } from '@core/index';
+import { applyOwnTitleBlockDefault, sheetHasOwnTitleArea } from '@core/paperSheet';
+import { restoreFileTitleBlocks, withFileTitleBlocks } from '@core/titleBlockFile';
 import { parseDwg } from '@dwg/index';
 import { getLibreDwg } from '@dwg/reader';
 import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
@@ -29,6 +30,21 @@ function foreignSheet(doc: CadDocument): CadEntity[] {
     { ...b, id: 'f1', type: 'polyline', closed: true, vertices: [{ x: 230, y: 10 }, { x: 410, y: 10 }, { x: 410, y: 50 }, { x: 230, y: 50 }] },
     { ...b, id: 'f2', type: 'text', position: { x: 235, y: 30 }, text: 'CARIMBO · Projeto 77', height: 4, rotation: 0, align: 'left' },
   ] as CadEntity[];
+}
+
+/** Desk2D's 10 mm page frame on an A3 landscape sheet (the title block's own box is lower). */
+const A3_FRAME = /28\.346 28\.346 1133\.858 785\.197 re S/g;
+
+/** Sheet 1 as another program leaves it after exploding Desk2D's title block: loose lines and texts, no block. */
+function explodedTitleBlock(doc: CadDocument): CadDocument {
+  const file = withFileTitleBlocks(doc);
+  const insert = file.layouts[0].paperEntities?.find((e) => e.type === 'insert') as InsertEntity;
+  const block = file.blocks[insert.blockName];
+  const values = (block.attDefs ?? []).map((a, i) => ({
+    ...makeBaseProps(doc), id: `x-attr-${i}`, type: 'text', position: a.position, text: insert.attributes?.[a.tag] ?? '', height: a.height, rotation: 0, align: 'left',
+  }) as CadEntity);
+  doc.layouts[0].paperEntities = [...block.entities.map((e, i) => ({ ...e, id: `x-${i}` })), ...values];
+  return doc;
 }
 
 const fields = (l: LayoutConfig): Fields =>
@@ -96,6 +112,31 @@ describe.each([
     // Kept on the sheet, the file's title block would print a second time.
     const kept = withFileTitleBlocks(back);
     expect(new TextDecoder('latin1').decode(exportDocumentToPdf(kept, kept.layouts[0])).match(/TG-4711/g)?.length).toBe(2);
+  }, 30000);
+
+  it('a reopened file with Desk2D\'s title block: recognised as ours, not as the sheet\'s own; one frame and one title block in PDF', async () => {
+    const back = await save(await save(drawing()));
+    for (const sheet of back.layouts) {
+      expect(sheetHasOwnTitleArea(back, sheet)).toBe(false);
+      expect(sheet.showTitleBlock).toBe(true);
+    }
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(back, back.layouts[0]));
+    expect(pdf.match(A3_FRAME)?.length).toBe(1);
+    expect(pdf.match(/\(DRAWING TITLE\)/g)?.length).toBe(1);
+  }, 30000);
+
+  it('taken apart in another program: the loose title block is the sheet\'s own, so Desk2D prints neither its title block nor its frame on top', async () => {
+    const back = await save(explodedTitleBlock(drawing()));
+    const sheet = back.layouts[0];
+    expect(sheet.paperEntities?.some((e) => e.type === 'text' && e.text === 'DWG NO.')).toBe(true);
+    expect(sheetHasOwnTitleArea(back, sheet)).toBe(true);
+    expect(sheet.showTitleBlock).toBe(false);
+    // The fields stay in Page Setup; the other sheet is untouched.
+    expect(fields(sheet)).toEqual({ ...SHEET1, showTitleBlock: false });
+    expect(fields(back.layouts[1])).toEqual(SHEET2);
+    const pdf = new TextDecoder('latin1').decode(exportDocumentToPdf(back, sheet));
+    expect(pdf.match(/\(DWG NO\.\)/g)?.length).toBe(1);
+    expect(pdf.match(A3_FRAME)).toBeNull();
   }, 30000);
 
   it('keep the fields next to layout viewports and the sheet\'s own objects', async () => {
@@ -209,6 +250,16 @@ describe('what other programs see', () => {
     const back = parseDxf(plain, 'Tegning1');
     expect(back.layouts.slice(0, 2).map(fields)).toEqual([{ ...SHEET1, drawingNumber: 'TG-99' }, SHEET2]);
     expect(back.layouts.slice(0, 2).map((l) => l.paperEntities?.length ?? 0)).toEqual([0, 0]);
+  });
+
+  it('a file read before its title block is recognised: the importer\'s "own title block" default does not stick', () => {
+    // The DWG reader turns Desk2D's title block off on sheets with content in the title strip before it looks for
+    // ours (and a DWG without Desk2D's data has nothing else to switch it back on).
+    const file = withFileTitleBlocks(drawing());
+    applyOwnTitleBlockDefault(file, file.layouts);
+    expect(file.layouts.map((l) => l.showTitleBlock)).toEqual([false, false]);
+    restoreFileTitleBlocks(file);
+    expect(file.layouts.map((l) => [l.showTitleBlock, l.paperEntities?.length ?? 0, sheetHasOwnTitleArea(file, l)])).toEqual([[true, 0, false], [true, 0, false]]);
   });
 
   it('an untouched sheet and a sheet with the title block off get no title block in the file', () => {

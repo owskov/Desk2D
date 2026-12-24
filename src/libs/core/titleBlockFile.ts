@@ -12,12 +12,10 @@
  * A sheet with its own title block (paper objects in Desk2D's title-block band, as in a drawing from another
  * program) never gets ours on top of it.
  */
-import type { BBox } from '@geom/index';
 import type { AppLanguage } from './i18n';
 import { formatUi, tUi } from './i18n';
 import { aciToHex } from './colors';
-import { entityBBox } from './entityOps';
-import { clearDemoTitleFields, DEFAULT_LAYOUT_TITLE, drawingBaseName, PAPER_SHEET_MARGIN_MM, paperSheetSizeMm, resolveSheetTitle, sheetScaleLabel } from './paperSheet';
+import { clearDemoTitleFields, DEFAULT_LAYOUT_TITLE, drawingBaseName, PAPER_SHEET_MARGIN_MM, paperSheetSizeMm, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel } from './paperSheet';
 import type { BlockAttributeDef, BlockDefinition, CadDocument, CadEntity, InsertEntity, LayoutConfig } from './types';
 
 /** Block names Desk2D writes: `DESK2D_TITLEBLOCK_1`, `DESK2D_TITLEBLOCK_2`, … (one per sheet). */
@@ -66,21 +64,23 @@ export function filledTitleFields(layout: LayoutConfig, docName: string): TitleF
   return FIELDS.filter((k) => (k === 'title' ? !defaultTitle : Boolean((f[k] ?? '').trim())));
 }
 
-const overlaps = (b: BBox, x0: number, y0: number, x1: number, y1: number) =>
-  Number.isFinite(b.minX) && b.minX <= b.maxX && b.minX < x1 && b.maxX > x0 && b.minY < y1 && b.maxY > y0;
-
-/** The sheet has its own title block: paper objects (not ours) in the band where Desk2D draws its title block. */
+/**
+ * The sheet has its own title block: paper objects (not ours) where Desk2D draws its title block. The same test as
+ * the screen and PDF use, so a sheet whose title block PDF leaves out never gets ours in the file either.
+ */
 export function sheetHasOwnTitleBlock(layout: LayoutConfig, doc: CadDocument): boolean {
-  const m = PAPER_SHEET_MARGIN_MM;
-  const { pw } = paperSheetSizeMm(layout);
-  return (layout.paperEntities ?? []).some((e) => {
-    if (isDesk2dTitleBlock(e, doc)) return false;
-    try {
-      return overlaps(entityBBox(e, doc), m, m, pw - m, m + TITLE_HEIGHT_MM);
-    } catch {
-      return true;
-    }
-  });
+  const ents = layout.paperEntities ?? [];
+  if (!ents.some((e) => isDesk2dTitleBlock(e, doc))) return sheetHasOwnTitleArea(doc, layout);
+  return sheetHasOwnTitleArea(doc, { ...layout, paperEntities: ents.filter((e) => !isDesk2dTitleBlock(e, doc)) });
+}
+
+/**
+ * Desk2D's title block taken apart in another program: its labels are now loose texts on the sheet. They are the
+ * sheet's title block from then on, so Desk2D does not print its own on top of them.
+ */
+function hasLooseDesk2dLabels(layout: LayoutConfig, doc: CadDocument): boolean {
+  const texts = new Set((layout.paperEntities ?? []).flatMap((e) => (e.type === 'text' ? [e.text.trim()] : [])));
+  return texts.has('DRAWING TITLE') && texts.has('DWG NO.') && sheetHasOwnTitleArea(doc, layout);
 }
 
 /** A sheet gets Desk2D's title block in the file: switched on, the user's own fields, and no title block of its own. */
@@ -207,7 +207,10 @@ export function restoreFileTitleBlocks(doc: CadDocument): void {
   const found = new Set<string>();
   for (const layout of doc.layouts ?? []) {
     const ours = (layout.paperEntities ?? []).filter((e): e is InsertEntity => isDesk2dTitleBlock(e, doc));
-    if (!ours.length) continue;
+    if (!ours.length) {
+      if (layout.showTitleBlock !== false && hasLooseDesk2dLabels(layout, doc)) layout.showTitleBlock = false;
+      continue;
+    }
     const shown = shownValues(layout, doc.name);
     const attrs = ours[0].attributes ?? {};
     for (const f of FIELDS) {
