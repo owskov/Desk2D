@@ -1980,10 +1980,13 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         };
       }
       if (dimKind === 6) {
-        // AutoCAD DXF kind 6 (Ordinate): bit 64 = X-type ordinate; 13 = feature, 14 = leader endpoint
+        // AutoCAD DXF kind 6 (Ordinate): bit 64 = X-type ordinate; 10 = origin (UCS origin when made),
+        // 13 = feature, 14 = leader endpoint, 51 = minus the angle of the UCS X axis (degrees)
         const isXType = (rawFlags & 64) !== 0;
         const feat = { x: num(13), y: num(23) };
         const leaderEnd = hasCode(14) ? { x: num(14), y: num(24) } : { x: num(11, feat.x), y: num(21, feat.y) };
+        const origin = { x: num(10, 0), y: num(20, 0) };
+        const axisRot = normalizeAngle((-num(51, 0) * Math.PI) / 180);
         return {
           ...base,
           ...dimExtra,
@@ -1993,6 +1996,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
           p2: leaderEnd,
           textPos: leaderEnd,
           ordinateAxis: isXType ? 'x' : 'y',
+          ...(origin.x !== 0 || origin.y !== 0 ? { ordinateOrigin: origin } : {}),
+          ...(Number.isFinite(axisRot) && axisRot > 1e-12 && Math.PI * 2 - axisRot > 1e-12 ? { ordinateRotation: axisRot } : {}),
           textOverride,
         };
       }

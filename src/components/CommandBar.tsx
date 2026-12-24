@@ -1,6 +1,6 @@
 import { useFieldHistory } from './useFieldHistory';
 import { commandOptionLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
-import { localizeCommandMeta } from '@core/commands';
+import { localizeCommandMeta, resolveCommandName } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
@@ -8,6 +8,7 @@ import {
   formatCommandAliasHint,
   formatCommandHintTooltip,
   getEffectiveRibbonTabs,
+  getPreviewGateForCommand,
   isCommandInPreview,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -272,9 +273,14 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [idle, inputRef]);
 
   const isLispExpr = !activeCommand && text.trim().startsWith('(');
+  // The exact name or alias of a Preview command (Preview off) gets no list of look-alikes: Enter explains it instead.
+  const typedPreviewCommand = useMemo(() => {
+    const resolved = text.trim() ? resolveCommandName(text, customAliases) : null;
+    return !!resolved && !lispCommands?.[resolved] && !!getPreviewGateForCommand(resolved, showPreviewFeatures);
+  }, [text, customAliases, lispCommands, showPreviewFeatures]);
   const verifiedSuggestions: VerifiedAutocompleteSuggestion[] = useMemo(
     () =>
-      focused && !activeCommand && !isLispExpr && text.trim().length > 0
+      focused && !activeCommand && !isLispExpr && !typedPreviewCommand && text.trim().length > 0
         ? filterCommandAutocompleteSuggestions(
             searchCommands(text, 32, customAliases).filter((c) =>
               isCommandVisibleInUi(c.name, showPreviewFeatures),
@@ -283,7 +289,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             lispCommands,
           ).slice(0, 7)
         : [],
-    [focused, activeCommand, isLispExpr, text, customAliases, lispCommands, showPreviewFeatures],
+    [focused, activeCommand, isLispExpr, typedPreviewCommand, text, customAliases, lispCommands, showPreviewFeatures],
   );
   const suggestionMetas = useMemo(() => verifiedSuggestions.map((s) => s.meta), [verifiedSuggestions]);
   const suggestionSubmitTokens = useMemo(

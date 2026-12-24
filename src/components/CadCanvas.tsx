@@ -1,4 +1,5 @@
 import { fitDockedCamera } from '../libs/ui/fitAroundPanels';
+import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
 import { commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -286,6 +287,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [cursorScreen, setCursorScreen] = useState<Point2D | null>(null);
   const [cursorWorld, setCursorWorld] = useState<Point2D | null>(null);
   const [snap, setSnap] = useState<SnapResult | null>(null);
+  const bannerStackRef = useRef<HTMLDivElement>(null);
+  const [filletSlot, setFilletSlot] = useState<BannerSlot>('top');
   const [osnapMenu, setOsnapMenu] = useState<{ x: number; y: number } | null>(null);
   // FR-017: True one-shot OSNAP override armed via Shift+Right-Click and consumed on next pick
   const [oneShotOsnap, setOneShotOsnap] = useState<{
@@ -1258,6 +1261,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       }
+    }
+    // FILLET: show the first picked line as selected while the user aims for the second.
+    if (!stretchOverlay && activeCommand?.name === 'FILLET' && activeCommand.entityIds?.length) {
+      stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
@@ -2811,9 +2818,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
+  // FILLET: the instruction has two fixed places, top (default) and bottom. It moves only when the
+  // picked line, the view or the text changes, never with the pointer (commandBannerSlot.ts).
+  const filletPicked = activeCommand?.name === 'FILLET' && !splitView && doc.activeSpace === 'model'
+    ? activeCommand.entityIds : undefined;
+  const filletPickKey = filletPicked?.join(',') ?? '';
+  useLayoutEffect(() => {
+    const stack = bannerStackRef.current;
+    const pane = containerRef.current;
+    if (!filletPickKey || !stack || !pane) {
+      setFilletSlot('top');
+      return;
+    }
+    const s = stack.getBoundingClientRect();
+    const p = pane.getBoundingClientRect();
+    // The FILLET banner sits up to 8 px outside the stack (styles.css). Measure the top place.
+    const y = s.top - p.top - 8;
+    const h = s.height + 16;
+    const top = { x: s.left - p.left, y: filletSlot === 'bottom' ? size.height - y - h : y, w: s.width, h };
+    setFilletSlot(filletBannerSlot(doc, filletPickKey.split(','), top, size.height,
+      (pt) => screenToWorld(pt, doc.camera, size.width, size.height)));
+    // filletSlot is read only to mirror the measurement; it must not re-trigger the placement.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filletPickKey, doc.entities, doc.camera, size, activeCommand?.prompt, uiLang]);
+  const filletDocked = !!filletPickKey && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
-  const nearPrompt = cursorScreen && (splitView ? size.height - cursorScreen.y : cursorScreen.y) < 90
+  const nearPrompt = cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
     && Math.abs(cursorScreen.x - size.width / 2) < 300;
   const promptName = activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-center' ? 'ARRAY'
     : activeCommand?.name === 'UX_PICK' && activeCommand.mode === 'array-path' ? 'ARRAYPATH'
@@ -3131,8 +3162,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         // without this the mousedown reaches the viewport and starts a selection window that follows the mouse.
         onMouseDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
+        ref={bannerStackRef}
         data-testid="canvas-banner-stack"
-        className={`canvas-banner-stack${splitView ? ' split-vports' : ''}`}
+        data-fillet-slot={filletPickKey ? filletSlot : undefined}
+        className={`canvas-banner-stack${splitView ? ' split-vports' : ''}${filletDocked ? ' dock-bottom' : ''}`}
       >
         {showWire && wireNumbers.length > 1 && (
           <div className="canvas-command-banner" role="status" data-testid="selected-wires"
@@ -3208,7 +3241,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
         {activeCommand && doc.activeSpace === 'model' && (
           <div
-            className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${arrayPrompt ? ' array-prompt' : nearPrompt && activeCommand.name !== 'ROTATE' ? ' clear-target' : ''}`}
+            className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPickKey && filletSlot === 'see-through') ? ' clear-target' : ''}`}
             data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
           >
             {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (

@@ -302,6 +302,16 @@ export interface AssociativeArrayMeta {
   pathSpacing?: number;
 }
 
+/** See `BaseEntity.nestCopy`. */
+export interface NestCopyTag {
+  run: string;
+  role: 'part' | 'sheet';
+  /** Part only: the object(s) in the drawing this packed copy was made from. */
+  sourceIds?: readonly string[];
+  /** Part only: placement number within the run (one placed part can be several objects). */
+  place?: number;
+}
+
 export interface BaseEntity {
   id: string;
   /** Optional preserved DXF object handle (group code 5, uppercase hex) imported from DXF for HANDENT / ENTGET / DXFOUT round-trip. */
@@ -342,6 +352,12 @@ export interface BaseEntity {
     /** True when the source was an outer outline (offset outwards); a hole that became a part is out of date. */
     outer: boolean;
   };
+  /**
+   * 2D Nesting output: the NEST run that made it, whether it is a packed part or the sheet frame/label, and for a
+   * part the original object(s) it was copied from. Lets an export of the whole drawing see that it would hold both
+   * the originals and their packed copies (a laser would cut every part twice). Kept in .f2d.
+   */
+  nestCopy?: NestCopyTag;
   /** Optional woodworking Cut List / BOM part metadata (FR-041) */
   cutListMeta?: {
     partName?: string;
@@ -561,6 +577,13 @@ export interface DimensionEntity extends BaseEntity {
   rotation?: number;
   /** Explicit axis for ordinate dimensions (from AutoCAD DXF group 70 bit 64: 'x' vs 'y') */
   ordinateAxis?: 'x' | 'y';
+  /**
+   * Ordinate datum: the UCS origin when the dimension was made (DXF group 10, DWG def_pt), in world coordinates.
+   * Missing = 0,0 (older drawings). The value is the distance from this point, without a sign, as in AutoCAD.
+   */
+  ordinateOrigin?: Point2D;
+  /** Ordinate axes: angle of the UCS X axis in radians CCW when the dimension was made (= minus DXF group 51). Missing = 0. */
+  ordinateRotation?: number;
   textOverride?: string;
   dimScale?: number;
   /** Per-dimension style overrides (AutoCAD `ACAD`/`DSTYLE` XDATA) applied on top of the named style. */

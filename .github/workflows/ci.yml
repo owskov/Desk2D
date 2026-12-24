@@ -125,7 +125,7 @@ jobs:
         if: runner.os == 'Windows' && github.ref == 'refs/heads/main'
         shell: pwsh
         run: |
-          node test-lab/scripts/build-profiles.mjs --profiles v1-test
+          node test-lab/scripts/build-profiles.mjs --profiles v1-test,v2-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:lab:ux
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

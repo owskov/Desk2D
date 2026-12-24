@@ -5,6 +5,7 @@ import {
   batchItemMatchesFilter,
   buildBatchCsv,
   buildBatchOutputFileName,
+  countUnsavedOutput,
   createBatchItem,
   nextBatchIndex,
   sortBatchItems,
@@ -89,5 +90,22 @@ describe('batchModel', () => {
     expect(lines[1]).toContain('"has, comma ""quote"""');
     expect(lines[1].endsWith(',3')).toBe(true);
     expect(lines[2].endsWith(',')).toBe(true);
+  });
+
+  it('counts only saveable files without a current save as unsaved', () => {
+    const done = (name: string, extra: object = {}) => ({ ...createBatchItem(fileSrc(name)), status: 'ready' as const, ...extra });
+    const saved = ['a', 'b', 'c', 'd', 'e'].map((n) => done(`${n}.dxf`, { savedAs: `laser-clean-5-files.zip` }));
+    const fresh = done('f.dxf');
+    expect(countUnsavedOutput([...saved, fresh])).toBe(1);
+    expect(countUnsavedOutput(saved)).toBe(0);
+    // Left out, failed, still processing or refused by the operation: nothing to save, nothing to warn about.
+    const other = [
+      done('g.dxf', { include: false }),
+      done('h.dxf', { status: 'error' as const }),
+      done('i.dxf', { status: 'processing' as const }),
+      done('j.dxf', { status: 'warning' as const }),
+    ];
+    expect(countUnsavedOutput(other)).toBe(1);
+    expect(countUnsavedOutput(other, (it) => it.fileName !== 'j.dxf')).toBe(0);
   });
 });

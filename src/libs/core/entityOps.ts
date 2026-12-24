@@ -234,6 +234,7 @@ function fastDeepCloneEntity<T extends CadEntity>(entity: T): T {
         p2: { x: entity.p2.x, y: entity.p2.y },
         ...(entity.p3 ? { p3: { x: entity.p3.x, y: entity.p3.y } } : {}),
         textPos: { x: entity.textPos.x, y: entity.textPos.y },
+        ...(entity.ordinateOrigin ? { ordinateOrigin: { x: entity.ordinateOrigin.x, y: entity.ordinateOrigin.y } } : {}),
         ...(entity.jogPoint ? { jogPoint: { x: entity.jogPoint.x, y: entity.jogPoint.y } } : {}),
         ...(entity.breaks ? { breaks: entity.breaks.map((p) => ({ x: p.x, y: p.y })) } : {}),
         ...(entity.inspection ? { inspection: { ...entity.inspection } } : {}),
@@ -1342,6 +1343,7 @@ function stretchLocalBlockEntity(
       e.p2 = shiftPt(e.p2);
       if (e.p3) e.p3 = shiftPt(e.p3);
       e.textPos = shiftPt(e.textPos);
+      transformOrdinateFrame(e, shiftPt);
       break;
     case 'circle':
     case 'donut':
@@ -1829,6 +1831,41 @@ export function effectiveLinearRotation(dim: DimensionEntity): number {
   return ty >= tx ? 0 : Math.PI * 0.5;
 }
 
+/**
+ * AutoCAD ordinate rule: the value is the distance of the feature point (p1) from the dimension's own origin,
+ * along the X or Y axis of the UCS the dimension was made in, without a sign. Without an explicit axis, a leader
+ * that runs mostly along the local X axis makes a Y ordinate (as DIMORDINATE does).
+ */
+export function ordinateMeasurement(dim: DimensionEntity): { isY: boolean; value: number } {
+  const o = dim.ordinateOrigin;
+  const r = dim.ordinateRotation ?? 0;
+  const c = Math.cos(r);
+  const s = Math.sin(r);
+  const dx = dim.p1.x - (o?.x ?? 0);
+  const dy = dim.p1.y - (o?.y ?? 0);
+  let isY: boolean;
+  if (dim.ordinateAxis) isY = dim.ordinateAxis === 'y';
+  else {
+    const tx = dim.textPos.x - dim.p1.x;
+    const ty = dim.textPos.y - dim.p1.y;
+    isY = Math.abs(tx * c + ty * s) > Math.abs(-tx * s + ty * c);
+  }
+  return { isY, value: Math.abs(isY ? -dx * s + dy * c : dx * c + dy * s) };
+}
+
+/**
+ * Moves an ordinate dimension's origin and axes with the dimension (AutoCAD transforms every definition point,
+ * so move, copy, rotate and mirror keep the value and scale scales it). No-op for other dimension types.
+ */
+function transformOrdinateFrame(e: DimensionEntity, pt: (p: Point2D) => Point2D, axis?: (angle: number) => number): void {
+  if (e.dimType !== 'ordinate') return;
+  e.ordinateOrigin = pt(e.ordinateOrigin ?? { x: 0, y: 0 });
+  if (!axis) return;
+  const next = normalizeAngle(axis(e.ordinateRotation ?? 0));
+  if (Math.abs(next) > 1e-12 && Math.abs(next - Math.PI * 2) > 1e-12) e.ordinateRotation = next;
+  else delete e.ordinateRotation;
+}
+
 /** Substitute AutoCAD `<>` measured-value placeholders in a dimension text override (e.g. `<> TYP` -> `100.00 TYP`). */
 function resolveDimLabel(override: string | undefined, computed: string): string {
   const trimmed = override?.trim();
@@ -2015,14 +2052,8 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
     };
   }
 
-  // Ordinate (honoring explicit `ordinateAxis` from AutoCAD DXF group 70 bit 64!)
-  const isY =
-    dim.ordinateAxis === 'y'
-      ? true
-      : dim.ordinateAxis === 'x'
-        ? false
-        : Math.abs(dim.textPos.x - dim.p1.x) > Math.abs(dim.textPos.y - dim.p1.y);
-  const val = isY ? dim.p1.y : dim.p1.x;
+  // Ordinate: distance from the dimension's own origin along its UCS axes (explicit `ordinateAxis` = DXF group 70 bit 64)
+  const { isY, value: val } = ordinateMeasurement(dim);
   const label = resolveDimLabel(dim.textOverride, formatDimMeasurement(val, ds, isY ? 'Y=' : 'X='));
   return {
     value: val,
@@ -4151,6 +4182,7 @@ export function translateEntity<T extends CadEntity>(entity: T, dx: number, dy: 
       e.textPos = mv(e.textPos);
       if (e.jogPoint) e.jogPoint = mv(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(mv);
+      transformOrdinateFrame(e, mv);
       break;
     case 'leader':
       e.points = e.points.map(mv);
@@ -4379,12 +4411,8 @@ export function rotateEntity<T extends CadEntity>(
               ? 'vertical'
               : 'auto';
       }
-      if (e.dimType === 'ordinate' && e.ordinateAxis) {
-        const modPi = normalizeAngle(angleRad) % Math.PI;
-        if (Math.abs(modPi - Math.PI * 0.5) < 1e-3) {
-          e.ordinateAxis = e.ordinateAxis === 'x' ? 'y' : 'x';
-        }
-      }
+      // The origin and the UCS axes turn with the dimension, so the axis letter and the value stay.
+      transformOrdinateFrame(e, rt, (a) => a + angleRad);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -4503,6 +4531,7 @@ export function scaleEntity<T extends CadEntity>(
       e.textPos = sc(e.textPos);
       if (e.jogPoint) e.jogPoint = sc(e.jogPoint);
       if (e.breaks) e.breaks = e.breaks.map(sc);
+      transformOrdinateFrame(e, sc);
       break;
     case 'leader':
       e.points = e.points.map(sc);
@@ -4775,12 +4804,8 @@ export function mirrorEntity<T extends CadEntity>(
         e.p2 = e.p3;
         e.p3 = tmp;
       }
-      if (e.dimType === 'ordinate' && e.ordinateAxis) {
-        const aMod = normalizeAngle(axisAngle) % Math.PI;
-        if (Math.abs(aMod - Math.PI * 0.25) < 1e-3 || Math.abs(aMod - Math.PI * 0.75) < 1e-3) {
-          e.ordinateAxis = e.ordinateAxis === 'x' ? 'y' : 'x';
-        }
-      }
+      // The origin and the UCS X axis are mirrored too; the value has no sign, so it stays.
+      transformOrdinateFrame(e, mr, mirrorAngle);
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -5159,12 +5184,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
         e.p2 = e.p3;
         e.p3 = tmp;
       }
-      if (e.dimType === 'ordinate' && e.ordinateAxis) {
-        const rotMod = normalizeAngle(rot) % Math.PI;
-        if (Math.abs(rotMod - Math.PI * 0.5) < 1e-3) {
-          e.ordinateAxis = e.ordinateAxis === 'x' ? 'y' : 'x';
-        }
-      }
+      transformOrdinateFrame(e, tx, (a) => Math.atan2(m.b * Math.cos(a) + m.d * Math.sin(a), m.a * Math.cos(a) + m.c * Math.sin(a)));
       if (e.assocRef2?.pointRole === 'rim') {
         e.assocRef2 = { ...e.assocRef2, angle: angleBetweenPoints(e.p1, e.p2) };
       }
@@ -5527,6 +5547,7 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
+      transformOrdinateFrame(e, mvIf);
       break;
     case 'leader':
       e.points = e.points.map(mvIf);

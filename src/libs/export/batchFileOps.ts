@@ -129,7 +129,8 @@ export function serializeDrawingForFormat(
     };
   }
   if (format === 'svg') {
-    const svg = exportDocumentToSvg(doc, { theme: 'light', background: true });
+    // After NEST (packed parts tagged by nestCopy) a white page rectangle would be cut too: leave it out then.
+    const svg = exportDocumentToSvg(doc, { theme: 'light', background: !doc.entities.some((e) => e.nestCopy?.role === 'part') });
     return {
       fileName: `${baseName}.svg`,
       bytes: textEncoder.encode(svg),

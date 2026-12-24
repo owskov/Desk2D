@@ -529,6 +529,38 @@ export default {
         assert(/100 files/.test(s) && /6 to check/.test(s), `summary: ${s}`);
         assert(await page.getByRole('columnheader', { name: /Note/ }).isVisible(), 'free-text column is visible');
         await verifyList();
+        // The default list fits its pane at every width: no sideways scroll, and file, status and the
+        // row's ✕ stay in view. Category columns that do not fit are hidden behind a visible toggle.
+        const fit = await studio.evaluate((root) => {
+          const list = root.querySelector('.bfs-table-wrap');
+          const left = list.getBoundingClientRect().left;
+          const row = list.querySelector('tbody tr');
+          const inView = (el) => {
+            const r = el?.getBoundingClientRect();
+            return !!r && r.width > 0 && r.left >= left - 1 && r.right <= left + list.clientWidth + 1;
+          };
+          const toggle = root.querySelector('.laser-category-columns');
+          return {
+            scrollWidth: list.scrollWidth,
+            clientWidth: list.clientWidth,
+            file: inView(row.querySelector('.bfs-file')),
+            status: inView(row.querySelector('.bfs-status')),
+            remove: inView(row.querySelector('td:last-child .bfs-remove')),
+            categoriesHidden: getComputedStyle(root.querySelector('th[data-col="other"]')).display === 'none',
+            toggleVisible: !!toggle && toggle.getBoundingClientRect().width > 0,
+          };
+        });
+        assert(fit.scrollWidth <= fit.clientWidth + 1 && fit.file && fit.status && fit.remove,
+          `list fits its pane at ${width} px: ${JSON.stringify(fit)}`);
+        assert(!fit.categoriesHidden || fit.toggleVisible, `hidden category columns need the toggle: ${JSON.stringify(fit)}`);
+        await capture('batch100-default');
+        if (fit.categoriesHidden) {
+          const extraColumns = studio.getByRole('checkbox', { name: 'Show category columns' });
+          await extraColumns.check();
+          assert(await studio.locator('th[data-col="other"]').isVisible(), 'the toggle reveals the category columns');
+          await capture('batch100-categories');
+          await extraColumns.uncheck();
+        }
         if (width === 1280) {
           await studio.getByTestId('laser-batch-layers').locator('summary').click();
           const layout = await studio.evaluate((root) => {
@@ -824,6 +856,66 @@ export default {
         assert(sources.every(({ file, dxf }) => fs.readFileSync(file, 'utf8') === dxf), 'source bytes unchanged');
         await capture('batch-layer-saved');
         return 'Cross-file layer list, row and geometry highlight, reversible toggle and exported content verified';
+      });
+
+      // R2-B1: the close warning counts only files that are not saved, and is not shown when all are saved.
+      await recordStep('DXF Laser Cleanup', 'Studio > Save some files > Close', 'Close warning counts only unsaved files', async () => {
+        const closeButton = studio.locator('button.btn-secondary', { hasText: /^Close$/ });
+        const question = page.locator('[data-testid="bfs-confirm-close"]');
+        const keepWorking = question.getByRole('button', { name: 'Keep working' });
+        const savedMarks = studio.locator('[data-testid="bfs-row"] .bfs-saved');
+        const askedText = async () => {
+          await closeButton.click();
+          await question.waitFor({ timeout: 3000 });
+          const text = (await question.innerText()).replace(/\s+/g, ' ');
+          await keepWorking.click();
+          await question.waitFor({ state: 'detached', timeout: 3000 });
+          return text;
+        };
+        const addCleaned = async (names) => {
+          const before = await rows.count();
+          const files = names.map((name, i) => {
+            const file = path.join(tmp, name);
+            fs.writeFileSync(file, buildDxf({ layers: [{ name: 'CUT' }], entities: [{ t: 'CIRCLE', layer: 'CUT', c: [10 + i, 10], r: 4 }] }));
+            return file;
+          });
+          await page.setInputFiles('[data-testid="bfs-file-input"]', files);
+          await waitAllProcessed(before + names.length);
+        };
+        assert(await savedMarks.count() === 3, 'three files are marked saved after the layer ZIP');
+        // Two new files next to three saved ones: only the two are counted.
+        await addCleaned(['late_a.dxf', 'late_b.dxf']);
+        const two = await askedText();
+        assert(/^2 cleaned files are not saved yet\. Close anyway\?/.test(two), `two unsaved files counted, got: ${two}`);
+        // Leave one new file out of the save: one unsaved file, singular.
+        await rowFor('late_b.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        const one = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(one), `one unsaved file counted, got: ${one}`);
+        // Unticking the last unsaved file while the question is open removes the question (no "0 files" text).
+        await closeButton.click();
+        await question.waitFor({ timeout: 3000 });
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        await question.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await studio.isVisible(), 'unticking leaves the studio open');
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').check();
+        const again = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(again), `question asks again after re-ticking, got: ${again}`);
+        // Save all → every saveable file is saved; leaving a saved file out afterwards changes nothing unsaved.
+        await clickedDownload(path.join(tmp, 'close-warning.zip'));
+        assert(await savedMarks.count() === 4, 'four files are marked saved after Save all');
+        await rowFor('late_a.dxf').locator('[data-testid="bfs-include"]').uncheck();
+        await closeButton.click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await question.count() === 0, 'no warning when every file is saved');
+        // Single file: warned before Save, not after.
+        await openStudioViaRibbon();
+        await addCleaned(['single.dxf']);
+        const single = await askedText();
+        assert(/^1 cleaned file is not saved yet\. Close anyway\?/.test(single), `single unsaved file counted, got: ${single}`);
+        await clickedDownload(path.join(tmp, 'close-warning-single.zip'));
+        await closeButton.click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        return 'Warning counted 2, then 1 unsaved file next to saved ones; no warning after Save all or after saving a single file';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 400)}`);

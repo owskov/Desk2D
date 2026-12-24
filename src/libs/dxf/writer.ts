@@ -38,12 +38,14 @@ import {
   aciToHex,
   ALL_LINETYPES,
   arctextGlyphs,
+  BlockDefinition,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
+  ordinateMeasurement,
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
@@ -83,6 +85,8 @@ interface HandleSeq {
   used: Set<string>;
   /** Set by `writeDxfBlob`: finished chunks move into Blobs right away instead of staying JS strings. */
   spill?: { isMemoryExhausted?: () => boolean };
+  /** Written table names of the file (set by `buildDxfSteps`). */
+  names?: DxfNames;
 }
 
 
@@ -114,6 +118,10 @@ class DxfBuilder {
 
   get version(): DxfExportVersion {
     return this.handleSeq.version;
+  }
+
+  get names(): DxfNames {
+    return (this.handleSeq.names ??= new DxfNames());
   }
 
   pair(code: number, value: string | number): void {
@@ -247,6 +255,133 @@ function sanitizeDxfTableName(s: string): string {
       .replace(/[<>/"`:;?*|=,]/g, '_')
       .replace(/\\(?![uU]\+[0-9A-Fa-f]{4})/g, '_'),
   );
+}
+
+/** Anonymous block kinds AutoCAD accepts in a DXF (`*A`, `*E`, `*I` and others fail AUDIT). */
+const VALID_ANONYMOUS_BLOCK = /^\*[UXTD]/i;
+
+function cleanBlockName(raw: string): string {
+  if (!raw.startsWith('*')) return sanitizeDxfTableName(raw) || 'BLOCK';
+  const rest = sanitizeDxfTableName(raw.slice(2));
+  return VALID_ANONYMOUS_BLOCK.test(raw) ? `*${raw[1].toUpperCase()}${rest}` : `*U${sanitizeDxfTableName(raw.slice(1))}`;
+}
+
+/**
+ * Written names of one table. Valid names are kept. AutoCAD discards the whole file for a name with reserved
+ * characters or spaces at either end, and for two names that differ only in letter case, so those are renamed in
+ * the saved file only, without clashing with another name. Every reference goes through the same map.
+ */
+class DxfNameTable {
+  private readonly written = new Map<string, string>();
+  private readonly used = new Set<string>();
+
+  constructor(private readonly clean: (raw: string) => string) {}
+
+  /** Register the names a table defines: valid ones first, so a renamed name never takes a valid one's place. */
+  reserve(names: Iterable<string>, alsoUsed: Iterable<string> = []): void {
+    for (const u of alsoUsed) this.used.add(u.toUpperCase());
+    const rest: string[] = [];
+    for (const raw of names) {
+      if (this.written.has(raw)) continue;
+      const clean = this.clean(raw);
+      if (clean === encodeDxfSymbolName(raw) && !this.used.has(clean.toUpperCase())) {
+        this.written.set(raw, clean);
+        this.used.add(clean.toUpperCase());
+      } else rest.push(raw);
+    }
+    for (const raw of rest) this.allocate(raw);
+  }
+
+  has(raw: string): boolean {
+    return this.written.has(raw);
+  }
+
+  get(raw: string): string | undefined {
+    return this.written.get(raw);
+  }
+
+  /** A name not defined in the table: gets its own free written name. */
+  allocate(raw: string): string {
+    const existing = this.written.get(raw);
+    if (existing) return existing;
+    const base = this.clean(raw);
+    let candidate = base;
+    for (let n = 2; this.used.has(candidate.toUpperCase()); n++) candidate = `${base}_${n}`;
+    this.written.set(raw, candidate);
+    this.used.add(candidate.toUpperCase());
+    return candidate;
+  }
+
+  entries(): IterableIterator<[string, string]> {
+    return this.written.entries();
+  }
+}
+
+/** All table names of one DXF file. Without a drawing (`writeSimpleDxfRecord`), names are written as they are. */
+class DxfNames {
+  private readonly layers: DxfNameTable;
+  private readonly blocks: DxfNameTable;
+  private readonly dimStyleTable: DxfNameTable;
+  private readonly missingBlocks: string[] = [];
+  private anonDim = 0;
+
+  constructor(private readonly doc?: CadDocument) {
+    this.layers = new DxfNameTable((raw) => sanitizeDxfTableName(raw) || 'LAYER');
+    this.blocks = new DxfNameTable(cleanBlockName);
+    this.dimStyleTable = new DxfNameTable((raw) => sanitizeDxfTableName(raw) || 'ISO-25');
+    if (!doc) return;
+    this.layers.reserve(doc.layers.map((l) => l.name));
+    const paperBlocks = (doc.layouts ?? []).map((_, i) => `*PAPER_SPACE${i}`);
+    this.blocks.reserve(Object.keys(doc.blocks), ['*MODEL_SPACE', '*PAPER_SPACE', ...paperBlocks]);
+    this.dimStyleTable.reserve([doc.dimStyle.name || 'ISO-25', ...(doc.dimStyles ?? []).map((s) => s.name).filter(Boolean)]);
+  }
+
+  layer(raw: string): string {
+    if (!this.doc) return encodeDxfSymbolName(raw);
+    // A layer missing from the table keeps its (cleaned) name: AutoCAD creates it.
+    return this.layers.get(raw) ?? (sanitizeDxfTableName(raw) || '0');
+  }
+
+  /** Written block name. An INSERT of a block the drawing lacks gets an empty block (Desk2D shows nothing either). */
+  block(raw: string): string {
+    if (!this.doc) return encodeDxfSymbolName(raw);
+    const known = this.blocks.get(raw);
+    if (known) return known;
+    this.missingBlocks.push(raw);
+    return this.blocks.allocate(raw);
+  }
+
+  /** Next free `*Dn` name for a dimension's geometry block. */
+  anonymousDimBlock(): string {
+    let name: string;
+    do name = `*D${++this.anonDim}`;
+    while (this.doc && this.blocks.has(name));
+    return this.doc ? this.blocks.allocate(name) : name;
+  }
+
+  /**
+   * Written style name of a dimension. Desk2D shows a dimension whose style the drawing lacks (names compared
+   * exactly) with the current style, so such a name gets its own record with the current style's values.
+   */
+  dimStyle(raw: string | undefined): string {
+    const name = raw || this.doc?.dimStyle.name || 'ISO-25';
+    if (!this.doc) return encodeDxfSymbolName(name);
+    return this.dimStyleTable.get(name) ?? this.dimStyleTable.allocate(name);
+  }
+
+  /** Every DIMSTYLE record to write, with the values each name is shown with. */
+  dimStyleRecords(): Array<{ written: string; style: DimStyle }> {
+    const doc = this.doc!;
+    const active = doc.dimStyle.name || 'ISO-25';
+    return Array.from(this.dimStyleTable.entries(), ([raw, written]) => ({
+      written,
+      style: raw === active ? doc.dimStyle : (doc.dimStyles ?? []).find((s) => s.name === raw) ?? doc.dimStyle,
+    }));
+  }
+
+  takeMissingBlocks(): string[] {
+    return this.missingBlocks.splice(0);
+  }
 }
 
 interface StyleExportEntry {
@@ -445,7 +580,7 @@ function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPa
   if (inPaperSpace) {
     b.pair(67, 1);
   }
-  b.pair(8, encodeDxfSymbolName(e.layer || '0'));
+  b.pair(8, b.names.layer(e.layer || '0'));
   if (e.linetype !== 'BYLAYER') {
     const ltStr = e.linetype as string;
     const validLt = ltStr === 'BYBLOCK' || (ALL_LINETYPES as readonly string[]).includes(ltStr);
@@ -1200,7 +1335,7 @@ function* writeEntity(
       const insHandle = writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbBlockReference');
       if (hasAttribs) b.pair(66, 1);
-      b.pair(2, encodeDxfSymbolName(e.blockName));
+      b.pair(2, b.names.block(e.blockName));
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
@@ -1258,7 +1393,7 @@ function* writeEntity(
         b.pair(330, insHandle);
         b.pair(100, 'AcDbEntity');
         if (inPaperSpace) b.pair(67, 1);
-        b.pair(8, encodeDxfSymbolName(e.layer || '0'));
+        b.pair(8, b.names.layer(e.layer || '0'));
       }
       break;
     }
@@ -1354,11 +1489,11 @@ function* writeEntity(
       // plus AcDbDimension and specific subclass markers!
       let anonName: string | undefined;
       if (anonDimBlocks) {
-        anonName = `*D${anonDimBlocks.length + 1}`;
+        anonName = b.names.anonymousDimBlock();
         anonDimBlocks.push({ name: anonName, recHandle: b.nextHandle(), dim: e });
       }
       const blkBit = anonName ? 32 : 0;
-      const styleRef = encodeDxfSymbolName(e.styleName || doc.dimStyle.name || 'ISO-25');
+      const styleRef = b.names.dimStyle(e.styleName);
       const overrideEncoded = e.textOverride ? encodeDxfSpecialChars(e.textOverride) : undefined;
       b.pair(0, 'DIMENSION');
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
@@ -1421,21 +1556,18 @@ function* writeEntity(
         b.pair(25, e.p1.y);
         b.pair(35, 0);
       } else if (e.dimType === 'ordinate') {
-        // AutoCAD DXF kind 6: flag bit 64 = X-type ordinate; 13 = feature, 14 = leader end
-        const isY =
-          e.ordinateAxis === 'y'
-            ? true
-            : e.ordinateAxis === 'x'
-              ? false
-              : Math.abs(e.textPos.x - e.p1.x) > Math.abs(e.textPos.y - e.p1.y);
-        b.pair(10, 0);
-        b.pair(20, 0);
+        // AutoCAD DXF kind 6: flag bit 64 = X-type ordinate; 10 = origin, 13 = feature, 14 = leader end,
+        // 51 = minus the UCS X axis angle in degrees (only when the axes are turned)
+        const { isY } = ordinateMeasurement(e);
+        b.pair(10, e.ordinateOrigin?.x ?? 0);
+        b.pair(20, e.ordinateOrigin?.y ?? 0);
         b.pair(30, 0);
         b.pair(11, e.textPos.x);
         b.pair(21, e.textPos.y);
         b.pair(31, 0);
         b.pair(70, 6 | (isY ? 0 : 64) | blkBit);
         if (overrideEncoded) b.pair(1, overrideEncoded);
+        if (e.ordinateRotation) b.pair(51, -e.ordinateRotation * RAD2DEG);
         b.pair(3, styleRef);
         b.pair(100, 'AcDbOrdinateDimension');
         b.pair(13, e.p1.x);
@@ -1776,7 +1908,7 @@ function* writeEntity(
       b.pair(0, 'TOLERANCE');
       writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbFcf');
-      b.pair(3, encodeDxfSymbolName(doc.dimStyle.name || 'ISO-25'));
+      b.pair(3, b.names.dimStyle(doc.dimStyle.name));
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
@@ -1943,10 +2075,12 @@ function* buildDxfSteps(
     reserved: reservedHandles,
     used: new Set<string>(),
     ...(spill ? { spill } : {}),
+    names: new DxfNames(doc),
   };
+  const names = handleSeq.names!;
   const b = new DxfBuilder(handleSeq);
   const anonDimBlocks: AnonDimBlockSpec[] = [];
-  const blockList = Object.values(doc.blocks);
+  const blockList: BlockDefinition[] = Object.values(doc.blocks);
   const styleTable = buildDxfStyleExportTable(doc);
 
   // Pre-allocate BLOCK_RECORD, LAYER, & native AC1015 OBJECTS/LAYOUT handles so every entity, VIEWPORT, BLOCK, ENDBLK, and LAYOUT links 1-to-1!
@@ -1971,7 +2105,7 @@ function* buildDxfSteps(
     if (bi && bi % 256 === 0) yield;
     const blk = blockList[bi];
     const blkRecHandle = userBlkRecHandles[bi];
-    const encBlkName = encodeDxfSymbolName(blk.name);
+    const encBlkName = names.block(blk.name);
     userBlocksBuilder.pair(0, 'BLOCK');
     userBlocksBuilder.pair(5, userBlocksBuilder.nextHandle());
     userBlocksBuilder.pair(330, blkRecHandle);
@@ -1998,7 +2132,7 @@ function* buildDxfSteps(
         userBlocksBuilder.pair(5, userBlocksBuilder.nextHandle());
         userBlocksBuilder.pair(330, blkRecHandle);
         userBlocksBuilder.pair(100, 'AcDbEntity');
-        userBlocksBuilder.pair(8, encodeDxfSymbolName(att.layer || '0'));
+        userBlocksBuilder.pair(8, names.layer(att.layer || '0'));
         if (att.color === 'BYBLOCK') {
           userBlocksBuilder.pair(62, 0);
         } else if (att.color && att.color !== 'BYLAYER') {
@@ -2133,14 +2267,35 @@ function* buildDxfSteps(
   }
   const primaryLayoutHandle = layoutSpecs.find((s) => s.layoutIdx === primaryLayoutIdx)?.layoutHandle;
 
-  // Deduplicate dimension styles (active doc.dimStyle takes precedence for its name)
-  const dimStyleMap = new Map<string, DimStyle>();
-  for (const ds of doc.dimStyles ?? []) {
-    if (ds?.name) dimStyleMap.set(ds.name.toUpperCase(), ds);
-  }
+  // Every name a DIMENSION refers to (group 3) is in the table: AutoCAD discards the whole file otherwise. A style
+  // the drawing lacks is written with the current style's values, which is how Desk2D shows that dimension.
   const activeDsName = doc.dimStyle.name || 'ISO-25';
-  dimStyleMap.set(activeDsName.toUpperCase(), { ...doc.dimStyle, name: activeDsName });
-  const allDimStyles = Array.from(dimStyleMap.values());
+  const allDimStyles = names.dimStyleRecords();
+
+  // INSERTs of blocks the drawing lacks: an empty block of that name (nothing is shown, as in Desk2D).
+  const missingBlocksBuilder = new DxfBuilder(handleSeq);
+  for (const raw of names.takeMissingBlocks()) {
+    const recHandle = b.nextHandle();
+    const written = names.block(raw);
+    blockList.push({ name: raw, basePoint: { x: 0, y: 0 }, entities: [] });
+    userBlkRecHandles.push(recHandle);
+    for (const [kind, sub] of [['BLOCK', 'AcDbBlockBegin'], ['ENDBLK', 'AcDbBlockEnd']] as const) {
+      missingBlocksBuilder.pair(0, kind);
+      missingBlocksBuilder.pair(5, missingBlocksBuilder.nextHandle());
+      missingBlocksBuilder.pair(330, recHandle);
+      missingBlocksBuilder.pair(100, 'AcDbEntity');
+      missingBlocksBuilder.pair(8, '0');
+      missingBlocksBuilder.pair(100, sub);
+      if (kind === 'BLOCK') {
+        missingBlocksBuilder.pair(2, written);
+        missingBlocksBuilder.pair(70, written.startsWith('*') ? 1 : 0);
+        missingBlocksBuilder.pair(10, 0);
+        missingBlocksBuilder.pair(20, 0);
+        missingBlocksBuilder.pair(30, 0);
+        missingBlocksBuilder.pair(3, written);
+      }
+    }
+  }
 
   // Standard DXF group-999 base64 comment carrying custom Free2dCad layout title-block/viewport metadata
   // (pure ASCII base64 so titles containing `\U+0041`, `%%c`, or quotes never break JSON!)
@@ -2188,7 +2343,7 @@ function* buildDxfSteps(
   b.pair(20, validExt.maxY);
   b.pair(30, 0);
   b.pair(9, '$CLAYER');
-  b.pair(8, encodeDxfSymbolName(doc.currentLayer || '0'));
+  b.pair(8, names.layer(doc.currentLayer || '0'));
   b.pair(9, '$LUPREC');
   b.pair(70, doc.settings.precision);
   b.pair(9, '$TEXTSIZE');
@@ -2209,7 +2364,7 @@ function* buildDxfSteps(
   b.pair(9, '$LTSCALE');
   b.pair(40, doc.settings.ltscale);
   b.pair(9, '$DIMSTYLE');
-  b.pair(2, encodeDxfSymbolName(activeDsName));
+  b.pair(2, names.dimStyle(activeDsName));
   b.pair(9, '$DIMTXT');
   b.pair(40, doc.dimStyle.textHeight);
   b.pair(9, '$DIMASZ');
@@ -2382,7 +2537,7 @@ function* buildDxfSteps(
     b.pair(5, layerHandles[li]);
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbLayerTableRecord');
-    b.pair(2, encodeDxfSymbolName(l.name));
+    b.pair(2, names.layer(l.name));
     const flags = (l.frozen ? 1 : 0) | (l.locked ? 4 : 0);
     b.pair(70, flags);
     const aci = layerColorAci(l);
@@ -2471,14 +2626,14 @@ function* buildDxfSteps(
   b.pair(70, allDimStyles.length);
   b.pair(100, 'AcDbDimStyleTable');
   b.pair(71, allDimStyles.length);
-  for (const ds of allDimStyles) {
+  for (const { written, style: ds } of allDimStyles) {
     const dsTol = ds.toleranceMode === 'symmetrical' || ds.toleranceMode === 'deviation';
     const dsLim = ds.toleranceMode === 'limits';
     b.pair(0, 'DIMSTYLE');
     b.pair(105, b.nextHandle());
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbDimStyleTableRecord');
-    b.pair(2, encodeDxfSymbolName(ds.name));
+    b.pair(2, written);
     b.pair(70, 0);
     if (ds.unitSuffix) b.pair(3, `<> ${encodeDxfSpecialChars(ds.unitSuffix)}`);
     if (ds.altSuffix) b.pair(4, `<> ${encodeDxfSpecialChars(ds.altSuffix)}`);
@@ -2537,7 +2692,7 @@ function* buildDxfSteps(
     b.pair(330, blkRecTblHandle);
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbBlockTableRecord');
-    b.pair(2, encodeDxfSymbolName(blockList[bi].name));
+    b.pair(2, names.block(blockList[bi].name));
   }
   for (const ad of anonDimBlocks) {
     b.pair(0, 'BLOCK_RECORD');
@@ -2582,9 +2737,10 @@ function* buildDxfSteps(
     if (ep.builder) b.appendBuilder(ep.builder);
   }
   b.appendBuilder(userBlocksBuilder);
+  b.appendBuilder(missingBlocksBuilder);
   // Anonymous `*D1..*Dn` dimension geometry blocks required by AutoCAD & external DXF viewers
   for (const ad of anonDimBlocks) {
-    const dimLayer = encodeDxfSymbolName(ad.dim.layer || '0');
+    const dimLayer = names.layer(ad.dim.layer || '0');
     b.pair(0, 'BLOCK');
     b.pair(5, b.nextHandle());
     b.pair(330, ad.recHandle);

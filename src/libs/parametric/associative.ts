@@ -155,13 +155,58 @@ function isAssociativeHatch(entity: CadEntity): boolean {
   return (entity.type === 'hatch' || entity.type === 'gradient') && Boolean(entity.associativeIds?.length);
 }
 
-export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDoc: CadDocument): CadDocument {
+/** Where an association ref points on its source entity (no circle-rim refs: ordinates bind to points). */
+function anchorPoint(source: CadEntity | undefined, ref: Ref): Point2D | undefined {
+  if (!source) return;
+  for (const a of anchors(source)) {
+    if (a.ref.pointRole === ref.pointRole && a.ref.vertexIndex === ref.vertexIndex) return a.point;
+  }
+}
+
+/**
+ * An associative dimension stays on its geometry: when only the dimension was moved, rotated, mirrored or scaled,
+ * `syncAssociativeDimensions` puts its points back on the unchanged geometry. An ordinate's origin and axes must
+ * then stay as well, or its value would change although nothing moved. When the geometry moved too, the
+ * transformed origin is kept (moving the whole drawing keeps the value).
+ */
+function keepAssociativeOrdinateFrames(prevById: Map<string, CadEntity>, nextDoc: CadDocument): CadDocument {
+  let nextById: Map<string, CadEntity> | null = null;
+  let entities: CadEntity[] | null = null;
+  for (let i = 0; i < nextDoc.entities.length; i++) {
+    const ent = nextDoc.entities[i];
+    if (ent.type !== 'dimension' || ent.dimType !== 'ordinate' || !(ent.assocRef1 || ent.assocRef2)) continue;
+    const prev = prevById.get(ent.id);
+    if (!prev || prev === ent || prev.type !== 'dimension') continue;
+    const po = prev.ordinateOrigin ?? { x: 0, y: 0 };
+    const no = ent.ordinateOrigin ?? { x: 0, y: 0 };
+    if (eqPt(po, no, 0) && (prev.ordinateRotation ?? 0) === (ent.ordinateRotation ?? 0)) continue;
+    nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
+    const refs = [ent.assocRef1, ent.assocRef2].filter((r): r is Ref => Boolean(r));
+    const geometryStill = refs.every((r) => {
+      const before = anchorPoint(prevById.get(r.entityId), r);
+      const after = anchorPoint(nextById!.get(r.entityId), r);
+      return before !== undefined && after !== undefined && eqPt(before, after, 1e-9);
+    });
+    if (!geometryStill) continue;
+    entities ??= nextDoc.entities.slice();
+    const kept: DimensionEntity = { ...ent };
+    if (prev.ordinateOrigin) kept.ordinateOrigin = { ...prev.ordinateOrigin };
+    else delete kept.ordinateOrigin;
+    if (prev.ordinateRotation) kept.ordinateRotation = prev.ordinateRotation;
+    else delete kept.ordinateRotation;
+    entities[i] = kept;
+  }
+  return entities ? { ...nextDoc, entities } : nextDoc;
+}
+
+export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDocument): CadDocument {
   // Fast-exit with zero Map/Array allocations when no associative dimensions exist in model or paper scopes
-  const hasModelAssocDim = nextDoc.entities.some(isAssociativeDimension);
-  const hasLayoutAssocDim = nextDoc.layouts.some((l) => Boolean(l.paperEntities?.some(isAssociativeDimension)));
-  if (!hasModelAssocDim && !hasLayoutAssocDim) return nextDoc;
+  const hasModelAssocDim = nextDocIn.entities.some(isAssociativeDimension);
+  const hasLayoutAssocDim = nextDocIn.layouts.some((l) => Boolean(l.paperEntities?.some(isAssociativeDimension)));
+  if (!hasModelAssocDim && !hasLayoutAssocDim) return nextDocIn;
 
   const prevById = new Map(prevDoc.entities.map((e) => [e.id, e]));
+  const nextDoc = hasModelAssocDim ? keepAssociativeOrdinateFrames(prevById, nextDocIn) : nextDocIn;
   const topoChanged = new Map<string, Point2D[]>();
   const swappedLines = new Set<string>();
   const swappedArcs = new Set<string>();

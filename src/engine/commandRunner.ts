@@ -2772,6 +2772,16 @@ function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
+/** AutoCAD DIMORDINATE measures from the current UCS: keep its origin and X axis angle on the new dimension. */
+function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrigin' | 'ordinateRotation'> {
+  const ucs = doc.ucs;
+  if (!ucs) return {};
+  return {
+    ...(ucs.origin.x !== 0 || ucs.origin.y !== 0 ? { ordinateOrigin: { x: ucs.origin.x, y: ucs.origin.y } } : {}),
+    ...(ucs.rotation ? { ordinateRotation: ucs.rotation } : {}),
+  };
+}
+
 export function handleCommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
@@ -5355,6 +5365,7 @@ export function handleCommandPoint(
         p1: state.points[0],
         p2: state.points[0],
         textPos: worldPt,
+        ...ordinateUcsFrame(doc),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
@@ -6482,6 +6493,16 @@ function handleCommandInputInner(
     const verts = state.polyVerts ?? [];
     if (verts.length && ['A', 'ARC', 'L', 'LINE'].includes(upper)) {
       const mode = upper.startsWith('A') ? 'arc' : 'line';
+      // Asking for the mode PLINE is already in changes nothing: say so and name the key that does something.
+      if (mode === (state.mode === 'arc' ? 'arc' : 'line')) {
+        const close = verts.length >= 3;
+        return {
+          nextState: state,
+          logs: [mode === 'arc'
+            ? (close ? 'PLINE: Arc mode is already on. Type L for lines or C to close.' : 'PLINE: Arc mode is already on. Type L for lines.')
+            : (close ? 'PLINE: Line mode is already on. Type C to close.' : 'PLINE: Line mode is already on. Click the next point.')],
+        };
+      }
       return { nextState: { ...state, mode, ...polylineGuidance(verts.length, mode) } };
     }
     if (upper === 'U') {
@@ -8207,6 +8228,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[0],
           textPos: cursor,
+          ...ordinateUcsFrame(doc),
         });
       }
       break;
