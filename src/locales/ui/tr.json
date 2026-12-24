@@ -5840,5 +5840,19 @@
   "Cut the sheets only": "Yalnızca levhaları kes",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Çizim, yerleştirilmiş parçaların yanı sıra levha çerçevelerini ve etiketlerini de içeriyor. Çizimin tamamını içeren bir dosyayla lazer bunları da keser.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Yerleştirme tamamlandı. Lazer için yalnızca levhaları, levha çerçeveleri ve etiketler olmadan dışa aktarın.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Bu yerleştirme için daha önce seçtiğiniz gibi çizimin tamamı dışa aktarıldı. Lazer için yalnızca levhaları dışa aktarın."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Bu yerleştirme için daha önce seçtiğiniz gibi çizimin tamamı dışa aktarıldı. Lazer için yalnızca levhaları dışa aktarın.",
+  "Pop out by itself": "Kendiliğinden aç",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Standart. Bir komutun videosu olduğunda kendiliğinden açılır, olmadığında ince bir şeride katlanır.",
+  "Always": "Her zaman",
+  "The panel stays open.": "Panel açık kalır.",
+  "Manually": "Elle",
+  "The panel stays folded until you click the strip.": "Şeride tıklayana kadar panel katlı kalır.",
+  "Show the panel:": "Paneli göster:",
+  "Panel width": "Panel genişliği",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Genişliği değiştirmek için sürükleyin. Klavyeyle: ← daha geniş, → daha dar.",
+  "Width:": "Genişlik:",
+  "Narrower panel": "Daha dar panel",
+  "Wider panel": "Daha geniş panel",
+  "Fold the panel (it opens again at the next command with a film)": "Paneli katla (videosu olan bir sonraki komutta yeniden açılır)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Tarayıcınız ayrı bir pencere açmadı. Yeni bir sekme de açılmadıysa video şu adreste: {v0}"
 }

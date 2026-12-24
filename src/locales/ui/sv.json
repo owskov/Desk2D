@@ -5795,5 +5795,19 @@
   "Cut the sheets only": "Skär bara skivorna",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Utöver de packade delarna innehåller ritningen skivramarna och etiketterna. Med en fil av hela ritningen skär lasern även dem.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nestningen är klar. Exportera bara skivorna till lasern, utan skivramar och etiketter.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hela ritningen exporterades, som du valde tidigare för den här nestningen. Exportera bara skivorna till lasern."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hela ritningen exporterades, som du valde tidigare för den här nestningen. Exportera bara skivorna till lasern.",
+  "Pop out by itself": "Fäll ut av sig själv",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Standard. Öppnas av sig själv när ett kommando har en film och fälls ihop till en smal remsa när det inte har någon.",
+  "Always": "Alltid",
+  "The panel stays open.": "Panelen förblir öppen.",
+  "Manually": "Manuellt",
+  "The panel stays folded until you click the strip.": "Panelen förblir ihopfälld tills du klickar på remsan.",
+  "Show the panel:": "Visa panelen:",
+  "Panel width": "Panelens bredd",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Dra för att ändra bredden. Med tangentbordet: ← bredare, → smalare.",
+  "Width:": "Bredd:",
+  "Narrower panel": "Smalare panel",
+  "Wider panel": "Bredare panel",
+  "Fold the panel (it opens again at the next command with a film)": "Fäll ihop panelen (den öppnas igen vid nästa kommando med en film)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Webbläsaren öppnade inget eget fönster. Om ingen ny flik öppnades heller finns filmen på {v0}"
 }

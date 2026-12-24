@@ -5795,5 +5795,19 @@
   "Cut the sheets only": "Alleen de platen snijden",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Naast de geplaatste onderdelen bevat de tekening de plaatkaders en labels. Met een bestand van de hele tekening snijdt de laser die ook.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesten klaar. Exporteer voor de laser alleen de platen, zonder plaatkaders en labels.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "De hele tekening is geëxporteerd, zoals u eerder voor deze nesting koos. Exporteer voor de laser alleen de platen."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "De hele tekening is geëxporteerd, zoals u eerder voor deze nesting koos. Exporteer voor de laser alleen de platen.",
+  "Pop out by itself": "Vanzelf uitklappen",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Standaard. Opent vanzelf als een opdracht een video heeft, en klapt in tot een smalle strook als die er geen heeft.",
+  "Always": "Altijd",
+  "The panel stays open.": "Het paneel blijft open.",
+  "Manually": "Handmatig",
+  "The panel stays folded until you click the strip.": "Het paneel blijft ingeklapt tot u op de strook klikt.",
+  "Show the panel:": "Paneel tonen:",
+  "Panel width": "Paneelbreedte",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Sleep om de breedte te wijzigen. Met het toetsenbord: ← breder, → smaller.",
+  "Width:": "Breedte:",
+  "Narrower panel": "Smaller paneel",
+  "Wider panel": "Breder paneel",
+  "Fold the panel (it opens again at the next command with a film)": "Paneel inklappen (het opent weer bij de volgende opdracht met een video)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Uw browser opende geen apart venster. Als er ook geen nieuw tabblad openging, staat de video op {v0}"
 }

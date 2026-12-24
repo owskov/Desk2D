@@ -2421,12 +2421,31 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
           await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
-          // A command without a guide of its own: the docked panel shows its neutral note.
+          // A command without a guide of its own: in the view "Manually" the open panel stays open with its neutral
+          // note and its fold button (the standard view folds it to the strip, F-061).
+          await page.getByTestId('academy-view-manual').click();
           await submitCli(page, 'ID');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
-          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-icon-btn'])));
+          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-view-label', '.academy-view-btn.is-on', '.academy-view-btn:not(.is-on)', '.academy-width-btn'])));
           await page.keyboard.press('Escape');
+          await page.getByTestId('academy-view-dynamic').click();
+          // F-061: the width grip is a labelled separator with its value and a visible focus ring.
+          // Keyboard users reach it with Shift+Tab from the fold button.
+          await page.getByTestId('academy-collapse').focus();
+          await page.keyboard.press('Shift+Tab');
+          const grip = await page.getByTestId('academy-resize').evaluate((el) => {
+            const st = getComputedStyle(el);
+            return {
+              role: el.getAttribute('role'), name: el.getAttribute('aria-label') || '', now: Number(el.getAttribute('aria-valuenow')),
+              min: Number(el.getAttribute('aria-valuemin')), max: Number(el.getAttribute('aria-valuemax')),
+              ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1, focused: document.activeElement === el,
+            };
+          });
+          if (grip.role !== 'separator' || !grip.name.trim()) failures.push(`${theme}: width grip is not a labelled separator`);
+          if (!(grip.min === 200 && grip.max >= grip.min && grip.now >= grip.min && grip.now <= grip.max)) failures.push(`${theme}: width grip values ${JSON.stringify(grip)}`);
+          if (!grip.focused || !grip.ring) failures.push(`${theme}: width grip has no visible keyboard focus ring`);
+          await page.locator('[data-testid="cli-input"]').focus();
 
           await submitCli(page, 'LINE');
           await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });

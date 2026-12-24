@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Academy Mode (Preview): a film now opens in its own browser window of about 960 × 600 instead of a new tab, on the web and on the desktop (in the desktop app, the default browser opens a new window when it is a known browser and otherwise opens the address as before). When the browser blocks the window, the film opens in a new tab, and the panel shows the film's address in case nothing opened. Only Desk2D film addresses are opened, and no address is passed through a shell.
+- Academy Mode (Preview): the column has three views under "Show the panel:". Pop out by itself (standard) opens the column when a command has a film and folds it to a slim strip when it has none. Always keeps it open, and Manually keeps it folded until you click the strip. The column never pops out under the pointer or while a mouse button is held: it waits as a strip with a ▶ mark and opens once the pointer has moved away. It never takes focus, never interrupts a running command, and the drawing stays where it is when it opens or folds.
+- Academy Mode (Preview): drag the column's left edge, or use the − and + buttons, or Tab to the edge and press ← or →, to change its width (200–560 px and at most 40 % of the window). The width and the view are remembered, and the drawing does not move sideways.
+- Anonymous usage counts (Model 2A) now also count how Academy Mode is used: turned on, the chosen view, popped out, opened by hand, Play and the tab fallback. They are plain counters with no IDs, and the same opt-out in Settings turns them off.
+
 ### Fixed
 
 - Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).

@@ -5832,5 +5832,19 @@
   "Cut the sheets only": "Skær kun pladerne",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Ud over de pakkede dele indeholder tegningen pladerammerne og etiketterne. En fil med hele tegningen får laseren til også at skære dem.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting er færdig. Eksportér kun pladerne til laseren, uden pladerammer og etiketter.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hele tegningen er eksporteret, som du valgte tidligere for denne nesting. Eksportér kun pladerne til laseren."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hele tegningen er eksporteret, som du valgte tidligere for denne nesting. Eksportér kun pladerne til laseren.",
+  "Pop out by itself": "Pop ud af sig selv",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Standard. Åbner af sig selv, når en kommando har en film, og folder sammen til en smal strimmel, når den ikke har.",
+  "Always": "Altid",
+  "The panel stays open.": "Panelet forbliver åbent.",
+  "Manually": "Manuelt",
+  "The panel stays folded until you click the strip.": "Panelet forbliver foldet sammen, til du klikker på strimlen.",
+  "Show the panel:": "Vis panelet:",
+  "Panel width": "Panelets bredde",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Træk for at ændre bredden. Med tastaturet: ← bredere, → smallere.",
+  "Width:": "Bredde:",
+  "Narrower panel": "Smallere panel",
+  "Wider panel": "Bredere panel",
+  "Fold the panel (it opens again at the next command with a film)": "Fold panelet sammen (det åbner igen ved næste kommando med en film)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Browseren åbnede ikke et separat vindue. Kom der heller ingen ny fane, ligger filmen på {v0}"
 }

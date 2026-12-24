@@ -246,10 +246,26 @@ import {
   isAcademyModeActive,
   pickAcademyFilm,
   readAcademyMode,
-  readAcademyPanelCollapsed,
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
+} from '@core/index';
+import {
+  ACADEMY_PANEL_WIDTH_STORAGE_KEY,
+  ACADEMY_VIEW_STORAGE_KEY,
+  academyCollapsedAfterCommand,
+  academyCollapsedAtStart,
+  academyPopOutWouldCover,
+  clampAcademyPanelWidth,
+  readAcademyManualCollapsed,
+  readAcademyPanelWidth,
+  readAcademyView,
+  recordUsageAcademy,
+  writeAcademyPanelWidth,
+  writeAcademyView,
+  type AcademyPointer,
+  type AcademyView,
+  type HelpVideoOpenResult,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -1269,9 +1285,24 @@ export const App: React.FC = () => {
   academyActiveRef.current = academyActive;
   // The docked Academy column: null = closed (Academy Mode off); cmd null = no command yet; film null = no guide.
   const [academyPanel, setAcademyPanel] = useState<{ cmd: string | null; film: HelpVideoTutorial | null } | null>(null);
-  const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() => readAcademyPanelCollapsed());
+  // F-061: how the panel shows itself (pop out by itself, always, manually) and the width the user chose.
+  const [academyView, setAcademyView] = useState<AcademyView>(() => readAcademyView());
+  const academyViewRef = useRef(academyView);
+  academyViewRef.current = academyView;
+  const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() =>
+    academyCollapsedAtStart(readAcademyView(), readAcademyManualCollapsed(), false),
+  );
+  const academyCollapsedRef = useRef(academyCollapsed);
+  academyCollapsedRef.current = academyCollapsed;
+  const [academyWidth, setAcademyWidth] = useState<number | null>(() => readAcademyPanelWidth());
+  const academyWidthRef = useRef(academyWidth);
+  academyWidthRef.current = academyWidth;
+  // A pop-out that waits because it would have covered the pointer or a click in progress.
+  const academyPopOutPendingRef = useRef(false);
+  const academyPointerRef = useRef<AcademyPointer | null>(null);
   useEffect(() => {
     setAcademyPanel(academyActive ? (prev) => prev ?? { cmd: null, film: null } : null);
+    if (!academyActive) academyPopOutPendingRef.current = false;
   }, [academyActive]);
   const academyDockOpenRef = useRef(false);
   academyDockOpenRef.current = academyActive && academyPanel !== null;
@@ -1302,6 +1333,10 @@ export const App: React.FC = () => {
         setCommandLearningHints(readCommandLearningHints());
       } else if (e.key === ACADEMY_MODE_STORAGE_KEY) {
         setAcademyMode(readAcademyMode());
+      } else if (e.key === ACADEMY_VIEW_STORAGE_KEY) {
+        setAcademyView(readAcademyView());
+      } else if (e.key === ACADEMY_PANEL_WIDTH_STORAGE_KEY) {
+        setAcademyWidth(readAcademyPanelWidth());
       } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
         const nextConsent = readUpdateTelemetryConsent();
         setUpdateTelemetryConsent(nextConsent);
@@ -3837,6 +3872,12 @@ export const App: React.FC = () => {
       const saved = writeAcademyMode(enabled);
       setAcademyMode(saved);
       if (!saved) setAcademyPanel(null);
+      if (saved) {
+        // Turning Academy on shows the open panel once (except in "manually"), so the user sees what it does.
+        academyPopOutPendingRef.current = false;
+        setAcademyCollapsed(academyCollapsedAtStart(academyViewRef.current, readAcademyManualCollapsed(), true));
+        recordUsageAcademy('on');
+      }
       appendLogs([
         saved
           ? trBi(
@@ -3872,9 +3913,91 @@ export const App: React.FC = () => {
       if (prev && prev.cmd === cmd && prev.film?.slug === film?.slug && prev.film?.title === film?.title) return prev;
       return { cmd, film };
     });
+    const nextCollapsed = academyCollapsedAfterCommand(academyViewRef.current, film !== null, academyCollapsedRef.current);
+    if (nextCollapsed) {
+      academyPopOutPendingRef.current = false;
+      if (!academyCollapsedRef.current) setAcademyCollapsed(true);
+    } else if (academyCollapsedRef.current) {
+      academyPopOutPendingRef.current = true;
+      tryAcademyPopOutRef.current();
+    }
   };
+  /** Pops the waiting panel out, unless that would cover the pointer or a click in progress (then it waits). */
+  const tryAcademyPopOutRef = useRef<() => void>(() => {});
+  tryAcademyPopOutRef.current = () => {
+    if (!academyPopOutPendingRef.current) return;
+    if (!academyActiveRef.current || !academyCollapsedRef.current) {
+      academyPopOutPendingRef.current = false;
+      return;
+    }
+    const dock = document.querySelector<HTMLElement>('.cad-workspace > .academy-dock')?.getBoundingClientRect() ?? null;
+    const vw = window.innerWidth;
+    const openWidth = academyWidthRef.current !== null
+      ? clampAcademyPanelWidth(academyWidthRef.current, vw)
+      : vw >= 1700 ? 256 : vw <= 720 ? 176 : 232;
+    // Panels docked between the drawing and the strip slide left as it opens: guard from the drawing's edge.
+    let canvasRight: number | null = null;
+    document.querySelectorAll<HTMLElement>('.cad-workspace .cad-viewport').forEach((el) => {
+      const right = el.getBoundingClientRect().right;
+      if (canvasRight === null || right > canvasRight) canvasRight = right;
+    });
+    if (academyPopOutWouldCover(academyPointerRef.current, dock, openWidth, canvasRight)) return;
+    academyPopOutPendingRef.current = false;
+    academyCollapsedRef.current = false;
+    setAcademyCollapsed(false);
+    recordUsageAcademy('popout');
+  };
+  useEffect(() => {
+    if (!academyActive) return;
+    const track = (e: PointerEvent) => {
+      academyPointerRef.current = { x: e.clientX, y: e.clientY, buttons: e.type === 'pointerup' ? 0 : e.buttons };
+      if (academyPopOutPendingRef.current) tryAcademyPopOutRef.current();
+    };
+    const leave = (e: MouseEvent) => {
+      if (e.relatedTarget) return;
+      // The pointer left the window: nothing in the app can be covered any more.
+      academyPointerRef.current = null;
+      if (academyPopOutPendingRef.current) tryAcademyPopOutRef.current();
+    };
+    const opts: AddEventListenerOptions = { capture: true, passive: true };
+    window.addEventListener('pointermove', track, opts);
+    window.addEventListener('pointerdown', track, opts);
+    window.addEventListener('pointerup', track, opts);
+    window.addEventListener('mouseout', leave, opts);
+    return () => {
+      window.removeEventListener('pointermove', track, opts);
+      window.removeEventListener('pointerdown', track, opts);
+      window.removeEventListener('pointerup', track, opts);
+      window.removeEventListener('mouseout', leave, opts);
+    };
+  }, [academyActive]);
   const toggleAcademyCollapsed = useCallback(() => {
-    setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
+    academyPopOutPendingRef.current = false;
+    const next = !academyCollapsedRef.current;
+    if (academyViewRef.current === 'manual') writeAcademyPanelCollapsed(next);
+    if (!next) recordUsageAcademy('open');
+    academyCollapsedRef.current = next;
+    setAcademyCollapsed(next);
+  }, []);
+  const changeAcademyView = useCallback((view: AcademyView) => {
+    const saved = writeAcademyView(view);
+    academyViewRef.current = saved;
+    setAcademyView(saved);
+    academyPopOutPendingRef.current = false;
+    // The choice is made in the open panel; it stays open, and "manually" remembers that.
+    if (saved === 'manual') writeAcademyPanelCollapsed(academyCollapsedRef.current);
+    if (saved === 'always') setAcademyCollapsed(false);
+    recordUsageAcademy(saved);
+  }, []);
+  const resizeAcademyPanel = useCallback((width: number, commit: boolean) => {
+    const next = clampAcademyPanelWidth(width, window.innerWidth);
+    setAcademyWidth(next);
+    if (commit) writeAcademyPanelWidth(next);
+  }, []);
+  const academyPlayed = useCallback((how: HelpVideoOpenResult) => {
+    if (how === 'failed') return;
+    recordUsageAcademy('play');
+    if (how !== 'window') recordUsageAcademy('fallback');
   }, []);
   // ✕, Esc and View → Academy share one state (User Test R2-S2, beta.37): closing the column turns Academy Mode
   // off, so the button no longer looks pressed and its next click opens the column again.
@@ -10692,6 +10815,11 @@ export const App: React.FC = () => {
             uiLang={uiLang}
             onToggleCollapsed={toggleAcademyCollapsed}
             onClose={closeAcademyPanel}
+            view={academyView}
+            onChangeView={changeAcademyView}
+            width={academyWidth !== null ? clampAcademyPanelWidth(academyWidth, window.innerWidth) : null}
+            onResize={resizeAcademyPanel}
+            onPlayed={academyPlayed}
           />
         )}
 

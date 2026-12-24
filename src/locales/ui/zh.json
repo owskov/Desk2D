@@ -5841,5 +5841,19 @@
   "Cut the sheets only": "只切割板材",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "除排好的零件外，图纸还包含板材边框和标签。导出整张图纸会让激光把它们也切割出来。",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "排样完成。激光加工请只导出板材，不含板材边框和标签。",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "已按您之前为此排样所做的选择导出整张图纸。激光加工请只导出板材。"
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "已按您之前为此排样所做的选择导出整张图纸。激光加工请只导出板材。",
+  "Pop out by itself": "自动弹出",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "默认。命令有视频时自动打开，没有视频时收起为窄条。",
+  "Always": "始终",
+  "The panel stays open.": "面板保持打开。",
+  "Manually": "手动",
+  "The panel stays folded until you click the strip.": "面板保持收起，直到您单击窄条。",
+  "Show the panel:": "显示面板：",
+  "Panel width": "面板宽度",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "拖动可更改宽度。使用键盘：← 加宽，→ 变窄。",
+  "Width:": "宽度：",
+  "Narrower panel": "变窄面板",
+  "Wider panel": "加宽面板",
+  "Fold the panel (it opens again at the next command with a film)": "收起面板（下一个有视频的命令会再次打开它）",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "您的浏览器没有打开单独的窗口。如果也没有打开新标签页，视频位于 {v0}"
 }

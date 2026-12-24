@@ -5795,5 +5795,19 @@
   "Cut the sheets only": "Cortar só as chapas",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Além das peças encaixadas, o desenho contém as molduras e as etiquetas das chapas. Com um ficheiro do desenho completo, o laser também as corta.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Encaixe concluído. Para o laser, exporte só as chapas, sem molduras nem etiquetas.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "O desenho completo foi exportado, como escolheu antes para este encaixe. Para o laser, exporte só as chapas."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "O desenho completo foi exportado, como escolheu antes para este encaixe. Para o laser, exporte só as chapas.",
+  "Pop out by itself": "Abrir sozinho",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Padrão. Abre sozinho quando um comando tem um vídeo e se recolhe em uma faixa estreita quando não tem.",
+  "Always": "Sempre",
+  "The panel stays open.": "O painel fica aberto.",
+  "Manually": "Manual",
+  "The panel stays folded until you click the strip.": "O painel fica recolhido até você clicar na faixa.",
+  "Show the panel:": "Mostrar o painel:",
+  "Panel width": "Largura do painel",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Arraste para mudar a largura. Com o teclado: ← mais largo, → mais estreito.",
+  "Width:": "Largura:",
+  "Narrower panel": "Painel mais estreito",
+  "Wider panel": "Painel mais largo",
+  "Fold the panel (it opens again at the next command with a film)": "Recolher o painel (ele abre de novo no próximo comando com vídeo)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Seu navegador não abriu uma janela separada. Se também não abriu uma nova aba, o vídeo está em {v0}"
 }

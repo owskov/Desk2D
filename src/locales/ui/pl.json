@@ -5795,5 +5795,19 @@
   "Cut the sheets only": "Wytnij tylko arkusze",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oprócz rozmieszczonych części rysunek zawiera ramki i etykiety arkuszy. Z plikiem całego rysunku laser wytnie także je.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting zakończony. Do lasera wyeksportuj tylko arkusze, bez ramek i etykiet arkuszy.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze.",
+  "Pop out by itself": "Wysuwaj samoczynnie",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Domyślnie. Otwiera się sam, gdy polecenie ma film, i zwija się do wąskiego paska, gdy go nie ma.",
+  "Always": "Zawsze",
+  "The panel stays open.": "Panel pozostaje otwarty.",
+  "Manually": "Ręcznie",
+  "The panel stays folded until you click the strip.": "Panel pozostaje zwinięty, dopóki nie klikniesz paska.",
+  "Show the panel:": "Pokazuj panel:",
+  "Panel width": "Szerokość panelu",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Przeciągnij, aby zmienić szerokość. Klawiaturą: ← szerzej, → węziej.",
+  "Width:": "Szerokość:",
+  "Narrower panel": "Węższy panel",
+  "Wider panel": "Szerszy panel",
+  "Fold the panel (it opens again at the next command with a film)": "Zwiń panel (otworzy się ponownie przy następnym poleceniu z filmem)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Przeglądarka nie otworzyła osobnego okna. Jeśli nie otworzyła się też nowa karta, film jest pod adresem {v0}"
 }

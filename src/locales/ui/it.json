@@ -5795,5 +5795,19 @@
   "Cut the sheets only": "Taglia solo le lamiere",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oltre ai pezzi disposti, il disegno contiene le cornici e le etichette delle lamiere. Con un file dell’intero disegno il laser taglia anche quelle.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting completato. Per il laser, esporta solo le lamiere, senza cornici ed etichette.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "È stato esportato l’intero disegno, come hai scelto prima per questo nesting. Per il laser, esporta solo le lamiere."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "È stato esportato l’intero disegno, come hai scelto prima per questo nesting. Per il laser, esporta solo le lamiere.",
+  "Pop out by itself": "Aprire da solo",
+  "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Standard. Si apre da solo quando un comando ha un video e si richiude in una striscia sottile quando non ce l’ha.",
+  "Always": "Sempre",
+  "The panel stays open.": "Il pannello resta aperto.",
+  "Manually": "Manuale",
+  "The panel stays folded until you click the strip.": "Il pannello resta chiuso finché non fai clic sulla striscia.",
+  "Show the panel:": "Mostra il pannello:",
+  "Panel width": "Larghezza del pannello",
+  "Drag to change the width. With the keyboard: ← wider, → narrower.": "Trascina per cambiare la larghezza. Con la tastiera: ← più largo, → più stretto.",
+  "Width:": "Larghezza:",
+  "Narrower panel": "Pannello più stretto",
+  "Wider panel": "Pannello più largo",
+  "Fold the panel (it opens again at the next command with a film)": "Chiudi il pannello (si riapre al prossimo comando con un video)",
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Il browser non ha aperto una finestra separata. Se non si è aperta nemmeno una nuova scheda, il video è su {v0}"
 }
