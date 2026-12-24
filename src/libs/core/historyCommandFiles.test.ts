@@ -75,14 +75,16 @@ const extraKeys = () => [...new Set(Object.entries(EXTRA_SOURCES).flatMap(([file
 type Literal = { text: string; dynamic: boolean; line: number };
 const HELPERS = /\b(historyLine|historyLineCount|historyPart|historyCount)\s*\($/;
 // udvikling-opstart-01: texts with a translator of their own, which reads the English line back (ROOMTAG sentences,
-// roomTagMessages) or writes it in the UI language already (the batch studio's save texts). Their arguments are keys
+// roomTagMessages) or writes it in the UI language already (the batch studio's save texts, the nest export lines of
+// nest-eksport-rest-01). Their arguments are keys
 // of that translator, not lines; OWN_LINES below checks that the lines they make are translated.
-const OWN_HELPERS = /\b(roomTagLine|roomTagSentence|saveClosedText)\s*\($/;
+const OWN_HELPERS = /\b(roomTagLine|roomTagSentence|saveClosedText|nestSheetsExportedLog)\s*\($/;
 /**
  * Lines written as before #331 because a translator of their own shows them in the UI language: LASERCLEAN
  * (laserCleanText), ROOMTAG (roomTagMessages), the Box Maker placement steps (commandDisplay templates) and the batch
- * studio's "title: text" lines, whose text batchText built in the UI language. Each with a line as written, which must
- * be translated in every language (the batch lines are written in the UI language, so they have none).
+ * studio's "title: text" lines, whose text batchText built in the UI language, and the nest export warning (nestExport).
+ * Each with a line as written, which must be translated in every language (the batch and nest export lines are written in
+ * the UI language, so they have none).
  */
 const OWN_LINES: { file: string; text: RegExp; samples: string[] }[] = [
   { file: 'engine/v4Commands.ts', text: /^LASERCLEAN: Cleaning \$\{selectedIds\.size\} selected object\(s\)/,
@@ -93,6 +95,7 @@ const OWN_LINES: { file: string; text: RegExp; samples: string[] }[] = [
     samples: ['ROOMTAG: Nothing tagged. The selected outline is not a closed room.', 'ROOMTAG: Done (1 room tag).', 'ROOMTAG: 1 room outline selected — type the room name and press Enter.'] },
   { file: 'engine/annotatePlacement.ts', text: /^\$\{label\}: (Placed \$\{nounOf\(state\)\} at|Rotation \$\{rotation\}°\.$|Done — copies placed: \$\{stamp\.placed\}\.$)/,
     samples: ['FINGERBOX: Placed box plates (6) at (10.00, 20.00).', 'FINGERBOX: Placed box plates (6) at (10.00, 20.00), rotated 90°.', 'FINGERBOX: Rotation 90°.', 'FINGERBOX: Done — copies placed: 2.'] },
+  { file: 'components/PackageExportDialog.tsx', text: /^DWG \+ DXF: \$\{nestExportWarning\(uiLang\)\}$/, samples: [] },
   { file: 'components/batch/BatchFileStudio.tsx', text: /^\$\{(opRef\.current|operation)\.title\}: \$\{(saveClosedText\(written, lang\)|text|msg)\}$/, samples: [] },
 ];
 // Swedish says "Rotation" too (sv.json: "{cmd}: Rotation {angle}°.").

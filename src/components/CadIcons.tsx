@@ -119,6 +119,22 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <circle cx="21" cy="5" r="1.7" fill={accent} stroke={accent} />
         </svg>
       );
+    // Annotate › Bolt Holes: a pitch circle (drawn between the holes) with six small bolt holes and a center mark
+    case 'BOLTHOLES':
+      return (
+        <svg {...s}>
+          <path d="M9.40 4.44A8 8 0 0 0 6.75 5.96M4.15 10.47A8 8 0 0 0 4.15 13.53M6.75 18.04A8 8 0 0 0 9.40 19.56M14.60 19.56A8 8 0 0 0 17.25 18.04M19.85 13.53A8 8 0 0 0 19.85 10.47M17.25 5.96A8 8 0 0 0 14.60 4.44" stroke={accent} strokeWidth={1.4} />
+          <g strokeWidth={1.5}>
+            <circle cx="12" cy="4" r="2" />
+            <circle cx="5.07" cy="8" r="2" />
+            <circle cx="5.07" cy="16" r="2" />
+            <circle cx="12" cy="20" r="2" />
+            <circle cx="18.93" cy="16" r="2" />
+            <circle cx="18.93" cy="8" r="2" />
+          </g>
+          <path d="M10.3 12h3.4M12 10.3v3.4" stroke={accent} strokeWidth={1.2} />
+        </svg>
+      );
     case 'CIRCLE':
       return (
         <svg {...s}>

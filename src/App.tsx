@@ -13,7 +13,7 @@ import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
-import { isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
+import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
@@ -143,6 +143,8 @@ import {
   HIDDEN_RIBBON_TABS_STORAGE_KEY,
   isCommandStartRejected,
   isCommandVisibleInUi,
+  getPreviewGateForCommand,
+  type FeatureGroupSpec,
   isFeatureEnabled,
   isReservedDashLayerToken,
   Layer,
@@ -249,6 +251,7 @@ import {
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
 } from '@core/index';
+import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
@@ -384,6 +387,20 @@ import {
 } from './engine/commandRunner';
 import { createWireTablePlacementState, resolveInterruptingCommand } from './engine/symbolDomainCommands';
 import { createNestRemnantPickState, NEST_REMNANT_CMD, NEST_REMNANT_FROM_DIALOG } from './engine/nestRemnantCommand';
+import {
+  inspectNestExport,
+  hasNestedParts,
+  nestAppliedNotice,
+  nestExportQuestionText,
+  nestExportSheetsLabel,
+  nestExportWarning,
+  nestRememberedWholeNotice,
+  nestSavedWholeNotice,
+  nestSheetsExportedLog,
+  nestSheetsOnlyDoc,
+  type NestExportChoice,
+  type NestExportInfo,
+} from './libs/cam/nestExport';
 import {
   applySuperHatchFill,
   conflictResolveState,
@@ -1260,7 +1277,7 @@ export const App: React.FC = () => {
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
   const academyActiveRef = useRef(academyActive);
   academyActiveRef.current = academyActive;
-  // The docked Academy column: null = closed (until the next command); cmd null = no command yet; film null = no guide.
+  // The docked Academy column: null = closed (Academy Mode off); cmd null = no command yet; film null = no guide.
   const [academyPanel, setAcademyPanel] = useState<{ cmd: string | null; film: HelpVideoTutorial | null } | null>(null);
   const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() => readAcademyPanelCollapsed());
   useEffect(() => {
@@ -1675,7 +1692,7 @@ export const App: React.FC = () => {
   const cliActions = useRef<CommandBarActions>(null);
   const [rotationDraft, setRotationDraft] = useState('');
   /** Late-bound command runner for dialogs/host actions created before `runCommandByName`. */
-  const runCommandByNameRef = useRef<((name: string) => void) | null>(null);
+  const runCommandByNameRef = useRef<((name: string, fromCli?: boolean) => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const pdfImportInputRef = useRef<HTMLInputElement>(null);
@@ -2154,14 +2171,18 @@ export const App: React.FC = () => {
       },
       openTab: (newDoc, fileName) => {
         const { w, h } = canvasSize();
-        const fitted = newDoc.entities.length > 0 ? { ...newDoc, camera: fitCameraForDoc(newDoc, w, h) } : newDoc;
-        const fresh = makeFreshTab(fitted, fileName ?? formatDrawingFileName(fitted.name, defaultDrawingFormat));
         // An untouched empty start drawing is replaced, exactly like opening a file into a new window.
-        const place = (list: DocTabState[]): DocTabState[] => {
+        const replacesStart = (list: DocTabState[]): boolean => {
           const only = list.length === 1 ? list[0] : null;
-          const untouched = only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0 && !only.beditSession;
-          return untouched ? [fresh] : [...list, fresh];
+          return Boolean(only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0 && !only.beditSession);
         };
+        // An unnamed agent drawing is named like "+ New" names a tab: in the user's language, first free number.
+        const localName = agentDrawingTabName(newDoc.name, fileName,
+          replacesStart(tabsRef.current) ? [] : tabsRef.current.map((t) => t.doc.name), uiLang);
+        const named = localName ? { ...newDoc, name: localName } : newDoc;
+        const fitted = named.entities.length > 0 ? { ...named, camera: fitCameraForDoc(named, w, h) } : named;
+        const fresh = makeFreshTab(fitted, fileName ?? formatDrawingFileName(fitted.name, defaultDrawingFormat));
+        const place = (list: DocTabState[]): DocTabState[] => (replacesStart(list) ? [fresh] : [...list, fresh]);
         tabsRef.current = place(tabsRef.current);
         activeTabIdRef.current = fresh.tabId;
         setTabs((prev) => {
@@ -2175,7 +2196,8 @@ export const App: React.FC = () => {
       markTabSaved: (tabId, fileName) => {
         // The agent wrote this drawing to disk: it is no longer unsaved work (and needs no crash-recovery copy).
         if (!tabsRef.current.some((t) => t.tabId === tabId && !t.beditSession)) return;
-        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName } : t));
+        // The window never sees the bytes the agent wrote, so the same name no longer counts as the same file.
+        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName, openedContentHash: undefined } : t));
         tabsRef.current = nextTabs;
         setTabs(nextTabs);
         agentTabOpsRef.current.reconcileAutosave(nextTabs);
@@ -2184,7 +2206,7 @@ export const App: React.FC = () => {
         // An agent window starts on an empty drawing, not on the sample the app normally opens with.
         const only = tabsRef.current.length === 1 ? tabsRef.current[0] : null;
         if (!only || only.dirty || only.editRevision !== 0 || only.beditSession) return;
-        const blank = createBlankDocument('Drawing1', 'mm');
+        const blank = createBlankDocument(untitledTabName([], uiLang), 'mm');
         const fresh = makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
         tabsRef.current = [fresh];
         activeTabIdRef.current = fresh.tabId;
@@ -2607,6 +2629,14 @@ export const App: React.FC = () => {
     },
     [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
+
+  // The QuickCalc Ribbon buttons, the panel's ✕ and Esc share one state (toolPanel): a click opens QuickCalc,
+  // the next click closes it, and the button is released whichever way it was closed.
+  const quickCalcOpen = toolPanel?.id === 'calc';
+  const toggleQuickCalc = useCallback(() => {
+    if (quickCalcOpen) closeToolPanel();
+    else openModal('calc');
+  }, [quickCalcOpen, closeToolPanel, openModal]);
 
   const handleRibbonUpdateClick = useCallback(() => {
     void triggerRibbonAppUpdateAction({
@@ -3821,10 +3851,10 @@ export const App: React.FC = () => {
         saved
           ? trBi(
               'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
-              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Vis → Academy.',
+              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Visning → Academy.',
               uiLang,
             )
-          : trBi('Academy Mode OFF.', 'Academy Mode FRA.', uiLang),
+          : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Visning → Academy.', uiLang),
       ]);
     },
     [appendLogs, uiLang],
@@ -3870,18 +3900,11 @@ export const App: React.FC = () => {
   const toggleAcademyCollapsed = useCallback(() => {
     setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
   }, []);
-  const closeAcademyPanel = useCallback(() => setAcademyPanel(null), []);
+  // ✕, Esc and View → Academy share one state (User Test R2-S2, beta.37): closing the column turns Academy Mode
+  // off, so the button no longer looks pressed and its next click opens the column again.
   const closeAcademyPanelRef = useRef<() => void>(() => {});
-  closeAcademyPanelRef.current = () => {
-    closeAcademyPanel();
-    appendLogs([
-      trBi(
-        'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
-        'ACADEMY: Panelet er lukket. Det åbner igen ved din næste kommando. Slå Academy fra under Vis → Academy.',
-        uiLang,
-      ),
-    ]);
-  };
+  closeAcademyPanelRef.current = () => handleUpdateAcademyMode(false);
+  const closeAcademyPanel = useCallback(() => closeAcademyPanelRef.current(), []);
 
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
     setFileAssocLoading(true);
@@ -4327,6 +4350,48 @@ export const App: React.FC = () => {
       onConfirm: () => resolve(true), onCancel: () => resolve(false),
     });
   }), [uiLang]);
+  // bank-f-054: after NEST the packed copies lie next to their originals, so a cutting file of the whole drawing makes
+  // a laser cut every part twice. Exports with the mouse ask once per tab and NEST run; the answer is kept for that run.
+  const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
+  const nestSavedNotices = useRef(new Map<string, string>());
+  const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo): Promise<NestExportChoice> => {
+    const remembered = nestExportAnswers.current.get(tabId);
+    if (remembered && remembered.key === info.key) return remembered.choice;
+    const text = nestExportQuestionText(info, uiLang);
+    const choice = await new Promise<NestExportChoice>(resolve => setDownloadQuestion({
+      title: text.title,
+      message: text.message,
+      detail: text.detail,
+      confirmTone: 'primary',
+      defaultFocus: 'confirm',
+      confirmLabel: text.sheets,
+      secondaryLabel: text.whole,
+      cancelLabel: text.cancel,
+      onConfirm: () => resolve('sheets'),
+      onSecondary: () => resolve('whole'),
+      onCancel: () => resolve('cancel'),
+    }));
+    if (choice !== 'cancel') nestExportAnswers.current.set(tabId, { key: info.key, choice });
+    return choice;
+  }, [uiLang]);
+  /** The command line, scripts and host actions never stop on the question: they write the whole drawing and warn. */
+  const warnNestExport = useCallback((cmd: string, target: CadDocument) => {
+    if (inspectNestExport(target).doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
+  }, [appendLogs, uiLang]);
+  /** Save / Save As in DXF or DWG keeps the whole drawing (it is the drawing file) and points to the sheets-only export once per NEST run. */
+  const noteNestSavedWhole = useCallback((tabId: string, saved: CadDocument, showNotice = true): boolean => {
+    const info = inspectNestExport(saved);
+    if (!info.doubled) return false;
+    appendLogs([nestExportWarning(uiLang)]);
+    if (!showNotice || nestSavedNotices.current.get(tabId) === info.key) return false;
+    nestSavedNotices.current.set(tabId, info.key);
+    const notice = nestSavedWholeNotice(uiLang);
+    nestSheetsNotice.current = { notice, tabId };
+    setFileNotice(notice);
+    return true;
+  }, [appendLogs, uiLang]);
+
   const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
   const saveAsOpenSeqRef = useRef(0);
   const [saveAsError, setSaveAsError] = useState<string | null>(null);
@@ -4500,6 +4565,9 @@ export const App: React.FC = () => {
         : !!origin.choose && !!origin.protectExisting && lossless && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
+      // The same test the writer uses to write straight into the bound file, without asking for a place.
+      const bound = origin.destination;
+      const intoBoundFile = direct && !origin.copy && bound?.name === savedName && Boolean(bound.key || bound.file);
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       progressExport(saveRes,saveFormat,!!target.example,!!target.dirty);
       if (saveRes.cancelled) {
@@ -4523,13 +4591,18 @@ export const App: React.FC = () => {
         saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
       }
 
+      // Opening this file again must find this tab: remember the bytes just written, but only when they went into
+      // the tab's own file, or to a download that binds the tab to no place. After a save to a newly chosen place
+      // the old fingerprint is dropped, so a same-name file in another folder never switches to this tab.
+      const contentHash = lossless && (saveRes.via === 'browser' || (intoBoundFile && confirmedName === savedName))
+        ? await fileFingerprint(blobToSave) : null;
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
-        saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless }],
+        saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
         progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
       }));
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
-      const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
+      const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless, contentHash }]);
       if (saveRes.via !== 'browser') {
         const live = tabsRef.current.find(t => t.tabId === target.tabId);
         if (consented) {
@@ -4582,9 +4655,11 @@ export const App: React.FC = () => {
       }
       else if (foreignLine) setFileNotice(prev => (prev ? prev + ' ' : '') + foreignLine);
       if (alsoF2d) saveF2dAfter(target.tabId);
+      // A drawing file keeps the whole drawing; never .f2d: there the packed copies are only kept, not cut.
+      if (saveFormat !== 'f2d' && !snapshotBedit) noteNestSavedWhole(target.tabId, targetDoc, !warning);
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, askDwgLoss, saveF2dAfter, foreignDwgLine],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
   saveProjectRef.current = handleSaveProject;
 
@@ -4723,13 +4798,13 @@ export const App: React.FC = () => {
           ? overrideDoc
           : exportableDoc;
       const { notes: simplifications, arrayNotice } = inspectDxfExport(targetDoc, uiLang);
-      if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return;
+      if (arrayNotice && !await confirmArrayCopy(arrayNotice)) return false;
       const dxf = writeDxf(targetDoc);
       const result = await downloadBlobWithUsage(new Blob([dxf], { type: 'application/dxf' }), `${targetDoc.name}.dxf`, 'dxf',
         undefined, arrayNotice ? { copy: true } : undefined);
       if (!result.saved) {
         if (!result.cancelled) setFileNotice(saveFailedMessage(`${targetDoc.name}.dxf`, result, uiLang));
-        return;
+        return false;
       }
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
@@ -4737,6 +4812,7 @@ export const App: React.FC = () => {
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
           : []),
       ]);
+      return true;
     },
     [exportableDoc, currentTab.beditSession, appendLogs, uiLang, confirmArrayCopy, downloadBlobWithUsage],
   );
@@ -4807,18 +4883,66 @@ export const App: React.FC = () => {
   );
 
   const handleExportSvg = useCallback(
-    (overrideDoc?: CadDocument) => {
+    (overrideDoc?: CadDocument, background?: boolean) => {
       const targetDoc = currentTab.beditSession
         ? currentTab.beditSession.savedDoc
         : isCadDoc(overrideDoc)
           ? overrideDoc
           : exportableDoc;
-      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: true });
+      // After NEST a white page rectangle would be one more outline for a cutter: never add it then (User Test R2b B-2).
+      const svg = exportDocumentToSvg(targetDoc, { theme: 'light', background: background ?? !hasNestedParts(targetDoc) });
       void downloadBlobWithUsage(new Blob([svg], { type: 'image/svg+xml' }), `${targetDoc.name}.svg`, 'svg');
       appendLogs([`Exported Vector SVG "${targetDoc.name}.svg".`]);
     },
     [exportableDoc, currentTab.beditSession, appendLogs],
   );
+
+  /**
+   * Export with the mouse (Ribbon, File menu). When the drawing holds both the nested originals and their packed
+   * copies, ask once: Sheets only (recommended) writes a separate file of the packed parts; the drawing is unchanged.
+   */
+  const exportWithNestChoice = useCallback(
+    async (ext: 'dxf' | 'dwg' | 'svg', run: (sheetsDoc?: CadDocument) => unknown) => {
+      const tab = currentTab;
+      const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
+      if (!info?.ask) {
+        await run();
+        return;
+      }
+      const remembered = nestExportAnswers.current.get(tab.tabId);
+      const choice = await chooseNestExport(tab.tabId, info);
+      if (choice === 'cancel') return;
+      const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
+      if (!live || live.doc !== tab.doc) {
+        setFileNotice(trBi("Drawing changed. Check it before saving.", "Tegningen er ændret. Kontrollér den før gemning.", uiLang));
+        return;
+      }
+      if (choice === 'whole') {
+        await run();
+        // The earlier answer is used without asking again, but never silently (User Test R1 B1/B2).
+        if (remembered?.key === info.key) {
+          if (info.doubled) appendLogs([nestExportWarning(uiLang)]);
+          const notice = nestRememberedWholeNotice(uiLang);
+          nestSheetsNotice.current = { notice, tabId: tab.tabId };
+          setFileNotice(notice);
+        }
+        return;
+      }
+      const sheets = nestSheetsOnlyDoc(tab.doc);
+      if ((await run(sheets)) !== false) appendLogs([nestSheetsExportedLog(`${sheets.name}.${ext}`, info, uiLang)]);
+    },
+    [currentTab, chooseNestExport, appendLogs, uiLang],
+  );
+
+  /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
+  const exportNestSheetsDxf = useCallback(async () => {
+    const tab = currentTab;
+    if (tab.beditSession) return;
+    const info = inspectNestExport(tab.doc);
+    if (info.packedParts === 0) return;
+    const sheets = nestSheetsOnlyDoc(tab.doc);
+    if (await handleExportDxf(sheets)) appendLogs([nestSheetsExportedLog(`${sheets.name}.dxf`, info, uiLang)]);
+  }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
   const handleExportPdf = useCallback(
     (layout: LayoutConfig) => {
@@ -5084,6 +5208,9 @@ export const App: React.FC = () => {
               beditSession: nextBedit,
               dirty: Boolean(t.beditSession?.dirty) || (t.dirty && serialized.notices.length > 0),
               sourceFileName: renameActiveTab ? confirmedName : t.sourceFileName,
+              // The tab now belongs to the place just chosen, perhaps a same-name file in another folder. Its old
+              // fingerprint must not make the original switch to it: the same name now counts as "cannot tell".
+              openedContentHash: undefined,
             };
           });
           setTabs(nextTabs);
@@ -5096,11 +5223,14 @@ export const App: React.FC = () => {
           ...(warning ? [copyWarning(copy, uiLang, { log: true })] : []),
         ]);
         if (alsoF2d) saveF2dAfter(savedTabId);
+        if ((format === 'dxf' || format === 'dwg' || format === 'svg') && !targetTab.beditSession) {
+          noteNestSavedWhole(savedTabId, targetDoc, !arrayNotice && !warning);
+        }
       } catch (err) {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -5184,7 +5314,10 @@ export const App: React.FC = () => {
       const warning = complete ? '' : copyWarning(copies, uiLang, { zip, closing: options?.closing });
       appendLogs(['SAVEALL: ' + (confirmed ? 'Saved ' : 'Download started for ') + destination,
         ...artifacts.flatMap(a => [...a.notices, ...(a.info ?? [])].map(n => a.fileName + ' · ' + saveDetail(n, uiLang))),
-        ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : [])]);
+        ...(warning ? [copyWarning(copies, uiLang, { zip, closing: options?.closing, log: true })] : []),
+        // Save All keeps every drawing whole; a DXF/DWG of a nested drawing says that it holds the originals too.
+        ...artifacts.filter(a => /\.(dxf|dwg)$/i.test(a.fileName) && inspectNestExport(sources[a.tabIndex].doc).doubled)
+          .map(a => a.fileName + ' · ' + nestExportWarning(uiLang))]);
       if (arrayNotice) setFileNotice(arrayNotice);
       else if (warning && !partialVerify) setFileNotice(warning);
       if (options?.preserveRecovery) return confirmed && complete;
@@ -5420,7 +5553,9 @@ export const App: React.FC = () => {
     }
   }, [fileNotice, tabs, dropPendingDownload]);
   useEffect(() => {
-    if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload) {
+    // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
+    if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
+      fileNotice !== nestSheetsNotice.current?.notice) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -6372,6 +6507,13 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
 
+  // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
+  // on screen under a running tool (User Test R1, finding 3).
+  useEffect(() => {
+    if (!activeCommand) return;
+    setCommandOutcome((prev) => (prev?.extraAction?.testId === 'preview-gate-enable-btn' ? null : prev));
+  }, [activeCommand]);
+
   useEffect(() => {
     if (commandOutcome?.cmd !== 'BOUNDARY' || activeCommand?.name === 'BOUNDARY') return;
     setCommandOutcome(null);
@@ -6643,12 +6785,20 @@ export const App: React.FC = () => {
       }
       if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
       if (res.exportAction === 'new') handleNewBlankDrawing();
-      else if (res.exportAction === 'dwg') handleExportDwg();
-      else if (res.exportAction === 'dwgModern') {
-        openModal('package', 'dwg');
+      else if (res.exportAction === 'dwg') {
+        warnNestExport('DWGOUT', exportableDoc);
+        handleExportDwg();
       }
-      else if (res.exportAction === 'dxf') handleExportDxf();
-      else if (res.exportAction === 'svg') handleExportSvg();
+      // DWG + DXF: the Package & Export dialog itself offers Sheets only / Whole drawing after NEST.
+      else if (res.exportAction === 'dwgModern') openModal('package', 'dwg');
+      else if (res.exportAction === 'dxf') {
+        warnNestExport('DXFOUT', exportableDoc);
+        void handleExportDxf();
+      }
+      else if (res.exportAction === 'svg') {
+        warnNestExport('SVGOUT', exportableDoc);
+        handleExportSvg();
+      }
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
       else if (res.exportAction === 'aiImport') aiImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
@@ -6801,10 +6951,18 @@ export const App: React.FC = () => {
 
   const handleRunHostAction = useCallback(
     (action: string, overrideDoc?: CadDocument, keepDirty = false) => {
+      const nestTarget = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       if (action === 'save') handleSaveProject(overrideDoc, keepDirty);
-      else if (action === 'dxf') handleExportDxf(overrideDoc);
-      else if (action === 'dwg') handleExportDwg(overrideDoc);
-      else if (action === 'svg') handleExportSvg(overrideDoc);
+      else if (action === 'dxf') {
+        warnNestExport('DXFOUT', nestTarget);
+        void handleExportDxf(overrideDoc);
+      } else if (action === 'dwg') {
+        warnNestExport('DWGOUT', nestTarget);
+        handleExportDwg(overrideDoc);
+      } else if (action === 'svg') {
+        warnNestExport('SVGOUT', nestTarget);
+        handleExportSvg(overrideDoc);
+      }
       else if (action === 'undo') handleUndo();
       else if (action === 'redo') handleRedo();
       else if (action === 'open') fileInputRef.current?.click();
@@ -6818,7 +6976,7 @@ export const App: React.FC = () => {
         setTimeout(() => runCommandByNameRef.current?.(cmd), 0);
       }
     },
-    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs],
+    [handleSaveProject, handleExportDxf, handleExportDwg, handleExportSvg, handleUndo, handleRedo, setSelectedIds, appendLogs, warnNestExport, exportableDoc],
   );
 
   const finishBlockBeforeLayout = trBi(
@@ -6826,6 +6984,36 @@ export const App: React.FC = () => {
     'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
     uiLang,
   );
+  // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
+  // Preview on and then start the command. History and notice stay in English and are translated when shown.
+  const showPreviewGateNotice = useCallback(
+    (cmd: string, typed: string, group: FeatureGroupSpec) => {
+      recordUsageFriction('command_rejected');
+      clearCliHint();
+      clearRibbonHighlight();
+      appendLogs([`> ${typed.trim().toUpperCase()}`, previewGateLogLine(cmd, group)]);
+      publishOutcome({
+        cmd,
+        summary: previewGateSummary(group),
+        tone: 'info',
+        zero: true,
+        persistent: true,
+        extraAction: {
+          label: previewGateButtonLabel(uiLang),
+          tone: 'primary',
+          testId: 'preview-gate-enable-btn',
+          onClick: () => {
+            setCommandOutcome(null);
+            handleUpdateShowPreviewFeatures(true);
+            // Next tick: the command runs with Preview already on.
+            setTimeout(() => runCommandByNameRef.current?.(typed, true), 0);
+          },
+        },
+      });
+    },
+    [appendLogs, publishOutcome, handleUpdateShowPreviewFeatures, uiLang],
+  );
+
   const runCommandByName = useCallback(
     (rawCmd: string, fromCli = false, selectionOverride?: ReadonlySet<string>, inputSource?: UsageInputSource) => {
       const upper = rawCmd.trim().toUpperCase();
@@ -6924,6 +7112,16 @@ export const App: React.FC = () => {
             : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
         ]);
         return;
+      }
+
+      // One shared Preview check from featureRegistry for everything typed or repeated in the Command Line.
+      // Ribbon, menus, scripts, LISP and MCP keep their own paths (docs/FEATURE_GRADUATION.md §1.3).
+      if (effectiveSource === 'cli') {
+        const previewGroup = getPreviewGateForCommand(resolved, showPreviewFeatures);
+        if (previewGroup) {
+          showPreviewGateNotice(resolved, rawCmd, previewGroup);
+          return;
+        }
       }
 
       // Only snapshot preIsolateLayers if not already isolated (so double LAYISO keeps original visibility!)
@@ -7226,6 +7424,7 @@ export const App: React.FC = () => {
       toolPanel?.id,
       closeToolPanel,
       showPreviewFeatures,
+      showPreviewGateNotice,
       aiEnabled,
       uiLang,
       hiddenRibbonTabs,
@@ -7332,6 +7531,12 @@ export const App: React.FC = () => {
         // Typing a command name while a pick tool (WIRECONNECT, ROOMTAG, PLACEBLOCK …) waits ends it cleanly and starts the new one
         const interruptCmd = resolveInterruptingCommand(activeCommand, trimmed, doc.customAliases);
         if (interruptCmd) {
+          // A Preview command (Preview off) must not end the running tool: explain it and keep the tool.
+          const interruptGate = getPreviewGateForCommand(interruptCmd, showPreviewFeatures);
+          if (interruptGate) {
+            showPreviewGateNotice(interruptCmd, trimmed, interruptGate);
+            return;
+          }
           if (!TRANSPARENT_COMMANDS.has(interruptCmd)) {
             appendLogs([`${activeCommand.name}: Finished — starting ${interruptCmd}.`]);
             pendingWorkflowDoneRef.current = null;
@@ -7371,6 +7576,12 @@ export const App: React.FC = () => {
           inputMeta,
         );
         applyActionResult(res);
+        // The running tool rejected a typed Preview command (Preview off): keep the tool and explain the command.
+        if (res.nextState === activeCommand && res.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
+          const typedCmd = resolveCommandName(trimmed, effectiveAliases);
+          const typedGate = typedCmd ? getPreviewGateForCommand(typedCmd, showPreviewFeatures) : null;
+          if (typedCmd && typedGate) showPreviewGateNotice(typedCmd, trimmed, typedGate);
+        }
         return;
       }
       if (!trimmed) {
@@ -7471,6 +7682,8 @@ export const App: React.FC = () => {
       handleUndo,
       lastCommandName,
       runCommandByName,
+      showPreviewFeatures,
+      showPreviewGateNotice,
       currentTab.lispEnv,
       appendLogs,
       commitDocChange,
@@ -7684,6 +7897,9 @@ export const App: React.FC = () => {
     } else if (academyDockOpenRef.current) {
       // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
       closeAcademyPanelRef.current();
+    } else if (toolPanel?.id === 'calc') {
+      // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
+      closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     } else {
@@ -9288,10 +9504,12 @@ export const App: React.FC = () => {
       // Docked Parameters/Builder panel: Escape right after typing in a field only leaves the field (the typed text
       // is not lost); otherwise it closes the panel as usual.
       const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
+      // QuickCalc keeps its entries while closed, so one Esc in any of its fields closes it, as its ✕ promises.
+      const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -9370,6 +9588,13 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Escape') {
+        if (inQuickCalcDock) {
+          // Close QuickCalc without cancelling a running command, and hand focus back to the command line.
+          e.preventDefault();
+          closeToolPanel();
+          cliInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
         if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
           e.preventDefault();
           closeToolPanel();
@@ -10156,6 +10381,7 @@ export const App: React.FC = () => {
         academyMode={academyActive}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
+        onToggleQuickCalc={toggleQuickCalc}
         onRunCommand={stableRibbonRunCommand}
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}
@@ -10190,13 +10416,13 @@ export const App: React.FC = () => {
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => {
           showAcademyFilmForButtonRef.current('DWGOUT');
-          handleExportDwg();
+          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets));
         }}
         onExportDxf={() => {
           showAcademyFilmForButtonRef.current('DXFOUT');
-          handleExportDxf();
+          void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets));
         }}
-        onExportSvg={() => handleExportSvg()}
+        onExportSvg={() => void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets))}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
         onImportPdf={() => pdfImportInputRef.current?.click()}
@@ -11188,6 +11414,13 @@ export const App: React.FC = () => {
                             if (tab) void handleSaveProject(undefined, false, format, tab);
                           }}>{tUi(format === 'f2d' ? 'dwgLowered.saveF2d' : 'dwgLowered.saveDxf', uiLang)}</button>
                       ))}
+                    {fileNotice === nestSheetsNotice.current?.notice && nestSheetsNotice.current.tabId === currentTab.tabId && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-nest-sheets"
+                        onClick={() => {
+                          setFileNotice(null);
+                          void exportNestSheetsDxf();
+                        }}>{nestExportSheetsLabel(uiLang)}</button>
+                    )}
                     {fileNotice === pasteOpenNoticeRef.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"
                         onClick={() => {
@@ -12071,14 +12304,22 @@ export const App: React.FC = () => {
           }}
           openTabs={tabs.map((t) => ({ id: t.tabId, title: t.sourceFileName ?? t.doc.name, doc: t.doc }))}
           onApplyDoc={(updater, logMsg, nextSel, onOutcome, zoomExtents) => {
+            const nestTabId = currentTab.tabId;
             commitDocChange(updater, true, {
-              onOutcome: (applied) => {
+              onOutcome: (applied, _rejected, nestedDoc) => {
                 if (applied) {
                   recordUsageWorkflowDone('nesting');
                   progress(currentTab.example?'exercise':'result');
                   if (nextSel) setSelectedIds(nextSel);
                   appendLogs([logMsg]);
                   if (zoomExtents) handleZoomExtents();
+                  // The originals stay where they are: offer the cutting file of the sheets in one click.
+                  const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;
+                  if (nestInfo?.ask) {
+                    const notice = nestAppliedNotice(uiLang, nestInfo.doubled);
+                    nestSheetsNotice.current = { notice, tabId: nestTabId };
+                    setFileNotice(notice);
+                  }
                 }
                 onOutcome?.(applied);
               },

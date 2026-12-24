@@ -67,6 +67,17 @@ export default {
         await page.screenshot({ path: path.join(shotDir, `${viewport.width}-${name}.png`) });
       };
       const canvasBox = () => page.locator('canvas.cad-canvas-overlay').boundingBox();
+      const academyBtn = page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Academy$/i }).first();
+      // R2-S2: closing the column turns Academy Mode off, so the user opens it again with one click on View → Academy.
+      const openFromRibbon = async (backTo = 'Home') => {
+        await clickRibbonTab(page, 'View');
+        assert((await panel.count()) === 0 && !(await academyBtn.getAttribute('class')).includes('active'),
+          'Closed column: View → Academy must not look pressed');
+        await academyBtn.click();
+        await panel.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await academyBtn.getAttribute('class')).includes('active'), 'View → Academy must look pressed again');
+        if (backTo) await clickRibbonTab(page, backTo);
+      };
       const clickWorld = async (x, y) => {
         const p = await worldToPagePoint(page, x, y);
         await page.mouse.click(p.x, p.y);
@@ -93,6 +104,38 @@ export default {
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           assert(/Start a command/.test(await page.getByTestId('academy-empty').innerText()), 'Empty panel must say what to do');
           return 'Turned on in Settings; View → Academy shows it is on; the docked panel invites a command';
+        });
+
+        // User Test R2-S2 (integration beta.37): ✕ closed the column but left Academy Mode on, so View → Academy still
+        // looked pressed and the next click turned the mode off instead of opening the column. ✕, Esc and the button
+        // now share one state: closing turns Academy Mode off, and one click on the button opens the column again.
+        await ctx.recordStep('Academy Mode', 'Panel ✕ > View > Academy', `Close with ✕, open again (${viewport.width})`, async () => {
+          const btn = academyBtn;
+          const pressed = async () => (await btn.getAttribute('class')).includes('active');
+          await clickRibbonTab(page, 'View');
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert(await pressed(), 'Academy button must look pressed while the column is open');
+          await page.getByTestId('academy-close').click();
+          await waitRaf(page);
+          assert((await panel.count()) === 0, '✕ must close the column');
+          assert(!(await pressed()), 'After ✕ the Academy button must no longer look pressed');
+          assert((await page.evaluate(() => window.localStorage.getItem('desk2d_academy_mode_v1'))) === '0',
+            '✕ must save Academy Mode as off, like the button');
+          await btn.click();
+          await waitRaf(page);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert(await pressed(), 'One click after ✕ must open the column and show the button pressed');
+          // Esc with nothing to cancel closes the column the same way.
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 0 && !(await pressed()), 'Esc must close the column and release the button');
+          await btn.click();
+          await waitRaf(page);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert(await pressed(), 'One click after Esc must open the column again');
+          await shot('reopened');
+          await clickRibbonTab(page, 'Home');
+          return '✕ and Esc close the column and release View → Academy; one click opens it again';
         });
 
         await ctx.recordStep('Academy Mode', 'Ribbon > Home > Line', `Verb-first LINE film (${viewport.width})`, async () => {
@@ -155,6 +198,7 @@ export default {
         // half the column width (about 116 px at 1280) sideways. Every point must stay where it is on screen.
         await ctx.recordStep('Academy Mode', 'Ribbon > Line, fold, unfold, Esc', `Drawing stays put (${viewport.width})`, async () => {
           assert((await panel.count()) === 0, 'Start with the column closed');
+          await clickRibbonTab(page, 'View');
           // Two drawn endpoints plus two empty points in the left part of the canvas (still visible with the column).
           const free = await page.evaluate(() => {
             const r = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
@@ -175,13 +219,17 @@ export default {
               `(${probes.map(([x, y], i) => `(${x},${y}) ${base[i].x.toFixed(0)},${base[i].y.toFixed(0)} → ${now[i].x.toFixed(0)},${now[i].y.toFixed(0)}`).join('; ')})`);
             return worst;
           };
-          // The mouse rests over the end of the line, then the column opens from the Ribbon.
+          // The mouse rests over the end of the line, then the column opens from View → Academy.
           await page.mouse.move(base[1].x, base[1].y);
           const before = (await getActiveDoc(page)).entities.length;
-          await clickRibbonTool(page, /^Line$/i);
+          await academyBtn.click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           await waitRaf(page);
           const opened = await drift('Opening the column');
+          await clickRibbonTab(page, 'Home');
+          await clickRibbonTool(page, /^Line$/i);
+          await waitRaf(page);
+          await drift('Starting LINE with the column open');
           // Clicking where two points were before the column opened must draw exactly there.
           await page.mouse.click(base[2].x, base[2].y);
           await waitRaf(page);
@@ -211,10 +259,12 @@ export default {
           await waitRaf(page);
           assert((await panel.count()) === 0, 'Esc closes the column');
           const closed = await drift('Closing the column');
+          await clickRibbonTab(page, 'Home');
           return `Max drift open ${opened.toFixed(1)} / fold ${folded.toFixed(1)} / unfold ${unfolded.toFixed(1)} / close ${closed.toFixed(1)} px; clicks land on the same world points`;
         });
 
         await ctx.recordStep('Academy Mode', 'Select line > Ribbon > Move', `Noun-first MOVE (${viewport.width})`, async () => {
+          await openFromRibbon();
           const depth = (await state()).undoDepth;
           await clickWorld(50, 0);
           const picked = (await state()).selectionIds;
@@ -240,7 +290,9 @@ export default {
         });
 
         await ctx.recordStep('Academy Mode', 'Command line', `Typed command and no-film command (${viewport.width})`, async () => {
-          await page.keyboard.press('Escape');
+          // MOVE is done and nothing is selected, so no Esc here: with nothing to cancel it would close the column.
+          const idle = await state();
+          assert(!idle.activeCommand && idle.selectionIds.length === 0 && (await panel.isVisible()), 'Start idle with the column open');
           await ctx.submitCli(page, 'O');
           await waitRaf(page);
           assert((await panel.getAttribute('data-academy-cmd')) === 'OFFSET', 'Typed O must show OFFSET');
@@ -304,10 +356,15 @@ export default {
           assert((await panel.count()) === 0, 'Esc inside the panel must close it');
           const focus = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
           assert(focus === 'cli-input', `Focus must return to the command line (got ${focus})`);
-          await clickRibbonTool(page, /^Line$/i);
-          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          assert((await state()).activeCommand?.name === 'LINE', 'Esc in the panel must not cancel LINE');
           await page.keyboard.press('Escape');
-          return 'Esc closes, focus returns, next command shows it again';
+          await waitRaf(page);
+          await clickRibbonTool(page, /^Line$/i);
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'After closing, the next command must not bring the column back by itself');
+          await page.keyboard.press('Escape');
+          await openFromRibbon();
+          return 'Esc closes and turns Academy off, focus returns, LINE keeps running; View → Academy opens it again';
         });
 
         await ctx.recordStep('Academy Mode', 'Ribbon > View > Academy', `Turn off (${viewport.width})`, async () => {

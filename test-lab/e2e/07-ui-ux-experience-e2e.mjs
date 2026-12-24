@@ -5,6 +5,7 @@ import {
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
+  submitCliAllowPreview,
   waitForDesk2dReady,
   worldToPagePoint,
 } from '../harness/browser.mjs';
@@ -502,7 +503,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       // accessible close button aria-label, and Escape close across all real CAD dialogs (derived from SUITE07_MODAL_CLI_COMMANDS!)
       const testedModals = [];
       for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
-        await submitCli(page, cmd);
+        await submitCliAllowPreview(page, cmd);
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const box = await page.evaluate(() => {
@@ -637,7 +638,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await submitCli(page, 'PROPERTIES');
       await page.waitForSelector('.cad-dock-panel', { timeout: 4000 });
       // JSRUN opens the docked Script Console (never a modal that covers the result): fits, labelled, Esc closes it.
-      await submitCli(page, 'JSRUN');
+      await submitCliAllowPreview(page, 'JSRUN');
       await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
       const dock = await page.evaluate(() => {
         const el = document.querySelector('[data-testid="script-console"]');
@@ -771,8 +772,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.keyboard.press('Control+8');
       await page.waitForSelector('[data-tool-panel="calc"]', { timeout: 3000 });
       assert(/Calc/i.test(await page.locator('[data-tool-panel="calc"]').innerText()), 'Ctrl+8 on canvas did not open QuickCalc panel');
-      await page.keyboard.press('Escape'); // 1st Esc moves focus from expression input to panel
-      await page.keyboard.press('Escape'); // 2nd Esc closes panel
+      await page.keyboard.press('Escape'); // One Esc in the expression field closes QuickCalc (it keeps its entries)
       await page.waitForFunction(() => !document.querySelector('[data-tool-panel="calc"]'), null, { timeout: 3000 });
 
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
@@ -863,7 +863,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
-        await submitCli(page, 'CAM');
+        await submitCliAllowPreview(page, 'CAM');
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         // Trigger camMsg by clicking Kerf/Export button or check V4StudioDialog header + accent button/status
         await page.locator('.modal-card button', { hasText: /Apply Kerf/i }).first().click();
@@ -2275,7 +2275,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.locator('[data-testid="settings-preview-features-toggle"]').check();
           await page.locator('.modal-footer .btn-primary').click();
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-          await submitCli(page, 'JSRUN');
+          await submitCliAllowPreview(page, 'JSRUN');
           await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
           await page.waitForTimeout(300);
           assert(await page.locator('[data-testid="script-ai"]').count() === 0, 'Browser edition shows AI script help');
@@ -2440,8 +2440,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             return out;
           }, { label, probes });
 
-          // A command without a guide of its own: the docked panel shows its neutral note (the Esc above, with nothing
-          // to cancel, closed the panel; the next command opens it again).
+          // The Esc above, with nothing to cancel, closed the panel and turned Academy Mode off (User Test R2-S2:
+          // ✕, Esc and View → Academy share one state). Typing ACADEMY turns it on again.
+          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc with nothing to cancel did not close the panel`);
+          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
+          await submitCli(page, 'ACADEMY');
+          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          // A command without a guide of its own: the docked panel shows its neutral note.
           await submitCli(page, 'ID');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
@@ -2472,9 +2477,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
           if (s.activeCommand?.name !== 'LINE') failures.push(`${theme}: Esc in the panel cancelled LINE`);
 
-          // Folded tab: one labelled button with aria-expanded=false.
+          // Folded tab: one labelled button with aria-expanded=false. Esc closed the panel and turned the mode off.
           await page.keyboard.press('Escape');
-          await submitCli(page, 'LINE');
+          await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-collapse').click();
           const tab = page.getByTestId('academy-expand');
@@ -2512,7 +2517,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               code.toUpperCase(),
               { timeout: 5000 },
             );
-            await submitCli(page, 'GCODEOUT');
+            await submitCliAllowPreview(page, 'GCODEOUT');
             const select = page.locator('section[aria-labelledby="cam-step-3"] select').first();
             await select.waitFor({ timeout: 8000 });
             await select.scrollIntoViewIfNeeded();
@@ -2568,7 +2573,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               code.toUpperCase(),
               { timeout: 5000 },
             );
-            await submitCli(page, 'GCODEOUT');
+            await submitCliAllowPreview(page, 'GCODEOUT');
             const card = page.locator('section[aria-labelledby="cam-step-4"]');
             await card.locator('select').first().waitFor({ timeout: 8000 });
             await card.locator('details > summary').click();

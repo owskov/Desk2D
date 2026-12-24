@@ -1,4 +1,5 @@
 import { type AppLanguage, trUi } from './i18n';
+import { isCommandVisibleInUi } from './featureRegistry';
 
 /**
  * Complete AutoCAD-compatible 2D Command Registry & Aliases
@@ -89,7 +90,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIMBASELINE', aliases: ['DBA'], label: 'Baseline Dim', category: 'annotate', description: 'Chain stacked baseline dimension from last dimension' },
   { name: 'CENTERMARK', aliases: ['CM'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
   { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add bisector centerline between two lines' },
-  { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add center marks and a pitch circle to a pattern of holes in one step' },
+  { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step' },
   { name: 'LEADER', aliases: ['LE', 'MLEADER'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
   { name: 'FIND', aliases: ['REPLACE'], label: 'Find & Replace', category: 'annotate', description: 'Search and replace text across annotations, tables, and dimensions' },
 
@@ -375,13 +376,29 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
 ];
 
-const ALIAS_MAP = new Map<string, string>();
-for (const cmd of COMMAND_CATALOG) {
-  ALIAS_MAP.set(cmd.name.toUpperCase(), cmd.name);
-  for (const a of cmd.aliases) {
-    ALIAS_MAP.set(a.toUpperCase(), cmd.name);
+/**
+ * Name/alias → command. When a Core command and a Preview command share a name or alias, Core wins, in any catalog
+ * order, so turning Preview on or off never changes what a Core shortcut opens.
+ */
+export function buildCommandAliasMap(
+  catalog: readonly Pick<CommandMeta, 'name' | 'aliases'>[],
+  isCore: (name: string) => boolean,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  const put = (token: string, name: string) => {
+    const key = token.toUpperCase();
+    const prev = map.get(key);
+    if (prev && prev !== name && isCore(prev) && !isCore(name)) return;
+    map.set(key, name);
+  };
+  for (const cmd of catalog) {
+    put(cmd.name, cmd.name);
+    for (const a of cmd.aliases) put(a, cmd.name);
   }
+  return map;
 }
+
+const ALIAS_MAP = buildCommandAliasMap(COMMAND_CATALOG, (name) => isCommandVisibleInUi(name, false));
 
 export function resolveCommandName(input: string, customAliases?: Record<string, string>): string | null {
   const raw = input.trim().toUpperCase();

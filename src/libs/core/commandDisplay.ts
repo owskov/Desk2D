@@ -12,6 +12,7 @@ import { historyRestLine, openedDetails } from './historyRestText';
 import { catalogPrompt } from './commandPromptText';
 import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
+import { previewGateHistoryLine } from './previewGate';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -381,6 +382,10 @@ const messages = new Map([
   ['POLYGON: Click the center, enter coordinates or choose Edge [E].', 'POLYGON: Klik på centrum, angiv koordinater eller vælg kant [E].'],
   ['PLINE: Place at least 3 points to close the polyline.', 'PLINE: Sæt mindst 3 punkter for at lukke polylinjen.'],
   ['PLINE: Click a point or enter coordinates, e.g. 10,20.', 'PLINE: Klik på et punkt eller skriv koordinater, fx 10,20.'],
+  ['PLINE: Line mode is already on. Type C to close.', 'PLINE: Linjetilstand er allerede valgt. Skriv C for at lukke.'],
+  ['PLINE: Line mode is already on. Click the next point.', 'PLINE: Linjetilstand er allerede valgt. Klik på næste punkt.'],
+  ['PLINE: Arc mode is already on. Type L for lines or C to close.', 'PLINE: Buetilstand er allerede valgt. Skriv L for linjer eller C for at lukke.'],
+  ['PLINE: Arc mode is already on. Type L for lines.', 'PLINE: Buetilstand er allerede valgt. Skriv L for linjer.'],
   ['All polyline segments already undone.', 'Alle polylinjens segmenter er allerede fortrudt.'],
   ['POLYGON: Edge length must be > 0.', 'POLYGON: Kantens længde skal være større end 0.'],
   ['Radius must be > 0.', 'Radius skal være større end 0.'],
@@ -747,6 +752,8 @@ function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | 
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const previewGate = previewGateHistoryLine(line, lang);
+  if (previewGate) return previewGate;
   // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.
   // Danish keeps its reviewed wording from danishHistoryLine where that already covers the line.
   const written = lang === 'da' ? null : writtenHistoryLine(line, lang);

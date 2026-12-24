@@ -36,6 +36,7 @@ import {
   serializeProject,
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
+import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
 import {
@@ -1349,6 +1350,10 @@ export async function executeAgentTool(
           assertOutputExtensionMatchesFormat(outPath, format);
         }
         const returnInline = args.returnInline === true || !outPath;
+        // bank-f-054: never ask; keep writing the whole drawing and say that a laser would cut the nested parts twice.
+        const nestWarning = format !== 'f2d' && format !== 'pdf' && inspectNestExport(session.doc).doubled
+          ? NEST_EXPORT_AGENT_WARNING : '';
+        const withNestWarning = (summary: string) => (nestWarning ? `${summary} ${nestWarning}` : summary);
 
         if (format === 'f2d' || format === 'dxf' || format === 'svg') {
           let text: string;
@@ -1383,12 +1388,13 @@ export async function executeAgentTool(
           return {
             ok: true,
             mutated: false,
-            summary: savedPath
+            summary: withNestWarning(savedPath
               ? `Exported ${format.toUpperCase()} (${bytesWritten} bytes) to "${savedPath}".`
-              : `Exported ${format.toUpperCase()} inline (${bytesWritten} bytes).`,
+              : `Exported ${format.toUpperCase()} inline (${bytesWritten} bytes).`),
             data: {
               format,
               bytes: bytesWritten,
+              ...(nestWarning ? { warnings: [nestWarning] } : {}),
               ...(savedPath ? { path: savedPath } : {}),
               ...(returnInline ? { content: text, encoding: 'utf8' } : {}),
             },
@@ -1433,12 +1439,13 @@ export async function executeAgentTool(
         return {
           ok: true,
           mutated: false,
-          summary: savedPath
+          summary: withNestWarning(savedPath
             ? `Exported ${format.toUpperCase()} (${bytesWritten} bytes) to "${savedPath}".`
-            : `Exported ${format.toUpperCase()} inline as base64 (${bytesWritten} bytes).`,
+            : `Exported ${format.toUpperCase()} inline as base64 (${bytesWritten} bytes).`),
           data: {
             format,
             bytes: bytesWritten,
+            ...(nestWarning ? { warnings: [nestWarning] } : {}),
             ...(savedPath ? { path: savedPath } : {}),
             ...(returnInline ? { content: bytesToBase64(bytes), encoding: 'base64' } : {}),
           },

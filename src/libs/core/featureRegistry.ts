@@ -543,6 +543,22 @@ export function isCommandInPreview(
   return !isFeatureGraduated(getFeatureForCommand(commandName), policy);
 }
 
+/**
+ * The single Command Line check for Preview commands: returns the Preview group that keeps `commandName` from starting
+ * while Preview is off, or `null` when it may run. It follows the registry, so a command (or an alias resolving to it)
+ * is held back only while its group has not graduated; commands that are not in the registry stay Core.
+ * Scripts, LISP and MCP do not use it and keep running every command (docs/FEATURE_GRADUATION.md §1.3).
+ */
+export function getPreviewGateForCommand(
+  commandName: string,
+  showPreviewFeatures: boolean,
+  policy: FeatureGraduationPolicy = FEATURE_GRADUATION_POLICY,
+): FeatureGroupSpec | null {
+  if (showPreviewFeatures) return null;
+  const spec = getFeatureForCommand(commandName);
+  return isFeatureGraduated(spec, policy) ? null : spec;
+}
+
 export const RIBBON_TAB_ORDER: readonly RibbonTabId[] = [
   'home',
   'insert',

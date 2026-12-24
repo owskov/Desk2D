@@ -19,6 +19,7 @@ import {
 } from '@export/hiddenDwgSave';
 import { exportTemplateDwt } from '@export/templateIO';
 import { inspectDxfExport } from '@dxf/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
 import { PdfExportButton } from './PdfExportButton';
@@ -118,6 +119,11 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [includePdf, setIncludePdf] = useState(false);
   const [includeF2dt, setIncludeF2dt] = useState(true);
   const [includeDxf, setIncludeDxf] = useState(true);
+  // After NEST the drawing holds originals + packed copies (or sheet frames): DWG + DXF offers the sheets only, as the
+  // ribbon export does, and starts on it (User Test R2b B-1). The drawing itself is never changed.
+  const nestInfo = inspectNestExport(doc);
+  const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
+  const nestText = nestInfo.ask ? nestExportQuestionText(nestInfo, uiLang) : undefined;
   const [result, setResult] = useState<{ mode: PackageMode; rows: ResultRow[]; notes: string[]; savedToFile?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -285,11 +291,14 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
               ? prepareVisibleOnlyDwgDoc(doc)
               : doc;
         const omittedCount = hiddenDwgMode === 'visible-only' ? hiddenCount : 0;
-        const out = exportDwgExchange({ ...effectiveDoc, name: base }, { includeDxf });
-        save(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${base}.dwg`);
-        const rows: ResultRow[] = [{ name: `${base}.dwg`, detail: `${formatBytes(out.dwgBytes.length)} · ${describeDwgVersion(out.dwgVersion)}` }];
+        const sheetsOnly = nestInfo.ask && nestSheetsOnly;
+        const outBase = sheetsOnly ? `${base}_sheets` : base;
+        const exportDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...effectiveDoc, name: outBase }, '') : { ...effectiveDoc, name: base };
+        const out = exportDwgExchange(exportDoc, { includeDxf });
+        save(new Blob([out.dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }), `${outBase}.dwg`);
+        const rows: ResultRow[] = [{ name: `${outBase}.dwg`, detail: `${formatBytes(out.dwgBytes.length)} · ${describeDwgVersion(out.dwgVersion)}` }];
         if (out.dxfText) {
-          const dxfName = `${base}_${out.dxfVersion}.dxf`;
+          const dxfName = `${outBase}_${out.dxfVersion}.dxf`;
           save(new Blob([out.dxfText], { type: 'application/dxf' }), dxfName);
           rows.push({ name: dxfName, detail: `${formatBytes(out.dxfText.length)} · DXF ${out.dxfVersion} — R2000 ${t('and newer', 'og nyere')}` });
         }
@@ -307,10 +316,12 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         });
         onLog([
           historyLine('DWGOUTMODERN: Saved "{name}.dwg" ({version}){dxf}{omitted}.', {
-            name: base, version: out.dwgVersion ?? 'DWG',
-            dxf: out.dxfText ? historyPart(' + "{name}_{version}.dxf"', { name: base, version: out.dxfVersion ?? '' }) : '',
+            name: outBase, version: out.dwgVersion ?? 'DWG',
+            dxf: out.dxfText ? historyPart(' + "{name}_{version}.dxf"', { name: outBase, version: out.dxfVersion ?? '' }) : '',
             omitted: omittedCount > 0 ? historyCount(omittedCount, ' — omitted 1 hidden object', ' — omitted {count} hidden objects') : '',
           }),
+          ...(sheetsOnly ? [nestSheetsExportedLog(`${outBase}.dwg`, nestInfo, uiLang)] : []),
+          ...(nestInfo.doubled && !sheetsOnly ? [`DWG + DXF: ${nestExportWarning(uiLang)}`] : []),
           ...(out.dxfText && dxfArrayNotice ? [dxfArrayNotice] : []),
         ]);
       }
@@ -411,6 +422,20 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                 <input type="checkbox" checked={includeDxf} onChange={(e) => setIncludeDxf(e.target.checked)} />
                 {t('Also save DXF (AC1015 — R2000 and newer)', 'Gem også DXF (AC1015 — R2000 og nyere)')}
               </label>
+              {nestText && (
+                <div className="file-action-notice warning" role="group" data-testid="package-nest-choice" style={{ marginTop: 6, marginBottom: 0 }}>
+                  <div>{nestText.message}</div>
+                  <label className="check-inline">
+                    <input type="radio" name="package-nest" data-testid="package-nest-sheets" checked={nestSheetsOnly} onChange={() => setNestSheetsOnly(true)} />
+                    {nestText.sheets}
+                  </label>
+                  <label className="check-inline">
+                    <input type="radio" name="package-nest" data-testid="package-nest-whole" checked={!nestSheetsOnly} onChange={() => setNestSheetsOnly(false)} />
+                    {nestText.whole}
+                  </label>
+                  {nestSheetsOnly && <div className="prop-hint">{nestText.detail}</div>}
+                </div>
+              )}
               {dxfArrayNotice && (
                 <div className="file-action-notice warning" role="note" data-testid="package-dxf-array-notice" style={{ marginTop: 6, marginBottom: 0 }}>
                   {dxfArrayNotice}

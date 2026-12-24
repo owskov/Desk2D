@@ -2727,6 +2727,32 @@ export function isPickingRotationReference(state: ActiveCommandState | null | un
   return state?.name === 'ROTATE' && (state.mode === 'REF_BASE' || state.mode === 'REF_SECOND');
 }
 
+/** ROTATE step that takes a target angle in degrees (plain, Copy or a new reference direction). */
+export function isRotateAngleStep(state: ActiveCommandState | null | undefined): boolean {
+  return state?.name === 'ROTATE' && state.step === 1 && !state.pointModifier &&
+    (!state.mode || state.mode === 'REF_NEW');
+}
+
+/** SCALE by dragging: distance from the base point / 100. Shared by the preview, the cursor readout and the click. */
+export function scaleFactorFromDrag(center: Point2D, cursor: Point2D): number {
+  return Math.max(0.01, dist(center, cursor) / 100);
+}
+
+/**
+ * What a number typed in the field at the cursor means when it is not a distance along the cursor direction.
+ * These steps get the bare number, exactly as the command line does. ROTATE has its own angle editor.
+ */
+export type CursorValueKind = 'factor' | 'angle' | 'width' | 'count';
+export function cursorValueKind(state: ActiveCommandState | null | undefined): CursorValueKind | null {
+  if (!state || state.pointModifier) return null;
+  if (state.name === 'SCALE' && state.step === 1 && !state.mode && state.points.length === 1) return 'factor';
+  if (state.name === 'RECTANG' && state.mode === 'WAIT_R') return 'angle';
+  if (state.name === 'MLINE' && state.mode === 'WAIT_W') return 'width';
+  if (state.name === 'SLOT' && (state.mode === 'WAIT_W' || state.mode === 'WAIT_W_ARC')) return 'width';
+  if (state.name === 'SPIRAL' && state.mode === 'TURNS') return 'count';
+  return null;
+}
+
 function rotateTarget(state: ActiveCommandState, angle: number, precision?: number): CommandActionResult {
   // Only round the readout. Reference picks must never replace the rotation pivot.
   const label = precision === undefined ? angle : Number(angle.toFixed(precision)) % 360;
@@ -4199,7 +4225,7 @@ export function handleCommandPoint(
       const factor =
         state.mode === 'REF_NEW' && (state.numbers?.[0] ?? 0) > 1e-6
           ? Math.max(0.001, dist(center, worldPt) / state.numbers![0])
-          : Math.max(0.01, dist(center, worldPt) / 100);
+          : scaleFactorFromDrag(center, worldPt);
       const ids = new Set(state.entityIds ?? []);
       const isCopy = state.pendingText === 'COPY';
       return {
@@ -6633,6 +6659,16 @@ function handleCommandInputInner(
     const verts = state.polyVerts ?? [];
     if (verts.length && ['A', 'ARC', 'L', 'LINE'].includes(upper)) {
       const mode = upper.startsWith('A') ? 'arc' : 'line';
+      // Asking for the mode PLINE is already in changes nothing: say so and name the key that does something.
+      if (mode === (state.mode === 'arc' ? 'arc' : 'line')) {
+        const close = verts.length >= 3;
+        return {
+          nextState: state,
+          logs: [mode === 'arc'
+            ? (close ? 'PLINE: Arc mode is already on. Type L for lines or C to close.' : 'PLINE: Arc mode is already on. Type L for lines.')
+            : (close ? 'PLINE: Line mode is already on. Type C to close.' : 'PLINE: Line mode is already on. Click the next point.')],
+        };
+      }
       return { nextState: { ...state, mode, ...polylineGuidance(verts.length, mode) } };
     }
     if (upper === 'U') {
@@ -7955,6 +7991,8 @@ export function computeCommandPreview(
   doc: CadDocument,
   /** Zoom of the view the cursor is in (split viewports): pick-box sized previews match the click there */
   viewZoom?: number,
+  /** A value typed at the cursor that the preview must show instead of the cursor's own value. */
+  typed?: { scaleFactor?: number },
 ): CommandPreview {
   if (!state || (state.name === 'ROTATE' && state.mode === 'REF_BASE')) {
     return { entities: [], rubberBands: [] };
@@ -8189,10 +8227,16 @@ export function computeCommandPreview(
 
     case 'SCALE':
       if (state.points.length === 1 && state.entityIds) {
-        const f = Math.max(0.05, dist(state.points[0], cursor) / 100);
+        // Same factor as the click or Enter in this step. Picking the reference length scales nothing yet.
+        const ref = state.numbers?.[0] ?? 0;
+        const f = state.mode === 'REF_BASE' ? null
+          : state.mode === 'REF_NEW' && ref > 1e-6 ? Math.max(0.001, dist(state.points[0], cursor) / ref)
+          : typed?.scaleFactor ?? scaleFactorFromDrag(state.points[0], cursor);
         const ids = new Set(state.entityIds);
-        for (const e of doc.entities) {
-          if (ids.has(e.id)) entities.push(scaleEntity(e, state.points[0], f));
+        if (f !== null) {
+          for (const e of doc.entities) {
+            if (ids.has(e.id)) entities.push(scaleEntity(e, state.points[0], f));
+          }
         }
         rubberBands.push({ p1: state.points[0], p2: cursor });
       }
