@@ -2805,9 +2805,489 @@ body {
 }
 
 .modal-card.modal-help {
-  width: 880px;
+  width: 1180px;
   max-width: 95vw;
-  max-height: 90vh;
+  max-height: 92vh;
+}
+/* F1 Help · Buttons & functions: the list ordered as the Ribbon, the answer card with a Ribbon map beside it. */
+.help-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.help-fn-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 14px;
+  align-items: start;
+}
+.help-fn-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.help-fn-aside {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  max-height: calc(92vh - 230px);
+  overflow-y: auto;
+  outline: none;
+}
+.help-fn-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.help-fn-section-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-main);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--border);
+}
+.help-fn-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 6px;
+}
+.help-fn-list.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.help-fn-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-chrome);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.help-fn-row:hover {
+  border-color: var(--border-bright);
+  background: var(--bg-hover);
+}
+.help-fn-row.selected {
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+.help-fn-row:focus-visible,
+.help-rel-button:focus-visible,
+.help-card-show:focus-visible,
+.help-where-link:focus-visible,
+.help-fold > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.help-fn-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.help-fn-name {
+  font-size: 12px;
+  font-weight: 600;
+}
+.help-fn-desc {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.35;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.help-fn-path,
+.help-path {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.help-path-last {
+  font-weight: 700;
+  color: var(--text-main);
+}
+.help-path-sep {
+  color: var(--text-muted);
+}
+/* The button exactly as it looks, but inert. */
+.help-face {
+  flex: none;
+  pointer-events: none;
+  cursor: default;
+}
+.help-face.cad-tool-btn,
+.help-face.qat-btn,
+.help-face.st-btn {
+  border-color: var(--border-bright);
+  background: var(--bg-panel);
+}
+.help-face.cad-tool-btn.compact {
+  min-width: 0;
+  margin-top: 1px;
+}
+.help-face.cad-tool-btn.large {
+  min-width: 50px;
+}
+.help-face.qat-btn {
+  margin-top: 1px;
+}
+.help-face.st-btn {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 1px;
+}
+.help-face-menu {
+  display: inline-flex;
+  align-items: center;
+  max-width: 150px;
+  min-height: 20px;
+  padding: 1px 7px;
+  border: 1px solid var(--border-bright);
+  border-radius: 3px;
+  background: var(--bg-panel);
+  font-size: 10.5px;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.help-face-cmd {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 6px;
+  border: 1px dashed var(--border-bright);
+  border-radius: 3px;
+  font-size: 10.5px;
+}
+.help-face-cmd code {
+  font-family: var(--font-mono);
+  color: var(--green);
+}
+.help-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg-chrome);
+}
+.help-card-badge {
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-on-strong);
+  background: var(--accent-strong);
+  padding: 1px 7px;
+  border-radius: 4px;
+}
+.help-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.help-card-title h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.help-card-title p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+.help-card-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: var(--bg-active);
+}
+.help-card-where .help-path {
+  font-size: 12.5px;
+  color: var(--text-main);
+}
+.help-card-where-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.help-card-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-dim);
+}
+.help-card-preview {
+  color: var(--amber);
+}
+.help-card-also ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+.help-card-also li {
+  font-size: 10.5px;
+}
+.help-card-typed {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+.help-card-typed code {
+  font-family: var(--font-mono);
+  color: var(--green);
+}
+.help-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.help-card-show {
+  padding: 5px 11px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: var(--accent-strong);
+  color: var(--text-on-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.help-card-show:hover {
+  filter: brightness(1.15);
+}
+.help-card-video {
+  margin-top: 0;
+}
+/* The small Ribbon map: tabs, then the groups of the tab with the button marked. */
+.help-map {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-topbar);
+}
+.help-map-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.help-map-tab {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px 3px 0 0;
+  color: var(--text-muted);
+  border: 1px solid transparent;
+}
+.help-map-tab.on {
+  color: var(--text-on-strong);
+  background: var(--accent-strong);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.help-map-tab.hidden {
+  border-style: dashed;
+  border-color: var(--border-bright);
+  opacity: 0.7;
+}
+.help-map-strip {
+  display: flex;
+  gap: 3px;
+  overflow: hidden;
+  padding: 3px;
+  border-radius: 3px;
+  background: var(--bg-chrome);
+}
+.help-map-group {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 2px 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+}
+.help-map-group.on {
+  /* The marked group keeps its whole name; the others share what is left and shorten theirs. */
+  flex: 0 0 auto;
+  max-width: 55%;
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+.help-map-btns {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(3, 5px);
+  gap: 2px;
+}
+.help-map-btn {
+  width: 7px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--border-bright);
+  opacity: 0.55;
+}
+.help-map-btn.large {
+  grid-row: span 3;
+  height: 19px;
+}
+.help-map-btn.on {
+  opacity: 1;
+  background: var(--amber);
+  box-shadow: 0 0 0 1px var(--amber);
+}
+.help-map-group:not(.on) .help-map-btns {
+  opacity: 0.6;
+}
+.help-map-gtitle {
+  max-width: 100%;
+  font-size: 8.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.help-map-group.on .help-map-gtitle {
+  color: var(--text-main);
+  font-weight: 700;
+}
+.help-map-title {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.help-map-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.help-map-file .help-map-items,
+.help-map-context .help-map-items {
+  flex-direction: column;
+}
+.help-map-item {
+  font-size: 9.5px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+.help-map-item.on {
+  color: var(--text-main);
+  border-color: var(--amber);
+  background: rgba(241, 196, 126, 0.18);
+  font-weight: 700;
+}
+.help-fold {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  background: var(--bg-panel);
+}
+.help-fold > summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.help-fold[open] > summary {
+  margin-bottom: 7px;
+}
+.help-fold .help-fn-list,
+.help-fold .help-article-list {
+  margin-top: 4px;
+}
+.help-rel-buttons {
+  align-items: stretch;
+}
+.help-rel-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-bright);
+  border-radius: 5px;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+.help-rel-button:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+.help-rel-button-text {
+  display: flex;
+  flex-direction: column;
+}
+.help-rel-button-name {
+  font-size: 11px;
+  font-weight: 600;
+}
+.help-where-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.help-where-link:hover .help-path {
+  text-decoration: underline;
+}
+/* »Show on the Ribbon«: the button lights up for a few seconds. */
+@keyframes helpRevealFlash {
+  0%, 100% { box-shadow: 0 0 0 2px var(--amber), 0 0 14px 3px rgba(241, 196, 126, 0.55); }
+  50% { box-shadow: 0 0 0 3px var(--amber), 0 0 22px 6px rgba(241, 196, 126, 0.8); }
+}
+.help-reveal-flash {
+  position: relative;
+  z-index: 5;
+  outline: 2px solid var(--amber) !important;
+  outline-offset: 1px;
+  animation: helpRevealFlash 0.9s ease-in-out 4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .help-reveal-flash {
+    animation: none;
+    box-shadow: 0 0 0 3px var(--amber);
+  }
+}
+@media (max-width: 1000px) {
+  .help-fn-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-fn-aside {
+    position: static;
+    order: -1;
+  }
 }
 .help-search-bar {
   padding: 10px 14px 8px;
