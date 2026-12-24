@@ -199,6 +199,74 @@ describe('SKETCHDIM keeps corners together', () => {
     expect(lineLen(edited.doc, 'b')).toBeCloseTo(40, 6);
   });
 
+  // User Test round 2 (skitsemaal-hjoerne-01): B1 a length tilted its edge, B2 a too-big polyline fillet was applied,
+  // B3 edges nobody dimensioned changed length without a word.
+  const midOf = (doc: CadDocument, id: string): Point2D => {
+    const l = get<'line'>(doc, id);
+    return { x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 };
+  };
+  const lengthOn = (doc: CadDocument, id: string, at: Point2D, value: string) =>
+    applySketchTarget(doc, { type: 'edge', edge: edgeOf(doc, id, at), orient: 'aligned' }, { x: at.x, y: at.y - 10 }, value, { dimId: 'dl', lang: 'en' });
+  const rectangle = () => docWith(L('a', [0, 0], [60, 0]), L('b', [60, 0], [60, 40]), L('c', [60, 40], [0, 40]), L('d', [0, 40], [0, 0]));
+
+  it('a length moves the edge it meets along without turning either one (no tilt, no swing)', () => {
+    const doc = docWith(L('a', [0, 0], [60, 0]), L('b', [60, 0], [60, 40]));
+    const res = lengthOn(doc, 'a', { x: 30, y: 0 }, '80');
+    expect(res.status).toBe('driving');
+    expect(near(get<'line'>(res.doc, 'a').p1, { x: 0, y: 0 })).toBe(true);
+    expect(near(get<'line'>(res.doc, 'a').p2, { x: 80, y: 0 })).toBe(true);
+    expect(near(get<'line'>(res.doc, 'b').p1, { x: 80, y: 0 })).toBe(true);
+    expect(near(get<'line'>(res.doc, 'b').p2, { x: 80, y: 40 })).toBe(true);
+    // Only the dimensioned edge changed length, so there is nothing to tell.
+    expect(res.message).toBeUndefined();
+  });
+
+  it('a length on a rectangle of loose lines keeps it a rectangle and says that the opposite side changed too', () => {
+    const doc = rectangle();
+    const res = lengthOn(doc, 'a', { x: 30, y: 0 }, '80');
+    expect(res.status).toBe('driving');
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((id) => get<'line'>(res.doc, id));
+    expect([a.p1, a.p2, b.p2, c.p2].every((p, k) => near(p, [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 40 }, { x: 0, y: 40 }][k]))).toBe(true);
+    expect(cornersHold(doc, res.doc)).toBe(true);
+    expect(near(d.p1, { x: 0, y: 40 }) && near(d.p2, { x: 0, y: 0 })).toBe(true);
+    expect(res.message).toMatch(/edges you did not dimension changed length too.*Ctrl\+Z/);
+  });
+
+  it('a length on a polyline edge keeps the polyline square', () => {
+    const doc = docWith(P('pl', [[0, 0], [60, 0], [60, 40]]));
+    const res = lengthOn(doc, 'pl', { x: 30, y: 0 }, '80');
+    expect(res.status).toBe('driving');
+    const v = get<'polyline'>(res.doc, 'pl').vertices;
+    expect(near(v[0], { x: 0, y: 0 }) && near(v[1], { x: 80, y: 0 }) && near(v[2], { x: 80, y: 40 })).toBe(true);
+  });
+
+  it('a radius that no longer fits a polyline fillet changes nothing and says what to do', () => {
+    const doc = docWith(P('pl', [[0, 0], [30, 0, Math.tan(Math.PI / 8)], [40, 10], [40, 30]]));
+    const round = sketchRoundOf(get<'polyline'>(doc, 'pl'), { x: 37.07, y: 2.93 }) as SketchRound;
+    expect(round).toMatchObject({ i: 1, j: 2 });
+    const res = applySketchTarget(doc, { type: 'round', round, radial: 'radius' }, { x: 40, y: 0 }, '100', { dimId: 'dr', lang: 'en' });
+    expect(res.status).toBe('failed');
+    expect(res.doc).toBe(doc);
+    expect(res.message).toMatch(/no longer fits between its lines/);
+    // A radius that fits still works.
+    expect(applySketchTarget(doc, { type: 'round', round, radial: 'radius' }, { x: 40, y: 0 }, '20', { dimId: 'dr' }).status).toBe('driving');
+  });
+
+  it('a second angle that a closed outline can only meet by changing other edges says so', () => {
+    const doc = rectangle();
+    const first = applySketchTarget(doc, angleTarget(doc, 'a', { x: 30, y: 0 }, 'b', { x: 60, y: 20 }, { x: 55, y: 5 }), { x: 55, y: 5 }, '100', { dimId: 'd1', lang: 'en' });
+    expect(first.status).toBe('driving');
+    expect(first.message).toBeUndefined();
+    const placed = first.doc;
+    const corner2 = get<'line'>(placed, 'b').p2;
+    const inside = { x: corner2.x - 5, y: corner2.y - 5 };
+    const t2 = angleTarget(placed, 'b', midOf(placed, 'b'), 'c', midOf(placed, 'c'), inside);
+    const second = applySketchTarget(placed, t2, inside, '75', { dimId: 'd2', lang: 'en' });
+    expect(second.status).toBe('driving');
+    expect(cornersHold(placed, second.doc)).toBe(true);
+    expect(second.message).toMatch(/edges you did not dimension changed length too/);
+  });
+
   it('is one Undo step in the command, and saves and reopens as the same drawing', () => {
     const doc = corner();
     const pick = startCommand('SKETCHDIM', doc, new Set()).nextState!;

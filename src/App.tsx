@@ -8373,7 +8373,7 @@ export const App: React.FC = () => {
             true,
             { skipConstraintSolve: true },
           );
-          appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`]);
+          appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`, ...(tried.message ? [tried.message] : [])]);
           setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
           return true;
         }
@@ -8406,6 +8406,7 @@ export const App: React.FC = () => {
       const made = sketchDimensionConstraint(trial.doc, dimId);
       appendLogs([
         paramMsg('sdMadeDriving', { what: made ? constraintKindName(made.kind, uiLang) : '', v: expr }, uiLang),
+        ...(trial.message ? [trial.message] : []),
       ]);
       return true;
     },

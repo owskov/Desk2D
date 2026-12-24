@@ -8,8 +8,10 @@
  *  - finds the ends that meet (line ends, arc ends, polyline vertices; the touching network, capped),
  *  - joins them with ordinary Join points rules, which stay in the drawing so later edits keep the corner,
  *  - for the solve only, keeps a tangent join tangent and, when a radius changes, keeps the neighbouring straight edges
- *    on their lines (their far ends stay, their near ends follow the arc, as a fillet with a new radius),
- * and afterwards `cornersHold` checks that every end that met before still meets.
+ *    on their lines (their far ends stay, their near ends follow the arc, as a fillet with a new radius), and when a
+ *    length changes, keeps every straight edge of the sketch in its direction (edges move, they do not turn),
+ * and afterwards `cornersHold` checks that every end that met before still meets, and `otherEdgesStretched` tells
+ * whether an edge nobody dimensioned had to change length (the user is told).
  */
 import type { Point2D } from '@geom/index';
 import { arcEndpoints } from '../geom/index';
@@ -199,6 +201,59 @@ export interface CornerSolvePlan {
   seed?: Map<string, CadEntity>;
   /** The new radius does not fit between the arc's lines (nothing should change). */
   tooBig?: boolean;
+  /** Straight edges whose length the rule itself changes (the measured edge, a fillet's lines): `id` or `id:segment`. */
+  ownEdges: Set<string>;
+}
+
+/** Where the line through `p1`,`p2` crosses the line through `q1`,`q2` (null when they are parallel). */
+function crossing(p1: Point2D, p2: Point2D, q1: Point2D, q2: Point2D): Point2D | null {
+  const da = { x: p2.x - p1.x, y: p2.y - p1.y };
+  const db = { x: q2.x - q1.x, y: q2.y - q1.y };
+  const cr = da.x * db.y - da.y * db.x;
+  if (Math.abs(cr) <= 1e-9 * Math.hypot(da.x, da.y) * Math.hypot(db.x, db.y)) return null;
+  const t = ((q1.x - p1.x) * db.y - (q1.y - p1.y) * db.x) / cr;
+  return { x: p1.x + da.x * t, y: p1.y + da.y * t };
+}
+
+/** `p`, scaled about `origin` by `k`, would lie past `far` (seen from `near`): a fillet end beyond its edge's far end. */
+const pastFarEnd = (origin: Point2D, near: Point2D, far: Point2D, k: number) => {
+  const p = scaleAbout(origin, near, k);
+  return (far.x - near.x) * (far.x - p.x) + (far.y - near.y) * (far.y - p.y) <= 0;
+};
+
+/** Every straight edge of a line or polyline as `[key, i, j]` (`id` for a line, `id:segment` for a polyline edge). */
+function straightEdges(e: CadEntity): Array<[string, number, number, Point2D, Point2D]> {
+  if (e.type === 'line') return [[e.id, 0, 1, e.p1, e.p2]];
+  if (e.type !== 'polyline') return [];
+  const n = e.vertices.length;
+  const out: Array<[string, number, number, Point2D, Point2D]> = [];
+  for (let k = 0; k < (e.closed ? n : n - 1); k++) {
+    if (Math.abs(e.vertices[k].bulge ?? 0) > BULGE_EPS) continue;
+    const m = (k + 1) % n;
+    out.push([`${e.id}:${k}`, k, m, e.vertices[k], e.vertices[m]]);
+  }
+  return out;
+}
+
+/**
+ * True when solving changed the length of a straight edge in `scope` other than `ownEdges`: keeping the corners together
+ * cost an edge the user did not dimension (the user is told, so nothing changes silently).
+ */
+export function otherEdgesStretched(before: CadDocument, after: CadDocument, scope: ReadonlySet<string>, ownEdges: ReadonlySet<string>): boolean {
+  const afterById = new Map(after.entities.map((e) => [e.id, e]));
+  for (const e of before.entities) {
+    const now = scope.has(e.id) ? afterById.get(e.id) : undefined;
+    if (!now || now === e || now.type !== e.type) continue;
+    const was = straightEdges(e);
+    const is = new Map(straightEdges(now).map(([key, , , p, q]) => [key, Math.hypot(q.x - p.x, q.y - p.y)]));
+    for (const [key, , , p, q] of was) {
+      if (ownEdges.has(key)) continue;
+      const len = Math.hypot(q.x - p.x, q.y - p.y);
+      const next = is.get(key);
+      if (next !== undefined && Math.abs(next - len) > 1e-6 * Math.max(1, len)) return true;
+    }
+  }
+  return false;
 }
 
 /** The value a dimensional rule asks for (same precedence as the solver: expression, variable, stored value). */
@@ -241,12 +296,8 @@ function filletSeed(arc: ArcEntity, tangents: readonly TangentLine[], radius: nu
   let origin: Point2D | null = null;
   if (tangents.length === 2) {
     const [a, b] = tangents;
-    const da = { x: a.line.p2.x - a.line.p1.x, y: a.line.p2.y - a.line.p1.y };
-    const db = { x: b.line.p2.x - b.line.p1.x, y: b.line.p2.y - b.line.p1.y };
-    const cr = da.x * db.y - da.y * db.x;
-    if (Math.abs(cr) <= 1e-9 * Math.hypot(da.x, da.y) * Math.hypot(db.x, db.y)) return undefined;
-    const t = ((b.line.p1.x - a.line.p1.x) * db.y - (b.line.p1.y - a.line.p1.y) * db.x) / cr;
-    origin = { x: a.line.p1.x + da.x * t, y: a.line.p1.y + da.y * t };
+    origin = crossing(a.line.p1, a.line.p2, b.line.p1, b.line.p2);
+    if (!origin) return undefined;
   } else if (tangents.length === 1) {
     origin = at(tangents[0]);
   }
@@ -257,9 +308,9 @@ function filletSeed(arc: ArcEntity, tangents: readonly TangentLine[], radius: nu
     for (const t of tangents) {
       const near = at(t);
       const far = t.lineIndex === 0 ? t.line.p2 : t.line.p1;
-      const p = scaleAbout(origin, near, k);
       // The arc no longer fits: its new end would lie past the far end of the line.
-      if ((far.x - near.x) * (far.x - p.x) + (far.y - near.y) * (far.y - p.y) <= 0) return 'tooBig';
+      if (pastFarEnd(origin, near, far, k)) return 'tooBig';
+      const p = scaleAbout(origin, near, k);
       out.set(t.line.id, t.lineIndex === 0 ? { ...t.line, p1: p } : { ...t.line, p2: p });
     }
   }
@@ -278,7 +329,24 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
   let anchors: MinimalChangeAnchors | undefined;
   let seed: Map<string, CadEntity> | undefined;
   let tooBig = false;
-  if (c.kind === 'radius' || c.kind === 'diameter') {
+  const ownEdges = new Set<string>();
+  const measured = c.entityIds.length === 1 ? byId.get(c.entityIds[0]) : undefined;
+  if (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist') {
+    // A length moves the edges that meet it but never turns them: every straight edge of the sketch keeps its
+    // direction (the solver drops a "keep this length" that the new length makes impossible, e.g. the opposite side).
+    if (measured?.type === 'line') ownEdges.add(measured.id);
+    else if (measured?.type === 'polyline') {
+      const k = polylineSegmentStart(measured, c.pointIndices?.[0], c.pointIndices?.[1]);
+      if (k >= 0) ownEdges.add(`${measured.id}:${k}`);
+    }
+    for (const id of new Set([...c.entityIds, ...ids])) {
+      const e = byId.get(id);
+      if (!e || fixed.has(id)) continue;
+      for (const [, i, j, p, q] of straightEdges(e)) {
+        if (Math.hypot(q.x - p.x, q.y - p.y) > 1e-9) temporary.push(keepDirection(id, i, j, p, q));
+      }
+    }
+  } else if (c.kind === 'radius' || c.kind === 'diameter') {
     // A new radius next to straight edges works like a new fillet: the edges stay on their lines, their far ends stay
     // and their near ends follow the arc (their length changes because the radius does).
     const round = byId.get(c.entityIds[0]);
@@ -314,6 +382,15 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
         if (before || following) temporary.push(keepDirection(round.id, start, end, v[start], v[end]));
         if (before && following) {
           // Edges on both sides: both stay on their lines with their far vertices in place (a fillet with a new radius).
+          // As for loose lines, a radius whose arc would run past an edge's far vertex does not fit.
+          const corner = crossing(v[prev], v[start], v[end], v[after]);
+          const b = v[start].bulge ?? 0;
+          const chord = Math.hypot(v[end].x - v[start].x, v[end].y - v[start].y);
+          const r0 = Math.abs(b) > BULGE_EPS ? (chord * (1 + b * b)) / (4 * Math.abs(b)) : 0;
+          if (corner && r0 > 0 && target !== undefined) {
+            const k = (c.kind === 'diameter' ? target / 2 : target) / r0;
+            if (pastFarEnd(corner, v[start], v[prev], k) || pastFarEnd(corner, v[end], v[after], k)) tooBig = true;
+          }
           temporary.push(keepDirection(round.id, prev, start, v[prev], v[start]));
           temporary.push(keepDirection(round.id, next, after, v[next], v[after]));
           points.push({ entityId: round.id, index: prev }, { entityId: round.id, index: after });
@@ -325,8 +402,9 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
       }
     }
     if (points.length) anchors = { entityIds: [], points, freeLengths };
+    for (const key of freeLengths) ownEdges.add(key);
   }
-  return { joins, temporary, scope: new Set([...c.entityIds, ...ids]), anchors, seed, ...(tooBig ? { tooBig } : {}) };
+  return { joins, temporary, scope: new Set([...c.entityIds, ...ids]), anchors, seed, ...(tooBig ? { tooBig } : {}), ownEdges };
 }
 
 /**
