@@ -9379,5 +9379,9 @@
   "No PDF was added to the package.": "未向压缩包添加 PDF。",
   "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "此图纸上没有可打印的内容：所有对象都位于关闭了打印的图层（例如 DEFPOINTS）、隐藏或冻结的图层上，或者对象本身已隐藏。请在图层中为包含图形的图层开启打印并显示该图层。全部显示可恢复隐藏的对象。",
   "Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "所选图形中没有可打印的内容：所有对象都位于关闭了打印的图层（例如 DEFPOINTS）、隐藏或冻结的图层上，或者对象本身已隐藏。请在图层中为包含图形的图层开启打印并显示该图层。全部显示可恢复隐藏的对象。",
-  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "按 {scale} 出图时图形需要 {need} mm，但图纸上只有 {free} mm 的空间。按此比例，图形没有任何部分落在图纸上，页面将是空白的。"
+  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "按 {scale} 出图时图形需要 {need} mm，但图纸上只有 {free} mm 的空间。按此比例，图形没有任何部分落在图纸上，页面将是空白的。",
+  "1 outline is drawn twice on top of itself, so it would be cut twice. Run step 1 (Geometry Doctor) to remove the duplicate.": "有 1 个轮廓在原位重复绘制了两次，会被切割两次。请运行第 1 步（几何诊断）删除重复项。",
+  "{v0} outlines are drawn twice on top of themselves, so they would be cut twice. Run step 1 (Geometry Doctor) to remove the duplicates.": "有 {v0} 个轮廓在原位重复绘制了两次，会被切割两次。请运行第 1 步（几何诊断）删除重复项。",
+  "Holes and open paths are cut to the same depth as the parts: {v0} {v1}. A hole or engraving that must stop part way (e.g. a hinge cup) would be cut through. Put it on its own layer and turn that layer off for this file. Then turn it on, select only it, and export it as a separate file with its own depth.": "孔和开放路径的切割深度与零件相同：{v0} {v1}。需要在中途停止的孔或雕刻（例如铰链杯孔）会被切穿。请把它放在单独的图层上，并在此文件中关闭该图层。然后重新打开该图层，只选中它，并以其自身的深度导出为单独的文件。",
+  "Show them on the canvas": "在画布上显示"
 }

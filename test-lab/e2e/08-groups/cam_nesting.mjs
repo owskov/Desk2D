@@ -803,6 +803,66 @@ export default {
         return 'One GRBL G83 hole has one visible bore marker. Simulate and Export both label the G41 programmed contour.';
       });
 
+      // 9e. gns-cam-laser-01: one cut depth for the whole job — a Ø35 hinge cup in an 18 mm board is cut through, so the
+      //     Studio says so and the cup can be cut alone with its own depth; an outline drawn twice is flagged and shown.
+      await recordStep('CNC / CAM Studio', 'Ribbon > Output > CNC / CAM (board + Ø35 cup, duplicate panel)', 'Same-depth warning, cup cut alone at 13 mm, duplicate outline shown', async () => {
+        await startBlankViaRibbon(page);
+        await rect(0, 0, 400, 300);
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '50,50');
+        await submitCli(page, '17.5');
+        await waitNoCommand(page);
+        await zoomExtents();
+        await clearSelection();
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        const depthBox = page.getByRole('textbox', { name: /Cut depth/ });
+        await depthBox.fill('18.3');
+        const note = page.locator('[data-testid="cam-same-depth-note"]');
+        await note.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/same depth as the parts: 18\.3 mm.*hinge cup.*cut through.*own layer/.test(await note.innerText()), `same-depth warning unclear: ${await note.innerText()}`);
+        const zOf = (text) => text.split(String.fromCharCode(10)).map((l) => /^G[01] .*Z(-[0-9.]+)/.exec(l)).filter(Boolean).map((m) => Number(m[1]));
+        const [all] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        const allText = await readFile(await all.path(), 'utf8');
+        const cupBlock = allText.split('(Inner Cutout)')[1]?.split('; Path')[0] ?? '';
+        assert(Math.min(...zOf(cupBlock)) === -18.3, `the cup is not cut at the job depth (Z ${zOf(cupBlock).join(', ')})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // The cup alone: click its edge, open the Studio on the selection, give it its own depth
+        await clickWorld(67.5, 50);
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 1, 'cup not selected');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        assert(await page.locator('[data-testid="cam-scope-selection"]').isChecked(), 'selected cup is not the scope');
+        await depthBox.fill('13');
+        assert(/same depth as the parts: 13 mm/.test(await note.innerText()), 'warning does not follow the new depth');
+        const [cup] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
+        const cupText = await readFile(await cup.path(), 'utf8');
+        assert(Math.min(...zOf(cupText)) === -13 && !/Outer Profile/.test(cupText), `cup file is not the cup alone at Z-13 (Z ${[...new Set(zOf(cupText))].join(', ')})`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // A panel drawn twice on top of itself: flagged, shown on the canvas, gone after Delete
+        await rect(500, 0, 600, 60);
+        await rect(500, 0, 600, 60);
+        await clearSelection();
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        const dup = page.locator('[data-testid="cam-duplicate-warning"]');
+        await dup.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/1 outline is drawn twice.*cut twice.*Geometry Doctor/.test(await dup.innerText()), `duplicate warning unclear: ${await dup.innerText()}`);
+        await page.locator('[data-testid="cam-show-duplicates"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 1, 'Show them did not select exactly the repeat');
+        await page.keyboard.press('Delete');
+        await waitRaf(page);
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
+        assert((await dup.count()) === 0, 'duplicate warning stays after the repeat was deleted');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'board + Ø35 cup at 18.3 → warning names 18.3 mm and the hinge-cup case, cup cut at Z-18.3; cup alone at 13 → Z-13 only; panel drawn twice → warning, Show them selects 1, Delete clears it';
+      });
+
       // 10. GCODEOUT inch drawing → G20 + G2/G3 arcs; empty drawing → actionable message (no blind export)
       await recordStep('CNC / CAM Studio', 'Inch template → CNC / CAM', 'G20 inch + G2/G3 arcs + empty-drawing guidance', async () => {
         await page.locator('select[title="Open Sample Drawing or Blank Template"]').selectOption('blank-in');
