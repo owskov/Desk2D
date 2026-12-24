@@ -1072,26 +1072,81 @@ export function clipEntitiesToPolygon(
 /** Text height of an extra attribute whose ATTRIB had none (only for values set without a source record). */
 const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
 
+/** Key of the n-th (n ≥ 2) attribute with the same tag on one copy, in `InsertEntity.attributes`. */
+export function repeatedAttributeKey(tag: string, n: number): string {
+  return `${tag} (${n})`;
+}
+
+/** The key of each block field in `InsertEntity.attributes`: the tag, or `TAG (n)` for the n-th field with that tag. */
+export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
+  const seen = new Map<string, number>();
+  return (defs ?? []).map(def => {
+    const n = (seen.get(def.tag) ?? 0) + 1;
+    seen.set(def.tag, n);
+    return { key: n === 1 ? def.tag : repeatedAttributeKey(def.tag, n), def };
+  });
+}
+
+/** One attribute of a copy, as the drawing shows it. */
+export interface InsertAttributeSlot {
+  /** Key in `attributes` / `attributeOverrides` (the tag, or `TAG (2)` for a repeated tag). */
+  key: string;
+  /** Tag written to DXF/DWG. */
+  tag: string;
+  /** The block field, or a field made from the copy's own ATTRIB for an attribute without one. */
+  def: BlockAttributeDef;
+  /** The text the drawing shows. */
+  value: string;
+  /** The copy holds its own value (false: block default or constant). */
+  stored: boolean;
+  /** No field in the block. */
+  extra: boolean;
+  /** Constant field: the block's value on every copy, never one of its own. */
+  constant: boolean;
+  /** Drawn. False only for a leftover value of a removed field on a copy made in Desk2D, which is kept but not drawn. */
+  shown: boolean;
+}
+
 /**
- * The attributes an INSERT carries, in file order: the block's ATTDEFs, then every other tag the INSERT holds.
- * AutoCAD keeps an ATTRIB on existing copies when its field is removed from or renamed in the block (no ATTSYNC),
- * and writes a multi-line attribute in older formats under a new tag such as `NOTE_001`. Such an extra
- * attribute is described by its own ATTRIB values (`attributeOverrides`); the block definition is not changed.
+ * The attributes a copy carries, in file order: the block's fields, then every value without a field. The n-th field
+ * with the same tag uses the key `TAG (n)`. On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
+ * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
+ * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
+ * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
+ * opened copy. A block whose `attDefs` is an explicit empty list draws no attribute text at all (Split Parts strips
+ * block text this way).
  */
-export function insertAttributeDefs(insert: InsertEntity, blockDef: BlockDefinition | undefined): BlockAttributeDef[] {
+export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefinition | undefined): InsertAttributeSlot[] {
   const defs = blockDef?.attDefs ?? [];
   const values = insert.attributes;
-  if (!values) return defs;
-  const known = new Set(defs.map(d => d.tag));
-  const extra: BlockAttributeDef[] = [];
-  for (const tag of Object.keys(values)) {
-    if (known.has(tag)) continue;
-    const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, tag)
-      ? insert.attributeOverrides[tag]
-      : undefined;
-    extra.push({ tag, prompt: tag, defaultValue: '', position: { x: 0, y: 0 }, height: ov?.height ?? EXTRA_ATTRIBUTE_HEIGHT, rotation: 0 });
+  const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
+  const exact = insert.exactAttributes === true;
+  const out: InsertAttributeSlot[] = [];
+  const used = new Set<string>();
+  for (const { key, def } of attributeDefKeys(defs)) {
+    used.add(key);
+    const base = { key, tag: def.tag, def, extra: false, shown: true };
+    if (def.constant) out.push({ ...base, value: def.defaultValue, stored: false, constant: true });
+    else if (own(values, key)) out.push({ ...base, value: values![key], stored: true, constant: false });
+    else if (!exact) out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
   }
-  return extra.length > 0 ? [...defs, ...extra] : defs;
+  if (!values || (blockDef?.attDefs && blockDef.attDefs.length === 0)) return out;
+  for (const key of Object.keys(values)) {
+    if (used.has(key)) continue;
+    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : key;
+    const ov = own(insert.attributeOverrides, key) ? insert.attributeOverrides![key] : undefined;
+    out.push({
+      key,
+      tag,
+      def: { tag: key, prompt: tag, defaultValue: '', position: { x: 0, y: 0 }, height: ov?.height ?? EXTRA_ATTRIBUTE_HEIGHT, rotation: 0 },
+      value: values[key],
+      stored: true,
+      extra: true,
+      constant: false,
+      shown: exact,
+    });
+  }
+  return out;
 }
 
 /**
@@ -1099,18 +1154,14 @@ export function insertAttributeDefs(insert: InsertEntity, blockDef: BlockDefinit
  * writers put the lines on one line, separated by spaces, and the save says so.
  */
 export function hasMultilineAttributeValue(insert: InsertEntity, blockDef: BlockDefinition | undefined): boolean {
-  for (const def of insertAttributeDefs(insert, blockDef)) {
-    const v = insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag) ? insert.attributes[def.tag] : def.defaultValue;
-    if (typeof v === 'string' && /[\r\n]/.test(v)) return true;
-  }
-  return false;
+  return insertAttributeSlots(insert, blockDef).some(s => !s.constant && /[\r\n]/.test(s.value));
 }
 
 /**
- * Render each `BlockAttributeDef` + `InsertEntity` value into positioned, rotated,
+ * Render each attribute slot of an `InsertEntity` (see insertAttributeSlots) into positioned, rotated,
  * and scaled world-space `TextEntity` objects (handling mirrored, negative-scale,
- * flipped, and arbitrarily nested inserts via exact 2×3 affine composition).
- * `includeExtraAttributes` adds the copy's attributes that have no field in the block (see insertAttributeDefs);
+ * flipped, and arbitrarily nested inserts via exact 2×3 affine composition). Text ids are `${insert.id}_att_${key}`.
+ * `includeExtraAttributes` also adds the values that are kept but not drawn (see `InsertAttributeSlot.shown`);
  * the DXF and DWG writers use it so those values are saved.
  */
 export function resolveBlockAttributeTexts(
@@ -1119,8 +1170,8 @@ export function resolveBlockAttributeTexts(
   parentMatrix?: Matrix2D,
   options?: { includeExtraAttributes?: boolean },
 ): TextEntity[] {
-  const attDefs = options?.includeExtraAttributes ? insertAttributeDefs(insert, blockDef) : blockDef.attDefs ?? [];
-  if (attDefs.length === 0) return [];
+  const slots = insertAttributeSlots(insert, blockDef).filter(s => s.shown || options?.includeExtraAttributes);
+  if (slots.length === 0) return [];
 
   const dyn = insert.dynamicValues ?? {};
   const extraRot = dyn.extraRotation ?? 0;
@@ -1133,15 +1184,11 @@ export function resolveBlockAttributeTexts(
   const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
 
   const out: TextEntity[] = [];
-  for (const def of attDefs) {
+  for (const { key, def, value: rawVal } of slots) {
     const ov =
-      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, def.tag)
-        ? insert.attributeOverrides[def.tag]
+      insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, key)
+        ? insert.attributeOverrides[key]
         : undefined;
-    const rawVal =
-      insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag)
-        ? insert.attributes[def.tag]
-        : def.defaultValue;
 
     const isInvisible = ov?.invisible ?? def.invisible ?? false;
     const worldPos = ov?.position ? (parentMatrix ? matApply(parentMatrix, ov.position) : ov.position) : matApply(m, def.position);
@@ -1173,7 +1220,7 @@ export function resolveBlockAttributeTexts(
     for (let li = 0; li < lines.length; li++) {
       const linePos = li === 0 ? worldPos : polarPoint(worldPos, li * lineStep, downAngle);
       out.push({
-        id: li === 0 ? `${insert.id}_att_${def.tag}` : `${insert.id}_att_${def.tag}_L${li}`,
+        id: li === 0 ? `${insert.id}_att_${key}` : `${insert.id}_att_${key}_L${li}`,
         type: 'text',
         layer: ov?.layer ?? def.layer ?? insert.layer ?? '0',
         color: ov?.color ?? def.color ?? insert.color,

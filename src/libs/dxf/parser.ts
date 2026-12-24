@@ -58,6 +58,7 @@ import {
   PAPER_SIZES_MM,
   PaperSizeName,
   PaperViewport,
+  repeatedAttributeKey,
   TextStyle,
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
@@ -2591,10 +2592,13 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       continue;
     }
     if (ent.type === 'insert') {
+      // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
+      ent.exactAttributes = true;
       // Consume any following ATTRIB records up to SEQEND and bind values + per-ATTRIB overrides!
       const hasFollow = body.some((p) => p.code === 66 && parseInt(p.value, 10) === 1);
       if (hasFollow || (i < pairs.length && pairs[i].code === 0 && pairs[i].value.toUpperCase() === 'ATTRIB')) {
         const attrs: Record<string, string> = {};
+        const attrTags: Record<string, string> = {};
         const overrides: NonNullable<typeof ent.attributeOverrides> = {};
         while (i < pairs.length && pairs[i].code === 0) {
           const subType = pairs[i].value.toUpperCase();
@@ -2656,7 +2660,11 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             else if (p.code === 230) aFlipOcs = (parseFloat(p.value) || 1) < -0.5;
           }
           if (tag && tag !== '__proto__' && tag !== 'constructor' && tag !== 'prototype') {
-            attrs[tag] = val;
+            // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
+            let key = tag;
+            for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+            if (key !== tag) attrTags[key] = tag;
+            attrs[key] = val;
             const ov: NonNullable<typeof ent.attributeOverrides>[string] = {};
             if ((aFlags & 1) !== 0) ov.invisible = true;
             const align: 'left' | 'center' | 'right' =
@@ -2689,12 +2697,13 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             if (aObl !== undefined) ov.obliqueDeg = aObl;
             if (aLayer) ov.layer = aLayer;
             if (aTrueCol !== undefined || aAci !== undefined) ov.color = parseColor(aAci, aTrueCol);
-            if (Object.keys(ov).length > 0) overrides[tag] = ov;
+            if (Object.keys(ov).length > 0) overrides[key] = ov;
           }
         }
         if (Object.keys(attrs).length > 0) {
           ent.attributes = attrs;
         }
+        if (Object.keys(attrTags).length > 0) ent.attributeTags = attrTags;
         if (Object.keys(overrides).length > 0) {
           ent.attributeOverrides = overrides;
         }
@@ -2945,6 +2954,7 @@ function collectDxfBlockAttDefs(
         const finalX = vShift !== 0 ? wx - Math.sin(rotRad) * vShift : wx;
         const finalY = vShift !== 0 ? rawY + Math.cos(rotRad) * vShift : rawY;
         const invisible = (attFlags & 1) !== 0;
+        const constant = (attFlags & 2) !== 0;
         const attColor = aTrueCol !== undefined || aAci !== undefined ? parseColor(aAci, aTrueCol) : undefined;
         attDefs.push({
           tag,
@@ -2955,6 +2965,7 @@ function collectDxfBlockAttDefs(
           rotation: rotRad,
           ...(align !== 'left' ? { align } : {}),
           ...(invisible ? { invisible: true } : {}),
+          ...(constant ? { constant: true } : {}),
           ...(aStyle ? { styleName: aStyle } : {}),
           ...(aWf !== undefined && Math.abs(aWf - 1) > 1e-9 ? { widthFactor: aWf } : {}),
           ...(aObl !== undefined && Math.abs(aObl) > 1e-4 ? { obliqueDeg: aObl } : {}),

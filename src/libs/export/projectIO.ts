@@ -562,6 +562,9 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.rotation) &&
         (e.attributes === undefined ||
           (isPlainObject(e.attributes) && Object.values(e.attributes).every((v) => typeof v === 'string'))) &&
+        (e.attributeTags === undefined ||
+          (isPlainObject(e.attributeTags) && Object.values(e.attributeTags).every((v) => typeof v === 'string'))) &&
+        (e.exactAttributes === undefined || typeof e.exactAttributes === 'boolean') &&
         (e.attributeOverrides === undefined ||
           (isPlainObject(e.attributeOverrides) &&
             Object.values(e.attributeOverrides).every(
@@ -753,6 +756,7 @@ function isValidBlockAttDef(ad: unknown): boolean {
     (ad.rotation === undefined || isFiniteNum(ad.rotation)) &&
     (ad.align === undefined || ad.align === 'left' || ad.align === 'center' || ad.align === 'right') &&
     (ad.invisible === undefined || typeof ad.invisible === 'boolean') &&
+    (ad.constant === undefined || typeof ad.constant === 'boolean') &&
     (ad.layer === undefined || typeof ad.layer === 'string') &&
     (ad.styleName === undefined || typeof ad.styleName === 'string') &&
     (ad.widthFactor === undefined || (isFiniteNum(ad.widthFactor) && ad.widthFactor > 0)) &&

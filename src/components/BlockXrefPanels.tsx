@@ -78,6 +78,21 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     return plan[0]?.outdatedInsertIds.length ?? 0;
   }, [doc, insert.blockName, onSyncBlock]);
 
+  if (rows.length === 0 && (doc.blocks[insert.blockName]?.attDefs?.length ?? 0) > 0) {
+    // An opened copy without values for the block's fields shows no text, as in the file.
+    return (
+      <div className="attr-values-editor" data-testid="attr-values-editor">
+        <p className="prop-hint" data-testid="attr-values-none-on-copy">{tr("This copy has no values for the block's fields, so it shows none.")}</p>
+        {onSyncBlock && outdatedCount > 0 && (
+          <button type="button" className="mini-btn" data-testid="attr-sync-block-btn" disabled={disabled} onClick={() => onSyncBlock(insert.blockName)}
+            title={tr("Give every copy of this block the same fields as the block definition (ATTSYNC)")}>
+            {outdatedCount === 1 ? 'Sync 1 copy' : `Sync ${outdatedCount} copies`} {tr("of \"")}{insert.blockName}"
+          </button>
+        )}
+      </div>
+    );
+  }
+
   if (rows.length === 0) {
     return (
       <p className="prop-hint" data-testid="attr-values-empty">
@@ -104,16 +119,19 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     <div className="attr-values-editor" data-testid="attr-values-editor">
       {rows.map((r, idx) => (
         <div className="prop-row" key={r.tag}>
-          <label htmlFor={`attv-${insert.id}-${r.tag}`} title={r.prompt || r.tag}>
+          <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.tag}>
             {r.tag}
             {r.invisible ? ' (hidden)' : ''}
+            {r.extra ? tr(" (no field in block)") : ''}
+            {r.constant ? tr(" (constant)") : ''}
           </label>
           <input
-            id={`attv-${insert.id}-${r.tag}`}
+            id={`attv-${insert.id}-${idx}`}
             // The dialog focuses this on open and selects it, so typing "4" replaces the "?" default directly.
             data-autofocus={idx === 0 && autoFocus ? 'select' : undefined}
             type="text"
-            disabled={disabled}
+            disabled={disabled || r.constant}
+            title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
             data-testid={`attr-value-${r.tag}`}
             placeholder={r.prompt || r.defaultValue}
             value={drafts[r.tag] ?? r.value}

@@ -692,7 +692,19 @@ export interface InsertEntity extends BaseEntity {
   scaleX: number;
   scaleY: number;
   rotation: number; // radians CCW
+  /**
+   * Attribute values by key. The key is the tag, except for a second (third, ...) attribute with the same tag on one
+   * copy: it gets the key `TAG (2)` (see `attributeTags`).
+   */
   attributes?: Record<string, string>;
+  /** The tag written to DXF/DWG for a key that is not the tag itself (a repeated tag on one copy). */
+  attributeTags?: Record<string, string>;
+  /**
+   * Set by DXF/DWG import: the copy carries exactly the attributes in `attributes`, as AutoCAD does. A block field
+   * without a value then shows no text and is not saved, and an attribute without a field in the block is shown.
+   * Without it (older .f2d files, copies made in Desk2D) a missing field shows and saves its default value.
+   */
+  exactAttributes?: boolean;
   /** Dynamic block parameter overrides */
   dynamicValues?: {
     stretchX?: number;
@@ -911,6 +923,8 @@ export interface BlockAttributeDef {
   /** Multiline attribute support (FR-027) */
   multiline?: boolean;
   width?: number;
+  /** DXF/DWG group 70 bit 2: constant. Every copy shows `defaultValue`; copies carry no value of their own. */
+  constant?: boolean;
 }
 
 export interface DynamicBlockParam {

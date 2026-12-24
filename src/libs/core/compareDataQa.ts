@@ -9,7 +9,8 @@ import { mmPerUnit } from './v4SymbolLibrary';
 import type { Point2D } from '@geom/index';
 import type { CadDocument, CadEntity, TableEntity } from './types';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
-import { createId, entityBBox, getEntityMetrics } from './entityOps';
+import { attributeDefKeys, createId, entityBBox, getEntityMetrics } from './entityOps';
+import { getInsertAttributeRows } from './blockOps';
 import { getLayerMap, isEntityLocked, isEntityVisible } from './colors';
 import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEntities } from './v4ModifyOps';
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
@@ -557,8 +558,8 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   const addTag = (t: string) => { if (!tagSeen.has(t)) { tagSeen.add(t); attrTags.push(t); } };
   for (const e of kept) {
     if (e.type !== 'insert') continue;
-    for (const def of doc.blocks[e.blockName]?.attDefs ?? []) addTag(def.tag);
-    for (const t of Object.keys(e.attributes ?? {})) addTag(t);
+    for (const { key } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) addTag(key);
+    for (const row of getInsertAttributeRows(e, doc)) addTag(row.tag);
   }
 
   interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; isBlock: boolean }
@@ -566,16 +567,11 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   for (const e of kept) {
     const isBlock = e.type === 'insert';
     const name = isBlock ? e.blockName : friendlyEntityTypeName(e.type);
-    // Effective values: a tag left at the block's default counts as that default (same item → same row).
+    // Effective values: the values the drawing shows. A tag left at the block's default counts as that default (same
+    // item → same row); a deliberately blank value stays blank (blank ≠ "use the default").
     const attrs: Record<string, string> = {};
     if (isBlock) {
-      for (const def of doc.blocks[e.blockName]?.attDefs ?? []) if (def.defaultValue) attrs[def.tag] = def.defaultValue;
-      // A value typed on the insert wins — also a deliberately blank one (blank ≠ "use the default").
-      for (const [k, v] of Object.entries(e.attributes ?? {})) {
-        if (v === undefined) continue;
-        if (v === '') delete attrs[k];
-        else attrs[k] = v;
-      }
+      for (const row of getInsertAttributeRows(e, doc)) if (row.value !== '') attrs[row.tag] = row.value;
     }
     const text = 'text' in e && typeof e.text === 'string' ? e.text : '';
     let key: string;
@@ -589,7 +585,7 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
       groups.set(key, g);
     }
     if (groupBy === 'block') {
-      if (e.type === 'insert') for (const def of doc.blocks[e.blockName]?.attDefs ?? []) if (!(def.tag in attrs)) attrs[def.tag] = '';
+      if (e.type === 'insert') for (const { key } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) if (!(key in attrs)) attrs[key] = '';
       for (const [k, v] of Object.entries(attrs)) {
         const set = g.attrValues.get(k) ?? new Set<string>();
         set.add(v);
