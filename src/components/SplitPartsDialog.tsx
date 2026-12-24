@@ -73,6 +73,7 @@ import {
 import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { commandHistoryLine } from '@core/commandDisplay';
+import { nestSplitPartsNotice, nestSplitPartsScope } from '@cam/nestExport';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface SplitPartsDialogProps {
@@ -429,13 +430,17 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     [activeSourceId, externalDocs],
   );
   const workingDoc = activeExtDoc ? activeExtDoc.doc : doc;
+  // bank-f-054 rest: after NEST the whole drawing holds every part twice (originals + packed copies) and the sheet
+  // frames: leave those out, so each part becomes one file and is cut once. Without a nest nothing changes.
+  const nestScope = useMemo(() => (activeExtDoc ? undefined : nestSplitPartsScope(doc)), [activeExtDoc, doc]);
+  const nestScoped = Boolean(nestScope) && !(activeSourceId === 'active-selection' && selectedIds.size > 0);
   const scopedEntityIds = useMemo(() => {
     if (activeExtDoc) return undefined;
     if (activeSourceId === 'active-selection' && selectedIds.size > 0) {
       return [...selectedIds, ...gapLines.filter((g) => g.continues.some((id) => selectedIds.has(id))).map((g) => g.id)];
     }
-    return undefined;
-  }, [activeExtDoc, activeSourceId, gapLines, selectedIds]);
+    return nestScope;
+  }, [activeExtDoc, activeSourceId, gapLines, selectedIds, nestScope]);
 
   const allProfiles = useMemo(
     () => [...BUILTIN_SPLIT_PROFILES, ...customProfiles],
@@ -2208,7 +2213,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             <div className="split-source-chips">
               <button
@@ -2251,6 +2256,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </span>
               ))}
             </div>
+            {nestScoped && (
+              <div className="split-notice" role="note" data-testid="split-nest-scope">
+                <span>{nestSplitPartsNotice(uiLang)}</span>
+              </div>
+            )}
             {analysis.skippedLooseGeoCount > 0 && (
               <div className="split-notice warn">
                 <span>

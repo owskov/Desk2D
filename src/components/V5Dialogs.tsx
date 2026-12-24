@@ -1033,7 +1033,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   try {
                     const source = sheetSetForDownload('pdf');
                     if (!source) return;
-                    const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA });
+                    const pdf = publishSheetSetToPdf(source, { includeLayers: ssmOcg, pdfA: ssmPdfA, lang: uiLang });
                     onDownloadBlob(`${sheetSetPdfBase}.pdf`, pdf, 'application/pdf');
                     setStatusMsg(
                       trFmt(ssmOcg
