@@ -762,8 +762,8 @@
       ],
       "steps": [
         "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster schat op basis van de namen welke tekening ouder is (pas dit zo nodig aan). Rood = verwijderd, groen = toegevoegd, blauw = verplaatst, geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over).",
-        "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt.",
-        "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps.",
+        "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt. Blokken in andere blokken worden ook geteld: een rij toont bijv. \"KRUK 4 (1 in de tekening, 3 in andere blokken)\", en Selecteren kiest de losse kopieën en de blokken die de rest bevatten.",
+        "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps. \"Blokken in andere blokken meetellen\" staat standaard aan: een blok dat andere bevat (bijv. een kookeiland) houdt een eigen rij, en elk blok daarin wordt één keer in een eigen rij geteld, zodat niets dubbel wordt geteld. Zet het uit om alleen de blokken te tonen die direct in de tekening staan. Tellen, de onderdelenlijst, de tabel en de CSV geven dezelfde aantallen. Objecten op verborgen of bevroren lagen worden niet geteld, ook niet in blokken, tenzij je \"Objecten op verborgen lagen opnemen\" aanvinkt.",
         "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan). Geopend vanuit het PDF-venster noemt de controle het punt om na te kijken en biedt ‹ Terug naar het PDF-venster met je keuzes bewaard.",
         "Beeld › Revisielaag: een rode opmerkingenlaag boven op de tekening; de tekening zelf verandert nooit. Extra › Delen voor controle slaat een offline HTML-pagina op voor je klant; het door hen opgeslagen .json-bestand komt via Opmerkingen importeren terug als een nieuwe (inactieve) beoordelingslaag."
       ]
@@ -1645,6 +1645,28 @@
         "escape",
         "stoppen",
         "wissen"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in een zijpaneel)",
+      "action": "Dat paneel sluiten (QuickCalc, Lagen, Eigenschappen); een lopende opdracht gaat door",
+      "context": "Panelen",
+      "keywords": [
+        "sluiten",
+        "paneel",
+        "escape",
+        "quickcalc",
+        "lagen",
+        "eigenschappen"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Eigenschappen tonen / verbergen",
+      "context": "Panelen",
+      "keywords": [
+        "eigenschappen",
+        "paneel",
+        "properties"
       ]
     },
     "Enter / Space": {
