@@ -97,9 +97,10 @@ export const POWER_EDIT_PICK_SPECS: Readonly<Record<string, PickSpec>> = {
   // Objects pinned by a Fix constraint are never scaled (the app restores them), so they are not offered either.
   CALIBRATE: { noun: 'objects to scale', skipWhy: 'on a locked layer or held by a Fix constraint', filter: (e, d) => unlocked(e, d) && !isFixConstrained(e, d), allowAll: true },
   ISOPROJECT: { noun: 'objects to project', filter: (e, d) => isEntityVisible(e, d) },
+  // Hidden polylines (HIDEOBJECTS, layer off or frozen) are never simplified, also not by "Whole drawing" (as OVERKILL).
   SIMPLIFYCURVES: {
     noun: 'imported polylines to clean up',
-    filter: (e, d) => e.type === 'polyline' && unlocked(e, d),
+    filter: (e, d) => e.type === 'polyline' && unlocked(e, d) && isEntityVisible(e, d),
     allowAll: true,
   },
 };

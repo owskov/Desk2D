@@ -1412,7 +1412,8 @@ class R2000Builder {
       lineweight: -1,
       ltscale: 1,
     });
-    const tag = encodeText((ad.tag || 'TAG').replace(/\s+/g, '_'));
+    // DWG stores a tag as any string, so a name with a space (from a DXF made by another program) is kept as it is.
+    const tag = encodeText(ad.tag || 'TAG');
     return {
       k: 'attdef',
       sty,
@@ -1953,7 +1954,7 @@ class R2000Builder {
       const st = this.styleDef(t.styleName);
       attribs.push({
         sty: this.styOf(t),
-        tag: encodeText((tag || 'TAG').replace(/\s+/g, '_')),
+        tag: encodeText(tag || 'TAG'),
         flags: (ov?.invisible ?? ad.invisible) ? 1 : 0,
         t: {
           p: t.position,

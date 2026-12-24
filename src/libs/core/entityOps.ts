@@ -1072,24 +1072,123 @@ export function clipEntitiesToPolygon(
 /** Text height of an extra attribute whose ATTRIB had none (only for values set without a source record). */
 const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
 
-/** Key of the n-th (n ≥ 2) attribute with the same tag on one copy, in `InsertEntity.attributes`. */
-export function repeatedAttributeKey(tag: string, n: number): string {
-  return `${tag} (${n})`;
+/**
+ * Separates the tag from the number in the key of a repeated field. A control character, so no field name from a
+ * drawing can look like a key (a tag such as `POS (2)` is just a tag). A tag that holds it gets a number too.
+ */
+const ATTRIBUTE_KEY_MARK = '\u0001';
+
+/**
+ * Key of the n-th attribute with the tag `tag` on one copy, in `InsertEntity.attributes`: the tag itself for the first,
+ * `TAG␁n` for the n-th (n ≥ 2). It depends only on the tag and n, and two different fields never share a key.
+ */
+export function attributeKey(tag: string, n: number): string {
+  return n === 1 && !tag.includes(ATTRIBUTE_KEY_MARK) ? tag : `${tag}${ATTRIBUTE_KEY_MARK}${n}`;
 }
 
-/** The key of each block field in `InsertEntity.attributes`: the tag, or `TAG (n)` for the n-th field with that tag. */
+/** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
+export function attributeKeyTag(key: string): string {
+  const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
+  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+}
+
+/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
 export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
   const seen = new Map<string, number>();
   return (defs ?? []).map(def => {
     const n = (seen.get(def.tag) ?? 0) + 1;
     seen.set(def.tag, n);
-    return { key: n === 1 ? def.tag : repeatedAttributeKey(def.tag, n), def };
+    return { key: attributeKey(def.tag, n), def };
   });
+}
+
+/**
+ * Development builds after beta.38 keyed the n-th field with the same tag `TAG (n)` in .f2d files, which a real field
+ * name can equal.
+ * Give such a copy the keys of attributeKey. A key the DXF/DWG reader made is named in `attributeTags`; a value typed
+ * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
+ * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
+ */
+function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+  const values = ins.attributes;
+  if (!values) return ins;
+  const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
+  const tags = ins.attributeTags;
+  const defTags = new Set((defs ?? []).map(d => d.tag));
+  const oldDefKeys = new Map<string, { tag: string; n: number }>();
+  const count = new Map<string, number>();
+  for (const d of defs ?? []) {
+    const n = (count.get(d.tag) ?? 0) + 1;
+    count.set(d.tag, n);
+    if (n > 1 && !oldDefKeys.has(`${d.tag} (${n})`)) oldDefKeys.set(`${d.tag} (${n})`, { tag: d.tag, n });
+  }
+  const plan: Array<{ k: string; tag: string; key?: string }> = Object.keys(values).map(k => {
+    if (k.includes(ATTRIBUTE_KEY_MARK)) return { k, tag: own(tags, k) ? tags![k] : attributeKeyTag(k), key: k };
+    if (own(tags, k) && tags![k] !== k) return { k, tag: tags![k] };
+    const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
+    return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
+  });
+  if (plan.every(p => p.key === p.k)) return ins;
+  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+  const next = new Map<string, number>();
+  const renamed = plan.map(p => {
+    if (p.key) return { ...p, key: p.key };
+    let n = (next.get(p.tag) ?? 0) + 1;
+    while (used.has(attributeKey(p.tag, n))) n++;
+    next.set(p.tag, n);
+    const key = attributeKey(p.tag, n);
+    used.add(key);
+    return { ...p, key };
+  });
+  const attributes: Record<string, string> = {};
+  const attributeTags: Record<string, string> = {};
+  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+  for (const { k, tag, key } of renamed) {
+    attributes[key] = values[k];
+    if (key !== tag) attributeTags[key] = tag;
+    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  }
+  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+  const out: InsertEntity = { ...ins, attributes };
+  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+  else delete out.attributeTags;
+  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+  return out;
+}
+
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
+export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+  let changed = false;
+  const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
+    let any = false;
+    const out = ents.map(e => {
+      if (e.type !== 'insert' || !e.attributes) return e;
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      if (up !== e) any = true;
+      return up as T;
+    });
+    if (any) changed = true;
+    return any ? out : ents;
+  };
+  const entities = upgrade(doc.entities);
+  const layouts = doc.layouts.map(l => {
+    const paper = l.paperEntities ? upgrade(l.paperEntities) : undefined;
+    return paper && paper !== l.paperEntities ? { ...l, paperEntities: paper } : l;
+  });
+  const blocks = Object.fromEntries(
+    Object.entries(doc.blocks ?? {}).map(([name, b]) => {
+      const ents = Array.isArray(b?.entities) ? upgrade(b.entities) : b?.entities;
+      return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
+    }),
+  ) as CadDocument['blocks'];
+  return changed ? { ...doc, entities, layouts, blocks } : doc;
 }
 
 /** One attribute of a copy, as the drawing shows it. */
 export interface InsertAttributeSlot {
-  /** Key in `attributes` / `attributeOverrides` (the tag, or `TAG (2)` for a repeated tag). */
+  /** Key in `attributes` / `attributeOverrides` (see attributeKey). */
   key: string;
   /** Tag written to DXF/DWG. */
   tag: string;
@@ -1109,7 +1208,7 @@ export interface InsertAttributeSlot {
 
 /**
  * The attributes a copy carries, in file order: the block's fields, then every value without a field. The n-th field
- * with the same tag uses the key `TAG (n)`. On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
+ * with the same tag uses the key attributeKey(tag, n). On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
  * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
  * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
  * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
@@ -1134,7 +1233,7 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
   const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
-    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : key;
+    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : attributeKeyTag(key);
     const ov = own(insert.attributeOverrides, key) ? insert.attributeOverrides![key] : undefined;
     out.push({
       key,
