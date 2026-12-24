@@ -15,6 +15,7 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
+import { tableNameKey } from './tableNames';
 import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
@@ -1287,20 +1288,22 @@ export function renameAnonymousBlocks(
   const renamedMap: Record<string, string> = {};
   const nextBlocks: Record<string, BlockDefinition> = {};
   let counter = 1;
-  const existingNames = new Set(Object.keys(doc.blocks));
+  // Names are compared without regard to letter case, but the chosen name keeps the user's spelling.
+  const existingNames = new Set(Object.keys(doc.blocks).map(tableNameKey));
+  const taken = (n: string) => existingNames.has(tableNameKey(n));
 
   for (const [name, def] of Object.entries(doc.blocks)) {
     const wanted = customNames ? customNames[name] : undefined;
     if (name.startsWith('*') && (!customNames || wanted !== undefined)) {
-      const cleanWanted = (wanted ?? '').trim().toUpperCase().replace(/[<>/\\":;?*|=,]/g, '_');
+      const cleanWanted = (wanted ?? '').trim().replace(/[<>/\\":;?*|=,`]/g, '_');
       let candidate = cleanWanted || `${prefix}${counter++}`;
-      if (cleanWanted && existingNames.has(candidate)) {
+      if (cleanWanted && taken(candidate)) {
         let n = 2;
-        while (existingNames.has(`${cleanWanted}_${n}`)) n++;
+        while (taken(`${cleanWanted}_${n}`)) n++;
         candidate = `${cleanWanted}_${n}`;
       }
-      while (existingNames.has(candidate)) candidate = `${prefix}${counter++}`;
-      existingNames.add(candidate);
+      while (taken(candidate)) candidate = `${prefix}${counter++}`;
+      existingNames.add(tableNameKey(candidate));
       renamedMap[name] = candidate;
       nextBlocks[candidate] = { ...def, name: candidate };
     } else {

@@ -1,4 +1,4 @@
-import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, standardPaletteNote, wireLossNote } from './saveNotice';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote } from './saveNotice';
 import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
@@ -7,6 +7,7 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
+import { dimensionLinkLossNote } from './saveNotice';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -41,7 +42,10 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (hasMultilineAttributes(doc)) notices.push('Multi-line attribute values saved on one line');
   // Title-block fields other programs will not show as the user sees them, named per sheet and field.
   for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
-  if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
+  // XREFs are blocks on FILE$0$LAYER layers: Desk2D opens them again as XREFs, other programs show blocks.
+  if (report.xrefs) notices.push(xrefBlocksNote(report.xrefs));
+  // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
+  if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   // Groups are real DWG groups. Saved layer states are not written to DWG: they are named, so the user knows which.
   if (doc.traces?.length) notices.push('Drawing metadata omitted');
@@ -54,6 +58,8 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (lostWires) notices.push(wireLossNote(lostWires));
   const annotative = annotativeObjectCount(doc);
   if (annotative) notices.push(annotativeLossNote(annotative));
+  // Associative dimensions the file cannot link to their geometry become fixed dimensions (maal-kobling-dxf-dwg-01).
+  if (report.dimensionLinksLost) notices.push(dimensionLinkLossNote(report.dimensionLinksLost));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.

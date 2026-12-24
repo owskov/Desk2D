@@ -2132,7 +2132,11 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         const polarWas = await polar.evaluate((el) => el.classList.contains('on'));
         await polar.click();
         assert((await polar.evaluate((el) => el.classList.contains('on'))) !== polarWas, 'POLAR click did not toggle');
-        await polar.focus();
+        // Keyboard user: reach POLAR with the keys (after a mouse click, Enter belongs to the command line,
+        // lagpanel-fokus-01), then Enter toggles it.
+        await page.keyboard.press('Shift+Tab');
+        await page.keyboard.press('Tab');
+        assert(await polar.evaluate((el) => el === document.activeElement), 'Shift+Tab, Tab must come back to POLAR');
         await page.keyboard.press('Enter');
         assert((await polar.evaluate((el) => el.classList.contains('on'))) === polarWas, 'POLAR Enter did not toggle back');
         const langBtn = page.getByTestId('lang-toggle-btn');

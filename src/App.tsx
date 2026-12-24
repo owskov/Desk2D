@@ -180,6 +180,8 @@ import {
   readCommandCommaMode,
   withTypedCommaMode,
   writeCommandCommaMode,
+  setActiveInputUnits,
+  spaceSplitFraction,
   type CommaReading,
   type TypedCommaMode,
   readDefaultDrawingFormat,
@@ -260,6 +262,8 @@ import {
   readAcademyMode,
   writeAcademyMode,
   writeAcademyPanelCollapsed,
+  findTableName,
+  sameTableName,
   type HelpVideoTutorial,
   nothingToPrintLine,
   nothingToPrintText,
@@ -378,6 +382,7 @@ import {
   makeDimensionDriving,
   normalizeSketchExpression,
   trySketchDimensionValue,
+  updateRuleKeepingCorners,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchGripAnchor,
@@ -472,10 +477,12 @@ import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
+import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -1258,6 +1265,8 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', started, true);
     };
   }, [startupReady]);
+  // Mark panel buttons focused by a mouse click, so their keys go to the command line (see the key handler).
+  useEffect(() => installMouseFocusMarker(document), []);
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
@@ -1317,6 +1326,9 @@ export const App: React.FC = () => {
   // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
   const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
   const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
+  // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
+  // used as a second point.
+  const spaceWholeRef = useRef<{ text: string; command: string } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -1932,6 +1944,10 @@ export const App: React.FC = () => {
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
+  // Number fields, the field at the cursor and previews read 6-3/4 in the units of the drawing on screen.
+  useLayoutEffect(() => {
+    setActiveInputUnits(doc.settings.units);
+  }, [doc.settings.units]);
   // Live drawing for async handlers (a file can finish loading after the user switched space or edited).
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
@@ -4644,7 +4660,7 @@ export const App: React.FC = () => {
    */
   const askDwgLoss = useCallback((tabId: string, notices: readonly string[], foreign = '') => {
     if (askedDwgLoss.current.has(tabId)) return Promise.resolve('dwg' as const);
-    const q = dwgLossQuestion(notices, uiLang);
+    const q = dwgLossQuestionWithLinks(notices, uiLang);
     if (!q) return Promise.resolve('dwg' as const);
     // What the new DWG lacks from another program's original goes in the same question, never a second dialog.
     return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
@@ -4657,6 +4673,20 @@ export const App: React.FC = () => {
       if (choice !== 'cancel' && foreign) foreignDwgTold.current.add(tabId);
       return choice;
     });
+  }, [uiLang]);
+  /**
+   * Batch export to DWG asks the same question for all its drawings at once, before the archive is saved: what each
+   * file loses, and whether the .f2d files go in the ZIP too (dwg-xref-tab-01). Asked every time: it is a new archive.
+   */
+  const askDwgLossFiles = useCallback((files: readonly { fileName: string; notices: readonly string[] }[]) => {
+    const q = dwgLossQuestionFiles(files, uiLang);
+    if (!q) return Promise.resolve('dwg' as const);
+    return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
+      title: q.title, message: q.message, detail: q.detail,
+      confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
+      secondaryLabel: q.saveDwg, cancelLabel: q.cancel,
+      onConfirm: () => resolve('both'), onSecondary: () => resolve('dwg'), onCancel: () => resolve('cancel'),
+    }));
   }, [uiLang]);
   /** After the DWG save the user asked for: the .f2d copy, once the DWG save has finished. */
   const saveF2dAfter = useCallback((tabId: string) => {
@@ -5535,7 +5565,7 @@ export const App: React.FC = () => {
         }
       }
       try {
-        const result =
+        let result =
           format === 'pdf-merged'
             ? buildBatchPdfExport(sources, 'merged', { ...pdfConfig, archiveBaseName, lang: uiLang })
             : format === 'pdf-zip'
@@ -5546,6 +5576,16 @@ export const App: React.FC = () => {
                   archiveBaseName,
                   uiLang,
                 );
+        // What the DWG files lose is said before the archive is saved, with the choice to add the .f2d files.
+        if (format === 'dwg-zip') {
+          const choice = await askDwgLossFiles(result.files ?? []);
+          if (choice === 'cancel') {
+            appendLogs([`Save cancelled ("${result.fileName}").`]);
+            return true;
+          }
+          if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+          if (choice === 'both') result = buildBatchFormatZip(sources, 'dwg', archiveBaseName, uiLang, { alsoF2d: true });
+        }
         void downloadBlobWithUsage(
           new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }),
           result.fileName,
@@ -5574,7 +5614,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -7417,6 +7457,13 @@ export const App: React.FC = () => {
         appendLogs(['> PURGE', 'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.']);
         return;
       }
+      if (resolved === 'RENAME' && currentTab.beditSession) {
+        recordUsageFriction('command_rejected');
+        clearCliHint();
+        clearRibbonHighlight();
+        appendLogs(['> RENAME', 'RENAME: Save or close the Block Editor (BEDIT) first, then rename.']);
+        return;
+      }
       if (resolved === 'PURGE' && currentTab.beditSession) {
         recordUsageFriction('command_rejected');
         clearCliHint();
@@ -7703,9 +7750,23 @@ export const App: React.FC = () => {
   runCommandByNameRef.current = runCommandByName;
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
+  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
       const trimmed = rawInput.trim();
+      // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
+      // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
+      const lastInstant = placeInstantKeyRef.current;
+      if (
+        !trimmed &&
+        lastInstant?.inCli &&
+        performance.now() - lastInstant.at < 1000 &&
+        (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
+      ) {
+        placeInstantKeyRef.current = null;
+        return;
+      }
       if (activeCommand) {
         if (activeCommand.name === 'UNDO') {
           if (activeCommand.step === 0) {
@@ -8030,6 +8091,21 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
+      // "6 3/4" typed with a space: Space ended the input after 6, so 3/4 would be a second point. Refuse it and
+      // show how to write it (broek-indtastning-01).
+      const spaceWhole = spaceWholeRef.current;
+      spaceWholeRef.current = null;
+      if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
+        const split = spaceSplitFraction(spaceWhole.text, rawInput, doc.settings.units);
+        if (split) {
+          appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
+            { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
+          return;
+        }
+      }
+      if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
+        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name };
+      }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
@@ -8037,10 +8113,13 @@ export const App: React.FC = () => {
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
-    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings],
+    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
   );
   const handleTypedCanvasInput = useCallback(
-    (rawInput: string, inputMeta?: CommandPointMeta) => submitTypedInput(rawInput, inputMeta, true),
+    (rawInput: string, inputMeta?: CommandPointMeta) => {
+      spaceWholeRef.current = null;
+      submitTypedInput(rawInput, inputMeta, true);
+    },
     [submitTypedInput],
   );
   const handleCommaChoice = useCallback(
@@ -8061,6 +8140,7 @@ export const App: React.FC = () => {
 
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
+      spaceWholeRef.current = null;
       if (!activeCommand) return;
       if (activeCommand.name === 'UX_PICK') {
         if (activeCommand.mode === 'array-center') {
@@ -8355,6 +8435,43 @@ export const App: React.FC = () => {
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
         }
+      }
+      // A dimensional value uses the same corner plan as placing it (dc-maal-hjoerner-01): ends that meet keep meeting,
+      // and a value that would pull a corner apart or a radius that does not fit changes nothing and says why.
+      if (existing.category === 'dimensional') {
+        const kept = updateRuleKeepingCorners(doc, constraintId, patch, uiLang);
+        if (!kept.ok) {
+          appendLogs([`CONSTRAINT: ${kept.message}`]);
+          if (kept.reason === 'failed') {
+            const storedPatch: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(patch)) storedPatch[k] = v === undefined ? null : v;
+            const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch: storedPatch } }, kept.removableIds);
+            const cur = activeCommandRef.current;
+            if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
+          }
+          return kept.message;
+        }
+        commitDocChange(
+          (d) => {
+            if (d === doc) return kept.doc;
+            const again = updateRuleKeepingCorners(d, constraintId, patch, uiLang);
+            return again.ok ? again.doc : d;
+          },
+          true,
+          {
+            skipConstraintSolve: true,
+            onOutcome: (applied) => {
+              if (applied) {
+                appendLogs([
+                  `CONSTRAINT: ${paramMsg('valueUpdated', { what: kindLabel, v: patch.expression ?? patch.targetValue ?? '' }, uiLang)}`,
+                  ...(kept.note ? [kept.note] : []),
+                ]);
+              }
+            },
+          },
+        );
+        setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+        return true;
       }
       // Validate synchronously against current doc so solver conflicts immediately return `false` and keep the badge editor open!
       const prepare = (d: CadDocument, target: ParametricConstraint) => {
@@ -9795,8 +9912,6 @@ export const App: React.FC = () => {
   );
 
   const closeTabRef = useRef<(idx: number) => void>(() => {});
-  /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
 
   /** The Layers/Properties control the mouse pressed last: Esc on it cancels in the drawing, as in the Ribbon. */
   const sidePanelPointerControlRef = useRef<Element | null>(null);
@@ -9912,10 +10027,14 @@ export const App: React.FC = () => {
           // already makes the button :focus-visible.
           (!target.matches?.(':focus-visible') || target.hasAttribute('data-d2d-pointer-focus')),
       );
+      // A panel button or dropdown (Layers ☀/❄/🔒, a symbol tile, Properties, Academy …) focused by a mouse click: like
+      // the Ribbon, its keys belong to the command line, so LINE + Enter starts LINE and typed x,y answers the running
+      // command. A keyboard user who tabbed to the button keeps Enter and Space on it (lagpanel-fokus-01).
+      const onPointerFocusedCommandBtn = onPointerFocusedHeaderBtn || isMouseFocusedPanelControl(target);
       const onInteractiveControl =
         Boolean(
           target &&
-            !onPointerFocusedHeaderBtn &&
+            !onPointerFocusedCommandBtn &&
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
@@ -10041,7 +10160,9 @@ export const App: React.FC = () => {
         // A button the mouse just clicked (a layer's lock, a dock button) does not own Esc, as in the Ribbon:
         // Esc then cancels in the drawing and the panel stays open.
         const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
-        const pointerFocusedControl = onInteractiveControl && target === sidePanelPointerControlRef.current;
+        // Both marks mean "the mouse just pressed this": the panel's own (any button, link or field) and the shared
+        // mouse-focus mark, which also hands that button's keys to the command line (lagpanel-fokus-01).
+        const pointerFocusedControl = target === sidePanelPointerControlRef.current || isMouseFocusedPanelControl(target);
         if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput && !pointerFocusedControl) {
           e.preventDefault();
           if (sidePanelId === 'layers') closeLayersPanel();
@@ -10055,7 +10176,8 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (!blockedByInput && !isSelectInput) {
+      // A dropdown chosen with the mouse hands letters, Enter and Space to the command line; arrows stay on it.
+      if (!blockedByInput && (!isSelectInput || onPointerFocusedCommandBtn)) {
         if (e.key === 'Delete') {
           if (!e.repeat && !e.isComposing && !cliInputRef.current?.value && selectedIds.size > 0) {
             e.preventDefault();
@@ -10071,24 +10193,28 @@ export const App: React.FC = () => {
           return;
         }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
+          // A Ribbon button lets go of focus; a panel button hands it to the command line, so the user keeps a place.
           if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
+          else if (onPointerFocusedCommandBtn) cliInputRef.current?.focus({ preventScroll: true });
           e.preventDefault();
-          if (cliInputRef.current?.value) cliActions.current?.submit();
+          if (cliInputRef.current?.value) cliActions.current?.submit(e.key === ' ');
           else handleCliSubmit('');
           return;
         }
         // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
         // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
+        // A digit or point sign after R/F starts the next copy's position (R, then 200,0): the rotation stays.
         const lastInstant = placeInstantKeyRef.current;
         // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
         if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
         const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
+        // R and F act at once until a coordinate has been started: also in an empty command line (lagpanel-fokus-01).
+        const placeKeysFree = cliEmpty || (!inCli && !isTextInput);
         const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
         if (
           lastInstant &&
           (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
@@ -10123,14 +10249,13 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           k === 'r'
         ) {
           e.preventDefault();
           const instant = e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep };
+          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli };
           return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
@@ -10140,20 +10265,20 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           (k === 'r' || k === 'f')
         ) {
           e.preventDefault();
           const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0 };
+          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!
         // Dock tabs, like Ribbon buttons, keep Enter/Space but allow typing a CAD command.
-        const onCommandButton = target?.tagName === 'BUTTON' &&
-          (target.hasAttribute('data-dock-tab') || target.closest('.cad-header, .cad-ribbon'));
+        // Panel buttons too: a keyboard user on a symbol tile or a layer button types the position or the next command.
+        const onCommandButton = (target?.tagName === 'BUTTON' &&
+          (target.hasAttribute('data-dock-tab') || target.closest('.cad-header, .cad-ribbon'))) || isPanelButton(target);
         if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key.length === 1 && !inCli && (!onInteractiveControl || (onCommandButton && e.key !== ' '))) {
           cliInputRef.current?.focus();
         }
@@ -12253,7 +12378,9 @@ export const App: React.FC = () => {
           );
           appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
         }}
-        onCreateBlock={(name, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+          // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
+          const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
             appendLogs(['TRACE mode active: exit Trace before creating or redefining blocks (BLOCK).']);
             return;
@@ -12492,7 +12619,7 @@ export const App: React.FC = () => {
             appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
             return;
           }
-          if (oldName !== nextBlock.name && doc.blocks[nextBlock.name]) {
+          if (oldName !== nextBlock.name && Object.keys(doc.blocks).some((n) => n !== oldName && sameTableName(n, nextBlock.name))) {
             appendLogs([`BEDIT: Block "${nextBlock.name}" already exists. Choose a unique name to avoid overwriting it.`]);
             return;
           }

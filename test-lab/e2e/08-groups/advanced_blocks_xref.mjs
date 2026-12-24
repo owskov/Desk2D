@@ -471,17 +471,17 @@ export default {
         await escAll();
         await clickRibbonTool(page, /^Name Blocks$/i);
         assert(await page.getByRole('heading', { name: 'Name Blocks (RENAMEANONBLOCKS)' }).isVisible(), 'The rename workflow must have its own title');
-        await page.locator('[data-testid="anon-name-0"]').fill('shelf');
+        await page.locator('[data-testid="anon-name-0"]').fill('Shelf');
         await capture('renameanonblocks-preview');
         await page.locator('[data-testid="anon-rename-btn"]').click();
         await waitNoModal();
         let doc = await getActiveDoc(page);
-        assert(doc.blocks.SHELF && !doc.blocks['*U7'], `*U7 must become SHELF (blocks: ${Object.keys(doc.blocks).join(',')})`);
-        assert(inserts(doc).some((e) => e.blockName === 'SHELF'), 'The copy must follow the new name');
+        assert(doc.blocks.Shelf && !doc.blocks.SHELF && !doc.blocks['*U7'], `*U7 must become Shelf, spelled as typed (blocks: ${Object.keys(doc.blocks).join(',')})`);
+        assert(inserts(doc).some((e) => e.blockName === 'Shelf'), 'The copy must follow the new name');
         await undo();
         doc = await getActiveDoc(page);
         assert(doc.blocks['*U7'], 'Undo must restore *U7');
-        return '*U7 → SHELF incl. its copy; undo restores';
+        return '*U7 → Shelf (as typed) incl. its copy; undo restores';
       });
 
       // 7. BEDIT / BSAVE / BCLOSE in the canvas.

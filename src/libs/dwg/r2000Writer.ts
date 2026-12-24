@@ -1,7 +1,8 @@
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
-import { boundXrefChild, originalFont } from '@core/cadExchange';
+import { originalFont } from '@core/cadExchange';
 import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
+import { isAssociativeDim, planDimensionAssociations, writtenAsFileDimension } from '@core/dimensionAssociation';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
  *
@@ -70,6 +71,7 @@ import {
   TextEntity,
   TextStyle,
   transformEntityByMatrix,
+  type XrefEntity,
 } from '@core/index';
 import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
@@ -93,6 +95,24 @@ export const DESK2D_DWG_APPID = 'DESK2D';
  * file's index is still the nearest to it, so a color changed in another program wins.
  */
 export const DESK2D_COLOR_APPID = 'DESK2D_COLOR';
+
+/**
+ * Between the XREF name and the source layer name in the layers of an XREF written as a block, e.g. `slup-S1$0$SLUP`,
+ * as other programs name the layers of a bound XREF. `slup-S1|SLUP` is only allowed for a real attached XREF:
+ * the AUDIT of other programs reports such a name on an ordinary layer as an error.
+ */
+export const XREF_LAYER_SEPARATOR = '$0$';
+
+/**
+ * The source of an XREF as it is written to a file: a relative path as Desk2D stores it, otherwise only the file
+ * name. Never a full path (drive, root or home folder), so no personal folder names end up in the file.
+ */
+export function xrefFileForDwg(e: Pick<XrefEntity, 'fileName' | 'relativePath'>): string {
+  const raw = String(e.relativePath || e.fileName || '').trim().replace(/\\/g, '/');
+  const absolute = /^([a-z]:|\/|~)/i.test(raw) || raw.includes('//');
+  const rel = raw.replace(/^(\.\/)+/, '');
+  return absolute || !rel ? raw.split('/').pop() ?? '' : rel;
+}
 
 // ============================================================================
 // CRC-16 (reflected polynomial 0xA001) as used by every DWG R13–R15 section
@@ -425,6 +445,8 @@ const T = {
 const CLASS_DICTIONARYWDFLT = 500;
 const CLASS_PLACEHOLDER = 501;
 const CLASS_LAYOUT = 502;
+/** Only listed when the drawing has a dimension link (DIMASSOC). */
+const CLASS_DIMASSOC = 503;
 
 const R2000_CLASSES: ReadonlyArray<{ num: number; cpp: string; dxf: string }> = [
   { num: CLASS_DICTIONARYWDFLT, cpp: 'AcDbDictionaryWithDefault', dxf: 'ACDBDICTIONARYWDFLT' },
@@ -627,8 +649,25 @@ type PrimBody =
       eed?: EedBlock[];
     };
 
+/**
+ * The object an entity is written as, when it is one native object of its own kind that a dimension link (DIMASSOC)
+ * can point to (or a native dimension).
+ */
+function isNativePrim(prim: PrimBody, e: CadEntity): boolean {
+  switch (e.type) {
+    case 'line': case 'circle': case 'arc': case 'point': case 'ellipse':
+      return prim.k === e.type;
+    case 'polyline':
+      return prim.k === 'lwpoly' && prim.v.length === e.vertices.length && prim.closed === Boolean(e.closed);
+    case 'dimension':
+      return prim.k === 'dimension';
+    default:
+      return false;
+  }
+}
+
 /** `group`: the Desk2D group id of the model-space or sheet object this was written for (grupper-lagtilstande-gem-01). */
-type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string };
+type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string; src?: string };
 
 interface EedBlock {
   app: number;
@@ -806,6 +845,8 @@ export interface DwgR2000WriteReport {
    * and the block definitions are counted, not the pieces they are lowered to.
    */
   simplified: Record<string, number>;
+  /** Associative dimensions written as fixed dimensions: the file cannot point to their geometry (maal-kobling-dxf-dwg-01). */
+  dimensionLinksLost: number;
   /**
    * Layout MVIEW viewports, stored as DESK2D XDATA (restored when Desk2D reopens the file; other programs do
    * not show them). `trimmed` were kept without their frozen-layer / layer-override lists to fit the XDATA
@@ -819,6 +860,11 @@ export interface DwgR2000WriteReport {
   blockMetaDropped: string[];
   /** Page Setup fields the file cannot keep the way the user sees them (named per sheet and field). */
   titleFields: TitleFieldIssue[];
+  /**
+   * XREF copies written as INSERTs of named blocks on `FILE$0$LAYER` layers. Desk2D opens them again as XREFs; other
+   * programs show blocks without the link to the source file.
+   */
+  xrefs: number;
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -855,9 +901,11 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     skipped: builder.skipped,
     skippedByType: builder.skippedByType,
     simplified: builder.simplified,
+    dimensionLinksLost: builder.dimensionLinksLost,
     layoutViewports: { ...builder.layoutViewports },
     blockMetaDropped: [...builder.blockMetaDropped],
     titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
+    xrefs: builder.xrefs,
   };
 }
 
@@ -975,6 +1023,11 @@ class R2000Builder {
   /** Sheets whose Page Setup fields were too large for the Desk2D XDATA. */
   readonly sheetFieldsDropped: LayoutConfig[] = [];
   readonly blockMetaDropped: string[] = [];
+  /** XREF copies written as INSERTs of named blocks (dwg-xref-tab-01). */
+  xrefs = 0;
+  /** One block per distinct XREF content (name, objects and layer settings). */
+  private readonly xrefBlocks: BlockOut[] = [];
+  private readonly xrefByKey = new Map<string, { out: BlockOut; children: CadEntity[]; renamed: Record<string, string> }>();
   private readonly blockRefs = new Map<string, Set<string>>();
   private layouts: LayoutOut[] = [];
 
@@ -983,6 +1036,11 @@ class R2000Builder {
   /** GROUP handle per Desk2D group id, and the GROUP the entity being written points back to. */
   private readonly groupHandles = new Map<string, number>();
   private pendingReactor = 0;
+  /** Dimension links (maal-kobling-dxf-dwg-01): extra reactors and extension dictionary per written entity handle. */
+  private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
+  private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
+  private dimAssocUsed = false;
+  dimensionLinksLost = 0;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1010,8 +1068,9 @@ class R2000Builder {
   build(): Uint8Array {
     this.allocateTables();
     this.allocateBlocks();
-    this.attachLayerColors();
     this.lowerAllSpaces();
+    // After lowering: XREF layers are added while their objects are written.
+    this.attachLayerColors();
 
     this.writeControls();
     this.writeTableRecords();
@@ -1028,13 +1087,14 @@ class R2000Builder {
       }
     }
     this.writeGroups();
+    this.writeDimAssocs();
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
   }
 
   private allBlocks(): BlockOut[] {
-    return [this.modelSpace, this.paperSpace, ...this.extraPaper.map((p) => p.out), ...this.userBlocks, ...this.anonBlocks];
+    return [this.modelSpace, this.paperSpace, ...this.extraPaper.map((p) => p.out), ...this.userBlocks, ...this.xrefBlocks, ...this.anonBlocks];
   }
 
   private allocateTables(): void {
@@ -1300,6 +1360,7 @@ class R2000Builder {
   private lowerTop(out: Prim[], e: CadEntity): void {
     const start = out.length;
     this.lowerSource(out, e, null);
+    if (out.length === start + 1 && isNativePrim(out[start], e)) out[start].src = e.id;
     if (!e.groupId) return;
     for (let i = start; i < out.length; i++) {
       out[i].group = e.groupId;
@@ -1804,22 +1865,9 @@ class R2000Builder {
       case 'insert':
         this.lowerInsert(out, e, depth, inBlock, sty);
         return;
-      case 'xref': {
-        if (!e.loaded) {
-          this.noteSkipped(e);
-          return;
-        }
-        this.noteSimplified(e.type, depth);
-        const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
-        const children: CadEntity[] = [];
-        for (const child of e.entities) {
-          const styled = boundXrefChild(e, child);
-          if (styled) children.push(transformEntityByMatrix(styled, m));
-        }
-        if (e.clipPolygon && e.clipPolygon.length >= 3) this.lowerClipped(out, children, e.clipPolygon, depth + 1, inBlock);
-        else recurse(children);
+      case 'xref':
+        this.lowerXref(out, e, depth, sty);
         return;
-      }
       case 'pdfunderlay':
         this.noteSimplified(e.type, depth);
         recurse(getPdfUnderlayWorldEntities(e, true, doc).map((c) => c.entity));
@@ -1962,6 +2010,115 @@ class R2000Builder {
     const children = resolveDynamicInsertEntities(e, doc, { applyLayerVisibility: false });
     if (hasClip) this.lowerClipped(out, children, e.clipPolygon!, depth + 1, inBlock);
     else for (const ch of children) this.lowerSafe(out, ch, depth + 1, inBlock);
+  }
+
+  /**
+   * An XREF (dwg-xref-tab-01) is written as an INSERT of a named block that holds its objects, on layers named
+   * `FILE$0$LAYER` like the layers of a bound XREF, so other programs show it on the right layers and can move,
+   * copy and explode it. Copies with the same objects and layer settings share one block. A clipped copy is an
+   * INSERT of an anonymous block with the clipped result (R2000 has no clip object here), an unloaded copy an
+   * invisible INSERT. DESK2D XDATA on each INSERT names the file and keeps the clip, scale and settings, so Desk2D
+   * opens it again as an XREF that can be reloaded, also when the source file is not at hand.
+   */
+  private lowerXref(out: Prim[], e: XrefEntity, depth: number, sty: Sty): void {
+    const def = this.xrefBlockFor(e);
+    const clip = e.clipPolygon && e.clipPolygon.length >= 3 ? e.clipPolygon : undefined;
+    let block = def.out.header;
+    let placed = { p: e.position, sx: e.scaleX || 1, sy: e.scaleY || 1, rot: e.rotation || 0 };
+    if (clip) {
+      // The clipped picture, in drawing coordinates, in its own anonymous block placed at 0,0.
+      let name = '';
+      do name = `*U${this.nextAnonIndex++}`;
+      while (this.usedBlockNames.has(name.toUpperCase()));
+      this.usedBlockNames.add(name.toUpperCase());
+      const anon = this.newBlockOut(name, 0, { x: 0, y: 0 });
+      anon.anonymous = true;
+      const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
+      const children = def.children.map((ch) => transformEntityByMatrix(ch, m));
+      this.lowerClipped(anon.prims, children, clip, depth + 1, name);
+      this.anonBlocks.push(anon);
+      block = anon.header;
+      placed = { p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 };
+    }
+    const meta: Record<string, unknown> = {
+      name: e.name,
+      block: def.out.name,
+      file: xrefFileForDwg(e),
+      ...(e.pathMode ? { pathMode: e.pathMode } : {}),
+      opacity: e.opacity,
+      ...(e.loaded ? {} : { loaded: false }),
+      ...(e.autoReload !== undefined ? { autoReload: e.autoReload } : {}),
+      ...(e.visRetain !== undefined ? { visRetain: e.visRetain } : {}),
+      ...(e.lastModifiedMs !== undefined ? { lastModifiedMs: e.lastModifiedMs } : {}),
+      ...(e.layerOverrides && Object.keys(e.layerOverrides).length ? { layerOverrides: e.layerOverrides } : {}),
+      ...(clip ? { clip, position: e.position, scaleX: e.scaleX, scaleY: e.scaleY, rotation: e.rotation } : {}),
+      ...(Object.keys(def.renamed).length ? { layers: def.renamed } : {}),
+    };
+    // Very large layer settings or clip outlines that do not fit in one object's XDATA: the copy stays a block.
+    const chunks = jsonEedChunks({ v: 1, xref: meta }) ??
+      jsonEedChunks({ v: 1, xref: { ...meta, layerOverrides: undefined } });
+    out.push({
+      k: 'insert',
+      sty: e.loaded ? sty : { ...sty, invisible: true },
+      block,
+      ...placed,
+      attribs: [],
+      ...(chunks ? { eed: [eedStrings(this.H_APPID_DESK2D, chunks)] } : {}),
+    });
+    this.xrefs++;
+  }
+
+  /** The named block holding an XREF's objects, on its own `FILE$0$LAYER` layers. */
+  private xrefBlockFor(e: XrefEntity): { out: BlockOut; children: CadEntity[]; renamed: Record<string, string> } {
+    const overrides = e.layerOverrides ?? {};
+    // Copies (COPY, ARRAY) have new object ids but the same content: they share the block.
+    const key = JSON.stringify([e.name, e.entities, overrides], (k, v) => (k === 'id' ? undefined : v));
+    const cached = this.xrefByKey.get(key);
+    if (cached) return cached;
+    const name = uniqueName(sanitizeSymbolName(e.name, 'XREF'), this.usedBlockNames);
+    const out = this.newBlockOut(name, 0, { x: 0, y: 0 });
+    out.description = encodeText(xrefFileForDwg(e));
+    const usedLayers = new Set(this.layers.map((l) => l.name.toUpperCase()));
+    const layerFor = new Map<string, string>();
+    const renamed: Record<string, string> = {};
+    const mapLayer = (raw: string | undefined): string => {
+      const src = raw || '0';
+      // Layer 0 stays 0 (its objects take the INSERT's layer), unless this copy changes how layer 0 looks.
+      if (src === '0' && !Object.prototype.hasOwnProperty.call(overrides, '0')) return '0';
+      const known = layerFor.get(src);
+      if (known) return known;
+      const wanted = `${name}${XREF_LAYER_SEPARATOR}${sanitizeSymbolName(src, 'LAYER')}`;
+      const layerName = uniqueName(wanted, usedLayers);
+      // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
+      if (layerName !== wanted || /[<>/":;?*|=,`\\]/.test(src)) renamed[layerName] = src;
+      // The layer the objects are drawn with in Desk2D (the drawing's own layer of that name, else the default),
+      // with this copy's layer settings.
+      const host = this.doc.layers.find((l) => l.name === src);
+      const base: Layer = host ?? {
+        name: src, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
+        visible: true, frozen: false, locked: false, printable: true,
+      };
+      const ov = Object.prototype.hasOwnProperty.call(overrides, src) ? overrides[src] : undefined;
+      const layer: Layer = {
+        ...base,
+        name: layerName,
+        ...(ov?.color ? { color: ov.color, colorAci: undefined, sourceTrueColor: undefined } : {}),
+        ...(ov?.linetype ? { linetype: ov.linetype } : {}),
+        ...(ov?.lineweight !== undefined ? { lineweight: ov.lineweight, lineweightDefault: undefined } : {}),
+        ...(ov?.visible !== undefined ? { visible: ov.visible } : {}),
+      };
+      const h = this.alloc();
+      this.layers.push({ handle: h, name: layerName, layer });
+      this.layerByKey.set(layerName.toLowerCase(), h);
+      layerFor.set(src, layerName);
+      return layerName;
+    };
+    const children = e.entities.map((ch) => ({ ...ch, layer: mapLayer(ch.layer) }) as CadEntity);
+    for (const ch of children) this.lowerSafe(out.prims, ch, 1, name);
+    this.xrefBlocks.push(out);
+    const made = { out, children, renamed };
+    this.xrefByKey.set(key, made);
+    return made;
   }
 
   /**
@@ -2138,7 +2295,7 @@ class R2000Builder {
     this.writeControl(
       T.BLOCK_CONTROL,
       this.H_BLOCK_CONTROL,
-      [...this.extraPaper.map((p) => p.out), ...this.userBlocks, ...this.anonBlocks].map((b) => b.header),
+      [...this.extraPaper.map((p) => p.out), ...this.userBlocks, ...this.xrefBlocks, ...this.anonBlocks].map((b) => b.header),
       (w) => {
         w.H(3, this.modelSpace.header);
         w.H(3, this.paperSpace.header);
@@ -2454,6 +2611,76 @@ class R2000Builder {
     this.writeDictionary(this.H_GROUP_DICT, this.H_NOD, entries);
   }
 
+  /**
+   * Dimension links (maal-kobling-dxf-dwg-01): an associative dimension in model space or on a sheet whose geometry is
+   * written in the same space, each as one native object, gets a DIMASSOC in its extension dictionary, and the geometry
+   * points back to it, so the dimension still follows its geometry after the file is opened again. Entity handles are
+   * allocated already; the entities are written after this.
+   */
+  private writeDimAssocs(): void {
+    const spaces: Array<[BlockOut, readonly CadEntity[] | undefined]> = [
+      [this.modelSpace, this.doc.entities],
+      [this.paperSpace, this.firstPaperLayout?.paperEntities],
+      ...this.extraPaper.map((p): [BlockOut, readonly CadEntity[] | undefined] => [p.out, p.layout?.paperEntities]),
+    ];
+    // Dimensions in blocks keep no link; arc length and jogged ones are named as plain geometry already.
+    const linkable = (e: CadEntity) => isAssociativeDim(e) && writtenAsFileDimension(e);
+    for (const block of Object.values(this.doc.blocks)) this.dimensionLinksLost += block.entities.filter(linkable).length;
+    for (const [b, entities] of spaces) {
+      if (!entities?.some(isAssociativeDim)) continue;
+      const handleOf = new Map<string, number>();
+      b.prims.forEach((prim, i) => {
+        if (prim.src) handleOf.set(prim.src, b.handles[i]);
+      });
+      const plan = planDimensionAssociations(entities, (e) => handleOf.has(e.id));
+      this.dimensionLinksLost += entities.filter((e) => linkable(e) && handleOf.has(e.id) && !plan.has(e.id)).length;
+      for (const [dimId, assoc] of plan) {
+        const dim = handleOf.get(dimId)!;
+        const dict = this.alloc();
+        const obj = this.alloc();
+        this.dimAssocLinks.set(dim, { reactors: [obj], xdic: dict });
+        for (const r of assoc.refs) {
+          const g = handleOf.get(r.geometry)!;
+          const link = this.dimAssocLinks.get(g) ?? { reactors: [], xdic: 0 };
+          if (!link.reactors.includes(obj)) link.reactors.push(obj);
+          this.dimAssocLinks.set(g, link);
+        }
+        // The dimension's extension dictionary: owned by the dimension, hard-owns its DIMASSOC.
+        const d = this.beginObject(T.DICTIONARY, dict, []);
+        d.w.BL(1);
+        d.w.BS(1); // cloning: keep existing
+        d.w.RC(1); // hard owner
+        d.w.TV('ACAD_DIMASSOC');
+        this.objectHandles(d.w, d.sizePos, dim, []);
+        d.w.H(2, obj);
+        this.finish(dict, d.w);
+        // AcDbDimAssoc: associativity bits, then one AcDbOsnapPointRef per bit.
+        const { w, sizePos } = this.beginObject(CLASS_DIMASSOC, obj, [dict]);
+        w.BL(assoc.associativity);
+        w.B(0); // not trans-space
+        w.RC(0); // rotated dimension type
+        for (const r of assoc.refs) {
+          w.TV('AcDbOsnapPointRef');
+          w.RC(r.osnap);
+          w.BL(1); // one main object
+          w.BS(2); // subentity type: edge
+          w.BL(r.gsMarker);
+          w.BL(0); // no intersection objects
+          w.BD(r.param);
+          w.BD(r.point.x);
+          w.BD(r.point.y);
+          w.BD(0);
+          w.B(0); // no last point ref
+        }
+        this.objectHandles(w, sizePos, dict, [dict]);
+        w.H(4, dim);
+        for (const r of assoc.refs) w.H(4, handleOf.get(r.geometry)!);
+        this.finish(obj, w);
+        this.dimAssocUsed = true;
+      }
+    }
+  }
+
   private writeDictionariesAndLayouts(): void {
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
@@ -2636,7 +2863,10 @@ class R2000Builder {
     const w = ctx.w;
     // Only the entity itself points to its GROUP, never the ATTRIBs and SEQEND that follow it.
     const reactors = this.pendingReactor && type !== T.BLOCK && type !== T.ENDBLK ? [this.pendingReactor] : [];
+    const link = type !== T.BLOCK && type !== T.ENDBLK ? this.pendingDimAssoc : undefined;
+    if (link) reactors.push(...link.reactors);
     this.pendingReactor = 0;
+    this.pendingDimAssoc = undefined;
     w.B(0); // no graphic preview
     w.BB(entmode);
     w.BL(reactors.length); // reactors
@@ -2647,11 +2877,11 @@ class R2000Builder {
     w.BB(0); // plot style ByLayer
     w.BS(sty.invisible && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND ? 1 : 0); // invisibility (DXF 60)
     w.RC(sty.lw);
-    return { ...ctx, reactors };
+    return { ...ctx, reactors, xdic: link?.xdic ?? 0 };
   }
 
   private entityHandles(
-    ctx: { w: BitWriter; sizePos: number; reactors?: readonly number[] },
+    ctx: { w: BitWriter; sizePos: number; reactors?: readonly number[]; xdic?: number },
     sty: Sty,
     entmode: number,
     owner: number,
@@ -2662,7 +2892,7 @@ class R2000Builder {
     w.patchRL(ctx.sizePos, w.bit);
     if (entmode === 0) w.H(4, owner);
     for (const r of ctx.reactors ?? []) w.H(4, r);
-    w.H(3, 0); // xdictionary
+    w.H(3, ctx.xdic ?? 0); // xdictionary
     w.H(4, prev);
     w.H(4, next);
     w.H(5, sty.layer);
@@ -2695,6 +2925,7 @@ class R2000Builder {
 
   private writeEntity(prim: Prim, handle: number, b: BlockOut, prev: number, next: number): void {
     this.pendingReactor = prim.group ? this.groupHandles.get(prim.group) ?? 0 : 0;
+    this.pendingDimAssoc = this.dimAssocLinks.get(handle);
     const entmode = b.entmode;
     const owner = b.header;
     const sty = prim.sty;
@@ -3106,7 +3337,8 @@ class R2000Builder {
 
   private classesData(): Uint8Array {
     const w = new BitWriter(512);
-    for (const c of R2000_CLASSES) {
+    const classes = this.dimAssocUsed ? [...R2000_CLASSES, { num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : R2000_CLASSES;
+    for (const c of classes) {
       w.BS(c.num);
       w.BS(0); // proxy flags
       w.TV('ObjectDBX Classes');
