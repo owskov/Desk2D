@@ -967,6 +967,12 @@ function convertDwgEntity(
           if (Number.isFinite(aObl) && Math.abs(aObl) > 1e-6) ov.obliqueDeg = aObl * (180 / Math.PI);
           const aStyle = decodeDxfSymbolName(String(txtObj?.styleName ?? a?.styleName ?? '').trim()) || undefined;
           if (aStyle) ov.styleName = aStyle;
+          // The ATTRIB's own layer and color, as the DXF import keeps them: an attribute without a field in the
+          // block has nothing else to take them from.
+          const aLayer = decodeDxfSymbolName(String(a?.layer ?? '').trim()) || undefined;
+          if (aLayer) ov.layer = aLayer;
+          const aColor = dwgEntityColor(a ?? {}).color;
+          if (aColor !== 'BYLAYER') ov.color = aColor;
           if (Object.keys(ov).length > 0) ovs[tag] = ov;
         }
         if (Object.keys(ovs).length > 0) attrOverrides = ovs;
@@ -2476,6 +2482,7 @@ function convertDwgDatabase(
     if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
+    const attDefHandles: number[] = [];
     const preconvertedAnon = upper.startsWith('*T') ? anonTableBlocks.get(upper) : undefined;
     const childEntities: CadEntity[] = preconvertedAnon ? [...preconvertedAnon] : [];
     for (const ce of blk.entities ?? []) {
@@ -2522,6 +2529,7 @@ function convertDwgDatabase(
           const attObl = Number(txtObj.obliqueAngle ?? ae.obliqueAngle);
           const attLayer = decodeDxfSymbolName(String(ae.layer ?? '').trim()) || undefined;
           const attColor = mapColor(ae.colorIndex, ae.color);
+          attDefHandles.push(parseInt(handleKey, 16));
           attDefs.push({
             tag,
             prompt: prompt || tag,
@@ -2543,6 +2551,13 @@ function convertDwgDatabase(
       if (!preconvertedAnon) {
         pushAll(childEntities, convertAndTrack(ce));
       }
+    }
+    // R13–R2000 blocks: LibreDWG's walk of the block's entity chain skips every ATTDEF but the last, so the others
+    // arrive afterwards and the order of the attribute definitions (the order of the prompts) changes on every DWG
+    // save. Put them back in the file's object order. R2004+ keeps an explicit owned-entity list that is already right.
+    if (attDefs.length > 1 && /^AC101[2-5]$/.test(verStr) && attDefHandles.every(Number.isFinite)) {
+      const order = attDefs.map((ad, i) => ({ ad, h: attDefHandles[i] })).sort((x, y) => x.h - y.h);
+      order.forEach(({ ad }, i) => { attDefs[i] = ad; });
     }
     if (childEntities.length === 0 && attDefs.length === 0 && upper.startsWith('*')) continue;
     if (decodedBlkName === '__proto__' || decodedBlkName === 'constructor' || decodedBlkName === 'prototype') continue;

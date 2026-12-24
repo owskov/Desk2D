@@ -895,7 +895,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       e.preventDefault();
       e.stopPropagation();
-      setDynAnchor((prev) => prev ?? cursorScreenRef.current ?? { x: sizeRef.current.width * 0.5, y: sizeRef.current.height * 0.5 });
+      const anchor = cursorScreenRef.current ?? { x: sizeRef.current.width * 0.5, y: sizeRef.current.height * 0.5 };
+      setDynAnchor((prev) => prev ?? anchor);
       if (isNumLead) {
         if (rotateDegrees) setDynAng(e.key);
         else setDynDist(e.key);
@@ -1845,14 +1846,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     if (doc.activeSpace !== 'model') {
-      if (paperPanState.current) {
+      const pan = paperPanState.current;
+      if (pan) {
         // Once the pointer has travelled, this is a pan — even if it comes back to where it started.
-        if (Math.hypot(sp.x - paperPanState.current.startScreen.x, sp.y - paperPanState.current.startScreen.y) >= 4) paperPanState.current.moved = true;
-        setPaperView((prev) => ({
-          ...prev,
-          panX: paperPanState.current!.startPanX + (sp.x - paperPanState.current!.startScreen.x),
-          panY: paperPanState.current!.startPanY + (sp.y - paperPanState.current!.startScreen.y),
-        }));
+        if (Math.hypot(sp.x - pan.startScreen.x, sp.y - pan.startScreen.y) >= 4) pan.moved = true;
+        // Compute now: the mouse may be released (ref cleared) before React runs the updater.
+        const panX = pan.startPanX + (sp.x - pan.startScreen.x);
+        const panY = pan.startPanY + (sp.y - pan.startScreen.y);
+        setPaperView((prev) => ({ ...prev, panX, panY }));
       } else if (paperPickCommand) {
         // Live ghost for field placement on a layout: the cursor in paper millimetres.
         const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);

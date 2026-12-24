@@ -33,7 +33,11 @@ import {
   CadEntity,
   CameraState,
   computeDimensionGeometry,
+  computeDimensionTicks,
   createBlankDocument,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
   DimensionalConstraintKind,
   DimensionEntity,
   entityBBox,
@@ -787,60 +791,10 @@ function unitOf(a: Point2D, b: Point2D): Point2D {
 }
 
 /**
- * Full DIMJOGGED leader. p1 = true center, p2 = point on the arc, jog = override center.
- * The host should skip its straight dimension line and ticks for this dimension type.
- */
-function drawJoggedRadius(
-  ctx: CanvasRenderingContext2D,
-  entity: DimensionEntity,
-  jog: Point2D,
-  toScreen: ToScreen,
-  arrowWorld: number,
-): void {
-  const { p1, p2, textPos } = entity;
-  const r = dist(p1, p2);
-  if (!(r > 1e-9) || ![p1, p2, jog, textPos].every(isFinitePoint)) return;
-  const u = unitOf(p1, p2);
-  const n = { x: -u.y, y: u.x };
-  const at = (t: number, v: number): Point2D => ({ x: p1.x + u.x * t + n.x * v, y: p1.y + u.y * t + n.y * v });
-  const along = (p: Point2D) => (p.x - p1.x) * u.x + (p.y - p1.y) * u.y;
-
-  // (t, v) frame: t along the radius, v across it. Rim is (r, 0), override center is (tj, vj).
-  const tj = along(jog);
-  const vj = (jog.x - p1.x) * n.x + (jog.y - p1.y) * n.y;
-  const span = r - tj;
-  const dir = span < 0 ? -1 : 1;
-  const inline = Math.abs(vj) < arrowWorld * 0.5;
-  // The transverse runs at 45° unless the legs are too short for it.
-  const half = Math.min(inline ? arrowWorld * 0.5 : Math.abs(vj) / 2, Math.abs(span) / 2);
-  const lo = Math.min(tj, r) + half;
-  const hi = Math.max(tj, r) - half;
-  const tm = Math.max(lo, Math.min(hi, along(textPos)));
-
-  const path = [at(r, 0), at(tm + dir * half, 0)];
-  if (inline) {
-    // Override center lies on the radius: no offset to bridge, so show the classic zig-zag.
-    path.push(at(tm + dir * half * 0.35, half * 1.5), at(tm - dir * half * 0.35, -half * 1.5));
-  }
-  path.push(at(tm - dir * half, vj), jog);
-  ctx.beginPath();
-  traceScreen(ctx, path.map(toScreen), false);
-  ctx.stroke();
-
-  // Arrowhead on the arc, pointing outward along the radial leg
-  const size = Math.min(arrowWorld, Math.abs(span) * 0.4);
-  ctx.beginPath();
-  traceScreen(
-    ctx,
-    [at(r, 0), at(r - dir * size, size * 0.28), at(r - dir * size, -size * 0.28)].map(toScreen),
-    true,
-  );
-  ctx.fill();
-}
-
-/**
  * Draw AFTER the base dimension. Pass `doc` so DimStyle-driven geometry (text height, extension
  * offsets) matches the base drawing; the default ISO-25 style is assumed without it.
+ * The jogged radius, the DIMJOGLINE zig-zag and the DIMINSPECT frame come from the shared
+ * dimensionDisplay geometry, so PDF and SVG draw exactly the same lines.
  */
 export function drawDimensionExtras(
   ctx: CanvasRenderingContext2D,
@@ -855,9 +809,8 @@ export function drawDimensionExtras(
   const wantsJog = entity.dimType === 'jogged' || !!entity.jogPoint;
   if (!wantsJog && !entity.inspection) return;
 
-  const g = computeDimensionGeometry(entity, doc);
-  const sc = entity.dimScale ?? doc.dimStyle.scale;
-  const background = theme === 'dark' ? '#141820' : '#f8fafc';
+  const g = dimensionDisplayGeometry(entity, doc);
+  void theme;
 
   ctx.save();
   setSolidCrisp(ctx);
@@ -866,86 +819,53 @@ export function drawDimensionExtras(
   ctx.lineWidth = 1.25;
   ctx.lineJoin = 'round';
 
+  const strokePath = (pts: readonly Point2D[], closed = false) => {
+    const screen = pts.map(toScreen);
+    if (screen.length < 2 || !screen.every(isFinitePoint)) return;
+    ctx.beginPath();
+    traceScreen(ctx, screen, closed);
+    ctx.stroke();
+  };
+
   // --- DIMJOGGED with an override center: radial leg + 45° transverse jog + offset parallel leg ---
   if (entity.dimType === 'jogged' && entity.jogPoint) {
     // Broken paths and their arrowhead were drawn by the base renderer from shared geometry.
-    if (breaks.length === 0) drawJoggedRadius(ctx, entity, entity.jogPoint, toScreen, doc.dimStyle.arrowSize * sc);
-  } else if (wantsJog && !g.arc) {
-    // --- DIMJOGLINE zig-zag on the (straight) dimension line ---
-    const a = toScreen(g.dimLineStart);
-    const b = toScreen(g.dimLineEnd);
-    const len = dist(a, b);
-    const at = entity.jogPoint
-      ? toScreen(closestPointOnSegment(entity.jogPoint, g.dimLineStart, g.dimLineEnd).point)
-      : midpoint(a, b);
-    if (isFinitePoint(a) && isFinitePoint(b) && isFinitePoint(at) && len > 4) {
-      const size = Math.min(len * 0.25, Math.max(5, doc.dimStyle.textHeight * sc * zoom * 0.75));
-      const t = unitOf(a, b);
-      const n = { x: -t.y, y: t.x };
-      const local = (along: number, across: number): Point2D => ({
-        x: at.x + (t.x * along + n.x * across) * size,
-        y: at.y + (t.y * along + n.y * across) * size,
-      });
-      ctx.save();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = background;
-      ctx.lineWidth = 5;
-      ctx.lineCap = 'butt';
-      strokeSegment(ctx, local(-0.5, 0), local(0.5, 0));
-      ctx.restore();
-      ctx.beginPath();
-      traceScreen(ctx, [local(-0.5, 0), local(-0.18, -0.75), local(0.18, 0.75), local(0.5, 0)], false);
-      ctx.stroke();
+    if (breaks.length === 0 && g.jogPath && g.jogPath.length >= 2 && dist(entity.p1, entity.p2) > 1e-9) {
+      strokePath(g.jogPath);
+      // Arrowhead on the arc, pointing outward along the radial leg (the shared tick, as in PDF/SVG/DXF).
+      for (const tk of computeDimensionTicks(entity, g, doc)) {
+        if (tk.kind !== 'arrow') continue;
+        const tri = tk.triangle.map(toScreen);
+        if (!tri.every(isFinitePoint)) continue;
+        ctx.beginPath();
+        traceScreen(ctx, tri, true);
+        ctx.fill();
+      }
     }
+  } else if (wantsJog) {
+    // --- DIMJOGLINE zig-zag across the gap the base renderer left in the dimension line ---
+    const jog = dimensionJogLine(entity, g, doc);
+    if (jog) strokePath(jog.zigzag);
   }
 
   // --- DIMINSPECT frame: [ label | value | rate ], laid out in the dimension text's own frame ---
   if (entity.inspection) {
-    const fontSize = Math.max(6, doc.dimStyle.textHeight * sc * zoom * 1.05);
-    const tp = toScreen(g.textPoint);
-    if (isFinitePoint(tp) && Number.isFinite(fontSize)) {
-      const { shape, label, rate } = entity.inspection;
-      const pad = fontSize * 0.4;
-      ctx.save();
-      ctx.translate(tp.x, tp.y);
-      ctx.rotate(-g.textAngle);
-      ctx.font = `600 ${fontSize}px ${FONT_SANS}`;
+    const font = (fontHeight: number) => `600 ${Math.max(6, fontHeight * zoom)}px ${FONT_SANS}`;
+    const frame = dimensionInspectionFrame(entity, g, doc);
+    if (frame) {
+      for (const path of frame.strokes) strokePath(path, false);
+      ctx.font = font(frame.fontHeight);
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      const valueHalf = ctx.measureText(g.label).width / 2 + pad;
-      const labelW = label ? ctx.measureText(label).width + pad * 2 : 0;
-      const rateW = rate ? ctx.measureText(rate).width + pad * 2 : 0;
-      // The base renderer places the value with its bottom at y = -3.
-      const bottom = -1;
-      const top = -3 - fontSize * 1.2;
-      const h = bottom - top;
-      const cy = (top + bottom) / 2;
-      const left = -valueHalf - labelW;
-      const right = valueHalf + rateW;
-      ctx.beginPath();
-      ctx.moveTo(left, top);
-      ctx.lineTo(right, top);
-      if (shape === 'round') {
-        ctx.arc(right, cy, h / 2, -Math.PI / 2, Math.PI / 2);
-        ctx.lineTo(left, bottom);
-        ctx.arc(left, cy, h / 2, Math.PI / 2, Math.PI * 1.5);
-      } else {
-        ctx.lineTo(right + h / 2, cy);
-        ctx.lineTo(right, bottom);
-        ctx.lineTo(left, bottom);
-        ctx.lineTo(left - h / 2, cy);
+      ctx.textBaseline = 'alphabetic';
+      for (const t of frame.texts) {
+        const p = toScreen(t.pos);
+        if (!isFinitePoint(p)) continue;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-frame.angle);
+        ctx.fillText(t.text, 0, 0);
+        ctx.restore();
       }
-      ctx.closePath();
-      ctx.stroke();
-      if (label) {
-        strokeSegment(ctx, { x: -valueHalf, y: top }, { x: -valueHalf, y: bottom });
-        ctx.fillText(label, -valueHalf - labelW / 2, -3);
-      }
-      if (rate) {
-        strokeSegment(ctx, { x: valueHalf, y: top }, { x: valueHalf, y: bottom });
-        ctx.fillText(rate, valueHalf + rateW / 2, -3);
-      }
-      ctx.restore();
     }
   }
   ctx.restore();

@@ -722,14 +722,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
         if (parsedBatch.length > 0) {
           const hadNoExtBefore = externalSourcesRef.current.length === 0;
+          const firstSeq = nextExtSeqRef.current;
+          nextExtSeqRef.current += parsedBatch.length;
           setExternalSources((prev) => {
             const existingNames = new Set(prev.map((s) => s.fileName));
-            const added: NestExternalSource[] = parsedBatch.map((item) => {
+            const added: NestExternalSource[] = parsedBatch.map((item, idx) => {
               const uniqueName = disambiguateSourceFileName(item.fileName, existingNames);
               existingNames.add(uniqueName);
-              const seq = nextExtSeqRef.current++;
               return {
-                sourceId: `file-${seq}`,
+                sourceId: `file-${firstSeq + idx}`,
                 fileName: uniqueName,
                 kind: 'file',
                 doc: item.doc,
@@ -776,14 +777,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const hadNoExtBefore = externalSourcesRef.current.length === 0;
     setConfirmClosePending(false);
     setRemovedUndo(null);
+    const firstSeq = nextExtSeqRef.current;
+    nextExtSeqRef.current += importableOpenTabs.length;
     setExternalSources((prev) => {
       const existingNames = new Set(prev.map((s) => s.fileName));
-      const added: NestExternalSource[] = importableOpenTabs.map((tab) => {
+      const added: NestExternalSource[] = importableOpenTabs.map((tab, idx) => {
         const uniqueName = disambiguateSourceFileName(tab.title || tab.doc.name || 'Tab', existingNames);
         existingNames.add(uniqueName);
-        const seq = nextExtSeqRef.current++;
         return {
-          sourceId: `tab-${seq}`,
+          sourceId: `tab-${firstSeq + idx}`,
           tabId: tab.id,
           fileName: uniqueName,
           kind: 'tab',

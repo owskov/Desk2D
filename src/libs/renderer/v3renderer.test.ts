@@ -742,17 +742,17 @@ describe('drawDimensionExtras', () => {
     expect(rec.named('fill')).toHaveLength(0);
   });
 
-  it('DIMJOGGED / DIMJOGLINE draws mask + 4-point zig-zag centered on the projected jog point', () => {
+  it('DIMJOGGED / DIMJOGLINE draws a 4-point zig-zag centered on the projected jog point, without painting over the drawing', () => {
+    // The base renderer leaves the gap open (dimensionJogLine), as PDF and SVG do: no background mask.
     draw(make({ jogPoint: { x: 25, y: 40 } }));
-    expect(rec.named('stroke')).toHaveLength(2);
-    expect(rec.named('stroke')[0].state.strokeStyle).toBe('#141820');
-    expect(rec.named('stroke')[1].state.strokeStyle).toBe('#0ff');
+    expect(rec.named('stroke')).toHaveLength(1);
+    expect(rec.named('stroke')[0].state.strokeStyle).toBe('#0ff');
     const zig = rec.calls.filter((c) => c.name === 'moveTo' || c.name === 'lineTo').slice(-4).map((c) => c.args);
     expect((zig[0][0] + zig[3][0]) / 2).toBeCloseTo(450);
     expect(zig[0][1]).toBeCloseTo(240);
     expect(Math.sign(zig[1][1] - 240)).toBe(-Math.sign(zig[2][1] - 240));
     draw(make({ dimType: 'jogged', textPos: { x: 80, y: 60 } }));
-    expect(rec.named('stroke')).toHaveLength(4);
+    expect(rec.named('stroke')).toHaveLength(2);
   });
 
   it('DIMJOGGED with an override center draws rim → 45° jog → override center plus an arrow', () => {
@@ -777,12 +777,11 @@ describe('drawDimensionExtras', () => {
   });
 
   it('DIMINSPECT draws round/angular frames with label, rate and dividers', () => {
+    // The frame is the shared dimensionInspectionFrame polyline, the same lines PDF and SVG draw.
     draw(make({ inspection: { shape: 'round', label: 'A1', rate: '100%' } }));
     expect(rec.texts()).toEqual(['A1', '100%']);
-    expect(rec.count('arc')).toBe(2);
     expect(rec.count('stroke')).toBe(3);
     draw(make({ inspection: { shape: 'angular' } }));
-    expect(rec.count('arc')).toBe(2);
     expect(rec.count('stroke')).toBe(4);
     expect(rec.count('fillText')).toBe(2);
   });
