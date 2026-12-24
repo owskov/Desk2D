@@ -71,6 +71,7 @@ import {
   translateEntity,
 } from '@core/index';
 import { DESK2D_COLOR_APPID } from './r2000Writer';
+import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -79,14 +80,19 @@ import {
   decodeDxfSymbolName,
   inferPaperSizeFromMm,
   inferTextStyleFontMeta,
-  parseDxf,
+  mapDxfLinetype,
   parseDxfDimensionDstyle,
+  parseDxfWithStats,
   parseGdtControlFrameText,
   unwrapPeriodicSpline,
   unsupportedInsunitsReason,
 } from '@dxf/index';
 
 let libreDwgPromise: Promise<LibreDwg> | null = null;
+
+// dxf-besked-erstattet-01: what the conversion in progress replaced. Set only while dwgDatabaseToCadDocument runs,
+// which is synchronous, so two readings never share it.
+let dwgReplaced: OpenReplacements | undefined;
 
 /**
  * Lazily initialize the GNU LibreDWG WebAssembly module (works in both Browser and Node.js/Vitest).
@@ -116,20 +122,16 @@ export function detectDwgVersion(bytes: Uint8Array): string {
   return String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
 }
 
-function mapLinetype(raw?: string): LinetypeName {
-  if (!raw) return 'BYLAYER';
-  const u = raw.trim().toUpperCase();
-  if (!u || u === 'BYLAYER') return 'BYLAYER';
-  if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
-  if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
-  if (u.includes('CENTER')) return 'CENTER';
-  if (u.includes('HIDDEN')) return 'HIDDEN';
-  if (u.includes('PHANTOM')) return 'PHANTOM';
-  if (u.includes('DASHDOT')) return 'DASHDOT';
-  if (u.includes('DASH')) return 'DASHED';
-  if (u.includes('DOT')) return 'DOT';
-  return 'CONTINUOUS';
+/** The Desk2D linetype for a DWG name; a name it does not have is counted for the note on opening. */
+function mapLinetype(raw?: string, onLayer = false): LinetypeName {
+  const mapped = mapDwgLinetype(raw);
+  if (dwgReplaced && raw) noteLinetype(dwgReplaced, raw, mapped, onLayer);
+  return mapped;
 }
+
+// ACAD_ISO02W100 and the other ISO 128 / JIS names were read as CONTINUOUS here but as DASHED etc. from DXF
+// (dxf-besked-erstattet-01): one rule for both formats.
+const mapDwgLinetype = (raw?: string): LinetypeName => mapDxfLinetype(raw?.trim());
 
 /** DESK2D_COLOR XDATA on an object: the exact color Desk2D stored next to its nearest palette index. */
 function desk2dColorOf(xdata: unknown): string | undefined {
@@ -1018,6 +1020,7 @@ function convertDwgEntity(
       const e = ent as DwgSolidEntity;
       if (!e.corner1 || !e.corner2 || !e.corner3) return [];
       const fx = ent.type === '3DFACE' ? (v: number) => v : ocsX;
+      noteSolidFill(dwgReplaced, ent.type);
       const p1 = { x: fx(e.corner1.x), y: e.corner1.y };
       const p2 = { x: fx(e.corner2.x), y: e.corner2.y };
       const p3 = { x: fx(e.corner3.x), y: e.corner3.y };
@@ -1191,6 +1194,7 @@ function convertDwgEntity(
           : KNOWN_HATCH_PATTERNS.has(patUpper)
             ? patUpper
             : 'ANSI31';
+      noteHatchPattern(dwgReplaced, e.patternName, pattern);
       return [
         {
           ...base,
@@ -2102,7 +2106,19 @@ function unitFromDwgCode(uCode: unknown): CadUnit | null {
   return null;
 }
 
-export function dwgDatabaseToCadDocument(
+/** Convert a LibreDWG database, counting what the conversion replaced (`replaced`, for the note on opening). */
+export function dwgDatabaseToCadDocument(...args: Parameters<typeof convertDwgDatabase>): ReturnType<typeof convertDwgDatabase> & { replaced: OpenReplacements } {
+  const previous = dwgReplaced;
+  const replaced = emptyOpenReplacements();
+  dwgReplaced = replaced;
+  try {
+    return { ...convertDwgDatabase(...args), replaced };
+  } finally {
+    dwgReplaced = previous;
+  }
+}
+
+function convertDwgDatabase(
   db: DwgDatabase,
   name: string,
   ang2lnMap?: ReadonlyMap<string, Ang2LnRawData>,
@@ -2316,7 +2332,7 @@ export function dwgDatabaseToCadDocument(
     const layerName = decodeDxfSymbolName(entry.name);
     const lHandle = String((entry as any).handle ?? '').toUpperCase();
     if (lHandle) layerHandleToName.set(lHandle, layerName);
-    const lt = mapLinetype(entry.lineType);
+    const lt = mapLinetype(entry.lineType, true);
     // R13–R2000 LAYER colors are ACI-only (CMC = BS index); LibreDWG-web still reports `color: 0xFFFFFF`
     // for them, which would turn every layer white. Only trust the true color from R2004 (AC1018) on.
     const layerHasTrueColor = !/^AC10(0[2-9]|1[0-5])$/.test(verStr) && !/^MC0\./.test(verStr);
@@ -2477,7 +2493,14 @@ export function dwgDatabaseToCadDocument(
       }
       continue;
     }
-    if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
+    if (upper.startsWith('*D')) {
+      // Dimension graphics are drawn again by Desk2D (solid-fill arrowheads): count their filled objects, as in DXF.
+      for (const ce of blk.entities ?? []) {
+        if (ce.type === 'SOLID' || ce.type === 'TRACE' || ce.type === '3DFACE') noteSolidFill(dwgReplaced, ce.type);
+      }
+      continue;
+    }
+    if (upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
     const attDefHandles: number[] = [];
@@ -2914,7 +2937,7 @@ export function convertLibreDwgPtrToCadDocument(
   dwgPtr: number,
   name: string,
   versionHint?: string,
-): { doc: CadDocument; unknownEntityCount: number; sourceLosses: DwgSourceLosses } {
+): { doc: CadDocument; unknownEntityCount: number; sourceLosses: DwgSourceLosses; replaced: OpenReplacements } {
   validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
   injectInventorBlockReferences(libredwg, dwgPtr, database);
@@ -2925,7 +2948,7 @@ export function convertLibreDwgPtrToCadDocument(
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
-  const { doc, droppedCount, droppedTypes, tablesLowered } = dwgDatabaseToCadDocument(
+  const { doc, droppedCount, droppedTypes, tablesLowered, replaced } = dwgDatabaseToCadDocument(
     database,
     name,
     ang2lnMap,
@@ -3010,6 +3033,7 @@ export function convertLibreDwgPtrToCadDocument(
   const unknown = stats?.unknownEntityCount ?? 0;
   return {
     doc,
+    replaced,
     sourceLosses: {
       dropped: { ...droppedTypes, ...rawOmittedOther, ...(unknown ? { UNKNOWN: unknown } : {}) },
       omitted3d: rawOmitted3d,
@@ -3066,7 +3090,7 @@ export async function parseDwg(
   fileData: ArrayBuffer | Uint8Array,
   fileName = 'Imported.dwg',
   wasmDir?: string,
-): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number; sourceLosses?: DwgSourceLosses }> {
+): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number; sourceLosses?: DwgSourceLosses; replaced?: OpenReplacements }> {
   const bytes = fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData);
   const version = detectDwgVersion(bytes);
   if (bytes.length < 32 || !/^(AC10\d\d|MC0\.0)$/.test(version)) {
@@ -3101,7 +3125,7 @@ export async function parseDwg(
     const dxfBytes = libredwg.dwg_write_dxf(arrayBuffer);
     if (dxfBytes && dxfBytes.length > 0) {
       const dxfText = decodeDxfBytes(dxfBytes);
-      const doc = parseDxf(dxfText, cleanName);
+      const { doc, replaced } = parseDxfWithStats(dxfText, cleanName);
       // LibreDWG writes no ATTRIBs for a pre-R13 INSERT, so its copies keep showing their block's defaults.
       const inexact = (ents: readonly CadEntity[] | undefined) => {
         for (const e of ents ?? []) if (e.type === 'insert') delete e.exactAttributes;
@@ -3230,7 +3254,7 @@ export async function parseDwg(
             if (pe.color === 'BYBLOCK') pe.color = 'BYLAYER';
           }
         }
-        return { doc, version, unknownEntityCount: 0 };
+        return { doc, version, unknownEntityCount: 0, replaced };
       }
     }
   }
@@ -3292,7 +3316,7 @@ export async function parseDwg(
   }
 
   try {
-    const { doc, unknownEntityCount, sourceLosses } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
+    const { doc, unknownEntityCount, sourceLosses, replaced } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
     const hasPaperEnts = doc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0);
     if (doc.entities.length === 0 && !hasPaperEnts) {
       if (recoveredWithError !== undefined) {
@@ -3302,9 +3326,9 @@ export async function parseDwg(
       }
       const fallbackDxf = libredwg.dwg_write_dxf(arrayBuffer);
       if (fallbackDxf && fallbackDxf.length > 0) {
-        const dxfDoc = parseDxf(decodeDxfBytes(fallbackDxf), cleanName);
+        const { doc: dxfDoc, replaced: dxfReplaced } = parseDxfWithStats(decodeDxfBytes(fallbackDxf), cleanName);
         if (dxfDoc.entities.length > 0 || dxfDoc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0)) {
-          return { doc: dxfDoc, version, unknownEntityCount };
+          return { doc: dxfDoc, version, unknownEntityCount, replaced: dxfReplaced };
         }
       }
     }
@@ -3313,6 +3337,7 @@ export async function parseDwg(
       version,
       unknownEntityCount,
       sourceLosses,
+      replaced,
       ...(recoveredWithError !== undefined ? { recoveredWithError } : {}),
     };
   } finally {

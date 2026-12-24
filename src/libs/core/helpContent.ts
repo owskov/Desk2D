@@ -720,8 +720,10 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     steps: [
       'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
-      'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
-      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes the column and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again. Esc first cancels a running command or clears the selection, and the next Esc closes the column.',
+      'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
+      'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
+      'Drag the left edge of the open column to make it wider or narrower, or use − and + at the bottom. With the keyboard, Tab to the edge and use ← and →. The drawing stays where it is, and the width is remembered.',
+      'Click › to fold the column to the slim strip; click the strip to unfold it. Esc first cancels a running command or clears the selection; the next Esc in the drawing folds the open column (in Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again.',
       'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
     ],
     tips: [
@@ -1008,6 +1010,93 @@ export async function openExternalHelpUrl(url: string, win?: Window | null): Pro
     return true;
   }
   return false;
+}
+
+/** Size of the separate browser window a film opens in (Academy Mode, F-061). */
+export const HELP_VIDEO_WINDOW_SIZE = { width: 960, height: 600 } as const;
+
+/**
+ * Only Desk2D's own film addresses (https://desk2d.com/v/<slug>) may open in a separate window. The slug is
+ * lowercase letters, digits and dashes and cannot start with a dash, so the address can never carry a
+ * command-line option or a shell character on any platform. The desktop app checks the same rule in Rust.
+ */
+const HELP_VIDEO_WINDOW_URL_RE = /^https:\/\/(?:www\.)?desk2d\.com\/v\/[a-z0-9][a-z0-9-]{0,63}$/;
+
+export function isHelpVideoWindowUrl(url: string): boolean {
+  return typeof url === 'string' && HELP_VIDEO_WINDOW_URL_RE.test(url);
+}
+
+/**
+ * `window`: a separate window opened. `browser`: the desktop app handed the film to the default browser the
+ * usual way (an unknown browser, or an older desktop app). `tab`: the web browser did not allow a separate
+ * window, so the film was sent to a new tab as before; whether that opened cannot be known. `failed`: nothing
+ * could be opened.
+ */
+export type HelpVideoOpenResult = 'window' | 'browser' | 'tab' | 'failed';
+
+function helpVideoWindowFeatures(win: Window): string {
+  const { width, height } = HELP_VIDEO_WINDOW_SIZE;
+  const parts = ['popup=yes', `width=${width}`, `height=${height}`];
+  const sx = Number(win.screenX);
+  const sy = Number(win.screenY);
+  const ow = Number(win.outerWidth);
+  const oh = Number(win.outerHeight);
+  if ([sx, sy, ow, oh].every(Number.isFinite) && ow > 0 && oh > 0) {
+    parts.push(`left=${Math.max(0, Math.round(sx + (ow - width) / 2))}`, `top=${Math.max(0, Math.round(sy + (oh - height) / 2))}`);
+  }
+  return parts.join(',');
+}
+
+/**
+ * Open a film in a separate browser window (Academy Mode).
+ *
+ * Desktop: the Rust command `open_video_window` starts the user's default browser with its own new-window
+ * option, or falls back to the usual default-browser open; an older desktop app without that command uses
+ * `open_external_url` as before. Web: a sized pop-up window. `noopener` is not passed, because with it
+ * window.open always returns null, also when the window opened, so a blocked window could not be told from an
+ * opened one; instead the new window's link back to the app is cut at once (the app sends no referrer). If the
+ * browser blocks the window, the film goes to a new tab exactly as before.
+ */
+export async function openHelpVideoWindow(url: string, win?: Window | null): Promise<HelpVideoOpenResult> {
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!isHelpVideoWindowUrl(trimmed)) return 'failed';
+  const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  const tauriInvoke = getTauriInvoke(targetWin);
+  if (tauriInvoke) {
+    try {
+      const how = await tauriInvoke('open_video_window', { url: trimmed });
+      if (how === 'window' || how === 'browser') return how;
+    } catch {
+      // An older desktop app without the command: open the film the way it always did.
+    }
+    try {
+      if ((await tauriInvoke('open_external_url', { url: trimmed })) === true) return 'browser';
+    } catch {
+      // Fall through: report that nothing opened rather than opening a web window inside the desktop app.
+    }
+    return 'failed';
+  }
+  if (!targetWin || typeof targetWin.open !== 'function') return 'failed';
+  let popup: Window | null = null;
+  try {
+    popup = targetWin.open(trimmed, '_blank', helpVideoWindowFeatures(targetWin));
+  } catch {
+    popup = null;
+  }
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // A browser that already separated the window: nothing to cut.
+    }
+    return 'window';
+  }
+  try {
+    targetWin.open(trimmed, '_blank', 'noopener,noreferrer');
+  } catch {
+    return 'failed';
+  }
+  return 'tab';
 }
 
 function makeVideo(
