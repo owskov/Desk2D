@@ -3,6 +3,7 @@ import {
   type AppLanguage,
   trBi,
   trFmt,
+  tUi,
   type CadDocument,
   createId,
   type LayoutConfig,
@@ -21,9 +22,11 @@ import {
   defaultPublishLayouts,
   drawingBaseName,
   isPristineDefaultLayout,
+  nextSheetName,
   paperLayoutsForPublishing,
   resolveSheetTitle,
   sheetHasOwnTitleArea,
+  sheetNameTaken,
   viewportsOffPaper,
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
@@ -201,12 +204,16 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const activeLayout = doc.layouts.find((l) => l.id === selId) ?? doc.layouts[0];
   const [renameDraft, setRenameDraft] = useState(activeLayout?.name ?? '');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  // A sheet name is used once: a rename or new sheet with a name another sheet (or the Model tab) has is refused.
+  const [nameTakenFor, setNameTakenFor] = useState<'rename' | 'add' | null>(null);
+  const reservedNames = [tUi('status.model', uiLang)];
   const [openDetails, setOpenDetails] = useState<Record<string, boolean>>({});
   const layerPanelId = initialTab?.startsWith('vp-layers:') ? initialTab.slice('vp-layers:'.length) : undefined;
 
   useEffect(() => {
     setRenameDraft(activeLayout?.name ?? '');
     setConfirmDeleteId(null);
+    setNameTakenFor((p) => (p === 'rename' ? null : p));
   }, [activeLayout?.id, activeLayout?.name]);
 
   // ---- Publish state ----
@@ -265,7 +272,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       setRenameDraft(activeLayout.name);
       return;
     }
+    // Unchanged (also the blur right after Enter on a refused name): keep any note as it is.
     if (trimmed === activeLayout.name) return;
+    if (sheetNameTaken(doc.layouts, trimmed, activeLayout.id, reservedNames)) {
+      setRenameDraft(activeLayout.name);
+      setNameTakenFor('rename');
+      return;
+    }
+    setNameTakenFor(null);
     updateLayout(activeLayout.id, (l) => ({ ...l, name: trimmed }));
     onLog([historyLine('LAYOUT: Renamed sheet "{from}" to "{to}".', { from: activeLayout.name, to: trimmed })]);
   };
@@ -294,7 +308,13 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
 
   const addLayout = () => {
-    const name = newName.trim() || `${t('Sheet', 'Ark')} ${doc.layouts.length + 1} (${newSize})`;
+    const typed = newName.trim();
+    if (typed && sheetNameTaken(doc.layouts, typed, undefined, reservedNames)) {
+      setNameTakenFor('add');
+      return;
+    }
+    setNameTakenFor(null);
+    const name = typed || nextSheetName(doc.layouts, t('Sheet', 'Ark'), newSize, reservedNames);
     const nl: LayoutConfig = {
       id: createId('layout'),
       name,
@@ -560,7 +580,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 placeholder={t('New sheet name…', 'Navn på nyt ark…')}
                 style={{ flex: '1 1 140px', minWidth: 0 }}
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  if (nameTakenFor === 'add') setNameTakenFor(null);
+                }}
               />
               <select aria-label={t('Paper size', 'Papirformat')} value={newSize} onChange={(e) => setNewSize(e.target.value as PaperSizeName)}>
                 {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
@@ -570,6 +593,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                 <option value="portrait">{t('Portrait', 'Stående')}</option>
               </select>
               <button type="button" className="btn-secondary" onClick={addLayout}>{t('+ Add sheet', '+ Tilføj ark')}</button>
+              {nameTakenFor === 'add' && <span role="alert" data-testid="sheets-name-taken" className="prop-hint" style={{ flexBasis: '100%' }}>{tr('Name already used.')}</span>}
             </div>
 
             {activeLayout && (
@@ -594,6 +618,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                     <span style={{ fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>
                       {activeLayout.paperSize} · {activeLayout.orientation === 'landscape' ? t('landscape', 'liggende') : t('portrait', 'stående')}
                     </span>
+                    {nameTakenFor === 'rename' && <span role="alert" data-testid="sheets-name-taken" className="prop-hint">{tr('Name already used.')}</span>}
                   </div>
                   <div style={{ display: 'flex', gap: 4, flexShrink: 0, flexWrap: 'wrap' }}>
                     {doc.layouts.length > 1 && (
@@ -647,8 +672,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             <select
                               aria-label={trFmt('Viewport {v0} scale', { v0: idx + 1 }, uiLang)}
                               value={vp.scale}
-                              onChange={(e) => updateViewport(vp.id, (v) => ({ ...v, scale: Number(e.target.value) }))}
-                              title={t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
+                              disabled={vp.locked}
+                              onChange={(e) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, scale: Number(e.target.value) }))}
+                              title={vp.locked
+                                ? t('Locked viewports keep their scale and position', 'Låste visningsvinduer beholder målestok og placering')
+                                : t('Fit = zoom automatically so the whole model fits', 'Tilpas = zoom automatisk, så hele modellen er med')}
                             >
                               {scaleOptions.map((sc) => <option key={sc} value={sc}>{scaleText(sc)}</option>)}
                             </select>
@@ -700,11 +728,11 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
                             ))}
                             <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i visningsvinduet')}>
                               {t('Model centre X', 'Modellens midte X')}
-                              <DecimalInput value={vp.camera.x} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, x: n } }))} />
+                              <DecimalInput value={vp.camera.x} min={-1e9} max={1e9} step={10} disabled={vp.locked} onChange={(n) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, camera: { ...v.camera, x: n } }))} />
                             </label>
                             <label title={t('The model point shown in the middle of this viewport', 'Det punkt i modellen, der vises midt i visningsvinduet')}>
                               {t('Model centre Y', 'Modellens midte Y')}
-                              <DecimalInput value={vp.camera.y} min={-1e9} max={1e9} step={10} onChange={(n) => updateViewport(vp.id, (v) => ({ ...v, camera: { ...v.camera, y: n } }))} />
+                              <DecimalInput value={vp.camera.y} min={-1e9} max={1e9} step={10} disabled={vp.locked} onChange={(n) => updateViewport(vp.id, (v) => (v.locked ? v : { ...v, camera: { ...v.camera, y: n } }))} />
                             </label>
                           </div>
                         )}

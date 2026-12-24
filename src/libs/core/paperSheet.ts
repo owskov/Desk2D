@@ -287,6 +287,34 @@ export function tileRect(area: PaperRect, count: number, gapMm = 6): PaperRect[]
   return out;
 }
 
+/**
+ * True when `name` cannot be given to a sheet: another sheet has it (case and spaces at the ends ignored, as a tab
+ * shows it), or it is "Model" or one of the `reserved` names (the Model tab as it is shown in the app language).
+ */
+export function sheetNameTaken(
+  layouts: readonly Pick<LayoutConfig, 'id' | 'name'>[],
+  name: string,
+  exceptId?: string,
+  reserved: readonly string[] = [],
+): boolean {
+  const key = name.trim().toUpperCase();
+  if (key === 'MODEL' || reserved.some((r) => r.trim().toUpperCase() === key)) return true;
+  return layouts.some((l) => l.id !== exceptId && l.name.trim().toUpperCase() === key);
+}
+
+/** The automatic name of a new sheet ("Sheet 3 (A3)"): the first number from `count + 1` that no sheet has yet. */
+export function nextSheetName(
+  layouts: readonly Pick<LayoutConfig, 'id' | 'name'>[],
+  word: string,
+  paperSize: string,
+  reserved: readonly string[] = [],
+): string {
+  for (let n = layouts.length + 1; ; n++) {
+    const name = `${word} ${n} (${paperSize})`;
+    if (!sheetNameTaken(layouts, name, undefined, reserved)) return name;
+  }
+}
+
 export const DEFAULT_LAYOUT_TITLE = 'UNTITLED DRAWING';
 const DEFAULT_LAYOUT_NAME_RE = /^layout\s*\d+(\s*\([^)]*\))?$/i;
 

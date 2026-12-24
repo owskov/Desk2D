@@ -35,6 +35,7 @@ import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } fro
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { spaceEntities } from '@core/spaceEntities';
 import { dockCloseTitle } from './dockCloseTitle';
 import { CommitNumberInput } from './NumberInput';
 
@@ -150,9 +151,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   };
   const wire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
   const wireNumbers = useMemo(() => selectedWireNumbers(doc, selectedIds), [doc, selectedIds]);
+  // The objects of the space the selection belongs to: on a layout, the sheet's own objects (a title block).
+  const spaceObjects = spaceEntities(doc);
   const selected = useMemo(
-    () => (selectedIds.size === 0 ? [] : doc.entities.filter((e) => selectedIds.has(e.id))),
-    [doc.entities, selectedIds],
+    () => (selectedIds.size === 0 ? [] : spaceObjects.filter((e) => selectedIds.has(e.id))),
+    [spaceObjects, selectedIds],
   );
   const single = selected.length === 1 ? selected[0] : null;
   const field = single?.type === 'text' ? blockEditorFields?.get(single.id) : undefined;
