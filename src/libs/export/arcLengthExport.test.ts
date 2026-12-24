@@ -160,12 +160,12 @@ const arcs = (doc: CadDocument) => doc.entities.filter(e => e.type === 'arc').fi
 it.each(['arrow', 'dot', 'archtick'] as const)('R2000 reports the dimension, not its generated %s ticks', tickStyle => {
   const doc = drawing(0, [at(20)]);
   doc.dimStyle.tickStyle = tickStyle;
-  expect(writeDwgR2000WithReport(doc).simplified).toEqual({ dimension: 1 });
+  expect(writeDwgR2000WithReport(doc).simplified).toEqual({ arcLengthDimension: 1 });
   doc.entities.push({
     ...makeBaseProps(doc), type: 'hatch', pattern: 'SOLID', angle: 0, scale: 1,
     loops: [[{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }]],
   });
-  expect(writeDwgR2000WithReport(doc).simplified).toEqual({ dimension: 1, hatch: 1 });
+  expect(writeDwgR2000WithReport(doc).simplified).toEqual({ arcLengthDimension: 1, hatch: 1 });
 });
 
 for (const [format, roundTrip] of Object.entries(read)) {

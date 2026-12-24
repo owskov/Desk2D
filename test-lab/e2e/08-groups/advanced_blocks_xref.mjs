@@ -325,7 +325,7 @@ export default {
         await clickRibbonTool(page, /^Add Field$/i);
         assert(await page.locator('[data-testid="attdef-block"] option', { hasText: 'SKRIVEBORD (1 field)' }).count() === 1, 'The block list must use singular field counts');
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'attdef-tag', null, { timeout: 3000 });
-        const heightField = page.getByRole('spinbutton', { name: 'Text height' });
+        const heightField = page.getByRole('textbox', { name: 'Text height' });
         assert(await heightField.getAttribute('placeholder') === 'Auto (picked block)', 'An unknown target must not advertise a guessed height');
         await page.getByTestId('attdef-block').selectOption('SKRIVEBORD');
         assert(await heightField.getAttribute('placeholder') === '120 (block text)', 'A chosen block must advertise its real inferred height');
@@ -386,7 +386,7 @@ export default {
         const grip = doc.blocks.SKRIVEBORD.dynamicParams?.[0];
         assert(grip?.kind === 'stretch' && grip.axis === 'x' && Math.abs(grip.position.x - 1600) < 1, `Width grip must sit on the right edge: ${JSON.stringify(grip)}`);
         await capture('dynblockeditor-width-grip');
-        const widthOffset = page.getByRole('spinbutton', { name: 'Width offset (mm)' });
+        const widthOffset = page.getByRole('textbox', { name: 'Width offset (mm)' });
         assert(await widthOffset.isVisible() && Number(await widthOffset.inputValue()) === 0,
           'Properties must present the initial zero as an offset in drawing units');
         await widthOffset.fill('400');
@@ -508,8 +508,8 @@ export default {
         assert(field?.type === 'text' && field.text === 'PLADS', 'Clicking the label must select the field');
         const inspector = page.getByTestId('bedit-field-properties');
         assert(await inspector.getByText('PLADS', { exact: true }).isVisible(), 'The field name must appear in Properties');
-        assert(await inspector.locator('textarea, input[type="text"], select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
-        assert(await inspector.locator('input[type="number"]').count() === 4, 'Properties must expose position, height, and rotation');
+        assert(await inspector.locator('textarea, input[type="text"]:not([data-number-input]), select').count() === 0, 'Properties must not offer text or formatting edits that BSAVE cannot keep');
+        assert(await inspector.locator('input[data-number-input]').count() === 4, 'Properties must expose position, height, and rotation');
         await capture('bedit-field-properties');
         const undoBeforeFieldCommands = (await summary()).undoDepth;
         await submitCli(page, 'TXTEXP');
@@ -772,7 +772,7 @@ export default {
         const xrs = doc.entities.filter((e) => e.type === 'xref');
         assert(xrs.length === 1 && xrs[0].position.x === 0 && xrs[0].position.y === 0, `Xref must land at 0,0 (got ${JSON.stringify(xrs.map((x) => x.position))})`);
         await clickWorld(3000, -200);
-        const opacity = page.getByRole('spinbutton', { name: 'Opacity', exact: true });
+        const opacity = page.getByRole('textbox', { name: 'Opacity', exact: true });
         const savedOpacity = async () => (await getActiveDoc(page)).entities.find((e) => e.id === xrs[0].id)?.opacity;
         const initialOpacity = Number(await opacity.inputValue());
         assert(initialOpacity === 0.75 && await savedOpacity() === initialOpacity, 'The Xref must start at 75% opacity');

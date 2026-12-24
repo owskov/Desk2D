@@ -20,12 +20,15 @@ import {
   setDimensionInspection,
   DimensionEntity,
   entityBBox,
+  cloneEntity,
   LeaderEntity,
   makeBaseProps,
   parseCadInput,
+  rotateEntity,
   translateEntity,
 } from '@core/index';
 import { bindDimensionAssociations } from '@parametric/index';
+import { historyLine, historyLineCount, historyPart, type HistoryValue } from '@core/historyMessage';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 
 export const PLACE_ENTITIES_CMD = 'PLACEENTITIES';
@@ -49,6 +52,12 @@ export interface PlaceEntitiesRequest {
    * `draftKey` names the stashed dialog values (see components/dialogDrafts.ts); it is cleared once placed.
    */
   returnTo?: { dialog: string; tab?: string; draftKey?: string };
+  /**
+   * Geometry stamps (AGENTS.md §7.2): keep placing copies until Enter / Esc / Done, one Undo per copy, and offer
+   * R = rotate 90°. The first Esc before anything is placed still returns to the dialog. No scale option on purpose:
+   * the callers (e.g. FINGERBOX) build parts whose size is fixed by material and kerf.
+   */
+  stamp?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -117,6 +126,14 @@ export function placementBlockedReason(doc: CadDocument): string | null {
 // PLACEENTITIES
 // ---------------------------------------------------------------------------------------------
 
+/** Prompts of stamping placement; the text after "LABEL: " is a UI catalog key (13 languages). */
+export const STAMP_PROMPT_FIRST = 'Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:';
+export const STAMP_PROMPT_NEXT = 'Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:';
+
+function stampPrompt(label: string, placed: number): string {
+  return `${label}: ${placed > 0 ? STAMP_PROMPT_NEXT : STAMP_PROMPT_FIRST}`;
+}
+
 function placementPrompt(label: string, noun: string, leaderMode: boolean, step: number): string {
   if (leaderMode && step === 0) return `${label}: Click the edge for the arrow tip, or type x,y:`;
   if (leaderMode) return `${label}: Click where the ${noun} goes (Esc cancels):`;
@@ -135,11 +152,21 @@ export function createPlaceEntitiesCommandState(req: PlaceEntitiesRequest): Acti
     placeAnchor: { ...req.anchor },
     numbers: [],
     points: [],
-    prompt: placementPrompt(req.label, noun, leader, 0),
-    options: placeOptions(Boolean(req.allowLeader), leader, Boolean(req.returnTo)),
+    prompt: req.stamp ? stampPrompt(req.label, 0) : placementPrompt(req.label, noun, leader, 0),
+    options: req.stamp ? stampOptions(0, Boolean(req.returnTo)) : placeOptions(Boolean(req.allowLeader), leader, Boolean(req.returnTo)),
     placeNoun: noun,
     ...(req.returnTo ? { placeReturn: { ...req.returnTo } } : {}),
+    ...(req.stamp ? { placeStamp: { rotation: 0, placed: 0 } } : {}),
   };
+}
+
+function stampOptions(placed: number, canGoBack: boolean): NonNullable<ActiveCommandState['options']> {
+  return [
+    { label: 'Rotate 90°', keyword: 'R' },
+    ...(placed > 0 ? [{ label: 'Done', keyword: 'DONE' }] : []),
+    ...(placed === 0 && canGoBack ? [{ label: '‹ Back to dialog', keyword: 'BACK' }] : []),
+    ...(placed === 0 ? [{ label: 'Cancel', keyword: 'CANCEL' }] : []),
+  ];
 }
 
 function placeOptions(allowLeader: boolean, leaderOn: boolean, canGoBack: boolean): NonNullable<ActiveCommandState['options']> {
@@ -154,12 +181,12 @@ function placeOptions(allowLeader: boolean, leaderOn: boolean, canGoBack: boolea
 export function cancelPlaceEntities(state: ActiveCommandState): CommandActionResult {
   const label = state.pendingText ?? 'PLACE';
   const back = state.placeReturn;
-  if (!back) return { nextState: null, logs: [`${label}: Cancelled — nothing was placed.`] };
+  if (!back) return { nextState: null, logs: [historyLine('{label}: Cancelled — nothing was placed.', { label })] };
   return {
     nextState: null,
     openDialog: back.dialog as CommandActionResult['openDialog'],
     ...(back.tab ? { dialogTab: back.tab } : {}),
-    logs: [`${label}: Nothing placed — back in the dialog with your values.`],
+    logs: [historyLine('{label}: Nothing placed — back in the dialog with your values.', { label })],
   };
 }
 
@@ -167,11 +194,57 @@ function nounOf(state: ActiveCommandState): string {
   return state.placeNoun ?? 'object';
 }
 
-function movedEntities(state: ActiveCommandState, target: Point2D): CadEntity[] {
+function boxOf(entities: readonly CadEntity[], doc: CadDocument) {
+  let minX = Infinity, minY = Infinity;
+  for (const e of entities) {
+    const b = entityBBox(e, doc);
+    if (!isBBoxValid(b)) continue;
+    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+  }
+  return Number.isFinite(minX) ? { x: minX, y: minY } : null;
+}
+
+/** Offset that keeps the turned layout's lower-left corner where the unturned one had it, so the parts stay on the
+ *  same side of the cursor (computed once per R press, not per mouse move). */
+function rotationShift(state: ActiveCommandState, rotation: number, doc: CadDocument): Point2D {
+  const ents = state.pendingEntities ?? [];
+  if (!rotation || !ents.length) return { x: 0, y: 0 };
+  const anchor = state.placeAnchor ?? { x: 0, y: 0 };
+  const angle = (rotation * Math.PI) / 180;
+  const before = boxOf(ents, doc);
+  const after = boxOf(ents.map((e) => rotateEntity(e, anchor, angle)), doc);
+  return before && after ? { x: before.x - after.x, y: before.y - after.y } : { x: 0, y: 0 };
+}
+
+/** Entities moved (and, while stamping, rotated about the anchor) to `target`. `freshIds` gives every copy after
+ *  the first new ids at commit time only (the ghost reuses the prepared ids, so mouse moves allocate no ids). */
+/** The placed thing in the history line, in the UI language for the nouns the dialogs use. */
+function nounText(state: ActiveCommandState): HistoryValue {
+  const noun = nounOf(state);
+  const table = /^(linked table|table) \((\d+)×(\d+)\)$/.exec(noun);
+  if (table) {
+    const vars = { rows: table[2], cols: table[3] };
+    return table[1] === 'linked table' ? historyPart('linked table ({rows}×{cols})', vars) : historyPart('table ({rows}×{cols})', vars);
+  }
+  const field = /^field "(.*)"$/s.exec(noun);
+  if (field) return historyPart('field "{field}"', { field: field[1] });
+  if (noun === 'GD&T frame') return historyPart('GD&T frame');
+  if (noun === 'object') return historyPart('object');
+  return noun;
+}
+
+function movedEntities(state: ActiveCommandState, target: Point2D, freshIds = false): CadEntity[] {
   const anchor = state.placeAnchor ?? { x: 0, y: 0 };
   const dx = target.x - anchor.x;
   const dy = target.y - anchor.y;
-  return (state.pendingEntities ?? []).map((e) => translateEntity(e, dx, dy));
+  const rot = state.placeStamp?.rotation ?? 0;
+  const angle = (rot * Math.PI) / 180;
+  const shift = state.placeStamp?.shift ?? { x: 0, y: 0 };
+  return (state.pendingEntities ?? []).map((e) => {
+    const turned = rot ? rotateEntity(e, anchor, angle) : e;
+    const moved = translateEntity(turned, dx + shift.x, dy + shift.y);
+    return freshIds ? cloneEntity(moved, true) : moved;
+  });
 }
 
 /** Leader from the picked feature to the nearest side of the placed object's box. */
@@ -205,7 +278,7 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
   if (doc.activeSpace !== 'model') {
     // Annotation is placed in Model Space; a typed point in a layout must not drop it there unseen.
     const back = cancelPlaceEntities(state);
-    return { ...back, logs: [`${label}: Switch to the Model tab to place this — nothing was placed.`, ...(back.logs ?? []).slice(1)] };
+    return { ...back, logs: [historyLine('{label}: Switch to the Model tab to place this — nothing was placed.', { label }), ...(back.logs ?? []).slice(1)] };
   }
   const leaderMode = state.mode === 'LEADER';
   if (leaderMode && state.step === 0) {
@@ -213,7 +286,8 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
       nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: placementPrompt(label, nounOf(state), true, 1) },
     };
   }
-  const placed = movedEntities(state, worldPt);
+  const stamp = state.placeStamp;
+  const placed = movedEntities(state, worldPt, Boolean(stamp && stamp.placed > 0));
   // Never save an object onto a hidden / frozen / locked layer (e.g. the only layer 0 is hidden).
   const blocked = unusableLayerMessage(doc, placed.map((e) => e.layer), label);
   if (blocked) {
@@ -228,13 +302,28 @@ export function handlePlaceEntitiesPoint(state: ActiveCommandState, worldPt: Poi
   }
   const all = [...placed, ...extra];
   const prec = doc.settings.precision;
+  if (stamp) {
+    const placedCount = stamp.placed + 1;
+    const { placeReturn: _done, ...rest } = state;
+    return {
+      // Stay in placement for the next copy. Once something is placed, Esc ends here instead of reopening the dialog.
+      nextState: { ...rest, placeStamp: { ...stamp, placed: placedCount }, prompt: stampPrompt(label, placedCount), options: stampOptions(placedCount, false) },
+      docPatch: (d) => ({ ...d, entities: [...d.entities, ...all] }),
+      pushUndo: true,
+      selection: new Set(placed.map((e) => e.id)),
+      ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
+      logs: [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${stamp.rotation ? `, rotated ${stamp.rotation}°` : ''}.`],
+    };
+  }
   return {
     nextState: null,
     docPatch: (d) => ({ ...d, entities: [...d.entities, ...all] }),
     pushUndo: true,
     selection: new Set(placed.map((e) => e.id)),
     ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
-    logs: [`${label}: Placed ${nounOf(state)} at (${worldPt.x.toFixed(prec)}, ${worldPt.y.toFixed(prec)})${extra.length ? ' with leader arrow' : ''}.`],
+    logs: [historyLine('{label}: Placed {noun} at ({x}, {y}){leader}.', {
+      label, noun: nounText(state), x: worldPt.x.toFixed(prec), y: worldPt.y.toFixed(prec), leader: extra.length ? historyPart(' with leader arrow') : '',
+    })],
   };
 }
 
@@ -247,13 +336,23 @@ export function handlePlaceEntitiesInput(
   const label = state.pendingText ?? 'PLACE';
   const trimmed = rawInput.trim();
   const upper = trimmed.toUpperCase();
+  const stamp = state.placeStamp;
+  if (stamp) {
+    if (upper === 'R' || upper === 'R90' || upper === 'ROTATE' || upper === 'R-90') {
+      const rotation = (stamp.rotation + (upper === 'R-90' ? 270 : 90)) % 360;
+      return { nextState: { ...state, placeStamp: { ...stamp, rotation, shift: rotationShift(state, rotation, doc) } }, logs: [`${label}: Rotation ${rotation}°.`] };
+    }
+    if (stamp.placed > 0 && (!trimmed || upper === 'DONE' || upper === 'CANCEL')) {
+      return { nextState: null, logs: [`${label}: Done — copies placed: ${stamp.placed}.`] };
+    }
+  }
   if (upper === 'BACK') return cancelPlaceEntities(state);
   if (!trimmed || upper === 'CANCEL') {
     // Cancel = give up: close and forget the dialog values (Back / Esc keep them).
     return {
       nextState: null,
       ...(state.placeReturn?.draftKey ? { clearDialogDraft: state.placeReturn.draftKey } : {}),
-      logs: [`${label}: Cancelled — nothing was placed.`],
+      logs: [historyLine('{label}: Cancelled — nothing was placed.', { label })],
     };
   }
   if (upper === 'LEADER' || upper === 'L') {
@@ -268,12 +367,13 @@ export function handlePlaceEntitiesInput(
         prompt: placementPrompt(label, nounOf(state), on, 0),
         options: placeOptions(true, on, Boolean(state.placeReturn)),
       },
-      logs: [on ? `${label}: Leader on — click the feature first, then where the ${nounOf(state)} goes.` : `${label}: Leader off.`],
+      logs: [on ? historyLine('{label}: Leader on — click the feature first, then where the {noun} goes.', { label, noun: nounText(state) })
+        : historyLine('{label}: Leader off.', { label })],
     };
   }
   const parsed = parseCadInput(trimmed, state.basePoint ?? null, cursorWorld, doc.ucs);
   if (parsed.kind === 'point') return handlePlaceEntitiesPoint(state, parsed.point, doc);
-  return { nextState: state, logs: [`${label}: Click on the canvas or type x,y. Esc cancels.`] };
+  return { nextState: state, logs: [historyLine('{label}: Click on the canvas or type x,y. Esc cancels.', { label })] };
 }
 
 export function computePlaceEntitiesPreview(state: ActiveCommandState, cursor: Point2D, doc: CadDocument): CommandPreview {
@@ -378,7 +478,11 @@ export function handleQdimPoint(state: ActiveCommandState, worldPt: Point2D, doc
     docPatch: (d) => ({ ...d, entities: [...d.entities, ...dims] }),
     pushUndo: true,
     selection: new Set(dims.map((d) => d.id)),
-    logs: [`QDIM: Created ${dims.length} chained ${orientation} dimension(s) on layer "${dims[0].layer}". Drag the grips to adjust.`],
+    logs: [orientation === 'horizontal'
+      ? historyLineCount(dims.length, 'QDIM: Created 1 chained horizontal dimension on layer "{layer}". Drag the grips to adjust.',
+        'QDIM: Created {count} chained horizontal dimensions on layer "{layer}". Drag the grips to adjust.', { layer: dims[0].layer })
+      : historyLineCount(dims.length, 'QDIM: Created 1 chained vertical dimension on layer "{layer}". Drag the grips to adjust.',
+        'QDIM: Created {count} chained vertical dimensions on layer "{layer}". Drag the grips to adjust.', { layer: dims[0].layer })],
   };
 }
 
@@ -388,7 +492,9 @@ export function handleQdimInput(state: ActiveCommandState, rawInput: string, doc
     const mode = upper[0] === 'H' ? 'H' : upper[0] === 'V' ? 'V' : 'AUTO';
     return {
       nextState: { ...state, mode },
-      logs: [`QDIM: ${mode === 'H' ? 'Horizontal' : mode === 'V' ? 'Vertical' : 'Automatic (by cursor side)'} chain — click where the dimension line goes.`],
+      logs: [mode === 'H' ? historyLine('QDIM: Horizontal chain — click where the dimension line goes.')
+        : mode === 'V' ? historyLine('QDIM: Vertical chain — click where the dimension line goes.')
+          : historyLine('QDIM: Automatic (by cursor side) chain — click where the dimension line goes.')],
     };
   }
   if (!upper || upper === 'CANCEL') return { nextState: null, logs: ['QDIM: Cancelled — nothing was added.'] };
@@ -472,7 +578,7 @@ export function handleDimInspectInput(state: ActiveCommandState, rawInput: strin
       nextState: null,
       docPatch: (d) => ids.reduce((acc, id) => setDimensionInspection(acc, id, undefined), d),
       pushUndo: true,
-      logs: [`DIMINSPECT: Removed the inspection mark from ${ids.length} dimension(s).`],
+      logs: [historyLineCount(ids.length, 'DIMINSPECT: Removed the inspection mark from 1 dimension.', 'DIMINSPECT: Removed the inspection mark from {count} dimensions.')],
     };
   }
   if (!raw || up === 'APPLY') {
@@ -482,7 +588,8 @@ export function handleDimInspectInput(state: ActiveCommandState, rawInput: strin
       docPatch: (d) => ids.reduce((acc, id) => setDimensionInspection(acc, id, insp), d),
       pushUndo: true,
       selection: new Set(ids),
-      logs: [`DIMINSPECT: Marked ${ids.length} dimension(s) for inspection (${shape}, "${label}", ${rate}).`],
+      logs: [historyLineCount(ids.length, 'DIMINSPECT: Marked 1 dimension for inspection ({shape}, "{label}", {rate}).',
+        'DIMINSPECT: Marked {count} dimensions for inspection ({shape}, "{label}", {rate}).', { shape: shape === 'angular' ? historyPart('angular') : historyPart('round'), label, rate })],
     };
   }
   if (up === 'ROUND' || up === 'ANGULAR') shape = up.toLowerCase() as InspectShape;
@@ -513,7 +620,7 @@ function alignResult(state: ActiveCommandState, alignX: number, doc: CadDocument
     docPatch: (d) => alignMultileaders(d, ids, alignX),
     pushUndo: true,
     selection: new Set(ids),
-    logs: [`MLEADERALIGN: Aligned ${ids.length} leaders to X=${alignX.toFixed(doc.settings.precision)}.`],
+    logs: [historyLineCount(ids.length, 'MLEADERALIGN: Aligned 1 leader to X={x}.', 'MLEADERALIGN: Aligned {count} leaders to X={x}.', { x: alignX.toFixed(doc.settings.precision) })],
   };
 }
 
@@ -643,7 +750,9 @@ export function handleArcTextInput(state: ActiveCommandState, rawInput: string, 
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
       pushUndo: true,
       selection: new Set([ent.id]),
-      logs: [`ARCTEXT: Placed "${ent.text}" ${o.side === 'convex' ? 'outside' : 'inside'} the arc (${o.align}, height ${o.height.toFixed(prec)}).`],
+      logs: [o.side === 'convex'
+        ? historyLine('ARCTEXT: Placed "{text}" outside the arc ({align}, height {height}).', { text: ent.text, align: o.align, height: o.height.toFixed(prec) })
+        : historyLine('ARCTEXT: Placed "{text}" inside the arc ({align}, height {height}).', { text: ent.text, align: o.align, height: o.height.toFixed(prec) })],
     };
   }
   let { align, side, height } = o;

@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "548de58167dcbdb4e49cb159c06c4434fbe2b30fd3ef98196ec5a47798d63efd",
-    "featureRegistry.ts": "43fc733a422d2980987eafe6a0656cd86ede6250c7a7504e353aa1ae4109ef1b"
+    "commands.ts": "1a58d0875ecb0cd7642957a5572b67fad433d3e20498f3caa5ae7964664fc2b7",
+    "featureRegistry.ts": "06cdd2e2a045b3196fd404d819a17f0b0bc8eef37946c73985c081504da0f6f1"
   },
   "cleanGroups": [
     {
@@ -147,32 +147,46 @@
       "previewCommands": [
         "SKETCHDIM"
       ]
+    },
+    {
+      "id": "find_blocks",
+      "graduated": false,
+      "previewCommands": [
+        "FINDBLOCKS"
+      ]
+    },
+    {
+      "id": "laser_box_maker",
+      "graduated": false,
+      "previewCommands": [
+        "FINGERBOX"
+      ]
     }
   ],
-  "generatedAt": "2026-12-23T06:09:18.285Z",
+  "generatedAt": "2026-12-24T09:01:01.604Z",
   "totals": {
-    "declared": 299,
-    "v1Active": 296,
-    "v2Active": 299,
+    "declared": 301,
+    "v1Active": 298,
+    "v2Active": 301,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 46,
       "annotate": 36,
-      "blocks": 22,
+      "blocks": 23,
       "inquiry": 14,
       "view": 23,
       "settings": 31,
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 23
+      "express": 24
     },
     "byMaturity": {
       "L0": 3,
       "L1": 241,
-      "L2": 32,
-      "L3": 23
+      "L2": 33,
+      "L3": 24
     }
   },
   "commands": [
@@ -7571,6 +7585,31 @@
       }
     },
     {
+      "canonicalName": "FINDBLOCKS",
+      "aliases": [],
+      "label": "Find Blocks",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
+      }
+    },
+    {
       "canonicalName": "DWGOUTMODERN",
       "aliases": [
         "DWG2018"
@@ -7872,6 +7911,34 @@
         "level": "L1",
         "l1Engine": true,
         "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FINGERBOX",
+      "aliases": [
+        "BOXGEN",
+        "LASERBOX"
+      ],
+      "label": "Finger-Joint Box",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },
