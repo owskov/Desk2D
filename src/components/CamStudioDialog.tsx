@@ -926,8 +926,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           </div>
 
           <div className="cam-step-strip" data-testid="cam-step-strip" aria-label={tr('CNC workflow steps', 'CNC-arbejdsgang')}>
-            <span className={`cam-step-pill ${openIds.length > 0 ? 'warn' : 'ready'}`}>
-              1 · {tr('Clean', 'Reparér')} {openIds.length > 0 ? `(${openIds.length} ${tr('open', 'åbne')})` : '✓'}
+            <span className={`cam-step-pill ${openIds.length > 0 || duplicates.length > 0 ? 'warn' : 'ready'}`} data-testid="cam-step-clean">
+              1 · {tr('Clean', 'Reparér')} {openIds.length > 0 ? `(${openIds.length} ${tr('open', 'åbne')})` : duplicates.length > 0 ? '' : '✓'}
             </span>
             <span className="cam-step-arrow" aria-hidden="true">→</span>
             <span className="cam-step-pill">

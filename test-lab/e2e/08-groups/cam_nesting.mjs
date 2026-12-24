@@ -822,6 +822,8 @@ export default {
         const note = page.locator('[data-testid="cam-same-depth-note"]');
         await note.waitFor({ state: 'visible', timeout: 4000 });
         assert(/same depth as the parts: 18\.3 mm.*hinge cup.*cut through.*own layer/.test(await note.innerText()), `same-depth warning unclear: ${await note.innerText()}`);
+        if (captureDir) await note.scrollIntoViewIfNeeded();
+        await capture('same-depth-note');
         const zOf = (text) => text.split(String.fromCharCode(10)).map((l) => /^G[01] .*Z(-[0-9.]+)/.exec(l)).filter(Boolean).map((m) => Number(m[1]));
         const [all] = await Promise.all([page.waitForEvent('download', { timeout: 6000 }), page.locator('[data-testid="cam-export-gcode"]').click()]);
         const allText = await readFile(await all.path(), 'utf8');
@@ -850,6 +852,8 @@ export default {
         const dup = page.locator('[data-testid="cam-duplicate-warning"]');
         await dup.waitFor({ state: 'visible', timeout: 4000 });
         assert(/1 outline is drawn twice.*cut twice.*Geometry Doctor/.test(await dup.innerText()), `duplicate warning unclear: ${await dup.innerText()}`);
+        await capture('duplicate-warning');
+        assert(!/✓/.test(await page.locator('[data-testid="cam-step-strip"] .cam-step-pill').first().innerText()), 'step 1 is ticked as clean while an outline is drawn twice');
         await page.locator('[data-testid="cam-show-duplicates"]').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         assert((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length)) === 1, 'Show them did not select exactly the repeat');
@@ -858,6 +862,7 @@ export default {
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-export-gcode"]', { timeout: 4000 });
         assert((await dup.count()) === 0, 'duplicate warning stays after the repeat was deleted');
+        assert(/✓/.test(await page.locator('[data-testid="cam-step-strip"] .cam-step-pill').first().innerText()), 'step 1 not ticked again after the repeat was deleted');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
         return 'board + Ø35 cup at 18.3 → warning names 18.3 mm and the hinge-cup case, cup cut at Z-18.3; cup alone at 13 → Z-13 only; panel drawn twice → warning, Show them selects 1, Delete clears it';
