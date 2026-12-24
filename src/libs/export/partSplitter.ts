@@ -16,6 +16,7 @@ import {
   type BBox,
 } from '@geom/index';
 import {
+  attributeKeyTag,
   CadDocument,
   CadEntity,
   CadUnit,
@@ -1907,9 +1908,11 @@ function collectCandidateTexts(
         const seenTags = new Set<string>();
         if (ins.attributes) {
           for (const [k, v] of Object.entries(ins.attributes)) {
-            seenTags.add(k.toUpperCase());
+            // The field name, also for a repeated tag (its key is not a name).
+            const tag = Object.prototype.hasOwnProperty.call(ins.attributeTags ?? {}, k) ? ins.attributeTags![k] : attributeKeyTag(k);
+            seenTags.add(tag.toUpperCase());
             if (typeof v === 'string' && v.trim().length > 0) {
-              collectedAttrs.push([k, v.trim()]);
+              collectedAttrs.push([tag, v.trim()]);
             }
           }
         }

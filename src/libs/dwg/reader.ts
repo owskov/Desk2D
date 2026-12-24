@@ -1,5 +1,6 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
 import type {
   DwgArcEntity,
   DwgBlockRecordTableEntry,
@@ -53,6 +54,7 @@ import {
   CadUnit,
   cloneEntity,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   createId,
@@ -66,7 +68,7 @@ import {
   LayoutConfig,
   LinetypeName,
   PaperViewport,
-  repeatedAttributeKey,
+  attributeKey,
   TextStyle,
   translateEntity,
 } from '@core/index';
@@ -929,9 +931,9 @@ function convertDwgEntity(
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
           if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
-          // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
-          let key = tag;
-          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+          // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+          let key = attributeKey(tag, 1);
+          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
           if (key !== tag) (attrTags ??= {})[key] = tag;
           attrs[key] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
@@ -1941,11 +1943,14 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
   if (metaMap.size === 0) return;
   // Layout viewports written by writeDwgR2000 (no native VIEWPORT entities yet): restore by layout name.
   for (const meta of metaMap.values()) {
-    if (typeof meta.layoutName !== 'string' || !Array.isArray(meta.layoutViewports)) continue;
+    if (typeof meta.layoutName !== 'string') continue;
     // The file stores the layout name escaped (non-ASCII as U+ escapes), like the layout record itself.
     const want = decodeDxfSymbolName(meta.layoutName).trim().toUpperCase();
     const layout = doc.layouts?.find((l) => l.name.trim().toUpperCase() === want);
-    if (!layout || layout.viewports?.length) continue;
+    if (!layout) continue;
+    // Page Setup fields (title block on/off, title, drawing number …).
+    applySheetFieldsFromFile(layout, meta.sheet);
+    if (!Array.isArray(meta.layoutViewports) || layout.viewports?.length) continue;
     // Only well-formed viewports (a malformed payload must not reach the renderer).
     const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
     const vps = (meta.layoutViewports as unknown[])
@@ -2327,9 +2332,11 @@ function convertDwgDatabase(
   const layerMap = new Map<string, Layer>();
   const layerHandleToName = new Map<string, string>();
   for (const l of doc.layers) layerMap.set(l.name.toUpperCase(), l);
+  const sourceLayers = new Set<string>();
   for (const entry of db.tables?.LAYER?.entries ?? []) {
     if (!entry.name) continue;
     const layerName = decodeDxfSymbolName(entry.name);
+    sourceLayers.add(layerName.toUpperCase());
     const lHandle = String((entry as any).handle ?? '').toUpperCase();
     if (lHandle) layerHandleToName.set(lHandle, layerName);
     const lt = mapLinetype(entry.lineType, true);
@@ -2613,6 +2620,7 @@ function convertDwgDatabase(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
+      autoTitle: doc.name,
       // No demo title-block text on imported sheets (the user fills in their own).
       author: '',
       drawingNumber: '',
@@ -2742,6 +2750,7 @@ function convertDwgDatabase(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   restoreDesk2dDynamicInserts(doc);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);
@@ -2961,6 +2970,8 @@ export function convertLibreDwgPtrToCadDocument(
     ordinateHorizDirMap,
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
+  // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
+  restoreFileTitleBlocks(doc);
   applyOffLayerColors(doc, libredwg, dwgPtr);
   applyLayerExactColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly

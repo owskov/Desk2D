@@ -427,7 +427,7 @@ describe('heuristics never delete real cut geometry', () => {
     }
   });
 
-  it('keeps a dashed edge-to-edge line when the bend rule is off', () => {
+  it('keeps a dashed edge-to-edge line when the bend rule is off — as a bend line, not a cut', () => {
     const dxf = buildDxf({
       ltypes: ['DASHED'],
       entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'DASHED', a: [50, 0], b: [50, 50] }],
@@ -435,7 +435,8 @@ describe('heuristics never delete real cut geometry', () => {
     expect(clean(dxf).res.counts.bend).toBe(1);
     const off = clean(dxf, getDefaultLaserProfile(), { bend: false }).res;
     expect(off.counts.bend + off.counts.construction).toBe(0);
-    expect(off.kept).toHaveLength(2);
+    expect(off.kept).toHaveLength(1);
+    expect(off.bendLines.map((b) => [b.entity.type, b.layer])).toEqual([['line', 'BEND']]);
   });
 
   it('removes objects on switched-off layers', () => {
@@ -939,7 +940,8 @@ describe('council round 3 regressions', () => {
     const dxf = buildDxf({ entities: [rect(0, 0, 100, 50), { t: 'LINE', layer: '0', ltype: 'PHANTOM', a: [50, 0], b: [50, 50] }] });
     const { res } = clean(dxf, p, { bend: false });
     expect(res.counts.bend + res.counts.construction).toBe(0);
-    expect(res.kept.some((e) => e.type === 'line')).toBe(true);
+    expect(res.kept.some((e) => e.type === 'line')).toBe(false);
+    expect(res.bendLines.map((b) => b.entity.type)).toEqual(['line']);
   });
 
   it('a dashed circle on a countersink layer is never rescued as the hole', () => {

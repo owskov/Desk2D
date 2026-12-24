@@ -1072,24 +1072,123 @@ export function clipEntitiesToPolygon(
 /** Text height of an extra attribute whose ATTRIB had none (only for values set without a source record). */
 const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
 
-/** Key of the n-th (n ≥ 2) attribute with the same tag on one copy, in `InsertEntity.attributes`. */
-export function repeatedAttributeKey(tag: string, n: number): string {
-  return `${tag} (${n})`;
+/**
+ * Separates the tag from the number in the key of a repeated field. A control character, so no field name from a
+ * drawing can look like a key (a tag such as `POS (2)` is just a tag). A tag that holds it gets a number too.
+ */
+const ATTRIBUTE_KEY_MARK = '\u0001';
+
+/**
+ * Key of the n-th attribute with the tag `tag` on one copy, in `InsertEntity.attributes`: the tag itself for the first,
+ * `TAG␁n` for the n-th (n ≥ 2). It depends only on the tag and n, and two different fields never share a key.
+ */
+export function attributeKey(tag: string, n: number): string {
+  return n === 1 && !tag.includes(ATTRIBUTE_KEY_MARK) ? tag : `${tag}${ATTRIBUTE_KEY_MARK}${n}`;
 }
 
-/** The key of each block field in `InsertEntity.attributes`: the tag, or `TAG (n)` for the n-th field with that tag. */
+/** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
+export function attributeKeyTag(key: string): string {
+  const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
+  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+}
+
+/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
 export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
   const seen = new Map<string, number>();
   return (defs ?? []).map(def => {
     const n = (seen.get(def.tag) ?? 0) + 1;
     seen.set(def.tag, n);
-    return { key: n === 1 ? def.tag : repeatedAttributeKey(def.tag, n), def };
+    return { key: attributeKey(def.tag, n), def };
   });
+}
+
+/**
+ * Development builds after beta.38 keyed the n-th field with the same tag `TAG (n)` in .f2d files, which a real field
+ * name can equal.
+ * Give such a copy the keys of attributeKey. A key the DXF/DWG reader made is named in `attributeTags`; a value typed
+ * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
+ * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
+ */
+function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+  const values = ins.attributes;
+  if (!values) return ins;
+  const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
+  const tags = ins.attributeTags;
+  const defTags = new Set((defs ?? []).map(d => d.tag));
+  const oldDefKeys = new Map<string, { tag: string; n: number }>();
+  const count = new Map<string, number>();
+  for (const d of defs ?? []) {
+    const n = (count.get(d.tag) ?? 0) + 1;
+    count.set(d.tag, n);
+    if (n > 1 && !oldDefKeys.has(`${d.tag} (${n})`)) oldDefKeys.set(`${d.tag} (${n})`, { tag: d.tag, n });
+  }
+  const plan: Array<{ k: string; tag: string; key?: string }> = Object.keys(values).map(k => {
+    if (k.includes(ATTRIBUTE_KEY_MARK)) return { k, tag: own(tags, k) ? tags![k] : attributeKeyTag(k), key: k };
+    if (own(tags, k) && tags![k] !== k) return { k, tag: tags![k] };
+    const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
+    return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
+  });
+  if (plan.every(p => p.key === p.k)) return ins;
+  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+  const next = new Map<string, number>();
+  const renamed = plan.map(p => {
+    if (p.key) return { ...p, key: p.key };
+    let n = (next.get(p.tag) ?? 0) + 1;
+    while (used.has(attributeKey(p.tag, n))) n++;
+    next.set(p.tag, n);
+    const key = attributeKey(p.tag, n);
+    used.add(key);
+    return { ...p, key };
+  });
+  const attributes: Record<string, string> = {};
+  const attributeTags: Record<string, string> = {};
+  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+  for (const { k, tag, key } of renamed) {
+    attributes[key] = values[k];
+    if (key !== tag) attributeTags[key] = tag;
+    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  }
+  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+  const out: InsertEntity = { ...ins, attributes };
+  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+  else delete out.attributeTags;
+  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+  return out;
+}
+
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
+export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+  let changed = false;
+  const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
+    let any = false;
+    const out = ents.map(e => {
+      if (e.type !== 'insert' || !e.attributes) return e;
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      if (up !== e) any = true;
+      return up as T;
+    });
+    if (any) changed = true;
+    return any ? out : ents;
+  };
+  const entities = upgrade(doc.entities);
+  const layouts = doc.layouts.map(l => {
+    const paper = l.paperEntities ? upgrade(l.paperEntities) : undefined;
+    return paper && paper !== l.paperEntities ? { ...l, paperEntities: paper } : l;
+  });
+  const blocks = Object.fromEntries(
+    Object.entries(doc.blocks ?? {}).map(([name, b]) => {
+      const ents = Array.isArray(b?.entities) ? upgrade(b.entities) : b?.entities;
+      return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
+    }),
+  ) as CadDocument['blocks'];
+  return changed ? { ...doc, entities, layouts, blocks } : doc;
 }
 
 /** One attribute of a copy, as the drawing shows it. */
 export interface InsertAttributeSlot {
-  /** Key in `attributes` / `attributeOverrides` (the tag, or `TAG (2)` for a repeated tag). */
+  /** Key in `attributes` / `attributeOverrides` (see attributeKey). */
   key: string;
   /** Tag written to DXF/DWG. */
   tag: string;
@@ -1109,7 +1208,7 @@ export interface InsertAttributeSlot {
 
 /**
  * The attributes a copy carries, in file order: the block's fields, then every value without a field. The n-th field
- * with the same tag uses the key `TAG (n)`. On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
+ * with the same tag uses the key attributeKey(tag, n). On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
  * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
  * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
  * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
@@ -1134,7 +1233,7 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
   const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
-    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : key;
+    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : attributeKeyTag(key);
     const ov = own(insert.attributeOverrides, key) ? insert.attributeOverrides![key] : undefined;
     out.push({
       key,
@@ -6624,6 +6723,8 @@ export function joinEntities(
     start: Point2D;
     end: Point2D;
     template: CadEntity;
+    /** Lines merged into this one because they overlap it: consumed with it. */
+    alsoConsumes?: string[];
   }
 
   const reverseOpenVerts = (verts: readonly PolylineVertex[]): PolylineVertex[] => {
@@ -6639,16 +6740,25 @@ export function joinEntities(
     return out;
   };
 
+  // An edge drawn as two overlapping lines (0→120 and 80→200) or drawn twice must not make a path that runs back
+  // over itself: lines lying on top of each other join as one line, so an outline that meets is closed.
+  const overlapMerged = mergeOverlappingJoinLines(entities, tol);
+
   // Keep each open polyline as ONE atomic unit so JOIN never tears off one segment and deletes the rest!
   const units: ChainUnit[] = [];
   for (const e of entities) {
     if (e.type === 'line') {
+      const m = overlapMerged.get(e.id);
+      if (m === null) continue;
+      const p1 = m?.p1 ?? e.p1;
+      const p2 = m?.p2 ?? e.p2;
       units.push({
         sourceId: e.id,
-        verts: [{ x: e.p1.x, y: e.p1.y }, { x: e.p2.x, y: e.p2.y }],
-        start: e.p1,
-        end: e.p2,
+        verts: [{ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }],
+        start: p1,
+        end: p2,
         template: e,
+        alsoConsumes: m?.alsoConsumes,
       });
     } else if (e.type === 'arc') {
       const { start, end } = arcEndpoints(e);
@@ -6804,12 +6914,106 @@ export function joinEntities(
         vertices,
         closed,
       });
+      for (const u of ordered) for (const extra of u.alsoConsumes ?? []) sourceIds.add(extra);
       for (const sid of sourceIds) consumedIds.add(sid);
       consumedIdsByChain.push(sourceIds);
     }
   }
 
   return { joined, consumedIds, consumedIdsByChain };
+}
+
+/**
+ * JOIN helper: lines that lie on top of a collinear line (overlapping by more than `tol`, or identical) become one
+ * line. The map gives, per line id, the merged line (on the first line of a group, with the ids it absorbs) or
+ * null for a line absorbed by another. Lines that only touch end to end are not in the map.
+ */
+function mergeOverlappingJoinLines(
+  entities: readonly CadEntity[],
+  tol: number,
+): Map<string, { p1: Point2D; p2: Point2D; alsoConsumes: string[] } | null> {
+  type JoinLine = { id: string; order: number; p1: Point2D; p2: Point2D; s: number; t: number };
+  const out = new Map<string, { p1: Point2D; p2: Point2D; alsoConsumes: string[] } | null>();
+  const buckets = new Map<string, { ux: number; uy: number; lines: JoinLine[] }>();
+  const cell = Math.max(tol, 1e-9) * 100;
+  let order = 0;
+  for (const e of entities) {
+    order++;
+    if (e.type !== 'line') continue;
+    const dx = e.p2.x - e.p1.x;
+    const dy = e.p2.y - e.p1.y;
+    if (Math.hypot(dx, dy) <= tol) continue;
+    let theta = Math.atan2(dy, dx);
+    if (theta < 0) theta += Math.PI;
+    if (theta >= Math.PI - 1e-9) theta = 0;
+    const offset = -Math.sin(theta) * e.p1.x + Math.cos(theta) * e.p1.y;
+    const key = `${Math.round(theta * 1e4)}:${Math.round(offset / cell)}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { ux: Math.cos(theta), uy: Math.sin(theta), lines: [] };
+      buckets.set(key, bucket);
+    }
+    const a = e.p1.x * bucket.ux + e.p1.y * bucket.uy;
+    const b = e.p2.x * bucket.ux + e.p2.y * bucket.uy;
+    bucket.lines.push({ id: e.id, order, p1: e.p1, p2: e.p2, s: Math.min(a, b), t: Math.max(a, b) });
+  }
+  // Sweep each bucket by start along the line: only groups still reaching past the current start can overlap it,
+  // so a long touching chain keeps one open group and stays O(n log n).
+  type Group = { lines: JoinLine[]; base: Point2D; gx: number; gy: number; glen: number; lo: number; hi: number };
+  for (const bucket of buckets.values()) {
+    if (bucket.lines.length < 2) continue;
+    bucket.lines.sort((l, m) => l.s - m.s || l.order - m.order);
+    let open: Group[] = [];
+    const groups: Group[] = [];
+    for (const line of bucket.lines) {
+      open = open.filter((g) => g.hi > line.s + tol);
+      let into: Group | null = null;
+      for (const g of open) {
+        const off = (p: Point2D) => Math.abs(g.gx * (p.y - g.base.y) - g.gy * (p.x - g.base.x)) / g.glen;
+        if (off(line.p1) > tol || off(line.p2) > tol) continue;
+        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= tol) continue;
+        into = g;
+        break;
+      }
+      if (into) {
+        into.lines.push(line);
+        into.lo = Math.min(into.lo, line.s);
+        into.hi = Math.max(into.hi, line.t);
+      } else {
+        const gx = line.p2.x - line.p1.x;
+        const gy = line.p2.y - line.p1.y;
+        const g: Group = { lines: [line], base: line.p1, gx, gy, glen: Math.hypot(gx, gy), lo: line.s, hi: line.t };
+        open.push(g);
+        groups.push(g);
+      }
+    }
+    for (const g of groups) {
+      if (g.lines.length < 2) continue;
+      const keep = g.lines.reduce((m, l) => (l.order < m.order ? l : m));
+      // Extend the kept line along its own direction to cover the whole group.
+      const ux = g.gx / g.glen;
+      const uy = g.gy / g.glen;
+      const along = (p: Point2D) => (p.x - g.base.x) * ux + (p.y - g.base.y) * uy;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const l of g.lines) for (const p of [l.p1, l.p2]) {
+        const v = along(p);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      const ends = [
+        { x: g.base.x + ux * lo, y: g.base.y + uy * lo },
+        { x: g.base.x + ux * hi, y: g.base.y + uy * hi },
+      ];
+      // Keep the kept line's own orientation.
+      const kDir = (keep.p2.x - keep.p1.x) * ux + (keep.p2.y - keep.p1.y) * uy;
+      const [p1, p2] = kDir >= 0 ? ends : [ends[1], ends[0]];
+      const others = g.lines.filter((l) => l !== keep).sort((l, m) => l.order - m.order);
+      out.set(keep.id, { p1, p2, alsoConsumes: others.map((l) => l.id) });
+      for (const l of others) out.set(l.id, null);
+    }
+  }
+  return out;
 }
 
 // ---------- INTERACTIVE AUTOCAD GRIPS ----------

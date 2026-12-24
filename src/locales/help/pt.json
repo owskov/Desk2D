@@ -1014,6 +1014,36 @@
         "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos."
       ]
     },
+    "academy-mode": {
+      "title": "Modo Academy — o vídeo curto do comando que você inicia (ACADEMY)",
+      "summary": "Uma ajuda de aprendizagem em prévia: enquanto estiver ativada, cada comando que você inicia pela faixa de opções ou pela linha de comando mostra o vídeo curto dele em uma coluna estreita ao lado do desenho, por exemplo o vídeo de LINE ao iniciar LINE.",
+      "keywords": [
+        "academy",
+        "modo academy",
+        "aprender",
+        "aprendizagem",
+        "curso",
+        "treinamento",
+        "vídeo",
+        "video",
+        "tutorial",
+        "guia",
+        "youtube"
+      ],
+      "steps": [
+        "Ative Configurações → Mostrar recursos de prévia / experimentais, marque Modo Academy logo abaixo e clique em Salvar. Você também pode clicar em Vista → Academy, ou digitar ACADEMY, para ativá-lo e desativá-lo.",
+        "Inicie um comando como de costume, por um botão da faixa de opções ou digitando-o (por exemplo L para LINE). O comando funciona normalmente; uma coluna estreita ao lado do desenho (nunca por cima dele) mostra a capa e o título do vídeo curto.",
+        "Clique na capa para assistir ao vídeo. Ele abre no YouTube em uma janela separada do navegador; se o navegador não permitir, abre em uma nova aba como antes. Nada é carregado do YouTube antes do seu clique.",
+        "Escolha na parte inferior da coluna como ela é exibida. Abrir sozinho (padrão): ela espera como uma faixa estreita na borda, abre sozinha quando você inicia um comando com vídeo e recolhe de novo para um comando sem vídeo. Ela nunca abre sob o ponteiro do mouse nem enquanto você segura um botão do mouse; espera até você afastar o mouse. Sempre: ela fica aberta. Manual: ela continua uma faixa até você clicar nela.",
+        "Arraste a borda esquerda da coluna aberta para alargá-la ou estreitá-la, ou use − e + na parte inferior. Pelo teclado, vá até a borda com Tab e use ← e →. O desenho fica onde está, e a largura é lembrada.",
+        "Clique em › para recolher a coluna à faixa estreita; clique na faixa para expandi-la. Esc primeiro cancela um comando em execução ou limpa a seleção; o Esc seguinte no desenho recolhe a coluna aberta (com Sempre ela fica aberta). ✕, ou Esc dentro da coluna, fecha-a e desativa o modo Academy, de modo que Vista → Academy não parece mais pressionado; clique em Vista → Academy para abri-la de novo.",
+        "Comandos sem um vídeo curto próprio mostram um aviso neutro em vez de um vídeo. Desative o modo Academy de novo com Vista → Academy ou em Configurações."
+      ],
+      "tips": [
+        "O painel nunca toma o teclado: Esc no desenho cancela primeiro o comando em execução, e os objetos que você selecionou antes continuam selecionados.",
+        "Os vídeos são os mesmos da Ajuda F1 em Vídeos, então uma busca lá também encontra cada vídeo de comando."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "Limpeza para laser de DXF — um desenho ou em lote (LASERCLEAN)",
       "summary": "Remova carimbo, textos, cotas, linhas de dobra, símbolos de escareado e rosca, linhas de centro e hachuras para deixar apenas a geometria de corte — no desenho aberto ou em mais de 100 arquivos DXF/DWG, com lista, notas e revisão Antes/Depois antes de salvar.",
@@ -1050,7 +1080,8 @@
         "Casos incertos marcam o arquivo como “Verificar”: anéis de escareado ou arcos de rosca sem indicação CSK/M8 naquele furo, uma linha única atravessando um furo, formas fechadas com tipo de linha tracejada/centro ou em camada congelada. O perfil Conservador desativa todas as inferências geométricas e usa apenas nomes de camada/bloco, tipos de objeto e tipos de linha.",
         "A geometria de corte mantida nunca é movida nem escalada; segmentos soltos só são unidos quando suas extremidades estão mais próximas do que a tolerância de união (padrão 0,001 mm).",
         "Se um arquivo terminar com “Nenhuma geometria de corte restante”, adicione a camada da peça em Manter camadas ou desative a regra correspondente para aquele arquivo.",
-        "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser."
+        "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser.",
+        "Para manter as linhas de dobra como marcação, desmarque Linhas de dobra em Remover ou adicione a camada de dobra em Manter camadas. Elas nunca são cortadas: ficam na própria camada (BEND ou o nome da própria camada) em Depois, depois de Aplicar ao desenho e no DXF salvo, para que o programa de corte possa pular essa camada. Se um objeto em uma camada de dobra não for uma linha reta, o Laser Clean pergunta antes de você salvar se ele é uma linha de dobra ou um corte."
       ]
     },
     "finger-joint-box": {
