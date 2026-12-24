@@ -1708,6 +1708,7 @@ export const App: React.FC = () => {
     p2?: Point2D;
     onlyIfClipped?: boolean;
     onFrame?: (camera: CameraState) => void;
+    sheetMm?: boolean;
   } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
@@ -3437,7 +3438,7 @@ export const App: React.FC = () => {
   const handleZoomWindow = useCallback((
     p1: Point2D,
     p2: Point2D,
-    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void },
+    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void; sheetMm?: boolean },
   ) => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
@@ -7433,6 +7434,8 @@ export const App: React.FC = () => {
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+        // Find & Replace searches Model and every layout, and never changes a locked layer.
+        'FIND',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
         // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,

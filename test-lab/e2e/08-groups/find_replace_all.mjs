@@ -142,6 +142,29 @@ export default {
         await page.waitForFunction((id) => window.__DESK2D_TEST__.getStateSummary().activeSpace === id, LAYOUT_ID, { timeout: 4000 }).catch(() => undefined);
         const summary = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         assert(summary.activeSpace === LAYOUT_ID, `A layout match must show its sheet (activeSpace ${summary.activeSpace})`);
+        // User Test R1: the jump zoomed to an empty part of the sheet. The match must be on screen, beside the panel,
+        // and readable (the 5 mm text taller than 12 px).
+        await waitRaf(page);
+        await waitRaf(page);
+        // The first sheet row is the REV attribute of the title block (insert 200,20 + attribute 2,2, 4 mm high), the
+        // second the layout TEXT (40,40, 5 mm high). Check the one the jump selected.
+        const picked = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds[0];
+        const at = picked === 'tb' ? { x: 206, y: 22, h: 4 } : { x: 45, y: 40, h: 5 };
+        const seen = await page.evaluate((at) => {
+          const t = window.__DESK2D_TEST__;
+          const vp = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const dock = document.querySelector('[data-testid="tool-panel-find"]')?.getBoundingClientRect();
+          const base = t.paperToScreen(at.x, at.y);
+          const top = t.paperToScreen(at.x, at.y + at.h);
+          return { base, top, vp: { left: vp.left, top: vp.top, right: vp.right, bottom: vp.bottom }, dock: dock ? { left: dock.left, right: dock.right, top: dock.top, bottom: dock.bottom } : null };
+        }, at);
+        assert(seen.base && seen.top, 'paperToScreen must work on the layout');
+        const sx = seen.vp.left + seen.base.x;
+        const sy = seen.vp.top + (seen.base.y + seen.top.y) / 2;
+        const onScreen = sx > seen.vp.left && sx < seen.vp.right && sy > seen.vp.top && sy < seen.vp.bottom;
+        const underPanel = seen.dock && sx > seen.dock.left && sx < seen.dock.right && sy > seen.dock.top && sy < seen.dock.bottom;
+        assert(onScreen && !underPanel, `The sheet match (${picked}) must be visible after the jump: ${JSON.stringify({ sx, sy, ...seen })}`);
+        assert(seen.base.y - seen.top.y > 12, `The sheet match (${picked}) must be readable: ${at.h} mm = ${(seen.base.y - seen.top.y).toFixed(1)} px`);
         await page.getByTestId('find-replace-all').click();
         await page.getByTestId('command-outcome-bar').first().waitFor({ state: 'visible', timeout: 4000 });
         const text = await outcome();
@@ -150,6 +173,32 @@ export default {
         assert(byId(doc, 'locked').text === 'Rev A' && byId(doc, 'tb').attributes.REV === 'Rev C', 'FIND: same result as the Ribbon');
         await closePanel();
         return text;
+      });
+
+      await recordStep('Layers and back', 'Locked note > Layers, then Find again', 'The search is kept; nothing to change is said', async () => {
+        await submitCli(page, 'FIND');
+        await page.getByTestId('find-query-input').waitFor({ state: 'visible', timeout: 4000 });
+        await fill('Rev', 'Rev Z');
+        await page.getByTestId('find-open-layers').click();
+        await waitRaf(page);
+        // At 1280 px Layers takes the dock; reopening Find must give back what was typed (User Test R1).
+        if (await page.getByTestId('find-query-input').count() === 0) {
+          await submitCli(page, 'FIND');
+          await page.getByTestId('find-query-input').waitFor({ state: 'visible', timeout: 4000 });
+        }
+        const kept = [await page.getByTestId('find-query-input').inputValue(), await page.getByTestId('find-replace-input').inputValue()];
+        assert(kept[0] === 'Rev' && kept[1] === 'Rev Z', `Find must keep the search after Layers: ${JSON.stringify(kept)}`);
+        // The same text as replacement is no change: no count, no Undo step.
+        const undoBefore = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).undoDepth;
+        await fill('Rev C', 'Rev C');
+        const btn = page.getByTestId('find-replace-all');
+        const label = (await btn.innerText()).trim();
+        assert(await btn.isDisabled(), `Replace All must be off when nothing would change, got "${label}"`);
+        assert(label.endsWith('(0)'), `Replace All must count only real changes, got "${label}"`);
+        const undoAfter = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).undoDepth;
+        assert(undoAfter === undoBefore, 'No Undo step for nothing');
+        await closePanel();
+        return `kept ${JSON.stringify(kept)} · ${label}`;
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

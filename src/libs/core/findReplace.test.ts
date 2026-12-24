@@ -179,4 +179,21 @@ describe('Find & Replace covers attributes and layouts, keeps locked layers and 
     expect(searchText(doc, 'rev a', false).total).toBe(6);
     expect(searchText(doc, 'rev a', true).total).toBe(0);
   });
+
+  it('10. text that already reads as the replacement is not counted and makes no new document (User Test R1)', () => {
+    const doc = drawing();
+    // Same text: nothing changes, no Undo step.
+    const same = replaceAllTextMatches(doc, 'Rev A', 'Rev A', true);
+    expect(same.count).toBe(0);
+    expect(same.doc).toBe(doc);
+    const item = findTextMatches(doc, 'Rev A', true).find((m) => m.entityId === 'model')!;
+    expect(item.matchText).toBe('Rev A');
+    expect(replaceSingleTextMatch(doc, item, 'Rev A').changed).toBe(false);
+    // Case only: "REV A" becomes "Rev A", the ones already "Rev A" are not counted.
+    const mixed: CadDocument = { ...doc, entities: [...doc.entities, T(doc, 'upper', 'REV A')] };
+    const norm = replaceAllTextMatches(mixed, 'rev a', 'Rev A', false);
+    expect(norm.count).toBe(1);
+    expect(norm.changedIds).toEqual(['upper']);
+    expect(textOf(norm.doc, 'upper')).toBe('Rev A');
+  });
 });

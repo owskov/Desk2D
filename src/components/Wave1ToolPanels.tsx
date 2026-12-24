@@ -49,13 +49,20 @@ import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
 // text (find-erstat-alt-01). Re-exported for the tests that import them from here.
 export { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch, type FindMatchItem } from '@core/index';
 
+/**
+ * What was typed in Find & Replace, kept for the session. The panel closes when Layers takes its dock on a narrow
+ * screen (the locked-layer note sends you there), and reopening Find must not lose the search.
+ */
+const lastFindInput = { query: '', replacement: '', matchCase: false };
+
 interface FindReplacePanelProps {
   doc: CadDocument;
   selectedIds: Set<string>;
   uiLang: AppLanguage;
   onClose: () => void;
   onSelectIds: (ids: Set<string>) => void;
-  onZoomWindow: (p1: Point2D, p2: Point2D) => void;
+  /** `sheetMm`: the window is in sheet millimetres on a layout (paper entities), not model units. */
+  onZoomWindow: (p1: Point2D, p2: Point2D, options?: { sheetMm?: boolean }) => void;
   onCommitDoc: (
     patch: (d: CadDocument) => CadDocument,
     pushUndo?: boolean,
@@ -88,10 +95,15 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
   blockEditor = false,
 }) => {
   const { tr } = useUiI18n();
-  const [query, setQuery] = useState('');
-  const [replacement, setReplacement] = useState('');
-  const [matchCase, setMatchCase] = useState(false);
+  const [query, setQuery] = useState(() => lastFindInput.query);
+  const [replacement, setReplacement] = useState(() => lastFindInput.replacement);
+  const [matchCase, setMatchCase] = useState(() => lastFindInput.matchCase);
   const [useSelection, setUseSelection] = useState(false);
+  useEffect(() => {
+    lastFindInput.query = query;
+    lastFindInput.replacement = replacement;
+    lastFindInput.matchCase = matchCase;
+  }, [query, replacement, matchCase]);
   const [activeIdx, setActiveIdx] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -102,8 +114,10 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     [doc, query, matchCase, scopeIds, findOpts],
   );
   const matches = search.items;
-  // Replace All changes every match that is not on a locked layer, also those past the list.
-  const replaceable = search.total - search.locked;
+  // Replace All changes every match that is not on a locked layer, also those past the list. A match that already
+  // reads as the replacement is not a change (the engine does not count it either).
+  const unchangedListed = matches.filter((m) => !m.locked && m.matchText === replacement).length;
+  const replaceable = Math.max(0, search.total - search.locked - unchangedListed);
   const safeIdx = matches.length > 0 ? Math.min(activeIdx, matches.length - 1) : 0;
   const activeMatch = matches[safeIdx] ?? null;
   const activeSpace = doc.activeSpace ?? 'model';
@@ -140,8 +154,14 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     if (m.space !== activeSpace) onSwitchSpace?.(m.space);
     onSelectIds(new Set([m.entityId]));
     if (zoom && m.bbox) {
-      const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 24));
-      onZoomWindow(win[0], win[1]);
+      if (m.space === 'model') {
+        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 24));
+        onZoomWindow(win[0], win[1]);
+      } else {
+        // Paper text is a few millimetres high: frame some of the sheet around it, in sheet millimetres.
+        const win = fitWindowInCurrentCanvas(boundsToPaddedWindow(m.bbox, 80));
+        onZoomWindow(win[0], win[1], { sheetMm: true });
+      }
     }
   };
 
@@ -171,7 +191,8 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
     onCommitDoc((d) => (d === doc ? result.doc : d), true, {
       undoLabel: `Find & Replace ("${query}" → "${replacement}")`,
       onOutcome: (applied) => {
-        if (applied) report(1, 0, [], [target.entityId], target.bbox);
+        // The banner's Zoom works in Model units: give it the box only for a Model match.
+        if (applied) report(1, 0, [], [target.entityId], target.space === 'model' ? target.bbox : undefined);
       },
     });
   };
@@ -204,9 +225,15 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <button
             type="button"
             className="mini-btn"
-            disabled={!activeMatch || activeMatch.locked}
+            disabled={!activeMatch || activeMatch.locked || activeMatch.matchText === replacement}
             data-testid="find-replace-one"
-            title={activeMatch?.locked ? tr("This match is on a locked layer. Unlock the layer to replace it.") : undefined}
+            title={
+              activeMatch?.locked
+                ? tr("This match is on a locked layer. Unlock the layer to replace it.")
+                : activeMatch && activeMatch.matchText === replacement
+                  ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang)
+                  : undefined
+            }
             onClick={handleReplaceOne}
           >
             {tr("Replace")}
@@ -216,6 +243,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             className="btn-primary"
             disabled={!query || replaceable === 0}
             data-testid="find-replace-all"
+            title={query && replaceable === 0 && unchangedListed > 0 ? trFmt("Already \"{v0}\": nothing to change.", { v0: replacement }, uiLang) : undefined}
             onClick={handleReplaceAll}
           >
             {trFmt("Replace All ({v0})", { v0: replaceable }, uiLang)}
@@ -273,7 +301,7 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           <p className="prop-hint" data-testid="find-scope-hint">
             {blockEditor
               ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
-              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the printed title block.")}
+              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the engineering title block that Print adds.")}
           </p>
         )}
         {search.locked > 0 && (
@@ -2022,7 +2050,7 @@ export interface ToolDockHostProps {
   ) => void;
   onLog: (lines: string[]) => void;
   onSelectIds: (ids: Set<string>) => void;
-  onZoomWindow: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow: (p1: Point2D, p2: Point2D, options?: { sheetMm?: boolean }) => void;
   onRestoreCamera: (cam: CameraState) => void;
   onSaveNamedView: (name: string) => void;
   onDeleteNamedView: (id: string) => void;

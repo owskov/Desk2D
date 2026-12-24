@@ -37,6 +37,8 @@ export interface FindMatchItem {
   /** Position in the stored string (MTEXT: with its format codes). */
   matchStart: number;
   matchLength: number;
+  /** The visible text that matched (as the user sees it, without MTEXT codes). */
+  matchText: string;
   /** The stored string the match was found in. */
   fullText: string;
   snippet: string;
@@ -180,6 +182,8 @@ interface RawMatch {
   end: number;
   visibleStart: number;
   visibleText: string;
+  /** The visible text that matched. */
+  matched: string;
 }
 
 /** Every match in the visible text, as spans of the stored string. */
@@ -200,6 +204,7 @@ function matchesIn(str: string, mtext: boolean, re: RegExp): RawMatch[] {
         end: seg.ends ? seg.ends[b] : seg.offset + b + 1,
         visibleStart: a,
         visibleText: seg.text,
+        matched: m[0],
       });
     }
   }
@@ -329,6 +334,7 @@ export function searchText(
             occurrenceIdx: occ,
             matchStart: m.start,
             matchLength: m.end - m.start,
+            matchText: m.matched,
             fullText: slot.value,
             snippet: makeSnippet(m.visibleText, m.visibleStart, m.end - m.start),
             bbox: bbox ?? null,
@@ -391,9 +397,11 @@ export function replaceSingleTextMatch(
       s.field === item.field && s.rowIdx === item.rowIdx && s.colIdx === item.colIdx && s.attrTag === item.attrTag);
     if (!slot || slot.value !== item.fullText) return e;
     if (item.matchStart < 0 || item.matchStart + item.matchLength > slot.value.length) return e;
+    // Already the replacement: nothing changes and no Undo step is made.
+    if (item.matchText === replacement) return e;
     const insert = slot.mtext ? escapeMText(replacement) : replacement;
     changed = true;
-    return withSlot(e, slot, spliceAll(slot.value, [{ start: item.matchStart, end: item.matchStart + item.matchLength, visibleStart: 0, visibleText: '' }], insert));
+    return withSlot(e, slot, spliceAll(slot.value, [{ start: item.matchStart, end: item.matchStart + item.matchLength, visibleStart: 0, visibleText: '', matched: '' }], insert));
   });
   return { doc: changed ? next : doc, changed };
 }
@@ -415,7 +423,8 @@ export function replaceAllTextMatches(
     const locked = isEntityLocked(e, doc);
     let out = e;
     for (const slot of slotsOf(e, doc)) {
-      const found = matchesIn(slot.value, slot.mtext, re);
+      // An occurrence that already reads as the replacement is not a change, so it is not counted.
+      const found = matchesIn(slot.value, slot.mtext, re).filter((m) => m.matched !== replacement);
       if (found.length === 0) continue;
       if (locked) {
         result.skippedLocked += found.length;
