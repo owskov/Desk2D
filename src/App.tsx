@@ -289,6 +289,7 @@ import {
 } from '@core/memoryGuard';
 import { estimateExpandedLeaves, pruneDocumentSceneIndexCache } from '@core/spatialIndex';
 import { autosaveRevisionsOf, recordAutosavedRevisions, applyDrawingSave, canCloseSavedTabs, type DrawingSave } from '@core/tabSaveState';
+import { dialogTabCheck, discardMatchesQuestion, type DialogOwner } from '@core/tabTargets';
 import { changesSavedContentWithoutUndo, fileWriteSeq, matchesSavedCopy, withConfirmedCopy, withSavedCopies, type SavedDrawingCopy } from '@core/savedDrawing';
 import { dwgOmittedText, duplicatePendingBlockText } from '@core/saveExportText';
 import {
@@ -1735,10 +1736,12 @@ export const App: React.FC = () => {
   const activeTabElRef = useRef<HTMLDivElement>(null);
   const tabsMenuBtnRef = useRef<HTMLButtonElement>(null);
   const [batchExportInitialFormat, setBatchExportInitialFormat] = useState<BatchExportFormat>('pdf-merged');
-  const [fileActionTargetTabIdx, setFileActionTargetTabIdx] = useState<number | null>(null);
+  /** The tab Rename Drawing was opened for, by id (every entry point binds it; see the effect below). */
+  const [renameTabId, setRenameTabId] = useState<string | null>(null);
   const [closeConfirmState, setCloseConfirmState] = useState<{
     mode: 'all' | 'others';
-    keepIdx?: number;
+    /** Close Others: the tab to keep, by id (tabs can open or close while the question is open). */
+    keepTabId?: string;
     unsavedTabs: FileTabSummary[];
     totalToClose: number;
   } | null>(null);
@@ -1801,6 +1804,12 @@ export const App: React.FC = () => {
   useEffect(() => {
     applyAppWindowTitle(windowTitle);
   }, [windowTitle]);
+  // Rename Drawing from the command line, a script or a palette binds the tab that is active when it opens,
+  // like the File menu and the tab menu (gns-gem-gendan-01).
+  useEffect(() => {
+    if (dialog === 'renameDrawing' && renameTabId === null) setRenameTabId(currentTab.tabId);
+    else if (dialog !== 'renameDrawing' && renameTabId !== null) setRenameTabId(null);
+  }, [dialog, renameTabId, currentTab.tabId]);
   useEffect(() => {
     if (dialog === 'engrave' && engraveTabId === null) setEngraveTabId(currentTab.tabId);
     else if (dialog !== 'engrave' && !engraveParked && engraveTabId !== null) setEngraveTabId(null);
@@ -5135,7 +5144,7 @@ export const App: React.FC = () => {
       // while the file is written. A later failure shows as a notice.
       if (isOwnDialogOpen()) {
         setDialog(null);
-        setFileActionTargetTabIdx(null);
+        setRenameTabId(null);
       }
       try {
         // A copy under another name keeps the drawing's own folder for its next save.
@@ -5412,7 +5421,9 @@ export const App: React.FC = () => {
 
   const handleOpenRenameDrawing = useCallback(
     (tabIdx?: number) => {
-      setFileActionTargetTabIdx(typeof tabIdx === 'number' ? tabIdx : safeIdx);
+      const target = tabsRef.current[typeof tabIdx === 'number' ? tabIdx : safeIdx];
+      if (!target) return;
+      setRenameTabId(target.tabId);
       openModal('renameDrawing');
     },
     [safeIdx, openModal],
@@ -5421,20 +5432,18 @@ export const App: React.FC = () => {
   const handleRenameDrawingConfirm = useCallback(
     (nextBaseName: string) => {
       const cleanName = sanitizeDrawingBaseName(nextBaseName, 'Drawing1');
-      const targetIdx =
-        fileActionTargetTabIdx !== null && fileActionTargetTabIdx >= 0 && fileActionTargetTabIdx < tabsRef.current.length
-          ? fileActionTargetTabIdx
-          : safeIdx;
-      const targetTab = tabsRef.current[targetIdx];
+      // Only the tab the dialog was opened for: never the tab that happens to be active, never a position.
+      const targetTab = renameTabId ? tabsRef.current.find((t) => t.tabId === renameTabId) : undefined;
       if (!targetTab) {
         setDialog(null);
+        setRenameTabId(null);
         return;
       }
       const tabFmt = resolveDrawingFileFormat(targetTab.sourceFileName, defaultDrawingFormat);
       const nextFileName = formatDrawingFileName(cleanName, tabFmt);
       setTabs((prev) =>
-        prev.map((t, i) => {
-          if (i !== targetIdx) return t;
+        prev.map((t) => {
+          if (t.tabId !== targetTab.tabId) return t;
           return {
             ...t,
             doc: { ...t.doc, name: cleanName, modifiedAt: new Date().toISOString() },
@@ -5450,9 +5459,9 @@ export const App: React.FC = () => {
       );
       appendLogs([`RENAMEDWG: Renamed drawing to "${nextFileName}".`]);
       setDialog(null);
-      setFileActionTargetTabIdx(null);
+      setRenameTabId(null);
     },
-    [fileActionTargetTabIdx, safeIdx, defaultDrawingFormat, appendLogs],
+    [renameTabId, defaultDrawingFormat, appendLogs],
   );
 
   const handleDuplicateTab = useCallback(
@@ -5490,6 +5499,35 @@ export const App: React.FC = () => {
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // A dialog belongs to the drawing it was opened on. A drawing dropped on the window, opened from Explorer or still
+  // loading when the dialog opened gets a tab and becomes active behind the dialog. The dialog's own drawing is made
+  // active again, so the dialog keeps working on it with everything typed into it, and the other drawing stays open
+  // in its own tab. Only when the dialog's drawing was closed meanwhile does the dialog close (gns-gem-gendan-01).
+  // Dialogs that keep their own tab, concern no drawing or follow the active drawing stay as they are.
+  const dialogOwnerRef = useRef<DialogOwner | null>(null);
+  useEffect(() => {
+    const check = dialogTabCheck(dialogOwnerRef.current, dialog, currentTab.tabId);
+    if (!dialog) dialogOwnerRef.current = null;
+    else if (check === 'bind') dialogOwnerRef.current = { dialog, tabId: currentTab.tabId };
+    else if (check === 'return') {
+      const ownerIdx = tabs.findIndex((t) => t.tabId === dialogOwnerRef.current?.tabId);
+      const tabName = (t: DocTabState) => t.sourceFileName ?? formatDrawingFileName(t.doc.name, defaultDrawingFormat);
+      let notice: string;
+      if (ownerIdx >= 0) {
+        notice = trFmt('"{v0}" opened in its own tab. The open window still works on "{v1}".',
+          { v0: tabName(currentTab), v1: tabName(tabs[ownerIdx]) }, uiLang);
+        setActiveTabIdx(ownerIdx);
+      } else {
+        dialogOwnerRef.current = null;
+        setDialog(null);
+        setDialogTab(undefined);
+        notice = trBi("Another drawing became active, so the open window was closed. Nothing was changed.",
+          "En anden tegning blev aktiv, så det åbne vindue blev lukket. Intet er ændret.", uiLang);
+      }
+      setFileNotice(notice);
+      appendLogs([notice]);
+    }
+  }, [dialog, currentTab, tabs, defaultDrawingFormat, uiLang, appendLogs]);
   // The same file opened again (ny-fane-navne-dubletfil-01): the switch notice offers a second copy of this file.
   const duplicateOpenRef = useRef<{ notice: string; tabId: string; file: File; origin?: SaveOrigin } | null>(null);
   /**
@@ -7824,7 +7862,7 @@ export const App: React.FC = () => {
     if (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand)) {
       setDialog(null);
       setDialogTab(undefined);
-      setFileActionTargetTabIdx(null);
+      setRenameTabId(null);
       return;
     }
     if (activeCommand) {
@@ -9431,7 +9469,7 @@ export const App: React.FC = () => {
           }
           setDialog(null);
           setDialogTab(undefined);
-          setFileActionTargetTabIdx(null);
+          setRenameTabId(null);
         }
         return;
       }
@@ -9835,7 +9873,11 @@ export const App: React.FC = () => {
               });
             }
           : undefined,
-        onConfirm: () => executeCloseTab(idx),
+        // By id: a tab opened or closed while the question was open must not move "Discard" to another drawing.
+        onConfirm: () => {
+          const at = tabsRef.current.findIndex(t => t.tabId === targetTab?.tabId);
+          if (at >= 0) executeCloseTab(at);
+        },
         onCancel: () => appendLogs(['CLOSE cancelled.']),
       });
       return;
@@ -9884,6 +9926,9 @@ export const App: React.FC = () => {
     appendLogs([`CLOSEOTHERS: Closed ${closedTabs.length} other tab(s), kept "${keptTab.doc.name}".`]);
   };
 
+  const tabsChangedNotice = () => trBi("Tabs changed while this question was open. Nothing was closed.",
+    "Fanerne blev ændret, mens spørgsmålet var åbent. Intet er lukket.", uiLang);
+
   const requestCloseAllTabs = () => {
     const unsaved = fileTabSummaries.filter((t) => t.dirty);
     if (unsaved.length > 0) {
@@ -9908,7 +9953,7 @@ export const App: React.FC = () => {
     if (unsaved.length > 0) {
       setCloseConfirmState({
         mode: 'others',
-        keepIdx: clampedKeep,
+        keepTabId: prevTabs[clampedKeep].tabId,
         unsavedTabs: unsaved,
         totalToClose: prevTabs.length - 1,
       });
@@ -11027,6 +11072,7 @@ export const App: React.FC = () => {
           <ToolDockHost
             panel={toolPanel}
             doc={doc}
+            drawingKey={currentTab.tabId}
             selectedIds={selectedIds}
             defaultCenter={cursorWorldRef.current}
             uiLang={uiLang}
@@ -12614,7 +12660,7 @@ export const App: React.FC = () => {
         busy={saveAsBusy}
         onClose={() => {
           setDialog(null);
-          setFileActionTargetTabIdx(null);
+          setRenameTabId(null);
           setSaveAsError(null);
         }}
         onConfirm={handleSaveAsConfirm}
@@ -12638,7 +12684,12 @@ export const App: React.FC = () => {
           const state = closeConfirmState;
           if (!state) return;
           const before = tabsRef.current;
-          const keep = state.mode === 'others' ? before[state.keepIdx ?? safeIdx] : undefined;
+          const keep = state.mode === 'others' ? before.find(t => t.tabId === state.keepTabId) : undefined;
+          if (state.mode === 'others' && !keep) {
+            setCloseConfirmState(null);
+            setFileNotice(tabsChangedNotice());
+            return;
+          }
           const targets = before.filter(t => t !== keep);
           setCloseConfirmState(null);
           void handleSaveAll({ onlyDirty: true, closing: true, except: keep?.tabId }).then(saved => {
@@ -12654,8 +12705,17 @@ export const App: React.FC = () => {
           });
         }}
         onDiscardAndClose={() => {
-          if (closeConfirmState?.mode === 'others') {
-            executeCloseOtherTabs(closeConfirmState.keepIdx ?? safeIdx);
+          const state = closeConfirmState;
+          if (!state) return;
+          // Discard only what the question listed: never a tab opened or edited since, never another tab to keep.
+          if (!discardMatchesQuestion(state.unsavedTabs, tabsRef.current, state.mode === 'others' ? state.keepTabId : undefined)) {
+            setCloseConfirmState(null);
+            setFileNotice(tabsChangedNotice());
+            appendLogs([tabsChangedNotice()]);
+            return;
+          }
+          if (state.mode === 'others') {
+            executeCloseOtherTabs(tabsRef.current.findIndex(t => t.tabId === state.keepTabId));
           } else {
             executeCloseAllTabs();
           }
@@ -12664,16 +12724,16 @@ export const App: React.FC = () => {
       <RenameDrawingDialog
         open={dialog === 'renameDrawing'}
         initialName={
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.doc.name ?? doc.name
+          (tabs.find((t) => t.tabId === renameTabId) ?? currentTab).doc.name
         }
         format={resolveDrawingFileFormat(
-          (fileActionTargetTabIdx !== null ? tabs[fileActionTargetTabIdx] : currentTab)?.sourceFileName,
+          (tabs.find((t) => t.tabId === renameTabId) ?? currentTab).sourceFileName,
           defaultDrawingFormat,
         )}
         uiLang={uiLang}
         onClose={() => {
           setDialog(null);
-          setFileActionTargetTabIdx(null);
+          setRenameTabId(null);
         }}
         onConfirm={handleRenameDrawingConfirm}
       />
