@@ -268,11 +268,14 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
             {trFmt("Selection ({v0})", { v0: selectedIds.size }, uiLang)}
           </label>
         </div>
-        <p className="prop-hint" data-testid="find-scope-hint">
-          {blockEditor
-            ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
-            : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the printed title block.")}
-        </p>
+        {/* What is searched: before a search and when nothing is found. With matches the list names each sheet. */}
+        {(!query || search.total === 0) && (
+          <p className="prop-hint" data-testid="find-scope-hint">
+            {blockEditor
+              ? tr("Searches the block you are editing: text, MText, leaders, tables, dimension text and attributes of blocks in it.")
+              : tr("Searches Model and every layout: text, MText, leaders, tables, dimension text and block attributes. Not included: text inside block definitions, field expressions and the printed title block.")}
+          </p>
+        )}
         {search.locked > 0 && (
           <p className="prop-hint" role="status" data-testid="find-locked-note">
             {trFmt("{v0} on locked layers will not be changed ({v1}). Unlock the layer in the Layers panel to replace them.", { v0: search.locked, v1: search.lockedLayers.join(', ') }, uiLang)}

@@ -79,6 +79,9 @@ export default {
         await clickRibbonTab(page, 'Annotate');
         await page.locator('.cad-ribbon-strip .cad-tool-btn', { hasText: /^Find\/Repl$/ }).first().click();
         await page.getByTestId('find-query-input').waitFor({ state: 'visible', timeout: 4000 });
+        // Before a search the panel says what it searches and what not.
+        const hint = (await page.getByTestId('find-scope-hint').innerText()).trim();
+        assert(/every layout/.test(hint) && /Not included/.test(hint), `Coverage hint: "${hint}"`);
         await fill('Rev A', 'US$$ $&');
         const count = (await page.getByTestId('find-match-count').innerText()).trim();
         assert(count === '1 / 6', `Count: expected "1 / 6" (Model, locked, MText, attribute, layout attribute, layout text), got "${count}"`);
@@ -86,8 +89,6 @@ export default {
         assert(btn.endsWith('(5)'), `Replace All must offer the 5 that can change, got "${btn}"`);
         const note = (await page.getByTestId('find-locked-note').innerText()).replace(/\s+/g, ' ');
         assert(note.includes('1 on locked layers will not be changed (LOCKED)') && note.includes('Layers panel'), `Locked note: "${note}"`);
-        const hint = (await page.getByTestId('find-scope-hint').innerText()).trim();
-        assert(/every layout/.test(hint) && /Not included/.test(hint), `Coverage hint: "${hint}"`);
         const rows = await page.getByTestId('find-match-list').locator('button').allInnerTexts();
         assert(rows.some((r) => r.includes('Sheet A')), `A layout match must name its sheet: ${JSON.stringify(rows)}`);
         assert(rows.some((r) => r.includes('LOCKED') && r.includes('🔒')), `The locked match must be marked: ${JSON.stringify(rows)}`);
