@@ -3,6 +3,7 @@ import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
   applyInsertAttributeValues,
+  getInsertAttributeRows,
   syncBlockAttrParamLinks,
   syncBlockAttributes,
   syncInsertAttributes,
@@ -663,7 +664,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   })}
                 </fieldset>
               )}
-              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) === 0 && onAddBlockField && (
+              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) === 0 && getInsertAttributeRows(single, doc).length === 0 && onAddBlockField && (
                 <div className="prop-section" style={{ marginTop: 6 }}>
                   <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <p className="prop-hint" style={{ margin: '2px 0 4px' }}>
@@ -674,7 +675,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   </button>
                 </div>
               )}
-              {single && single.type === 'insert' && (doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 && (
+              {single && single.type === 'insert' && ((doc.blocks[single.blockName]?.attDefs?.length ?? 0) > 0 || getInsertAttributeRows(single, doc).length > 0) && (
                 <fieldset disabled={singleLocked} className="prop-section" style={{ marginTop: 6, border: 'none', padding: 0 }}>
                   <div className="prop-section-title">{tr("Block Attributes")}</div>
                   <AttributeValuesEditor
