@@ -8393,5 +8393,15 @@
   "option::Opening width…": "Largura de abertura…",
   "option::Use outline area": "Usar área do contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este ponto está dentro de uma parede ou pilar (demasiado estreito ou pequeno para uma sala) — clique dentro da sala.",
-  "roomname::Room": "Sala"
+  "roomname::Room": "Sala",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}: Escalado {factor}: de {from} para {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE: Sem escala: o desenho copiado não declara as suas unidades.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Sem escala: este desenho não declara as suas unidades.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Sem escala: o desenho anexado não declara as suas unidades.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Sem escala: este desenho não declara as suas unidades.",
+  "app.history::millimeters": "milímetros",
+  "app.history::centimeters": "centímetros",
+  "app.history::meters": "metros",
+  "app.history::inches": "polegadas",
+  "app.history::feet": "pés"
 }

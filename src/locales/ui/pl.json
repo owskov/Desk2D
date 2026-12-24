@@ -8393,5 +8393,15 @@
   "option::Opening width…": "Szerokość otworu…",
   "option::Use outline area": "Użyj pola obrysu",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ten punkt leży w ścianie lub słupie (za wąski lub za mały na pomieszczenie) — kliknij wewnątrz pomieszczenia.",
-  "roomname::Room": "Pomieszczenie"
+  "roomname::Room": "Pomieszczenie",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}: Przeskalowano {factor}: {from} na {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE: Nie przeskalowano: skopiowany rysunek nie podaje jednostek.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Nie przeskalowano: ten rysunek nie podaje jednostek.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Nie przeskalowano: dołączony rysunek nie podaje jednostek.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Nie przeskalowano: ten rysunek nie podaje jednostek.",
+  "app.history::millimeters": "milimetry",
+  "app.history::centimeters": "centymetry",
+  "app.history::meters": "metry",
+  "app.history::inches": "cale",
+  "app.history::feet": "stopy"
 }

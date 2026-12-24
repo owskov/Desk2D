@@ -8441,5 +8441,15 @@
   "option::Opening width…": "Açıklık genişliği…",
   "option::Use outline area": "Sınır alanını kullan",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Bu nokta bir duvarın veya kolonun içinde (oda için çok dar veya çok küçük) — odanın içine tıklayın.",
-  "roomname::Room": "Oda"
+  "roomname::Room": "Oda",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}: {factor} ölçeklendi: {from} → {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE: Ölçeklenmedi: kopyalanan çizim birimlerini belirtmiyor.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Ölçeklenmedi: bu çizim birimlerini belirtmiyor.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Ölçeklenmedi: eklenen çizim birimlerini belirtmiyor.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Ölçeklenmedi: bu çizim birimlerini belirtmiyor.",
+  "app.history::millimeters": "milimetre",
+  "app.history::centimeters": "santimetre",
+  "app.history::meters": "metre",
+  "app.history::inches": "inç",
+  "app.history::feet": "fit"
 }

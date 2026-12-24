@@ -8393,5 +8393,15 @@
   "option::Opening width…": "Öffnungsbreite…",
   "option::Use outline area": "Umrissfläche verwenden",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Dieser Punkt liegt in einer Wand oder Stütze (zu schmal oder zu klein für einen Raum) — klicken Sie in den Raum.",
-  "roomname::Room": "Raum"
+  "roomname::Room": "Raum",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}: Skaliert {factor}: {from} in {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE: Nicht skaliert: Die kopierte Zeichnung gibt keine Einheiten an.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Nicht skaliert: Diese Zeichnung gibt keine Einheiten an.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Nicht skaliert: Die angehängte Zeichnung gibt keine Einheiten an.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Nicht skaliert: Diese Zeichnung gibt keine Einheiten an.",
+  "app.history::millimeters": "Millimeter",
+  "app.history::centimeters": "Zentimeter",
+  "app.history::meters": "Meter",
+  "app.history::inches": "Zoll",
+  "app.history::feet": "Fuß"
 }

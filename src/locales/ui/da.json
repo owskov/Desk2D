@@ -8433,5 +8433,15 @@
   "option::Opening width…": "Åbningsbredde…",
   "option::Use outline area": "Brug omridsets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en væg eller søjle (for smal eller for lille til et rum) — klik inde i rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}: Skaleret {factor}: {from} til {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE: Ikke skaleret: den kopierede tegning angiver ingen enhed.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Ikke skaleret: denne tegning angiver ingen enhed.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Ikke skaleret: den tilknyttede tegning angiver ingen enhed.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Ikke skaleret: denne tegning angiver ingen enhed.",
+  "app.history::millimeters": "millimeter",
+  "app.history::centimeters": "centimeter",
+  "app.history::meters": "meter",
+  "app.history::inches": "tommer",
+  "app.history::feet": "fod"
 }

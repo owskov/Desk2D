@@ -8393,5 +8393,15 @@
   "option::Opening width…": "Openingsbreedte…",
   "option::Use outline area": "Contouroppervlakte gebruiken",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Dit punt ligt in een wand of kolom (te smal of te klein voor een ruimte) — klik binnen de ruimte.",
-  "roomname::Room": "Ruimte"
+  "roomname::Room": "Ruimte",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}: Geschaald {factor}: {from} naar {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE: Niet geschaald: de gekopieerde tekening geeft geen eenheden op.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE: Niet geschaald: deze tekening geeft geen eenheden op.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH: Niet geschaald: de gekoppelde tekening geeft geen eenheden op.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH: Niet geschaald: deze tekening geeft geen eenheden op.",
+  "app.history::millimeters": "millimeter",
+  "app.history::centimeters": "centimeter",
+  "app.history::meters": "meter",
+  "app.history::inches": "inch",
+  "app.history::feet": "voet"
 }
