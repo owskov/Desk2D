@@ -1,9 +1,10 @@
 // Suite 08 · 8.G[nesting_2d] — Core 2D Nesting: a cutting file must never hold every part twice (AGENTS.md §7).
 // NEST places the packed copies next to the originals. Mouse-first workflows on a synthetic drawing (a 100×60 and a
 // 50×40 plate and a Ø30 disc, 2 copies each):
-//   one click after Apply exports the sheets only; Export DXF on the ribbon asks once (Sheets only / Whole drawing,
-//   Esc cancels without a file); the answer is kept for the run, also after Undo/Redo; Save .f2d never asks; the
-//   reopened .f2d asks again; the command line (DXFOUT) never asks and warns; CNC / CAM Studio starts on the sheets.
+//   one click after Apply exports the sheets only; Export DXF on the ribbon asks (Sheets only / Whole drawing, Esc
+//   cancels without a file); Whole drawing is for that file only, Sheets only is kept for the run, also after
+//   Undo/Redo; Save .f2d never asks; the
+//   reopened .f2d asks again; typed DXFOUT follows the kept answer; CNC / CAM Studio starts on the sheets.
 // Every exported DXF is read back independently and each part is counted.
 
 import { mkdir, readFile } from 'node:fs/promises';
@@ -47,7 +48,7 @@ function countDxfParts(dxf) {
 
 export default {
   id: 'nesting_2d',
-  title: '2D Nesting: export the sheets only in one click, Export DXF asks once (Sheets only / Whole drawing), Undo/Redo, Save .f2d + reopen, DXFOUT warns, CAM Studio scope',
+  title: '2D Nesting: export the sheets only in one click, Export DXF asks (Sheets only is kept, Whole drawing is for one file), Undo/Redo, Save .f2d + reopen, DXFOUT, CAM Studio scope',
   commands: ['NEST'],
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
@@ -130,7 +131,7 @@ export default {
         return `Apply kept the 3 originals; one click wrote ${download.suggestedFilename()} with exactly ${QTY} of each part and no frame`;
       });
 
-      await recordStep('Export DXF', 'Ribbon › Output › Export DXF', 'Asks once: Esc / Whole drawing / remembered', async () => {
+      await recordStep('Export DXF', 'Ribbon › Output › Export DXF', 'Asks: Esc / Whole drawing (one file) / Sheets only (kept)', async () => {
         await (await exportDxfButton()).click();
         await dialog.waitFor({ state: 'visible', timeout: 4000 });
         const text = await dialog.innerText();
@@ -152,13 +153,16 @@ export default {
         expectCounts(counts, QTY + 1, 'Whole drawing');
         assert(counts['rect 1250x2500'] === 1 || Object.keys(counts).some((k) => !(k in PARTS)), 'the whole drawing keeps the sheet frame');
 
-        // The answer is kept for this nest: the next export does not ask again.
+        // nest-eksport-rest R1 B4: "Whole drawing" is for that one file, so the next export asks again.
+        await (await exportDxfButton()).click();
+        await dialog.waitFor({ state: 'visible', timeout: 4000 });
+        const [sheets] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-confirm').click()]);
+        expectCounts(await readDownload(sheets), QTY, 'Second export (Sheets only)');
+        // "Sheets only" is kept for this nest: the third export does not ask.
         const [again] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await exportDxfButton()).click()]);
-        assert(!(await dialog.isVisible()), 'the question must not come again for the same nest');
-        expectCounts(await readDownload(again), QTY + 1, 'Second export (remembered: whole drawing)');
-        // ...but it is never silent: a notice says the copies are included and offers the sheets only.
-        await page.getByTestId('file-notice-nest-sheets').waitFor({ state: 'visible', timeout: 5000 });
-        return 'Esc wrote nothing; Whole drawing held 3 of each; the second export did not ask but showed a notice with "Export sheets only"';
+        assert(!(await dialog.isVisible()), 'Sheets only is kept for the same nest');
+        expectCounts(await readDownload(again), QTY, 'Third export (kept: Sheets only)');
+        return 'Esc wrote nothing; Whole drawing held 3 of each; the next export asked again, Sheets only held 2 of each and was kept';
       });
 
       await recordStep('DWG + DXF', 'Ribbon › Output › DWG + DXF', 'The package dialog starts on Sheets only', async () => {
@@ -193,8 +197,8 @@ export default {
         assert((await entityCount()) > 3, 'Redo brings the nest back');
         const [redone] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await exportDxfButton()).click()]);
         assert(!(await dialog.isVisible()), 'after Redo the same nest keeps its answer');
-        expectCounts(await readDownload(redone), QTY + 1, 'After Redo');
-        return 'After Undo: no question, 1 of each; after Redo: kept answer';
+        expectCounts(await readDownload(redone), QTY, 'After Redo (kept: Sheets only)');
+        return 'After Undo: no question, 1 of each; after Redo: kept answer (Sheets only)';
       });
 
       let f2dBytes;
@@ -218,12 +222,14 @@ export default {
         return 'Save .f2d asked nothing; the reopened file asked once and Sheets only held exactly 2 of each';
       });
 
-      await recordStep('Command line', 'DXFOUT', 'Never stops on a question; writes the whole drawing and warns', async () => {
+      await recordStep('Command line', 'DXFOUT', 'Typed DXFOUT follows the answer kept for this nest (Sheets only)', async () => {
+        // nest-eksport-rest R1 B1: typed DXFOUT asks like the Ribbon; this nest already answered Sheets only.
         const [cli] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), submitCli(page, 'DXFOUT')]);
-        assert(!(await dialog.isVisible()), 'DXFOUT must not ask');
-        expectCounts(await readDownload(cli), QTY + 1, 'DXFOUT');
-        assert(/DXFOUT: Warning: the file holds both the original parts and their packed copies/i.test(await lastLogs()), 'DXFOUT warns');
-        return 'DXFOUT wrote the whole drawing (3 of each) and warned in the log';
+        assert(!(await dialog.isVisible()), 'DXFOUT uses the kept answer');
+        assert(/_sheets\.dxf$/.test(cli.suggestedFilename()), `DXFOUT file name: ${cli.suggestedFilename()}`);
+        expectCounts(await readDownload(cli), QTY, 'DXFOUT (kept: Sheets only)');
+        assert(/Sheets only/i.test(await lastLogs()), 'the log names the sheets-only file');
+        return 'DXFOUT wrote the sheets only (2 of each), as answered for this nest';
       });
 
       await recordStep('CNC / CAM Studio', 'Ribbon › Output › CNC / CAM', 'Starts on Sheets only; All parts warns with a 1-click way back', async () => {

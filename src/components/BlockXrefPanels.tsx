@@ -61,7 +61,7 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   autoFocus,
   commitOnBlur = true,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, trFmt } = useUiI18n();
   const rows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const cancelBlurRef = useRef(false);
@@ -103,16 +103,19 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     <div className="attr-values-editor" data-testid="attr-values-editor">
       {rows.map((r, idx) => (
         <div className="prop-row" key={r.tag}>
-          <label htmlFor={`attv-${insert.id}-${r.tag}`} title={r.prompt || r.tag}>
+          <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.tag}>
             {r.tag}
             {r.invisible ? ' (hidden)' : ''}
+            {r.extra ? tr(" (no field in block)") : ''}
+            {r.constant ? tr(" (constant)") : ''}
           </label>
           <input
-            id={`attv-${insert.id}-${r.tag}`}
+            id={`attv-${insert.id}-${idx}`}
             // The dialog focuses this on open and selects it, so typing "4" replaces the "?" default directly.
             data-autofocus={idx === 0 && autoFocus ? 'select' : undefined}
             type="text"
-            disabled={disabled}
+            disabled={disabled || r.constant}
+            title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
             data-testid={`attr-value-${r.tag}`}
             placeholder={r.prompt || r.defaultValue}
             value={drafts[r.tag] ?? r.value}
@@ -150,7 +153,10 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
       ))}
       {missing.length > 0 && (
         <p className="prop-hint" data-testid="attr-values-missing-hint">
-          {tr("This copy has no stored value for")} {missing.map((m) => m.tag).join(', ')} {tr("yet (it shows the default). Type a value and press Enter — the field is added to this copy automatically.")}
+          {tr("This copy has no stored value for")} {missing.map((m) => m.tag).join(', ')}{' '}
+          {insert.exactAttributes
+            ? tr("yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.")
+            : tr("yet (it shows the default). Type a value and press Enter — the field is added to this copy automatically.")}
         </p>
       )}
       {dirtyTags.length > 0 && (
@@ -181,7 +187,9 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
           onClick={() => onSyncBlock(insert.blockName)}
           title={tr("Give every copy of this block the same fields as the block definition (ATTSYNC)")}
         >
-          {outdatedCount === 1 ? 'Sync 1 copy' : `Sync ${outdatedCount} copies`} {tr("of \"")}{insert.blockName}"
+          {outdatedCount === 1
+            ? trFmt('Sync 1 copy of "{v0}"', { v0: insert.blockName })
+            : trFmt('Sync {v0} copies of "{v1}"', { v0: outdatedCount, v1: insert.blockName })}
         </button>
       )}
     </div>
@@ -213,7 +221,7 @@ const AttributeSyncPanel: React.FC<Pick<AttributesPanelProps, 'doc' | 'onClose' 
   onCommitDoc,
   onLog,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, trFmt } = useUiI18n();
   const plan = useMemo(() => planAttributeSync(doc), [doc]);
   const total = plan.reduce((sum, item) => sum + item.outdatedInsertIds.length, 0);
 
@@ -230,12 +238,14 @@ const AttributeSyncPanel: React.FC<Pick<AttributesPanelProps, 'doc' | 'onClose' 
           return (
             <div key={item.blockName} className="layer-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
               <div>
-                <strong>{item.blockName}</strong> · {count} {tr("of")} {item.insertCount} {item.insertCount === 1 ? 'copy' : 'copies'} {tr("to update")}
+                <strong>{item.blockName}</strong> · {item.insertCount === 1
+                  ? trFmt('{v0} of 1 copy to update', { v0: count })
+                  : trFmt('{v0} of {v1} copies to update', { v0: count, v1: item.insertCount })}
                 {item.missingTags.length > 0 && <div>{tr("Add")} {item.missingTags.join(', ')} {tr("with the default value")}</div>}
                 {item.obsoleteTags.length > 0 && <div>{tr("Remove")} {item.obsoleteTags.join(', ')}</div>}
               </div>
               {plan.length > 1 && (
-                <button type="button" className="mini-btn" aria-label={`Sync ${item.blockName}`} onClick={() => {
+                <button type="button" className="mini-btn" aria-label={trFmt('Sync {v0}', { v0: item.blockName })} onClick={() => {
                   onCommitDoc((d) => syncBlockAttributes(d, item.blockName), true);
                   onLog([`ATTSYNC: Synced fields on "${item.blockName}".`]);
                 }}>
@@ -247,14 +257,14 @@ const AttributeSyncPanel: React.FC<Pick<AttributesPanelProps, 'doc' | 'onClose' 
         })}
       </section>
       <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>{total > 0 ? 'Cancel' : 'Close'}</button>
+        <button type="button" className="btn-secondary" onClick={onClose}>{total > 0 ? tr('Cancel') : tr('Close')}</button>
         {total > 0 && (
           <button type="button" className="btn-primary" data-testid="attsync-all-btn" onClick={() => {
             onCommitDoc((d) => syncAllBlockAttributes(d), true);
             onLog([`ATTSYNC: Synced ${total === 1 ? '1 copy' : `${total} copies`}. (Ctrl+Z undoes it.)`]);
             onClose();
           }}>
-            {total === 1 ? 'Sync 1 copy' : `Sync all ${total} copies`}
+            {total === 1 ? tr('Sync 1 copy') : trFmt('Sync all {v0} copies', { v0: total })}
           </button>
         )}
       </div>
@@ -273,7 +283,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   onOpenSymbolLibrary,
   onOpenCreateBlock,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, trFmt } = useUiI18n();
   // Model Space or the active layout (title blocks usually sit on a layout).
   const spaceEnts = doc.activeSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
   const selectedInsert = spaceEnts.find((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
@@ -380,7 +390,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
       </div>
       <div className="modal-body" style={{ display: 'grid', gap: 10 }}>
         <p className="prop-hint" style={{ margin: 0 }}>
-          A <strong>{tr("field")}</strong> {tr("(ATTDEF) is a named text slot on the block, shared by every copy, e.g. SEAT with default \"?\". A")} <strong>{tr("value")}</strong> {tr("(ATTEDIT) is what one copy shows in that slot, e.g. table 4 → SEAT = 4. Tip: values can also be typed straight into")} <strong>{tr("Properties")}</strong>.
+          <strong>{tr("A field", "attr-field")}</strong> {tr("(ATTDEF) is a named text slot on the block, shared by every copy, e.g. SEAT with default \"?\". A")} <strong>{tr("value")}</strong> {tr("(ATTEDIT) is what one copy shows in that slot, e.g. table 4 → SEAT = 4. Tip: values can also be typed straight into")} <strong>{tr("Properties")}</strong>.
         </p>
 
         {/* 1. Values of the selected copy */}
@@ -424,7 +434,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               <option value="">{tr("— the block I click on the canvas —")}</option>
               {blockNames.map((n) => {
                 const count = doc.blocks[n].attDefs?.length ?? 0;
-                return <option key={n} value={n}>{n} ({count} {count === 1 ? 'field' : 'fields'})</option>;
+                return <option key={n} value={n}>{count === 1 ? trFmt('{v0} (1 field)', { v0: n }) : trFmt('{v0} ({v1} fields)', { v0: n, v1: count })}</option>;
               })}
             </select>
           </label>
@@ -444,7 +454,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                   aria-label={`Remove field ${ad.tag}`}
                   title={`Remove field ${ad.tag} from every "${blkName}" copy`}
                   onClick={() => {
-                    onCommitDoc((d) => syncBlockAttributes(removeAttributeDefFromBlock(d, blkName, ad.tag), blkName), true);
+                    onCommitDoc((d) => syncBlockAttributes(removeAttributeDefFromBlock(d, blkName, ad.tag), blkName, [ad.tag]), true);
                     onLog([`ATTDEF: Removed field "${ad.tag}" from "${blkName}".`]);
                   }}
                 >
@@ -527,7 +537,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
             {tr("Place Field on Canvas →")}
           </button>
           <p className="prop-hint" style={{ margin: '4px 0 0' }}>
-            {tr("The dialog closes; click on")} {blkName ? `a copy of ${blkName}` : 'the block'} {tr("where the field goes (")}{doc.activeSpace === 'model' ? 'with snaps' : 'live preview; snaps work in Model Space only'}{tr("), then type the next field name or press Enter. Every copy of the block gets the field.")}
+            {tr("The dialog closes; click on")} {blkName ? trFmt('a copy of {v0}', { v0: blkName }) : tr('the block')} {tr("where the field goes (")}{doc.activeSpace === 'model' ? tr('with snaps') : tr('live preview; snaps work in Model Space only')}{tr("), then type the next field name or press Enter. Every copy of the block gets the field.")}
           </p>
         </section>
       </div>

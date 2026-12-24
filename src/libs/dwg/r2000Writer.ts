@@ -60,7 +60,7 @@ import {
   LayoutConfig,
   LINETYPE_DASHES,
   PAPER_SIZES_MM,
-  insertAttributeDefs,
+  insertAttributeSlots,
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -1384,7 +1384,7 @@ class R2000Builder {
       sty,
       tag,
       prompt: encodeText(ad.prompt ?? ad.tag ?? ''),
-      flags: ad.invisible ? 1 : 0,
+      flags: (ad.invisible ? 1 : 0) | (ad.constant ? 2 : 0) | ((ad.otherFlags ?? 0) & ~3 & 0xff),
       t: {
         p: { x: base.x + ad.position.x, y: base.y + ad.position.y },
         h: ad.height > 0 ? ad.height : 1,
@@ -1903,24 +1903,23 @@ class R2000Builder {
    */
   private attribsFor(e: InsertEntity, block: BlockDefinition): AttribSpec[] {
     const attribs: AttribSpec[] = [];
-    const defs = insertAttributeDefs(e, block);
-    if (defs.length === 0) return attribs;
+    // A constant field has no ATTRIB, and a field an opened copy had no value for gets none.
+    const slots = insertAttributeSlots(e, block).filter(s => !s.constant);
+    if (slots.length === 0) return attribs;
     const texts = resolveBlockAttributeTexts(e, block, undefined, { includeExtraAttributes: true });
     const byId = new Map<string, TextEntity>();
     for (const t of texts) byId.set(t.id, t);
-    for (const ad of defs) {
-      const t = byId.get(`${e.id}_att_${ad.tag}`);
+    for (const { key, tag, def: ad, value: raw } of slots) {
+      const t = byId.get(`${e.id}_att_${key}`);
       if (!t) continue;
-      const raw =
-        e.attributes && Object.prototype.hasOwnProperty.call(e.attributes, ad.tag) ? e.attributes[ad.tag] : ad.defaultValue ?? '';
       const ov =
-        e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, ad.tag)
-          ? e.attributeOverrides[ad.tag]
+        e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, key)
+          ? e.attributeOverrides[key]
           : undefined;
       const st = this.styleDef(t.styleName);
       attribs.push({
         sty: this.styOf(t),
-        tag: encodeText((ad.tag || 'TAG').replace(/\s+/g, '_')),
+        tag: encodeText((tag || 'TAG').replace(/\s+/g, '_')),
         flags: (ov?.invisible ?? ad.invisible) ? 1 : 0,
         t: {
           p: t.position,

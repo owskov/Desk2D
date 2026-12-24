@@ -120,6 +120,8 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         e.stopPropagation();
         onClose();
       }
+      // F1 opens Help on top: close the menu so it does not cover Help (the key still reaches Help).
+      if (e.key === 'F1') onClose();
     };
     const onResize = () => onClose();
     window.addEventListener('mousedown', onPointerDown, true);
@@ -153,21 +155,21 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       style={{ top: pos.top, left: pos.left }}
     >
       <div className="file-menu-section-label">{tr("New & Open")}</div>
-      <button type="button" role="menuitem" data-testid="file-menu-new" onClick={run(actions.onNewBlank)}>
+      <button type="button" role="menuitem" data-testid="file-menu-new" data-help-cmd="NEW" onClick={run(actions.onNewBlank)}>
         <span className="file-menu-item-label">{tr("New Blank Drawing")}</span>
         <span className="file-menu-shortcut">Ctrl+N</span>
       </button>
-      <button type="button" role="menuitem" data-testid="file-menu-open" onClick={run(actions.onOpenFiles)}>
+      <button type="button" role="menuitem" data-testid="file-menu-open" data-help-cmd="OPEN" onClick={run(actions.onOpenFiles)}>
         <span className="file-menu-item-label">{tr("Open Files… (Multi-select)")}</span>
         <span className="file-menu-shortcut">Ctrl+O</span>
       </button>
       {actions.onDrawingVersions && (
-        <button type="button" role="menuitem" data-testid="file-menu-versions" onClick={run(actions.onDrawingVersions)}>
+        <button type="button" role="menuitem" data-testid="file-menu-versions" data-help-cmd="VERSIONS" onClick={run(actions.onDrawingVersions)}>
           <span className="file-menu-item-label">{tr("Restore previous version…")}</span>
         </button>
       )}
       {actions.hasAutosave && actions.onRestoreAutosave && (
-        <button type="button" role="menuitem" data-testid="file-menu-restore-autosave" onClick={run(actions.onRestoreAutosave)}>
+        <button type="button" role="menuitem" data-testid="file-menu-restore-autosave" data-help-cmd="AUTOSAVERESTORE" onClick={run(actions.onRestoreAutosave)}>
           <span className="file-menu-item-label">{tr("Restore Autosave")}</span>
           <span className="file-menu-shortcut">↺</span>
         </button>
@@ -175,17 +177,17 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 
       <div className="ctx-sep" />
       <div className="file-menu-section-label">{tr("Save")}</div>
-      <button type="button" role="menuitem" data-testid="file-menu-save" onClick={run(actions.onSave)}>
+      <button type="button" role="menuitem" data-testid="file-menu-save" data-help-cmd="SAVE" onClick={run(actions.onSave)}>
         <span className="file-menu-item-label">
           {trFmt("Save (.{v0})", { v0: activeSaveFormat }, uiLang)}
         </span>
         <span className="file-menu-shortcut">Ctrl+S</span>
       </button>
-      <button type="button" role="menuitem" data-testid="file-menu-save-as" onClick={run(actions.onOpenSaveAs)}>
+      <button type="button" role="menuitem" data-testid="file-menu-save-as" data-help-cmd="SAVEAS" onClick={run(actions.onOpenSaveAs)}>
         <span className="file-menu-item-label">{tr("Save As…")}</span>
         <span className="file-menu-shortcut">Ctrl+Shift+S</span>
       </button>
-      <button type="button" role="menuitem" data-testid="file-menu-save-all" onClick={run(actions.onSaveAll)}>
+      <button type="button" role="menuitem" data-testid="file-menu-save-all" data-help-cmd="SAVEALL" onClick={run(actions.onSaveAll)}>
         <span className="file-menu-item-label">
           {trFmt("Save All ({v0})", { v0: saveAllBadge }, uiLang)}
         </span>
@@ -195,7 +197,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         <button
           type="button"
           role="menuitem"
-          data-testid="file-menu-save-all-folder"
+          data-testid="file-menu-save-all-folder" data-help-cmd="SAVEALLFOLDER"
           onClick={run(actions.onSaveAllToFolder)}
         >
           <span className="file-menu-item-label">
@@ -204,31 +206,31 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
           <span className="file-menu-shortcut">DIR</span>
         </button>
       )}
-      <button type="button" role="menuitem" data-testid="file-menu-save-template" onClick={run(actions.onSaveTemplate)}>
+      <button type="button" role="menuitem" data-testid="file-menu-save-template" data-help-cmd="TEMPLATE" onClick={run(actions.onSaveTemplate)}>
         <span className="file-menu-item-label">{tr("Save as Template (.dwt)")}</span>
         <span className="file-menu-shortcut">.DWT</span>
       </button>
 
       <div className="ctx-sep" />
       <div className="file-menu-section-label">{tr("Export & Batch")}</div>
-      <button type="button" role="menuitem" data-testid="file-menu-plot" onClick={run(actions.onOpenPlot)}>
+      <button type="button" role="menuitem" data-testid="file-menu-plot" data-help-cmd="PLOT" onClick={run(actions.onOpenPlot)}>
         <span className="file-menu-item-label">{tr("Plot / Export PDF…")}</span>
         <span className="file-menu-shortcut">Ctrl+P</span>
       </button>
-      <button type="button" role="menuitem" data-testid="file-menu-export-all-pdf" onClick={run(actions.onOpenBatchPdf)}>
+      <button type="button" role="menuitem" data-testid="file-menu-export-all-pdf" data-help-cmd="EXPORTALLPDF" onClick={run(actions.onOpenBatchPdf)}>
         <span className="file-menu-item-label">
           {trFmt("Export All as PDF… ({v0})", { v0: tabCount }, uiLang)}
         </span>
         <span className="file-menu-shortcut">PDF</span>
       </button>
-      <button type="button" role="menuitem" data-testid="file-menu-batch-export" onClick={run(actions.onOpenBatchExport)}>
+      <button type="button" role="menuitem" data-testid="file-menu-batch-export" data-help-cmd="BATCHEXPORT" onClick={run(actions.onOpenBatchExport)}>
         <span className="file-menu-item-label">
           {tr("Batch Export All (DWG/DXF/SVG/F2D)…")}
         </span>
         <span className="file-menu-shortcut">ZIP</span>
       </button>
       {actions.onOpenSplitParts && (
-        <button type="button" role="menuitem" data-testid="file-menu-split-parts" onClick={run(actions.onOpenSplitParts)}>
+        <button type="button" role="menuitem" data-testid="file-menu-split-parts" data-help-cmd="SPLITPARTS" onClick={run(actions.onOpenSplitParts)}>
           <span className="file-menu-item-label">
             {tr("Split Parts to Individual Files…")}
           </span>
@@ -236,30 +238,30 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         </button>
       )}
       <div className="file-menu-inline-row" role="group" aria-label={tr("Quick export active drawing")}>
-        <button type="button" role="menuitem" onClick={run(actions.onExportDwg)} title={tr("Export active drawing as binary .dwg")}>
+        <button type="button" role="menuitem" data-help-cmd="DWGOUT" onClick={run(actions.onExportDwg)} title={tr("Export active drawing as binary .dwg")}>
           DWG
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportDxf)} title={tr("Export active drawing as ASCII .dxf")}>
+        <button type="button" role="menuitem" data-help-cmd="DXFOUT" onClick={run(actions.onExportDxf)} title={tr("Export active drawing as ASCII .dxf")}>
           DXF
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportSvg)} title={tr("Export active drawing as vector .svg")}>
+        <button type="button" role="menuitem" data-help-cmd="SVGOUT" onClick={run(actions.onExportSvg)} title={tr("Export active drawing as vector .svg")}>
           SVG
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportPng)} title={tr("Export viewport snapshot as .png")}>
+        <button type="button" role="menuitem" data-help-cmd="PNG" onClick={run(actions.onExportPng)} title={tr("Export viewport snapshot as .png")}>
           PNG
         </button>
-        <button type="button" role="menuitem" onClick={run(actions.onExportETransmit)} title={tr("Package DWG + DXF + F2D + manifest (.zip)")}>
+        <button type="button" role="menuitem" data-help-cmd="ETRANSMIT" onClick={run(actions.onExportETransmit)} title={tr("Package DWG + DXF + F2D + manifest (.zip)")}>
           eTransmit
         </button>
       </div>
 
       <div className="ctx-sep" />
       <div className="file-menu-section-label">{tr("Drawing & Tabs")}</div>
-      <button type="button" role="menuitem" data-testid="file-menu-rename" onClick={run(actions.onOpenRename)}>
+      <button type="button" role="menuitem" data-testid="file-menu-rename" data-help-cmd="RENAMEDWG" onClick={run(actions.onOpenRename)}>
         <span className="file-menu-item-label">{tr("Rename Drawing…")}</span>
         <span className="file-menu-shortcut">REN</span>
       </button>
-      <button type="button" role="menuitem" data-testid="file-menu-duplicate" onClick={run(actions.onDuplicateTab)}>
+      <button type="button" role="menuitem" data-testid="file-menu-duplicate" data-help-cmd="DUPLICATETAB" onClick={run(actions.onDuplicateTab)}>
         <span className="file-menu-item-label">{tr("Duplicate Drawing Tab")}</span>
         <span className="file-menu-shortcut">DUPLICATETAB</span>
       </button>
@@ -267,7 +269,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       {COMPILE_ENABLE_MCP && actions.onOpenAgentConnect && (
         <>
           <div className="ctx-sep" />
-          <button type="button" role="menuitem" data-testid="file-menu-agent-connect" onClick={run(actions.onOpenAgentConnect)}>
+          <button type="button" role="menuitem" data-testid="file-menu-agent-connect" data-help-cmd="AICONNECT" onClick={run(actions.onOpenAgentConnect)}>
             <span className="file-menu-item-label">{tr("Connect AI Agent…")}</span>
             <span className="file-menu-shortcut">MCP</span>
           </button>
@@ -276,14 +278,14 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
 
       <div className="ctx-sep" />
       <div className="file-menu-section-label">{tr("Close")}</div>
-      <button type="button" role="menuitem" data-testid="file-menu-close" onClick={run(actions.onCloseActiveTab)}>
+      <button type="button" role="menuitem" data-testid="file-menu-close" data-help-cmd="CLOSE" onClick={run(actions.onCloseActiveTab)}>
         <span className="file-menu-item-label">{tr("Close Tab")}</span>
         <span className="file-menu-shortcut">{tr("CLOSE")}</span>
       </button>
       <button
         type="button"
         role="menuitem"
-        data-testid="file-menu-close-others"
+        data-testid="file-menu-close-others" data-help-cmd="CLOSEOTHERS"
         disabled={tabCount <= 1}
         onClick={run(actions.onCloseOtherTabs)}
       >
@@ -293,7 +295,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       <button
         type="button"
         role="menuitem"
-        data-testid="file-menu-close-saved"
+        data-testid="file-menu-close-saved" data-help-cmd="CLOSESAVED"
         disabled={closableSavedTabCount === 0}
         onClick={run(actions.onCloseSavedTabs)}
       >
@@ -303,7 +305,7 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
       <button
         type="button"
         role="menuitem"
-        data-testid="file-menu-close-all"
+        data-testid="file-menu-close-all" data-help-cmd="CLOSEALL"
         className="danger"
         onClick={run(actions.onCloseAllTabs)}
       >
@@ -731,13 +733,15 @@ export interface BatchExportDialogProps {
   ) => boolean | Promise<boolean>;
 }
 
-const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; labelEn: string; labelDa: string }> = [
-  { id: 'pdf-merged', labelEn: 'PDF (Merged)', labelDa: 'PDF (Samlet)' },
-  { id: 'pdf-zip', labelEn: 'PDF (Separate ZIP)', labelDa: 'PDF (Separate ZIP)' },
-  { id: 'dwg-zip', labelEn: 'DWG (.zip)', labelDa: 'DWG (.zip)' },
-  { id: 'dxf-zip', labelEn: 'DXF (.zip)', labelDa: 'DXF (.zip)' },
-  { id: 'f2d-zip', labelEn: 'F2D (.zip)', labelDa: 'F2D (.zip)' },
-  { id: 'svg-zip', labelEn: 'SVG (.zip)', labelDa: 'SVG (.zip)' },
+// Tab labels in every UI language (nest-eksport-rest User Test R1 B7): the PDF labels are translated, the format
+// names stay as they are.
+const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; label: string; translate?: true }> = [
+  { id: 'pdf-merged', label: 'PDF (Merged)', translate: true },
+  { id: 'pdf-zip', label: 'PDF (Separate ZIP)', translate: true },
+  { id: 'dwg-zip', label: 'DWG (.zip)' },
+  { id: 'dxf-zip', label: 'DXF (.zip)' },
+  { id: 'f2d-zip', label: 'F2D (.zip)' },
+  { id: 'svg-zip', label: 'SVG (.zip)' },
 ];
 
 const PAPER_KEYS = Object.keys(PAPER_SIZES_MM) as PaperSizeName[];
@@ -896,7 +900,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                   className={`batch-format-tab ${format === t.id ? 'active' : ''}`}
                   onClick={() => handleSelectFormat(t.id)}
                 >
-                  {da ? t.labelDa : t.labelEn}
+                  {t.translate ? tr(t.label) : t.label}
                 </button>
               ))}
             </div>
@@ -962,12 +966,12 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             {(missing || failed) && (
               <div role="alert" className="file-action-notice warning">
                 {missing
-                  ? (da ? 'En valgt tegning er lukket. Vælg tegningerne igen.' : 'A selected drawing closed. Select your drawings again.')
-                  : (da ? 'Eksporten blev stoppet. Kontrollér de valgte tegninger og prøv igen.' : 'Export stopped. Check the selected drawings and try again.')}
+                  ? tr('A selected drawing closed. Select your drawings again.')
+                  : tr('Export stopped. Check the selected drawings and try again.')}
                 <button type="button" className="mini-btn" onClick={() => {
                   setSelectedIds(new Set(selectedTabs.map(t => t.tabId)));
                   setFailed(false);
-                }}>{da ? 'Brug det viste valg' : 'Use current selection'}</button>
+                }}>{tr('Use current selection')}</button>
               </div>
             )}
             {selectedTabs.length === 0 && (
@@ -1083,8 +1087,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
           <div className="modal-footer">
             <span className="file-action-preview-pill" title={outFileName}>
               {isPdf
-                ? `${totalSheets} ${da ? (totalSheets === 1 ? 'side' : 'sider') : totalSheets === 1 ? 'page' : 'pages'} → ${outFileName}`
-                : `${selectedTabs.length} ${da ? (selectedTabs.length === 1 ? 'fil' : 'filer') : selectedTabs.length === 1 ? 'file' : 'files'} → ${outFileName}`}
+                ? trFmt(totalSheets === 1 ? '1 page → {file}' : '{count} pages → {file}', { count: totalSheets, file: outFileName }, uiLang)
+                : trFmt(selectedTabs.length === 1 ? '1 file → {file}' : '{count} files → {file}', { count: selectedTabs.length, file: outFileName }, uiLang)}
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>

@@ -281,6 +281,50 @@ export function reversePoints<T>(pts: readonly T[]): T[] {
   return pts.slice().reverse();
 }
 
+/** The spline fields that decide its curve (`SplineEntity` and anything shaped like it). */
+export interface ReversibleSpline {
+  points: Point2D[];
+  closed: boolean;
+  degree?: number;
+  knots?: number[];
+  weights?: number[];
+}
+
+/**
+ * REVERSE a spline without changing its curve: the control or fit points run the other way, each
+ * weight stays with its point, and the knots used by the curve are mirrored (k → k₀ + kₗₐₛₜ − k,
+ * in reverse order). Reversing twice gives the original spline. Used by REVERSE, SPLINEDIT and PEDIT.
+ */
+export function reverseSpline<T extends ReversibleSpline>(sp: T): T {
+  const n = sp.points.length;
+  const out: T = { ...sp, points: reversePoints(sp.points) };
+  if (n < 2) return out;
+  // The same degree and knot count as the sampler and the DXF writer.
+  const p = Math.max(1, Math.min(Math.round(sp.degree ?? 3), n - 1));
+  const used = n + p + 1;
+  const k = sp.knots;
+  const hasKnots = Boolean(k && k.length >= used);
+  if (k && hasKnots) {
+    const s = k[0] + k[used - 1];
+    const mirrored: number[] = [];
+    for (let i = 0; i < used; i++) mirrored.push(s - k[used - 1 - i]);
+    out.knots = [...mirrored, ...k.slice(used)]; // knots past the curve's own are unused; keep them
+  }
+  const w = sp.weights;
+  if (w) {
+    // Weight i belongs to point i; a missing weight counts as 1, extra weights are unused.
+    const own = sp.points.map((_, i) => (i < w.length ? w[i] : 1));
+    let rev = reversePoints(own);
+    // A closed spline without knots whose last point repeats the first uses the first point's weight
+    // there; after the reversal that point is first again, so it keeps that weight.
+    if (sp.closed && !hasKnots && n >= 3 && dist(sp.points[0], sp.points[n - 1]) < EPS) {
+      rev = [own[0], ...rev.slice(1, -1), own[n - 1]];
+    }
+    out.weights = [...rev, ...w.slice(n)];
+  }
+  return out;
+}
+
 /**
  * REVERSE a polyline. A bulge belongs to the segment leaving its vertex, so bulges both change
  * sign and move to the vertex that now starts that segment. On open polylines the last vertex

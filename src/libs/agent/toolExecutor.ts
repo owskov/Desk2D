@@ -1352,7 +1352,8 @@ export async function executeAgentTool(
         }
         const returnInline = args.returnInline === true || !outPath;
         // bank-f-054: never ask; keep writing the whole drawing and say that a laser would cut the nested parts twice.
-        const nestWarning = format !== 'f2d' && format !== 'pdf' && inspectNestExport(session.doc).doubled
+        // A PDF can go to a laser as well (bank-f-054 rest); only .f2d, which keeps the nest, never warns.
+        const nestWarning = format !== 'f2d' && inspectNestExport(session.doc).doubled
           ? NEST_EXPORT_AGENT_WARNING : '';
         const withNestWarning = (summary: string) => (nestWarning ? `${summary} ${nestWarning}` : summary);
 
