@@ -1384,6 +1384,19 @@ export const App: React.FC = () => {
   }, []);
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
+  // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
+  // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
+  // Without this, Properties closed at 1280 px came back by itself when the window got wider.
+  const rememberPropsOpen = useCallback((open: boolean) => {
+    if (typeof window === 'undefined' || window.innerWidth <= 720) return;
+    const stored = readSidePanelLayout();
+    if (stored.props.open !== open) writeSidePanelLayout({ ...stored, props: { ...stored.props, open } });
+  }, []);
+  /** ✕, Esc in the panel and the Ribbon button close Properties the same way. */
+  const closePropsPanelByUser = useCallback(() => {
+    rememberPropsOpen(false);
+    setShowPropsPanel(false);
+  }, [rememberPropsOpen]);
   // Phone drawers always overlay the canvas and stay until closed, so auto-hide only applies on wider screens.
   useSidePanelAutoHide(
     'props',
@@ -1442,12 +1455,13 @@ export const App: React.FC = () => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
   const openPropsPanel = useCallback(() => {
+    rememberPropsOpen(true);
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
       setShowLayersPanel(false);
       setShowAiPanel(false);
     }
-  }, []);
+  }, [rememberPropsOpen]);
   /** An explicit Layers open supersedes every temporary parking of the Layers dock. */
   const clearLayersParking = useCallback(() => {
     layersHiddenForAiRef.current = false;
@@ -1473,13 +1487,14 @@ export const App: React.FC = () => {
   const togglePropsPanel = useCallback(() => {
     setShowPropsPanel((v) => {
       const next = !v;
+      rememberPropsOpen(next);
       if (next && typeof window !== 'undefined' && window.innerWidth <= 720) {
         setShowLayersPanel(false);
         setShowAiPanel(false);
       }
       return next;
     });
-  }, []);
+  }, [rememberPropsOpen]);
   const toggleLayersPanel = useCallback(() => {
     clearLayersParking();
     const takesDock = layersTakesRightDock();
@@ -9108,7 +9123,8 @@ export const App: React.FC = () => {
       if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
-          const toolDockHost = target.closest<HTMLElement>('.tool-dock');
+          // Leave the field but stay in the panel, so the next Esc closes the panel like its ✕ (Esc) says.
+          const toolDockHost = target.closest<HTMLElement>('.tool-dock, [data-side-panel="layers"], [data-side-panel="props"]');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
           } else {
@@ -9194,6 +9210,16 @@ export const App: React.FC = () => {
         if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
           e.preventDefault();
           closeToolPanel();
+          return;
+        }
+        // Layers and Properties close with Esc in the panel like the tool panels, the same way as their ✕ and
+        // Ribbon button. The selection stays, and the keyboard goes back to the command line.
+        const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
+        if (!activeCommand && (sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput) {
+          e.preventDefault();
+          if (sidePanelId === 'layers') closeLayersPanel();
+          else closePropsPanelByUser();
+          cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
         e.preventDefault();
@@ -9343,6 +9369,8 @@ export const App: React.FC = () => {
     handleEraseSelected,
     handleCliSubmit,
     togglePropsPanel,
+    closeLayersPanel,
+    closePropsPanelByUser,
     safeIdx,
     activeCommand,
   ]);
@@ -10192,7 +10220,7 @@ export const App: React.FC = () => {
               )
             }
             onSelectIds={setSelectedIds}
-            onClose={closePropsPanel}
+            onClose={closePropsPanelByUser}
             dockSide={sidePanelLayout.props.side}
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}

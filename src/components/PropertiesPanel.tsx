@@ -32,6 +32,7 @@ import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } fro
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { dockCloseTitle } from './dockCloseTitle';
 
 /** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
 const DraftNumberInput: React.FC<{
@@ -291,7 +292,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={tr("Close Properties (Ctrl+1)")}
+            title={dockCloseTitle(tr("Properties"), uiLang, 'Esc · Ctrl+1')}
             aria-label={tr("Close Properties")}
           >
             ✕

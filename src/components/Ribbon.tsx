@@ -1106,7 +1106,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="DIST" label="Dist" />
                   <ToolBtn cmd="AREA" label="Area" />
-                  <ToolBtn cmd="CAL" label="Calc" icon="DIST" open={props.quickCalcOpen} suppressHintOnClick={props.quickCalcOpen} onClick={props.onToggleQuickCalc} />
+                  <ToolBtn cmd="CAL" label="QuickCalc" icon="DIST" open={props.quickCalcOpen} suppressHintOnClick={props.quickCalcOpen} onClick={props.onToggleQuickCalc} />
                 </div>
                 <div className="ribbon-col">
                   <ToolBtn cmd="GROUP" label="Group" icon="BLOCK" />

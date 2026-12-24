@@ -10,6 +10,7 @@ import {
 } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { dockCloseTitle } from './dockCloseTitle';
 
 interface LayerManagerProps {
   doc: CadDocument;
@@ -109,7 +110,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={tr("Close Layers")}
+            title={dockCloseTitle(tr("Layers"), uiLang)}
             aria-label={tr("Close Layers")}
           >
             ✕

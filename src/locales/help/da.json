@@ -578,7 +578,7 @@
       "steps": [
         "Brug fanen Parametrisk til at anvende live 2D-bindinger (Sammenfaldende, Parallel, Vinkelret, Vandret, Lodret, Ens, Koncentrisk, Tangent, Fastlås) og administrere variabler i PARAMETERS.",
         "Slå Hurtigmåling (MEASUREGEOM) til på fanen Visning for at se live frigange og vinkler blot ved at holde markøren inde i rum eller mellemrum.",
-        "Kør DIST (DI) for punkt-til-punkt-afstand og vinkel, AREA (AA) for omkreds og areal, ID for punktkoordinater og CAL for den indbyggede regnemaskine.",
+        "Kør DIST (DI) for punkt-til-punkt-afstand og vinkel, AREA (AA) for omkreds og areal, ID for punktkoordinater og CAL for Regnemaskine, den indbyggede lommeregner til udtryk og enheder.",
         "Brug COUNT til at optælle blokke og geometri på tværs af tegningen, eller DATAEXTRACTION (DX) til at eksportere en struktureret CSV-/BOM-tabel."
       ]
     },

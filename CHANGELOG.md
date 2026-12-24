@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- QuickCalc has one name everywhere: the Home and View buttons, their tooltips, the panel title, the command list and F1 Help all say QuickCalc (in Danish Regnemaskine). CAL, QC, QUICKCALC and Ctrl+8 open it as before.
+- Side panels close the same way: every ✕ now says "Close <panel> (Esc)" (Properties: "Esc · Ctrl+1"), and Esc in the Layers or Properties panel closes it like its ✕ and its Ribbon button. Esc in one of their fields first leaves the field; with a command running, Esc cancels the command first. The selection is kept.
+
 ### Fixed
 
+- Properties no longer comes back by itself when the window gets wider after you closed it at a laptop width such as 1280 px, and stays open when you opened it there.
+
 - Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).
-- QuickCalc: a second click on Home → Calc or View → QuickCalc now closes the panel, and one Esc in any of its fields closes it too (before, the button only opened it and Esc needed two presses). Esc in the drawing or on the command line closes it once no command is running. The button no longer looks pressed once QuickCalc is closed, Esc in QuickCalc keeps a running command going, and the calculator keeps what you typed.
+- QuickCalc: a second click on Home → QuickCalc or View → QuickCalc now closes the panel, and one Esc in any of its fields closes it too (before, the button only opened it and Esc needed two presses). Esc in the drawing or on the command line closes it once no command is running. The button no longer looks pressed once QuickCalc is closed, Esc in QuickCalc keeps a running command going, and the calculator keeps what you typed.
 
 ## [1.0.0-beta.37] - 2026-12-24
 

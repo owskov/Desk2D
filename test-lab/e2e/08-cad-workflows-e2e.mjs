@@ -2062,7 +2062,7 @@ export async function runCadWorkflowsSuite({
         // A. Close both panels with x: each leaves a labelled tab on its own edge, canvas grows
         const wDocked = await viewportWidth();
         await page.locator(`${props} .dock-close[aria-label="Close Properties"]`).click();
-        await page.locator(`${layers} button[title="Close Layers"]`).click();
+        await page.locator(`${layers} button[aria-label="Close Layers"]`).click();
         await page.waitForFunction(() => !document.querySelector('[data-side-panel]'), null, { timeout: 3000 });
         const tabProps = page.locator('[data-dock-tab="props"]');
         const tabLayers = page.locator('[data-dock-tab="layers"]');
