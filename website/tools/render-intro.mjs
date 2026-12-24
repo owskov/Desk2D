@@ -1,31 +1,17 @@
 // Short introduction pages in languages without a full site (/tr/, /zh/, …), all from this one template.
 // The texts live in content/intro/<path>.json; the list of pages in content/intro/languages.json (see intro-languages.mjs).
 // Text values are trusted, reviewed HTML fragments from the repository. {repo} is replaced by the source code link.
-import { APP_ICON, BRAND_SVG, DL_ICON, esc, renderCookieUi, renderHead } from './render-pages.mjs';
-import { INTRO_LANGUAGES } from './intro-languages.mjs';
+import { APP_ICON, BRAND_SVG, DL_ICON, esc, renderCookieUi, renderHead, renderLanguageMenu } from './render-pages.mjs';
+import { INTRO_LANGUAGES, languageLinks } from './intro-languages.mjs';
 
 const fill = (html, vars) => html.replace(/\{(\w+)\}/g, (all, key) => (Object.prototype.hasOwnProperty.call(vars, key) ? vars[key] : all));
 
-function renderLangBar(current) {
-  const chips = INTRO_LANGUAGES.map((l) => (l.path === current.path
-    ? `<span class="${esc(l.chipClass)}" aria-current="page" lang="${esc(l.htmlLang)}">${esc(l.code)}</span>`
-    : `<a class="${esc(l.chipClass)}" href="/${esc(l.path)}/" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" aria-label="${esc(l.nativeName)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.code)}</a>`));
-  return [
-    '<a class="topbar__lang mono" href="/" lang="en" hreflang="en" aria-label="English" data-track-event="lang_switch" data-track-label="en">EN</a>',
-    '<a class="topbar__lang mono" href="/da/" lang="da" hreflang="da" aria-label="Dansk" data-track-event="lang_switch" data-track-label="da">DA</a>',
-    ...chips,
-  ].join('\n      ');
-}
-
 // Footer list of every language the site has, with the current one marked (as on the EN/DA pages).
+// Same list and links as the language menu in the top bar (languageLinks in intro-languages.mjs).
 function renderFooterLangs(current) {
-  const items = [
-    { path: '', htmlLang: 'en', hreflang: 'en', nativeName: 'English', track: 'en' },
-    { path: 'da', htmlLang: 'da', hreflang: 'da', nativeName: 'Dansk', track: 'da' },
-    ...INTRO_LANGUAGES,
-  ].map((l) => (l.path === current.path
+  const items = languageLinks(current.path).map((l) => (l.current
     ? `<li><span class="tr-langs__current" aria-current="page" lang="${esc(l.htmlLang)}">${esc(l.nativeName)}</span></li>`
-    : `<li><a href="/${l.path ? `${esc(l.path)}/` : ''}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`));
+    : `<li><a href="${esc(l.href)}" lang="${esc(l.htmlLang)}" hreflang="${esc(l.hreflang)}" data-track-event="lang_switch" data-track-label="${esc(l.track)}">${esc(l.nativeName)}</a></li>`));
   return `<div class="tr-langs" id="languages" role="navigation" aria-labelledby="languages-heading">
       <h2 class="tr-langs__heading" id="languages-heading">${esc(current.footer.languages)}</h2>
       <ul>${items.join('')}</ul>
@@ -79,9 +65,7 @@ export function renderIntroPage(s, { config, youtubeData }) {
       ${lessons ? `<a href="#${esc(s.ids.videos)}">${s.nav.videos}</a>` : ''}
       <a href="#${esc(s.ids.faq)}">${s.nav.faq}</a>
     </nav>
-    <nav aria-label="${esc(s.langNav)}">
-      ${renderLangBar(s)}
-    </nav>
+    ${renderLanguageMenu({ currentPath: s.path, label: s.langNav, summaryClass: s.chipClass, visible: s.code })}
   </header>
   <main class="container" id="main">
     <section class="tr-hero">

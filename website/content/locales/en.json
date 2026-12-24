@@ -3,7 +3,6 @@
   "locale": "en_US",
   "otherLang": "da",
   "otherLocale": "da_DK",
-  "otherLabel": "Dansk",
   "ogImage": "/media/og-card.png",
   "ogImageAlt": "Desk2D 2D CAD preview card showing a floor plan drawing on a dark canvas with the text Real 2D CAD. Local.",
   "skip": "Skip to content",
@@ -46,9 +45,7 @@
     "cookies": "Cookie Policy",
     "tryOnline": "Launch App",
     "download": "Download",
-    "preReleaseCta": "Release status",
-    "langSelf": "English",
-    "moreLanguages": "More languages"
+    "preReleaseCta": "Release status"
   },
   "meta": {
     "homeTitle": "Desk2D — Free 2D CAD in Browser & Desktop (DWG & DXF)",
@@ -506,13 +503,13 @@
     "privacySiteTitle": "This website",
     "privacySite": [
       "Uses a strictly necessary cookie (d2d_consent) to remember your cookie choice.",
-      "Only collects anonymous pageview and button-click statistics if you accept analytics — never before consent.",
+      "Only collects anonymous pageview and button-click statistics if you accept analytics — never before consent. The country is server-derived without storing your IP address.",
       "You can review details or change your consent choice anytime in our Cookie Policy."
     ],
     "privacyAppTitle": "The Desk2D app",
     "privacyApp": [
       "Opens, edits and exports drawings locally. Optional AI tools can share data with your provider. You can also choose to attach files to feedback.",
-      "Requires no AI service and uses no cookies or user/device IDs. Inside the app, an anonymous ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings like units/theme/Preview/size bucket to help prioritize development and guides — never drawings, filenames, search text, or IP; immediate 1-click opt-out in Quick setup or Settings). Extended usage statistics are also on by default and count active time, return visits, saves and errors. Purpose and industry are sent only if you save your answers. Anonymous update statistics are a separate, optional opt-in (off by default); automatic updates work without them. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
+      "Requires no AI service and uses no cookies or user/device IDs. Inside the app, an anonymous ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day with server-derived country plus aggregated allowlisted counts of features, commands and how they are started (Ribbon, command line, shortcut, menu or Help), file formats, workflows, F1 Help and friction/error types, and coarse workspace settings like units/theme/Preview/size bucket to help prioritize development and guides — never drawings, filenames, search text, or IP; immediate 1-click opt-out in Quick setup or Settings). Extended usage statistics are also on by default and count active time, return visits, saves and errors. Purpose and industry are sent only if you save your answers. Anonymous update statistics are a separate, optional opt-in (off by default); automatic updates work without them. They include server-derived country, region and time zone without IP storage. If something goes wrong, Desk2D asks before sending a scrubbed technical error report.",
       "The portable Windows launcher listens strictly on 127.0.0.1 and shuts down when idle."
     ],
     "privacyPolicyLink": "Read Cookie & Privacy Policy →",
@@ -705,7 +702,7 @@
       },
       {
         "q": "Does Desk2D include AI or telemetry?",
-        "a": "AI Chat is optional in the desktop app. In versions after beta.19, enable it under Settings → Show Preview / Experimental Features. Your chosen provider may receive messages, images and drawing data. The Desk2D app uses no cookies or user or device IDs. To count active users (daily/weekly/monthly by platform and desktop app vs. browser) and understand which features, file formats, and guides are most useful, the app sends an anonymous ID-free daily active ping plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings (units, theme, Preview toggle, drawing-size bucket) by default (never drawings, filenames, search text, or IP), which can be turned off immediately with one click in Quick setup or Settings. Extended usage statistics are also on by default and count active time, return visits, saves and errors. Purpose and industry are sent only if you save your answers. Anonymous update statistics are a separate, optional opt-in (off by default); automatic updates work without them. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
+        "a": "AI Chat is optional in the desktop app. In versions after beta.19, enable it under Settings → Show Preview / Experimental Features. Your chosen provider may receive messages, images and drawing data. The Desk2D app uses no cookies or user or device IDs. To count active users (daily/weekly/monthly by platform and desktop app vs. browser) and understand which features, file formats, and guides are most useful, the app sends an anonymous ID-free daily active ping with server-derived country plus aggregated allowlisted counts of features, commands and how they are started (Ribbon, command line, shortcut, menu or Help), file formats, workflows, F1 Help and friction/error types, and coarse workspace settings (units, theme, Preview toggle, drawing-size bucket) by default (never drawings, filenames, search text, or IP), which can be turned off immediately with one click in Quick setup or Settings. Extended usage statistics are also on by default and count active time, return visits, saves and errors. Purpose and industry are sent only if you save your answers. Anonymous update statistics are a separate, optional opt-in (off by default); automatic updates work without them. They include server-derived country, region and time zone without IP storage. If an error occurs, the app asks before sending a scrubbed technical report. On desk2d.com, optional website analytics only run if you consent via the cookie banner."
       }
     ],
     "platformFaqQ": "Does it work on macOS and Linux, or only Windows?",
@@ -833,7 +830,7 @@
     "diagInspect": "Inspect exact metadata before sending",
     "emailLabel": "Email (optional — only if you want a follow-up)",
     "emailPlaceholder": "name@example.com (leave blank to stay anonymous)",
-    "privacyNote": "Nothing is sent until you click Submit. Attached drawings are stored privately for troubleshooting only.",
+    "privacyNote": "Nothing is sent until you click Submit. Attached drawings are stored privately for troubleshooting only. To limit spam, the server counts submissions by a one-way hash of your IP address, never the address itself.",
     "submitBug": "Send bug report",
     "submitFeature": "Send feature request",
     "submitting": "Sending…",
@@ -856,7 +853,7 @@
     "tag": "Cookie & Privacy Policy",
     "title": "Cookie & Privacy Policy.",
     "lede": "We keep tracking minimal, transparent and strictly consent-based on desk2d.com. Your CAD drawings inside Desk2D always remain 100% local on your own device.",
-    "updatedLabel": "Last updated: 2026-12-20",
+    "updatedLabel": "Last updated: 2026-12-24",
     "backHome": "← Back to overview",
     "statusHeading": "Your current cookie setting",
     "statusPending": "Not chosen yet — analytics is currently OFF.",
@@ -867,8 +864,8 @@
     "summaryItems": [
       "Strictly necessary cookies only store your cookie consent preference so we do not ask you on every page.",
       "Statistics/analytics cookies and event beacons only run if you actively click 'Accept analytics'. Before consent — or if you choose 'Necessary only' — no analytics cookies or tracking beacons are sent.",
-      "We collect aggregate usage metrics (pages visited, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com.",
-      "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage, plus aggregated allowlisted feature, file-format, workflow, F1 Help, friction/error enum counts, and coarse workspace settings such as units, theme, Preview toggle, and drawing-size bucket — never drawings, filenames, or search text; can be disabled immediately with one click in Quick setup or Settings). Anonymous update statistics are a separate, optional opt-in in the Update dialog or Settings and are off by default; automatic and 1-click updates work without them.",
+      "We collect aggregate usage metrics (pages visited and their language, referring domain, viewport category, language switches, and clicks on Launch App, Download and YouTube video links) to improve desk2d.com. The country is server-derived without storing your IP address.",
+      "Inside the Desk2D app (/app/ and desktop), zero cookies and zero user or device IDs are stored, and your drawings stay 100% local. An anonymous, ID-free daily usage and feature counter is on by default (at most one active-day ping per UTC calendar day with OS/platform, desktop app vs. browser, package type, CPU architecture, version, UI language, and server-derived country without IP storage, plus aggregated allowlisted counts of features, commands and how they are started (Ribbon, command line, shortcut, menu or Help), file formats, workflows, F1 Help and friction/error types, how often the built-in sample drawings are opened, and coarse workspace settings such as units, theme, Preview toggle, and drawing-size bucket — never drawings, filenames, or search text; can be disabled immediately with one click in Quick setup or Settings). Anonymous update statistics are a separate, optional opt-in in the Update dialog or Settings and are off by default; automatic and 1-click updates work without them. If you turn them on, each update start, completion or failure sends the old and new version, manual or automatic, OS, desktop app vs. browser, package type, CPU architecture, UI language, window size category and any error type. Country, region and time zone are server-derived without IP storage.",
       "Extended usage statistics are on by default when basic usage statistics are enabled. Turn both off in one click in Quick setup or by switching off basic usage statistics in Settings. You can also switch off extended statistics alone. Changes take effect immediately, even if you close Settings with Cancel. We store starting week, activity and milestones locally and retry unsent reports for up to seven days. To improve Desk2D we count active minutes, return visits, outcomes, saves, errors, window size ranges, platform and use of help, AI and MCP. We count activity, Preview and issues separately by package type and country without storing IP addresses. No drawings, messages or user or device IDs are included. Purpose and industry are optional one-time answers sent only if you choose “Save answers”. You cannot edit them afterwards. You can separately include industry in selected counts for the first 14 days, including earlier activity in that period. Turning statistics off immediately clears local counters and unsent reports without affecting functionality. Previously received counts remain.",
       "We never sell data, never use advertising pixels, and never track you across other websites."
     ],
@@ -901,7 +898,7 @@
         "provider": "desk2d.com/app/",
         "category": "Necessary (app)",
         "duration": "Until cleared",
-        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), plus local UTC calendar markers (day/week/month) and aggregated local feature/format/Help counters (cleared immediately if turned off). Drawings stay on your device."
+        "purpose": "Used solely inside the /app/ CAD editor for offline availability, local crash-recovery autosave, local app preferences (including your anonymous daily usage/feature counter and optional update statistics settings), plus local UTC calendar markers (day/week/month) and aggregated local feature/command/format/Help counters (cleared immediately if turned off). Drawings stay on your device."
       }
     ],
     "neverHeading": "What we never collect",
@@ -928,7 +925,7 @@
     "necessaryDesc": "Remembers your cookie choice (d2d_consent). Always active.",
     "necessaryBadge": "Always on",
     "analyticsTitle": "Statistics & analytics",
-    "analyticsDesc": "Anonymous pageviews, referrer domain and clicks on Launch App, Download and YouTube guides (d2d_sid, 30 min session). No ads or cross-site tracking.",
+    "analyticsDesc": "Anonymous pageviews with page language and screen size category, referrer domain and clicks on Launch App, Download and YouTube guides (d2d_sid, 30 min session). The country is server-derived without storing your IP address. No ads or cross-site tracking.",
     "saveBtn": "Save preferences",
     "closeAria": "Close cookie settings"
   },

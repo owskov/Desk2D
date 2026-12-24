@@ -70,22 +70,39 @@ class StoreTest(unittest.TestCase):
                 store.verified_release(event, "org/repo", "abc", TAG[1:])
 
     @patch.object(store, "github")
-    def test_only_beta16_handoff_repair_can_follow_tag(self, github):
-        sha = "354062a8c6f8c1ebb4d4cf2b6a86f1eec8600dd7"
+    def test_main_may_be_one_automation_child_ahead(self, github):
+        # beta.37: the release ran on the tag commit, then main got one CI-only fix on top.
         event = {"action": "desk2d-store-release", "client_payload": {"run_id": 42}}
-        run = dict(self.run, id=42, status="completed", head_sha=sha)
-        repair = {"parents": [{"sha": sha}], "files": [{"status": "modified", "filename": "scripts/microsoft_store.py"}]}
-        github.side_effect = [run, repair]
-        self.assertEqual(store.verified_release(event, "org/repo", "child", TAG[1:]), (TAG, sha))
-        for change in (dict(parents=[{"sha": "other"}]), dict(files=[]),
-                       dict(files=[{"status": "modified", "filename": "src/App.tsx"}]),
-                       dict(files=[{"status": "renamed", "filename": "scripts/microsoft_store.py"}])):
-            github.side_effect = [run, dict(repair, **change)]
-            with self.assertRaises(RuntimeError):
-                store.verified_release(event, "org/repo", "child", TAG[1:])
-        github.side_effect = [dict(run, head_branch="v1.0.0-beta.17")]
-        with self.assertRaises(RuntimeError):
-            store.verified_release(event, "org/repo", "child", "1.0.0-beta.17")
+        run = dict(self.run, id=42, status="completed", head_sha="tag")
+        child = {"parents": [{"sha": "tag"}],
+                 "files": [{"status": "modified", "filename": ".github/workflows/ci.yml"}]}
+        allowed = ([{"status": "modified", "filename": ".github/workflows/ci.yml"}],
+                   [{"status": "added", "filename": ".github/workflows/new.yml"}],
+                   [{"status": "modified", "filename": "scripts/microsoft_store.py"},
+                    {"status": "modified", "filename": "scripts/test_microsoft_store.py"}])
+        for files in allowed:
+            github.side_effect = [run, dict(child, files=files)]
+            with self.subTest(files=files):
+                self.assertEqual(store.verified_release(event, "org/repo", "main", TAG[1:]), (TAG, "tag"))
+                self.assertEqual(github.call_args.args, ("commits/main",))
+        rejected = {
+            "two commits ahead": dict(child, parents=[{"sha": "between"}]),
+            "side branch": dict(child, parents=[{"sha": "elsewhere"}]),
+            "merge commit": dict(child, parents=[{"sha": "tag"}, {"sha": "other"}]),
+            "app code": dict(child, files=[{"status": "modified", "filename": ".github/workflows/ci.yml"},
+                                           {"status": "modified", "filename": "src/App.tsx"}]),
+            "release build script": dict(child, files=[{"status": "modified", "filename": "scripts/build-msix.ps1"}]),
+            "docs": dict(child, files=[{"status": "modified", "filename": "docs/VERSIONING_AND_RELEASES.md"}]),
+            "lookalike path": dict(child, files=[{"status": "modified", "filename": ".githubx/ci.yml"}]),
+            "renamed": dict(child, files=[{"status": "renamed", "filename": ".github/ci.yml",
+                                           "previous_filename": "src/App.tsx"}]),
+            "removed": dict(child, files=[{"status": "removed", "filename": ".github/workflows/ci.yml"}]),
+            "no files": dict(child, files=[]),
+        }
+        for case, commit in rejected.items():
+            github.side_effect = [run, commit]
+            with self.subTest(case=case), self.assertRaisesRegex(RuntimeError, "Release must match main"):
+                store.verified_release(event, "org/repo", "main", TAG[1:])
 
     def test_manual_versions(self):
         for tag in ("v1.0.0-beta.12", "v1.0.0-beta.15", "v1.0.0-beta.016", "v1.0.0-rc.17"):
