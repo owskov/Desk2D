@@ -1245,7 +1245,7 @@ export const App: React.FC = () => {
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
   const academyActiveRef = useRef(academyActive);
   academyActiveRef.current = academyActive;
-  // The docked Academy column: null = closed (until the next command); cmd null = no command yet; film null = no guide.
+  // The docked Academy column: null = closed (Academy Mode off); cmd null = no command yet; film null = no guide.
   const [academyPanel, setAcademyPanel] = useState<{ cmd: string | null; film: HelpVideoTutorial | null } | null>(null);
   const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() => readAcademyPanelCollapsed());
   useEffect(() => {
@@ -3806,10 +3806,10 @@ export const App: React.FC = () => {
         saved
           ? trBi(
               'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
-              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Vis → Academy.',
+              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Visning → Academy.',
               uiLang,
             )
-          : trBi('Academy Mode OFF.', 'Academy Mode FRA.', uiLang),
+          : trBi('Academy Mode OFF. Turn it on again in View → Academy.', 'Academy Mode FRA. Slå den til igen under Visning → Academy.', uiLang),
       ]);
     },
     [appendLogs, uiLang],
@@ -3841,18 +3841,11 @@ export const App: React.FC = () => {
   const toggleAcademyCollapsed = useCallback(() => {
     setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
   }, []);
-  const closeAcademyPanel = useCallback(() => setAcademyPanel(null), []);
+  // ✕, Esc and View → Academy share one state (User Test R2-S2, beta.37): closing the column turns Academy Mode
+  // off, so the button no longer looks pressed and its next click opens the column again.
   const closeAcademyPanelRef = useRef<() => void>(() => {});
-  closeAcademyPanelRef.current = () => {
-    closeAcademyPanel();
-    appendLogs([
-      trBi(
-        'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
-        'ACADEMY: Panelet er lukket. Det åbner igen ved din næste kommando. Slå Academy fra under Vis → Academy.',
-        uiLang,
-      ),
-    ]);
-  };
+  closeAcademyPanelRef.current = () => handleUpdateAcademyMode(false);
+  const closeAcademyPanel = useCallback(() => closeAcademyPanelRef.current(), []);
 
   const fetchFileAssociations = useCallback(async (): Promise<FileAssociationStatusResponse | null> => {
     setFileAssocLoading(true);
