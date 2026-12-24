@@ -60,6 +60,7 @@ import {
   mtextLineBaselines,
   PAPER_SIZES_MM,
   insertAttributeDefs,
+  hasMultilineAttributeValue,
   resolveBlockAttributeTexts,
   resolveDimStyle,
   getPdfUnderlayWorldEntities,
@@ -1361,6 +1362,10 @@ function* writeEntity(
           // By id: a multi-line value draws several texts, so the n-th text is not the n-th field.
           const txt = attById.get(`${e.id}_att_${def.tag}`);
           if (!txt) continue;
+          // An ATTRIB holds one line: the other lines of a multi-line value follow on the same line (as in DWG).
+          const lines = [txt.text];
+          for (let li = 1; attById.has(`${txt.id}_L${li}`); li++) lines.push(attById.get(`${txt.id}_L${li}`)!.text);
+          const value = lines.join(' ');
           const ov = e.attributeOverrides?.[def.tag];
           const isInvisible = ov?.invisible ?? def.invisible ?? false;
           const hAlign = txt.align === 'center' ? 1 : txt.align === 'right' ? 2 : 0;
@@ -1382,7 +1387,7 @@ function* writeEntity(
           b.pair(20, txt.position.y);
           b.pair(30, 0);
           b.pair(40, Math.max(1e-4, txt.height));
-          b.pair(1, encodeDxfSpecialChars(txt.text));
+          b.pair(1, encodeDxfSpecialChars(value));
           b.pair(50, txt.rotation * RAD2DEG);
           if (txt.widthFactor !== undefined && txt.widthFactor > 0 && Math.abs(txt.widthFactor - 1) > 1e-9) {
             b.pair(41, txt.widthFactor);
@@ -2905,10 +2910,15 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   let wallOpenings = false;
   let primitiveDimensions = false;
   let hasArrays = false;
+  let multilineAttributes = false;
   const scan = (entities: readonly CadEntity[]) => {
     for (const e of entities) {
       kinds.add(e.type);
       if (e.arrayMeta) hasArrays = true;
+      if (e.type === 'insert' && !multilineAttributes) {
+        const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+        multilineAttributes = hasMultilineAttributeValue(e, blk);
+      }
       if (e.type === 'xref') { if (e.loaded) loaded++; else unloaded++; }
       if (e.type === 'mline' && e.openings?.length) wallOpenings = true;
       if (e.type === 'dimension' && (e.dimType === 'arcLength' || e.dimType === 'jogged')) primitiveDimensions = true;
@@ -2925,6 +2935,7 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (kinds.has('image')) notes.push('raster IMAGEs exported as boundary frames');
   if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
   if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
+  if (multilineAttributes) notes.push(trBi('Multi-line attribute values saved on one line', 'Attributværdier med flere linjer er gemt på én linje', lang));
   if (primitiveDimensions) {
     notes.push('arc-length/jogged dimensions exported as primitives');
   }

@@ -1094,6 +1094,18 @@ export function insertAttributeDefs(insert: InsertEntity, blockDef: BlockDefinit
 }
 
 /**
+ * True when one of the insert's attribute values has more than one line. A DXF or DWG ATTRIB holds one line, so the
+ * writers put the lines on one line, separated by spaces, and the save says so.
+ */
+export function hasMultilineAttributeValue(insert: InsertEntity, blockDef: BlockDefinition | undefined): boolean {
+  for (const def of insertAttributeDefs(insert, blockDef)) {
+    const v = insert.attributes && Object.prototype.hasOwnProperty.call(insert.attributes, def.tag) ? insert.attributes[def.tag] : def.defaultValue;
+    if (typeof v === 'string' && /[\r\n]/.test(v)) return true;
+  }
+  return false;
+}
+
+/**
  * Render each `BlockAttributeDef` + `InsertEntity` value into positioned, rotated,
  * and scaled world-space `TextEntity` objects (handling mirrored, negative-scale,
  * flipped, and arbitrarily nested inserts via exact 2×3 affine composition).

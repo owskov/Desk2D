@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CadDocument, InsertEntity } from '@core/index';
 import { resolveBlockAttributeTexts } from '@core/index';
 import { parseDxfBytesWithStats } from '@dxf/parser';
-import { writeDxf } from '@dxf/writer';
+import { inspectDxfExport, writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from './drawingDwg';
 
@@ -157,4 +157,36 @@ describe('attributes without a field in the block survive a save', () => {
     expect(value(viaDxf(viaDxf(doc)))).toBe('my multi line text for the attrrib');
     expect(value((await viaDwg(doc)).doc)).toBe('my multi line text for the attrrib');
   }, 60000);
+});
+
+describe('a multi-line attribute value', () => {
+  // DXF and DWG ATTRIBs hold one line. Before, DXF kept only the first line, and neither format said so.
+  const withLines = (): CadDocument => {
+    const doc = openDxf(drawing());
+    const ins = doc.entities.find(e => e.type === 'insert' && e.blockName === 'B') as InsertEntity;
+    ins.attributes = { ...ins.attributes, NR: 'Linje 1\nLinje 2', NOTE: 'Note 1\nNote 2\nNote 3' };
+    return doc;
+  };
+  const values = (d: CadDocument) => {
+    const ins = d.entities.find(e => e.type === 'insert' && e.blockName === 'B') as InsertEntity;
+    return [ins.attributes?.NR, ins.attributes?.NOTE];
+  };
+
+  it('DXF keeps every line, on one line, and the save says so', () => {
+    const doc = withLines();
+    expect(inspectDxfExport(doc).notes.join(' ')).toMatch(/Multi-line attribute values saved on one line/);
+    const once = viaDxf(doc);
+    expect(values(once)).toEqual(['Linje 1 Linje 2', 'Note 1 Note 2 Note 3']);
+    expect(values(viaDxf(once))).toEqual(values(once));
+    expect(inspectDxfExport(openDxf(drawing())).notes.join(' ')).not.toMatch(/multi-line/);
+  });
+
+  it('DWG keeps every line, on one line, and says so before the save', async () => {
+    const once = await viaDwg(withLines());
+    expect(once.notices.join(' ')).toMatch(/Multi-line attribute values saved on one line/);
+    expect(values(once.doc)).toEqual(['Linje 1 Linje 2', 'Note 1 Note 2 Note 3']);
+    const twice = await viaDwg(once.doc);
+    expect(values(twice.doc)).toEqual(values(once.doc));
+    expect(twice.notices.join(' ')).not.toMatch(/Multi-line/);
+  });
 });

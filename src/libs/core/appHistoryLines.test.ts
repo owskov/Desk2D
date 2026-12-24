@@ -353,7 +353,7 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
   });
 
   it('shows the DWG writer notes in every language, keeping type names and counts', () => {
-    const notes = ['Parametric data omitted', 'Custom properties omitted', 'Drawing metadata omitted',
+    const notes = ['Parametric data omitted', 'Custom properties omitted', 'Drawing metadata omitted', 'Multi-line attribute values saved on one line',
       'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted 3 hidden objects (hidden-only block definitions removed)',
       'Objects omitted (MESH, 3DSOLID)', 'Converted to plain geometry (ARCTEXT, TABLE)', 'TrueColor mapped to indexed colors',
       'The grips and other Desk2D block data of "Door", "Tag", "Logo" and 2 more were too large to store and are not in the file (geometry and fields are).',
@@ -361,7 +361,7 @@ describe('save notices in the UI language (saveNotice.ts, drawingDwg.ts)', () =>
     for (const lang of OTHER_LANGS) {
       for (const note of notes) expect(saveDetail(note, lang), `${lang}: ${note}`).not.toBe(note);
       expect(saveDetail('Objects omitted (MESH, 3DSOLID)', lang), lang).toContain('MESH, 3DSOLID');
-      expect(saveDetail(notes[8], lang), lang).toContain('"Door", "Tag", "Logo"');
+      expect(saveDetail(notes[9], lang), lang).toContain('"Door", "Tag", "Logo"');
     }
     expect(saveDetail('Parametric data omitted', 'de')).toBe('Parametrische Daten weggelassen');
     expect(saveDetail('Parametric data omitted', 'da')).toBe('Parametriske data er udeladt');
