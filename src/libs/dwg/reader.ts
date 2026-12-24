@@ -31,6 +31,9 @@ import {
   angleBetweenPoints,
   arcSweepCCW,
   bulgeToArc,
+  compactExactLoops,
+  exactLoopBuilder,
+  type ExactLoopArea,
   DEG2RAD,
   dist,
   HatchPatternName,
@@ -1092,8 +1095,11 @@ function convertDwgEntity(
     case 'HATCH': {
       const e = ent as DwgHatchEntity;
       const loops: Point2D[][] = [];
+      // Exact area per loop from its bulges and arc/ellipse edges (area-polylinjebuer-01).
+      const exactTags: (ExactLoopArea | null)[] = [];
       for (const path of e.boundaryPaths ?? []) {
         const pts: Point2D[] = [];
+        const exact = exactLoopBuilder();
         if ('vertices' in path && Array.isArray(path.vertices)) {
           const n = path.vertices.length;
           const isClosed = (path as any).isClosed !== false && (path as any).isClosed !== 0;
@@ -1104,7 +1110,9 @@ function convertDwgEntity(
             if (v1.bulge && Math.abs(v1.bulge) > 1e-6) {
               const arc = bulgeToArc(v1, v2, v1.bulge);
               if (arc) {
-                pushUniqueLoopPts(pts, sampleArc(arc, undefined, 64));
+                const ap = sampleArc(arc, undefined, 64);
+                pushUniqueLoopPts(pts, ap);
+                exact.bulge(v1, v2, v1.bulge, ap);
                 continue;
               }
             }
@@ -1131,21 +1139,21 @@ function convertDwgEntity(
                   circ.push({ x: center.x + radius * Math.cos(a), y: center.y + radius * Math.sin(a) });
                 }
                 pushUniqueLoopPts(pts, circ);
+                exact.circle(center, radius, circ);
               } else if (isCCW) {
-                pushUniqueLoopPts(
-                  pts,
-                  sampleArc(
-                    {
-                      center,
-                      radius,
-                      startAngle: normalizeAngle(startRad),
-                      endAngle: normalizeAngle(endRad),
-                      clockwise: false,
-                    },
-                    undefined,
-                    32,
-                  ),
+                const ap = sampleArc(
+                  {
+                    center,
+                    radius,
+                    startAngle: normalizeAngle(startRad),
+                    endAngle: normalizeAngle(endRad),
+                    clockwise: false,
+                  },
+                  undefined,
+                  32,
                 );
+                pushUniqueLoopPts(pts, ap);
+                exact.arc(center, radius, ap);
               } else {
                 // CW circular arc edge: handle both AutoCAD mirrored CW angles (2*PI - rad) and standard math CW angles
                 const acadStart = normalizeAngle(Math.PI * 2 - startRad);
@@ -1163,20 +1171,19 @@ function convertDwgEntity(
                     chosenEnd = stdEnd;
                   }
                 }
-                pushUniqueLoopPts(
-                  pts,
-                  sampleArc(
-                    {
-                      center,
-                      radius,
-                      startAngle: chosenStart,
-                      endAngle: chosenEnd,
-                      clockwise: true,
-                    },
-                    undefined,
-                    32,
-                  ),
+                const ap = sampleArc(
+                  {
+                    center,
+                    radius,
+                    startAngle: chosenStart,
+                    endAngle: chosenEnd,
+                    clockwise: true,
+                  },
+                  undefined,
+                  32,
                 );
+                pushUniqueLoopPts(pts, ap);
+                exact.arc(center, radius, ap);
               }
             } else if (edge.type === 3 || (edge.center && edge.end && edge.lengthOfMinorAxis !== undefined)) {
               const center = { x: edge.center.x, y: edge.center.y };
@@ -1190,7 +1197,9 @@ function convertDwgEntity(
               const endRad = Number(edge.endAngle ?? Math.PI * 2);
               const isCCW = edge.isCCW !== 0 && edge.isCCW !== false;
               if (Math.abs(endRad - startRad) >= Math.PI * 2 - 1e-4) {
-                pushUniqueLoopPts(pts, sampleEllipse({ center, rx, ry, rotation }, 64));
+                const full = sampleEllipse({ center, rx, ry, rotation }, 64);
+                pushUniqueLoopPts(pts, full);
+                exact.ellipse(center, rx, ry, rotation, full);
               } else {
                 const sRad = normalizeAngle(isCCW ? startRad : Math.PI * 2 - startRad);
                 const eRad = normalizeAngle(isCCW ? endRad : Math.PI * 2 - endRad);
@@ -1198,6 +1207,7 @@ function convertDwgEntity(
                   ? sampleEllipticalArc({ center, rx, ry, rotation, startAngle: sRad, endAngle: eRad }, 48)
                   : sampleEllipticalArc({ center, rx, ry, rotation, startAngle: eRad, endAngle: sRad }, 48).reverse();
                 pushUniqueLoopPts(pts, sampled);
+                exact.ellipse(center, rx, ry, rotation, sampled);
               }
             } else if (edge.type === 4 || (edge.controlPoints && edge.controlPoints.length >= 2)) {
               const degree = Math.max(1, Math.round(Number(edge.degree) || 3));
@@ -1227,10 +1237,13 @@ function convertDwgEntity(
           pts.pop();
         }
         if (pts.length >= 3) {
+          // Tag before the mirror: an affine map keeps the tag valid.
+          exactTags.push(exact.tag(pts));
           loops.push(flipOcsX ? pts.map((pt) => ({ x: -pt.x, y: pt.y })) : pts);
         }
       }
       if (loops.length === 0) return [];
+      const exactLoops = compactExactLoops(exactTags);
       const patUpper = (e.patternName || '').toUpperCase() as HatchPatternName;
       const pattern: HatchPatternName =
         e.solidFill === 1
@@ -1248,6 +1261,7 @@ function convertDwgEntity(
           ...(pattern === 'SOLID' ? { solidOpacity: 1 } : {}),
           scale: Math.max(1e-4, e.patternScale && e.patternScale > 0 ? e.patternScale : 1),
           angle: (e.patternAngle || 0) * (Math.abs(e.patternAngle || 0) <= Math.PI * 2 ? 180 / Math.PI : 1),
+          ...(exactLoops ? { exactLoops } : {}),
         },
       ];
     }

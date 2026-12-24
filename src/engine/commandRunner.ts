@@ -86,6 +86,10 @@ import {
   resolveInsertEntities,
   extendEntityAtPoint,
   extractClosedLoop,
+  closedEntityMeasure,
+  exactFillLoopTags,
+  fillExactTags,
+  fillLoopsPerimeter,
   getEntityMetrics,
   filletLineAndArc,
   sharpenPolylineEntity,
@@ -942,9 +946,14 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
   return Array.from(ids);
 }
 
-/** True while a command expects free text, where a space is part of the text and never acts as Enter. */
-export function isCommandTextStep(state: ActiveCommandState | null): boolean {
+/**
+ * True while a command expects free text, where a space is part of the text and never acts as Enter.
+ * `typed` is what the command line holds so far: once a field value is being typed after NAME= (ATTDEF's next
+ * field, "NR=Rum 101"), the value is free text too. A name alone, or an empty line, keeps Space = Enter.
+ */
+export function isCommandTextStep(state: ActiveCommandState | null, typed = ''): boolean {
   if (!state) return false;
+  if (state.blockXref?.kind === 'attdef' && state.mode === 'NEXT_TAG' && typed.includes('=')) return true;
   if (state.name === 'TEXT' && state.step === 1) return true;
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
@@ -2502,6 +2511,14 @@ export function startCommand(
       }
       if (selLoops.length > 0) {
         const hasAnyAssoc = assocIds.some((id) => id !== null);
+        const byId = new Map(selEntities.map((e) => [e.id, e] as const));
+        // Exact area per loop (area-polylinjebuer-01): from its source curve, or carried over from a selected region.
+        const exactLoops = exactFillLoopTags(
+          { ...doc, entities: selEntities.filter((e) => e.type !== 'region') },
+          selLoops,
+          assocIds.map((id) => (id ? byId.get(id) ?? null : null)),
+          fillExactTags(selEntities),
+        );
         const hEntity: CadEntity = {
           ...makeBaseProps(doc),
           type: 'hatch',
@@ -2510,6 +2527,7 @@ export function startCommand(
           scale: doc.settings.hatchScale,
           angle: doc.settings.hatchAngle,
           ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+          ...(exactLoops ? { exactLoops } : {}),
         };
         return {
           nextState: null,
@@ -4277,6 +4295,7 @@ function handleCommandPointInner(
         islandMode,
         ...(customPatName ? { customPatternName: customPatName } : {}),
         ...(hasAnyAssoc ? { associativeIds: assocIds } : {}),
+        ...(detected.exactLoops ? { exactLoops: detected.exactLoops } : {}),
       };
       return {
         nextState: state,
@@ -5469,10 +5488,10 @@ function handleCommandPointInner(
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
         if ((hit.type === 'region' || hit.type === 'hatch' || hit.type === 'gradient') && hit.loops.length > 0) {
-          // Net area as drawn, the same number Properties and LIST show; perimeter of every boundary, holes included.
+          // Net area as drawn, the same number Properties and LIST show; perimeter of every boundary, holes included,
+          // along the arcs where the loop samples them (area-polylinjebuer-01).
           const area = getEntityMetrics(hit, doc).area ?? 0;
-          let perim = 0;
-          for (const l of hit.loops) for (let i = 0; i < l.length; i++) perim += dist(l[i], l[(i + 1) % l.length]);
+          const perim = fillLoopsPerimeter(hit);
           return {
             nextState: null,
             logs: [hit.type === 'region'
@@ -5480,20 +5499,11 @@ function handleCommandPointInner(
               : `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
           };
         }
-        // Measure circles before contour sampling loses the exact radius.
-        const circle = hit.type === 'circle' ? getEntityMetrics(hit, doc) : null;
-        let area: number;
-        let perim: number;
-        if (circle?.area !== undefined && circle.perimeter !== undefined) {
-          area = circle.area;
-          perim = circle.perimeter;
-        } else {
-          const loop = extractClosedLoop(hit);
-          if (!loop) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
-          area = polygonArea(loop);
-          perim = 0;
-          for (let i = 0; i < loop.length; i++) perim += dist(loop[i], loop[(i + 1) % loop.length]);
-        }
+        // The exact curve (bulge arcs, circle, ellipse, spline), the same numbers as Properties and LIST.
+        const exact = closedEntityMeasure(hit);
+        if (!exact) return { nextState: state, logs: ['AREA: Object is not a closed boundary.'] };
+        const area = Math.abs(exact.signedArea);
+        const perim = exact.length;
         return {
           nextState: null,
           logs: [`AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],

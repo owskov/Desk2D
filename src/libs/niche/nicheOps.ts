@@ -27,6 +27,7 @@ import {
   entityBBox,
   entityToPrimitives,
   extractClosedLoop,
+  exactLoopMeasure,
   getDesignatorPrefix,
   InsertEntity,
   isEntityLocked,
@@ -1685,12 +1686,12 @@ export function createOutlineRoomTag(
   if (!e || e.type !== 'polyline' || !e.closed || e.vertices.length < 3) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
   }
-  // arcs (bulges) are measured along the curve, not the chord
+  // arcs (bulges) are measured along the curve, not the chord (exact, area-polylinjebuer-01)
   const poly = samplePolyline(e.vertices, true);
   const asDrawn = (): RoomTagResult & { mode: 'outline' | 'invalid' } => {
     const inner = interiorPointOf(poly);
     if (!inner) return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, mode: 'invalid' };
-    return { ...stampRoomTag(doc, [poly], inner, roomName, options), mode: 'outline' };
+    return { ...stampRoomTag(doc, [poly], inner, roomName, options, [e]), mode: 'outline' };
   };
   if (options?.useOutlineArea) return asDrawn();
   // only the drawing near the outline: room detection (openings, columns, crossed outlines) stays local
@@ -2309,13 +2310,17 @@ function stampRoomTag(
   seedPt: Point2D,
   roomName: string,
   options?: { decimalComma?: boolean; skipIfTagged?: boolean },
+  /** The outline entity the outer loop samples, when known. */
+  sources?: readonly (CadEntity | null)[],
 ): RoomTagResult {
   if (options?.skipIfTagged && roomAlreadyTagged(doc, loops)) {
     return { doc, area: 0, formattedArea: '0', tagEntity: null, areaEntity: null, alreadyTagged: true };
   }
+  // Each loop exactly when it is the outline of a polyline with arcs, a circle or an ellipse (area-polylinjebuer-01).
+  const measured = loops.map((l, i) => exactLoopMeasure(doc, l, sources?.[i] ?? null));
   const rawArea = Math.max(
     0,
-    polygonArea(loops[0] as Point2D[]) - loops.slice(1).reduce((s, l) => s + polygonArea(l as Point2D[]), 0),
+    Math.abs(measured[0].signedArea) - measured.slice(1).reduce((s, m) => s + Math.abs(m.signedArea), 0),
   );
   const unit = doc.settings.units;
   let displayVal = rawArea;
@@ -2330,9 +2335,7 @@ function stampRoomTag(
   }
   const formattedArea = `${formatDecimal(displayVal, 2, Boolean(options?.decimalComma))} ${unitLbl}`;
   // the outer boundary along the wall faces (closed openings included), in m or ft like the area
-  const outer = loops[0];
-  let rawPerimeter = 0;
-  for (let i = 0; i < outer.length; i++) rawPerimeter += dist(outer[i], outer[(i + 1) % outer.length]);
+  const rawPerimeter = measured[0].length;
   const perimeter = unit === 'in' ? rawPerimeter / 12 : unit === 'ft' ? rawPerimeter : (rawPerimeter * mmPerUnit(unit)) / 1000;
   const formattedPerimeter = `${formatDecimal(perimeter, 2, Boolean(options?.decimalComma))} ${unit === 'in' || unit === 'ft' ? 'ft' : 'm'}`;
 
