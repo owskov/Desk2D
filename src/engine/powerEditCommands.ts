@@ -52,6 +52,7 @@ import {
 } from '@core/index';
 import { calibrateEntitiesBy2Points, simplifyImportedMicroSegments } from '@export/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 // ---------------------------------------------------------------------------
 // §7.1 Verb-first selection specs
@@ -111,7 +112,7 @@ function isFixConstrained(e: CadEntity, doc: CadDocument): boolean {
   return (doc.constraints ?? []).some((c) => c.kind === 'fix' && c.entityIds.includes(e.id));
 }
 
-function calibrateSkipReasons(doc: CadDocument, entities: readonly CadEntity[] = doc.entities): string[] {
+function calibrateSkipReasons(doc: CadDocument, entities: readonly CadEntity[] = doc.entities): HistoryText[] {
   const fixedIds = new Set((doc.constraints ?? []).filter((c) => c.kind === 'fix').flatMap((c) => c.entityIds));
   let locked = 0;
   let fixed = 0;
@@ -119,11 +120,28 @@ function calibrateSkipReasons(doc: CadDocument, entities: readonly CadEntity[] =
     if (isEntityLocked(entity, doc)) locked++;
     else if (fixedIds.has(entity.id)) fixed++;
   }
-  const reasons = [];
-  if (locked) reasons.push(`${locked} on locked layers`);
-  if (fixed) reasons.push(`${fixed} held by a Fix constraint`);
+  const reasons: HistoryText[] = [];
+  if (locked) reasons.push(historyCount(locked, '1 on a locked layer', '{count} on locked layers'));
+  if (fixed) reasons.push(historyCount(fixed, '1 held by a Fix constraint', '{count} held by a Fix constraint'));
   return reasons;
 }
+
+/** "a and b" in the UI language (the skip reasons of Calibrate Scale, at most two). */
+function andList(parts: readonly HistoryText[]): HistoryText {
+  return parts.length === 2 ? historyPart('{first} and {second}', { first: parts[0], second: parts[1] }) : parts[0];
+}
+
+/** The address errors of normalizeHyperlinkUrl as UI-language parts (the address itself stays as typed). */
+function urlErrorText(error: string): HistoryText {
+  const scheme = /^"(.*)" links cannot be opened\. Use an https:\/\/, http:\/\/, mailto: or tel: address\.$/s.exec(error);
+  if (scheme) return historyPart('"{scheme}" links cannot be opened. Use an https://, http://, mailto: or tel: address.', { scheme: scheme[1] });
+  const incomplete = /^"(.*)" is not a complete address\. Example: https:\/\/example\.com$/s.exec(error);
+  if (incomplete) return historyPart('"{url}" is not a complete address. Example: https://example.com', { url: incomplete[1] });
+  return historyPart(error);
+}
+
+/** The noun phrases of the pick specs, shown in the UI language in the history. */
+const pickText = (text: string): HistoryText => historyPart(text);
 
 function calibrateTargets(doc: CadDocument, state: ActiveCommandState): CadEntity[] {
   const ids = new Set(state.entityIds);
@@ -133,7 +151,7 @@ function calibrateTargets(doc: CadDocument, state: ActiveCommandState): CadEntit
 function calibrateScopeChange(doc: CadDocument, state: ActiveCommandState, targets: CadEntity[]): string | null {
   const reasons = calibrateSkipReasons(doc, targets);
   if (reasons.length) {
-    return `CALIBRATE: Nothing was scaled. Objects to scale include ${reasons.join(' and ')}. Unlock their layers or remove Fix constraints, then restart Calibrate Scale.`;
+    return historyLine('CALIBRATE: Nothing was scaled. Objects to scale include {reasons}. Unlock their layers or remove Fix constraints, then restart Calibrate Scale.', { reasons: andList(reasons) });
   }
   if (
     targets.length !== state.entityIds?.length ||
@@ -155,22 +173,24 @@ function calibrateStart(doc: CadDocument, ids: string[], mode: 'ALL' | 'SEL'): C
   const scope = calibrateScope(state, doc);
   return {
     nextState: { ...state, prompt: `CALIBRATE (${calibrateScope(state, doc, true)}): Pick the first point of a distance you know:` },
-    logs: [`CALIBRATE: ${scope} will be scaled. Click two points whose true distance you know, then type that distance — you confirm with Apply after the preview.`],
+    logs: [historyLine('CALIBRATE: {scope} will be scaled. Click two points whose true distance you know, then type that distance — you confirm with Apply after the preview.', { scope })],
   };
 }
 
 /** Full scope for the log; `short` keeps prompts to one line ("WHOLE drawing, 61 objects"). */
-function calibrateScope(state: ActiveCommandState, doc: CadDocument, short = false): string {
+function calibrateScope(state: ActiveCommandState, doc: CadDocument, short = false): HistoryText {
   const ids = new Set(state.entityIds ?? []);
   const n = ids.size;
-  if (state.mode !== 'ALL') return `${n} selected object${n === 1 ? '' : 's'}`;
-  if (short) return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}`;
+  if (state.mode !== 'ALL') return historyCount(n, '1 selected object', '{count} selected objects');
+  if (short) return historyCount(n, 'WHOLE drawing, 1 object', 'WHOLE drawing, {count} objects');
   const hidden = doc.entities.filter((e) => ids.has(e.id) && !isEntityVisible(e, doc)).length;
-  const extras = [
-    ...(hidden ? [`incl. ${hidden} on hidden layers`] : []),
-    ...calibrateSkipReasons(doc).map((reason) => `${reason} skipped`),
+  const extras: HistoryText[] = [
+    ...(hidden ? [historyPart('incl. {count} on hidden layers', { count: hidden })] : []),
+    ...calibrateSkipReasons(doc).map((reason) => historyPart('{reason} skipped', { reason })),
   ];
-  return `WHOLE drawing, ${n} object${n === 1 ? '' : 's'}${extras.length ? `, ${extras.join(', ')}` : ''}`;
+  return historyCount(n, 'WHOLE drawing, 1 object{extras}', 'WHOLE drawing, {count} objects{extras}', {
+    extras: extras.length ? historyPart(', {list}', { list: historyJoin(extras) }) : '',
+  });
 }
 
 function eligibleIds(spec: PickSpec, doc: CadDocument, ids: ReadonlySet<string>): string[] {
@@ -195,13 +215,15 @@ function selectState(name: string, spec: PickSpec): ActiveCommandState {
 }
 
 function startSelect(name: string, spec: PickSpec, hadSelection: boolean): CommandActionResult {
-  const guidance = spec.single ? `Click ${spec.one ?? spec.noun}` : `Select ${spec.noun}`;
+  const guidance = spec.single
+    ? historyPart('Click {object} on the canvas (Esc cancels).', { object: pickText(spec.one ?? spec.noun) })
+    : historyPart('Select {objects} on the canvas (Esc cancels).', { objects: pickText(spec.noun) });
   return {
     nextState: selectState(name, spec),
     logs: [
       hadSelection
-        ? `${name}: The current selection has no ${spec.noun}. ${guidance} on the canvas (Esc cancels).`
-        : `${name}: ${guidance} on the canvas (Esc cancels).`,
+        ? historyLine('{cmd}: The current selection has no {objects}. {guidance}', { cmd: name, objects: pickText(spec.noun), guidance })
+        : historyLine('{cmd}: {guidance}', { cmd: name, guidance }),
     ],
   };
 }
@@ -246,10 +268,11 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
   // Single-object commands: W / C / Last / Previous / ALL take the first usable object and go on.
   if (spec.single && kept.length > 0) return tryStartPowerEditCommand(state.name, doc, new Set([kept[0]])) ?? res;
   if (spec.single) {
-    const why = raw.length === 0 ? 'The window caught nothing' : 'None of those objects can be used';
+    const why = raw.length === 0 ? historyPart('The window caught nothing') : historyPart('None of those objects can be used');
     const rawIds = new Set(raw);
     const lockedSpline = state.name === 'SPLINEDIT' && doc.entities.some((e) => rawIds.has(e.id) && isLockedSpline(e, doc));
-    const message = lockedSpline ? LOCKED_SPLINE_GUIDANCE : `${state.name}: ${why} — click ${spec.one ?? spec.noun}.`;
+    const message = lockedSpline ? LOCKED_SPLINE_GUIDANCE
+      : historyLine('{cmd}: {why} — click {object}.', { cmd: state.name, why, object: pickText(spec.one ?? spec.noun) });
     return { ...res, nextState: selectState(state.name, spec), selection: new Set(), logs: [message] };
   }
   if (kept.length === raw.length) return res;
@@ -258,7 +281,11 @@ export function filterPowerEditSelection(state: ActiveCommandState, res: Command
     ...res,
     nextState: { ...next, entityIds: kept, prompt: `${state.name} (${kept.length} selected): Click more ${spec.noun}, or press Enter to continue:` },
     selection: new Set(kept),
-    logs: [`${state.name}: ${kept.length} object(s) selected (${skipped} skipped — ${spec.skipWhy ?? `not ${spec.noun}`}).`],
+    logs: [historyLineCount(kept.length, '{cmd}: 1 object selected ({skipped} skipped — {why}).', '{cmd}: {count} objects selected ({skipped} skipped — {why}).', {
+      cmd: state.name,
+      skipped,
+      why: spec.skipWhy ? pickText(spec.skipWhy) : historyPart('not {objects}', { objects: pickText(spec.noun) }),
+    })],
   };
 }
 
@@ -382,15 +409,14 @@ export function tryStartPowerEditCommand(
     if (name === 'CALIBRATE' && selectedIds.size > ids.length) {
       const reasons = calibrateSkipReasons(doc, doc.entities.filter((e) => selectedIds.has(e.id)));
       if (reasons.length) {
-        const skip = `CALIBRATE: Skipped ${reasons.join(' and ')}.`;
         if (ids.length > 0) {
           const result = calibrateStart(doc, ids, 'SEL');
-          return { ...result, selection: new Set(ids), logs: [skip, ...(result.logs ?? [])] };
+          return { ...result, selection: new Set(ids), logs: [historyLine('CALIBRATE: Skipped {reasons}.', { reasons: andList(reasons) }), ...(result.logs ?? [])] };
         }
         return {
           nextState: selectState(name, spec),
           selection: new Set(),
-          logs: [`${skip} Select unlocked objects without a Fix constraint.`],
+          logs: [historyLine('CALIBRATE: Skipped {reasons}. Select unlocked objects without a Fix constraint.', { reasons: andList(reasons) })],
         };
       }
     }
@@ -508,20 +534,30 @@ export function tryStartPowerEditCommand(
       const parent = doc.entities.find((e) => e.id === ids[0]);
       if (!parent) return null;
       if (parent.type === 'xref' && !parent.loaded) {
-        return { nextState: null, logs: [`NCOPY: The external reference "${parent.name}" is not loaded — load it first (Xref Manager), then run NCOPY again.`] };
+        return { nextState: null, logs: [historyLine('NCOPY: The external reference "{name}" is not loaded — load it first (Xref Manager), then run NCOPY again.', { name: parent.name })] };
       }
       const { children, hidden } = nestedWorldChildren(parent, doc);
       const label = parent.type === 'insert' ? `block "${parent.blockName}"` : parent.type === 'xref' ? `xref "${parent.name}"` : 'object';
-      const hiddenNote = hidden ? ` ${hidden} object(s) on layers that are off or frozen are left out (a copy there would not show).` : '';
+      const hiddenNote = hidden ? historyCount(hidden,
+        ' 1 object on layers that are off or frozen is left out (a copy there would not show).',
+        ' {count} objects on layers that are off or frozen are left out (a copy there would not show).') : '';
       if (children.length === 0) {
         return {
           nextState: null,
-          logs: [hidden ? `NCOPY: Nothing visible to copy — all ${hidden} object(s) in the ${label} are on layers that are off or frozen. Turn those layers on first.` : 'NCOPY: The block has no geometry to copy.'],
+          logs: [hidden
+            ? historyLineCount(hidden,
+              'NCOPY: Nothing visible to copy — the 1 object in the {source} is on a layer that is off or frozen. Turn that layer on first.',
+              'NCOPY: Nothing visible to copy — all {count} objects in the {source} are on layers that are off or frozen. Turn those layers on first.',
+              { source: ncopySourceText(label) })
+            : 'NCOPY: The block has no geometry to copy.'],
         };
       }
       return {
         nextState: ncopyBaseState(label, children, []),
-        logs: [`NCOPY: ${children.length} visible object(s) in ${label}.${hiddenNote} Click a base point and then where the copy goes, or choose Pick objects / In place.`],
+        logs: [historyLineCount(children.length,
+          'NCOPY: 1 visible object in {source}.{hidden} Click a base point and then where the copy goes, or choose Pick objects / In place.',
+          'NCOPY: {count} visible objects in {source}.{hidden} Click a base point and then where the copy goes, or choose Pick objects / In place.',
+          { source: ncopySourceText(label), hidden: hiddenNote })],
       };
     }
 
@@ -533,7 +569,7 @@ export function tryStartPowerEditCommand(
           pushUndo: false,
           outcome: {
             cmd: 'FLATTEN',
-            summary: `All ${doc.entities.length} objects already lie on Z = 0.`,
+            summary: historyLineCount(doc.entities.length, 'The 1 object already lies on Z = 0.', 'All {count} objects already lie on Z = 0.'),
             tone: 'info',
             scope: 'drawing',
             zero: true,
@@ -544,8 +580,12 @@ export function tryStartPowerEditCommand(
       const { doc: flat, changedIds } = flattenDocument2DWithStats(doc);
       const summary =
         z.zValues > 0
-          ? `Reset ${z.zValues} Z value(s) on ${z.objects} object(s)${z.inBlocks ? ` (+${z.inBlocks} in blocks)` : ''}.`
-          : `Repaired ${z.nonFinite} invalid number(s) to 0.`;
+          ? historyLine('Reset {values} on {objects}{blocks}.', {
+            values: historyCount(z.zValues, '1 Z value', '{count} Z values'),
+            objects: historyCount(z.objects, '1 object', '{count} objects'),
+            blocks: z.inBlocks ? historyPart(' (+{count} in blocks)', { count: z.inBlocks }) : '',
+          })
+          : historyLineCount(z.nonFinite, 'Repaired 1 invalid number to 0.', 'Repaired {count} invalid numbers to 0.');
       return {
         nextState: null,
         docPatch: () => flat,
@@ -561,9 +601,14 @@ export function tryStartPowerEditCommand(
         },
         logs: [
           z.zValues > 0
-            ? `FLATTEN: Removed ${z.zValues} Z value(s) from ${z.objects} object(s)${z.inBlocks ? ` (${z.inBlocks} inside block definitions)` : ''}. The drawing is now flat (Z = 0).`
+            ? historyLine('FLATTEN: Removed {values} from {objects}{blocks}. The drawing is now flat (Z = 0).', {
+              values: historyCount(z.zValues, '1 Z value', '{count} Z values'),
+              objects: historyCount(z.objects, '1 object', '{count} objects'),
+              blocks: z.inBlocks ? historyPart(' ({count} inside block definitions)', { count: z.inBlocks }) : '',
+            })
             : 'FLATTEN: No Z heights found.',
-          ...(z.nonFinite ? [`FLATTEN: Also repaired ${z.nonFinite} invalid number(s) (NaN/Infinity) to 0.`] : []),
+          ...(z.nonFinite ? [historyLineCount(z.nonFinite,
+            'FLATTEN: Also repaired 1 invalid number (NaN/Infinity) to 0.', 'FLATTEN: Also repaired {count} invalid numbers (NaN/Infinity) to 0.')] : []),
         ],
       };
     }
@@ -591,7 +636,9 @@ export function tryStartPowerEditCommand(
       if (res.simplifiedCount === 0) {
         return {
           nextState: null,
-          logs: [`SIMPLIFYCURVES: Checked ${ids.length} polyline(s) — none had micro-segments to merge (nothing changed).`],
+          logs: [historyLineCount(ids.length,
+            'SIMPLIFYCURVES: Checked 1 polyline — it had no micro-segments to merge (nothing changed).',
+            'SIMPLIFYCURVES: Checked {count} polylines — none had micro-segments to merge (nothing changed).')],
         };
       }
       return {
@@ -599,7 +646,12 @@ export function tryStartPowerEditCommand(
         docPatch: (d) => simplifyImportedMicroSegments(d, ids, 0.05).doc,
         pushUndo: true,
         selection: new Set(ids),
-        logs: [`SIMPLIFYCURVES: Simplified ${res.simplifiedCount} of ${ids.length} polyline(s), removed ${res.verticesSaved} tiny vertices (Ctrl+Z to undo).`],
+        logs: [historyLineCount(ids.length,
+          'SIMPLIFYCURVES: Simplified {simplified} of 1 polyline, removed {vertices} (Ctrl+Z to undo).',
+          'SIMPLIFYCURVES: Simplified {simplified} of {count} polylines, removed {vertices} (Ctrl+Z to undo).', {
+            simplified: res.simplifiedCount,
+            vertices: historyCount(res.verticesSaved, '1 tiny vertex', '{count} tiny vertices'),
+          })],
       };
     }
 
@@ -620,7 +672,7 @@ export function tryStartPowerEditCommand(
 function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult {
   // Dry run first: an array that cannot be rebuilt safely is explained right away, not after editing the dialog.
   const check = updateAssociativeArray(doc, arrayId, {});
-  if (check.error) return { nextState: null, logs: [`ARRAYEDIT: ${check.error}`] };
+  if (check.error) return { nextState: null, logs: [historyLine('ARRAYEDIT: {reason}', { reason: historyPart(check.error) })] };
   const moved = check.movedCenter;
   return {
     nextState: null,
@@ -628,7 +680,7 @@ function openArrayEditor(arrayId: string, doc: CadDocument): CommandActionResult
     openDialog: 'array',
     dialogTab: `edit:${arrayId}`,
     logs: [
-      ...(moved ? [`ARRAYEDIT: This array was moved after it was made — the dialog uses its real center ${moved.x.toFixed(2)}, ${moved.y.toFixed(2)}.`] : []),
+      ...(moved ? [historyLine('ARRAYEDIT: This array was moved after it was made — the dialog uses its real center {x}, {y}.', { x: moved.x.toFixed(2), y: moved.y.toFixed(2) })] : []),
       'ARRAYEDIT: Edit rows, columns, spacing or count in the Array dialog, then click Update Array.',
     ],
   };
@@ -643,9 +695,12 @@ function applyPure2D(doc: CadDocument): CommandActionResult {
     pushUndo: true,
     logs: [
       res.zValuesFound > 0
-        ? `PURE2D: Removed ${res.zValuesFound} Z value(s)${z.inBlocks ? ` (${z.inBlocks} object(s) inside block definitions)` : ''}. The drawing is flat (Z = 0).`
+        ? historyLineCount(res.zValuesFound, 'PURE2D: Removed 1 Z value{blocks}. The drawing is flat (Z = 0).', 'PURE2D: Removed {count} Z values{blocks}. The drawing is flat (Z = 0).', {
+          blocks: z.inBlocks ? historyCount(z.inBlocks, ' (1 object inside block definitions)', ' ({count} objects inside block definitions)') : '',
+        })
         : 'PURE2D: No Z heights found — the drawing is already flat.',
-      ...(z.nonFinite ? [`PURE2D: Also repaired ${z.nonFinite} invalid number(s) (NaN/Infinity) to 0.`] : []),
+      ...(z.nonFinite ? [historyLineCount(z.nonFinite,
+        'PURE2D: Also repaired 1 invalid number (NaN/Infinity) to 0.', 'PURE2D: Also repaired {count} invalid numbers (NaN/Infinity) to 0.')] : []),
       'PURE2D: Setting "Enforce pure 2D" is now ON — future SVG imports are flattened too. Run PURE2D again and choose Turn Off to stop.',
     ],
   };
@@ -657,7 +712,9 @@ function selectLayersResult(doc: CadDocument, layers: string[]): CommandActionRe
   return {
     nextState: null,
     selection: ids,
-    logs: [`SELLAYER: Selected ${ids.size} object(s) on layer ${layers.map((l) => `"${l}"`).join(', ')}.`],
+    logs: [historyLineCount(ids.size, 'SELLAYER: Selected 1 object on layer {layers}.', 'SELLAYER: Selected {count} objects on layer {layers}.', {
+      layers: layers.map((l) => `"${l}"`).join(', '),
+    })],
   };
 }
 
@@ -688,8 +745,22 @@ function runSelectSimilar(
       numbers: [c.layer ? 1 : 0, c.color ? 1 : 0, c.size ? 1 : 0],
     },
     selection: sel,
-    logs: [`SELECTSIMILAR: Selected ${sel.size} object(s) with the same ${describeSimilarCriteria(c)}.`],
+    logs: [historyLineCount(sel.size, 'SELECTSIMILAR: Selected 1 object with the same {criteria}.', 'SELECTSIMILAR: Selected {count} objects with the same {criteria}.', {
+      criteria: historyJoin([
+        historyPart('type'),
+        ...(c.layer ? [historyPart('layer')] : []),
+        ...(c.color ? [historyPart('color')] : []),
+        ...(c.size ? [historyPart('size')] : []),
+      ], ' + '),
+    })],
   };
+}
+
+/** The block or xref NCOPY copies from ('block "Door"', 'xref "Site"', 'object', 'the block') in the UI language. */
+function ncopySourceText(label: string): HistoryText {
+  const named = /^(block|xref) "(.*)"$/s.exec(label);
+  if (named) return named[1] === 'block' ? historyPart('block "{name}"', { name: named[2] }) : historyPart('xref "{name}"', { name: named[2] });
+  return label === 'object' ? historyPart('object') : historyPart('the block');
 }
 
 function ncopyBaseState(label: string, children: CadEntity[], chosen: string[]): ActiveCommandState {
@@ -744,8 +815,8 @@ export function tryHandlePowerEditPoint(
     if (!hit) {
       const any = pickBestEntity(doc, worldPt, pickTol);
       if (any && state.name === 'CALIBRATE') {
-        const reason = isEntityLocked(any, doc) ? 'is on a locked layer' : 'is held by a Fix constraint';
-        return { nextState: state, logs: [`CALIBRATE: That ${any.type} ${reason}. Pick an unlocked object without a Fix constraint.`] };
+        const reason = isEntityLocked(any, doc) ? historyPart('is on a locked layer') : historyPart('is held by a Fix constraint');
+        return { nextState: state, logs: [historyLine('CALIBRATE: That {type} {reason}. Pick an unlocked object without a Fix constraint.', { type: any.type, reason })] };
       }
       if (any && state.name === 'SPLINEDIT' && isLockedSpline(any, doc)) {
         return { nextState: state, logs: [LOCKED_SPLINE_GUIDANCE] };
@@ -754,8 +825,10 @@ export function tryHandlePowerEditPoint(
         nextState: state,
         logs: [
           any
-            ? `${state.name}: That ${any.type} cannot be used here — click ${spec.one ?? spec.noun}.`
-            : `${state.name}: No object there — click ${spec.one ?? spec.noun}${spec.single ? '' : ', or press Enter when done'}.`,
+            ? historyLine('{cmd}: That {type} cannot be used here — click {object}.', { cmd: state.name, type: any.type, object: pickText(spec.one ?? spec.noun) })
+            : spec.single
+              ? historyLine('{cmd}: No object there — click {object}.', { cmd: state.name, object: pickText(spec.one ?? spec.noun) })
+              : historyLine('{cmd}: No object there — click {object}, or press Enter when done.', { cmd: state.name, object: pickText(spec.one ?? spec.noun) }),
         ],
       };
     }
@@ -822,7 +895,7 @@ export function tryHandlePowerEditPoint(
         ghost,
         worldPt.x - base.x,
         worldPt.y - base.y,
-        `ISOPROJECT (${isoLabel(state)}): Placed ${ghost.length} projected object(s).`,
+        historyLineCount(ghost.length, 'ISOPROJECT ({mode}): Placed 1 projected object.', 'ISOPROJECT ({mode}): Placed {count} projected objects.', { mode: isoLabel(state) }),
       );
     }
 
@@ -851,7 +924,9 @@ export function tryHandlePowerEditPoint(
       if (state.mode === 'DEST') {
         const base = state.points[0] ?? worldPt;
         const items = ncopyChosen(state);
-        return commitCopies(items, worldPt.x - base.x, worldPt.y - base.y, `NCOPY: Copied ${items.length} object(s) out of ${state.pendingText ?? 'the block'}; the block is unchanged.`);
+        return commitCopies(items, worldPt.x - base.x, worldPt.y - base.y, historyLineCount(items.length,
+          'NCOPY: Copied 1 object out of {source}; the block is unchanged.', 'NCOPY: Copied {count} objects out of {source}; the block is unchanged.',
+          { source: ncopySourceText(state.pendingText ?? 'the block') }));
       }
       return null;
     }
@@ -885,11 +960,11 @@ export function tryHandlePowerEditInput(
         if (reasons.length) {
           return {
             nextState: state,
-            logs: [`CALIBRATE: Skipped ${reasons.join(' and ')}. Unlock layers or remove Fix constraints, then select objects to scale.`],
+            logs: [historyLine('CALIBRATE: Skipped {reasons}. Unlock layers or remove Fix constraints, then select objects to scale.', { reasons: andList(reasons) })],
           };
         }
       }
-      if (ids.length === 0) return { nextState: state, logs: [`${state.name}: The drawing has no ${spec.noun}.`] };
+      if (ids.length === 0) return { nextState: state, logs: [historyLine('{cmd}: The drawing has no {objects}.', { cmd: state.name, objects: pickText(spec.noun) })] };
       return tryStartPowerEditCommand(state.name, doc, new Set(ids));
     }
     return null; // generic SELECT handling (Enter/W/C/ALL) in commandRunner, filtered by filterPowerEditSelection
@@ -918,7 +993,7 @@ export function tryHandlePowerEditInput(
 
     case 'SELLAYER': {
       const target = trimmed ? doc.layers.find((l) => l.name.toLowerCase() === trimmed.toLowerCase())?.name : doc.currentLayer;
-      if (!target) return { nextState: state, logs: [`SELLAYER: No layer named "${trimmed}".`] };
+      if (!target) return { nextState: state, logs: [historyLine('SELLAYER: No layer named "{name}".', { name: trimmed })] };
       return selectLayersResult(doc, [target]);
     }
 
@@ -940,7 +1015,7 @@ export function tryHandlePowerEditInput(
             : { ...d, entities: d.entities.map((e) => (e.id === fit.id ? fit : e)) },
           pushUndo: true,
           selection: new Set([fit.id]),
-          logs: [`SPLINEDIT: Converted to ${fit.points.length} fit points. Undo restores the original spline.`],
+          logs: [historyLine('SPLINEDIT: Converted to {count} fit points. Undo restores the original spline.', { count: fit.points.length })],
         };
       }
       const id = state.entityIds?.[0];
@@ -955,13 +1030,15 @@ export function tryHandlePowerEditInput(
       if (block) return { nextState: null, logs: [block] };
       if (!sp || sp.type !== 'spline') return { nextState: null };
       const target = up === 'CV' ? 'cv' : 'fit';
-      const label = target === 'cv' ? 'Control points (CV)' : 'Fit points';
-      if ((sp.mode === 'cv' ? 'cv' : 'fit') === target) return { nextState: null, logs: [`SPLINEDIT: The spline already uses ${label}.`] };
+      const label = target === 'cv' ? historyPart('Control points (CV)') : historyPart('Fit points');
+      if ((sp.mode === 'cv' ? 'cv' : 'fit') === target) return { nextState: null, logs: [historyLine('SPLINEDIT: The spline already uses {mode}.', { mode: label })] };
       const conv = convertSplineMode(sp, target);
       if (!(conv.maxDeviation <= conv.tolerance)) {
         return {
           nextState: null,
-          logs: [`SPLINEDIT: Could not switch to ${label} without changing the shape (deviation ${fmtUpTo(conv.maxDeviation, doc)}, ${pctOfSize(conv.maxDeviation, conv.tolerance)} of its size; the limit is 0.01 %). The spline was kept as it is.`],
+          logs: [historyLine('SPLINEDIT: Could not switch to {mode} without changing the shape (deviation {deviation}, {percent} of its size; the limit is 0.01 %). The spline was kept as it is.', {
+            mode: label, deviation: fmtUpTo(conv.maxDeviation, doc), percent: pctOfSize(conv.maxDeviation, conv.tolerance),
+          })],
         };
       }
       const next = conv.entity;
@@ -976,7 +1053,9 @@ export function tryHandlePowerEditInput(
             previewSources: [sp],
           },
           logs: [
-            `SPLINEDIT: Apply to create ${next.points.length} editable grips. Estimated deviation: ${fmtUpTo(conv.maxDeviation, doc)} (${pctOfSize(conv.maxDeviation, conv.tolerance)} of the original size).`,
+            historyLine('SPLINEDIT: Apply to create {count} editable grips. Estimated deviation: {deviation} ({percent} of the original size).', {
+              count: next.points.length, deviation: fmtUpTo(conv.maxDeviation, doc), percent: pctOfSize(conv.maxDeviation, conv.tolerance),
+            }),
           ],
         };
       }
@@ -987,7 +1066,7 @@ export function tryHandlePowerEditInput(
           : { ...d, entities: d.entities.map((e) => (e.id === next.id ? next : e)) },
         pushUndo: true,
         selection: new Set([next.id]),
-        logs: [`SPLINEDIT: Now edited as ${label} (${next.points.length} points). The shape is exactly the same.`],
+        logs: [historyLine('SPLINEDIT: Now edited as {mode} ({count} points). The shape is exactly the same.', { mode: label, count: next.points.length })],
       };
     }
 
@@ -998,8 +1077,8 @@ export function tryHandlePowerEditInput(
       if (!ent) return { nextState: null, logs: ['GOTOURL: The object no longer exists.'] };
       if (up === 'OPEN' && ent.url) {
         const norm = normalizeHyperlinkUrl(ent.url);
-        if (!norm.url) return { nextState: null, logs: [`GOTOURL: ${norm.error ?? 'The link cannot be opened.'}`] };
-        return { nextState: null, openUrl: norm.url, logs: [`GOTOURL: Opening ${norm.url} in a new browser tab.`] };
+        if (!norm.url) return { nextState: null, logs: [historyLine('GOTOURL: {reason}', { reason: urlErrorText(norm.error ?? 'The link cannot be opened.') })] };
+        return { nextState: null, openUrl: norm.url, logs: [historyLine('GOTOURL: Opening {url} in a new browser tab.', { url: norm.url })] };
       }
       if (up === 'REMOVE' || (!trimmed && !ent.url)) {
         if (!ent.url) return { nextState: null, logs: ['GOTOURL: Cancelled (no address typed).'] };
@@ -1012,13 +1091,13 @@ export function tryHandlePowerEditInput(
       }
       if (!trimmed) return { nextState: null, logs: ['GOTOURL: Link kept unchanged.'] };
       const norm = normalizeHyperlinkUrl(trimmed);
-      if (!norm.url) return { nextState: state, logs: [`GOTOURL: ${norm.error ?? 'Invalid address.'}`] };
+      if (!norm.url) return { nextState: state, logs: [historyLine('GOTOURL: {reason}', { reason: urlErrorText(norm.error ?? 'Invalid address.') })] };
       const url = norm.url;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: d.entities.map((e) => (e.id === id ? { ...e, url } : e)) }),
         pushUndo: true,
-        logs: [`GOTOURL: Linked ${url}. To open it: select the object and click Hyperlink again (Open link), or ↗ in Properties › Hyperlink.`],
+        logs: [historyLine('GOTOURL: Linked {url}. To open it: select the object and click Hyperlink again (Open link), or ↗ in Properties › Hyperlink.', { url })],
       };
     }
 
@@ -1043,12 +1122,16 @@ export function tryHandlePowerEditInput(
         if (!(target > 1e-9) || !Number.isFinite(factor) || factor < 1e-6 || factor > 1e6 || (ghost.length > 0 && !finite)) {
           return {
             nextState: state,
-            logs: [`CALIBRATE: A scale of ×${Number.isFinite(factor) ? factor.toPrecision(3) : '∞'} is out of range (1e-6 … 1e6) — check the distance you typed and the two points.`],
+            logs: [historyLine('CALIBRATE: A scale of ×{factor} is out of range (1e-6 … 1e6) — check the distance you typed and the two points.', {
+              factor: Number.isFinite(factor) ? factor.toPrecision(3) : '∞',
+            })],
           };
         }
         const scope = calibrateScope(state, doc, true);
         return {
-          logs: [`CALIBRATE: Preview shown — ${calibrateScope(state, doc)} would be scaled by ×${factor.toPrecision(6)} around the first point. Apply or Cancel.`],
+          logs: [historyLine('CALIBRATE: Preview shown — {scope} would be scaled by ×{factor} around the first point. Apply or Cancel.', {
+            scope: calibrateScope(state, doc), factor: factor.toPrecision(6),
+          })],
           nextState: {
             ...state,
             step: 3,
@@ -1088,7 +1171,9 @@ export function tryHandlePowerEditInput(
           pushUndo: true,
           // Select what the user can see and edit (hidden-layer objects were scaled too, but stay unselected).
           selection: new Set(targets.filter((e) => isEntityVisible(e, doc)).map((e) => e.id)),
-          logs: [`CALIBRATE: Scaled ${check.calibratedCount} object(s) by ×${check.scaleFactor.toPrecision(6)} (Ctrl+Z to undo).`],
+          logs: [historyLineCount(check.calibratedCount, 'CALIBRATE: Scaled 1 object by ×{factor} (Ctrl+Z to undo).', 'CALIBRATE: Scaled {count} objects by ×{factor} (Ctrl+Z to undo).', {
+            factor: check.scaleFactor.toPrecision(6),
+          })],
         };
       }
       return typedPoint() ?? { nextState: state, logs: ['CALIBRATE: Click the points on the canvas (or type x,y).'] };
@@ -1098,7 +1183,7 @@ export function tryHandlePowerEditInput(
       if (state.mode === 'MODE') {
         const mode: Projection2DMode | undefined = up === '' ? 'iso-top' : PROJ_MODES[up];
         if (!mode) {
-          return { nextState: state, logs: [`ISOPROJECT: Unknown projection "${trimmed}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER or CYLINDER.`] };
+          return { nextState: state, logs: [historyLine('ISOPROJECT: Unknown projection "{input}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER or CYLINDER.', { input: trimmed })] };
         }
         if (mode === 'cylinder') {
           const bb = bboxOf(doc.entities.filter((e) => (state.entityIds ?? []).includes(e.id)), doc);
@@ -1128,7 +1213,8 @@ export function tryHandlePowerEditInput(
             docPatch: () => res.doc,
             pushUndo: true,
             selection: new Set(res.createdIds),
-            logs: [`ISOPROJECT (${isoLabel(state)}): Replaced ${res.projectedCount} object(s) with their projection.`],
+            logs: [historyLineCount(res.projectedCount,
+              'ISOPROJECT ({mode}): Replaced 1 object with its projection.', 'ISOPROJECT ({mode}): Replaced {count} objects with their projection.', { mode: isoLabel(state) })],
           };
         }
         if (!up || up === 'BESIDE' || up === 'B') {
@@ -1138,7 +1224,8 @@ export function tryHandlePowerEditInput(
           const gap = Math.max(src.maxX - src.minX, src.maxY - src.minY, 1) * 0.15;
           const dx = src.maxX + gap - gb.minX;
           const dy = bboxCenter(src).y - bboxCenter(gb).y;
-          return commitCopies(ghost, dx, dy, `ISOPROJECT (${isoLabel(state)}): Placed ${ghost.length} projected object(s) beside the original.`);
+          return commitCopies(ghost, dx, dy, historyLineCount(ghost.length,
+            'ISOPROJECT ({mode}): Placed 1 projected object beside the original.', 'ISOPROJECT ({mode}): Placed {count} projected objects beside the original.', { mode: isoLabel(state) }));
         }
         return typedPoint() ?? { nextState: state, logs: ['ISOPROJECT: Click to place, Enter = beside the original, or Replace original.'] };
       }
@@ -1164,7 +1251,10 @@ export function tryHandlePowerEditInput(
         }
         if (up === 'INPLACE' || up === 'I') {
           const items = ncopyChosen(state);
-          return commitCopies(items, 0, 0, `NCOPY: Copied ${items.length} object(s) in place — they lie exactly on top of ${label} and are selected (use Move to shift them).`);
+          return commitCopies(items, 0, 0, historyLineCount(items.length,
+            'NCOPY: Copied 1 object in place — it lies exactly on top of {source} and is selected (use Move to shift it).',
+            'NCOPY: Copied {count} objects in place — they lie exactly on top of {source} and are selected (use Move to shift them).',
+            { source: ncopySourceText(label) }));
         }
         return typedPoint() ?? { nextState: state, logs: ['NCOPY: Click a base point, or choose Pick objects / In place.'] };
       }
@@ -1173,7 +1263,7 @@ export function tryHandlePowerEditInput(
         if (!up || up === 'DONE' || up === 'D') {
           // An empty pick never silently means "whole block" — the user must choose All objects explicitly.
           if ((state.entityIds?.length ?? 0) === 0) {
-            return { nextState: state, logs: [`NCOPY: No object chosen yet — click objects inside ${label}, or choose All objects.`] };
+            return { nextState: state, logs: [historyLine('NCOPY: No object chosen yet — click objects inside {source}, or choose All objects.', { source: ncopySourceText(label) })] };
           }
           return { nextState: ncopyBaseState(label, all, state.entityIds ?? []) };
         }
@@ -1214,7 +1304,9 @@ function isoPlaceState(
   if (res.createdIds.length === 0) {
     return {
       nextState: null,
-      logs: [`ISOPROJECT: The selected objects could not be projected${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`],
+      logs: [historyLine('ISOPROJECT: The selected objects could not be projected{unsupported}.', {
+        unsupported: res.skippedTypes.length ? historyPart(' (unsupported: {types})', { types: res.skippedTypes.join(', ') }) : '',
+      })],
     };
   }
   const created = new Set(res.createdIds);
@@ -1241,7 +1333,12 @@ function isoPlaceState(
       ],
     },
     logs: [
-      `ISOPROJECT (${label}): ${ghost.length} projected object(s) follow the mouse${res.skippedCount > 0 ? ` (${res.skippedCount} skipped: ${res.skippedTypes.join(', ')})` : ''}. Click to place.`,
+      historyLineCount(ghost.length,
+        'ISOPROJECT ({mode}): 1 projected object follows the mouse{skipped}. Click to place.',
+        'ISOPROJECT ({mode}): {count} projected objects follow the mouse{skipped}. Click to place.', {
+          mode: label,
+          skipped: res.skippedCount > 0 ? historyPart(' ({count} skipped: {types})', { count: res.skippedCount, types: res.skippedTypes.join(', ') }) : '',
+        }),
     ],
   };
 }

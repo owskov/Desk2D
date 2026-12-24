@@ -16,6 +16,7 @@ import { pdfClipEn, pdfClipKeyword, pdfClipPageNumber } from '@core/pdfClipText'
 import { traceImageUnderlayEntity } from '@export/index';
 import { insertStandardPartInDocument, MetricSize, StandardPartKind } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult } from './commandRunner';
+import { historyCount, historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 
 function isPickablePdf(entity: CadEntity, doc: CadDocument): entity is PdfUnderlayEntity {
   return entity.type === 'pdfunderlay' && isEntityVisible(entity, doc) && !isEntityLocked(entity, doc);
@@ -127,7 +128,10 @@ export function tryStartV5Command(
             pushUndo: true,
             selection: new Set(traced.createdIds),
             logs: [
-              `IMAGETRACE: Traced "${selImage.name}" into ${traced.contourCount} closed vector polyline(s) on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.`,
+              historyLineCount(traced.contourCount,
+                'IMAGETRACE: Traced "{name}" into 1 closed vector polyline on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.',
+                'IMAGETRACE: Traced "{name}" into {count} closed vector polylines on layer TRACED_VECTORS. Use IMAGETRACE without selection for interactive threshold preview.',
+                { name: selImage.name }),
             ],
           };
         }
@@ -237,7 +241,9 @@ export function tryStartV5Command(
           points: [],
           entityIds: Array.from(selectedIds),
         },
-        logs: [`ISOPROJECT: ${selectedIds.size} object(s) selected. Pick projection plane (TOP/LEFT/RIGHT/DIMETRIC/CABINET/CAVALIER/CYLINDER).`],
+        logs: [historyLineCount(selectedIds.size,
+          'ISOPROJECT: 1 object selected. Pick projection plane (TOP/LEFT/RIGHT/DIMETRIC/CABINET/CAVALIER/CYLINDER).',
+          'ISOPROJECT: {count} objects selected. Pick projection plane (TOP/LEFT/RIGHT/DIMETRIC/CABINET/CAVALIER/CYLINDER).')],
       };
     }
 
@@ -403,7 +409,7 @@ export function tryHandleV5CommandInput(
     if (!mode) {
       return {
         nextState: state,
-        logs: [`ISOPROJECT: Unknown mode "${rawInput}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER, or CYLINDER.`],
+        logs: [historyLine('ISOPROJECT: Unknown mode "{input}". Use TOP, LEFT, RIGHT, DIMETRIC, CABINET, CAVALIER, or CYLINDER.', { input: rawInput })],
       };
     }
     const ids = state.entityIds ?? [];
@@ -412,7 +418,9 @@ export function tryHandleV5CommandInput(
       return {
         nextState: null,
         logs: [
-          `ISOPROJECT: Selected entities could not be projected${res.skippedTypes.length ? ` (unsupported: ${res.skippedTypes.join(', ')})` : ''}.`,
+          historyLine('ISOPROJECT: Selected entities could not be projected{unsupported}.', {
+            unsupported: res.skippedTypes.length ? historyPart(' (unsupported: {types})', { types: res.skippedTypes.join(', ') }) : '',
+          }),
         ],
       };
     }
@@ -422,7 +430,12 @@ export function tryHandleV5CommandInput(
       pushUndo: true,
       selection: new Set(res.createdIds),
       logs: [
-        `ISOPROJECT (${mode}): Projected ${res.projectedCount} object(s) -> ${res.createdIds.length} projected entity(ies)${res.skippedCount > 0 ? ` (${res.skippedCount} skipped: ${res.skippedTypes.join(', ')})` : ''}.`,
+        historyLine('ISOPROJECT ({mode}): Projected {objects} -> {entities}{skipped}.', {
+          mode,
+          objects: historyCount(res.projectedCount, '1 object', '{count} objects'),
+          entities: historyCount(res.createdIds.length, '1 projected entity', '{count} projected entities'),
+          skipped: res.skippedCount > 0 ? historyPart(' ({count} skipped: {types})', { count: res.skippedCount, types: res.skippedTypes.join(', ') }) : '',
+        }),
       ],
     };
   }

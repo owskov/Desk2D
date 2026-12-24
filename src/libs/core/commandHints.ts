@@ -96,6 +96,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   GCODEOUT: 'GCodeOut',
   ENGRAVETEXT: 'EngraveText',
   LASERCLEAN: 'LaserClean',
+  FINGERBOX: 'FingerBox',
   GEOMDOCTOR: 'GeomDoctor',
   DOGBONE: 'DogBone',
   KERFCOMP: 'KerfComp',
@@ -193,6 +194,7 @@ const COMMAND_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   XBIND: 'XBind',
   DYNBLOCKEDITOR: 'DynBlockEditor',
   RENAMEANONBLOCKS: 'RenameAnonBlocks',
+  FINDBLOCKS: 'FindBlocks',
 };
 
 export function formatCommandDisplayName(cmdUpper: string): string {
@@ -302,6 +304,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   ATTSYNC: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   DYNBLOCKEDITOR: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   RENAMEANONBLOCKS: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
+  FINDBLOCKS: [{ location: 'insert', feature: 'find_blocks' }],
   WBLOCK: [{ location: 'insert', feature: 'advanced_blocks_xref' }],
   GRADIENT: [{ location: 'insert', feature: 'regions_boolean_curves' }],
   REGION: [{ location: 'insert', feature: 'regions_boolean_curves' }],
@@ -489,6 +492,7 @@ export const RIBBON_COMMAND_LOCATIONS: Readonly<Record<string, readonly RibbonCo
   GCODEOUT: [{ location: 'output', feature: 'cam_nesting' }],
   ENGRAVETEXT: [{ location: 'output', feature: 'dxf_engrave_filename' }],
   LASERCLEAN: [{ location: 'output', feature: 'dxf_laser_cleanup' }],
+  FINGERBOX: [{ location: 'output', feature: 'laser_box_maker' }],
   GEOMDOCTOR: [{ location: 'output', feature: 'cam_nesting' }],
   DOGBONE: [{ location: 'output', feature: 'cam_nesting' }],
   KERFCOMP: [{ location: 'output', feature: 'cam_nesting' }],

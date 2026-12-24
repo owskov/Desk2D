@@ -1,6 +1,7 @@
 import type { CadDocument, CadUnit } from '@core/index';
 import { decodeDxfBytes, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
+import { historyLine, historyLineCount, historyPart, type HistoryValue } from '@core/historyMessage';
 import {
   deserializeProject,
   deserializeTemplate,
@@ -8,6 +9,35 @@ import {
   importPdfToCadDocument,
   importSvgToCadDocument,
 } from '@export/index';
+
+// oversaet-rest-kommandoer-01 (UT final check): the read warnings stay English for reports and tests; the studios
+// show them in the UI language through the history-line registry (writtenHistoryLine).
+const DXF_UNITS_REASON =
+  /^The (DXF|DWG) declares its units as (.+) \(\$INSUNITS (-?\d+)\), which Desk2D cannot convert — re-export it in mm, cm, m, inch or feet\. Nothing was changed\.$/;
+
+/** The unsupported-units reason of the DXF/DWG readers as translatable text (the unit name is a part). */
+export function declaredUnitsReasonText(reason: string): HistoryValue {
+  const m = DXF_UNITS_REASON.exec(reason);
+  if (!m) return reason;
+  const unit = /^code -?\d+$/.test(m[2]) ? historyPart('code {code}', { code: m[3] }) : historyPart(m[2]);
+  return historyPart('The {format} declares its units as {unit} ($INSUNITS {code}), which Desk2D cannot convert — re-export it in mm, cm, m, inch or feet. Nothing was changed.',
+    { format: m[1], unit, code: m[3] });
+}
+
+/** The reader's units note (no or inferred units) as a line the studios can show in the UI language. */
+export function importUnitsNoteLine(note: string): string {
+  const inferred = /^Units not declared by \$INSUNITS — read as (\w+) from \$MEASUREMENT\/\$LUNITS; check the size before cutting\.$/.exec(note);
+  if (inferred) return historyLine('Units not declared by $INSUNITS — read as {units} from $MEASUREMENT/$LUNITS; check the size before cutting.', { units: inferred[1] });
+  const undeclared = /^The DXF does not declare units — read as (\w+); check the size before cutting\.$/.exec(note);
+  if (undeclared) return historyLine('The DXF does not declare units — read as {units}; check the size before cutting.', { units: undeclared[1] });
+  if (note === 'Units not declared by INSUNITS — read as inches from LUNITS; check the size before cutting.') {
+    return historyLine('Units not declared by INSUNITS — read as inches from LUNITS; check the size before cutting.');
+  }
+  if (note === 'The DWG does not declare units — read as millimetres; check the size before cutting.') {
+    return historyLine('The DWG does not declare units — read as millimetres; check the size before cutting.');
+  }
+  return note;
+}
 
 export const NESTING_FILE_ACCEPT = '.dxf,.dwg,.svg,.f2d,.dwt,.pdf,.ai';
 export const NESTING_SUPPORTED_EXT_LABEL = '.DXF · .DWG · .SVG · .F2D · .DWT · .PDF · .AI';
@@ -63,6 +93,10 @@ export type ParsedNestFileResult =
  * Parse a single external CAD file (`.dxf`, `.dwg`, `.svg`, `.f2d`, `.dwt`, `.pdf`) into a
  * self-contained `CadDocument` for 2D Nesting Studio without mutating the active Desk2D drawing tabs.
  */
+const unreadDwgObjects = (n: number) => historyLineCount(n,
+  '1 DWG object could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing',
+  '{count} DWG objects could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing');
+
 export async function parseExternalCadFileForNesting(
   file: File,
   targetUnits: CadUnit,
@@ -108,11 +142,11 @@ export async function parseExternalCadFileForNesting(
       // Declared units Desk2D cannot represent are refused, never silently relabelled.
       if (res.doc.settings.unsupportedSourceUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
       if (res.recoveredWithError) {
-        warnings.push(`DWG recovered with warning/error ${res.recoveredWithError}`);
+        warnings.push(historyLine('DWG recovered with warning/error {code}', { code: res.recoveredWithError }));
       }
       // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
-      if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} DWG object(s) could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing`);
-      if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(res.doc.settings.importUnitsNote);
+      if (res.unknownEntityCount > 0) warnings.push(unreadDwgObjects(res.unknownEntityCount));
+      if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(importUnitsNoteLine(res.doc.settings.importUnitsNote));
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
 
@@ -124,11 +158,11 @@ export async function parseExternalCadFileForNesting(
         // Declared units Desk2D cannot represent are refused, never silently relabelled.
         if (res.doc.settings.unsupportedSourceUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
         if (res.recoveredWithError) {
-          warnings.push(`Binary DWG inside .dxf recovered with error ${res.recoveredWithError}`);
+          warnings.push(historyLine('Binary DWG inside .dxf recovered with error {code}', { code: res.recoveredWithError }));
         }
         // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
-        if (res.unknownEntityCount > 0) warnings.push(`${res.unknownEntityCount} DWG object(s) could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing`);
-        if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(res.doc.settings.importUnitsNote);
+        if (res.unknownEntityCount > 0) warnings.push(unreadDwgObjects(res.unknownEntityCount));
+        if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(importUnitsNoteLine(res.doc.settings.importUnitsNote));
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
       const text = decodeDxfBytes(bytes);
@@ -137,16 +171,18 @@ export async function parseExternalCadFileForNesting(
       if (badUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: badUnits };
       const res = parseDxfWithStats(text, fileName);
       if (res.doc.settings.unsupportedSourceUnits && !keepUnsupportedUnitDeclaration) return { ok: false, fileName, error: res.doc.settings.unsupportedSourceUnits };
-      if (res.unitsInferred && !res.doc.settings.unsupportedSourceUnits) warnings.push(`units not declared by $INSUNITS — read as ${res.doc.settings.units} from $MEASUREMENT/$LUNITS; check the size before cutting`);
+      if (res.unitsInferred && !res.doc.settings.unsupportedSourceUnits) {
+        warnings.push(historyLine('units not declared by $INSUNITS — read as {units} from $MEASUREMENT/$LUNITS; check the size before cutting', { units: res.doc.settings.units }));
+      }
       if (res.skippedCount > 0) {
-        warnings.push(`${res.skippedCount} unsupported DXF entity(s) skipped`);
+        warnings.push(historyLineCount(res.skippedCount, '1 unsupported DXF entity skipped', '{count} unsupported DXF entities skipped'));
       }
       const explicitUnits = res.hasExplicitUnits;
       const originalUnits: CadUnit = explicitUnits ? res.doc.settings.units : targetUnits;
       const outDoc: CadDocument =
         explicitUnits || res.doc.settings.unsupportedSourceUnits || res.doc.settings.units === targetUnits
           ? res.doc
-          : { ...res.doc, settings: { ...res.doc.settings, units: targetUnits, importUnitsNote: `The DXF does not declare units — read as ${targetUnits}; check the size before cutting.` } };
+          : { ...res.doc, settings: { ...res.doc.settings, units: targetUnits, importUnitsNote: historyLine('The DXF does not declare units — read as {units}; check the size before cutting.', { units: targetUnits }) } };
       return {
         ok: true,
         fileName,

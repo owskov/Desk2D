@@ -14,9 +14,45 @@ export const OPENABLE_FILE_TYPES_LABEL = '.dwg, .dxf, .dwt, .f2d, .f2dt, .pdf, .
 
 export type OpenFileKind = 'supported' | 'zip' | 'unsupported';
 
-export function classifyOpenFile(name: string): OpenFileKind {
+function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
-  const ext = dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : '';
+}
+
+export function classifyOpenFile(name: string): OpenFileKind {
+  const ext = extensionOf(name);
   if (OPENABLE_EXTENSIONS.has(ext)) return 'supported';
   return ext === 'zip' ? 'zip' : 'unsupported';
+}
+
+/** 3D model and BIM exchange formats (for example a STEP part or an IFC plan): the user needs a 2D export. */
+const MODEL_3D_EXTENSIONS: ReadonlySet<string> = new Set([
+  'step', 'stp', 'iges', 'igs', 'ifc', 'stl', 'obj', '3dm', 'skp', 'sat', 'x_t', 'x_b', 'jt', '3mf',
+  'fbx', 'glb', 'gltf', 'sldprt', 'sldasm', 'ipt', 'iam', 'catpart', 'catproduct', 'f3d', 'rvt', 'rfa',
+]);
+
+/** Plot (printer and plotter) files such as HPGL: they hold pen moves, not a drawing to edit. */
+const PLOT_EXTENSIONS: ReadonlySet<string> = new Set(['plt', 'hpgl', 'hpg', 'hgl', 'plo', 'prn']);
+
+/** Which next step to suggest for a refused file. */
+export type RefusedFileKind = 'zip' | 'model3d' | 'plot' | 'other';
+
+export function refusedFileKind(name: string): RefusedFileKind {
+  const ext = extensionOf(name);
+  if (ext === 'zip') return 'zip';
+  if (MODEL_3D_EXTENSIONS.has(ext)) return 'model3d';
+  return PLOT_EXTENSIONS.has(ext) ? 'plot' : 'other';
+}
+
+/**
+ * The notice lists each file once: a new attempt for the same file replaces its earlier line
+ * (#F-040: the notice stays until it is dismissed, so it must not grow with repeats).
+ */
+export function withOpenProblem<T extends { name: string }>(list: readonly T[], item: T): T[] {
+  return [...list.filter(x => x.name !== item.name), item];
+}
+
+/** A file that is opened again leaves the notice; a new failure for it adds it back. */
+export function withoutOpenProblem<T extends { name: string }>(list: T[], name: string): T[] {
+  return list.some(x => x.name === name) ? list.filter(x => x.name !== name) : list;
 }

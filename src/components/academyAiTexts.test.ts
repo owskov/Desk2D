@@ -33,7 +33,6 @@ describe('Academy Mode and AI script help templates', () => {
     const found = templates();
     expect(found).toContain('Show the Academy panel for {v0}');
     expect(found).toContain('Skipped for an AI script: {v0}. Run it yourself if you need it.');
-    expect(found).toContain('{v0} selected objects → {v1}');
     expect(found.length).toBeGreaterThanOrEqual(26);
   });
 
@@ -91,6 +90,8 @@ describe('Script Console selection line', () => {
     expect(render('da', 3)).toBe('3 valgte objekter → bruges af MOVE/ERASE …');
     expect(render('de', 1)).toBe('1 ausgewähltes Objekt → von MOVE/ERASE… verwendet');
     expect(render('de', 3)).toBe('3 ausgewählte Objekte → von MOVE/ERASE… verwendet');
-    expect(render('pl', 3)).toBe('Zaznaczone obiekty (3) → używa ich MOVE/ERASE…');
+    expect(render('pl', 3)).toBe('Zaznaczone obiekty: 3 → używane przez MOVE/ERASE…');
+    expect(render('fr', 1)).toBe('1 objet sélectionné → utilisé par MOVE/ERASE…');
+    expect(render('fr', 0)).toBe('Rien de sélectionné (sélectionnez d’abord des objets si le code doit agir sur eux).');
   });
 });

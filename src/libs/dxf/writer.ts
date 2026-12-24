@@ -648,7 +648,11 @@ const DSTYLE_OVERRIDE_CODES: ReadonlyArray<[keyof DimStyleOverrides, number, num
 ];
 
 /** Standard AutoCAD per-dimension `ACAD`/`DSTYLE` override XDATA: DIMSCALE, style overrides and kept unknown entries. */
-function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
+/**
+ * The per-dimension `ACAD`/`DSTYLE` override entries (`[dimvar code, XDATA value code, value]`): DIMSCALE, style
+ * overrides and kept unknown entries. Shared by the DXF and DWG writers.
+ */
+export function dimensionDstyleEntries(e: DimensionEntity): Array<[number, number, string | number]> {
   const entries: Array<[number, number, string | number]> = [];
   if (e.dimScale !== undefined && Number.isFinite(e.dimScale) && e.dimScale > 0) entries.push([40, 1040, e.dimScale]);
   const ov = e.styleOverrides;
@@ -661,6 +665,11 @@ function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
   for (const [dimvar, valueCode, raw] of e.dstyleUnmapped ?? []) {
     if (valueCode >= 1000 && valueCode !== 1001 && valueCode !== 1002 && valueCode !== 1005) entries.push([dimvar, valueCode, raw]);
   }
+  return entries;
+}
+
+function writeDimensionDstyleXdata(b: DxfBuilder, e: DimensionEntity): void {
+  const entries = dimensionDstyleEntries(e);
   if (entries.length === 0) return;
   b.pair(1001, 'ACAD');
   b.pair(1000, 'DSTYLE');

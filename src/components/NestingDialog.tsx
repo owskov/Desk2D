@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { NumberInput } from './NumberInput';
 import { ContextFeedbackButton } from './ContextFeedback';
 import {
   CadDocument,
@@ -53,6 +54,7 @@ import {
   NESTING_SUPPORTED_EXT_LABEL,
   parseExternalCadFileForNesting,
 } from './nestingFileLoader';
+import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 
 export interface NestingOpenTabOption {
@@ -2044,9 +2046,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </label>
               <label className="nest-inline-field nest-num-field">
                 <span>{__trFmt('W ({units})', { units: doc.settings.units }, 'nestSheet')}</span>
-                <input
+                <NumberInput
                   data-testid="nest-sheet-w"
-                  type="number"
                   min="0.001"
                   step={docStep}
                   value={sheetWStr}
@@ -2055,7 +2056,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     setPresetId('custom');
                     setSheetWStr(e.target.value);
                   }}
-                  onBlur={(e) => setSheetWStr(String(parsePositiveNum(e.currentTarget.value, camDefaults.sheetW)))}
+                  onDraftChange={(t) => {
+                    if (t.trim() !== '') return;
+                    sheetTouchedRef.current = true;
+                    setPresetId('custom');
+                    setSheetWStr('');
+                  }}
+                  onBlur={() => setSheetWStr((v) => String(parsePositiveNum(v, camDefaults.sheetW)))}
                 />
               </label>
               <button
@@ -2074,9 +2081,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               </button>
               <label className="nest-inline-field nest-num-field">
                 <span>{__trFmt('H ({units})', { units: doc.settings.units }, 'nestSheet')}</span>
-                <input
+                <NumberInput
                   data-testid="nest-sheet-h"
-                  type="number"
                   min="0.001"
                   step={docStep}
                   value={sheetHStr}
@@ -2085,7 +2091,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     setPresetId('custom');
                     setSheetHStr(e.target.value);
                   }}
-                  onBlur={(e) => setSheetHStr(String(parsePositiveNum(e.currentTarget.value, camDefaults.sheetH)))}
+                  onDraftChange={(t) => {
+                    if (t.trim() !== '') return;
+                    sheetTouchedRef.current = true;
+                    setPresetId('custom');
+                    setSheetHStr('');
+                  }}
+                  onBlur={() => setSheetHStr((v) => String(parsePositiveNum(v, camDefaults.sheetH)))}
                 />
               </label>
             </div>
@@ -2096,12 +2108,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <div className="nest-top-group">
               <label className="nest-inline-field nest-num-sm" title={__tr("Minimum gap between adjacent parts")}>
                 <span>{__tr("Gap")}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min="0"
                   step={gapStep}
                   value={spacingStr}
                   onChange={(e) => setSpacingStr(e.target.value)}
+                  onDraftChange={(t) => t.trim() === '' && setSpacingStr('')}
                   onBlur={() => setSpacingStr(String(partSpacing))}
                 />
               </label>
@@ -2110,23 +2122,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 title={remnantMode ? __tr("Clearance to the remnant outline and to every cut-out, measured square to each edge (also slanted and curved edges)") : __tr("Border clearance around outer edges of sheet")}
               >
                 <span>{__tr("Margin")}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min="0"
                   step={gapStep}
                   value={marginStr}
                   onChange={(e) => setMarginStr(e.target.value)}
+                  onDraftChange={(t) => t.trim() === '' && setMarginStr('')}
                   onBlur={() => setMarginStr(String(sheetMargin))}
                 />
               </label>
               <label className="nest-inline-field nest-num-sm" title={__tr("Extra laser/plasma/mill kerf allowance added to part gap")}>
                 <span>{__tr("Kerf")}</span>
-                <input
-                  type="number"
+                <NumberInput
                   min="0"
                   step={gapStep}
                   value={kerfStr}
                   onChange={(e) => setKerfStr(e.target.value)}
+                  onDraftChange={(t) => t.trim() === '' && setKerfStr('')}
                   onBlur={() => setKerfStr(String(kerfAllowance))}
                 />
               </label>
@@ -2912,8 +2924,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     {previewResult?.remnant
                       ? __tr('Remnant used')
                       : activeSheetSummary
-                        ? __trFmt('Sheet {n} Yield', { n: activeSheetSummary.sheetIndex + 1 })
-                        : __tr('Total Utilization')}
+                        ? formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })
+                        : __tr('Total Utilization', 'tekstfejl')}
                   </span>
                   <strong className="nest-kpi-val accent">{kpiUtil.toFixed(1)}%</strong>
                 </div>
@@ -2922,7 +2934,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               </div>
               <div className="nest-kpi">
-                <span className="nest-kpi-label">{__tr('Scrap / Waste')}</span>
+                <span className="nest-kpi-label">{__tr('Scrap / Waste', 'tekstfejl')}</span>
                 <strong className="nest-kpi-val">{kpiWaste.toFixed(1)}%</strong>
               </div>
               <div className="nest-kpi">
@@ -2931,11 +2943,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   {busy
                     ? __tr('Running…')
                     : previewInvalidReason === 'error'
-                      ? __tr('Failed')
+                      ? __tr('Failed', 'tekstfejl')
                       : previewInvalidReason === 'cancelled'
-                        ? __tr('Cancelled')
+                        ? __tr('Cancelled', 'tekstfejl')
                         : !isPreviewFresh && previewResult
-                          ? __tr('Updating…')
+                          ? __tr('Updating…', 'tekstfejl')
                           : previewResult
                             ? `${previewResult.durationMs} ms`
                             : '—'}
