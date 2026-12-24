@@ -1867,12 +1867,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   {feat('laser_heal') && (
                     <ToolBtn
                       cmd="LASERHEAL"
-                      label="AI → Laser"
+                      label="Laser-Heal"
                       icon="TRIM"
                       onClick={() => props.onOpenDialog('aiToLaser')}
-                      title={
-                        tr("AI → Laser Studio: convert complex Adobe Illustrator (.ai), SVG, or PDF files into 100% laser-ready CUT / SCORE / ENGRAVE files without losing detail (AILASER)")
-                      }
+                      title={tr("Laser-Heal: kerf-based action plan in AI → Laser Studio — finds dust, gaps, micro-holes, double cuts, sharp corners and loose islands, then applies the fixes in one Undo step (LASERHEAL)")}
                     />
                   )}
                 </div>

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import ribbonSource from '../../components/Ribbon.tsx?raw';
 import appSource from '../../App.tsx?raw';
 import dialogSource from '../../components/AiToLaserDialog.tsx?raw';
+import settingsSource from '../../components/Dialogs.tsx?raw';
 import { startCommand } from '../../engine/commandRunner';
 import {
   COMMAND_CATALOG,
@@ -65,6 +66,17 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     expect(col('LASERHEAL')).toContain('cmd="DXFOUT"');
     expect(col('LASERHEAL')).toContain('cmd="DWGOUT"');
     expect(ribbonSource).not.toMatch(/feat\('dxf_laser_cleanup'\) \|\| feat\('laser_heal'\)/);
+  });
+
+  it('the Preview button is named Laser-Heal and Settings says where it is (bank-f-002-04, user test R1 1–2)', () => {
+    // The button is found by its name: "Laser-Heal" (not a second "AI → Laser"), in every UI language.
+    expect(ribbonSource).toMatch(/cmd="LASERHEAL"\s+label="Laser-Heal"/);
+    // The hint under the Preview switch shows only while Preview is ticked, so Core Settings is unchanged.
+    expect(settingsSource).toMatch(
+      /\{previewEnabled && \(\s*<p className="prop-hint"[^>]*data-testid="settings-preview-laser-heal">\s*\{__tr\("Laser-Heal: click Output → Laser-Heal/,
+    );
+    const heal = getVisibleHelpArticles(true).find((a) => a.id === 'laser-heal');
+    expect(heal?.steps[0]).toMatch(/Output → Laser-Heal \(under Export DXF\)/);
   });
 
   it('LASERHEAL opens the studio in Preview and is refused with a how-to in Core', () => {
