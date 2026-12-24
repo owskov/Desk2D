@@ -35,3 +35,20 @@ export function isUntitledDrawingName(name: string, extensions: readonly string[
   const re = new RegExp(`^(?:${[...bases].map(escapeRegExp).join('|')})\\d+${ext}$`, 'i');
   return re.test(name.trim());
 }
+
+/** The name an AI agent's drawing gets when the agent leaves it unnamed (see `createBlankDocument`). */
+export const AGENT_DEFAULT_DRAWING_NAME = 'Drawing1';
+
+/**
+ * Name for a tab an AI agent opens. An unnamed new drawing gets the same name as "+ New" would give it
+ * (Tegning1, Zeichnung2 …). A drawing the agent named, or a file it opened, keeps its own name: null.
+ */
+export function agentDrawingTabName(
+  docName: string,
+  fileName: string | undefined,
+  usedNames: readonly string[],
+  lang: AppLanguage,
+): string | null {
+  if (fileName || docName !== AGENT_DEFAULT_DRAWING_NAME) return null;
+  return nextUntitledDrawingName(usedNames, lang);
+}

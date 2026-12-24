@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, formatUi, loadAppLanguage, tUi } from './i18n';
 import { formatDrawingFileName } from './appPreferences';
-import { isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from './untitledDrawing';
+import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from './untitledDrawing';
 
 // ny-fane-navne-dubletfil-01: a new drawing from "+ New" is named in the user's language, in the default format.
 beforeAll(async () => {
@@ -58,5 +58,24 @@ describe('notices about a file that is already open', () => {
       }
       expect(tUi('openDuplicate.openCopy', lang), lang).not.toBe('openDuplicate.openCopy');
     }
+  });
+});
+
+// bank-f-052-01: a drawing an AI agent opens without a name is named like any other new tab.
+describe('name of an unnamed AI agent drawing', () => {
+  it('is the next free "+ New" name in every language', () => {
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const base = untitledDrawingBase(lang);
+      expect(agentDrawingTabName('Drawing1', undefined, [], lang), lang).toBe(`${base}1`);
+      expect(agentDrawingTabName('Drawing1', undefined, [`${base}1`], lang), lang).toBe(`${base}2`);
+    }
+    expect(agentDrawingTabName('Drawing1', undefined, [], 'da')).toBe('Tegning1');
+    expect(agentDrawingTabName('Drawing1', undefined, [], 'de')).toBe('Zeichnung1');
+  });
+
+  it('keeps a name the agent chose and the name of a file it opened', () => {
+    expect(agentDrawingTabName('Bracket', undefined, [], 'da')).toBeNull();
+    expect(agentDrawingTabName('Drawing1', 'Drawing1.dxf', [], 'da')).toBeNull();
+    expect(agentDrawingTabName('Drawing1', 'plan.dwg', [], 'da')).toBeNull();
   });
 });

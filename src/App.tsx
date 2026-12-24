@@ -13,7 +13,7 @@ import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
-import { isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
+import { agentDrawingTabName, isUntitledDrawingName, nextUntitledDrawingName, untitledDrawingBase } from '@core/untitledDrawing';
 import { fileFingerprint, findOpenDuplicate } from '@core/duplicateOpen';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
@@ -2144,14 +2144,18 @@ export const App: React.FC = () => {
       },
       openTab: (newDoc, fileName) => {
         const { w, h } = canvasSize();
-        const fitted = newDoc.entities.length > 0 ? { ...newDoc, camera: fitCameraForDoc(newDoc, w, h) } : newDoc;
-        const fresh = makeFreshTab(fitted, fileName ?? formatDrawingFileName(fitted.name, defaultDrawingFormat));
         // An untouched empty start drawing is replaced, exactly like opening a file into a new window.
-        const place = (list: DocTabState[]): DocTabState[] => {
+        const replacesStart = (list: DocTabState[]): boolean => {
           const only = list.length === 1 ? list[0] : null;
-          const untouched = only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0 && !only.beditSession;
-          return untouched ? [fresh] : [...list, fresh];
+          return Boolean(only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0 && !only.beditSession);
         };
+        // An unnamed agent drawing is named like "+ New" names a tab: in the user's language, first free number.
+        const localName = agentDrawingTabName(newDoc.name, fileName,
+          replacesStart(tabsRef.current) ? [] : tabsRef.current.map((t) => t.doc.name), uiLang);
+        const named = localName ? { ...newDoc, name: localName } : newDoc;
+        const fitted = named.entities.length > 0 ? { ...named, camera: fitCameraForDoc(named, w, h) } : named;
+        const fresh = makeFreshTab(fitted, fileName ?? formatDrawingFileName(fitted.name, defaultDrawingFormat));
+        const place = (list: DocTabState[]): DocTabState[] => (replacesStart(list) ? [fresh] : [...list, fresh]);
         tabsRef.current = place(tabsRef.current);
         activeTabIdRef.current = fresh.tabId;
         setTabs((prev) => {
@@ -2165,7 +2169,8 @@ export const App: React.FC = () => {
       markTabSaved: (tabId, fileName) => {
         // The agent wrote this drawing to disk: it is no longer unsaved work (and needs no crash-recovery copy).
         if (!tabsRef.current.some((t) => t.tabId === tabId && !t.beditSession)) return;
-        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName } : t));
+        // The window never sees the bytes the agent wrote, so the same name no longer counts as the same file.
+        const nextTabs = tabsRef.current.map((t) => (t.tabId === tabId ? { ...t, dirty: false, sourceFileName: fileName, openedContentHash: undefined } : t));
         tabsRef.current = nextTabs;
         setTabs(nextTabs);
         agentTabOpsRef.current.reconcileAutosave(nextTabs);
@@ -2174,7 +2179,7 @@ export const App: React.FC = () => {
         // An agent window starts on an empty drawing, not on the sample the app normally opens with.
         const only = tabsRef.current.length === 1 ? tabsRef.current[0] : null;
         if (!only || only.dirty || only.editRevision !== 0 || only.beditSession) return;
-        const blank = createBlankDocument('Drawing1', 'mm');
+        const blank = createBlankDocument(untitledTabName([], uiLang), 'mm');
         const fresh = makeFreshTab(blank, formatDrawingFileName(blank.name, defaultDrawingFormat));
         tabsRef.current = [fresh];
         activeTabIdRef.current = fresh.tabId;
@@ -4411,6 +4416,9 @@ export const App: React.FC = () => {
       } else if (getTauriInvoke() && (origin.protectExisting || !lossless)) {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
+      // The same test the writer uses to write straight into the bound file, without asking for a place.
+      const bound = origin.destination;
+      const intoBoundFile = direct && !origin.copy && bound?.name === savedName && Boolean(bound.key || bound.file);
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
       progressExport(saveRes,saveFormat,!!target.example,!!target.dirty);
       if (saveRes.cancelled) {
@@ -4434,13 +4442,18 @@ export const App: React.FC = () => {
         saveLogs = saveLogs.map((line) => line.replace(`"${savedName}"`, `"${confirmedName}"`));
       }
 
+      // Opening this file again must find this tab: remember the bytes just written, but only when they went into
+      // the tab's own file, or to a download that binds the tab to no place. After a save to a newly chosen place
+      // the old fingerprint is dropped, so a same-name file in another folder never switches to this tab.
+      const contentHash = lossless && (saveRes.via === 'browser' || (intoBoundFile && confirmedName === savedName))
+        ? await fileFingerprint(blobToSave) : null;
       const confirmed = saveRes.via !== 'browser' || (lossless && await checkDownload(savedName, closing, false, {
-        saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless }],
+        saves: [{ snapshot: target, fileName: confirmedName, confirmed: true, lossless, contentHash }],
         docs: [[target.tabId, targetDoc]],
         progress: target.dirty ? (target.example ? 'exercise' : 'result') : undefined,
       }));
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
-      const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
+      const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless, contentHash }]);
       if (saveRes.via !== 'browser') {
         refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
       }
@@ -4944,6 +4957,9 @@ export const App: React.FC = () => {
               beditSession: nextBedit,
               dirty: Boolean(t.beditSession?.dirty) || (t.dirty && serialized.notices.length > 0),
               sourceFileName: renameActiveTab ? confirmedName : t.sourceFileName,
+              // The tab now belongs to the place just chosen, perhaps a same-name file in another folder. Its old
+              // fingerprint must not make the original switch to it: the same name now counts as "cannot tell".
+              openedContentHash: undefined,
             };
           });
           setTabs(nextTabs);
