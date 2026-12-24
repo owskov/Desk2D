@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Point2D, PolylineVertex } from '@geom/index';
-import { createBlankDocument, type CadDocument, type CadEntity } from './types';
+import { createBlankDocument, type CadDocument, type CadEntity, type HatchEntity } from './types';
 import { getEntityMetrics, makeBaseProps, mirrorEntity, translateEntity } from './entityOps';
 import { computeQuickMeasure } from './analysisOps';
 import { syncAssociativeHatches } from '../parametric/associative';
@@ -222,7 +222,7 @@ describe('the fill on paper and in files (PDF, SVG, DXF, DWG, .f2d)', () => {
     const { exportDocumentToPdf } = await import('../export/pdfExporter');
     const { generateHatchSegments } = await import('@geom/index');
     const lineOps = (doc: CadDocument) => new TextDecoder('latin1').decode(exportDocumentToPdf(doc, doc.layouts[0])).match(/-?[\d.]+ -?[\d.]+ l\b/g)?.length ?? 0;
-    const segs = (doc: CadDocument) => { const h = hatchOf(doc) as CadEntity & { loops: Point2D[][]; pattern: string; angle: number; scale: number }; return generateHatchSegments(h.loops, h.pattern, h.angle, h.scale).length; };
+    const segs = (doc: CadDocument) => { const h = hatchOf(doc) as HatchEntity; return generateHatchSegments(h.loops, h.pattern, h.angle, h.scale).length; };
     const doc = filled();
     const old = overHole(doc);
     expect(segs(doc)).not.toBe(segs(old));
