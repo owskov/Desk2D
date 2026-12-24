@@ -241,7 +241,7 @@ function isValidAssociativeBoundary(value: unknown): boolean {
 }
 
 const VALID_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
-const VALID_PAPER_SIZES = new Set(['A4', 'A3', 'A2', 'A1', 'A0', 'Letter', 'ArchD']);
+const VALID_PAPER_SIZES = new Set(['A4', 'A3', 'A2', 'A1', 'A0', 'Letter', 'ANSI B', 'ANSI C', 'ANSI D', 'ArchD']);
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 function isForbiddenKey(k: string): boolean {
   return FORBIDDEN_KEYS.has(k) || k in Object.prototype;

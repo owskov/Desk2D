@@ -1266,7 +1266,7 @@ class R2000Builder {
     const landscape = l?.orientation !== 'portrait';
     const w = landscape ? Math.max(sz.width, sz.height) : Math.min(sz.width, sz.height);
     const h = landscape ? Math.min(sz.width, sz.height) : Math.max(sz.width, sz.height);
-    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize;
+    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize.replace(' ', '_');
     return { w, h, name };
   }
 
@@ -2472,7 +2472,8 @@ class R2000Builder {
       w.TV(paperMm.name);
       w.BD(0);
       w.BD(0); // plot origin
-      w.BS(this.isMetric ? 1 : 0); // paper units (1 = mm)
+      // ark-tommer-forkert-01: sheets are written in mm (as in DXF), so their paper units are mm whatever the drawing units.
+      w.BS(lyt.isModel && !this.isMetric ? 0 : 1); // paper units (1 = mm)
       w.BS(0); // plot rotation
       w.BS(lyt.isModel ? 0 : 5); // plot type (display / layout)
       w.BD(0);
@@ -2496,9 +2497,8 @@ class R2000Builder {
         w.P2RD({ x: 0, y: 0 });
         w.P2RD(this.isMetric ? { x: 420, y: 297 } : { x: 12, y: 9 });
       } else {
-        const f = this.isMetric ? 1 : 1 / 25.4; // limits are in paper units
         w.P2RD({ x: 0, y: 0 });
-        w.P2RD({ x: paperMm.w * f, y: paperMm.h * f });
+        w.P2RD({ x: paperMm.w, y: paperMm.h }); // limits are in paper units (mm)
       }
       w.P3BD(0, 0, 0); // UCS origin
       w.P3BD(1, 0, 0); // UCS X axis
@@ -2971,7 +2971,7 @@ class R2000Builder {
     w.P3BD(1e20, 1e20, 1e20); // PEXTMIN
     w.P3BD(-1e20, -1e20, -1e20); // PEXTMAX
     w.P2RD({ x: 0, y: 0 }); // PLIMMIN
-    w.P2RD(this.isMetric ? { x: 297, y: 210 } : { x: 12, y: 9 }); // PLIMMAX
+    w.P2RD(this.isMetric ? { x: 297, y: 210 } : { x: 279.4, y: 215.9 }); // PLIMMAX (paper space is in mm)
     w.BD(0); // PELEVATION
     w.P3BD(0, 0, 0); // PUCSORG
     w.P3BD(1, 0, 0); // PUCSXDIR
