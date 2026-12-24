@@ -5667,5 +5667,12 @@
   "option::Opening width…": "Opening width…",
   "option::Use outline area": "Use outline area",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.",
-  "roomname::Room": "Room"
+  "roomname::Room": "Room",
+  "newDrawing.baseName": "Drawing",
+  "openDuplicate.switched": "\"{file}\" is already open. Switched to its tab.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" is already open with unsaved changes. Switched to its tab.",
+  "openDuplicate.openCopy": "Open a second copy",
+  "openDuplicate.differs": "\"{file}\" is already open, but this file has different contents (another file with the same name, or the file has changed). It opens in a new tab: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" is already open, but Desk2D cannot tell whether this is the same file. It opens in a new tab: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Already open: {file}. Switched to its tab."
 }

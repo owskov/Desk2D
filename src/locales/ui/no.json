@@ -5355,7 +5355,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Rent 2D CAD-studio: innebygd DWG/DXF/SVG/AI/vektor-PDF, lag, blokker, målsettinger og presisjonstegning i 2D.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Slipp .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / bilder her, skriv en CAD-kommando eller (LISP), åpne AI-chat (AICHAT) eller trykk F1 for søkbar hjelp.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Slipp .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / bilder her, skriv en CAD-kommando, trykk F1 for hjelp eller åpne Innstillinger (OPTIONS) for å slå forhåndsvisningsfunksjoner av eller på.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Åpnet en tom {format}-tegning {file}.",
+  "NEW: Opened blank {format} drawing {file}.": "Åpnet en tom {format}-tegning {file}.",
   "Filter layers": "Filtrer lag",
   "Filter layers…": "Filtrer lag…",
   "Divide": "Del opp",
@@ -5667,5 +5667,12 @@
   "option::Opening width…": "Åpningsbredde…",
   "option::Use outline area": "Bruk omrissets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en vegg eller søyle (for smal eller for liten til et rom) — klikk inne i rommet.",
-  "roomname::Room": "Rom"
+  "roomname::Room": "Rom",
+  "newDrawing.baseName": "Tegning",
+  "openDuplicate.switched": "\"{file}\" er allerede åpen. Byttet til fanen.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" er allerede åpen med ulagrede endringer. Byttet til fanen.",
+  "openDuplicate.openCopy": "Åpne en kopi i ny fane",
+  "openDuplicate.differs": "\"{file}\" er allerede åpen, men denne filen har et annet innhold (en annen fil med samme navn, eller filen er endret). Den åpnes i en ny fane: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" er allerede åpen, men Desk2D kan ikke avgjøre om det er den samme filen. Den åpnes i en ny fane: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Allerede åpen: {file}. Byttet til fanen."
 }

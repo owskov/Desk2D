@@ -5355,7 +5355,7 @@
   "{version} — Strictly 2D CAD Studio: Native DWG/DXF/SVG/AI/Vector-PDF, Layers, Blocks, Dimensions & Precision 2D Drafting.": "{version} — Studio CAD rigorosamente 2D: DWG/DXF/SVG/AI/PDF vettoriale nativi, layer, blocchi, quote e disegno 2D di precisione.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.": "Trascina file .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / immagini, digita un comando CAD o (LISP), apri la Chat IA (AICHAT) oppure premi F1 per la Guida con ricerca.",
   "Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command, press F1 for Help, or open Settings (OPTIONS) to toggle Preview Features.": "Trascina file .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / immagini, digita un comando CAD, premi F1 per la Guida oppure apri Impostazioni (OPTIONS) per attivare o disattivare le funzioni in anteprima.",
-  "NEW: Opened blank {format} drawing {file}.": "NEW: Aperto un disegno {format} vuoto {file}.",
+  "NEW: Opened blank {format} drawing {file}.": "Aperto un disegno {format} vuoto {file}.",
   "Filter layers": "Filtra layer",
   "Filter layers…": "Filtra layer…",
   "Divide": "Dividi",
@@ -5667,5 +5667,12 @@
   "option::Opening width…": "Larghezza apertura…",
   "option::Use outline area": "Usa area del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Questo punto è dentro un muro o un pilastro (troppo stretto o troppo piccolo per un locale) — fai clic all’interno del locale.",
-  "roomname::Room": "Locale"
+  "roomname::Room": "Locale",
+  "newDrawing.baseName": "Disegno",
+  "openDuplicate.switched": "\"{file}\" è già aperto. Passato alla sua scheda.",
+  "openDuplicate.switchedUnsaved": "\"{file}\" è già aperto con modifiche non salvate. Passato alla sua scheda.",
+  "openDuplicate.openCopy": "Apri una seconda copia",
+  "openDuplicate.differs": "\"{file}\" è già aperto, ma questo file ha un contenuto diverso (un altro file con lo stesso nome, oppure il file è cambiato). Si apre in una nuova scheda: \"{tab}\".",
+  "openDuplicate.unknown": "\"{file}\" è già aperto, ma Desk2D non può stabilire se è lo stesso file. Si apre in una nuova scheda: \"{tab}\".",
+  "Already open: {file}. Switched to its tab.": "Già aperto: {file}. Passato alla sua scheda."
 }
