@@ -2772,6 +2772,16 @@ function boundaryGapHint(doc: CadDocument, click: Point2D, leaks: readonly Point
 /**
  * Handle a canvas click at `worldPt` (already snapped!) during an active command.
  */
+/** AutoCAD DIMORDINATE measures from the current UCS: keep its origin and X axis angle on the new dimension. */
+function ordinateUcsFrame(doc: CadDocument): Pick<DimensionEntity, 'ordinateOrigin' | 'ordinateRotation'> {
+  const ucs = doc.ucs;
+  if (!ucs) return {};
+  return {
+    ...(ucs.origin.x !== 0 || ucs.origin.y !== 0 ? { ordinateOrigin: { x: ucs.origin.x, y: ucs.origin.y } } : {}),
+    ...(ucs.rotation ? { ordinateRotation: ucs.rotation } : {}),
+  };
+}
+
 export function handleCommandPoint(
   state: ActiveCommandState,
   worldPt: Point2D,
@@ -5355,6 +5365,7 @@ export function handleCommandPoint(
         p1: state.points[0],
         p2: state.points[0],
         textPos: worldPt,
+        ...ordinateUcsFrame(doc),
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
       const ent = bindDimensionAssociations(rawDim, doc, 1e-2);
@@ -8207,6 +8218,7 @@ export function computeCommandPreview(
           p1: state.points[0],
           p2: state.points[0],
           textPos: cursor,
+          ...ordinateUcsFrame(doc),
         });
       }
       break;
