@@ -211,7 +211,35 @@ export default {
           await page.keyboard.press('Escape');
           await waitRaf(page);
           assert((await panel.count()) === 1, `Esc in the drawing must leave ${label} open`);
-          return `${label}: ✕, Esc in the panel and the Ribbon button give the same closed state, also while LINE runs; Esc in the drawing leaves it open`;
+          // A button the mouse just clicked in the panel does not own Esc, as in the Ribbon: Esc cancels in the
+          // drawing and the panel stays open (Suite 08 8.5 and power_edit_tools rely on this). Tab to a button closes it.
+          await ctx.submitCli(page, 'SELECTALL');
+          if (id === 'layers') {
+            const card = panel.locator('.layer-card').first();
+            await card.getByTitle('Lock Layer', { exact: true }).click();
+            await page.keyboard.press('Escape');
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+            assert((await panel.count()) === 1, 'Esc after clicking a layer lock must leave Layers open');
+            await card.getByTitle('Unlock Layer', { exact: true }).click();
+          } else {
+            await page.getByTestId('dock-swap-props').click();
+            await page.getByTestId('dock-swap-props').click();
+            await page.keyboard.press('Escape');
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+            assert((await panel.count()) === 1, 'Esc after clicking a Properties dock button must leave Properties open');
+          }
+          assert((await state()).selectionIds.length === 0, `Esc after a click in ${label} cancels in the drawing`);
+          await panel.locator('.dock-title').click();
+          await page.keyboard.press('Tab');
+          assert(await page.evaluate(() => document.activeElement?.matches(':focus-visible') && document.activeElement.tagName === 'BUTTON'),
+            `Tab must reach a button in ${label}`);
+          await page.keyboard.press('Escape');
+          await closedLook('Esc on a button reached with Tab');
+          await dockToggle(id).click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          return `${label}: ✕, Esc in the panel and the Ribbon button give the same closed state, also while LINE runs; Esc in the drawing or after a mouse click on a panel button leaves it open`;
         });
       }
 

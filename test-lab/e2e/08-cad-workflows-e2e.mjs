@@ -2254,8 +2254,11 @@ export async function runCadWorkflowsSuite({
           await lp.setViewportSize({ width: 1600, height: 900 });
           await lp.waitForSelector(`${props}.left-dock:not(.dock-flyout)`, { timeout: 3000 });
           await lp.setViewportSize({ width: 1280, height: 800 });
-          await lp.waitForFunction(() => !document.querySelector('[data-side-panel="props"]'), null, { timeout: 3000 });
-          assert(await lp.locator('[data-dock-tab="props"]').isVisible(), 'Back below 1400px Properties collapses to its tab');
+          // A panel the user opened stays open when the window narrows again, as a closed one stays closed
+          // (User Test bank-f-056-01 R1 F4): back below 1400px Properties is the overlay drawer again.
+          await lp.waitForSelector(`${props}.dock-flyout`, { timeout: 3000 });
+          await lp.waitForTimeout(700);
+          assert((await lp.locator(props).count()) === 1, 'Back below 1400px the Properties the user opened stay open');
         } finally {
           await laptop.context.close();
         }

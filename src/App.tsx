@@ -9429,6 +9429,23 @@ export const App: React.FC = () => {
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
   const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
 
+  /** The Layers/Properties control the mouse pressed last: Esc on it cancels in the drawing, as in the Ribbon. */
+  const sidePanelPointerControlRef = useRef<Element | null>(null);
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      sidePanelPointerControlRef.current = t?.closest('[data-side-panel] :is(button, a, [role="button"], input)') ?? null;
+    };
+    // Moving on with Tab hands the control to the keyboard again.
+    const onTab = (e: KeyboardEvent) => { if (e.key === 'Tab') sidePanelPointerControlRef.current = null; };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onTab, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onTab, true);
+    };
+  }, []);
+
   // Global CAD Keyboard Shortcuts & Seamless CLI Capture!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -9649,8 +9666,11 @@ export const App: React.FC = () => {
         }
         // Layers and Properties close with Esc in the panel like QuickCalc, the same way as their ✕ and Ribbon
         // button. A running command and the selection stay, and the keyboard goes back to the command line.
+        // A button the mouse just clicked (a layer's lock, a dock button) does not own Esc, as in the Ribbon:
+        // Esc then cancels in the drawing and the panel stays open.
         const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
-        if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput) {
+        const pointerFocusedControl = onInteractiveControl && target === sidePanelPointerControlRef.current;
+        if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput && !pointerFocusedControl) {
           e.preventDefault();
           if (sidePanelId === 'layers') closeLayersPanel();
           else closePropsPanelByUser();

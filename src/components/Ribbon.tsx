@@ -416,8 +416,9 @@ interface RibbonProps {
   onRibbonUpdateClick?: () => void;
 }
 
-/** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons). */
-const HOME_MIN_FIT = 0.8;
+/** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons).
+ *  0.78: the Home button carries the full name QuickCalc, so Portuguese Home needs just under 0.8 with Linux font metrics. */
+const HOME_MIN_FIT = 0.78;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
 const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
