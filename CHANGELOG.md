@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Academy Mode (Preview) and AI script help in the Script Console (AISCRIPT, desktop Preview) are now in all 13 UI languages, not only English and Danish. The texts name the buttons as each language shows them (for example View → Academy, Run, Edit, Discard), and the Script Console selection line uses singular and plural correctly ("1 selected object", "3 selected objects").
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.

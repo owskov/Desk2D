@@ -2709,7 +2709,7 @@ const UnitsModal: React.FC<{
               <p className="prop-hint" style={{ margin: '4px 0 6px' }}>
                 {trBi(
                   'When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Fold it away, or close it with ✕ or Esc once no command is running. Also in View → Academy.',
-                  'Når du starter en kommando fra båndet eller kommandolinjen, viser en smal kolonne ved siden af tegningen kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Fold den sammen, eller luk den med ✕ eller Esc, når ingen kommando kører. Findes også under Vis → Academy.',
+                  'Når du starter en kommando fra båndet eller kommandolinjen, viser en smal kolonne ved siden af tegningen kommandoens korte film (fx LINE-filmen ved LINE). Kun plakaten vises; YouTube åbner i din browser, når du klikker Afspil. Fold den sammen, eller luk den med ✕ eller Esc, når ingen kommando kører. Findes også under Visning → Academy.',
                   uiLang,
                 )}
               </p>

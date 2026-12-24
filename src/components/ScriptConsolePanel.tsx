@@ -15,7 +15,7 @@ import {
   type UndoControlMode,
 } from '@scripting/index';
 import { useUiI18n } from './UiLanguageContext';
-import { trBi } from '@core/i18n';
+import { trBi, trFmt, type AppLanguage } from '@core/i18n';
 
 // AI script help (AISCRIPT) exists only in builds with AI support; the browser edition compiles it out.
 const SCRIPT_AI_COMPILED =
@@ -24,6 +24,14 @@ const SCRIPT_AI_COMPILED =
 const ScriptAiAssist = SCRIPT_AI_COMPILED ? React.lazy(() => import('./ScriptAiAssist')) : null;
 
 export type ScriptLang = 'lisp' | 'scr' | 'js';
+
+/** What the code receives as the selection, with singular and plural in every UI language. */
+function selectionInfoText(count: number, lang: ScriptLang, uiLang: AppLanguage): string {
+  const use = lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : trBi('used by MOVE/ERASE…', 'bruges af MOVE/ERASE …', uiLang);
+  return count === 1
+    ? trFmt('1 selected object → {v0}', { v0: use }, uiLang)
+    : trFmt('{v0} selected objects → {v1}', { v0: count, v1: use }, uiLang);
+}
 
 /** Set while the editor holds code written by AI script help (AISCRIPT). */
 export interface ScriptAiMeta {
@@ -457,11 +465,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const names = [...new Set(actions.map((a) => a.action.replace(/^command:/, '').toUpperCase()))].join(', ');
     lines.push({
       kind: 'info',
-      text: trBi(
-        `Skipped for an AI script: ${names}. Run it yourself if you need it.`,
-        `Sprunget over for et AI-script: ${names}. Kør det selv, hvis du har brug for det.`,
-        uiLang,
-      ),
+      text: trFmt('Skipped for an AI script: {v0}. Run it yourself if you need it.', { v0: names }, uiLang),
     });
   };
 
@@ -910,11 +914,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
           </label>
           <span className="prop-hint" data-testid="script-selection-info">
             {selCount
-              ? trBi(
-                  `${selCount} selected object${selCount === 1 ? '' : 's'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'used by MOVE/ERASE…'}`,
-                  `${selCount} valgt${selCount === 1 ? '' : 'e'} objekt${selCount === 1 ? '' : 'er'} → ${lang === 'js' ? 'cad.getSelection()' : lang === 'lisp' ? '(ssget "I")' : 'bruges af MOVE/ERASE …'}`,
-                  uiLang,
-                )
+              ? selectionInfoText(selCount, lang, uiLang)
               : trBi('Nothing selected (select objects first if the code should work on them).', 'Intet valgt (vælg objekter først, hvis koden skal arbejde på dem).', uiLang)}
           </span>
         </div>

@@ -3806,7 +3806,7 @@ export const App: React.FC = () => {
         saved
           ? trBi(
               'Academy Mode ON: start a command (for example LINE) to see its short video on the right. Turn it off in View → Academy.',
-              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Vis → Academy.',
+              'Academy Mode TIL: start en kommando (fx LINE) for at se dens korte film til højre. Slå den fra under Visning → Academy.',
               uiLang,
             )
           : trBi('Academy Mode OFF.', 'Academy Mode FRA.', uiLang),
@@ -3820,7 +3820,7 @@ export const App: React.FC = () => {
       appendLogs([
         trBi(
           'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
-          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Settings → Show Preview / Experimental Features til.',
+          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Indstillinger → Vis Preview / Eksperimentelle funktioner til.',
           uiLang,
         ),
       ]);
@@ -3848,7 +3848,7 @@ export const App: React.FC = () => {
     appendLogs([
       trBi(
         'ACADEMY: Panel closed. It opens again at your next command. Turn Academy off in View → Academy.',
-        'ACADEMY: Panelet er lukket. Det åbner igen ved din næste kommando. Slå Academy fra under Vis → Academy.',
+        'ACADEMY: Panelet er lukket. Det åbner igen ved din næste kommando. Slå Academy fra under Visning → Academy.',
         uiLang,
       ),
     ]);
