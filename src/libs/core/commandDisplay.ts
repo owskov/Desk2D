@@ -11,6 +11,7 @@ import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
 import { historyRestLine, openedDetails } from './historyRestText';
 import { catalogPrompt } from './commandPromptText';
 import { appHistoryLine } from './appHistoryText';
+import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -740,6 +741,10 @@ function languageSwitchedHistoryLine(line: string, lang: AppLanguage): string | 
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  // oversaet-rest-kommandoer-01: a line written with its catalog key and values is shown from that key first.
+  // Danish keeps its reviewed wording from danishHistoryLine where that already covers the line.
+  const written = lang === 'da' ? null : writtenHistoryLine(line, lang);
+  if (written !== null) return written;
   const roomTag = roomTagText(line, lang);
   if (roomTag) return roomTag;
   const pdfClip = pdfClipText(line, lang);
@@ -779,13 +784,17 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   }
   const undo = undoRedoHistoryLine(line, lang);
   if (undo) return undo;
-  // oversaet-rest-app-01: the app's own lines. Danish keeps the wording it already had (danishHistoryLine).
   if (lang === 'da') {
     const danish = danishHistoryLine(line);
-    return danish !== line ? danish : appHistoryLine(line, lang) ?? tekstfejlHistoryLine(line, lang) ?? line;
+    if (danish !== line) return danish;
   }
+  // oversaet-rest-app-01: the app's own lines. Danish keeps the wording it already had (danishHistoryLine).
   const app = appHistoryLine(line, lang);
   if (app !== null) return app;
+  // oversaet-rest-kommandoer-01: the lines the command files write (v3/v4/v5, power edit, blocks, sheets, CAM …).
+  const commandFile = commandFileHistoryLine(line, lang);
+  if (commandFile !== null) return commandFile;
+  if (lang === 'da') return tekstfejlHistoryLine(line, lang) ?? line;
   // #252: the "Opened" line after a drawing opens; #308: with its bracketed import details (version, blocks …).
   const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
   if (opened) {

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
+- The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.
 
 ## [1.0.0-beta.37] - 2026-12-24
 

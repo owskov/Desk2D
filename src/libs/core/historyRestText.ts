@@ -65,7 +65,8 @@ const TEMPLATES: readonly Template[] = [
   [re(`${CMD}: Object is on a locked layer\\.`), '{cmd}: Object is on a locked layer.', ['cmd']],
   [re(`${CMD}: Click a line, polyline, circle, arc, ellipse, or spline\\.`), '{cmd}: Click a line, polyline, circle, arc, ellipse, or spline.', ['cmd']],
   [re(`${CMD}: Click a Circle or Arc\\.`), '{cmd}: Click a Circle or Arc.', ['cmd']],
-  [re(`${CMD}: Selected all (\\d+) unlocked visible object\\(s\\)\\. (Press Enter to continue|Choose Done or press Enter)\\.`),
+  // udvikling-opstart-01: SMARTDIM's own select step keeps the wording of smartDimDisplay for more than 1 object.
+  [re(`(?!SMARTDIM: Selected all (?!1 ))${CMD}: Selected all (\\d+) unlocked visible object\\(s\\)\\. (Press Enter to continue|Choose Done or press Enter)\\.`),
     (m) => `{cmd}: ${one(m[2], 'Selected the only unlocked visible object.', 'Selected all {count} unlocked visible objects.')} ${m[3]}.`, ['cmd', 'count']],
   [re(`${CMD}: No unlocked visible objects in drawing\\.`), '{cmd}: No unlocked visible objects in drawing.', ['cmd']],
   [re(`${CMD}: Added last object \\(([^()]+)\\)\\.`), '{cmd}: Added last object ({type}).', ['cmd', 'type']],

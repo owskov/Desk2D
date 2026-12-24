@@ -198,7 +198,10 @@ describe('FINDBLOCKS text in every UI language', () => {
       // User Test r1: the Undo line after Find Blocks stayed English in Danish.
       const undo = commandHistoryLine('UNDO: Find Blocks "Door 90" (13)', lang);
       expect(undo, `${lang} undo`).not.toBe('UNDO: Find Blocks "Door 90" (13)');
-      expect(undo.startsWith('UNDO: ') && undo.includes('"Door 90"') && undo.includes('(13)'), undo).toBe(true);
+      // The UNDO prefix is shown in the UI language as on every Undo line (#284), so it is the one an unknown label gets.
+      const prefix = commandHistoryLine('UNDO: zz', lang).slice(0, -'zz'.length);
+      expect(undo.startsWith(prefix) && undo.includes('"Door 90"') && undo.includes('(13)'), undo).toBe(true);
+      expect(undo.slice(prefix.length), undo).not.toContain('Find Blocks');
       if (lang !== 'da') expect(commandOptionLabel('Tolerance', 'FINDBLOCKS', lang)).not.toBe('Tolerance');
       expect(commandOptionLabel('Create Block', 'FINDBLOCKS', lang)).not.toBe('Create Block');
     });

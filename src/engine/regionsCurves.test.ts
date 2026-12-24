@@ -1058,7 +1058,7 @@ describe('REGION & 2D booleans — verb-first, keep originals, clear messages', 
     const res = handleCommandInput(st, '', doc, null, 3);
     doc = apply(doc, res);
     expect(res.logs?.[0]).toContain('area ≈15000 cm²');
-    expect(res.logs?.[0]).toMatch(/originals? shape\(s\) were kept/);
+    expect(res.logs?.[0]).toMatch(/original shapes? (?:were|was) kept/);
     expect(doc.entities.map((e) => e.id)).toEqual(expect.arrayContaining(['a', 'b']));
     expect(doc.entities.filter((e) => e.type === 'region')).toHaveLength(1);
 
@@ -1317,7 +1317,7 @@ describe('Curves — ghosts, freehand, spiral, blend', () => {
     st = handleCommandPoint(st, { x: 0, y: 0 }, doc, 1).nextState!;
     st = handleCommandInput(st, '10', doc, null, 1).nextState!;
     const res = handleCommandInput(st, '60', doc, null, 1);
-    expect(res.logs?.[0]).toMatch(/5 turn\(s\) clockwise/);
+    expect(res.logs?.[0]).toMatch(/5 turns clockwise/);
     doc = apply(doc, res);
     const sp = doc.entities.find((e) => e.type === 'polyline' && !e.closed);
     expect(sp && sp.type === 'polyline' ? sp.vertices.length : 0).toBeGreaterThan(5 * 32 - 1);

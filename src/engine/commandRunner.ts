@@ -125,6 +125,7 @@ import {
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
+import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -1473,7 +1474,7 @@ export function startCommand(
           )
           .map((e) => e.id),
       );
-      return { nextState: null, selection: ids, logs: [`Selected ${ids.size} objects.`] };
+      return { nextState: null, selection: ids, logs: [historyLineCount(ids.size, 'Selected 1 object.', 'Selected {count} objects.')] };
     }
     case 'QSELECT':
       return { nextState: null, openDialog: 'qselect' };
@@ -2311,7 +2312,9 @@ export function startCommand(
           nextState: null,
           docPatch: (d) => ({ ...d, entities: [hEntity, ...d.entities] }),
           pushUndo: true,
-          logs: [`HATCH: Filled ${selLoops.length} selected boundary loop(s) with ${doc.settings.hatchPattern}${hasAnyAssoc ? ' (associative)' : ''}.`],
+          logs: [historyLineCount(selLoops.length, 'HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.',
+            'HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.',
+            { pattern: doc.settings.hatchPattern, assoc: hasAnyAssoc ? historyPart(' (associative)') : '' })],
         };
       }
       return {
@@ -5141,8 +5144,9 @@ export function handleCommandPoint(
       const loops = detected.loops;
       if (!loops || loops.length === 0) {
         const gap = boundaryGapHint(doc, worldPt, detected.leakPoints);
-        const leakHint = gap ? ` Open gap near (${gap.x.toFixed(2)}, ${gap.y.toFixed(2)}).` : '';
-        const summary = `BOUNDARY: No enclosed region found at click point.${leakHint}`;
+        const summary = historyLine('BOUNDARY: No enclosed region found at click point.{gap}', {
+          gap: gap ? historyPart(' Open gap near ({x}, {y}).', { x: gap.x.toFixed(2), y: gap.y.toFixed(2) }) : '',
+        });
         return {
           nextState: state,
           logs: [summary],
@@ -5163,7 +5167,10 @@ export function handleCommandPoint(
         }
       }
       const pl: CadEntity = { ...base(), type: 'polyline', vertices, closed: true };
-      const summary = `BOUNDARY: Created closed polyline boundary (${vertices.length} vertices${detected.usedGapBridge ? ', gap-bridged' : ''}).`;
+      // Always 3 vertices or more: no singular line.
+      const summary = historyLine('BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).', {
+        count: vertices.length, bridged: detected.usedGapBridge ? historyPart(', gap-bridged') : '',
+      });
       return {
         nextState: state,
         docPatch: (d) => ({ ...d, entities: [...d.entities, pl] }),
@@ -5544,7 +5551,8 @@ function handleCommandInputInner(
         selection: ids,
         executed: true,
         ...(win ? { zoomAction: { window: win } } : {}),
-        logs: [`AUDIT: Selected ${ids.size} broken object(s) — nothing deleted. Press Delete to remove them, or AUDIT again.`],
+        logs: [historyLineCount(ids.size, 'AUDIT: Selected 1 broken object — nothing deleted. Press Delete to remove it, or AUDIT again.',
+          'AUDIT: Selected {count} broken objects — nothing deleted. Press Delete to remove them, or AUDIT again.')],
       };
     }
     if (t === 'KEEP' || t === 'K' || t === 'N' || t === 'NO') {
@@ -5996,7 +6004,7 @@ function handleCommandInputInner(
           nextState: null,
           selection: chosen,
           openDialog: 'block',
-          logs: [`BLOCK: Selected ${chosen.size} object(s) — enter block name and base point.`],
+          logs: [historyLineCount(chosen.size, 'BLOCK: Selected 1 object — enter block name and base point.', 'BLOCK: Selected {count} objects — enter block name and base point.')],
         };
       }
       if (state.name === 'LIST' && chosen.size === 0) {
