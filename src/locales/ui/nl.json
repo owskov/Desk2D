@@ -6648,6 +6648,8 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG: Typ Y om samen te voegen of N om te annuleren.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG: Klik op een object op de laag die moet verdwijnen, of typ de naam van de laag. Esc annuleert.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG: Lagen {layers} samengevoegd in \"{target}\".",
+  "cmd.history::\"{name}\"": "\"{name}\"",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG: Er is geen laag met de naam \"{name}\". Typ een naam uit de lijst, of klik op een object.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG: Klik op een object op de laag die blijft, of typ de naam.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG: Laag \"{layer}\" samengevoegd in \"{target}\".",

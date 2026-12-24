@@ -6648,6 +6648,7 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG : Tapez Y pour fusionner ou N pour annuler.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG : Cliquez sur un objet du calque qui doit disparaître, ou saisissez le nom du calque. Esc annule.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG : Calques {layers} fusionnés dans « {target} ».",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG : Aucun calque nommé « {name} ». Saisissez un nom de la liste, ou cliquez sur un objet.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG : Cliquez sur un objet du calque conservé, ou saisissez son nom.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG : Calque « {layer} » fusionné dans « {target} ».",

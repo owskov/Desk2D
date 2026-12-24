@@ -6648,6 +6648,8 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG: Digite Y para mesclar ou N para cancelar.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG: Clique em um objeto da camada que vai desaparecer ou digite o nome da camada. Esc cancela.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG: Camadas {layers} mescladas em \"{target}\".",
+  "cmd.history::\"{name}\"": "\"{name}\"",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG: Não existe camada com o nome \"{name}\". Digite um nome da lista ou clique em um objeto.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG: Clique em um objeto da camada que fica ou digite o nome dela.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG: Camada \"{layer}\" mesclada em \"{target}\".",

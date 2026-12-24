@@ -6064,6 +6064,8 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG: Skriv Y for at flette eller N for at annullere.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG: Klik på et objekt på det lag, der skal flettes væk, eller skriv lagets navn. Esc annullerer.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG: Flettede lagene {layers} ind i \"{target}\".",
+  "cmd.history::\"{name}\"": "\"{name}\"",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG: Der er intet lag med navnet \"{name}\". Skriv et navn fra listen, eller klik på et objekt.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG: Klik på et objekt på det lag, der bliver, eller skriv navnet.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG: Flettede laget \"{layer}\" ind i \"{target}\".",

@@ -6648,6 +6648,8 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG: Skriv Y för att slå ihop eller N för att avbryta.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG: Klicka på ett objekt på lagret som ska försvinna, eller skriv lagrets namn. Esc avbryter.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG: Slog ihop lagren {layers} till \"{target}\".",
+  "cmd.history::\"{name}\"": "\"{name}\"",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG: Det finns inget lager med namnet \"{name}\". Skriv ett namn från listan, eller klicka på ett objekt.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG: Klicka på ett objekt på lagret som blir kvar, eller skriv dess namn.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG: Slog ihop lagret \"{layer}\" till \"{target}\".",

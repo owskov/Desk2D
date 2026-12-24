@@ -6637,6 +6637,8 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG: Birleştirmek için Y, iptal etmek için N yazın.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG: Kaybolacak katmandaki bir nesneye tıklayın veya katmanın adını yazın. Esc iptal eder.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG: {layers} katmanları \"{target}\" katmanına birleştirildi.",
+  "cmd.history::\"{name}\"": "\"{name}\"",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG: \"{name}\" adında katman yok. Listeden bir ad yazın veya bir nesneye tıklayın.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG: Kalacak katmandaki bir nesneye tıklayın veya adını yazın.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG: \"{layer}\" katmanı \"{target}\" katmanına birleştirildi.",

@@ -6648,6 +6648,7 @@
   "cmd.history::LAYMRG: Type Y to merge or N to cancel.": "LAYMRG: Wpisz Y, aby scalić, albo N, aby anulować.",
   "cmd.history::LAYMRG: Click an object on the layer to merge away, or type the layer name. Esc cancels.": "LAYMRG: Kliknij obiekt na warstwie, która ma zniknąć, albo wpisz nazwę warstwy. Esc anuluje.",
   "cmd.history::LAYMRG: Merged layers {layers} into \"{target}\".": "LAYMRG: Scalono warstwy {layers} do „{target}”.",
+  "cmd.history::{drawing}, {blocks}": "{drawing}, {blocks}",
   "cmd.history::LAYMRG: No layer named \"{name}\". Type a name from the list, or click an object.": "LAYMRG: Nie ma warstwy o nazwie „{name}”. Wpisz nazwę z listy albo kliknij obiekt.",
   "cmd.history::LAYMRG: Click an object on the layer that stays, or type its name.": "LAYMRG: Kliknij obiekt na warstwie, która zostaje, albo wpisz jej nazwę.",
   "cmd.history::LAYMRG: Merged layer \"{layer}\" into \"{target}\".": "LAYMRG: Scalono warstwę „{layer}” do „{target}”.",
