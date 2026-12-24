@@ -132,3 +132,28 @@ test('Apple Silicon coverage stays, outside the gating workflows', () => {
   assert.match(smoke, /shasum -a 256 -c SHA256SUMS-macos\.txt/);
   assert.match(smoke, /test "\$\(uname -m\)" = "arm64"/);
 });
+
+test('release and CI jobs have a time limit and fetch Linux packages only through the shared apt script', () => {
+  const jobIds = yml => [...yml.matchAll(/\n {2}([a-z0-9-]+):\n/g)].map(m => m[1])
+    .filter(id => yml.indexOf(`\n  ${id}:\n`) > yml.indexOf('\njobs:\n'));
+  for (const name of ['release.yml', 'ci.yml', 'microsoft-store.yml']) {
+    const yml = read(name);
+    const ids = jobIds(yml);
+    assert.ok(ids.length > 0, name);
+    for (const id of ids) assert.match(job(yml, id), /\n {4}timeout-minutes: \d+\n/, `${name}: job ${id} has no timeout-minutes`);
+  }
+  const script = fs.readFileSync(new URL('../.github/scripts/apt-install.sh', import.meta.url), 'utf8');
+  assert.doesNotMatch(script, /\r/, 'apt-install.sh must keep LF line endings');
+  assert.match(script, /timeout "\$limit" apt-get -o Acquire::Retries=3 update/);
+  assert.match(script, /timeout "\$limit" apt-get -o Acquire::Retries=3 install -y --download-only "\$@"/);
+  assert.match(script, /apt-get install -y --no-download "\$@"/);
+  for (const [name, id] of [['ci.yml', 'verify'], ['release.yml', 'build-linux-release']]) {
+    assert.match(job(read(name), id),
+      /\n {8}timeout-minutes: \d+\n {8}run: >-\n {10}bash \.github\/scripts\/apt-install\.sh\n {10}libwebkit2gtk-4\.1-dev /, `${name}: ${id}`);
+  }
+  // Only the built .deb may be installed directly; its dependencies come from the cache filled above.
+  for (const name of ['release.yml', 'ci.yml']) {
+    const direct = read(name).split('\n').filter(l => /apt-get (update|install)/.test(l) && !/apt-get install -y "\.\/\$DEB"/.test(l));
+    assert.deepEqual(direct, [], name);
+  }
+});
