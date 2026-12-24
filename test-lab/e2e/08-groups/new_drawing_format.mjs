@@ -24,6 +24,7 @@ export default {
       };
       const dimensions = async () => (await getActiveDoc(page)).entities.filter((e) => e.type === 'dimension');
       const drawDimensionWithMouse = async () => {
+        const before = (await dimensions()).length;
         await clickRibbonTab(page, 'Home');
         await clickRibbonTool(page, /^Dim$/i);
         await clickWorld(0, 0);
@@ -31,8 +32,8 @@ export default {
         await clickWorld(30, -12);
         await page.keyboard.press('Escape');
         const dims = await dimensions();
-        assert(dims.length === 1, `Expected one dimension after three clicks, found ${dims.length}`);
-        return dims[0];
+        assert(dims.length === before + 1, `Expected one more dimension after three clicks, found ${dims.length - before}`);
+        return dims[dims.length - 1];
       };
       const saveWith = async (trigger) => {
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), trigger()]);
@@ -41,6 +42,12 @@ export default {
         await download.saveAs(file);
         const verified = page.getByTestId('file-notice-download-verified');
         if (await verified.isVisible().catch(() => false)) await verified.click();
+        // A lossless DWG Save As takes over the tab, so it asks whether the download finished; it did.
+        const dialog = page.getByTestId('confirm-dialog');
+        await dialog.waitFor({ timeout: 1500 }).catch(() => {});
+        if (/Did the download finish\?/.test(await dialog.innerText({ timeout: 200 }).catch(() => ''))) {
+          await page.getByTestId('confirm-dialog-confirm').click();
+        }
         return { name, file };
       };
       const ctrlS = () => page.getByTestId('cli-input').press('Control+s');
@@ -105,8 +112,11 @@ export default {
 
       await recordStep('Opened DWG keeps its dimensions', 'Open file > Dim > Ctrl+S > reopen', 'DWG round trip', async () => {
         const dwgFile = path.join(tmp, 'Bracket.dwg');
+        const tabsOpen = await page.locator('.doc-tab').count();
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFile);
-        await page.locator('.doc-tab.active[title^="Bracket.dwg"]').waitFor({ timeout: 15000 });
+        // Save As already named a tab Bracket.dwg, so wait for the newly opened tab itself.
+        await page.waitForFunction((n) => document.querySelectorAll('.doc-tab').length === n + 1 &&
+          (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('Bracket.dwg'), tabsOpen, { timeout: 15000 });
         const opened = await dimensions();
         assert(opened.length === 1 && opened[0].dimType === 'linear', `The DWG must open with its linear dimension, found ${JSON.stringify(opened.map(d => d.dimType))}`);
         await drawDimensionWithMouse();
