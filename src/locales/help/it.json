@@ -446,8 +446,7 @@
       ],
       "tips": [
         "Le copie devono corrispondere esattamente: stesse linee, polilinee, archi, cerchi, ellissi e punti con stesse dimensioni, layer, colore e tipo di linea. Le copie specchiate o scalate non vengono convertite. Testi, tratteggi, quote e blocchi non possono ancora essere confrontati.",
-        "Gli oggetti nascosti, quelli su layer bloccati e quelli usati da vincoli, quote associative, tratteggi o serie non vengono modificati.",
-        "Simile a Smart Blocks: Search and Convert di AutoCAD, ma senza IA: Desk2D confronta direttamente la geometria."
+        "Gli oggetti nascosti, quelli su layer bloccati e quelli usati da vincoli, quote associative, tratteggi o serie non vengono modificati."
       ]
     },
     "symbol-library-domain-tools": {

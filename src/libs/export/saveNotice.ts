@@ -415,7 +415,7 @@ const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT
 
 /**
  * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
- * (director, 24/12): the new DWG has what Desk2D shows, some AutoCAD data is not included, and the original is
+ * (director, 24/12): the new DWG has what Desk2D shows, some data from the original file is not included, and the original is
  * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
  * objects, and tables that became lines and text.
  */

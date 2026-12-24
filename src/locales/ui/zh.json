@@ -3121,7 +3121,7 @@
   "annotativeLoss.log.many": "{n} 个对象的“注释性”设置未保存（大小不变）",
   "wires.removedWithSymbol.one": "已删除 1 条导线，因为其端点处的符号已被删除或替换（例如通过“创建块”或“分解”）。撤销可将其恢复。",
   "wires.removedWithSymbol.many": "已删除 {n} 条导线，因为其端点处的符号已被删除或替换（例如通过“创建块”或“分解”）。撤销可将其恢复。",
-  "dwgForeign.intro": "新的 DWG 包含您在 Desk2D 中看到的内容。部分 AutoCAD 数据不包括在内，例如编组、命名视图和样式。",
+  "dwgForeign.intro": "新的 DWG 包含您在 Desk2D 中看到的内容。原始文件中的部分数据不包括在内，例如编组、命名视图和样式。",
   "dwgForeign.leftOut": "打开原始文件时省略：{list}。",
   "dwgForeign.image.one": "1 个图像",
   "dwgForeign.image.many": "{n} 个图像",

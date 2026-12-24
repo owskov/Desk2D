@@ -3158,7 +3158,7 @@
   "annotativeLoss.log.many": "Nie zapisano ustawienia Opisowy (liczba obiektów: {n}; rozmiar bez zmian)",
   "wires.removedWithSymbol.one": "Usunięto 1 przewód, ponieważ symbol na jego końcu został usunięty lub zastąpiony (np. przez Utwórz blok lub Rozbij). Cofnij przywraca go.",
   "wires.removedWithSymbol.many": "Usunięto przewody (liczba: {n}), ponieważ symbol na ich końcu został usunięty lub zastąpiony (np. przez Utwórz blok lub Rozbij). Cofnij przywraca je.",
-  "dwgForeign.intro": "Nowy plik DWG zawiera to, co widzisz w Desk2D. Niektóre dane AutoCAD nie są uwzględnione, np. grupy, nazwane widoki i style.",
+  "dwgForeign.intro": "Nowy plik DWG zawiera to, co widzisz w Desk2D. Niektóre dane z oryginalnego pliku nie są uwzględnione, np. grupy, nazwane widoki i style.",
   "dwgForeign.leftOut": "Pominięte przy otwieraniu oryginału: {list}.",
   "dwgForeign.image.one": "1 obraz",
   "dwgForeign.image.many": "obrazy: {n}",

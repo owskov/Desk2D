@@ -3121,7 +3121,7 @@
   "annotativeLoss.log.many": "{n} nesnenin Açıklayıcı ayarı korunmadı (boyutları aynı kalır)",
   "wires.removedWithSymbol.one": "Ucundaki sembol silindiği veya değiştirildiği için 1 kablo kaldırıldı (örneğin Blok oluştur veya Parçala ile). Geri al onu geri getirir.",
   "wires.removedWithSymbol.many": "Ucundaki sembol silindiği veya değiştirildiği için {n} kablo kaldırıldı (örneğin Blok oluştur veya Parçala ile). Geri al onları geri getirir.",
-  "dwgForeign.intro": "Yeni DWG, Desk2D'de gördüklerinizi içerir. Gruplar, adlandırılmış görünümler ve stiller gibi bazı AutoCAD verileri dahil değildir.",
+  "dwgForeign.intro": "Yeni DWG, Desk2D'de gördüklerinizi içerir. Gruplar, adlandırılmış görünümler ve stiller gibi orijinal dosyadaki bazı veriler dahil değildir.",
   "dwgForeign.leftOut": "Orijinal açılırken atlananlar: {list}.",
   "dwgForeign.image.one": "1 resim",
   "dwgForeign.image.many": "{n} resim",

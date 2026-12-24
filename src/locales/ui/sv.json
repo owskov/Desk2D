@@ -3158,7 +3158,7 @@
   "annotativeLoss.log.many": "Inställningen Annotativ sparades inte för {n} objekt (storleken är oförändrad)",
   "wires.removedWithSymbol.one": "1 ledning togs bort eftersom symbolen i dess ände raderades eller ersattes (till exempel med Skapa block eller Explodera). Ångra tar tillbaka den.",
   "wires.removedWithSymbol.many": "{n} ledningar togs bort eftersom symbolen i deras ände raderades eller ersattes (till exempel med Skapa block eller Explodera). Ångra tar tillbaka dem.",
-  "dwgForeign.intro": "Den nya DWG-filen har det du ser i Desk2D. Viss AutoCAD-data kommer inte med, till exempel grupper, namngivna vyer och stilar.",
+  "dwgForeign.intro": "Den nya DWG-filen har det du ser i Desk2D. Viss data från originalfilen kommer inte med, till exempel grupper, namngivna vyer och stilar.",
   "dwgForeign.leftOut": "Utelämnat när originalet öppnades: {list}.",
   "dwgForeign.image.one": "1 bild",
   "dwgForeign.image.many": "{n} bilder",

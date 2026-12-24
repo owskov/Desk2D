@@ -2574,7 +2574,7 @@
   "annotativeLoss.log.many": "Indstillingen Annotativ er ikke gemt for {n} objekter (størrelsen er uændret)",
   "wires.removedWithSymbol.one": "1 ledning er fjernet, fordi symbolet i dens ende blev slettet eller erstattet (fx med Opret blok eller Opløs). Fortryd henter den tilbage.",
   "wires.removedWithSymbol.many": "{n} ledninger er fjernet, fordi symbolet i deres ende blev slettet eller erstattet (fx med Opret blok eller Opløs). Fortryd henter dem tilbage.",
-  "dwgForeign.intro": "Den nye DWG har det, du ser i Desk2D. Nogle AutoCAD-data kommer ikke med, fx grupper, navngivne visninger og stilarter.",
+  "dwgForeign.intro": "Den nye DWG har det, du ser i Desk2D. Nogle data fra den oprindelige fil kommer ikke med, fx grupper, navngivne visninger og stilarter.",
   "dwgForeign.leftOut": "Udeladt, da originalen blev åbnet: {list}.",
   "dwgForeign.image.one": "1 billede",
   "dwgForeign.image.many": "{n} billeder",

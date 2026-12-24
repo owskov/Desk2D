@@ -3158,7 +3158,7 @@
   "annotativeLoss.log.many": "Annotative setting not kept for {n} objects (their size stays as it is)",
   "wires.removedWithSymbol.one": "1 wire was removed because the symbol at its end was deleted or replaced (for example by Create Block or Explode). Undo brings it back.",
   "wires.removedWithSymbol.many": "{n} wires were removed because the symbol at their end was deleted or replaced (for example by Create Block or Explode). Undo brings them back.",
-  "dwgForeign.intro": "The new DWG has what you see in Desk2D. Some AutoCAD data is not included, such as groups, named views and styles.",
+  "dwgForeign.intro": "The new DWG has what you see in Desk2D. Some data from the original file is not included, such as groups, named views and styles.",
   "dwgForeign.leftOut": "Left out when the original was opened: {list}.",
   "dwgForeign.image.one": "1 image",
   "dwgForeign.image.many": "{n} images",
