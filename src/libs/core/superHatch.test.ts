@@ -26,6 +26,7 @@ import {
   pointInLoops,
   resetFillAreaHoverCache,
 } from './fillArea';
+import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
 
 function rectLoop(x: number, y: number, w: number, h: number): Point2D[] {
   return [
@@ -213,6 +214,18 @@ const cutOpts = {
   pattern: 'grid' as const, angleDeg: 0, edge: 'cut' as const, align: 'corner' as const,
 };
 
+/** A square plate drawn as a closed polyline with a k x k grid of separate circle holes (the original case k = 30). */
+function circleHolePlate(k: number): CadEntity[] {
+  const d = createBlankDocument('p');
+  const ents: CadEntity[] = [{ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 20 * k + 10, 20 * k + 10) } as CadEntity];
+  for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) {
+    ents.push({ ...makeBaseProps(d), type: 'circle', center: { x: 15 + i * 20, y: 15 + j * 20 }, radius: 4 } as CadEntity);
+  }
+  return ents;
+}
+/** Plate side for a number of holes (225 -> 15, 900 -> 30). */
+const plateSide = (holes: number) => Math.round(Math.sqrt(holes));
+
 /** Every placed item, after clipping, stays inside the area (outer minus holes). */
 function expectInside(doc: CadDocument, inserts: ReturnType<typeof computeSuperHatch>['inserts'], loops: Point2D[][]) {
   for (const ins of inserts) {
@@ -354,16 +367,18 @@ describe('fill selected shapes = the dialog count', () => {
   });
 
   it('core HATCH area detection on a plate with 900 holes stays fast', () => {
-    const d = createBlankDocument('p');
-    const ents: CadEntity[] = [{ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 610, 610) } as CadEntity];
-    for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) {
-      ents.push({ ...makeBaseProps(d), type: 'circle', center: { x: 15 + i * 20, y: 15 + j * 20 }, radius: 4 } as CadEntity);
-    }
-    const doc = { ...d, entities: ents };
-    const t = performance.now();
-    const res = detectFillArea(doc, { x: 2, y: 2 });
+    const base = createBlankDocument('p');
+    const res = detectFillArea({ ...base, entities: circleHolePlate(30) }, { x: 2, y: 2 });
     expect(res.loops).toHaveLength(901);
-    expect(performance.now() - t).toBeLessThan(2500); // generous ceiling for shared CI runners while still catching O(n^2) regressions
+    // Growth in the holes (225 -> 900), timed in interleaved pairs, so a busy PC cannot fail it; an O(n^2) hole
+    // test (every hole against every other) gives about 16 and fails the default limit of 8.
+    expectGrowth({
+      label: 'HATCH area detection on a plate with n circle holes',
+      sizes: [225, 900],
+      prepare: (holes) => ({ ...base, entities: circleHolePlate(plateSide(holes)) }),
+      measure: (doc) => detectFillArea(doc, { x: 2, y: 2 }),
+      check: (r, holes) => expect(r.loops).toHaveLength(holes + 1),
+    });
   });
 
   it('existing hatches in the selection are ignored', () => {
@@ -512,13 +527,22 @@ describe('council round 2 regressions', () => {
   });
 
   it('many holes stay fast (12 holes, 4800 cells)', () => {
-    const doc = docWithBlocks(tileBlock('T', 5, 5));
     const loops = [rectLoop(0, 0, 400, 300)];
     for (let i = 0; i < 12; i++) loops.push(circleLoop(40 + (i % 4) * 100, 60 + Math.floor(i / 4) * 90, 20).reverse());
-    const t = performance.now();
-    const res = computeSuperHatch(doc, loops, { items: ['T'], ...cutOpts });
+    const res = computeSuperHatch(docWithBlocks(tileBlock('T', 5, 5)), loops, { items: ['T'], ...cutOpts });
     expect(res.stats.total).toBeGreaterThan(4000);
-    expect(performance.now() - t).toBeLessThan(1000);
+    // Growth in the cells (10 mm tiles: 1,200 cells; 5 mm tiles: 4,800 cells) with the same 12 holes, timed in
+    // interleaved pairs; a per-cell test against every other cell would grow with the square and fail. The 12 holes
+    // cost the same at both sizes, so 4x the cells gives only about 2.3-3.4; the limit is 4^1.25 (about 5.7), between
+    // that and the 9 or more a quadratic regression gives.
+    expectGrowth({
+      label: 'SuperHatch with 12 holes and n cells',
+      sizes: [1200, 4800],
+      prepare: (cells) => docWithBlocks(tileBlock('T', cells === 4800 ? 5 : 10, cells === 4800 ? 5 : 10)),
+      measure: (doc) => computeSuperHatch(doc, loops, { items: ['T'], ...cutOpts }),
+      check: (r, cells) => expect(r.stats.total).toBeGreaterThan(cells * 0.85),
+      maxRatio: 4 ** 1.25,
+    });
   });
 });
 
@@ -628,17 +652,36 @@ describe('council round 4 regressions', () => {
 
   it('hover is skipped before tracing on dense crossing grids (the click still works)', () => {
     const doc0 = createBlankDocument('g');
-    const ents: CadEntity[] = [];
-    for (let i = 0; i < 200; i++) {
-      ents.push({ ...makeBaseProps(doc0), type: 'line', p1: { x: 0, y: i * 10 }, p2: { x: 2000, y: i * 10 } } as CadEntity);
-      ents.push({ ...makeBaseProps(doc0), type: 'line', p1: { x: i * 10, y: 0 }, p2: { x: i * 10, y: 2000 } } as CadEntity);
-    }
-    const doc = { ...doc0, entities: ents };
+    // An m x m grid of 10 mm cells drawn as 2m crossing lines (the original case had m = 200)
+    const grid = (m: number) => {
+      const ents: CadEntity[] = [];
+      for (let i = 0; i < m; i++) {
+        ents.push({ ...makeBaseProps(doc0), type: 'line', p1: { x: 0, y: i * 10 }, p2: { x: m * 10, y: i * 10 } } as CadEntity);
+        ents.push({ ...makeBaseProps(doc0), type: 'line', p1: { x: i * 10, y: 0 }, p2: { x: i * 10, y: m * 10 } } as CadEntity);
+      }
+      return { ...doc0, entities: ents };
+    };
+    const doc = grid(200);
     resetFillAreaHoverCache();
-    const t = performance.now();
+    expect(boundaryCrossingEstimate(doc)).toBeGreaterThan(12000);
     expect(hoverFillArea(doc, { x: 15, y: 15 })).toBeNull();
-    expect(performance.now() - t).toBeLessThan(40);
     expect(detectFillArea(doc, { x: 15, y: 15 }).loops).not.toBeNull();
+    // Skipping happens before tracing, so on the same grid the hover costs a small fraction of the click, which traces.
+    // Both are timed in interleaved pairs under the same load; without the skip the hover would trace and cost about
+    // as much as the click (ratio near 1).
+    expectCheaperThan({
+      label: 'dense-grid hover skip vs click on a 120 x 120 grid (14,400 crossings)',
+      cheap: {
+        name: 'hover',
+        prepare: () => {
+          resetFillAreaHoverCache();
+          return grid(120);
+        },
+        measure: (d) => hoverFillArea(d, { x: 15, y: 15 }),
+      },
+      costly: { name: 'click', prepare: () => grid(120), measure: (d) => detectFillArea(d, { x: 15, y: 15 }) },
+      maxRatio: 0.2,
+    });
   });
 });
 
@@ -699,17 +742,25 @@ describe('council round 6: grouping order and speed', () => {
   });
 
   it('a selected plate with 900 selected holes is grouped and counted quickly (dialog stays responsive)', () => {
-    const d = createBlankDocument('p');
-    const ents: CadEntity[] = [{ ...makeBaseProps(d), type: 'polyline', closed: true, vertices: rectLoop(0, 0, 610, 610) } as CadEntity];
-    for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) {
-      ents.push({ ...makeBaseProps(d), type: 'circle', center: { x: 15 + i * 20, y: 15 + j * 20 }, radius: 4 } as CadEntity);
-    }
-    const t = performance.now();
-    const areas = groupSelectedFillAreas(ents);
-    const holes = countSelectedHoles(ents, areas);
-    expect(areas).toHaveLength(1);
-    expect(holes).toBe(900);
-    expect(performance.now() - t).toBeLessThan(2000); // ~150 ms locally (~650 ms on busy 2-core CI runners); count alone took ~84 s before
+    const groupAndCount = (ents: CadEntity[]) => {
+      const areas = groupSelectedFillAreas(ents);
+      return { areas, holes: countSelectedHoles(ents, areas) };
+    };
+    const r = groupAndCount(circleHolePlate(30));
+    expect(r.areas).toHaveLength(1);
+    expect(r.holes).toBe(900);
+    // The count alone once took about 84 s on this plate. Growth in the holes (225 -> 900), timed in interleaved
+    // pairs. Measured 24/12: grouping and counting separate circle holes both grow with the square of the holes
+    // today (ratio 11-15 for 4x the holes; about 220 + 30 ms at 900 holes, reported as a product finding). The
+    // limit is therefore 4^2.5 (32), between quadratic and cubic: a regression to cubic fails.
+    expectGrowth({
+      label: 'grouping and counting a plate with n selected circle holes',
+      sizes: [225, 900],
+      prepare: (holes) => circleHolePlate(plateSide(holes)),
+      measure: groupAndCount,
+      check: (g, holes) => expect(g.holes).toBe(holes),
+      maxRatio: 4 ** 2.5,
+    });
   });
 });
 
@@ -739,23 +790,41 @@ describe('council round 7 (Sol): seams, partial region overlap, regions with man
   });
 
   it('first hover and grouping over one region with 900 existing holes stay fast', () => {
-    const holes: Point2D[][] = [];
-    for (let i = 0; i < 30; i++) for (let j = 0; j < 30; j++) holes.push(circleLoop(15 + i * 20, 15 + j * 20, 4, 24).reverse());
-    const reg = region('plate', [rectLoop(0, 0, 610, 610), ...holes]);
-    const doc = { ...d0, entities: [reg] };
+    // A plate region with a k x k grid of small round holes (the original case had k = 30)
+    const holePlate = (k: number) => {
+      const holes: Point2D[][] = [];
+      for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) holes.push(circleLoop(15 + i * 20, 15 + j * 20, 4, 24).reverse());
+      return region('plate', [rectLoop(0, 0, 20 * k + 10, 20 * k + 10), ...holes]);
+    };
+    const reg = holePlate(30);
     resetFillAreaHoverCache();
-    let t = performance.now();
-    const hover = hoverFillArea(doc, { x: 2, y: 2 });
-    const hoverMs = performance.now() - t;
-    expect(hover).toHaveLength(901);
-    t = performance.now();
+    expect(hoverFillArea({ ...d0, entities: [reg] }, { x: 2, y: 2 })).toHaveLength(901);
     const areas = groupSelectedFillAreas([reg]);
-    const groupMs = performance.now() - t;
     expect(areas).toHaveLength(1);
     expect(areas[0]).toHaveLength(901);
-    console.log(`900-hole region: hover ${hoverMs.toFixed(0)} ms, group ${groupMs.toFixed(0)} ms`);
-    expect(hoverMs).toBeLessThan(400);
-    expect(groupMs).toBeLessThan(250);
+    // Sizes are holes (15 x 15 and 30 x 30). Measured 24/12: both already carry a small term in the square of the
+    // holes (t ~ a*n + b*n^2, ratio 9-11 for 4x the holes), so the limit is the square itself (16): anything that
+    // grows faster than every hole against every other hole fails.
+    const side = (holes: number) => Math.round(Math.sqrt(holes));
+    expectGrowth({
+      label: 'first hover over a region with many holes',
+      sizes: [225, 900],
+      prepare: (holes) => {
+        resetFillAreaHoverCache();
+        return { ...d0, entities: [holePlate(side(holes))] };
+      },
+      measure: (doc) => hoverFillArea(doc, { x: 2, y: 2 }),
+      check: (loops, holes) => expect(loops).toHaveLength(holes + 1),
+      maxRatio: 16,
+    });
+    expectGrowth({
+      label: 'grouping a region with many holes',
+      sizes: [225, 900],
+      prepare: (holes) => [holePlate(side(holes))],
+      measure: (regs) => groupSelectedFillAreas(regs),
+      check: (groups, holes) => expect(groups[0]).toHaveLength(holes + 1),
+      maxRatio: 16,
+    });
   });
 });
 
@@ -908,19 +977,31 @@ describe('council round 10 (Sol): crossings through vertices, straddling sibling
   });
 
   it('first hover and click over one region with a 6000-vertex outline stay fast', () => {
-    const outline = circleLoop(0, 0, 1000, 6000);
-    const reg = { ...makeBaseProps(d0), id: 'big', type: 'region', loops: [outline] } as CadEntity;
-    const doc = { ...d0, entities: [reg] };
+    const bigRegion = (vertices: number) => ({ ...d0, entities: [{ ...makeBaseProps(d0), id: 'big', type: 'region', loops: [circleLoop(0, 0, 1000, vertices)] } as CadEntity] });
+    const doc = bigRegion(6000);
     resetFillAreaHoverCache();
-    let t = performance.now();
     expect(hoverFillArea(doc, { x: 1, y: 1 })).not.toBeNull();
-    const hoverMs = performance.now() - t;
-    t = performance.now();
     expect(detectFillArea(doc, { x: 2, y: 2 }).loops).not.toBeNull();
-    const clickMs = performance.now() - t;
-    console.log(`6000-vertex region: hover ${hoverMs.toFixed(0)} ms, click ${clickMs.toFixed(0)} ms`);
-    expect(hoverMs).toBeLessThan(250);
-    expect(clickMs).toBeLessThan(250);
+    // Growth in the outline, timed in interleaved pairs, for the first hover (cold cache) and the click. At 6,000
+    // vertices the fixed cost still dominates (4x the vertices gave about 1), so the sizes are 6,000 -> 24,000,
+    // where the per-vertex work shows; a pass over every vertex pair would grow with the square and fail.
+    expectGrowth({
+      label: 'first hover over a region with an n-vertex outline',
+      sizes: [6000, 24000],
+      prepare: (n) => {
+        resetFillAreaHoverCache();
+        return bigRegion(n);
+      },
+      measure: (d) => hoverFillArea(d, { x: 1, y: 1 }),
+      check: (loops) => expect(loops).not.toBeNull(),
+    });
+    expectGrowth({
+      label: 'click in a region with an n-vertex outline',
+      sizes: [6000, 24000],
+      prepare: bigRegion,
+      measure: (d) => detectFillArea(d, { x: 2, y: 2 }),
+      check: (r) => expect(r.loops).not.toBeNull(),
+    });
   });
 });
 
