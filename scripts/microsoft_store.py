@@ -110,18 +110,26 @@ def verified_release(event, repo, main_sha, version):
     sha = run["head_sha"]
     tag = release_tag({"workflow_run": run}, repo, sha, version)
     if sha != main_sha:
-        # The first Store handoff was repaired after beta.16 had already shipped.
-        # Allow only that exact release and a single automation-only child commit.
-        require(tag == "v1.0.0-beta.16" and sha == "354062a8c6f8c1ebb4d4cf2b6a86f1eec8600dd7",
+        # Main may be exactly one child ahead of the release, when that child changes only
+        # automation that runs after the build (beta.37 got a CI fix on top of its tag).
+        child = github("commits/" + main_sha)
+        files = child.get("files") or []
+        require([p["sha"] for p in child.get("parents", [])] == [sha] and files
+                and all(f["status"] in ("modified", "added") and automation_only(f["filename"]) for f in files),
                 "Release must match main")
-        repair = github("commits/" + main_sha)
-        allowed = {".github/workflows/release.yml", ".github/workflows/microsoft-store.yml",
-                   "scripts/microsoft_store.py", "scripts/test_microsoft_store.py",
-                   "docs/VERSIONING_AND_RELEASES.md"}
-        require([p["sha"] for p in repair["parents"]] == [sha] and repair["files"]
-                and all(f["status"] == "modified" and f["filename"] in allowed for f in repair["files"]),
-                "Unexpected changes after the release")
     return tag, sha
+
+
+# Scripts that run only in workflows after the release build. Build and packaging scripts
+# are not here: a fix to them means the released package itself needs a new release.
+RELEASE_AUTOMATION = {"scripts/microsoft_store.py", "scripts/test_microsoft_store.py",
+                      "scripts/store_report.py", "scripts/test_store_report.py",
+                      "scripts/ci-runner-diagnostics.mjs", "scripts/ci-runner-diagnostics.test.mjs",
+                      "scripts/check-ci-profiles.mjs", "scripts/check-ci-profiles.test.mjs"}
+
+
+def automation_only(path):
+    return path.startswith(".github/") or path in RELEASE_AUTOMATION
 
 
 def verify_package(data, version):

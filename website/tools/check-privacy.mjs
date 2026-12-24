@@ -10,11 +10,14 @@
 //
 //   npm run serve            (in another terminal)  ->  npm run check:privacy [-- http://127.0.0.1:8788]
 // Set CHROME_PATH to use a specific Chromium-based browser.
+// The browser runs with its own new, empty profile and the normal sandbox. Its DevTools endpoint is read from
+// <profile>/DevToolsActivePort (stderr as fallback), and afterwards every process using that profile is stopped.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { processesUsingProfile, stopPids, waitForDevToolsEndpoint } from './devtools-endpoint.mjs';
 import { INTRO_LANGUAGES } from './intro-languages.mjs';
 
 if (typeof WebSocket === 'undefined') {
@@ -46,15 +49,39 @@ const browser = spawn(browserPath, [
   '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--window-size=1440,900', 'about:blank',
 ], { stdio: ['ignore', 'ignore', 'pipe'] });
 
-const wsUrl = await new Promise((resolve, reject) => {
-  let buf = '';
-  const t = setTimeout(() => reject(new Error('browser did not start')), 20000);
-  browser.stderr.on('data', (d) => {
-    buf += d;
-    const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf);
-    if (m) { clearTimeout(t); resolve(m[1]); }
-  });
-});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+console.log(`  started ${browserPath} as PID ${browser.pid} (own empty profile, normal sandbox)`);
+
+// Stops only the browser this check started. Browser.close is sent first (by the caller); then every process
+// that still uses this check's own profile directory is stopped by PID, and the result is printed.
+const stopBrowser = async (graceMs = 5000) => {
+  let left = processesUsingProfile(profile);
+  for (let waited = 0; left?.length && waited < graceMs; waited += 250) {
+    await sleep(250);
+    left = processesUsingProfile(profile);
+  }
+  if (left?.length) {
+    console.log(`  browser still running after Browser.close (PIDs ${left.join(', ')}) — stopping those PIDs`);
+    stopPids(left);
+    await sleep(500);
+    left = processesUsingProfile(profile);
+  }
+  const gone = Array.isArray(left) && left.length === 0;
+  console.log(`  browser ${gone ? 'stopped: no process uses the check profile any more' : `NOT confirmed stopped (${left ? `PIDs ${left.join(', ')}` : 'process list unavailable'})`}`);
+  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* temp dir */ }
+  return gone;
+};
+
+let wsUrl;
+try {
+  const endpoint = await waitForDevToolsEndpoint({ profile, child: browser, timeoutMs: 30000 });
+  wsUrl = endpoint.url;
+  console.log(`  DevTools endpoint from ${endpoint.source}`);
+} catch (err) {
+  console.error(`✖ The browser did not start: ${err.message}`);
+  await stopBrowser(0);
+  process.exit(2);
+}
 
 const ws = new WebSocket(wsUrl);
 await new Promise((r) => ws.addEventListener('open', r, { once: true }));
@@ -74,7 +101,6 @@ const send = (method, params = {}, sessionId) => new Promise((resolve, reject) =
   pending.set(id, { resolve, reject });
   ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
 });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
 const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -348,10 +374,9 @@ try {
 } catch (err) {
   report('Check ran to completion', false, err.message);
 } finally {
-  try { await send('Browser.close'); } catch { /* already gone */ }
+  try { await Promise.race([send('Browser.close'), sleep(3000)]); } catch { /* already gone */ }
   ws.close();
-  await sleep(300);
-  try { fs.rmSync(profile, { recursive: true, force: true }); } catch { /* temp dir */ }
+  if (!(await stopBrowser())) report('Browser stopped after the check', false, 'a process still uses the check profile');
 }
 
 if (failures.length) {
