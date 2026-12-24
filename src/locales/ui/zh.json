@@ -8954,5 +8954,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "没有可约束的对象：请先绘制直线、圆弧或圆。",
   "cmdLabel::Toggle Grid Snap": "切换栅格捕捉",
   "cmdDesc::Toggle snap to grid (F9)": "开关栅格捕捉 (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "请用 ELLIPSE 绘制：指定中心，并为半径为 r 的圆输入半轴 r × 1.2247 和 r × 0.7071。"
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "请用 ELLIPSE 绘制：指定中心，并为半径为 r 的圆输入半轴 r × 1.2247 和 r × 0.7071。",
+  "option::Done · Replace originals": "完成 · 替换原对象",
+  "option::Done · Add result": "完成 · 添加结果",
+  "option::Keep originals: On": "保留原对象：开",
+  "option::Keep originals: Off": "保留原对象：关"
 }

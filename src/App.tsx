@@ -10,7 +10,7 @@ import { FileOpenNotice, closedOpenNoticeText, unsupportedOpenLog, type Unsuppor
 import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
-import { isEarlierBuiltinWord, unavailableCommandLines } from '@core/commandWords';
+import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
@@ -7245,7 +7245,9 @@ export const App: React.FC = () => {
         // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
         const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
         // A word for something Desk2D does not have: say so and name the closest thing that does the same.
-        const unavailable = shortcutTarget ? null : unavailableCommandLines(rawCmd);
+        // Never for the user's own word followed by more text ("DIMOBLIQUE 30" with a shortcut or c:DIMOBLIQUE).
+        const ownWord = fromCli && isOwnCommandWord(rawCmd, effectiveAliases, (k) => !!lookupLisp(k));
+        const unavailable = shortcutTarget || ownWord ? null : unavailableCommandLines(rawCmd);
         appendLogs([
           `> ${upper}`,
           ...(shortcutTarget

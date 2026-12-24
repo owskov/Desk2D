@@ -3,13 +3,14 @@ import { buildCommandAliasMap, COMMAND_CATALOG, resolveCommandName } from './com
 import { isCommandVisibleInUi } from './featureRegistry';
 import {
   isEarlierBuiltinWord,
+  isOwnCommandWord,
   LATER_ALIASES,
   UNAVAILABLE_COMMAND_WORDS,
   UNAVAILABLE_TEXT,
   unavailableCommandHint,
   unavailableCommandLines,
 } from './commandWords';
-import { commandHistoryLine } from './commandDisplay';
+import { commandChoiceLabel, commandHistoryLine } from './commandDisplay';
 import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, type AppLanguage } from './i18n';
 import { createBlankDocument } from './index';
 import { applyDraftingToggle, handleCommandInput, startCommand } from '../../engine/commandRunner';
@@ -84,6 +85,33 @@ describe('command words CAD users type', () => {
     expect(unavailableCommandHint('  _ddedit  ')).toBe(UNAVAILABLE_TEXT.textEdit);
     expect(unavailableCommandLines('isocircle')).toEqual(['ISOCIRCLE is not available in Desk2D.', UNAVAILABLE_TEXT.isocircleWord]);
     expect(UNAVAILABLE_TEXT.isocircleWord).toContain('ELLIPSE');
+  });
+
+  it("never answers the user's own word with a hint, also with more text after it (user test round 2)", () => {
+    const noLisp = () => false;
+    expect(isOwnCommandWord('dimoblique 30', { DIMOBLIQUE: 'DIMALIGNED' }, noLisp)).toBe(true);
+    expect(isOwnCommandWord('_dimoblique 30', { DIMOBLIQUE: 'DIMALIGNED' }, noLisp)).toBe(true);
+    expect(isOwnCommandWord('dimedit 5', undefined, (k) => k === 'DIMEDIT')).toBe(true);
+    expect(isOwnCommandWord('dimoblique 30', { COLOR: 'LINE' }, noLisp)).toBe(false);
+    expect(isOwnCommandWord('', { '': 'LINE' }, noLisp)).toBe(false);
+    // The message names the word without the _ . ' - prefixes.
+    expect(unavailableCommandLines("_ddedit x")?.[0]).toBe('DDEDIT is not available in Desk2D.');
+    expect(unavailableCommandLines("'_.colour")?.[0]).toBe('COLOUR is not available in Desk2D.');
+  });
+
+  it('shows the UNION, SUBTRACT and INTERSECT buttons in every language (user test round 2)', () => {
+    const doc = createBlankDocument();
+    for (const cmd of ['UNION', 'SUBTRACT', 'INTERSECT']) {
+      const start = startCommand(cmd, doc, new Set());
+      const labels = (start.nextState?.options ?? []).map((o) => o.label);
+      expect(labels, cmd).toEqual(['Done · Replace originals', 'Keep originals: Off']);
+      const kept = handleCommandInput(start.nextState!, 'KEEP', doc, null, 1);
+      const all = [...(start.nextState?.options ?? []), ...(kept.nextState?.options ?? [])];
+      expect(all.map((o) => o.label), cmd).toContain('Keep originals: On');
+      for (const lang of OTHER_LANGS) {
+        for (const opt of all) expect(commandChoiceLabel(opt, cmd, lang), `${lang} ${cmd} ${opt.label}`).not.toBe(opt.label);
+      }
+    }
   });
 
   it('describes what the app really does (user test round 1)', () => {

@@ -8953,5 +8953,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "Kısıtlanacak bir şey yok: önce çizgi, yay veya daire çizin.",
   "cmdLabel::Toggle Grid Snap": "Izgaraya kenetle",
   "cmdDesc::Toggle snap to grid (F9)": "Izgaraya kenetlemeyi aç/kapat (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "ELLIPSE ile çizin: merkezi seçin ve yarıçapı r olan bir daire için yarı eksenleri r × 1,2247 ve r × 0,7071 olarak girin."
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "ELLIPSE ile çizin: merkezi seçin ve yarıçapı r olan bir daire için yarı eksenleri r × 1,2247 ve r × 0,7071 olarak girin.",
+  "option::Done · Replace originals": "Bitti · Orijinalleri değiştir",
+  "option::Done · Add result": "Bitti · Sonucu ekle",
+  "option::Keep originals: On": "Orijinalleri koru: Açık",
+  "option::Keep originals: Off": "Orijinalleri koru: Kapalı"
 }

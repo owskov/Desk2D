@@ -8905,5 +8905,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "Niente da vincolare: disegna prima linee, archi o cerchi.",
   "cmdLabel::Toggle Grid Snap": "Snap alla griglia",
   "cmdDesc::Toggle snap to grid (F9)": "Attiva/disattiva lo snap alla griglia (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Disegnalo con ELLIPSE: scegli il centro e indica i semiassi r × 1,2247 e r × 0,7071 per un cerchio di raggio r."
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Disegnalo con ELLIPSE: scegli il centro e indica i semiassi r × 1,2247 e r × 0,7071 per un cerchio di raggio r.",
+  "option::Done · Replace originals": "Fatto · Sostituisci originali",
+  "option::Done · Add result": "Fatto · Aggiungi risultato",
+  "option::Keep originals: On": "Mantieni originali: Attivo",
+  "option::Keep originals: Off": "Mantieni originali: Disattivo"
 }

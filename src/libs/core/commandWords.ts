@@ -75,10 +75,29 @@ function commandWord(word: string): string {
   return word.trim().split(/\s+/)[0].toUpperCase();
 }
 
+/** The command word without the `'`, `_`, `.` and `-` prefixes. */
+function commandKey(word: string): string {
+  return commandWord(word).replace(/^'+/, '').replace(/^[_.-]+/, '');
+}
+
+/**
+ * True when the first word is the user's own: a shortcut or a loaded LISP command. Such a word never gets an
+ * "is not available" hint, even with more text after it ("DIMOBLIQUE 30" with the shortcut DIMOBLIQUE).
+ */
+export function isOwnCommandWord(
+  word: string,
+  userAliases: Readonly<Record<string, string>> | undefined,
+  hasLispCommand: (name: string) => boolean,
+): boolean {
+  const first = commandWord(word);
+  const key = commandKey(word);
+  if (!key) return false;
+  return !!(userAliases?.[first] || userAliases?.[key]) || hasLispCommand(key.replace(/^C:/, ''));
+}
+
 /** The closest thing for a word Desk2D does not have, or null. Prefixes like `_` and `.` are ignored. */
 export function unavailableCommandHint(word: string): string | null {
-  const key = commandWord(word).replace(/^'+/, '').replace(/^[_.-]+/, '');
-  const hint = HINT_BY_WORD[key];
+  const hint = HINT_BY_WORD[commandKey(word)];
   return hint ? UNAVAILABLE_TEXT[hint] : null;
 }
 
@@ -86,7 +105,7 @@ export function unavailableCommandHint(word: string): string | null {
 export function unavailableCommandLines(word: string): [string, string] | null {
   const hint = unavailableCommandHint(word);
   if (!hint) return null;
-  const name = commandWord(word);
+  const name = commandKey(word);
   return [UNAVAILABLE_TEXT.notAvailable.replace('{name}', name), hint];
 }
 

@@ -8905,5 +8905,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "Niets om te binden: teken eerst lijnen, bogen of cirkels.",
   "cmdLabel::Toggle Grid Snap": "Rastersnap aan/uit",
   "cmdDesc::Toggle snap to grid (F9)": "Uitlijnen op raster aan/uit (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Teken hem met ELLIPSE: kies het middelpunt en geef de halve assen r × 1,2247 en r × 0,7071 op voor een cirkel met straal r."
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Teken hem met ELLIPSE: kies het middelpunt en geef de halve assen r × 1,2247 en r × 0,7071 op voor een cirkel met straal r.",
+  "option::Done · Replace originals": "Klaar · Originelen vervangen",
+  "option::Done · Add result": "Klaar · Resultaat toevoegen",
+  "option::Keep originals: On": "Originelen behouden: Aan",
+  "option::Keep originals: Off": "Originelen behouden: Uit"
 }

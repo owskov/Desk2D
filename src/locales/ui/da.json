@@ -8945,5 +8945,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "Intet at binde: tegn først linjer, buer eller cirkler.",
   "cmdLabel::Toggle Grid Snap": "Snap til gitter",
   "cmdDesc::Toggle snap to grid (F9)": "Slå snap til gitter til/fra (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Tegn den med ELLIPSE: vælg centrum, og angiv halvakserne r × 1,2247 og r × 0,7071 for en cirkel med radius r."
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Tegn den med ELLIPSE: vælg centrum, og angiv halvakserne r × 1,2247 og r × 0,7071 for en cirkel med radius r.",
+  "option::Done · Replace originals": "Færdig · Erstat originaler",
+  "option::Done · Add result": "Færdig · Tilføj resultat",
+  "option::Keep originals: On": "Behold originaler: Til",
+  "option::Keep originals: Off": "Behold originaler: Fra"
 }

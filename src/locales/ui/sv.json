@@ -8905,5 +8905,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "Inget att binda: rita först linjer, bågar eller cirklar.",
   "cmdLabel::Toggle Grid Snap": "Snap mot rutnät",
   "cmdDesc::Toggle snap to grid (F9)": "Slå på/av snap mot rutnät (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Rita den med ELLIPSE: välj centrum och ange halvaxlarna r × 1,2247 och r × 0,7071 för en cirkel med radien r."
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Rita den med ELLIPSE: välj centrum och ange halvaxlarna r × 1,2247 och r × 0,7071 för en cirkel med radien r.",
+  "option::Done · Replace originals": "Klar · Ersätt original",
+  "option::Done · Add result": "Klar · Lägg till resultat",
+  "option::Keep originals: On": "Behåll original: På",
+  "option::Keep originals: Off": "Behåll original: Av"
 }

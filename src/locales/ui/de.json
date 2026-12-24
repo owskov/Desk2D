@@ -8905,5 +8905,9 @@
   "param::Nothing to constrain: draw lines, arcs or circles first.": "Nichts zu binden: Zeichnen Sie zuerst Linien, Bögen oder Kreise.",
   "cmdLabel::Toggle Grid Snap": "Rasterfang umschalten",
   "cmdDesc::Toggle snap to grid (F9)": "Fang am Raster ein-/ausschalten (F9)",
-  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Zeichnen Sie ihn mit ELLIPSE: Wählen Sie den Mittelpunkt und geben Sie die Halbachsen r × 1,2247 und r × 0,7071 für einen Kreis mit Radius r ein."
+  "Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.": "Zeichnen Sie ihn mit ELLIPSE: Wählen Sie den Mittelpunkt und geben Sie die Halbachsen r × 1,2247 und r × 0,7071 für einen Kreis mit Radius r ein.",
+  "option::Done · Replace originals": "Fertig · Originale ersetzen",
+  "option::Done · Add result": "Fertig · Ergebnis hinzufügen",
+  "option::Keep originals: On": "Originale behalten: Ein",
+  "option::Keep originals: Off": "Originale behalten: Aus"
 }
