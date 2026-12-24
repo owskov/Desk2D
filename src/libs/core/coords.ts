@@ -1,5 +1,5 @@
 import { DEG2RAD, dist, Point2D, polarPoint, sub } from '@geom/index';
-import type { UcsState } from './types';
+import type { CadUnit, UcsState } from './types';
 
 function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
   if (!ucs) return p;
@@ -18,10 +18,103 @@ export type CoordinateParseResult =
   | { kind: 'empty' };
 
 /**
+ * How a length such as 6-3/4 was read (broek-indtastning-01). `fraction`: 6 and 3/4 = 6.75 (inch and foot drawings,
+ * and 6 3/4 written with a space, which has no other meaning). `subtraction`: 6 minus 3/4 = 5.25 (millimetre
+ * drawings, and improper fractions such as 6-5/4). Text with only one meaning (10-3, 6+3/4, -6-3/4) is not listed.
+ */
+export type LengthReading = { raw: string; as: 'fraction' | 'subtraction'; value: number };
+
+/** Inch and foot drawings read 6-3/4 as a fraction, as people who draw in inches write it. */
+export function isImperialUnits(units: CadUnit | null | undefined): boolean {
+  return units === 'in' || units === 'ft';
+}
+
+let activeInputUnits: CadUnit | null = null;
+let scopedInputUnits: CadUnit | null | undefined;
+let lengthReadings: LengthReading[] | null = null;
+
+/** The units of the drawing on screen, for the number fields and previews that read typed text outside a command. */
+export function setActiveInputUnits(units: CadUnit | null): void {
+  activeInputUnits = units;
+}
+
+/** Units that typed lengths are read in right now: the command's drawing, else the drawing on screen, else none. */
+export function currentInputUnits(): CadUnit | null {
+  return scopedInputUnits !== undefined ? scopedInputUnits : activeInputUnits;
+}
+
+/**
+ * Read typed lengths in `fn` (one synchronous engine call) with the units of the drawing it works on, and collect
+ * which ambiguous lengths were read how, so the history can show the number that was used.
+ */
+export function withInputUnits<T>(units: CadUnit | null, fn: () => T): { result: T; readings: LengthReading[] } {
+  const prevUnits = scopedInputUnits;
+  const prevReadings = lengthReadings;
+  scopedInputUnits = units;
+  lengthReadings = [];
+  try {
+    const result = fn();
+    return { result, readings: lengthReadings };
+  } finally {
+    scopedInputUnits = prevUnits;
+    lengthReadings = prevReadings;
+  }
+}
+
+function noteLengthReading(r: LengthReading) {
+  if (lengthReadings && !lengthReadings.some((x) => x.raw === r.raw)) lengthReadings.push(r);
+}
+
+const MIXED_NUMBER = /^([-+]?)(\d+)(-| +)(\d+)\/(\d+)$/;
+
+/**
+ * A whole number, a hyphen or spaces, and a fraction: "6-3/4", "6 3/4", "-6-3/4". Returns undefined for any other
+ * text, so it is read as arithmetic as before. Only a proper fraction follows a whole number, as in CAD input.
+ */
+function readMixedNumber(s: string): number | null | undefined {
+  const m = MIXED_NUMBER.exec(s);
+  if (!m) return undefined;
+  const [, sign, wholeText, gap, numText, denText] = m;
+  const whole = Number(wholeText);
+  const num = Number(numText);
+  const den = Number(denText);
+  if (den === 0) return undefined;
+  const proper = num < den;
+  const asFraction = (sign === '-' ? -1 : 1) * (whole + num / den);
+  if (gap !== '-') {
+    // "6 3/4": only a fraction can be meant. "6 5/4" means nothing and is refused rather than guessed.
+    if (!proper) return null;
+    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    return asFraction;
+  }
+  // "-6-3/4" is -6.75 read either way.
+  if (sign === '-') return undefined;
+  if (proper && isImperialUnits(currentInputUnits())) {
+    noteLengthReading({ raw: s, as: 'fraction', value: asFraction });
+    return asFraction;
+  }
+  const difference = whole - num / den;
+  noteLengthReading({ raw: s, as: 'subtraction', value: difference });
+  return difference;
+}
+
+/**
  * Safely evaluate arithmetic expressions with parentheses, operator precedence, unary signs,
  * European decimal commas (e.g. "12,5", "-(25,4 + 12,7) / 2"), and scientific notation — zero eval().
+ * A length written as a whole number and a fraction ("6-3/4", "6 3/4") follows the drawing's units, see
+ * `readMixedNumber`.
  */
 export function parseNumberExpr(raw: string): number | null {
+  const mixed = readMixedNumber(raw.trim());
+  return mixed !== undefined ? mixed : parseArithmetic(raw);
+}
+
+/** Degrees: arithmetic only, as before ("45-1/2" is 44.5). */
+function parseAngleExpr(raw: string): number | null {
+  return parseArithmetic(raw);
+}
+
+function parseArithmetic(raw: string): number | null {
   const s = raw.trim();
   if (!s) return null;
   if (!/^[0-9eE.,+\-*/()\s]+$/.test(s)) return null;
@@ -217,7 +310,7 @@ export function parseCadInput(
     const parts = body.split('<');
     if (parts.length === 2) {
       const d = parseNumberExpr(parts[0]);
-      const angDeg = parseNumberExpr(parts[1]);
+      const angDeg = parseAngleExpr(parts[1]);
       if (d !== null && angDeg !== null) {
         if (isRelative && basePoint) {
           return {

@@ -4140,6 +4140,19 @@
    ]
   },
   {
+   "cmd": "FINGERBOX",
+   "at": "ribbon",
+   "label": "Box Maker",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "FINGERBOX",
+   "mode": "preview",
+   "order": [
+    -1,
+    260
+   ]
+  },
+  {
    "cmd": "GEOMDOCTOR",
    "at": "ribbon",
    "label": "Geometry Doctor",
@@ -4149,7 +4162,7 @@
    "mode": "preview",
    "order": [
     -1,
-    260
+    261
    ]
   },
   {
@@ -4162,7 +4175,7 @@
    "mode": "preview",
    "order": [
     -1,
-    261
+    262
    ]
   },
   {
@@ -4172,19 +4185,6 @@
    "tab": "output",
    "group": "CNC, Laser & Nesting",
    "icon": "KERFCOMP",
-   "mode": "preview",
-   "order": [
-    -1,
-    262
-   ]
-  },
-  {
-   "cmd": "FINGERBOX",
-   "at": "ribbon",
-   "label": "Box Maker",
-   "tab": "output",
-   "group": "CNC, Laser & Nesting",
-   "icon": "FINGERBOX",
    "mode": "preview",
    "order": [
     -1,
