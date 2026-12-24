@@ -1581,6 +1581,19 @@ function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: s
   ];
 }
 
+/**
+ * ROTATE result lines. gns-rediger-01 (G4): a table cannot turn (it stays horizontal and only moves with the rotation),
+ * so it is not counted as rotated, and one extra line says so.
+ */
+function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: boolean, degrees: string): string[] {
+  const turns = Math.abs(Number(degrees) % 360) > 1e-9;
+  const tables = turns ? doc.entities.filter((e) => e.type === 'table' && ids.has(e.id)).length : 0;
+  const rotated = ids.size - tables;
+  const logs = rotated > 0 || tables === 0 ? [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${rotated} object(s) by ${degrees}°.`] : [];
+  if (tables > 0) logs.push(`ROTATE: ${tables} table(s) moved but not turned — tables always stay horizontal.`);
+  return logs;
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
@@ -4442,7 +4455,7 @@ function handleCommandPointInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${ids.size} object(s) by ${(ang * RAD2DEG).toFixed(2)}°.`],
+        logs: rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)),
       };
     }
 
@@ -7725,7 +7738,7 @@ function handleCommandInputInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${ids.size} object(s) by ${deltaDeg.toFixed(2)}°.`],
+        logs: rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)),
       };
     }
   }

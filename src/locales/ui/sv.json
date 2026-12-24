@@ -7810,6 +7810,8 @@
   "ROTATE: Rotated {count} objects by {angle}°.": "ROTATE: Roterade {count} objekt {angle}°.",
   "ROTATE: Copied & rotated 1 object by {angle}°.": "ROTATE: Kopierade och roterade 1 objekt {angle}°.",
   "ROTATE: Copied & rotated {count} objects by {angle}°.": "ROTATE: Kopierade och roterade {count} objekt {angle}°.",
+  "ROTATE: 1 table moved but not turned — tables always stay horizontal.": "ROTATE: 1 tabell flyttad men inte roterad. Tabeller är alltid vågräta.",
+  "ROTATE: {count} tables moved but not turned — tables always stay horizontal.": "ROTATE: {count} tabeller flyttade men inte roterade. Tabeller är alltid vågräta.",
   "SCALE: Pick a point away from the base point.": "SCALE: Välj en punkt bort från baspunkten.",
   "SCALE: Copy mode active (originals will be preserved).": "SCALE: Kopiering är på (originalen behålls).",
   "SCALE: Scale factor must be greater than 0.": "SCALE: Skalfaktorn måste vara större än 0.",
