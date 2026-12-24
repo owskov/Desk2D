@@ -1007,6 +1007,11 @@ export default {
           const hBox = await hint.boundingBox();
           assert(hBox && sBox && hBox.x >= sBox.x && hBox.x + hBox.width <= sBox.x + sBox.width + 1 && hBox.y + hBox.height <= sBox.y + sBox.height + 1, `Explanation clipped at 1280: ${JSON.stringify({ hBox, sBox })}`);
           assert(await hint.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Explanation text is cut off');
+          // Next to the checkbox: same row, just to its right (not wrapped onto another row of the settings).
+          assert(
+            Math.abs(hBox.y + hBox.height / 2 - (box.y + box.height / 2)) <= 4 && hBox.x >= box.x + box.width - 1 && hBox.x - (box.x + box.width) <= 16,
+            `Explanation is not next to the checkbox: ${JSON.stringify({ hBox, box })}`,
+          );
           await waitIslands(0);
           const [before, onAfter] = await islandsText();
           assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Islands ${before}->${onAfter}`);

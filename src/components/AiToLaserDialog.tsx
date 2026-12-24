@@ -1321,22 +1321,24 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
                     <option value="2">2</option>
                   </select>
                 </label>
-                <label
-                  className="laser-rule"
-                  title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
-                >
-                  <input
-                    type="checkbox"
-                    data-testid="ailaser-hold-inner-islands"
-                    aria-describedby="ailaser-hold-inner-islands-hint"
-                    checked={options.holdInnerIslands === true}
-                    onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
-                  />
-                  <span>{tr("Hold inner islands via neighbours")}</span>
-                </label>
-                {/* Visible on the spot: the option only changes islands boxed in by other islands (bank-f-051-01). */}
-                <span id="ailaser-hold-inner-islands-hint" className="ailaser-rule-hint" data-testid="ailaser-hold-inner-islands-hint">
-                  {tr("Only for islands that cannot reach the edge of the hole, such as the middle of a grid.")}
+                {/* Checkbox and its explanation wrap as one unit, so the explanation never lands on another row (bank-f-051-01). */}
+                <span className="ailaser-hold-group">
+                  <label
+                    className="laser-rule"
+                    title={tr("Islands that cannot reach the edge of the hole get a bridge to a neighbouring island that is already held.")}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="ailaser-hold-inner-islands"
+                      aria-describedby="ailaser-hold-inner-islands-hint"
+                      checked={options.holdInnerIslands === true}
+                      onChange={(e) => patchOptions({ holdInnerIslands: e.target.checked })}
+                    />
+                    <span>{tr("Hold inner islands via neighbours")}</span>
+                  </label>
+                  <span id="ailaser-hold-inner-islands-hint" className="ailaser-rule-hint" data-testid="ailaser-hold-inner-islands-hint">
+                    {tr("Only for islands that cannot reach the edge of the hole, such as the middle of a grid.")}
+                  </span>
                 </span>
               </>
             )}
