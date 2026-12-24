@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "a865f308d5f593b727bae68956d415df4edfc9a478e3d90241e130a7a85e897b",
+    "commands.ts": "1ed2ef478f6b0a5eec778096ed9474ebf8dcf5b99c00093bcbd7f06e1dfac85f",
     "featureRegistry.ts": "726660d71bc9dc01ce2a360c676f1662e6a49c63c2770a9c69b11d09adac34ff"
   },
   "cleanGroups": [
@@ -163,7 +163,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T21:35:37.005Z",
+  "generatedAt": "2026-12-24T22:25:31.048Z",
   "totals": {
     "declared": 303,
     "v1Active": 300,
@@ -174,9 +174,9 @@
       "modify": 46,
       "annotate": 36,
       "blocks": 24,
-      "inquiry": 14,
+      "inquiry": 15,
       "view": 23,
-      "settings": 32,
+      "settings": 31,
       "layers": 16,
       "file": 34,
       "parametric": 25,
@@ -3030,8 +3030,8 @@
         "QC",
         "QUICKCALC"
       ],
-      "label": "Calculator",
-      "category": "settings",
+      "label": "QuickCalc",
+      "category": "inquiry",
       "v1Active": true,
       "v2Active": true,
       "entryPoints": [
@@ -3045,7 +3045,7 @@
       "inputPaths": [
         "cli_coords"
       ],
-      "oracleFamily": "settings",
+      "oracleFamily": "inquiry",
       "maturity": {
         "level": "L2",
         "l1Engine": true,

@@ -26,6 +26,7 @@ import {
 import { SymbolSvgPreview } from './SymbolPreview';
 import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
+import { dockCloseTitle } from './dockCloseTitle';
 
 /**
  * The ONE Symbol Library UI (TOOLPALETTES / SYMBOLS / Insert › Symbol Library / BEDIT & INSERT
@@ -556,7 +557,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
   <aside className="cad-dock-panel right-dock symbol-palette" data-testid="symbol-palette" aria-label={tr("Symbol Library")}>
     <div className="dock-header">
       <span>{tr("Symbol Library")}</span>
-      <button type="button" className="dock-close" onClick={onClose} title={tr("Close Symbol Library")} aria-label={tr("Close Symbol Library")}>
+      <button type="button" className="dock-close" onClick={onClose} title={dockCloseTitle(tr("Symbol Library"), lang)} aria-label={tr("Close Symbol Library")}>
         ✕
       </button>
     </div>

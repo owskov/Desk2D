@@ -108,7 +108,7 @@ export interface V3DialogsProps {
   onSetCompareSession?: (session: CompareSession | null) => void;
   /** Place a generated table (COUNT / BOM) on the canvas with ghost preview + OSNAP. */
   onStartPlaceTable?: (table: TableEntity, label: string) => void;
-  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D, options?: { onlyIfClipped?: boolean }) => void;
   /** Verb-first escape hatch: close the dialog, pick objects on the canvas, then reopen it. */
   onStartDialogPick?: (dialog: 'extract' | 'count') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
@@ -1108,5 +1108,7 @@ const AttributesModal: React.FC<V3DialogsProps> = (props) => (
     onStartCommandState={props.onStartCommandState}
     onOpenSymbolLibrary={props.onOpenSymbolLibrary}
     onOpenCreateBlock={props.onOpenCreateBlock}
+    onUxOverlayChange={props.onUxOverlayChange}
+    onZoomWindow={props.onZoomWindow}
   />
 );

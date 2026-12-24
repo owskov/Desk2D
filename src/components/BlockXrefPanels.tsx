@@ -2,12 +2,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BlockAttributeDef,
   BlockDefinition,
+  entityBBox,
+  getSharedAttributeRows,
+  type SharedAttributeRow,
   CadDocument,
   CadEntity,
   DynamicBlockParam,
   findReferenceInsert,
   getInsertAttributeRows,
   inferBlockAttributeTextHeight,
+  type InsertAttributeRow,
   InsertEntity,
   planAttributeSync,
   removeAttributeDefFromBlock,
@@ -20,11 +24,15 @@ import {
 import { createPlaceBlockCommandState, type ActiveCommandState } from '../engine/commandRunner';
 import {
   createAttDefPlaceState,
+  createAttEditPickState,
   createDynGripPlaceState,
   createWBlockBasePointState,
   createWBlockSelectState,
   type WBlockRequest,
 } from '../engine/blockXrefCommands';
+import { historyLine } from '@core/historyMessage';
+import type { UxCanvasOverlay } from '@renderer/index';
+import type { Point2D } from '@geom/index';
 import { SymbolSvgPreview } from './SymbolPreview';
 import { NumberInput } from './NumberInput';
 import { useUiI18n } from './UiLanguageContext';
@@ -39,6 +47,14 @@ import { useUiI18n } from './UiLanguageContext';
 // Shared attribute value editor (ATTEDIT dialog + Properties panel)
 // ---------------------------------------------------------------------------
 
+type InsertAttributeRowLike = InsertAttributeRow & { varies?: boolean; values?: readonly string[] };
+
+/** The different values of a field across copies, quoted, for the "different values" hint (at most four). */
+function distinctValues(values: readonly string[]): string {
+  const unique = Array.from(new Set(values)).map((v) => `"${v}"`);
+  return unique.length > 4 ? `${unique.slice(0, 4).join(', ')}, …` : unique.join(', ');
+}
+
 export interface AttributeValuesEditorProps {
   doc: CadDocument;
   insert: InsertEntity;
@@ -50,6 +66,15 @@ export interface AttributeValuesEditorProps {
   autoFocus?: boolean;
   /** Save drafts when focus leaves the editor (Properties panel). Off in the ATTEDIT dialog: Save/Enter only. */
   commitOnBlur?: boolean;
+  /**
+   * ATTEDIT on all selected copies: the fields with every copy's value (`insert` is the first copy). A field whose
+   * copies differ shows no value and keeps them; a typed value replaces them, and the editor says so before saving.
+   */
+  sharedRows?: readonly SharedAttributeRow[];
+  /** Unsaved drafts are dropped when this changes (another copy, or one/all copies). Default: the copy id. */
+  resetKey?: string;
+  /** Told when unsaved drafts appear or are saved/cancelled (the copy navigator waits for them). */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
@@ -60,16 +85,20 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   onSyncBlock,
   autoFocus,
   commitOnBlur = true,
+  sharedRows,
+  resetKey,
+  onDirtyChange,
 }) => {
   const { tr, trFmt } = useUiI18n();
-  const rows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
+  const ownRows = useMemo(() => getInsertAttributeRows(insert, doc), [insert, doc]);
+  const rows: readonly (InsertAttributeRowLike)[] = sharedRows ?? ownRows;
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const cancelBlurRef = useRef(false);
 
   // A different copy (or an external change) resets unsaved drafts.
   useEffect(() => {
     setDrafts({});
-  }, [insert.id]);
+  }, [resetKey ?? insert.id]);
 
   const outdatedCount = useMemo(() => {
     if (!onSyncBlock) return 0;
@@ -86,6 +115,11 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   }
 
   const dirtyTags = rows.filter((r) => drafts[r.tag] !== undefined && drafts[r.tag] !== r.value).map((r) => r.tag);
+  const dirty = dirtyTags.length > 0;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const commit = () => {
     if (dirtyTags.length === 0) {
       setDrafts({});
@@ -97,12 +131,14 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     setDrafts({});
   };
   const cancel = () => setDrafts({});
-  const missing = rows.filter((r) => r.missing);
+  const missing = sharedRows ? [] : rows.filter((r) => r.missing);
+  const copyCount = sharedRows?.[0]?.values.length ?? 1;
 
   return (
     <div className="attr-values-editor" data-testid="attr-values-editor">
       {rows.map((r, idx) => (
-        <div className="prop-row" key={r.tag}>
+        <React.Fragment key={r.tag}>
+        <div className="prop-row">
           <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.name}>
             {r.name}
             {r.invisible ? ' (hidden)' : ''}
@@ -117,7 +153,9 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
             disabled={disabled || r.constant}
             title={r.constant ? tr("A constant field has the same value on every copy. Change it in the block.") : undefined}
             data-testid={`attr-value-${r.tag}`}
-            placeholder={r.prompt || r.defaultValue}
+            placeholder={r.varies ? tr("Different values") : r.prompt || r.defaultValue}
+            data-varies={r.varies ? 'true' : undefined}
+            aria-describedby={r.varies ? `attv-${insert.id}-${idx}-varies` : undefined}
             value={drafts[r.tag] ?? r.value}
             onFocus={() => {
               cancelBlurRef.current = false;
@@ -150,6 +188,18 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
             }}
           />
         </div>
+          {r.varies && r.values && (
+            <p className="prop-hint" id={`attv-${insert.id}-${idx}-varies`} data-testid={`attr-values-varies-${r.tag}`} style={{ margin: '0 0 6px' }}>
+              {drafts[r.tag] !== undefined && drafts[r.tag] !== r.value ? (
+                <strong data-testid={`attr-values-overwrite-${r.tag}`}>
+                  {trFmt('Save replaces the different values on all {v0} copies.', { v0: copyCount })}
+                </strong>
+              ) : (
+                trFmt('Different values are kept unless you type a new one: {v0}', { v0: distinctValues(r.values) })
+              )}
+            </p>
+          )}
+        </React.Fragment>
       ))}
       {missing.length > 0 && (
         <p className="prop-hint" data-testid="attr-values-missing-hint">
@@ -210,6 +260,10 @@ export interface AttributesPanelProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   onOpenSymbolLibrary?: () => void;
   onOpenCreateBlock?: () => void;
+  /** Marks the copy being edited on the drawing while several copies are selected (cleared on close). */
+  onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
+  /** Brings the copy being edited into view when it lies outside the drawing area. */
+  onZoomWindow?: (p1: Point2D, p2: Point2D, options?: { onlyIfClipped?: boolean }) => void;
 }
 
 export const AttributesPanel: React.FC<AttributesPanelProps> = (props) =>
@@ -282,11 +336,79 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
   onStartCommandState,
   onOpenSymbolLibrary,
   onOpenCreateBlock,
+  onUxOverlayChange,
+  onZoomWindow,
 }) => {
   const { tr, trFmt } = useUiI18n();
   // Model Space or the active layout (title blocks usually sit on a layout).
   const spaceEnts = doc.activeSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
-  const selectedInsert = spaceEnts.find((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
+  // Every selected copy, in drawing order. With several, the dialog shows which one is edited (never a silent pick).
+  const selectedInserts = spaceEnts.filter((e): e is InsertEntity => selectedIds.has(e.id) && e.type === 'insert');
+  const multiCopy = selectedInserts.length > 1;
+  const [copyIdx, setCopyIdx] = useState(0);
+  const [scopeAll, setScopeAll] = useState(false);
+  const [valuesDirty, setValuesDirty] = useState(false);
+  const [savedNote, setSavedNote] = useState('');
+  const copyIndex = Math.min(copyIdx, Math.max(0, selectedInserts.length - 1));
+  const selectedInsert: InsertEntity | undefined = selectedInserts[copyIndex];
+  const selectedKey = selectedInserts.map((e) => e.id).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sharedRows = useMemo(() => (multiCopy ? getSharedAttributeRows(selectedInserts, doc) : null), [multiCopy, selectedKey, doc]);
+  const allCopies = scopeAll && Boolean(sharedRows);
+  const goToCopy = (i: number) => {
+    if (valuesDirty || selectedInserts.length === 0) return;
+    setSavedNote('');
+    setCopyIdx(((i % selectedInserts.length) + selectedInserts.length) % selectedInserts.length);
+  };
+  const editedKey = allCopies ? selectedKey : selectedInsert?.id ?? '';
+  const copyBox = (e: InsertEntity) => {
+    const bb = entityBBox(e, doc);
+    return Number.isFinite(bb.minX) && Number.isFinite(bb.maxX) ? bb : null;
+  };
+  // Mark the copies on the drawing: a numbered box on each selected copy, the edited one (or all) in amber.
+  useEffect(() => {
+    if (!onUxOverlayChange) return undefined;
+    if (!multiCopy) {
+      onUxOverlayChange(null);
+      return undefined;
+    }
+    const markers = selectedInserts.flatMap((e, i) => {
+      const box = copyBox(e);
+      return box ? [{ id: e.id, box, label: String(i + 1), kind: allCopies ? ('issue' as const) : ('match' as const) }] : [];
+    });
+    const activeMarker = markers.findIndex((m) => m.id === selectedInsert?.id);
+    onUxOverlayChange({
+      space: doc.activeSpace,
+      markers,
+      activeIndex: allCopies || activeMarker < 0 ? undefined : activeMarker,
+      highlightIds: new Set(allCopies ? selectedInserts.map((e) => e.id) : selectedInsert ? [selectedInsert.id] : []),
+      activeHighlightId: allCopies ? null : selectedInsert?.id ?? null,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onUxOverlayChange, multiCopy, selectedKey, editedKey, allCopies, doc]);
+  useEffect(() => () => onUxOverlayChange?.(null), [onUxOverlayChange]);
+  // The dialog moves aside for several copies, so the drawing gets narrower: bring the edited copy into view.
+  useEffect(() => {
+    if (!multiCopy || !onZoomWindow || doc.activeSpace !== 'model') return undefined;
+    const targets = allCopies ? selectedInserts : selectedInsert ? [selectedInsert] : [];
+    const boxes = targets.map(copyBox).filter((b): b is NonNullable<typeof b> => Boolean(b));
+    if (boxes.length === 0) return undefined;
+    const minX = Math.min(...boxes.map((b) => b.minX));
+    const minY = Math.min(...boxes.map((b) => b.minY));
+    const maxX = Math.max(...boxes.map((b) => b.maxX));
+    const maxY = Math.max(...boxes.map((b) => b.maxY));
+    const pad = Math.max(maxX - minX, maxY - minY) * 0.15;
+    // Two frames: the drawing area has its new width before the view is checked.
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => onZoomWindow({ x: minX - pad, y: minY - pad }, { x: maxX + pad, y: maxY + pad }, { onlyIfClipped: true }));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [multiCopy, editedKey, onZoomWindow]);
   // Named blocks first; an unnamed (*U…) block is listed only when it is the selected copy's block.
   const blockNames = Object.keys(doc.blocks).filter((n) => !n.startsWith('*') || n === selectedInsert?.blockName);
   // '' = "the block I click": nothing selected → the user just clicks the block on the canvas (no dropdown detour).
@@ -398,6 +520,65 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
           <div className="prop-section-title">{tr("Values on the selected copy (ATTEDIT)")}</div>
           {selectedInsert ? (
             <>
+              {multiCopy && (
+                <div
+                  className="attr-copy-nav"
+                  data-testid="attr-copy-nav"
+                  data-copy-index={allCopies ? 0 : copyIndex + 1}
+                  data-copy-count={selectedInserts.length}
+                  data-copy-id={allCopies ? '' : selectedInsert.id}
+                  role="group"
+                  aria-label={tr("Selected copies")}
+                >
+                  <div className="attr-copy-scope" role="radiogroup" aria-label={tr("Edit")}>
+                    <label>
+                      <input type="radio" name="attr-copy-scope" data-testid="attr-scope-one" checked={!allCopies} disabled={valuesDirty} onChange={() => setScopeAll(false)} />
+                      {tr("One copy at a time")}
+                    </label>
+                    <label title={sharedRows ? undefined : tr("Only copies of the same block with the same fields can be edited together.")}>
+                      <input type="radio" name="attr-copy-scope" data-testid="attr-scope-all" checked={allCopies} disabled={!sharedRows || valuesDirty} onChange={() => { setSavedNote(''); setScopeAll(true); }} />
+                      {trFmt('All {v0} selected copies', { v0: selectedInserts.length })}
+                    </label>
+                  </div>
+                  {!sharedRows && (
+                    <p className="prop-hint" data-testid="attr-scope-all-why" style={{ margin: '2px 0 0' }}>
+                      {tr("Only copies of the same block with the same fields can be edited together.")}
+                    </p>
+                  )}
+                  {!allCopies && (
+                    <div className="attr-copy-step">
+                      <button type="button" className="mini-btn" data-testid="attr-copy-prev" disabled={valuesDirty} onClick={() => goToCopy(copyIndex - 1)} title={valuesDirty ? tr("Save or cancel the typed values first.") : undefined}>
+                        {tr("‹ Previous")}
+                      </button>
+                      <select
+                        data-testid="attr-copy-select"
+                        aria-label={tr("Copy being edited")}
+                        value={copyIndex}
+                        disabled={valuesDirty}
+                        onChange={(e) => goToCopy(Number(e.target.value))}
+                      >
+                        {selectedInserts.map((e, i) => {
+                          const first = getInsertAttributeRows(e, doc)[0];
+                          return (
+                            <option key={e.id} value={i}>
+                              {trFmt('Copy {v0} of {v1}', { v0: i + 1, v1: selectedInserts.length })} · {e.blockName}{first ? ` · ${first.name} = ${first.value}` : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <button type="button" className="mini-btn" data-testid="attr-copy-next" disabled={valuesDirty} onClick={() => goToCopy(copyIndex + 1)} title={valuesDirty ? tr("Save or cancel the typed values first.") : undefined}>
+                        {tr("Next ›")}
+                      </button>
+                    </div>
+                  )}
+                  <p className="prop-hint" style={{ margin: '4px 0 0' }}>
+                    {allCopies
+                      ? tr("All selected copies are marked on the drawing. Only the values you change are saved on them.")
+                      : tr("The copy being edited is marked on the drawing with its number.")}
+                  </p>
+                  {savedNote && <p className="prop-hint" role="status" data-testid="attr-copy-saved" style={{ margin: '2px 0 0' }}>{savedNote}</p>}
+                </div>
+              )}
               <p className="prop-hint" style={{ margin: '2px 0 6px' }}>
                 {selectedInsert.blockName} {tr("— Enter or Save stores the values as one undo step; Esc cancels.")}
               </p>
@@ -406,9 +587,25 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
                 insert={selectedInsert}
                 autoFocus={initialTab === 'values'}
                 commitOnBlur={false}
+                sharedRows={allCopies ? sharedRows ?? undefined : undefined}
+                resetKey={editedKey}
+                onDirtyChange={setValuesDirty}
                 onCommit={(attrs) => {
+                  const values = Object.entries(attrs).map(([k, v]) => `${k} = "${v}"`).join(', ');
+                  if (allCopies) {
+                    const ids = selectedInserts.map((e) => e.id);
+                    onCommitDoc((d) => updateInsertAttributes(d, ids, attrs), true);
+                    onLog([historyLine('ATTEDIT: {values} on {count} copies of "{name}". Ctrl+Z undoes it.', { values, count: ids.length, name: selectedInsert.blockName })]);
+                    setSavedNote(trFmt('Saved on all {v0} copies.', { v0: ids.length }));
+                    return;
+                  }
                   onCommitDoc((d) => updateInsertAttributes(d, selectedInsert.id, attrs), true);
-                  onLog([`ATTEDIT: ${Object.entries(attrs).map(([k, v]) => `${k} = "${v}"`).join(', ')} on "${selectedInsert.blockName}".`]);
+                  onLog([`ATTEDIT: ${values} on "${selectedInsert.blockName}".`]);
+                  if (multiCopy) {
+                    // Several copies: stay open for the next one.
+                    setSavedNote(trFmt('Saved on copy {v0} of {v1}.', { v0: copyIndex + 1, v1: selectedInserts.length }));
+                    return;
+                  }
                   // Opened for editing values (ATTEDIT): close so the updated block is visible right away.
                   if (initialTab === 'values') onClose();
                 }}
@@ -419,9 +616,25 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               />
             </>
           ) : (
-            <p className="prop-hint" style={{ margin: 0 }}>
-              {tr("Select a block on the canvas (or run ATTEDIT and click one) to edit its values.")}
-            </p>
+            <>
+              <p className="prop-hint" style={{ margin: 0 }}>
+                {tr("Select a block on the canvas (or run ATTEDIT and click one) to edit its values.")}
+              </p>
+              {onStartCommandState && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  data-testid="attr-values-pick-btn"
+                  style={{ marginTop: 4 }}
+                  onClick={() => {
+                    onStartCommandState(createAttEditPickState());
+                    onClose();
+                  }}
+                >
+                  {tr("Pick a Block on the Drawing →")}
+                </button>
+              )}
+            </>
           )}
         </section>
 

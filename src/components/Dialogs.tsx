@@ -86,6 +86,9 @@ import {
   resolveNewTableName,
   sameTableName,
   tableNameKey,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { isUserSheetTitle } from '@core/titleBlockFile';
@@ -94,6 +97,8 @@ import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
+import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
+import { NestExportChoice } from './NestExportChoice';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
@@ -207,7 +212,8 @@ interface DialogsProps {
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
-  onExportPdf: (layout: LayoutConfig) => void;
+  /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
   onSaveLayout: (layout: LayoutConfig) => void;
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
@@ -296,7 +302,6 @@ interface DialogsProps {
   onSelectIds: (ids: Set<string>) => void;
   onCreateMText: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onCreateTable: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
-  onFindReplace: (query: string, replacement: string, caseSensitive: boolean) => void;
   onSaveView: (name: string) => void;
   onRestoreView: (cam: CameraState) => void;
   onDeleteView: (id: string) => void;
@@ -332,7 +337,7 @@ interface DialogsProps {
   onSetCompareOverlay: (res: DwgCompareResult | null) => void;
   onSetCompareSession?: (session: CompareSession | null) => void;
   onStartPlaceTable?: (table: TableEntity, label: string) => void;
-  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D, options?: { onlyIfClipped?: boolean }) => void;
   onStartDialogPick?: (dialog: 'extract' | 'count' | 'workingDrawing') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
@@ -619,6 +624,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
             onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
+            onOpenLayers={props.onRunCommand ? () => props.onRunCommand?.('LAYER') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
               props.exportDoc && props.exportDoc !== doc
@@ -799,13 +805,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onCreate={props.onCreateTable}
           />
         )}
-        {dialog === 'find' && (
-          <FindReplaceModal
-            doc={doc}
-            onClose={onClose}
-            onApply={props.onFindReplace}
-          />
-        )}
         {dialog === 'views' && (
           <NamedViewsModal
             views={doc.namedViews ?? []}
@@ -944,13 +943,15 @@ const PlotModal: React.FC<{
   initialDraft?: PlotDraft;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig) => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
   onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
   /** Open Publish PDF (all sheets in one PDF). */
   onOpenPublish?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale }) => {
+  /** Open Layers (the way out when nothing on the sheet prints). */
+  onOpenLayers?: () => void;
+}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale, onOpenLayers }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
@@ -1008,10 +1009,23 @@ const PlotModal: React.FC<{
   const [scaleText, setScaleText] = useState(() => initialDraft?.scaleText ?? String(cfg.scale));
   // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
   // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
-  const plotExtents = useMemo(() => modelPlotExtents(doc), [doc]);
+  // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
+  // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
+  // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
+  const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
+  const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
+  const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
+  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
+  const plotExtents = useMemo(() => modelPlotExtents(plotDoc), [plotDoc]);
   const sheetFit = useMemo(
-    () => checkSheetFit(doc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
-    [doc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+    () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
+    [plotDoc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+  );
+  // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
+  const { paperEntities: cfgPaperEntities } = cfg;
+  const printsNothing = useMemo(
+    () => sheetPrintsNothing(plotDoc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }),
+    [plotDoc, cfgVps, cfgPaperEntities, cfgTiled],
   );
   const openPreExportCheck = (focusKey?: string) => {
     if (!onOpenPreExportCheck) return;
@@ -1023,14 +1037,14 @@ const PlotModal: React.FC<{
   const tileGrid = useMemo(
     () =>
       cfg.tiledPrint
-        ? computeTiledPdfGrid(doc, {
+        ? computeTiledPdfGrid(plotDoc, {
             paperSize: cfg.paperSize,
             orientation: cfg.orientation,
             scale: cfg.tileScale && cfg.tileScale > 0 ? cfg.tileScale : 1,
             overlapMm: cfg.tileOverlapMm ?? 10,
           })
         : null,
-    [doc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
+    [plotDoc, cfg.tiledPrint, cfg.paperSize, cfg.orientation, cfg.tileScale, cfg.tileOverlapMm],
   );
 
   useEffect(() => {
@@ -1048,7 +1062,7 @@ const PlotModal: React.FC<{
       ctx,
       cssW,
       cssH,
-      doc,
+      plotDoc,
       cfg,
       tileGrid
         ? {
@@ -1062,7 +1076,7 @@ const PlotModal: React.FC<{
           }
         : null,
     );
-  }, [doc, cfg, tileGrid]);
+  }, [plotDoc, cfg, tileGrid]);
 
   const paperDim = PAPER_SIZES_MM[cfg.paperSize];
   const sheetDimText =
@@ -1078,7 +1092,24 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
-          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit)) && (
+          {nestInfo.ask && (
+            <div className="span-2">
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="plot-nest" />
+            </div>
+          )}
+          {printsNothing && (
+            <div className="plot-precheck-chip plot-nothing-to-print span-2 has-issues" data-testid="plot-nothing-to-print" role="alert">
+              <span>{'⚠ ' + nothingToPrintText(uiLang)}</span>
+              {onOpenLayers && (
+                <span className="plot-sheet-fit-fixes">
+                  <button type="button" className="mini-btn accent" data-testid="plot-open-layers" onClick={() => { onClose(); onOpenLayers(); }}>
+                    {openLayersLabel(uiLang)}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing)) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -1118,7 +1149,9 @@ const PlotModal: React.FC<{
             <div className="plot-precheck-chip plot-sheet-fit span-2 has-issues" data-testid="plot-sheet-fit" role="alert">
               <span>
                 {'⚠ ' +
-                  trFmt('At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
+                  trFmt(sheetFit.empty
+                    ? 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
+                    : 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
                     scale: `1:${Number(cfg.scale.toFixed(2))}`,
                     need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
                     free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
@@ -1393,9 +1426,9 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid} onExport={() => {
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
           if (doc.layouts.length) onSaveLayout(cfg);
-          onExportPdf(cfg);
+          onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}
@@ -4818,65 +4851,6 @@ const BlockEditorModal: React.FC<{
             </button>
           </>
         )}
-      </div>
-    </>
-  );
-};
-
-const FindReplaceModal: React.FC<{
-  doc: CadDocument;
-  onClose: () => void;
-  onApply: (q: string, r: string, cs: boolean) => void;
-}> = ({ doc, onClose, onApply }) => {
-  const { tr } = useUiI18n();
-  const [query, setQuery] = useState('');
-  const [replacement, setReplacement] = useState('');
-  const [cs, setCs] = useState(false);
-
-  let matchCount = 0;
-  if (query) {
-    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(esc, cs ? 'g' : 'gi');
-    for (const e of doc.entities) {
-      if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-        matchCount += e.text.match(re)?.length ?? 0;
-      } else if (e.type === 'dimension' && e.textOverride) {
-        matchCount += e.textOverride.match(re)?.length ?? 0;
-      } else if (e.type === 'table') {
-        if (e.title) matchCount += e.title.match(re)?.length ?? 0;
-        for (const r of e.cells) for (const c of r) matchCount += c.match(re)?.length ?? 0;
-      }
-    }
-  }
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>{tr("Find & Replace Text (FIND)")}</h3>
-        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        <label className="span-2">{tr("Find What")}<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search TEXT, MTEXT, LEADER, TABLE, DIM...")} /></label>
-        <label className="span-2">{tr("Replace With")}<input type="text" value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
-        <label className="check-inline span-2">
-          <input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />
-          {tr("Match Case")}
-        </label>
-        <p className="span-2 prop-hint">{tr("Matches found across drawing:")} <strong>{matchCount}</strong></p>
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!query || matchCount === 0}
-          onClick={() => {
-            onApply(query, replacement, cs);
-            onClose();
-          }}
-        >
-          {tr("Replace All (")}{matchCount})
-        </button>
       </div>
     </>
   );
