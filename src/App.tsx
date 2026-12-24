@@ -5,7 +5,7 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
-import { drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
+import { drawingFailure, failureToReport, technicalDetail } from './components/DrawingOpenNotice';
 import { FileOpenNotice, closedOpenNoticeText, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
 import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
@@ -11585,7 +11585,7 @@ export const App: React.FC = () => {
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
         drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && (() => {
           const reportFailures = () => {
-            const last = drawingFailures.at(-1);
+            const last = failureToReport(drawingFailures, name => drawingFailureSources.current.get(name));
             const source = last && drawingFailureSources.current.get(last.name);
             if (source) setFailedOpenFile(source);
             const da = uiLang === 'da';
@@ -11602,6 +11602,8 @@ export const App: React.FC = () => {
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
               setUnsupportedOpens([]);
               setDrawingFailures([]);
+              // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
+              setFileNotice(cur => (cur && cur === closedCardNotice.current ? null : cur));
               if (fromCard) cliInputRef.current?.focus({ preventScroll: true });
             }}
             openAnother={() => fileInputRef.current?.click()}

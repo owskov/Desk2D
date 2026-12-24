@@ -120,8 +120,9 @@ export default {
       });
 
       await recordStep('Drop two damaged DWG files on the window', 'Drag & drop (tom.dwg, afkortet.dwg)', 'Both named on the card', async () => {
-        await drop([file(FAILING[0][0], FAILING[0][1]), file(FAILING[1][0], FAILING[1][1])]);
-        await notice.getByRole('alert').filter({ hasText: 'afkortet.dwg' }).waitFor({ timeout: 10000 });
+        // The empty file is dropped last, so it is the latest failure.
+        await drop([file(FAILING[1][0], FAILING[1][1]), file(FAILING[0][0], FAILING[0][1])]);
+        await notice.getByRole('alert').filter({ hasText: 'tom.dwg' }).waitFor({ timeout: 10000 });
         const text = await cardText();
         assert(text.startsWith('Could not open 2 files') && text.includes('tom.dwg — The file is empty.') &&
           text.includes('afkortet.dwg — The file may be incomplete.'), `Dropped files need the same lines as opened ones: ${text}`);
@@ -129,9 +130,34 @@ export default {
         return text.slice(0, 160);
       });
 
+      // User Test R1 bug 2: the report takes one file. An empty file shows nothing, so it offers the cut-off one.
+      await recordStep('Report the two dropped files', 'Card > Report this problem…', 'The report offers the file with contents', async () => {
+        await notice.getByRole('button', { name: 'Report this problem…' }).click();
+        const row = page.locator('.feedback-failed-open-row');
+        await row.waitFor({ timeout: 5000 });
+        const offered = (await row.innerText()).replace(/\s+/g, ' ');
+        assert(offered.includes('afkortet.dwg') && !offered.includes('tom.dwg'), `The report must offer afkortet.dwg, not the empty tom.dwg: ${offered}`);
+        await page.keyboard.press('Escape');
+        await notice.waitFor({ timeout: 5000 });
+        return offered.slice(0, 100);
+      });
+
+      // User Test R1 bug 1: a new open that replaces the card says why, and the note goes when that card is closed.
+      await recordStep('Open another damaged file while the card is shown', 'Ribbon > Open (noter.dwg), then Close', 'The note says why and goes with the card', async () => {
+        await pick(page.getByTestId('ribbon-open'), [file(FAILING[2][0], FAILING[2][1])]);
+        await notice.getByRole('alert').filter({ hasText: 'noter.dwg' }).waitFor({ timeout: 10000 });
+        const note = page.getByTestId('file-notice');
+        const said = (await note.innerText()).replace(/\s+/g, ' ');
+        assert(said.includes('You opened more files, so the notice about 2 files that did not open was closed.'),
+          `The note must say why the earlier card closed: ${said}`);
+        await notice.getByTestId('file-open-notice-dismiss').click();
+        await notice.waitFor({ state: 'detached', timeout: 3000 });
+        await note.waitFor({ state: 'detached', timeout: 3000 });
+        return said;
+      });
+
       await recordStep('Open an empty DWG in Danish and report it', 'Status bar > DA; Ribbon > Åbn; Card > Rapportér problemet…',
         'Danish reason; the report offers the file', async () => {
-          await notice.getByTestId('file-open-notice-dismiss').click();
           await selectLanguage(page, 'da');
           await pick(page.getByTestId('ribbon-open'), [file('tom.dwg', Buffer.alloc(0))]);
           await notice.waitFor({ timeout: 10000 });

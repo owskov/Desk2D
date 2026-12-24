@@ -60,3 +60,11 @@ export function failureReason({ reason }: Failure, lang: AppLanguage) {
     damaged: trUi('The file may be incomplete.', lang),
   }[reason];
 }
+
+/**
+ * Which failed file the error report attaches (it takes one): the latest one with contents, since an empty file shows
+ * nothing about the problem (User Test gns-importfejl-01 R1 bug 2). Without one, the latest failure.
+ */
+export function failureToReport(failures: readonly Failure[], sourceOf: (name: string) => { size: number } | null | undefined): Failure | undefined {
+  return [...failures].reverse().find(f => (sourceOf(f.name)?.size ?? 0) > 0) ?? failures.at(-1);
+}

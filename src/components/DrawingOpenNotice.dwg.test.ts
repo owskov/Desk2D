@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
-import { drawingFailure, failureReason, technicalDetail, type Failure } from './DrawingOpenNotice';
+import { drawingFailure, failureReason, failureToReport, technicalDetail, type Failure } from './DrawingOpenNotice';
 import { FileOpenNotice } from './UnsupportedFileNotice';
 import { SUPPORTED_APP_LANGUAGES, loadAppLanguage, type AppLanguage } from '../libs/core/i18n';
 import { parseDwg } from '../libs/dwg';
@@ -96,5 +96,20 @@ describe('K1: a DWG or DXF that does not open is named with a reason', () => {
     expect(technicalDetail(drawingFailure('a.dwt', new Error('Failed to decode DWG binary data (detected header "AC1015").')), 'en'))
       .toBe('F2DT / DWT · Damaged or incomplete file');
     expect(technicalDetail(drawingFailure('logo.svg', new Error('boom')), 'en')).toBe('SVG · File read error');
+  });
+});
+
+describe('User Test R1 bug 2: the error report attaches a file that shows the problem', () => {
+  const sizes: Record<string, number> = { 'Snit-A.dwg': 1500, 'Noter.dwg': 34, 'Tom.dxf': 0, 'Plade-tom.f2d': 0 };
+  const of = (...names: string[]) => names.map(n => drawingFailure(n, new Error('x'), sizes[n]));
+  const pick = (failures: Failure[]) => failureToReport(failures, name => ({ size: sizes[name] }))?.name;
+  it('skips empty files that were opened after it', () => {
+    expect(pick(of('Snit-A.dwg', 'Noter.dwg', 'Tom.dxf', 'Plade-tom.f2d'))).toBe('Noter.dwg');
+    expect(pick(of('Noter.dwg', 'Snit-A.dwg', 'Tom.dxf'))).toBe('Snit-A.dwg');
+  });
+  it('takes the latest failure when every file is empty or not kept', () => {
+    expect(pick(of('Tom.dxf', 'Plade-tom.f2d'))).toBe('Plade-tom.f2d');
+    expect(failureToReport(of('Snit-A.dwg', 'Noter.dwg'), () => null)?.name).toBe('Noter.dwg');
+    expect(failureToReport([], () => null)).toBeUndefined();
   });
 });
