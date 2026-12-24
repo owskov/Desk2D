@@ -2593,6 +2593,14 @@ export const App: React.FC = () => {
     [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
 
+  // The QuickCalc Ribbon buttons, the panel's ✕ and Esc share one state (toolPanel): a click opens QuickCalc,
+  // the next click closes it, and the button is released whichever way it was closed.
+  const quickCalcOpen = toolPanel?.id === 'calc';
+  const toggleQuickCalc = useCallback(() => {
+    if (quickCalcOpen) closeToolPanel();
+    else openModal('calc');
+  }, [quickCalcOpen, closeToolPanel, openModal]);
+
   const handleRibbonUpdateClick = useCallback(() => {
     void triggerRibbonAppUpdateAction({
       openUpdateDialog: () => openModal('update'),
@@ -7511,6 +7519,9 @@ export const App: React.FC = () => {
     } else if (academyDockOpenRef.current) {
       // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
       closeAcademyPanelRef.current();
+    } else if (toolPanel?.id === 'calc') {
+      // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
+      closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     } else {
@@ -9089,10 +9100,12 @@ export const App: React.FC = () => {
       // Docked Parameters/Builder panel: Escape right after typing in a field only leaves the field (the typed text
       // is not lost); otherwise it closes the panel as usual.
       const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
+      // QuickCalc keeps its entries while closed, so one Esc in any of its fields closes it, as its ✕ promises.
+      const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -9171,6 +9184,13 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Escape') {
+        if (inQuickCalcDock) {
+          // Close QuickCalc without cancelling a running command, and hand focus back to the command line.
+          e.preventDefault();
+          closeToolPanel();
+          cliInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
         if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
           e.preventDefault();
           closeToolPanel();
@@ -9941,6 +9961,7 @@ export const App: React.FC = () => {
         academyMode={academyActive}
         quickMeasureActive={quickMeasureActive}
         quickCalcOpen={toolPanel?.id === 'calc'}
+        onToggleQuickCalc={toggleQuickCalc}
         onRunCommand={stableRibbonRunCommand}
         onUndo={() => handleUndo()}
         onRedo={() => handleRedo()}

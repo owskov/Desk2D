@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).
+- QuickCalc: a second click on Home → Calc or View → QuickCalc now closes the panel, and one Esc in any of its fields closes it too (before, the button only opened it and Esc needed two presses). Esc in the drawing or on the command line closes it once no command is running. The button no longer looks pressed once QuickCalc is closed, Esc in QuickCalc keeps a running command going, and the calculator keeps what you typed.
 
 ## [1.0.0-beta.37] - 2026-12-24
 

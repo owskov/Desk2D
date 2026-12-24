@@ -767,8 +767,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.keyboard.press('Control+8');
       await page.waitForSelector('[data-tool-panel="calc"]', { timeout: 3000 });
       assert(/Calc/i.test(await page.locator('[data-tool-panel="calc"]').innerText()), 'Ctrl+8 on canvas did not open QuickCalc panel');
-      await page.keyboard.press('Escape'); // 1st Esc moves focus from expression input to panel
-      await page.keyboard.press('Escape'); // 2nd Esc closes panel
+      await page.keyboard.press('Escape'); // One Esc in the expression field closes QuickCalc (it keeps its entries)
       await page.waitForFunction(() => !document.querySelector('[data-tool-panel="calc"]'), null, { timeout: 3000 });
 
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);
