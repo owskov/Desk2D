@@ -188,3 +188,28 @@ describe('the current layer is never frozen (gns-lag-blokke-01, fault a)', () =>
     }
   });
 });
+
+describe('an external reference in a received DXF (gns-lag-blokke-01, facit B9)', () => {
+  it('keeps its flag and path after open and save, also with the file missing', () => {
+    const text = [
+      P([[0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1015'], [0, 'ENDSEC']]),
+      P([[0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [8, '0'], [2, 'GRUND'], [70, 4], [10, 0], [20, 0], [3, 'GRUND'], [1, 'grund.dwg'], [0, 'ENDBLK'],
+        [0, 'BLOCK'], [8, '0'], [2, 'OVERLAY'], [70, 12], [10, 0], [20, 0], [3, 'OVERLAY'], [1, 'ref/overlay.dxf'], [0, 'ENDBLK'], [0, 'ENDSEC']]),
+      P([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'INSERT'], [8, '0'], [2, 'GRUND'], [10, 0], [20, 0], [0, 'INSERT'], [8, '0'], [2, 'OVERLAY'], [10, 5], [20, 5],
+        [0, 'ENDSEC'], [0, 'EOF']]),
+    ].join('\n') + '\n';
+    const opened = parseDxf(text, 'XR');
+    expect(opened.blocks.GRUND.xref).toEqual({ path: 'grund.dwg' });
+    expect(opened.blocks.OVERLAY.xref).toEqual({ path: 'ref/overlay.dxf', overlay: true });
+    for (const round of [parseDxf(writeDxf(opened), 'XR'), deserializeProject(serializeProject(opened))]) {
+      expect(round.blocks.GRUND.xref).toEqual({ path: 'grund.dwg' });
+      expect(round.blocks.OVERLAY.xref).toEqual({ path: 'ref/overlay.dxf', overlay: true });
+      expect(round.entities.filter((e) => e.type === 'insert')).toHaveLength(2);
+    }
+    // An ordinary block stays ordinary.
+    const plain = createBlankDocument();
+    plain.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [] };
+    plain.entities.push({ ...makeBaseProps(plain), type: 'insert', blockName: 'B', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
+    expect(parseDxf(writeDxf(plain), 'P').blocks.B?.xref).toBeUndefined();
+  });
+});

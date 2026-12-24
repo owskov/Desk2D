@@ -3142,6 +3142,9 @@ function* parseDxfCore(
     layoutChunks: string[];
     attDefs: NonNullable<BlockDefinition['attDefs']>;
     entities: CadEntity[];
+    /** BLOCK group 70 and group 1 (the path of an external reference). */
+    flags?: number;
+    xrefPath?: string;
   }
   let openBlock: OpenDxfBlock | null = null;
   // *X anonymous blocks can be referenced by INSERT, unlike generated *D dimension graphics.
@@ -3231,6 +3234,7 @@ function* parseDxfCore(
         basePoint: { x: b.bx, y: b.by },
         entities: b.entities,
         ...(b.attDefs.length > 0 ? { attDefs: b.attDefs } : {}),
+        ...((b.flags ?? 0) & 4 && b.xrefPath ? { xref: { path: b.xrefPath, ...((b.flags ?? 0) & 8 ? { overlay: true } : {}) } } : {}),
       };
     }
   };
@@ -3625,13 +3629,17 @@ function* parseDxfCore(
             k++;
             let bName = '';
             let bx = 0, by = 0;
+            let flags = 0;
+            let xrefPath = '';
             while (k < n && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 2) bName = decodeDxfSymbolName(p.value);
               else if (p.code === 10) bx = parseFloat(p.value) || 0;
               else if (p.code === 20) by = parseFloat(p.value) || 0;
+              else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
+              else if (p.code === 1) xrefPath = p.value.trim();
             }
-            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [] };
+            openBlock = { name: bName, upper: bName.toUpperCase(), bx, by, layoutChunks: [], attDefs: [], entities: [], flags, xrefPath };
           }
           const bodyStart = k;
           while (k < n && !(secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'ENDBLK')) {
