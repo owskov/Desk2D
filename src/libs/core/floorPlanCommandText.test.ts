@@ -26,7 +26,7 @@ describe('floor-plan command texts', () => {
         expect(shown.startsWith(cmd), `${cmd} ${lang}`).toBe(true);
       }
     }
-    expect(commandPrompt(prompt('MLINE'), 'es')).toBe('MLINE (Ancho=20, Justificación=Centro) Precise el punto inicial o [Width/Scale/Justify]:');
+    expect(commandPrompt(prompt('MLINE'), 'es')).toBe('MLINE (Ancho=20, Justificación=Centro) Precise el punto inicial o [Ancho (W)/Scale/Justify]:'); // button words (oversaet-prompter-rest)
     expect(commandPrompt(prompt('WALLOPENING'), 'es')).toContain('Haga clic en una puerta o ventana');
     expect(commandPrompt(prompt('ROOMTAG'), 'es')).toContain('Haga clic dentro de una estancia');
   });

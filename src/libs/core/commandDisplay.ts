@@ -242,8 +242,41 @@ type PromptState = { prompt: string; promptDa?: string; name?: string; options?:
  * come first; a prompt they leave in English uses its `prompt.*` catalog key, which every language has (F9).
  */
 export function commandPrompt(state: PromptState, lang: AppLanguage): string {
+  const command = state.name ?? state.prompt.split(/[ :]/)[0];
+  const buttons = (list: string) => promptOptionList(list, state.options, command, lang);
   const shown = builtInPrompt(state, lang);
-  return shown === state.prompt ? catalogPrompt(state.prompt, lang) ?? shown : shown;
+  if (shown === state.prompt) return catalogPrompt(state.prompt, lang, buttons) ?? shown;
+  // An older translation copies the English [option list]; it shows the button words too (oversaet-prompter-rest).
+  return lang === 'en' || !state.options?.length ? shown
+    : shown.replace(/\[[^\][]*\]/g, (list) => (state.prompt.includes(list) ? buttons(list) : list));
+}
+
+/**
+ * An [option list] of a translated prompt with the words on the option buttons (oversaet-prompter-rest). A choice
+ * whose button word differs from the English one gets the key to type, as in LINE and PLINE: "[Odległość (D)]".
+ * A choice without a button stays as written.
+ */
+export function promptOptionList(list: string, options: readonly CommandChoice[] | undefined, command: string, lang: AppLanguage): string {
+  if (!options?.length) return list;
+  const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
+  const starts = (a: string, b: string) => b.length >= 3 && a.toUpperCase().startsWith(b.toUpperCase());
+  const choice = (item: string) => options.find((o) => same(o.label, item)) ?? options.find((o) => same(o.keyword, item))
+    ?? options.find((o) => starts(o.label, item) || starts(item, o.label));
+  // A default in <angle brackets> is what Enter chooses, so it shows the button word alone.
+  if (!/^\[.*\]$/s.test(list)) {
+    const opt = choice(list);
+    const label = opt && commandChoiceLabel(opt, command, lang);
+    return opt && label !== opt.label ? label! : list;
+  }
+  return `[${list.slice(1, -1).split('/').map((item) => {
+    const opt = choice(item);
+    if (!opt) return item;
+    const label = commandChoiceLabel(opt, command, lang);
+    // A button still in English, or a word that already names its key, e.g. "Drej +90° (R)".
+    if (label === opt.label) return item;
+    if (same(label, item) || label.includes('(')) return label;
+    return `${label} (${opt.keyword})`;
+  }).join('/')}]`;
 }
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
