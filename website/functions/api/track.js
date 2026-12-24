@@ -258,10 +258,13 @@ const ALLOWED_USAGE_FRICTION_KEYS = new Set([
 ]);
 
 const ALLOWED_USAGE_INPUT_SOURCES = new Set(['ribbon', 'cli', 'shortcut', 'help', 'menu']);
+// Academy Mode (F-061): turned on, chosen view, popped out by itself, opened by a click, Play, and a film that
+// could not get its own window. Fixed words only: never a film, command or address.
+const ALLOWED_USAGE_ACADEMY_KEYS = new Set(['on', 'dynamic', 'always', 'manual', 'popout', 'open', 'play', 'fallback']);
 const ALLOWED_USAGE_THEMES = new Set(['dark', 'light']);
 const ALLOWED_USAGE_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
 const ALLOWED_USAGE_SIZES = new Set(['empty', 'xs', 's', 'm', 'l', 'xl']);
-const USAGE_MAP_CATEGORIES = ['g', 'c', 'of', 'ef', 'h', 'so', 'sd', 'se', 'in'];
+const USAGE_MAP_CATEGORIES = ['g', 'c', 'of', 'ef', 'h', 'so', 'sd', 'se', 'in', 'ac'];
 const MAX_USAGE_MAP_ENTRIES = 32;
 const MAX_USAGE_COUNT = 99999;
 const MAX_USAGE_SAMPLE = 999;
@@ -280,6 +283,7 @@ export const USAGE_SUMMARY_ALLOWLISTS = Object.freeze({
   sd: ALLOWED_USAGE_WORKFLOWS,
   se: ALLOWED_USAGE_FRICTION_KEYS,
   in: ALLOWED_USAGE_INPUT_SOURCES,
+  ac: ALLOWED_USAGE_ACADEMY_KEYS,
 });
 
 const STRICT_SEMVER_RE =
@@ -414,6 +418,8 @@ function isAllowedUsageKey(cat, key) {
       return ALLOWED_USAGE_FRICTION_KEYS.has(key);
     case 'in':
       return ALLOWED_USAGE_INPUT_SOURCES.has(key);
+    case 'ac':
+      return ALLOWED_USAGE_ACADEMY_KEYS.has(key);
     default:
       return false;
   }

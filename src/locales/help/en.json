@@ -986,6 +986,38 @@
         "The badge shows ✓ Laser-ready only when nothing needs checking (import or cleanup warnings); otherwise it reads ⚠ Laser-ready — check warnings, matching the Check status in the file list."
       ]
     },
+    "academy-mode": {
+      "title": "Academy Mode — the short video for the command you start (ACADEMY)",
+      "summary": "A Preview learning aid: while it is on, every command you start from the Ribbon or the command line shows its short guide video in a slim column docked beside the drawing, for example the LINE video when you start LINE.",
+      "keywords": [
+        "academy",
+        "academy mode",
+        "learning",
+        "learning mode",
+        "learn",
+        "video",
+        "film",
+        "tutorial",
+        "guide",
+        "lær",
+        "læring",
+        "undervisning",
+        "kursus"
+      ],
+      "steps": [
+        "Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.",
+        "Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.",
+        "Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.",
+        "Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.",
+        "Drag the left edge of the open column to make it wider or narrower, or use − and + at the bottom. With the keyboard, Tab to the edge and use ← and →. The drawing stays where it is, and the width is remembered.",
+        "Click › to fold the column to the slim strip; click the strip to unfold it. Esc first cancels a running command or clears the selection; the next Esc in the drawing folds the open column (in Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again.",
+        "Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings."
+      ],
+      "tips": [
+        "The panel never takes the keyboard: Esc in the drawing cancels the running command first, and objects you selected first stay selected.",
+        "The videos are the same as in F1 Help under Videos, so a search there finds every command video too."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "DXF Laser Cleanup — one drawing or a batch (LASERCLEAN)",
       "summary": "Remove title block, texts, dimensions, bend lines, countersink and thread symbols, centre lines and hatches so only cut geometry is left — for the open drawing or 100+ DXF/DWG files with a list, notes and before/after review before you save.",
