@@ -602,7 +602,7 @@
       "steps": [
         "Paftanızı çerçeveler ve antetle önizlemek için alttaki durum çubuğunda Model'den bir Sayfa düzeni sekmesine (ör. Layout1 / Layout2) geçin.",
         "Kâğıt boyutunu (A4–A0, ANSI/Arch), yönlendirmeyi, ölçeği (1:1, 1:50, 1:100, Sığdır), tek renkli yazdırma stilini ve birden çok ölçekli görünüm penceresini yapılandırmak için LAYOUT ve MVIEW'i kullanın.",
-        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın.",
+        "Tarayıcıdan veya masaüstü uygulamasından doğrudan keskin, aranabilir vektörel bir PDF dışa aktarmak için Ctrl+P'ye basın veya PLOT komutunu çalıştırın. Sabit ölçekte pencere, çizim paftanın dışına veya antetin altına taşacaksa uyarır ve tek tıkla düzeltir: paftayı çevir, daha büyük pafta veya daha küçük ölçek. Adını verdiği her dışa aktarma öncesi kontrol maddesi, kontrolü o maddede açar; ‹ PDF penceresine dön seçimlerinizi koruyarak geri döner.",
         "Birden çok sayfa düzenini birlikte dışa aktarmak için PUBLISH'i veya DWG, DXF, F2D, raster altlıkları ve bir bildirim dosyasını tek bir ZIP arşivinde paketlemek için ETRANSMIT'i kullanın."
       ]
     },
@@ -701,7 +701,7 @@
         "Araçlar › DWG karşılaştırma: her iki revizyonu açın ve Karşılaştır'a tıklayın; iletişim kutusu hangi çizimin daha eski olduğunu adlarından tahmin eder (gerekirse değiştirin). Kırmızı = kaldırılan, yeşil = eklenen, mavi = taşınan; eski çizimden yeni çizime doğru sayılır. Sonuç kartı; filtreler, CSV'yi dışa aktar ve \"Eklenen nesneleri kopyala\" (yinelenenleri ve sıfır uzunluklu çizgileri atlar) ile birlikte çizimin yanında kalır.",
         "Araçlar › Say: tüm çizimi veya seçiminizi sayar, üst üste yığılmış bloklar hakkında uyarır (\"Fazla kopyaları seç\", ardından Delete) ve tıkladığınız yere bir sayım tablosu yerleştirir.",
         "Araçlar › Parça listesi (BOM): blok başına bir satır, Adet sütunu ve öznitelik başına bir sütun (ör. kalem numarası). Satırları, blok türlerini ve sütunları seçin, ardından CSV indir'e tıklayın (Danca/Avrupa Excel için \";\" kullanın) veya tabloyu hayalet önizleme ve nesne yakalama ile çizim alanına yerleştirin.",
-        "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır).",
+        "Araçlar › Dışa aktarma öncesi kontrol → Temizle ve hazırla; onarımları, çakışan çizgileri ve isteğe bağlı aynı katmanda Birleştir işlemini (0.001 mm) önizler. Bir kez uygulayın, Ctrl+Z ile geri alın. DXF dışa aktarmadan önce kalan sorunları gözden geçirin. Denetim; çizim hatalarını, sıfır uzunluklu nesneleri, yükseklik (Z) değerlerini, açık kalan çizgi uçlarını, çakışan ölçüleri ve yığılmış kopyaları listeler — her biri \"Seç ve yakınlaştır\" seçeneği ve bir düzeltmeyle birlikte. Denetle ve düzelt, herhangi bir şeyi silmeden önce sorar (Ctrl+Z geri alır). PDF penceresinden açıldığında kontrol edilecek maddeyi adlandırır ve seçimlerinizi koruyarak ‹ PDF penceresine dön seçeneği sunar.",
         "Görünüm › İnceleme izi (Trace): çizimin üzerinde kırmızı bir yorum katmanı; çizimin kendisi hiçbir zaman değişmez. Araçlar › İnceleme için paylaş, müşteriniz için çevrimdışı bir HTML sayfası kaydeder; müşterinin kaydettiği .json dosyası, İşaretlemeleri içe aktar ile yeni (etkin olmayan) bir inceleme katmanı olarak geri gelir."
       ]
     },
@@ -1647,7 +1647,7 @@
     "layers": {
       "categoryLabel": "Katmanlar, bloklar ve açıklamalar",
       "title": "Bir DWG açın ve katmanlarını yönetin",
-      "summary": "Gelen bir DWG çizimini açın, dikkat dağıtan katmanları kapatın, LAYISO ile tek bir katmanı yalıtın ve LAYON ile her şeyi geri getirin.",
+      "summary": "Gelen bir DWG çizimini açın, dikkat dağıtan katmanları kapatın, LAYISO ile tek bir katmanı izole edin ve LAYON ile her şeyi geri getirin.",
       "langNote": "7 dilde ses + altyazı",
       "keywords": [
         "dwg",
@@ -1995,7 +1995,7 @@
     },
     "select": {
       "categoryLabel": "Çizim ve düzenleme",
-      "title": "İhtiyacınız olanı bulun ve yalıtın",
+      "title": "İhtiyacınız olanı bulun ve izole edin",
       "summary": "QSELECT ile yalnızca tam ihtiyacınız olan nesneleri seçin, ISOLATEOBJECTS ile geri kalan her şeyi gizleyin ve UNISOLATEOBJECTS ile çizimin tamamını geri getirin.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
@@ -2133,8 +2133,8 @@
     },
     "engrave": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF parçalarına dosya adından parça numarasını toplu kazıyın",
-      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek çizgili metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
+      "title": "DXF parçalarına dosya adlarından parça adlarını toplu kazıyın",
+      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek satırlık metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
       "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "gravür",
@@ -2173,7 +2173,7 @@
     "parametric": {
       "categoryLabel": "Hassasiyet ve teknik çizim",
       "title": "Parametrik 2B kısıtlamalar",
-      "summary": "GEOMCONSTRAINT, DCDISTANCE ile sürücü ölçüler ve PARAMETERS içindeki canlı değişkenleri kullanarak bir parçayı köşelerini veya delik hizasını bozmadan yeniden boyutlandırın.",
+      "summary": "Bir parçayı köşelerini veya delik hizasını bozmadan yeniden boyutlandırın: GEOMCONSTRAINT ile kısıtlamalar, DCDISTANCE ile sürücü ölçüler ve PARAMETERS içinde canlı değişkenler kullanın.",
       "langNote": "9 dilde ses + altyazı",
       "keywords": [
         "parametrik",
@@ -2331,7 +2331,7 @@
     },
     "laserclean": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF dosyalarını lazer kesim için temizleyin (toplu)",
+      "title": "Müşteri DXF dosyalarını lazer kesim için toplu temizleyin",
       "summary": "LASERCLEAN ile bütün bir DXF/DWG çizim grubunda antetleri, ölçüleri, büküm çizgilerini ve kesim dışı katmanları önce/sonra incelemesiyle kaldırın.",
       "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [

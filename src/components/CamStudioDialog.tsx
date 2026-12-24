@@ -712,13 +712,14 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
   const zoomBy = (factor: number) => {
     const s = camSimRef.current;
     if (!s) return;
+    const viewAspect = aspectRef.current;
     setView((v) => {
       const spanX = Math.max(1e-3, s.sim.bbox.maxX - s.sim.bbox.minX);
       const spanY = Math.max(1e-3, s.sim.bbox.maxY - s.sim.bbox.minY);
       const base = v ?? {
         cx: (s.sim.bbox.minX + s.sim.bbox.maxX) / 2,
         cy: (s.sim.bbox.minY + s.sim.bbox.maxY) / 2,
-        span: Math.max(spanY, spanX / aspectRef.current) * 1.12,
+        span: Math.max(spanY, spanX / viewAspect) * 1.12,
       };
       return { ...base, span: Math.max(1e-3, base.span * factor) };
     });

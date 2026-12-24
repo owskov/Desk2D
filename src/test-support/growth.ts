@@ -1,0 +1,262 @@
+// Test-only helper (never imported by app code): growth checks that do not depend on how busy the PC is (#203).
+//
+// A fixed millisecond limit fails whenever other processes compete for the processor, even when the code is
+// unchanged. A growth check instead runs the same operation at a small and a big input size, interleaved so both
+// share the same load, and compares the FASTEST run at each size (or, if lower, the median ratio within the pairs).
+// Load slows both sizes alike, so the ratio barely moves on a busy PC. A regression to a higher complexity class still raises it: with sizes `k` times apart,
+// linear code gives about k, n log n a little more and quadratic code about k². The default limit k^1.5 lies
+// halfway (on a log scale) between linear and quadratic: 8 for k = 4.
+//
+// What a growth check does not catch: a constant-factor slowdown that keeps the complexity (for example 2x slower
+// everywhere). Such a change shows in the `[growth]` log line, which still prints both absolute times.
+import { expect } from 'vitest';
+
+export interface GrowthSamples {
+  /** Runs per timed sample in the last pair (calibrated per side, see `minSampleMs`). */
+  reps: number;
+  /** Every timed sample, in ms per single run. */
+  readonly times: number[];
+  /** Fastest sample, in ms per single run. */
+  best: number;
+}
+
+export interface GrowthCheck<T, R> {
+  label: string;
+  /** Small and big input size. The ratio between them is the expected growth of linear code. */
+  sizes: readonly [number, number];
+  /** Builds the input for one run at size n. Runs untimed, once per timed run, so identity caches never hit. */
+  prepare: (n: number) => T;
+  /** The operation under test. Only this is timed. */
+  measure: (input: T, n: number) => R;
+  /** Fails when best(big) / best(small) reaches this. Default (big/small)^1.5. */
+  maxRatio?: number;
+  /** Runs per timed sample are raised, for each size on its own, until one sample takes at least this long. */
+  minSampleMs?: number;
+  /** Optional checks on the result at each size (run once, outside the timing). */
+  check?: (result: R, n: number) => void;
+}
+
+export interface GrowthResult<R> {
+  ratio: number;
+  maxRatio: number;
+  small: GrowthSamples;
+  big: GrowthSamples;
+  resultSmall: R;
+  resultBig: R;
+}
+
+/** Interleaved pairs always taken. */
+export const GROWTH_MIN_PAIRS = 3;
+/** Pairs taken while the check has run less than GROWTH_PAIRS_BUDGET_MS. */
+export const GROWTH_USUAL_PAIRS = 5;
+/** Upper bound on pairs while the ratio is still over the limit (a burst of load can hit one size only). */
+export const GROWTH_MAX_PAIRS = 12;
+/** Upper bound on runs per timed sample. */
+const MAX_REPS = 20_000;
+
+/**
+ * Proof mode for the report (never set in normal runs): `DESK2D_GROWTH_MUTANT=quadratic` makes every growth check
+ * do its per-item work n/nSmall times over, which is exactly what a regression from linear to quadratic looks like
+ * (for example an indexed lookup replaced by a scan). Each check must then fail.
+ */
+const MUTANT = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+  ?.DESK2D_GROWTH_MUTANT;
+
+const fmt = (s: GrowthSamples): string => `[${s.times.map((t) => t.toFixed(1)).join(', ')}]`;
+
+/** One timed operation: `prepare` runs untimed before every run, `measure` is timed. */
+interface TimedOp<T, R> {
+  prepare: () => T;
+  measure: (input: T) => R;
+  /** Runs per sample multiplied by this (proof mode only). */
+  factor: number;
+}
+
+interface PairResult {
+  ratio: number;
+  small: GrowthSamples;
+  big: GrowthSamples;
+}
+
+/**
+ * Time limits for one check, so a test stays well inside its timeout on a saturated PC: pairs beyond GROWTH_MIN_PAIRS
+ * are taken only while the check has run less than GROWTH_PAIRS_BUDGET_MS, and extra pairs while the ratio is over
+ * the limit only while it has run less than GROWTH_BUDGET_MS.
+ */
+const GROWTH_PAIRS_BUDGET_MS = 2000;
+const GROWTH_BUDGET_MS = 5000;
+
+/**
+ * Times `top` and `bottom` in interleaved pairs under the same load and returns best(top) / best(bottom), taking
+ * more pairs (up to GROWTH_MAX_PAIRS) only while the ratio is still at or over `maxRatio`.
+ *
+ * With `equalize`, both sides time windows of the same length: the faster operation is repeated, with a fresh input
+ * each time, until one sample takes as long as one sample of the slower side (and at least minSampleMs). That matters
+ * on a saturated PC: a long window is almost always interrupted and a short one often is not, so with unequal windows
+ * the fastest long sample would carry more load than the fastest short one, and the ratio would rise with the load.
+ * Only the time per single run is compared.
+ */
+function timePair<A, B>(
+  top: TimedOp<A, unknown>,
+  bottom: TimedOp<B, unknown>,
+  maxRatio: number,
+  minSampleMs: number,
+  equalize: boolean,
+): PairResult {
+  const started = performance.now();
+  const sample = <T>(op: TimedOp<T, unknown>, reps: number): number => {
+    const runs = reps * op.factor;
+    const inputs: T[] = [];
+    for (let i = 0; i < runs; i++) inputs.push(op.prepare());
+    const t0 = performance.now();
+    for (let i = 0; i < runs; i++) op.measure(inputs[i]);
+    return performance.now() - t0;
+  };
+  // Batch size per side: double the runs until one sample takes minSampleMs. This first estimate of the time per run
+  // can be far too high on a busy PC (one interrupted sample), so with `equalize` the batch sizes are set again before
+  // every pair from the fastest run seen so far on each side, which only gets closer to the code's own cost.
+  const estimate = <T>(op: TimedOp<T, unknown>): { reps: number; perRun: number } => {
+    let reps = 1;
+    let t = sample(op, 1);
+    while (t < minSampleMs && reps < MAX_REPS) {
+      reps = Math.min(MAX_REPS, Math.max(reps * 2, Math.ceil((reps * minSampleMs) / Math.max(t, 0.01))));
+      t = sample(op, reps);
+    }
+    return { reps, perRun: Math.max(t, 0.001) / reps };
+  };
+  const eTop = estimate(top);
+  const eBottom = estimate(bottom);
+  const small: GrowthSamples = { reps: eBottom.reps, times: [], best: eBottom.perRun };
+  const big: GrowthSamples = { reps: eTop.reps, times: [], best: eTop.perRun };
+  const fitReps = (): void => {
+    if (!equalize) return;
+    const windowMs = Math.max(minSampleMs, big.best, small.best);
+    const fit = (perRun: number): number => Math.min(MAX_REPS, Math.max(1, Math.round(windowMs / perRun)));
+    big.reps = fit(big.best);
+    small.reps = fit(small.best);
+  };
+  const take = <T>(into: GrowthSamples, op: TimedOp<T, unknown>): void => {
+    const perRunMs = sample(op, into.reps) / into.reps;
+    into.times.push(perRunMs);
+    into.best = Math.min(into.best, perRunMs);
+  };
+  // Growth checks (equalized windows) use two estimates of the same ratio, and the lower one counts: fastest against
+  // fastest, and, from GROWTH_USUAL_PAIRS pairs on, the median of the ratios within each pair (the two samples of a
+  // pair are taken back to back, so they share the same load). On a saturated PC an unlucky sample can raise either
+  // one; both rise together only when the code itself grows faster. A real regression multiplies every sample of the
+  // big size, so it raises both. The median of fewer pairs is too noisy to count (it hid a quadratic mutant once).
+  // Cheaper-than checks use fastest against fastest only: there the costly side times the longer window, so load
+  // already pushes the ratio down, and a noisy costly sample would pull the median down further and hide a regression.
+  // The 0.05 ms floor keeps timer jitter on a near-zero run from inflating the ratio.
+  const ratioOf = (): number => {
+    const fastest = (s: GrowthSamples): number => Math.min(...s.times);
+    const bestRatio = fastest(big) / Math.max(fastest(small), 0.05);
+    if (!equalize || big.times.length < GROWTH_USUAL_PAIRS) return bestRatio;
+    const pairRatios = big.times.map((t, i) => t / Math.max(small.times[i], 0.05)).sort((x, y) => x - y);
+    const mid = pairRatios.length >> 1;
+    const median = pairRatios.length % 2 ? pairRatios[mid] : (pairRatios[mid - 1] + pairRatios[mid]) / 2;
+    return Math.min(bestRatio, median);
+  };
+  const elapsed = (): number => performance.now() - started;
+  let pairs = 0;
+  while (
+    pairs < GROWTH_MIN_PAIRS ||
+    (pairs < GROWTH_USUAL_PAIRS && elapsed() < GROWTH_PAIRS_BUDGET_MS) ||
+    (ratioOf() >= maxRatio && pairs < GROWTH_MAX_PAIRS && elapsed() < GROWTH_BUDGET_MS)
+  ) {
+    fitReps();
+    // Alternate the order inside each pair so a steady change in load does not favour one side.
+    if (pairs % 2 === 0) {
+      take(small, bottom);
+      take(big, top);
+    } else {
+      take(big, top);
+      take(small, bottom);
+    }
+    pairs++;
+  }
+  // `best` reports the fastest timed sample (the calibration estimate only seeds the batch sizes).
+  small.best = Math.min(...small.times);
+  big.best = Math.min(...big.times);
+  return { ratio: ratioOf(), small, big };
+}
+
+export function measureGrowth<T, R>(check: GrowthCheck<T, R>): GrowthResult<R> {
+  const [nSmall, nBig] = check.sizes;
+  if (!(nBig > nSmall && nSmall > 0)) throw new Error(`growth check ${check.label}: sizes must be 0 < small < big`);
+  const k = nBig / nSmall;
+  const maxRatio = check.maxRatio ?? Math.pow(k, 1.5);
+  const mutantFactor = (n: number): number => (MUTANT === 'quadratic' ? Math.max(1, Math.round(n / nSmall)) : 1);
+
+  // Untimed warm-up at both sizes, so JIT compilation and one-time setup are not charged to a measured run.
+  const resultSmall = check.measure(check.prepare(nSmall), nSmall);
+  const resultBig = check.measure(check.prepare(nBig), nBig);
+  check.check?.(resultSmall, nSmall);
+  check.check?.(resultBig, nBig);
+
+  const op = (n: number): TimedOp<T, R> => ({
+    prepare: () => check.prepare(n),
+    measure: (input) => check.measure(input, n),
+    factor: mutantFactor(n),
+  });
+  const r = timePair(op(nBig), op(nSmall), maxRatio, check.minSampleMs ?? 15, true);
+  return { ...r, maxRatio, resultSmall, resultBig };
+}
+
+export interface CheaperCheck<A, B> {
+  label: string;
+  /** The operation that must stay cheap (for example a hover that skips the work). */
+  cheap: { name: string; prepare: () => A; measure: (input: A) => unknown };
+  /** The reference operation on the same input (for example the click that does the work). */
+  costly: { name: string; prepare: () => B; measure: (input: B) => unknown };
+  /** Fails when best(cheap) / best(costly) reaches this. */
+  maxRatio: number;
+  minSampleMs?: number;
+}
+
+/**
+ * Load-independent check that one operation stays much cheaper than another on the same input: both are timed in
+ * interleaved pairs under the same load, and only their ratio is held against the limit. Logs one `[growth]` line.
+ */
+export function expectCheaperThan<A, B>(check: CheaperCheck<A, B>): PairResult {
+  check.cheap.measure(check.cheap.prepare());
+  check.costly.measure(check.costly.prepare());
+  const r = timePair(
+    { prepare: check.cheap.prepare, measure: check.cheap.measure, factor: 1 },
+    { prepare: check.costly.prepare, measure: check.costly.measure, factor: 1 },
+    check.maxRatio,
+    check.minSampleMs ?? 15,
+    // Not equalized: the costly side times the longer window, so load pushes this ratio down rather than up, and
+    // stretching the cheap side to the costly side's window would only add time.
+    false,
+  );
+  const detail =
+    `${check.label} t(${check.cheap.name})=${r.big.best.toFixed(2)} ms t(${check.costly.name})=${r.small.best.toFixed(2)} ms ` +
+    `ratio=${r.ratio.toFixed(3)} limit=${check.maxRatio} reps=${r.big.reps}/${r.small.reps} ` +
+    `runs(${check.cheap.name})=${fmt(r.big)} runs(${check.costly.name})=${fmt(r.small)}`;
+  console.info(`[growth] ${detail}`);
+  expect(r.ratio, `cheaper ${detail}`).toBeLessThan(check.maxRatio);
+  return r;
+}
+
+export function describeGrowth(label: string, sizes: readonly [number, number], r: GrowthResult<unknown>): string {
+  const [nSmall, nBig] = sizes;
+  return (
+    `${label}${MUTANT ? ` [mutant ${MUTANT}]` : ''} t(${nSmall})=${r.small.best.toFixed(2)} ms ` +
+    `t(${nBig})=${r.big.best.toFixed(2)} ms ratio=${r.ratio.toFixed(2)} limit=${r.maxRatio.toFixed(2)} ` +
+    `reps=${r.small.reps}/${r.big.reps} runs${nSmall}=${fmt(r.small)} runs${nBig}=${fmt(r.big)}`
+  );
+}
+
+/**
+ * Growth check: fails only when the operation grows faster with its input than the limit allows, never because
+ * the PC is busy. Logs one `[growth]` line with both absolute times, so the margin can be read in the test log.
+ */
+export function expectGrowth<T, R>(check: GrowthCheck<T, R>): GrowthResult<R> {
+  const result = measureGrowth(check);
+  const detail = describeGrowth(check.label, check.sizes, result);
+  console.info(`[growth] ${detail}`);
+  // In proof mode every check in a test must be seen to fail, so a failed check does not stop the ones after it.
+  (MUTANT ? expect.soft : expect)(result.ratio, `growth ${detail}`).toBeLessThan(result.maxRatio);
+  return result;
+}
