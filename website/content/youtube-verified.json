@@ -1,0 +1,1093 @@
+{
+  "$comment": "Saved YouTube facts for every live film in youtube.json, from YouTube Data API videos.list responses (`npm --prefix website run check:videos -- --import <file>`). helpVideoLinks.test.ts and Suite 08 check every Help and Academy film against it offline. Do not edit by hand.",
+  "videos": {
+    "_P6nn7rAiss": {
+      "slug": "floorplan-v3",
+      "title": "Draw Your First 2D Floor Plan From Scratch to 1:50 PDF | Free 2D CAD",
+      "seconds": 129,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "_UsK6ieMLTo": {
+      "slug": "edit",
+      "title": "Desk2D in 1 Minute: Stretch, Scale and Align (as in AutoCAD)",
+      "seconds": 74,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "-XZPcr3Rp8w": {
+      "slug": "ai-clean-v3",
+      "title": "Use AI to batch-strip title blocks from 10 drawings | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "0ghGb6NCR9c": {
+      "slug": "cmd-smartdim",
+      "title": "SMARTDIM: 1-Click Auto Dimensioning in 2D | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "0tOOI4jdGBI": {
+      "slug": "cnc-panel-cutout-fillet",
+      "title": "CNC Window Frame: Offset, R15 Fillet & DXF | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "2BRVZRn4IxE": {
+      "slug": "block-edit-all",
+      "title": "Edit 1 CAD Block — Update Every Copy | Free 2D CAD",
+      "seconds": 34,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "2G9KmXHqH3Q": {
+      "slug": "luthier-guitar-fretboard",
+      "title": "Acoustic Guitar Soundhole & Rosette: 1:1 A4 Print | Free 2D CAD",
+      "seconds": 39,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "2hJ9qHqCE1E": {
+      "slug": "shadowboard-5s-review",
+      "title": "5S Tool Shadow Board: Check Gaps & Browser Review | Free 2D CAD",
+      "seconds": 37,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "2PjMAqkosno": {
+      "slug": "cmd-workingdrawing",
+      "title": "WORKINGDRAWING: 1-Click 2D Drawing & Title Block | Free 2D CAD",
+      "seconds": 49,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "3L2aGrB7vlw": {
+      "slug": "markup",
+      "title": "Desk2D in 1 Minute: Mark Up a Drawing (as in AutoCAD)",
+      "seconds": 71,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "3vFqUGUL7lU": {
+      "slug": "polar-array-flange",
+      "title": "Bolt Circle Flange With Polar Array (ARRAY) | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "4NAnLGkWSUY": {
+      "slug": "copy",
+      "title": "Desk2D in 1 Minute: Copy, Mirror and Array (as in AutoCAD)",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "54SoWBA9PJg": {
+      "slug": "first-mech-part",
+      "title": "Your 1st Mechanical Part in 2D CAD (Full Guide) | Free 2D CAD",
+      "seconds": 107,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "5BL9r7b_cSM": {
+      "slug": "slots-mirror-bracket",
+      "title": "Symmetrical Bracket: Fillet, Slot & Mirror | Free 2D CAD",
+      "seconds": 57,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "5m3DpmmVC0A": {
+      "slug": "cmd-centermark",
+      "title": "CENTERMARK: Circle Center Crosshairs (as in AutoCAD) | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "5OCkhcSG-yA": {
+      "slug": "sheets",
+      "title": "Desk2D in 1 Minute: Paper Space Sheets and PDF (as in AutoCAD)",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "5tmgIX2qsdE": {
+      "slug": "foaminsert-v3",
+      "title": "Convert tool photos to smooth 5S foam inserts DXF | Free 2D CAD",
+      "seconds": 75,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "62qdlaH47aQ": {
+      "slug": "marine-canvas-sail-area",
+      "title": "Marine Canvas Seam & Area (40 mm): Offset & Area | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "6OfUTkJGgWQ": {
+      "slug": "cmd-offset",
+      "title": "OFFSET Command: Parallel Lines & Arcs (as in AutoCAD) | Free 2D CAD",
+      "seconds": 57,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "8DKKBvDAEdM": {
+      "slug": "nest",
+      "title": "Desk2D in 1 Minute: Nest Parts on One Sheet and Cut Less Scrap",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "8Wjk3hoip3g": {
+      "slug": "cam",
+      "title": "Desk2D in 1 Minute: CNC Dogbones, Kerf Offset, Cut List and G-Code",
+      "seconds": 93,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "96YCn5C_gHQ": {
+      "slug": "gasket-v3",
+      "title": "Worn Gasket Photo to Cut-Ready 1:1 DXF in 1 Minute | Free 2D CAD",
+      "seconds": 77,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "9KB4U3zlf9A": {
+      "slug": "cabinet-shelf-pins-array",
+      "title": "System 32 mm Shelf Pin Holes: Array & DXF | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "9LEege3fEEE": {
+      "slug": "el-plan-symbols",
+      "title": "Electrical Plan Symbols & Auto Count in 2D CAD | Free 2D CAD",
+      "seconds": 33,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "ab-up9LieLQ": {
+      "slug": "pipe-flange-bolt-pattern",
+      "title": "Flange Hex Bore & 6-Bolt Circle: Polar Array | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "abBPg1q0hxk": {
+      "slug": "cmd-ellipse",
+      "title": "ELLIPSE Command: Draw Exact Ovals (as in AutoCAD) | Free 2D CAD",
+      "seconds": 55,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "aeeNlcva-D0": {
+      "slug": "cmd-revcloud",
+      "title": "REVCLOUD Command: Revision Clouds (as in AutoCAD) | Free 2D CAD",
+      "seconds": 52,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "B2Sl4knNeKk": {
+      "slug": "cmd-qselect",
+      "title": "QSELECT Command: Quick Filter Objects (as in AutoCAD) | Free 2D CAD",
+      "seconds": 58,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "bfWd-pu_kUM": {
+      "slug": "ai-pdf-v3",
+      "title": "Batch convert 10 PDF drawings to clean editable DXFs | Free 2D CAD",
+      "seconds": 52,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "BhjzONsMTzY": {
+      "slug": "cmd-hatch",
+      "title": "HATCH Command: Fill, Scale & Islands (as in AutoCAD) | Free 2D CAD",
+      "seconds": 49,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "BQgeMJwllbw": {
+      "slug": "cmd-array",
+      "title": "ARRAY Command: Rect, Polar & Path (as in AutoCAD) | Free 2D CAD",
+      "seconds": 60,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "btipsCjMfiE": {
+      "slug": "mstretch-cabinet",
+      "title": "Stretch a Cabinet in 1 Move (MSTRETCH) | Free 2D CAD",
+      "seconds": 39,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Cisl8KEqXts": {
+      "slug": "hatch",
+      "title": "Desk2D in 1 Minute: Hatch an Area and Find the Leak (as in AutoCAD)",
+      "seconds": 70,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Cyw2nLFaI0E": {
+      "slug": "dxfcheck-v3",
+      "title": "Check and fix hidden DXF gaps and duplicates | Free 2D CAD",
+      "seconds": 52,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "D1Lc_HIcTcU": {
+      "slug": "shelf-bracket-chamfer-dxf",
+      "title": "Steel Bracket for Laser: Chamfer, Hole & DXF | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "d5ebrd2TqaY": {
+      "slug": "shim-wire-edm-mirror",
+      "title": "Precision Motor Shim (Wire EDM): Mirror & DXF | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "dD5bEZ2gUuM": {
+      "slug": "cmd-rectang",
+      "title": "RECTANG Command: Exact @W,H & Fillets (as in AutoCAD) | Free 2D CAD",
+      "seconds": 60,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "DFwhrjymw4I": {
+      "slug": "stair-baluster-divide",
+      "title": "Steel Stair Railing: Space Balusters Evenly (DIVIDE) | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "dQfaq_3Ba5E": {
+      "slug": "pdf",
+      "title": "Desk2D in 1 Minute: From Drawing to PDF at 1:50 (as in AutoCAD)",
+      "seconds": 53,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "dwZ_Wmneaf4": {
+      "slug": "cmd-move",
+      "title": "MOVE Command: Snap & Exact Distance (as in AutoCAD) | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "ehEcygoggcI": {
+      "slug": "solarpv",
+      "title": "Electrical Schematics with Smart 90° Wires & Auto Wire | Free 2D CAD",
+      "seconds": 46,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "eNdRMG5i1aE": {
+      "slug": "regions-booleans",
+      "title": "2D Booleans: Union & Subtract Shapes | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "F0_Nb208710": {
+      "slug": "machined-bearing-cap-mirror",
+      "title": "Machined Bearing Cap: Mirror, Radius & DXF | Free 2D CAD",
+      "seconds": 35,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "FlpS4SMQ5d8": {
+      "slug": "cmd-dxfout",
+      "title": "DXFOUT: Export 1:1 DXF for CNC & Laser (as in AutoCAD) | Free 2D CAD",
+      "seconds": 49,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "fYkc6ybtejE": {
+      "slug": "polyline",
+      "title": "Desk2D in 1 Minute: Join, Break and Edit Polylines (as in AutoCAD)",
+      "seconds": 68,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "g8w0uz0EmXc": {
+      "slug": "parametric",
+      "title": "Desk2D in 1 Minute: Parametric 2D Constraints (as in AutoCAD)",
+      "seconds": 74,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "GkB3Dp0pOsE": {
+      "slug": "electrical-panel-din-array",
+      "title": "DIN Rail Panel & 8 Breakers: Array & Plot PDF | Free 2D CAD",
+      "seconds": 37,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "gl5jgdZgJvs": {
+      "slug": "xref",
+      "title": "Desk2D in 1 Minute: Edit Blocks & Attach XREFs (as in AutoCAD)",
+      "seconds": 78,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "GqU1ozJg3VY": {
+      "slug": "hatch-leak-fix",
+      "title": "Hatch Won’t Fill? Find & Fix the Gap Fast | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "grwLogC6RXE": {
+      "slug": "faceplate-cutouts",
+      "title": "Design a Laser-Ready Faceplate in 2D CAD | Free 2D CAD",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "h0_YbWYXSrA": {
+      "slug": "cable-tray-route-pline",
+      "title": "200 mm Cable Tray Route: Offset, Dist & Plot PDF | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "HAHtIYaldRA": {
+      "slug": "compare",
+      "title": "Desk2D in 1 Minute: Compare Revisions & Parts List (as in AutoCAD)",
+      "seconds": 71,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Hf56u7JdlnI": {
+      "slug": "pdfscale-v3",
+      "title": "Imported PDF in the Wrong Scale? Calibrate to 1:1 Fast | Free 2D CAD",
+      "seconds": 69,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "hTmesezPFSE": {
+      "slug": "cmd-extend",
+      "title": "EXTEND Command: Extend Lines & Arcs (as in AutoCAD) | Free 2D CAD",
+      "seconds": 60,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "iJOsL-Dpr7o": {
+      "slug": "deep-nestdeep",
+      "title": "Desk2D: 2D Nesting in Depth — Sheet Size, Gap, Rotation and DXF",
+      "seconds": 208,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "IKv9uOzx6RE": {
+      "slug": "wood-cabinet-1to1",
+      "title": "Print 1:1 Full-Scale Templates on Regular A4 | Free 2D CAD",
+      "seconds": 45,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "j__HG4Vzi38": {
+      "slug": "offset",
+      "title": "Desk2D in 1 Minute: Offset, Trim and Round Corners (as in AutoCAD)",
+      "seconds": 69,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "J8m7En6f6LI": {
+      "slug": "engrave",
+      "title": "Batch-Engrave Part Names from Filenames on DXF Parts | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "JbgQZU-topM": {
+      "slug": "baseplate-anchor-slots",
+      "title": "Steel Column Baseplate: Mirror & Plot PDF | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "jI2ZZsNhxzI": {
+      "slug": "parts",
+      "title": "Desk2D in 1 Minute: Insert Standard Bolts and Spur Gears",
+      "seconds": 76,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "jkDjw-h9kLo": {
+      "slug": "workshop-rack-copy-shelves",
+      "title": "2 Fast Ways to Copy Shelves in 2D CAD: Copy | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "JKLpTZ64y0Y": {
+      "slug": "furnish-room-blocks",
+      "title": "Furnish a 2D Room Plan: Blocks, Rotate & Room Tag | Free 2D CAD",
+      "seconds": 43,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "JS_INqcjb7U": {
+      "slug": "expo-booth-plan",
+      "title": "Trade Show Booth Plan (24 m²): Blocks & Room Tag | Free 2D CAD",
+      "seconds": 30,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "kfAGQJiZmu4": {
+      "slug": "redlines-v3",
+      "title": "Client Has No CAD? Browser Redlines Back to CAD | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "kjL3wDfV76A": {
+      "slug": "luthier-guitar-body-outline",
+      "title": "Draw a Symmetric Guitar Body: Spline & Mirror | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "kokmCcOwVBE": {
+      "slug": "dims",
+      "title": "Desk2D in 1 Minute: Dimension a Drawing (as in AutoCAD)",
+      "seconds": 75,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "kTA4TQmet2E": {
+      "slug": "scripts",
+      "title": "Desk2D in 1 Minute: LISP, Scripts & JS Macros (as in AutoCAD)",
+      "seconds": 86,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "L6MNIkaOS2k": {
+      "slug": "osnap-ortho-layers",
+      "title": "OSNAP, ORTHO & Layers in 60s (2D CAD) | Free 2D CAD",
+      "seconds": 40,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Ljv-7MtbIpU": {
+      "slug": "cmd-osnap",
+      "title": "OSNAP Command: Endpoint, Mid & Center (as in AutoCAD) | Free 2D CAD",
+      "seconds": 51,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "lkBHUNdjZB4": {
+      "slug": "laserclean",
+      "title": "Batch-clean customer DXF files for laser cutting | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "lu8Tz_2DYeI": {
+      "slug": "kitchen-rev-diff",
+      "title": "Catch Rev B Changes & Widen With Multi-Stretch | Free 2D CAD",
+      "seconds": 46,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "LX8uR5v1mnY": {
+      "slug": "cmd-copy",
+      "title": "COPY Command: Multi-Copy & Exact @dx,dy (as in AutoCAD) | Free 2D CAD",
+      "seconds": 54,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "mJnyWORiH3o": {
+      "slug": "fire-evac-plan",
+      "title": "Fire Evacuation Plan From an Office DWG (PDF) | Free 2D CAD",
+      "seconds": 31,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "MUmjzHxsklE": {
+      "slug": "symbols",
+      "title": "Desk2D in 1 Minute: Symbol Library, Smart Wall Openings and Wires",
+      "seconds": 86,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "MvAV__9NeRE": {
+      "slug": "sheetjob-v3",
+      "title": "Split a Multi-Part Customer DXF & Nest 18 Laser Parts | Free 2D CAD",
+      "seconds": 60,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "nAb_hQGeTzQ": {
+      "slug": "cabinetcnc",
+      "title": "Grain-Locked 2D CNC Cabinet Nesting & Cut List | Free 2D CAD",
+      "seconds": 50,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "nhuVwckxpVg": {
+      "slug": "image",
+      "title": "Desk2D in 1 Minute: Turn a Scanned Sketch into CAD (as in AutoCAD)",
+      "seconds": 74,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "nRJsFPLeC7Y": {
+      "slug": "partinpart",
+      "title": "Part-in-Hole 2D Nesting: Cut Sheet Scrap in Half | Free 2D CAD",
+      "seconds": 44,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "nTDSTyEV5xE": {
+      "slug": "solar-roof-layout",
+      "title": "Solar PV Roof Layout: Offset, Array & Count | Free 2D CAD",
+      "seconds": 46,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "o_5sOKjqwM4": {
+      "slug": "measure",
+      "title": "Desk2D in 1 Minute: Measure Distance and Area (as in AutoCAD)",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "O05AfnsXMxk": {
+      "slug": "select",
+      "title": "Desk2D in 1 Minute: Find and Isolate What You Need (as in AutoCAD)",
+      "seconds": 70,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "O0iTR0WC3MI": {
+      "slug": "tiles",
+      "title": "Desk2D in 1 Minute: Print a Large Drawing on Several A4 Sheets",
+      "seconds": 69,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "o3lx-QYJWbY": {
+      "slug": "points",
+      "title": "Desk2D in 1 Minute: Import Survey Points from a CSV or TXT File",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "OeY9-8YxA58": {
+      "slug": "parametric-flange",
+      "title": "Parametric 2D CAD: Edit 1 Value, Update All | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "OkJWDAtm6cM": {
+      "slug": "cmd-chamfer",
+      "title": "CHAMFER Command: Bevel & Sharp 0x0 (as in AutoCAD) | Free 2D CAD",
+      "seconds": 61,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "olj2caqg0Ro": {
+      "slug": "text",
+      "title": "Desk2D in 1 Minute: Add Text and Notes (as in AutoCAD)",
+      "seconds": 74,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Om8Tr627_UA": {
+      "slug": "simplify-splines",
+      "title": "Fix Jagged DXF Curves for Laser & CNC | Free 2D CAD",
+      "seconds": 39,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "ORIV40lcSXk": {
+      "slug": "cad-template",
+      "title": "Create a Reusable 2D CAD Template (.dwt) | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "PbmdPFkHCEc": {
+      "slug": "cctv-plan-count-bom",
+      "title": "CCTV Security Plan in 2D CAD: Hatch & Plot PDF | Free 2D CAD",
+      "seconds": 35,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "PDRO4oocQ8Y": {
+      "slug": "ai-dwg-v3",
+      "title": "Batch-create 10 working drawings from DXF parts | Free 2D CAD",
+      "seconds": 49,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "PO_oZV0zhxc": {
+      "slug": "dibond-grain-nest",
+      "title": "Nest Brushed Dibond Signs With Grain Lock | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Pt-p2jqbz_I": {
+      "slug": "dwgcompare",
+      "title": "Find all changes between two DWG/DXF revisions fast | Free 2D CAD",
+      "seconds": 43,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "pz9kJ7OvT1Y": {
+      "slug": "draw",
+      "title": "Desk2D in 1 Minute: Draw Exact Lines and Rectangles (as in AutoCAD)",
+      "seconds": 75,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "QjnxoPXPZxk": {
+      "slug": "regions",
+      "title": "Desk2D in 1 Minute: 2D Booleans, SuperHatch & Blend (as in AutoCAD)",
+      "seconds": 89,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "qqVOM5yqgkY": {
+      "slug": "ailaser",
+      "title": "Fix Illustrator (.ai) Files for Laser Cutting in 1 Click | Free 2D CAD",
+      "seconds": 52,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "qx4cj1a92rc": {
+      "slug": "relay-smart-wires",
+      "title": "Move a Relay & Smart 90° Wires Follow Live | Free 2D CAD",
+      "seconds": 45,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "rcB_7oJ9boE": {
+      "slug": "cmd-text",
+      "title": "TEXT Command: Single-Line CAD Labels (as in AutoCAD) | Free 2D CAD",
+      "seconds": 61,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "RDr83O2tT5w": {
+      "slug": "countbom",
+      "title": "Auto-Count CAD Blocks & Parts List (BOM) | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "RELVG6nbhSw": {
+      "slug": "spur-gear-keyway-dxf",
+      "title": "Draw a Spur Gear with Keyway for CNC (DXF) | Free 2D CAD",
+      "seconds": 34,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "rMzgGWDaANE": {
+      "slug": "layerstate",
+      "title": "Switch CAD Layer Views in 1 Click with Layer States | Free 2D CAD",
+      "seconds": 45,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "rP0XaAF9BwA": {
+      "slug": "cmd-line",
+      "title": "LINE Command: Exact Length & Angles (as in AutoCAD) | Free 2D CAD",
+      "seconds": 59,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "RrQkkyjHBNE": {
+      "slug": "cmd-mirror",
+      "title": "MIRROR Command: Flip & Mirror Objects (as in AutoCAD) | Free 2D CAD",
+      "seconds": 56,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "RtJln38XUj0": {
+      "slug": "cardboardplasma",
+      "title": "Cardboard Template Photo to 1:1 Laser DXF | Free 2D CAD",
+      "seconds": 54,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Rw4AHx3NzjQ": {
+      "slug": "cmd-scale",
+      "title": "SCALE Command: Factor, Copy & Ref (as in AutoCAD) | Free 2D CAD",
+      "seconds": 62,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "RWMJrz0yROQ": {
+      "slug": "layers",
+      "title": "Desk2D in 1 Minute: Open a DWG and Control Its Layers (as in AutoCAD)",
+      "seconds": 58,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "S-XHeVMEumI": {
+      "slug": "acoustic-pet-layers",
+      "title": "Prep CNC Acoustic PET Panels: MatchProp & Overkill | Free 2D CAD",
+      "seconds": 42,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "t2UJQgDFjVg": {
+      "slug": "rebar-stirrup-detail",
+      "title": "Concrete Beam Section (Rebar Stirrup): Offset & Fillet | Free 2D CAD",
+      "seconds": 41,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "T83qPpXQ7ys": {
+      "slug": "frame-trim-extend-join",
+      "title": "Fix Open CAD Corners: Extend, Trim & Join | Free 2D CAD",
+      "seconds": 33,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "t9zdJVr1UDM": {
+      "slug": "tour",
+      "title": "Get to Know Desk2D in 3 Minutes — One Floor Plan, Six Stops",
+      "seconds": 220,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "TcbA5dz908c": {
+      "slug": "bathroom-vanity-rotate-move",
+      "title": "Bathroom Vanity: Rotate, Move & Room Area | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "tkn4T1K40sw": {
+      "slug": "scrap-nest-brackets",
+      "title": "Nest 12 Brackets on 1 Scrap Sheet (NEST) | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "TNKjUvkM1RI": {
+      "slug": "splitparts",
+      "title": "Desk2D in 1 Minute: Split One Multi-Part DXF Sheet Into Part Files",
+      "seconds": 75,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "TPmxK9-r2f0": {
+      "slug": "pdfimport",
+      "title": "Desk2D in 1 Minute: Open a PDF Drawing and Measure It (as in AutoCAD)",
+      "seconds": 73,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "U964Ewf-SCI": {
+      "slug": "cmd-dimlinear",
+      "title": "DIMLINEAR: Horizontal & Vertical Dims (as in AutoCAD) | Free 2D CAD",
+      "seconds": 52,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "UcWSDj5IebY": {
+      "slug": "marine-imperial-mm",
+      "title": "Convert Inch DXF to Millimeters: Scale & Overkill | Free 2D CAD",
+      "seconds": 31,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "UfzADXPnh0k": {
+      "slug": "blocks",
+      "title": "Desk2D in 1 Minute: Reuse Symbols with Blocks (as in AutoCAD)",
+      "seconds": 75,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "UgYB68fMzJY": {
+      "slug": "smartwall",
+      "title": "Move Doors in 2D Plans Without Wall Edits | Free 2D CAD",
+      "seconds": 33,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "UTsIkqI839s": {
+      "slug": "survey-csv-siteplan",
+      "title": "Import CSV Survey Points & Measure Lot Area | Free 2D CAD",
+      "seconds": 32,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "v00yx8O-zIM": {
+      "slug": "signcnc-v3",
+      "title": "Jagged Agency Sign File? Smooth CNC Arcs & 1:1 Template | Free 2D CAD",
+      "seconds": 62,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "v9Yc19n_crI": {
+      "slug": "traffolyte-labels-nest",
+      "title": "Nest 12 Engraved Traffolyte Labels on 1 Sheet | Free 2D CAD",
+      "seconds": 38,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "vtm8GZ7QNQc": {
+      "slug": "export",
+      "title": "Desk2D in 1 Minute: Send a Drawing as DWG, DXF or SVG (as in AutoCAD)",
+      "seconds": 71,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "wGeApCK6TK8": {
+      "slug": "steel-gusset-chamfer-slots",
+      "title": "Steel Weld Gusset With Slots: Chamfer & Slot | Free 2D CAD",
+      "seconds": 49,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "wLvd6pMmXRQ": {
+      "slug": "isometric",
+      "title": "Flat 2D Part to Crisp Isometric 30° View | Free 2D CAD",
+      "seconds": 36,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "WMIkfPW6ykw": {
+      "slug": "units",
+      "title": "Desk2D in 1 Minute: Convert an Inch Drawing to Millimeters",
+      "seconds": 75,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "WrTpFyKKrf8": {
+      "slug": "cmd-dwgout",
+      "title": "DWGOUT: Export Binary DWG Files in 1 Click | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "wxkjTNgyKj8": {
+      "slug": "plate-align-scale",
+      "title": "Move, Rotate & Scale a 2D Part in 1 Step (ALIGN) | Free 2D CAD",
+      "seconds": 32,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "WYMptKkVqxo": {
+      "slug": "dogbones-v3",
+      "title": "Add CNC dog-bones & hidden T-bones in 1 click | Free 2D CAD",
+      "seconds": 43,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "xdOULM6c6kw": {
+      "slug": "props",
+      "title": "Desk2D in 1 Minute: Change Many Objects at Once (as in AutoCAD)",
+      "seconds": 74,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "xJjL790phlc": {
+      "slug": "oak-tabletop-fillet-dxf",
+      "title": "Round Tabletop Corners (R60 Fillet) for CNC DXF | Free 2D CAD",
+      "seconds": 37,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "xmKGN6vPnas": {
+      "slug": "sign-letter-1to1-mount",
+      "title": "Facade Sign Standoff Holes & 1:1 A4 Template | Free 2D CAD",
+      "seconds": 39,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "Y7TWu33As2g": {
+      "slug": "multi-sheet-pdf",
+      "title": "Multi-Sheet PDF With Mixed Scales (PUBLISH) | Free 2D CAD",
+      "seconds": 34,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "YeqxGlU1kV0": {
+      "slug": "foam-insert-finger-notch",
+      "title": "Tool Foam Insert: 3mm Offset & Finger Notches | Free 2D CAD",
+      "seconds": 35,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "YgxbI6ZhgHk": {
+      "slug": "poweredit",
+      "title": "Desk2D in 1 Minute: Clean Up a Supplier DXF with Power Edit Tools",
+      "seconds": 79,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "ZNqLrx3p9G4": {
+      "slug": "kerfgcode",
+      "title": "Laser kerf compensation and 2D CNC G-code export | Free 2D CAD",
+      "seconds": 47,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "zsNmqu5E7Jg": {
+      "slug": "etransmit",
+      "title": "Send DWG + XREFs With Zero Missing Files | Free 2D CAD",
+      "seconds": 32,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    },
+    "ztGB7-YoVdA": {
+      "slug": "smartdim",
+      "title": "Smart Dimension & Instant Working Drawings in 2D CAD | Free 2D CAD",
+      "seconds": 48,
+      "public": true,
+      "channelId": "UCePlCw9bOBNfLISWrZNSdoQ",
+      "checked": "2026-12-24"
+    }
+  }
+}

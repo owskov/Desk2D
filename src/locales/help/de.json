@@ -186,6 +186,7 @@
         "Relative Koordinaten: Stellen Sie @ voran (z. B. @50,25), um vom vorherigen Punkt aus zu messen.",
         "Polarkoordinaten: Geben Sie @Abstand<Winkel in Grad gegen den Uhrzeigersinn ein (z. B. @120<45).",
         "Direkte Abstandseingabe: Zeigen Sie mit dem Cursor entlang einer Ortho- oder Polar-Hilfslinie, geben Sie eine einzelne Zahl ein (z. B. 250) und drücken Sie Enter.",
+        "Komma in der Befehlszeile: Standardmäßig trennt ein Komma x und y, also ist 12,5 der Punkt x=12, y=5 (geben Sie 12.5 für eine Zahl ein). In den Einstellungen können Sie stattdessen Dezimalzeichen (12,5) wählen: Dann ist 12,5 eine Zahl, und ein Punkt wird als 10,5;20 eingegeben. Wenn Sie zum ersten Mal 12,5 eingeben, wo eine Zahl erwartet wird, fragt Desk2D nach. @ und < funktionieren mit beiden; Skripte, LISP und KI-Befehle lesen ein Komma immer als x,y.",
         "Verwenden Sie UCS, um den Arbeitskoordinaten-Ursprung für schräge Gebäudeflügel oder gedrehte Baugruppen zu verschieben oder zu drehen; klicken Sie in der Statusleiste auf die UCS-Schaltfläche, um auf das WCS zurückzusetzen."
       ],
       "tips": [
@@ -316,7 +317,7 @@
         "UNION vereinigt Formen, INTERSECT behält nur ihre Überlappung. Starten Sie den Befehl, klicken Sie die Formen an (oder wählen Sie sie vorher aus) und drücken Sie Enter.",
         "SUBTRACT schneidet Öffnungen aus: Klicken Sie zuerst die Grundform an, danach die Öffnungen, und drücken Sie Enter. Würde die Reihenfolge ein leeres Ergebnis liefern, kehrt Subtract zum ersten Schritt zurück, damit Sie neu wählen können.",
         "Die Schaltfläche „Fertig“ zeigt an, was mit den gewählten Formen geschieht. Aktivieren Sie „Originale behalten“, um das Ergebnis hinzuzufügen und die Ausgangsformen für diesen Vorgang zu erhalten. Jeder neue Vorgang startet wieder mit „Originale ersetzen“.",
-        "SUPERHATCH (Einfügen › Fills & Regions › SuperSchraffur) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
+        "SUPERHATCH (Einfügen › Füllungen & Regionen › SuperSchraffur) füllt eine Fläche mit Elementen: Blöcken aus der Zeichnung, Symbolen aus der Bibliothek oder eigener Geometrie (Eigene Geometrie › Objekte auf Zeichenfläche wählen — ein Block wird automatisch für Sie erstellt).",
         "Wählen Sie Fuge (Abstand zwischen Elementen) oder Achsabstand in Zeichnungseinheiten, Raster / Halbverband / ⅓-Verband, Drehung und Randverhalten: geschnittene Elemente (Fliesen), nur ganze Elemente oder jedes Element, dessen Mittelpunkt innen liegt (Pflanzen). Mit Ctrl+Klick auf mehrere Elemente mischen Sie diese.",
         "Klicken Sie in Bereiche der Zeichnung: Löcher und Inseln bleiben ausgespart, die Vorschau zeigt das Ergebnis zuerst und die Befehlszeile listet Stückzahl (ganz + geschnitten) und Fläche auf — nutzen Sie „Materialliste kopieren“ im Dialog für eine Tabellenkalkulation.",
         "GRADIENT nutzt dieselbe Bereichserkennung wie HATCH: Der gestrichelte Umriss zeigt die Füllfläche, Inseln bleiben ausgespart und die Füllung folgt ihrer Umgrenzung bei Geometrieänderungen. Farben und Winkel stellen Sie auf der Registerkarte „Farbverlauf“ der Schraffur- & Farbverlauf-Einstellungen ein.",
@@ -459,6 +460,39 @@
         "Einfügen › Feld hinzufügen (ATTDEF) platziert ein gemeinsames Attributfeld am Block in dessen Texthöhe. Werte bearbeiten (ATTEDIT) oder „Eigenschaften“ ändert den Wert an einer einzelnen Instanz und ergänzt fehlende Werte automatisch. Felder abgleichen (ATTSYNC) zeigt in einer Vorschau an, welche Instanzen Felder erhalten oder verlieren, bevor Sie die Aktualisierung übernehmen.",
         "WBlock speichert einen Block (samt Feldern und Griffen), ausgewählte Objekte oder die gesamte Zeichnung als .DWG-Datei (Format R2000, in anderen CAD-Programmen öffenbar); ohne Auswahl fragt der Befehl nach Inhalt, Basispunkt und Dateiname.",
         "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
+      ]
+    },
+    "find-blocks": {
+      "title": "Blöcke finden: Wiederholte Geometrie in Blöcke umwandeln",
+      "summary": "Wählen Sie eine Kopie sich wiederholender Geometrie, z. B. einen aufgelösten Block in einer importierten DXF- oder DWG-Datei. Desk2D findet jede exakte Kopie und wandelt alle in Einfügungen eines neuen Blocks um.",
+      "keywords": [
+        "blöcke finden",
+        "findblocks",
+        "wiederholt",
+        "identisch",
+        "kopien",
+        "duplikat",
+        "aufgelöst",
+        "auflösen",
+        "umwandeln",
+        "block",
+        "blöcke",
+        "einfügen",
+        "dxf",
+        "dwg",
+        "import",
+        "suchen"
+      ],
+      "steps": [
+        "Einfügen › Blöcke finden (FINDBLOCKS): Wählen Sie zuerst eine Kopie der wiederholten Geometrie, oder starten Sie Blöcke finden, klicken Sie auf die Objekte einer Kopie oder ziehen Sie ein Fenster darum, und drücken Sie Enter.",
+        "Desk2D findet jede exakte Kopie, auch verschobene und gedrehte, und hebt sie hervor. Die Befehlszeile zeigt, wie viele Kopien gefunden wurden.",
+        "Drücken Sie Enter oder klicken Sie auf Block erstellen, um den vorgeschlagenen Namen zu verwenden, oder geben Sie einen Namen ein und drücken Sie Enter. Die Auswahl und jede Kopie werden zu Einfügungen des neuen Blocks, und die Einfügungen bleiben ausgewählt. Rückgängig (Ctrl+Z) stellt die lose Geometrie in einem Schritt wieder her. Esc vorher ändert nichts.",
+        "Toleranz (T) legt in Zeichnungseinheiten fest, wie weit Punkte abweichen dürfen. Standard ist ein Millionstel der Größe der Auswahl, mindestens 0,00001. Werden keine Kopien gefunden, schlägt Blöcke finden eine zehnmal größere Toleranz vor."
+      ],
+      "tips": [
+        "Kopien müssen exakt übereinstimmen: dieselben Linien, Polylinien, Bögen, Kreise, Ellipsen und Punkte mit derselben Größe, demselben Layer, derselben Farbe und demselben Linientyp. Gespiegelte oder skalierte Kopien werden nicht umgewandelt. Text, Schraffuren, Bemaßungen und Blöcke können noch nicht verglichen werden.",
+        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert.",
+        "Ähnlich wie Smart Blocks: Search and Convert in AutoCAD, aber ohne KI: Desk2D vergleicht die Geometrie selbst."
       ]
     },
     "symbol-library-domain-tools": {
@@ -793,7 +827,7 @@
       ],
       "tips": [
         "Öffnet sich eine Datei weiterhin in einem anderen Programm, verlangt Windows Ihre Bestätigung: Klicken Sie auf „Windows-Einstellungen öffnen“, wählen Sie Desk2D für diesen Dateityp und anschließend „Als Standard festlegen“.",
-        "Anonyme Update-Statistiken (Betriebssystem, Version, Land — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
+        "Anonyme Update-Statistiken (Betriebssystem, Version, Land, Region und Zeitzone — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
         "Installer-Version: Um einen Dateityp wieder zurückzustellen, entfernen Sie den Haken und klicken Sie auf „Änderungen anwenden“ — er kehrt zum zuvor verwendeten Programm zurück. Haben Sie Desk2D dafür in den Windows-Einstellungen gewählt, ändern Sie es dort (Standard-Apps → Standard für einen Dateityp auswählen)."
       ]
     },
@@ -837,7 +871,7 @@
     },
     "sketch-dimensions": {
       "title": "Skizzenmaße: grob zeichnen, dann bemaßen (SKETCHDIM)",
-      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, platzieren Sie das Maß und geben Sie die Länge ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
+      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, einen Kreis, einen Bogen oder zwei Linien, platzieren Sie das Maß und geben Sie den Wert ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
       "keywords": [
         "skizze",
         "skizzenmaß",
@@ -848,18 +882,25 @@
         "bemaßung",
         "inventor",
         "parametrisch",
-        "länge"
+        "länge",
+        "radius",
+        "durchmesser",
+        "winkel",
+        "referenz"
       ],
       "steps": [
         "Aktivieren Sie in den Einstellungen „Vorschau- / Experimentelle Funktionen anzeigen“, öffnen Sie die Registerkarte Parametrisch und klicken Sie auf Skizzenmaß (oder geben Sie SKETCHDIM ein).",
-        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE oder RECTANG. Die Größen müssen noch nicht stimmen.",
-        "Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
-        "Geben Sie die Länge in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Enter ohne neuen Wert behält die aktuelle Länge. Esc bricht das begonnene Maß ab.",
-        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig.",
-        "Wenn andere Regeln eine Länge bereits festlegen, wird das Maß getrieben: Es steht in Klammern und zeigt nur die Länge. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
+        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE, RECTANG, CIRCLE oder ARC. Die Größen müssen noch nicht stimmen.",
+        "Länge: Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
+        "Radius oder Durchmesser: Klicken Sie auf einen Kreis, einen Bogen oder ein gebogenes Polylinien-Segment. Klicken Sie dorthin, wo das Maß liegen soll. Radius und Durchmesser in der Befehlszeile wechseln zwischen R und Ø.",
+        "Winkel: Klicken Sie auf eine Linie und dann auf eine zweite Linie oder gerade Kante, die nicht parallel ist. Bewegen Sie die Maus in den gewünschten Winkel (das Maß zeigt, welcher es ist) und klicken Sie, um ihn zu platzieren.",
+        "Geben Sie den Wert in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Sowohl 12,5 als auch 12.5 funktionieren. Enter ohne neuen Wert behält den aktuellen Wert. Esc im Feld geht zurück, damit Sie ein anderes Objekt anklicken können; ein weiteres Esc beendet das Werkzeug.",
+        "Stehen andere Maße oder Regeln im Weg, nennt das Feld sie in einfachen Worten und umrandet sie in der Zeichnung rot. Ändern oder löschen Sie diese zuerst, oder klicken Sie auf Als getriebenes Maß, um das neue Maß in Klammern zu behalten.",
+        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
       ],
       "tips": [
-        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, um direkt ihr Maß zu platzieren. Wählen Sie eine Polylinie, um nur ihre Kanten anklicken zu können.",
+        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, einen Kreis oder einen Bogen, um direkt dessen Maß zu platzieren. Wählen Sie zwei Linien, um den Winkel zwischen ihnen zu bemaßen. Wählen Sie eine Polylinie, um nur ihre Kanten und Bögen anklicken zu können.",
+        "Ein Radius an einem gebogenen Polylinien-Segment behält die Krümmung des Segments: Die beiden Endpunkte verschieben sich, sodass der Bogen den neuen Radius erhält.",
         "DWG- und DXF-Dateien erhalten die berechnete Geometrie und die Maße als normale Bemaßungen. Die steuernden Regeln werden in .f2d gespeichert."
       ]
     },
@@ -1040,6 +1081,42 @@
         "Erhaltene Schneidgeometrie wird niemals verschoben oder skaliert; lose Segmente werden nur verbunden, wenn ihre Endpunkte näher als die Verbindungstoleranz (Standard 0,001 mm) liegen.",
         "Endet eine Datei mit „Keine Schneidgeometrie übrig“, tragen Sie deren Bauteillayer unter „Layer behalten“ ein oder deaktivieren Sie die betreffende Regel für diese Datei.",
         "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Box mit Fingerzinken für Laser & CNC (FINGERBOX)",
+      "summary": "Erzeugen Sie die 5 oder 6 Platten einer Box mit Fingerzinken aus Innen- oder Außenmaß, Materialstärke, Schnittspalt (Kerf) und Zinkenbreite. Die Platten sind geschlossene, kerf-kompensierte Konturen, überlappungsfrei angeordnet und bereit für NEST und DXF-Export.",
+      "keywords": [
+        "box",
+        "box maker",
+        "box-generator",
+        "laserbox",
+        "kiste",
+        "fingerzinken",
+        "zinken",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "schnittspalt",
+        "sperrholz",
+        "mdf",
+        "deckel"
+      ],
+      "steps": [
+        "Öffnen Sie Ausgabe -> Box-Generator (oder geben Sie FINGERBOX / BOXGEN ein).",
+        "Wählen Sie, ob das Maß das Innenmaß (Platz in der Box) oder das Außenmaß ist, und geben Sie Breite (X), Tiefe (Y) und Höhe (Z) ein.",
+        "Geben Sie Materialstärke, Schnittspalt (die Breite, die Laserstrahl oder Fräser entfernt, z. B. 0,15 mm bei einem CO2-Laser in 3-mm-Sperrholz) und Zinkenbreite ein. Jede Kante erhält eine ungerade Anzahl gleicher Zinken nahe dieser Breite; die Übersicht zeigt die tatsächlichen Breiten.",
+        "Aktivieren Sie Mit Deckel für eine geschlossene Box mit 6 Platten, oder deaktivieren Sie es für eine offene Box mit 5 Platten. Die Vorschau aktualisiert sich beim Tippen; ein Wert, der nicht passt, wird rot markiert, mit einer Meldung, was zu ändern ist.",
+        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Strg+Z).",
+        "Die Platten der letzten Kopie bleiben ausgewählt: Öffnen Sie NEST, um sie auf Ihrer Tafel zu verschachteln, oder exportieren Sie DXF/SVG für den Laser."
+      ],
+      "tips": [
+        "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
+        "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
+        "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
+        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
       ]
     },
     "cnc-cam-workflow": {
@@ -2188,9 +2265,9 @@
     },
     "engrave": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "DXF-Teile im Stapel gravieren: Namen kürzen, Stapeltext & Vollbild",
-      "summary": "Kürzen Sie lange Werkstatt-Dateinamen auf saubere Teilenummern, fügen Sie gemeinsamen Stapeltext hinzu, platzieren Sie Gravuren per Klick innerhalb oder außerhalb der Teile und prüfen Sie alles im Vollbild-Zoom mit ENGRAVETEXT.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "title": "Teilenummern aus Dateinamen auf DXF-Teile gravieren (Stapel)",
+      "summary": "Entfernen Sie Auftrags- und Jahrespräfixe mit Kürzungsregeln aus DXF-Dateinamen, prüfen Sie den automatisch eingepassten Einstrichtext im Vollbild-Vorher/Nachher-Regler, passen Sie die Höhe pro Teil an und exportieren Sie alle DXF-Dateien mit ENGRAVE-Layer über ENGRAVETEXT.",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "gravieren",
         "engravetext",
@@ -2307,8 +2384,8 @@
     "ailaser": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "Illustrator-Dateien (.ai) mit 1 Klick fürs Laserschneiden vorbereiten",
-      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER mit Lückenschluss, Schablonenstegen, Bogenanpassung und 5.000-%-Zoomvorschau.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER: Mikrolücken schließen, Überlappungen beheben, 2-mm-Schablonenstege hinzufügen und Vorher/Nachher im Vollbild vergleichen.",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2396,7 +2473,7 @@
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
       "summary": "Entfernen Sie Schriftfelder, Bemaßungen, Biegelinien und Nicht-Schneidlayer aus einem ganzen Stapel von DXF/DWG-Zeichnungen mit Vorher/Nachher-Prüfung über LASERCLEAN.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "laser",
         "laserclean",

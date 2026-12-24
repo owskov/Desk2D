@@ -29,6 +29,8 @@ export interface Layer {
   sourceTrueColor?: string;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
   lineweight: number; // in mm e.g. 0.25
+  /** The source DWG layer's lineweight was Default (shown as 0.25 mm). A DWG save keeps Default while it stays 0.25. */
+  lineweightDefault?: true;
   visible: boolean;
   frozen: boolean;
   locked: boolean;
@@ -565,6 +567,13 @@ export type DimensionKind =
   | 'arcLength'
   | 'jogged';
 
+export interface DimensionAssocRef {
+  entityId: string;
+  pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim' | 'edge';
+  vertexIndex?: number;
+  angle?: number;
+}
+
 export interface DimensionEntity extends BaseEntity {
   type: 'dimension';
   dimType: DimensionKind;
@@ -602,10 +611,14 @@ export interface DimensionEntity extends BaseEntity {
   breaks?: Point2D[];
   /** Inspection pill box (DIMINSPECT) */
   inspection?: { shape: 'round' | 'angular'; label?: string; rate?: string };
-  /** Associative attachment refs so dimension updates when geometry moves */
-  assocRef1?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
-  assocRef2?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
-  assocRef3?: { entityId: string; pointRole: 'p1' | 'p2' | 'center' | 'start' | 'end' | 'vertex' | 'rim'; vertexIndex?: number; angle?: number };
+  /**
+   * Associative attachment refs so dimension updates when geometry moves. On a polyline, `center` / `rim` with a
+   * `vertexIndex` mean the curved segment starting at that vertex, and `edge` means a straight edge (line, or the
+   * polyline segment starting at `vertexIndex`): a sketch angle dimension (SKETCHDIM) keeps its rays on two edges.
+   */
+  assocRef1?: DimensionAssocRef;
+  assocRef2?: DimensionAssocRef;
+  assocRef3?: DimensionAssocRef;
 }
 
 export type GdtSymbol =

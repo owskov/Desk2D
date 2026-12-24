@@ -61,7 +61,7 @@
         "heading": "Compruebe el archivo",
         "paragraphs": [
           "Espere a que termine la descarga. Busque el archivo <code>.f2d</code> en la carpeta que eligió o en Descargas.",
-          "Si aparece la pregunta <strong>¿Finalizó la descarga?</strong>, haga clic en <strong>Descarga verificada</strong> solo después de encontrar el archivo. Si no está seguro, elija <strong>No verificado</strong> y mantenga el dibujo abierto."
+          "Si aparece la pregunta <strong>¿Finalizó la descarga?</strong>, haga clic en <strong>Descarga verificada</strong> solo después de encontrar el archivo. Si no está seguro, elija <strong>Todavía no</strong> y mantenga el dibujo abierto."
         ]
       }
     ],

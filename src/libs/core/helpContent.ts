@@ -7,6 +7,7 @@ import {
 } from './powerEditCatalog';
 import { localizeCommandMeta, type CommandMeta } from './commands';
 import {
+  getRibbonTabLabel,
   getVisibleRibbonTabs,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -14,7 +15,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
-import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
+import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -67,6 +68,11 @@ export interface HelpVideoTutorial {
   langNote: string;
   keywords: readonly string[];
   relatedCommands: readonly string[];
+  /**
+   * The one command this film teaches (canonical name, e.g. 'LINE'). Academy Mode shows the film when the user
+   * starts that command. Only one-command guides set it; at most one film per command (helpVideoLinks.test.ts).
+   */
+  academyCommand?: string;
   /** Matching HelpArticle IDs that link directly to this tutorial. */
   articleIds: readonly string[];
   /** Highlight as recommended starting walkthrough. */
@@ -229,12 +235,13 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Exact Coordinates, Relative & Polar Input, and Custom UCS',
     summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
-    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12'],
+    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal'],
     steps: [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
       'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
+      'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS.',
     ],
     tips: [
@@ -360,6 +367,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
     ],
     relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
+  },
+  {
+    id: 'find-blocks',
+    requiresFeatures: ['find_blocks'],
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Find Blocks: Turn Repeated Geometry into Blocks',
+    summary: 'Select one copy of geometry that repeats, for example an exploded block in an imported DXF or DWG. Desk2D finds every exact copy and turns them all into inserts of one new block.',
+    keywords: ['find blocks', 'findblocks', 'repeated', 'identical', 'copies', 'duplicate', 'exploded', 'explode', 'convert', 'block', 'blocks', 'insert', 'dxf', 'dwg', 'import', 'search'],
+    steps: [
+      'Insert › Find Blocks (FINDBLOCKS): select one copy of the repeated geometry first, or start Find Blocks, click the objects of one copy or drag a window around it, and press Enter.',
+      'Desk2D finds every exact copy, including moved and rotated ones, and highlights them. The command line shows how many copies were found.',
+      'Press Enter or click Create Block to use the suggested name, or type a name and press Enter. The selection and every copy become inserts of the new block, and the inserts stay selected. Undo (Ctrl+Z) restores the loose geometry in one step. Esc before that changes nothing.',
+      'Tolerance (T) sets how far points may differ, in drawing units. The default is one millionth of the size of the selection, at least 0.00001. When no copies are found, Find Blocks suggests a ten times larger tolerance.',
+    ],
+    tips: [
+      'Copies must match exactly: the same lines, polylines, arcs, circles, ellipses and points with the same size, layer, colour and linetype. Mirrored or scaled copies are not converted. Text, hatches, dimensions and blocks cannot be compared yet.',
+      'Hidden objects, objects on locked layers and objects used by constraints, associative dimensions, hatches or arrays are not changed.',
+      'Similar to Smart Blocks: Search and Convert in AutoCAD, but without AI: Desk2D compares the geometry itself.',
+    ],
+    relatedCommands: ['FINDBLOCKS', 'BLOCK', 'INSERT', 'EXPLODE', 'BEDIT'],
   },
   {
     id: 'symbol-library-domain-tools',
@@ -539,7 +567,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     ],
     tips: [
       'If a file still opens in another program, Windows wants you to confirm the change: click Open Windows Settings, choose Desk2D for that file type, then Set default.',
-      'Anonymous update statistics (OS, version, country — never drawings or IP) are a separate, optional checkbox; automatic updates work without them.',
+      'Anonymous update statistics (OS, version, country, region and time zone — never drawings or IP address) are a separate, optional checkbox; automatic updates work without them.',
       'Installer version: to switch a file type back, untick it and click Apply changes: it goes back to the program it used before. If you picked Desk2D for it in Windows Settings, change it there instead (Default apps -> Set a default for a file type).',
     ],
     relatedCommands: ['OPTIONS', 'CHECKUPDATE', 'NEW', 'SAVE', 'DWGOUT'],
@@ -575,21 +603,24 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     category: 'drafting',
     categoryLabel: HELP_CATEGORY_LABELS.drafting,
     title: 'Sketch Dimensions: Draw Roughly, Then Dimension (SKETCHDIM)',
-    summary: 'Draw a rough outline, click an edge, place the dimension and type the length: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
-    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'reference'],
+    summary: 'Draw a rough outline, then click an edge, a circle, an arc or two lines, place the dimension and type the value: the dimension drives the geometry. Driven dimensions are shown in parentheses.',
+    keywords: ['sketch', 'sketchdim', 'driving', 'driven', 'dimension', 'inventor', 'parametric', 'length', 'radius', 'diameter', 'angle', 'reference'],
     steps: [
       'Turn on Show Preview / Experimental Features in Settings, open the Parametric tab and click Sketch Dim (or type SKETCHDIM).',
-      'Draw the shape roughly first with LINE, PLINE or RECTANG. The sizes do not need to be right.',
-      'Click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
-      'Type the length in the box in the dimension and press Enter: the geometry changes at once. Enter without a new value keeps the current length. Esc cancels the dimension in progress.',
-      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time.',
-      'When other rules already fix a length, the dimension is driven: it is shown in parentheses and only reports the length. Select a dimension and press Delete to remove it together with its rule.',
+      'Draw the shape roughly first with LINE, PLINE, RECTANG, CIRCLE or ARC. The sizes do not need to be right.',
+      'Length: click a line or a straight polyline edge. A dimension follows the cursor: click where the dimension line goes (OSNAP works). Aligned, Horizontal and Vertical on the command line switch what is measured.',
+      'Radius or diameter: click a circle, an arc or a curved polyline segment. Click where the dimension goes. Radius and Diameter on the command line switch between R and Ø.',
+      'Angle: click a line, then a second line or straight edge that is not parallel. Move the mouse into the angle you want (the dimension shows which one) and click to place it.',
+      'Type the value in the box in the dimension and press Enter: the geometry changes at once. Both 12,5 and 12.5 work. Enter without a new value keeps the current value. Esc in the box goes back so you can click another object; Esc again ends the tool.',
+      'If other dimensions or rules are in the way, the box names them in plain words and outlines them in red on the drawing. Change or delete that one first, or click Add as driven to keep the new dimension in parentheses.',
+      'Double-click a dimension later to type a new value. Ctrl+Z undoes one dimension or one change at a time. Select a dimension and press Delete to remove it together with its rule.',
     ],
     tips: [
-      'Select one line before you click Sketch Dim to go straight to placing its dimension. Select one polyline to pick only its edges.',
+      'Select one line, circle or arc before you click Sketch Dim to go straight to placing its dimension. Select two lines to dimension the angle between them. Select one polyline to pick only its edges and arcs.',
+      'A radius on a curved polyline segment keeps the segment\'s bend: the two end points move so the arc gets the new radius.',
       'DWG and DXF files get the solved geometry and the dimensions as ordinary dimensions. The driving rules are saved in .f2d.',
     ],
-    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE'],
+    relatedCommands: ['SKETCHDIM', 'DCDISTANCE', 'DCRADIUS', 'DCDIAMETER', 'DCANGLE', 'PARAMETERS', 'DOFCHECK', 'LINE', 'PLINE', 'CIRCLE'],
   },
   {
     id: '2d-sheet-nesting',
@@ -724,6 +755,30 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
+  },
+  {
+    id: 'finger-joint-box',
+    requiresFeatures: ['laser_box_maker'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Finger-Joint Box for Laser & CNC (FINGERBOX)',
+    summary: 'Make the 5 or 6 plates of a finger-joint box from its inside or outside size, material thickness, kerf and finger width. The plates are closed, kerf-compensated outlines, laid out without overlap and ready for NEST and DXF export.',
+    keywords: ['box', 'box maker', 'finger joint', 'finger', 'fingerbox', 'boxgen', 'laserbox', 'laser', 'cnc', 'kerf', 'plywood', 'mdf', 'tab', 'slot', 'joint', 'lid'],
+    steps: [
+      'Open Output -> Box Maker (or type FINGERBOX / BOXGEN).',
+      'Choose whether the size is the inside size (the space in the box) or the outside size, and enter width (X), depth (Y) and height (Z).',
+      'Enter the material thickness, the kerf (the width your laser beam or bit removes, e.g. 0.15 mm for a CO2 laser in 3 mm plywood) and the finger width. Each edge gets an odd number of equal fingers close to that width; the summary shows the actual widths.',
+      'Tick With lid for a closed box with 6 plates, or untick it for an open box with 5 plates. The preview updates as you type; a value that does not work is marked red with a message that says what to change.',
+      'Click Place on Canvas →, move the mouse and click to place the plates (OSNAP works, or type x,y). Press R (or Rotate 90°) to turn the next copy 90°. Placement stays on: click again for another box, then press Enter, Esc or Done to finish. Esc before the first click returns to the dialog with your values. Each copy is one Undo step (Ctrl+Z).',
+      'The plates of the last copy stay selected: open NEST to nest them on your sheet, or export DXF/SVG for the laser.',
+    ],
+    tips: [
+      'The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.',
+      'Measure the kerf with a test cut: cut a 20 mm square, measure it and use 20 minus the measured size. A joint that is too loose needs a larger kerf, a joint that is too tight a smaller one.',
+      'For a CNC router, add corner reliefs with Dog-bones (DOGBONE) so the square slot corners fit.',
+      'The plates are closed polylines on the current layer.',
+    ],
+    relatedCommands: ['FINGERBOX', 'NEST', 'DOGBONE', 'DXFOUT', 'SVGOUT'],
   },
   {
     id: 'cnc-cam-workflow',
@@ -1268,10 +1323,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   /*#__PURE__*/ makeVideo({
     slug: 'engrave',
     category: 'files-plot',
-    title: 'Batch-Engrave DXF Parts: Trim Names, Batch Text & Fullscreen',
-    summary: 'Trim long shop-floor filenames into clean part codes, add shared batch text, click to place engraving inside or outside parts, and review in fullscreen zoom with ENGRAVETEXT.',
-    duration: '1:24',
-    langNote: 'Audio + subtitles in 9 languages',
+    title: 'Batch-Engrave Part Names from Filenames on DXF Parts',
+    summary: 'Strip job and year prefixes from DXF filenames with trim rules, check the auto-fitted single-line text in the fullscreen before/after slider, adjust the height per part, and export every DXF with an ENGRAVE layer using ENGRAVETEXT.',
+    duration: '0:46',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['engrave', 'engravetext', 'part name', 'filename', 'trim', 'batch', 'stroke font', 'laser', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ENGRAVETEXT'],
     articleIds: ['engrave-file-name'],
@@ -1341,9 +1396,9 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     slug: 'ailaser',
     category: 'files-plot',
     title: 'Fix Illustrator (.ai) Files for Laser Cutting in 1 Click',
-    summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER with gap repair, stencil bridges, arc fitting, and 5,000% zoom preview.',
-    duration: '1:24',
-    langNote: 'Audio + subtitles in 9 languages',
+    summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER: close micro-gaps, fix overlaps, add 2 mm stencil bridges and compare before/after in fullscreen.',
+    duration: '0:51',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['ai', 'illustrator', 'aiimport', 'ailaser', 'laser', 'stencil', 'bridge', 'cut', 'score', 'engrave', 'dxf', 'svg', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['AIIMPORT', 'AILASER'],
     articleIds: ['ai-to-laser-studio'],
@@ -1388,10 +1443,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   /*#__PURE__*/ makeVideo({
     slug: 'laserclean',
     category: 'files-plot',
-    title: 'Clean DXF Files for Laser Cutting (Batch)',
+    title: 'Batch-Clean Customer DXF Files for Laser Cutting',
     summary: 'Strip title blocks, dimensions, bend lines, and non-cut layers across a whole batch of DXF/DWG drawings with before/after review using LASERCLEAN.',
-    duration: '1:18',
-    langNote: 'Audio + subtitles in 9 languages',
+    duration: '0:48',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['laser', 'laserclean', 'cleanup', 'batch', 'title block', 'bend lines', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['LASERCLEAN'],
     articleIds: ['dxf-laser-cleanup'],
@@ -1538,12 +1593,31 @@ function coreTranslatedLines(
   return translated.filter((_, i) => !helpTextMentionsHiddenFeature(adaptHelpLine(source[i], false), false));
 }
 
+const HELP_TAB_LIST_TABS = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'] as const;
+const LOCALIZED_TAB_LIST = /\((?:[^(),]+, ){4,}[^(),]+\)|（(?:[^（）、]+、){4,}[^（）、]+）/;
+
+/**
+ * The step that lists the Ribbon tabs names them as the app shows them in `lang` (getRibbonTabLabel), and only the
+ * visible ones without Preview, as adaptHelpLine does in English (Power Edit included when it is shown). A Help
+ * bundle's own list can lag behind the tab names.
+ */
+function localizeTabListStep(englishStep: string, step: string, lang: AppLanguage, showPreviewFeatures: boolean): string {
+  if (!englishStep.startsWith('Switch Ribbon tabs (')) return step;
+  const tabs = showPreviewFeatures ? HELP_TAB_LIST_TABS : getVisibleRibbonTabs(false);
+  const labels = tabs.map((t) => getRibbonTabLabel(t, lang));
+  return step.replace(LOCALIZED_TAB_LIST, (list) => (list.startsWith('（') ? `（${labels.join('、')}）` : `(${labels.join(', ')})`));
+}
+
 function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
   if (lang === 'en') return art;
   if (!showPreviewFeatures) {
     const source = HELP_ARTICLES.find((a) => a.id === art.id);
     const tr = getLoadedHelpLocale(lang)?.articles?.[art.id];
-    const steps = coreTranslatedLines(source?.steps, tr?.steps);
+    // The tab list step is localized first, while its English line still lines up with it.
+    const trSteps = source && tr?.steps?.length === source.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(source.steps[i], step, lang, false))
+      : tr?.steps;
+    const steps = coreTranslatedLines(source?.steps, trSteps);
     const tips = coreTranslatedLines(source?.tips, tr?.tips);
     if (source && tr && (steps || tips)) {
       const localized = localizeHelpArticle(art, lang, true);
@@ -1578,7 +1652,9 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
     title,
     summary,
     keywords: mergedKeywords,
-    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
+    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(art.steps[i], step, lang, showPreviewFeatures))
+      : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
     tips: tr.tips && art.tips && tr.tips.length === art.tips.length ? tr.tips : (tr.tips && showPreviewFeatures ? tr.tips : art.tips),
   };
 }
@@ -1601,17 +1677,27 @@ function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideo
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.videos?.[vid.slug];
   const catLabel = bundle?.categoryLabels?.[vid.category] ?? tr?.categoryLabel ?? vid.categoryLabel;
-  if (!tr) {
-    return catLabel !== vid.categoryLabel ? { ...vid, categoryLabel: catLabel } : vid;
-  }
+  // Films without a Help bundle entry (the YouTube guides in helpVideoCatalog.ts) take their title and
+  // language note from the UI catalog. youtube.json keeps the English YouTube titles.
+  const title = tr?.title ?? catalogVideoTitle(vid.title, lang);
+  const langNote = tr?.langNote ?? (vid.langNote ? trUi(vid.langNote, lang, 'video') : vid.langNote);
   return {
     ...vid,
     categoryLabel: catLabel,
-    title: tr.title ?? vid.title,
-    summary: tr.summary ?? vid.summary,
-    langNote: tr.langNote ?? vid.langNote,
-    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
+    title,
+    // Films without a Help bundle entry take their summary from the UI catalog too (`video::<summary>`).
+    summary: tr?.summary ?? trUi(vid.summary, lang, 'video'),
+    langNote,
+    keywords: tr?.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
   };
+}
+
+const COMMAND_FILM_TITLE = /^How to Use ([A-Z0-9]+) \(([A-Z0-9]+)\)$/;
+
+/** A film title from the UI catalog (`video::<title>`), with one template for the "How to Use LINE (L)" guides. */
+function catalogVideoTitle(title: string, lang: AppLanguage): string {
+  const m = COMMAND_FILM_TITLE.exec(title);
+  return m ? trFmt('How to Use {command} ({alias})', { command: m[1], alias: m[2] }, lang, 'video') : trUi(title, lang, 'video');
 }
 
 export function getVisibleHelpShortcuts(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpShortcut[] {

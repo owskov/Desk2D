@@ -16,8 +16,10 @@ import {
   CUSTOM_PROPERTY_MAX_KEY_LEN,
   CUSTOM_PROPERTY_MAX_VALUE_LEN,
   downloadBlob,
+  followInsertPlacement,
   GDT_SYMBOL_CHAR,
   GdtSymbol,
+  InsertEntity,
   getEntityMetrics,
   isEntityLocked,
   LinetypeName,
@@ -32,70 +34,30 @@ import { isOpeningBlockInsert, selectedWireConnection, selectedWireNumbers } fro
 import { AttributeValuesEditor } from './BlockXrefPanels';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { CommitNumberInput } from './NumberInput';
 
-/** Commit numeric property edits on blur / Enter / spinner step so typing "125" creates 1 undo entry, not 3! */
+/**
+ * Commit numeric property edits on blur / Enter / arrow step so typing "125" creates 1 undo entry, not 3!
+ * "12,5" and "12.5" give 12.5 in every UI language; Escape and an empty or unfinished field keep the stored value.
+ */
 const DraftNumberInput: React.FC<{
   value: number;
   step: number;
   label?: string;
   disabled?: boolean;
   onCommit: (v: number) => void;
-}> = ({ value, step, label, disabled, onCommit }) => {
-  const formatted = String(Number(value.toFixed(4)));
-  const [draft, setDraft] = useState(formatted);
-  const [focused, setFocused] = useState(false);
-  const cancelOnBlurRef = useRef(false);
-
-  useEffect(() => {
-    if (!focused) setDraft(formatted);
-  }, [formatted, focused]);
-
-  const commit = (raw: string) => {
-    const v = parseFloat(raw);
-    if (Number.isFinite(v) && Math.abs(v - value) > 1e-9) {
-      onCommit(v);
-    } else {
-      setDraft(formatted);
-    }
-  };
-
-  return (
-    <input
-      type="number"
-      aria-label={label}
-      step={step}
-      disabled={disabled}
-      value={draft}
-      onFocus={() => {
-        cancelOnBlurRef.current = false;
-        setFocused(true);
-      }}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={() => {
-        setFocused(false);
-        if (cancelOnBlurRef.current) {
-          cancelOnBlurRef.current = false;
-          setDraft(formatted);
-          return;
-        }
-        commit(draft);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          // Trigger onBlur once so pressing Enter NEVER double-commits two undo entries!
-          cancelOnBlurRef.current = false;
-          (e.currentTarget as HTMLInputElement).blur();
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          cancelOnBlurRef.current = true;
-          setDraft(formatted);
-          (e.currentTarget as HTMLInputElement).blur();
-        }
-      }}
-    />
-  );
-};
+}> = ({ value, step, label, disabled, onCommit }) => (
+  <CommitNumberInput
+    aria-label={label}
+    step={step}
+    disabled={disabled}
+    value={Number(value.toFixed(4))}
+    cancelOnEscape
+    onCommit={(v) => {
+      if (v !== null && Math.abs(v - value) > 1e-9) onCommit(v);
+    }}
+  />
+);
 
 interface PropertiesPanelProps {
   doc: CadDocument;
@@ -237,6 +199,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
       return c;
     });
   };
+
+  /** Insert X, Y, rotation and scale: imported attribute text keeps its place on the block (#176). */
+  const updateInsertPlacement = (fn: (copy: InsertEntity) => void) => updateSingle((c) => {
+    if (c.type !== 'insert') return;
+    const before = cloneEntity(c);
+    fn(c);
+    const after = followInsertPlacement(before, c);
+    if (after !== c) c.attributeOverrides = after.attributeOverrides;
+  });
 
   /** Merge cut-list fields and drop empty ones, so clearing every field removes the metadata entirely. */
   const setCutMeta = (c: CadEntity, patch: NonNullable<CadEntity['cutListMeta']>) => {
@@ -983,11 +954,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                 {single.type === 'insert' && (
                   <>
                     <div className="prop-kv"><span>{tr("Block Name")}</span><strong>{single.blockName}</strong></div>
-                    {numField('Pos X', single.position.x, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.x = v; }))}
-                    {numField('Pos Y', single.position.y, (v) => updateSingle((c) => { if (c.type === 'insert') c.position.y = v; }))}
-                    {numField('Scale X', single.scaleX, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleX = v; }), 0.1)}
-                    {numField('Scale Y', single.scaleY, (v) => updateSingle((c) => { if (c.type === 'insert' && v !== 0) c.scaleY = v; }), 0.1)}
-                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'insert') c.rotation = v * DEG2RAD; }), 15)}
+                    {numField('Pos X', single.position.x, (v) => updateInsertPlacement((c) => { c.position.x = v; }))}
+                    {numField('Pos Y', single.position.y, (v) => updateInsertPlacement((c) => { c.position.y = v; }))}
+                    {numField('Scale X', single.scaleX, (v) => updateInsertPlacement((c) => { if (v !== 0) c.scaleX = v; }), 0.1)}
+                    {numField('Scale Y', single.scaleY, (v) => updateInsertPlacement((c) => { if (v !== 0) c.scaleY = v; }), 0.1)}
+                    {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateInsertPlacement((c) => { c.rotation = v * DEG2RAD; }), 15)}
                   </>
                 )}
 

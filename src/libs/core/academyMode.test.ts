@@ -68,12 +68,22 @@ describe('Academy Mode (Preview)', () => {
     expect(pickAcademyFilm('OFFSET', true)?.slug).toBe('cmd-offset');
     expect(pickAcademyFilm('CHAMFER', true)?.slug).toBe('cmd-chamfer');
     expect(pickAcademyFilm('MIRROR', true)?.slug).toBe('cmd-mirror');
-    // Every one-command guide ("How to Use X") is the film for its command.
-    for (const film of HELP_VIDEO_TUTORIALS.filter((v) => v.slug.startsWith('cmd-') && v.relatedCommands.length > 0)) {
-      const cmd = film.relatedCommands[0];
-      const picked = pickAcademyFilm(cmd, true);
-      expect(picked?.relatedCommands[0], `${cmd} → ${picked?.slug}`).toBe(cmd);
+    // Every one-command guide ("How to Use X") is the film for the command named in its academyCommand field.
+    for (const film of HELP_VIDEO_TUTORIALS.filter((v) => v.academyCommand)) {
+      const cmd = film.academyCommand!;
+      expect(pickAcademyFilm(cmd, true)?.slug, `${cmd}`).toBe(film.slug);
     }
+  });
+
+  it('picks the film by its academyCommand field, not by the order of related commands (F-043)', () => {
+    // The working drawing film lists SMARTDIM first, but it is not the Smart Dimension guide.
+    const workingDrawing = HELP_VIDEO_TUTORIALS.find((v) => v.slug === 'cmd-workingdrawing');
+    expect(workingDrawing?.relatedCommands[0]).toBe('SMARTDIM');
+    expect(workingDrawing?.academyCommand).toBeUndefined();
+    expect(pickAcademyFilm('SMARTDIM', true)?.slug).toBe('cmd-smartdim');
+    // LINE lists ORTHO too, so ORTHO must not show the LINE film.
+    expect(HELP_VIDEO_TUTORIALS.find((v) => v.slug === 'cmd-line')?.relatedCommands).toContain('ORTHO');
+    expect(pickAcademyFilm('ORTHO', true)).toBeNull();
   });
 
   it('takes every film from the F1 Help catalog and has a self-hosted poster for it', async () => {
@@ -110,7 +120,7 @@ describe('Academy Mode (Preview)', () => {
       const film = pickAcademyFilm(cmd, true);
       if (!film) continue;
       expect(film.slug, `${cmd} → ${film.slug}`).toMatch(/^cmd-/);
-      expect(film.relatedCommands[0]).toBe(cmd);
+      expect(film.academyCommand).toBe(cmd);
     }
   });
 

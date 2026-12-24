@@ -44,6 +44,8 @@ interface RibbonToolCtxValue {
   customAliases?: Record<string, string>;
   lispCommands?: Record<string, string>;
   onRunCommand: (cmd: string) => void;
+  /** A tool button with its own action (a dialog, an export) was clicked; `cmd` is the command it stands for. */
+  onToolButton?: (cmd: string) => void;
 }
 
 const RibbonToolContext = createContext<RibbonToolCtxValue>({
@@ -180,7 +182,7 @@ const ToolBtn: React.FC<{
   /** Shows the button as active while the panel it opens is open. */
   open?: boolean;
 }> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord, open }) => {
-  const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
+  const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand, onToolButton } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
   const highlight = useRibbonButtonHighlight(effectiveHintCmd);
@@ -221,8 +223,10 @@ const ToolBtn: React.FC<{
             keepWhileActive: !onClick,
           });
         }
-        if (onClick) onClick();
-        else onRunCommand(cmd);
+        if (onClick) {
+          onToolButton?.(cmd); // Academy Mode shows the same film as for the typed command
+          onClick();
+        } else onRunCommand(cmd);
         // Pointer clicks on Ribbon tools return focus to the workspace so typing/Enter reach the CLI.
         if (e.detail > 0) e.currentTarget.blur();
       }}
@@ -360,6 +364,8 @@ interface RibbonProps {
   /** Opens QuickCalc, or closes it when it is already open (same state as its ✕ and Esc). */
   onToggleQuickCalc: () => void;
   onRunCommand: (cmd: string) => void;
+  /** A tool button with its own action (a dialog, an export) was clicked; `cmd` is the command it stands for. */
+  onToolButton?: (cmd: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   onNewBlank: (units?: CadUnit) => void;
@@ -652,8 +658,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       customAliases: props.customAliases ?? doc.customAliases,
       lispCommands: props.lispCommands,
       onRunCommand,
+      onToolButton: props.onToolButton,
     }),
-    [activeCommand, uiLang, localeRev, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand],
+    [activeCommand, uiLang, localeRev, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand, props.onToolButton],
   );
   const toggleFileMenu = () => {
     setFileMenuOpen((prev) => {
@@ -1153,9 +1160,14 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </div>
                   </>
                 )}
+                {feat('find_blocks') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                  </div>
+                )}
               </div>
               <div className="ribbon-group-title">
-                {feat('symbol_library') ? (da ? 'Blokke og symboler' : 'Blocks & Symbols') : (da ? 'Blokke' : 'Blocks')} ({Object.keys(doc.blocks).length})
+                {feat('symbol_library') ? tr('Blocks & Symbols', 'ribbonGroup') : tr('Blocks')} ({Object.keys(doc.blocks).length})
               </div>
             </div>
             <div className="ribbon-group">
@@ -1179,7 +1191,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('regions_boolean_curves') ? (da ? 'Fyld og regioner' : 'Fills & Regions') : (da ? 'Fyld og grænser' : 'Fills & Boundaries')}
+                {tr(feat('regions_boolean_curves') ? 'Fills & Regions' : 'Fills & Boundaries', 'ribbonGroup')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1227,11 +1239,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {da ? [feat('advanced_blocks_xref') && 'Xref', feat('ai_laser_studio') ? 'PDF/AI' : 'PDF',
-                  !feat('advanced_blocks_xref') && 'billede', 'sporing og emner'].filter(Boolean).join(', ')
-                  : feat('advanced_blocks_xref')
+                {tr(feat('advanced_blocks_xref')
                   ? (feat('ai_laser_studio') ? 'Xref, PDF/AI, Trace & Parts' : 'Xref, PDF, Trace & Parts')
-                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts')}
+                  : (feat('ai_laser_studio') ? 'PDF/AI, Image, Trace & Parts' : 'PDF, Image, Trace & Parts'), 'ribbonGroup')}
               </div>
             </div>
           </>
@@ -1261,7 +1271,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('advanced_annotate_gdt') ? (da ? 'Tekst, tabeller og GD&T' : 'Text, Tables & GD&T') : (da ? 'Tekst og henvisninger' : 'Text & Leaders')}
+                {tr(feat('advanced_annotate_gdt') ? 'Text, Tables & GD&T' : 'Text & Leaders', 'ribbonGroup')}
               </div>
             </div>
             <div className="ribbon-group">
@@ -1349,7 +1359,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 </div>
               </div>
               <div className="ribbon-group-title">
-                {feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? (da ? 'Stile og kontrol' : 'Styles & QA') : (da ? 'Tekstsøgning' : 'Text Search')}
+                {tr(feat('annotation_styles_qa') || feat('advanced_annotate_gdt') ? 'Styles & QA' : 'Text Search', 'ribbonGroup')}
               </div>
             </div>
             {feat('symbol_library') && (
@@ -1487,8 +1497,8 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     icon="DIMALIGNED"
                     large
                     desc={L(
-                      'Click a line or polyline edge, place the dimension and type the length: the geometry follows. Double-click the dimension later to change it.',
-                      'Klik på en linje eller polylinjekant, placér målet, og skriv længden: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
+                      'Click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the geometry follows. Double-click the dimension later to change it.',
+                      'Klik på en linje, polylinjekant, cirkel eller bue (eller to linjer for en vinkel), placér målet, og skriv værdien: geometrien følger med. Dobbeltklik på målet senere for at ændre det.',
                     )}
                   />
                 )}
@@ -1890,6 +1900,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="KERFCOMP" label={tr("Kerf Offset")} title={tr("CNC step 3 — offset outlines by half the kerf / bit diameter")} />
                   </div>
                 )}
+                {feat('laser_box_maker') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
+                  </div>
+                )}
                 {(feat('cam_nesting') || feat('dxf_engrave_filename')) && (
                   <div className="ribbon-col">
                     {feat('cam_nesting') && (
@@ -1907,7 +1922,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-title">
                 {feat('cam_nesting')
                   ? (tr("CNC, Laser & Nesting"))
-                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename'))
+                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename') || feat('laser_box_maker'))
                     ? (tr("Parts, Laser & Nesting"))
                     : (tr("Parts & Nesting"))}
               </div>

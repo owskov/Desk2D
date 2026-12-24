@@ -1,5 +1,5 @@
 import { useFieldHistory } from './useFieldHistory';
-import { commandOptionLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
+import { commandChoiceLabel, commandPrompt, commandHistoryLine, LIST_PEEK_ROWS, LIST_REPORT_HEADER } from '@core/commandDisplay';
 import { localizeCommandMeta, resolveCommandName } from '@core/commands';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -17,6 +17,7 @@ import {
   RibbonTabId,
   searchCommands,
   tUi,
+  type TypedCommaMode,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
 import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep } from '../engine/commandRunner';
@@ -38,6 +39,13 @@ export interface CommandBarActions {
   clear(): void;
   submit(): void;
   leaveReferenceAngle(value: string, backwards: boolean): void;
+  /** Put text back on the line and focus it (Esc in the comma dialog, a refused comma point). */
+  restore(value: string): void;
+}
+
+/** Where submitted text came from: pasted text is read like a script (comma = x,y, never a dialog, #252). */
+export interface CommandBarSubmitOrigin {
+  pasted?: boolean;
 }
 
 interface CommandBarProps {
@@ -61,7 +69,9 @@ interface CommandBarProps {
   multipleNotices?: boolean;
   onToggleHistory?: () => void;
   onClearLogs?: () => void;
-  onSubmit: (value: string, inputMeta?: CommandPointMeta) => void;
+  onSubmit: (value: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => void;
+  /** "Comma on the command line" choice (#252): with the decimal mark, the prompt shows points as 10,5;20. */
+  commaMode?: TypedCommaMode | null;
   onOptionClick: (keyword: string) => void;
   onCancel: () => void;
 }
@@ -196,6 +206,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   onToggleHistory,
   onClearLogs,
   onSubmit,
+  commaMode = null,
   onOptionClick,
   onCancel,
 }) => {
@@ -397,7 +408,10 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [text]);
 
   const editor = useFieldHistory(text, setText, true);
+  // Text that came in by paste (a copied command list) keeps the AutoCAD x,y reading (#252).
+  const pastedRef = useRef(false);
   const clearText = () => {
+    pastedRef.current = false;
     editor.reset();
     setHistIdx(-1);
     setSelectedAuto(-1);
@@ -421,13 +435,18 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     inputRef.current?.dispatchEvent(new Event('desk2d:cli-submit'));
     editingLine.current = false;
+    const pasted = pastedRef.current;
     clearText();
-    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined);
+    onSubmit(val, suppressConstraints ? { suppressConstraints: true } : undefined, pasted ? { pasted: true } : undefined);
   };
 
   React.useImperativeHandle(actionsRef, () => ({
     clear: clearText,
     submit: () => submitValue(text),
+    restore(value: string) {
+      editor.edit(value);
+      inputRef.current?.focus({ preventScroll: true });
+    },
     leaveReferenceAngle(value: string, backwards: boolean) {
       editor.edit(value);
       const input = inputRef.current;
@@ -635,7 +654,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
       <div className={`cli-input-row${activeCommand ? ' cli-input-row-active' : ''}${activeCommand?.name === 'PLACEBLOCK' ? ' cli-place-block' : ''}${activeCommand?.name === 'VPLAYER' || activeCommand?.name === 'MVIEW' ? ' cli-sheet-command' : ''}`}>
         <span id="cli-prompt" className="cli-prompt" data-testid="cli-prompt">
           {activeCommand
-            ? commandPrompt(activeCommand, uiLang)
+            ? commaMode === 'decimal'
+              ? commandPrompt(activeCommand, uiLang).replace(/\bx,y\b/g, 'x;y')
+              : commandPrompt(activeCommand, uiLang)
             : uiLang === 'da'
               ? scriptingVisible
                 ? 'Kommando (skriv L, C, PL, TR, F, O, (lisp)...):'
@@ -650,7 +671,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
         {activeCommand && activeCommand.options.length > 0 && (
           <div className="cli-options">
             {activeCommand.options.map((opt) => {
-              const label = uiLang === 'da' ? opt.labelDa ?? tr(opt.label, 'option') : commandOptionLabel(opt.label, activeCommand.name, uiLang);
+              const label = commandChoiceLabel(opt, activeCommand.name, uiLang);
               return <button
                 key={opt.keyword}
                 type="button"
@@ -696,6 +717,12 @@ export const CommandBar: React.FC<CommandBarProps> = ({
             setSelectedAuto(-1);
           }}
           onKeyDown={handleKeyDown}
+          onPaste={() => { pastedRef.current = true; }}
+          onInput={(e) => {
+            // Typing or deleting after a paste makes it the person's own text again (#252).
+            const kind = (e.nativeEvent as InputEvent).inputType ?? '';
+            if (!kind.startsWith('insertFromPaste') && !kind.startsWith('insertFromDrop')) pastedRef.current = false;
+          }}
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||
@@ -705,7 +732,9 @@ export const CommandBar: React.FC<CommandBarProps> = ({
                   ? tr("Type text and press Enter...")
                   : activeCommand.name === 'FILLET' && activeCommand.mode === 'R'
                     ? tr("Type the radius and press Enter, e.g. 25 or 12.5...")
-                    : tr("Enter coordinate, M2P, FROM, distance, or option...")
+                    : commaMode === 'decimal'
+                      ? tr("Point as 10,5;20 · number as 12,5 · or an option...")
+                      : tr("Enter coordinate, M2P, FROM, distance, or option...")
               : uiLang !== 'en'
                 ? tUi('cli.placeholder', uiLang)
                 : scriptingVisible

@@ -188,6 +188,7 @@
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
         "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
+        "Kommatecken på kommandoraden: som standard skiljer ett kommatecken x och y, så 12,5 är punkten x=12, y=5 (skriv 12.5 för ett tal). I Inställningar kan du i stället välja Decimaltecken (12,5): då är 12,5 ett tal och en punkt skrivs 10,5;20. Första gången du skriver 12,5 där Desk2D väntar ett tal frågar Desk2D. @ och < fungerar med båda valen; skript, LISP och AI-kommandon läser alltid kommatecken som x,y.",
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS."
       ],
       "tips": [
@@ -309,7 +310,7 @@
         "UNION slår ihop former, INTERSECT behåller endast deras överlappning. Starta kommandot och klicka på formerna (eller markera först) och tryck på Enter.",
         "SUBTRACT skär ut hål: klicka först på basformen, sedan på hålen, och tryck på Enter. Om ordningen skulle ge ett tomt resultat återgår Subtract till första steget så att du kan välja igen.",
         "Knappen Klar visar vad som händer med de valda formerna. Slå på ”Behåll original” för att lägga till resultatet och behålla källformerna i denna operation. Varje ny operation startar med ”Ersätt original”.",
-        "SUPERHATCH (Infoga › Fills & Regions › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
+        "SUPERHATCH (Infoga › Fyllningar och regioner › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
         "Välj Fog (mellanrum mellan objekt) eller Centrum-till-centrum-avstånd i ritningsenheter, Rutnät / Halvförband / ⅓-förband, rotation och hur kanterna ska hanteras: kapade objekt (plattor), bara hela objekt eller varje objekt vars centrum ligger innanför (växter). Ctrl+klicka på flera objekt för att blanda dem.",
         "Klicka inne i ytor i ritningen: hål och öar lämnas tomma, förhandsvisningen visar resultatet först och kommandoraden listar antalet (hela + kapade) samt arean — använd ”Kopiera materiallista” i dialogen för kalkylblad.",
         "GRADIENT använder samma ytdetektering som HATCH: den streckade konturen visar vad som fylls, hål bevaras och fyllningen följer sin kontur när formen redigeras. Färger och vinkel finns på fliken Gradient i inställningarna för Skraffering och gradient.",
@@ -446,6 +447,38 @@
         "Infoga › Lägg till fält (ATTDEF) placerar ett gemensamt fält i blocket med dess texthöjd. Redigera värden (ATTEDIT) eller Egenskaper ändrar värdet på en kopia och lägger till ett saknat värde automatiskt. Synka fält (ATTSYNC) förhandsgranskar vilka kopior som får eller förlorar fält innan du tillämpar uppdateringen.",
         "WBlock sparar ett block (med dess fält och grepp), markerade objekt eller hela ritningen som en .DWG-fil (R2000-format, öppnas i andra CAD-program); utan markering frågar kommandot vad som ska sparas, baspunkt och filnamn.",
         "Infoga › Bifoga XREF (XATTACH) låter dig klicka där filen ska ligga eller trycka Enter för 0,0. Beskär XREF (XCLIP) och Bind XREF (XBIND) ber dig välja en referens när inget är markerat. I Bind Xref väljer du Infoga för att slå ihop dess lager med dina eller Bind för att hålla dess lager separata. Namnge block (RENAMEANONBLOCKS) låter dig namnge *U…-block från andra CAD-program."
+      ]
+    },
+    "find-blocks": {
+      "title": "Hitta block: gör upprepad geometri till block",
+      "summary": "Välj en kopia av geometri som upprepas, till exempel ett exploderat block i en importerad DXF eller DWG. Desk2D hittar varje exakt kopia och gör om alla till infogningar av ett nytt block.",
+      "keywords": [
+        "hitta block",
+        "findblocks",
+        "upprepad",
+        "identisk",
+        "kopior",
+        "dubblett",
+        "exploderad",
+        "explodera",
+        "konvertera",
+        "block",
+        "infoga",
+        "dxf",
+        "dwg",
+        "import",
+        "sök"
+      ],
+      "steps": [
+        "Infoga › Hitta block (FINDBLOCKS): välj först en kopia av den upprepade geometrin, eller starta Hitta block, klicka på objekten i en kopia eller dra ett fönster runt den, och tryck på Enter.",
+        "Desk2D hittar varje exakt kopia, även flyttade och roterade, och markerar dem. Kommandoraden visar hur många kopior som hittades.",
+        "Tryck på Enter eller klicka på Skapa block för att använda det föreslagna namnet, eller skriv ett namn och tryck på Enter. Markeringen och varje kopia blir infogningar av det nya blocket, och infogningarna förblir markerade. Ångra (Ctrl+Z) återställer den lösa geometrin i ett steg. Esc innan dess ändrar ingenting.",
+        "Tolerans (T) anger i ritningsenheter hur mycket punkter får avvika. Standard är en miljondel av markeringens storlek, minst 0,00001. Om inga kopior hittas föreslår Hitta block en tio gånger större tolerans."
+      ],
+      "tips": [
+        "Kopior måste stämma exakt: samma linjer, polylinjer, bågar, cirklar, ellipser och punkter med samma storlek, lager, färg och linjetyp. Speglade eller skalade kopior konverteras inte. Text, skrafferingar, måttsättningar och block kan ännu inte jämföras.",
+        "Dolda objekt, objekt på låsta lager och objekt som används av villkor, associativa måttsättningar, skrafferingar eller matriser ändras inte.",
+        "Liknar Smart Blocks: Search and Convert i AutoCAD, men utan AI: Desk2D jämför själva geometrin."
       ]
     },
     "symbol-library-domain-tools": {
@@ -776,7 +809,7 @@
       ],
       "tips": [
         "Om en fil fortfarande öppnas i ett annat program kräver Windows att du bekräftar ändringen: klicka på Öppna Windows-inställningar, välj Desk2D för den filtypen och klicka på Ange som standard.",
-        "Anonym uppdateringsstatistik (OS, version, land — aldrig ritningar eller IP) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
+        "Anonym uppdateringsstatistik (OS, version, land, region och tidszon — aldrig ritningar eller IP-adress) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
         "Installationsversionen: för att återställa en filtyp avmarkerar du den och klickar på Verkställ ändringar så återgår den till tidigare program. Om du valde Desk2D i Windows-inställningar ändrar du i stället där (Standardappar → Ange en standard för en filtyp)."
       ]
     },
@@ -820,7 +853,7 @@
     },
     "sketch-dimensions": {
       "title": "Skissmått: rita grovt, måttsätt sedan (SKETCHDIM)",
-      "summary": "Rita en grov kontur, klicka på en kant, placera måttet och skriv längden: måttet styr geometrin. Drivna mått visas inom parentes.",
+      "summary": "Rita en grov kontur, klicka på en kant, en cirkel, en båge eller två linjer, placera måttet och skriv värdet: måttet styr geometrin. Drivna mått visas inom parentes.",
       "keywords": [
         "skiss",
         "skissmått",
@@ -828,21 +861,28 @@
         "styrande",
         "drivet",
         "mått",
+        "måttsättning",
         "inventor",
         "parametrisk",
         "längd",
+        "radie",
+        "diameter",
+        "vinkel",
         "referens"
       ],
       "steps": [
         "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
-        "Rita först formen grovt med LINE, PLINE eller RECTANG. Måtten behöver inte stämma.",
-        "Klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
-        "Skriv längden i rutan i måttet och tryck Enter: geometrin ändras direkt. Enter utan nytt värde behåller den nuvarande längden. Esc avbryter måttet du håller på med.",
-        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget.",
-        "När andra regler redan bestämmer en längd blir måttet drivet: det visas inom parentes och visar bara längden. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
+        "Rita först formen grovt med LINE, PLINE, RECTANG, CIRCLE eller ARC. Måtten behöver inte stämma.",
+        "Längd: klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
+        "Radie eller diameter: klicka på en cirkel, en båge eller ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
+        "Vinkel: klicka på en linje och sedan på en andra linje eller rak kant som inte är parallell. Flytta musen in i den vinkel du vill ha (måttet visar vilken) och klicka för att placera det.",
+        "Skriv värdet i rutan i måttet och tryck Enter: geometrin ändras direkt. Både 12,5 och 12.5 fungerar. Enter utan nytt värde behåller det nuvarande värdet. Esc i rutan går tillbaka så att du kan klicka på ett annat objekt; ett till Esc avslutar verktyget.",
+        "Om andra mått eller regler är i vägen nämner rutan dem med vanliga ord och markerar dem med rött i ritningen. Ändra eller ta bort dem först, eller klicka på Lägg till som drivet för att behålla det nya måttet inom parentes.",
+        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
       ],
       "tips": [
-        "Markera en linje innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera en polylinje för att bara kunna välja dess kanter.",
+        "Markera en linje, cirkel eller båge innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera två linjer för att måttsätta vinkeln mellan dem. Markera en polylinje för att bara kunna välja dess kanter och bågar.",
+        "En radie på ett böjt polylinjesegment behåller segmentets krökning: de två ändpunkterna flyttas så att bågen får den nya radien.",
         "DWG- och DXF-filer får den beräknade geometrin och måtten som vanliga mått. De styrande reglerna sparas i .f2d."
       ]
     },
@@ -1022,6 +1062,41 @@
         "Behållen skärgeometri flyttas eller skalas aldrig; lösa segment sammanfogas endast när ändpunkterna ligger närmare än sammanfogningstoleransen (standard 0,001 mm).",
         "Om en fil slutar med ”Ingen skärgeometri kvar”, lägg till dess detaljlager under Behåll lager eller slå av den matchande regeln för den filen.",
         "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Låda med fingerskarvar för laser och CNC (FINGERBOX)",
+      "summary": "Skapa de 5 eller 6 skivorna till en låda med fingerskarvar utifrån inner- eller yttermått, materialtjocklek, snittbredd (kerf) och fingerbredd. Skivorna är slutna, kompenserade konturer, utlagda utan överlapp och klara för NEST och DXF-export.",
+      "keywords": [
+        "låda",
+        "box maker",
+        "lådgenerator",
+        "laserbox",
+        "fingerskarv",
+        "finger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snittbredd",
+        "plywood",
+        "mdf",
+        "lock"
+      ],
+      "steps": [
+        "Öppna Utdata -> Lådgenerator (eller skriv FINGERBOX / BOXGEN).",
+        "Välj om måttet är innermått (utrymmet i lådan) eller yttermått och ange bredd (X), djup (Y) och höjd (Z).",
+        "Ange materialtjocklek, snittbredd (bredden laserstrålen eller fräsen tar bort, t.ex. 0,15 mm för en CO2-laser i 3 mm plywood) och fingerbredd. Varje kant får ett udda antal lika fingrar nära den bredden; översikten visar de faktiska bredderna.",
+        "Kryssa i Med lock för en stängd låda med 6 skivor, eller avmarkera för en öppen låda med 5 skivor. Förhandsgranskningen uppdateras medan du skriver; ett värde som inte fungerar markeras rött med ett meddelande om vad som ska ändras.",
+        "Klicka på Placera på ritytan →, flytta musen och klicka för att placera skivorna (OSNAP fungerar, eller skriv x,y). Tryck R (eller Rotera 90°) för att vrida nästa kopia 90°. Placeringen fortsätter: klicka igen för en låda till och avsluta med Enter, Esc eller Klar. Esc före första klicket tar dig tillbaka till dialogen med dina värden. Varje kopia är ett Ångra-steg (Ctrl+Z).",
+        "Skivorna från den senaste kopian förblir markerade: öppna NEST för att nästla dem på din skiva, eller exportera DXF/SVG till lasern."
+      ],
+      "tips": [
+        "Konturerna innehåller redan snittbredden: fingrar ritas en snittbredd bredare och spår en snittbredd smalare, så båda blir exakt fingerbredden efter skärning. Ställ kerf-förskjutningen i ditt laserprogram på 0.",
+        "Mät snittbredden med ett provsnitt: skär en kvadrat på 20 mm, mät den och använd 20 minus det uppmätta. En för lös skarv behöver större snittbredd, en för stram mindre.",
+        "För en CNC-fräs lägger du till hörnavlastningar med Hörnfrigång (DOGBONE) så att de fyrkantiga spårhörnen passar.",
+        "Skivorna är slutna polylinjer på det aktuella lagret."
       ]
     },
     "cnc-cam-workflow": {
@@ -2158,9 +2233,9 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouter och PDF-plottning",
-      "title": "Batchgravera DXF-detaljer: klipp namn, batchtext och helskärm",
-      "summary": "Korta ned långa verkstadsfilnamn till rena artikelkoder, lägg till gemensam batchtext, klicka för att placera gravering innanför eller utanför detaljer och granska i helskärmszoom med ENGRAVETEXT.",
-      "langNote": "Ljud + undertexter på 9 språk",
+      "title": "Batchgravera artikelnummer från filnamnet på DXF-delar",
+      "summary": "Ta bort jobb- och årsprefix från DXF-filnamn med trimregler, kontrollera den automatiskt anpassade enkelstreckstexten med före/efter-reglaget i helskärm, justera höjden per del och exportera alla DXF-filer med ett ENGRAVE-lager med ENGRAVETEXT.",
+      "langNote": "Ljud på 4 språk + undertexter på 19",
       "keywords": [
         "gravera",
         "engrave",
@@ -2275,8 +2350,8 @@
     "ailaser": {
       "categoryLabel": "Filer, layouter och PDF-plottning",
       "title": "Gör Illustrator-filer (.ai) laserfärdiga med 1 klick",
-      "summary": "Importera Adobe Illustrator-filer (.ai) med AIIMPORT och förbered laserfärdig CUT-, SCORE- och ENGRAVE-utdata i AILASER med glipreparation, schablonbryggor, båganpassning och 5 000 % zoomförhandsvisning.",
-      "langNote": "Ljud + undertexter på 9 språk",
+      "summary": "Importera Adobe Illustrator-filer (.ai) med AIIMPORT och förbered laserklara CUT-, SCORE- och ENGRAVE-utdata i AILASER: stäng mikroglapp, åtgärda överlapp, lägg till 2 mm schablonbryggor och jämför före/efter i helskärm.",
+      "langNote": "Ljud på 4 språk + undertexter på 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2366,7 +2441,7 @@
       "categoryLabel": "Filer, layouter och PDF-plottning",
       "title": "Laserrensa DXF-filer för laserskärning (batch)",
       "summary": "Ta bort ritningshuvuden, måttsättningar, bockningslinjer och icke-skärande lager i en hel batch av DXF-/DWG-ritningar med före/efter-granskning i LASERCLEAN.",
-      "langNote": "Ljud + undertexter på 9 språk",
+      "langNote": "Ljud på 4 språk + undertexter på 19",
       "keywords": [
         "laser",
         "laserclean",

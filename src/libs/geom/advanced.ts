@@ -12,6 +12,7 @@ import {
   add,
   angleBetweenPoints,
   arcSweepCCW,
+  closestPointOnSegment,
   dist,
   dot,
   eqPt,
@@ -25,6 +26,8 @@ import {
 import {
   arcLength,
   arcToBulge,
+  bulgeToArc,
+  closestPointOnArc,
   pointInPolygon,
   polygonArea,
   polygonSignedArea,
@@ -187,42 +190,298 @@ export function filletPolylineVertices(
     const curr = vertices[i];
     const next = vertices[(i + 1) % n];
 
-    // Skip corners adjacent to existing arcs
-    if ((prev.bulge && Math.abs(prev.bulge) > 1e-5) || (curr.bulge && Math.abs(curr.bulge) > 1e-5)) {
+    const corner = polylineCornerFillet(prev, curr, next, radius);
+    if (!corner) {
       out.push({ ...curr });
       continue;
     }
-
-    const res = computeFilletLines(
-      { p1: prev, p2: curr },
-      { p1: curr, p2: next },
-      radius,
-      prev,
-      next,
-    );
-    if (!res || !res.arc) {
-      out.push({ ...curr });
-      continue;
-    }
-    const t1 = res.seg1.p2;
-    const t2 = res.seg2.p2;
-    // Check tangent points actually lie inside adjacent segments (up to half length to avoid overlap)
-    if (dist(curr, t1) > dist(curr, prev) * 0.49 || dist(curr, t2) > dist(curr, next) * 0.49) {
-      out.push({ ...curr });
-      continue;
-    }
-    // Determine CCW vs CW orientation of arc from t1 -> t2
-    const a1 = normalizeAngle(angleBetweenPoints(res.arc.center, t1));
-    const a2 = normalizeAngle(angleBetweenPoints(res.arc.center, t2));
-    const ccwSweep = arcSweepCCW(a1, a2);
-    const isCw = ccwSweep > Math.PI;
-    const bulge = arcToBulge(a1, a2, isCw);
-    out.push({ x: t1.x, y: t1.y, bulge });
-    out.push({ x: t2.x, y: t2.y, bulge: 0 });
+    out.push({ x: corner.t1.x, y: corner.t1.y, bulge: corner.bulge });
+    out.push({ x: corner.t2.x, y: corner.t2.y, bulge: 0 });
   }
 
   if (!closed) out.push({ ...vertices[n - 1] });
   return out;
+}
+
+/**
+ * The rounding of one polyline corner (prev → curr → next) with `radius`, as filletPolylineVertices makes it,
+ * or null when that corner is skipped: next to an arc segment, no fillet, or tangent points past 49 % of a side.
+ */
+function polylineCornerFillet(
+  prev: PolylineVertex,
+  curr: PolylineVertex,
+  next: PolylineVertex,
+  radius: number,
+): { t1: Point2D; t2: Point2D; bulge: number } | null {
+  // Skip corners adjacent to existing arcs
+  if ((prev.bulge && Math.abs(prev.bulge) > 1e-5) || (curr.bulge && Math.abs(curr.bulge) > 1e-5)) return null;
+  const res = computeFilletLines(
+    { p1: prev, p2: curr },
+    { p1: curr, p2: next },
+    radius,
+    prev,
+    next,
+  );
+  if (!res || !res.arc) return null;
+  const t1 = res.seg1.p2;
+  const t2 = res.seg2.p2;
+  // Check tangent points actually lie inside adjacent segments (up to half length to avoid overlap)
+  if (dist(curr, t1) > dist(curr, prev) * 0.49 || dist(curr, t2) > dist(curr, next) * 0.49) return null;
+  // Determine CCW vs CW orientation of arc from t1 -> t2
+  const a1 = normalizeAngle(angleBetweenPoints(res.arc.center, t1));
+  const a2 = normalizeAngle(angleBetweenPoints(res.arc.center, t2));
+  const ccwSweep = arcSweepCCW(a1, a2);
+  const isCw = ccwSweep > Math.PI;
+  return { t1, t2, bulge: arcToBulge(a1, a2, isCw) };
+}
+
+/** Sine tolerance for "this arc is tangent to the straight segment next to it" (~0.006°). */
+const FILLET_TANGENT_TOL = 1e-4;
+
+/**
+ * FILLET Polyline with radius 0 (AutoCAD convention): every arc segment that is a corner fillet — shorter
+ * than a half circle, between two straight segments and tangent to both — is replaced by the sharp corner
+ * where those two straight segments meet. Other arcs (slot ends, free arcs) stay. Returns the new vertex
+ * list and how many corners were made sharp; with 0 the vertices are a plain copy.
+ */
+export function sharpenPolylineFilletVertices(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+): { vertices: PolylineVertex[]; sharpened: number } {
+  const corners = findPolylineFilletCorners(vertices, closed);
+  const res = sharpenPolylineCorners(vertices, corners);
+  return { vertices: res.vertices, sharpened: corners.size };
+}
+
+/** Arc segment index → sharp corner point, for every tangent corner fillet (see sharpenPolylineFilletVertices). */
+function findPolylineFilletCorners(vertices: readonly PolylineVertex[], closed: boolean): Map<number, Point2D> {
+  const n = vertices.length;
+  const at = (k: number) => vertices[((k % n) + n) % n];
+  const isArc = (k: number) => Math.abs(at(k).bulge ?? 0) > 1e-9;
+  const corners = new Map<number, Point2D>();
+  const segCount = closed ? n : n - 1;
+  for (let i = 0; n >= 3 && i < segCount; i++) {
+    const bulge = at(i).bulge ?? 0;
+    if (!isArc(i) || Math.abs(bulge) >= 1 - 1e-9) continue;
+    if (!closed && (i < 1 || i > n - 3)) continue;
+    if (isArc(i - 1) || isArc(i + 1)) continue;
+    const prev = at(i - 1);
+    const a = at(i);
+    const b = at(i + 1);
+    const next = at(i + 2);
+    if (dist(prev, a) < EPS || dist(b, next) < EPS || dist(a, b) < EPS) continue;
+    const dIn = norm(sub(a, prev));
+    const dOut = norm(sub(next, b));
+    const chord = norm(sub(b, a));
+    const half = 2 * Math.atan(bulge); // half the included angle, signed like the bulge
+    const rot = (v: Point2D, t: number): Point2D => ({ x: v.x * Math.cos(t) - v.y * Math.sin(t), y: v.x * Math.sin(t) + v.y * Math.cos(t) });
+    const tStart = rot(chord, -half);
+    const tEnd = rot(chord, half);
+    const cross = (u: Point2D, v: Point2D) => u.x * v.y - u.y * v.x;
+    if (dot(tStart, dIn) <= 0 || Math.abs(cross(tStart, dIn)) > FILLET_TANGENT_TOL) continue;
+    if (dot(tEnd, dOut) <= 0 || Math.abs(cross(tEnd, dOut)) > FILLET_TANGENT_TOL) continue;
+    const hit = intersectInfiniteLines(prev, a, b, next);
+    if (!hit) continue;
+    // The corner lies beyond the arc's start along the incoming segment and before its end along the outgoing one.
+    if (dot(sub(hit.point, a), dIn) < -EPS || dot(sub(b, hit.point), dOut) < -EPS) continue;
+    corners.set(i, hit.point);
+  }
+  return corners;
+}
+
+/**
+ * Replaces the given fillet arcs (arc index → corner point) by their sharp corners. Returns the new vertices and,
+ * per arc index, the index of its corner vertex in them.
+ */
+function sharpenPolylineCorners(
+  vertices: readonly PolylineVertex[],
+  corners: ReadonlyMap<number, Point2D>,
+): { vertices: PolylineVertex[]; cornerIndex: Map<number, number> } {
+  const n = vertices.length;
+  // Arc i runs from vertex i to vertex i+1: vertex i becomes the corner (its outgoing segment is the straight
+  // one that followed the arc) and vertex i+1 is dropped. Fillet arcs never sit next to each other, so no overlap.
+  const dropped = new Set<number>();
+  for (const i of corners.keys()) dropped.add((i + 1) % n);
+  const out: PolylineVertex[] = [];
+  const cornerIndex = new Map<number, number>();
+  for (let k = 0; k < n; k++) {
+    if (dropped.has(k)) continue;
+    const corner = corners.get(k);
+    if (corner) {
+      const { bulge: _bulge, ...rest } = vertices[k];
+      cornerIndex.set(k, out.length);
+      out.push({ ...rest, x: corner.x, y: corner.y });
+    } else {
+      out.push({ ...vertices[k] });
+    }
+  }
+  return { vertices: out, cornerIndex };
+}
+
+/**
+ * FILLET Polyline with a radius above 0 on a polyline that may already be rounded (AutoCAD convention): every
+ * tangent corner fillet (as in sharpenPolylineFilletVertices) is replaced by a rounding with the new radius,
+ * and the sharp corners are rounded as before. An old fillet whose corner cannot take the new radius stays as
+ * it is. `replaced` counts the old fillets that were rounded again.
+ */
+export function refilletPolylineVertices(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  radius: number,
+): { vertices: PolylineVertex[]; replaced: number } {
+  const n = vertices.length;
+  const corners = new Map(findPolylineFilletCorners(vertices, closed));
+  // Dropping an old fillet that does not fit shortens the straight sides next to it, so check again until stable.
+  for (let pass = 0; pass <= n; pass++) {
+    const sharp = sharpenPolylineCorners(vertices, corners);
+    const m = sharp.vertices.length;
+    const misfits = [...sharp.cornerIndex].filter(([, k]) =>
+      !polylineCornerFillet(sharp.vertices[(k - 1 + m) % m], sharp.vertices[k], sharp.vertices[(k + 1) % m], radius),
+    );
+    if (misfits.length === 0) {
+      return { vertices: filletPolylineVertices(sharp.vertices, closed, radius), replaced: corners.size };
+    }
+    for (const [i] of misfits) corners.delete(i);
+  }
+  return { vertices: filletPolylineVertices(vertices, closed, radius), replaced: 0 };
+}
+
+// ---------- ONE POLYLINE CORNER (FILLET / CHAMFER by two picked edges) ----------
+
+const isArcVertex = (v: PolylineVertex | undefined) => Math.abs(v?.bulge ?? 0) > 1e-9;
+
+/** Index of the polyline segment nearest to `p` (segment k runs from vertex k to vertex k + 1), or -1. */
+export function nearestPolylineSegment(vertices: readonly PolylineVertex[], closed: boolean, p: Point2D): number {
+  const n = vertices.length;
+  const count = closed ? n : n - 1;
+  let best = -1;
+  let bestDist = Infinity;
+  for (let k = 0; k < count; k++) {
+    const a = vertices[k];
+    const b = vertices[(k + 1) % n];
+    const arc = isArcVertex(a) ? bulgeToArc(a, b, a.bulge!) : null;
+    const d = arc ? closestPointOnArc(p, arc).dist : closestPointOnSegment(p, a, b).dist;
+    if (d < bestDist) {
+      bestDist = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/** Why one corner of a polyline cannot be rounded or chamfered. */
+export type PolylineCornerRefusal = 'arc-edge' | 'not-corner' | 'too-large' | 'already-sharp';
+
+interface PolylineCorner {
+  /** The vertices with that corner sharp (an old fillet arc between the two edges made sharp again). */
+  sharp: PolylineVertex[];
+  /** Index of the corner vertex in `sharp`. */
+  corner: number;
+  /** The corner had a fillet arc. */
+  rounded: boolean;
+  /** Edge `a` (the first pick) runs into the corner; otherwise it leaves it. */
+  aIncoming: boolean;
+}
+
+/**
+ * The corner between two picked straight edges `a` and `b` of one polyline: they meet at a vertex, or one tangent
+ * corner fillet arc lies between them (an already rounded corner, see sharpenPolylineFilletVertices).
+ */
+function polylineCornerBetween(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  a: number,
+  b: number,
+): PolylineCorner | PolylineCornerRefusal {
+  const n = vertices.length;
+  const count = closed ? n : n - 1;
+  if (n < 3 || a < 0 || b < 0 || a >= count || b >= count) return 'not-corner';
+  if (isArcVertex(vertices[a]) || isArcVertex(vertices[b])) return 'arc-edge';
+  const after = (k: number, step: number) => (closed ? (k + step) % n : k + step);
+  if (a !== b && after(a, 1) === b) return { sharp: vertices.map((v) => ({ ...v })), corner: b, rounded: false, aIncoming: true };
+  if (a !== b && after(b, 1) === a) return { sharp: vertices.map((v) => ({ ...v })), corner: a, rounded: false, aIncoming: false };
+  const fillets = findPolylineFilletCorners(vertices, closed);
+  for (const [arc, aIncoming] of [[after(a, 1), true], [after(b, 1), false]] as const) {
+    const from = aIncoming ? a : b;
+    const to = aIncoming ? b : a;
+    const point = fillets.get(arc);
+    if (!point || after(from, 2) !== to) continue;
+    const res = sharpenPolylineCorners(vertices, new Map([[arc, point]]));
+    return { sharp: res.vertices, corner: res.cornerIndex.get(arc)!, rounded: true, aIncoming };
+  }
+  return 'not-corner';
+}
+
+/** The two neighbours of a corner vertex and the lengths of the straight edges to them. */
+function cornerSides(sharp: readonly PolylineVertex[], k: number) {
+  const m = sharp.length;
+  const prev = sharp[(k - 1 + m) % m];
+  const curr = sharp[k];
+  const next = sharp[(k + 1) % m];
+  const u = norm(sub(curr, prev));
+  const v = norm(sub(next, curr));
+  // The two edges continue in a straight line: there is no corner.
+  const straight = Math.abs(u.x * v.y - u.y * v.x) < 1e-9;
+  return { prev, curr, next, lenIn: dist(prev, curr), lenOut: dist(curr, next), straight };
+}
+
+/**
+ * FILLET by two picked edges of the same polyline: rounds only the corner between them with `radius`. An old
+ * rounding of that corner is replaced, and radius 0 makes it sharp again. Edge `a` is the first pick.
+ */
+export function filletPolylineCorner(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  a: number,
+  b: number,
+  radius: number,
+): { vertices: PolylineVertex[]; rounded: boolean } | PolylineCornerRefusal {
+  const found = polylineCornerBetween(vertices, closed, a, b);
+  if (typeof found === 'string') return found;
+  const { sharp, corner, rounded } = found;
+  if (radius <= 1e-9) return rounded ? { vertices: sharp, rounded } : 'already-sharp';
+  const { prev, curr, next, lenIn, lenOut, straight } = cornerSides(sharp, corner);
+  if (straight) return 'not-corner';
+  const res = computeFilletLines({ p1: prev, p2: curr }, { p1: curr, p2: next }, radius, prev, next);
+  if (!res?.arc) return 'too-large';
+  const t1 = res.seg1.p2;
+  const t2 = res.seg2.p2;
+  // One corner may use its whole sides, but must leave a straight piece on each (never past the next vertex).
+  if (dist(curr, t1) > lenIn - 1e-6 || dist(curr, t2) > lenOut - 1e-6) return 'too-large';
+  const a1 = normalizeAngle(angleBetweenPoints(res.arc.center, t1));
+  const a2 = normalizeAngle(angleBetweenPoints(res.arc.center, t2));
+  const bulge = arcToBulge(a1, a2, arcSweepCCW(a1, a2) > Math.PI);
+  const out = sharp.slice(0, corner);
+  out.push({ x: t1.x, y: t1.y, bulge }, { x: t2.x, y: t2.y, bulge: 0 }, ...sharp.slice(corner + 1));
+  return { vertices: out, rounded };
+}
+
+/**
+ * CHAMFER by two picked edges of the same polyline: cuts only the corner between them, `d1` along the first
+ * picked edge `a` and `d2` along `b`. An old rounding of that corner is replaced by the chamfer.
+ */
+export function chamferPolylineCorner(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  a: number,
+  b: number,
+  d1: number,
+  d2: number,
+): { vertices: PolylineVertex[] } | PolylineCornerRefusal {
+  const found = polylineCornerBetween(vertices, closed, a, b);
+  if (typeof found === 'string') return found;
+  const { sharp, corner, rounded, aIncoming } = found;
+  const dIn = aIncoming ? d1 : d2;
+  const dOut = aIncoming ? d2 : d1;
+  if (dIn <= 1e-9 && dOut <= 1e-9) return rounded ? { vertices: sharp } : 'already-sharp';
+  const { prev, curr, next, lenIn, lenOut, straight } = cornerSides(sharp, corner);
+  if (straight) return 'not-corner';
+  if (dIn <= 1e-9 || dOut <= 1e-9 || dIn > lenIn - 1e-6 || dOut > lenOut - 1e-6) return 'too-large';
+  const c1 = add(curr, scale(norm(sub(prev, curr)), dIn));
+  const c2 = add(curr, scale(norm(sub(next, curr)), dOut));
+  const out = sharp.slice(0, corner);
+  out.push({ x: c1.x, y: c1.y, bulge: 0 }, { x: c2.x, y: c2.y, bulge: 0 }, ...sharp.slice(corner + 1));
+  return { vertices: out };
 }
 
 // ---------- MULTILINE (MLINE) PARALLEL WALL GEOMETRY ----------

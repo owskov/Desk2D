@@ -7,9 +7,9 @@ import { trFmt, trUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
 // Lines with a count get a singular and a plural key.
 
 type Fill = (value: string, lang: AppLanguage) => string;
-type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[], Readonly<Record<string, Fill>>?];
+export type Template = readonly [RegExp, string | ((m: RegExpExecArray) => string), readonly string[], Readonly<Record<string, Fill>>?];
 
-const NUM = '(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
+export const NUM = '(-?\\d+(?:\\.\\d+)?(?:e[+-]?\\d+)?)';
 const re = (source: string, flags = '') => new RegExp(`^${source}$`, flags);
 const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
 
@@ -96,6 +96,17 @@ const LINES: ReadonlySet<string> = new Set([
   'FILLET: Rejected because retained parametric constraints could not be satisfied.',
   'FILLET: Select two lines, a line and an arc, or choose Polyline option.',
   'FILLET: Sharp corner created.',
+  'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
+  // FILLET / CHAMFER on two edges of one polyline, and Esc after the first pick (bank-f-049).
+  'FILLET: Pick a straight edge of the polyline.',
+  'FILLET: Pick a second edge of the same polyline.',
+  'FILLET: Pick an edge that meets the first one at a corner.',
+  'FILLET: First pick cleared. Press Esc again to leave FILLET.',
+  'CHAMFER: Pick a straight edge of the polyline.',
+  'CHAMFER: Pick a second edge of the same polyline.',
+  'CHAMFER: Pick an edge that meets the first one at a corner.',
+  'CHAMFER: The corner is already sharp — nothing changed.',
+  'CHAMFER: First pick cleared. Press Esc again to leave CHAMFER.',
   'CHAMFER: Object is on a locked layer.',
   'CHAMFER: Please click a Line entity.',
   'CHAMFER: Parametric FIX constraint prevents chamfering anchored line.',
@@ -150,6 +161,10 @@ const TEMPLATES: readonly Template[] = [
     (m) => `HATCH: Filled ${one(m[1], '1 selected boundary loop', '{count} selected boundary loops')} with {pattern}${m[3] ? ' ({associative})' : ''}.`,
     ['count', 'pattern', 'associative'], { associative: (_, lang) => hatchDetail('assoc', lang) }],
   [/^HATCH: Island detection mode set to (".*")\.$/, 'HATCH: Island detection mode set to {mode}.', ['mode']],
+  // skravering-areal-01: a fill moved away from a boundary that stayed keeps its shape and loses associativity.
+  [/^HATCH: (\d+) hatch\(es\) kept their new shape and are no longer associative: a boundary stayed in place \(locked, frozen, off or not selected\)\.$/,
+    (m) => one(m[1], 'HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).',
+      'HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).'), ['count']],
   [/^HATCH: Active custom \.PAT pattern set to (".*")\.$/s, 'HATCH: Active custom .PAT pattern set to {name}.', ['name']],
   [/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/s, 'PLACEBLOCK: Block {name} no longer exists in drawing.', ['name']],
   [re(`PLACEBLOCK: Placed (".*")(?: ([^"]+?))? at \\(${NUM}, ${NUM}\\), rot ${NUM}°, scale (.+)\\.`, 's'),
@@ -188,6 +203,7 @@ const TEMPLATES: readonly Template[] = [
   [re(`FILLET: Cannot apply radius ${NUM} \\(radius too large for segments or lines are parallel\\)\\.`),
     'FILLET: Cannot apply radius {radius} (radius too large for segments or lines are parallel).', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} between selected line and arc\\.`), 'FILLET: Cannot apply radius {radius} between selected line and arc.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} — it is too large for these edges\\.`), 'FILLET: Cannot apply radius {radius} — it is too large for these edges.', ['radius']],
   [re(`FILLET: Applied radius ${NUM} between line and arc(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and arc ({removed}).' : 'FILLET: Applied radius {radius} between line and arc.'),
     ['radius', 'removed'], { removed: removedFragment('invalidated') }],
@@ -195,6 +211,10 @@ const TEMPLATES: readonly Template[] = [
     (m) => (m[2] ? 'FILLET: Applied radius {radius} ({removed}).' : 'FILLET: Applied radius {radius}.'), ['radius', 'removed'],
     { removed: removedFragment('invalidated') }],
   [re(`FILLET: Sharp corner created${REMOVED}\\.`), 'FILLET: Sharp corner created ({removed}).', ['removed'], { removed: removedFragment('invalidated') }],
+  // FILLET Polyline with R=0 (fillet-radius-nul-01): Danish, Turkish and Chinese keep their log:: wording.
+  [re(`FILLET \\(Polyline\\): Made (\\d+) rounded corner\\(s\\) sharp(?:${REMOVED})?\\.`),
+    (m) => `${one(m[1], 'FILLET (Polyline): Made 1 rounded corner sharp', 'FILLET (Polyline): Made {count} rounded corners sharp')}${m[2] ? ' ({removed})' : ''}.`,
+    ['count', 'removed'], { removed: removedFragment('invalidated') }],
   [re(`CHAMFER: Distance \\(${NUM}, ${NUM}\\) exceeds segment length\\.`), 'CHAMFER: Distance ({d1}, {d2}) exceeds segment length.', ['d1', 'd2']],
   [re(`CHAMFER: Applied distances \\(${NUM}, ${NUM}\\)(?:${REMOVED})?\\.`),
     (m) => (m[3] ? 'CHAMFER: Applied distances ({d1}, {d2}) ({removed}).' : 'CHAMFER: Applied distances ({d1}, {d2}).'), ['d1', 'd2', 'removed'],
@@ -262,7 +282,7 @@ function inCatalog(key: string): boolean {
   return Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key);
 }
 
-function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
+export function fill(line: string, templates: readonly Template[], lang: AppLanguage): string | null {
   for (const [pattern, template, names, fills] of templates) {
     const m = pattern.exec(line);
     if (!m) continue;

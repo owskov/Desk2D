@@ -79,7 +79,10 @@ describe('Undo/Redo and plot history lines (#284)', () => {
   });
 
   it('keeps the UNDO command name and its keywords in the UNDO command results', () => {
-    expect(commandHistoryLine('UNDO: Reverted 3 operation(s).', 'da')).toBe('UNDO: Fortrød 3 handling(er).');
+    expect(commandHistoryLine('UNDO: Reverted 3 operations.', 'da')).toBe('UNDO: Fortrød 3 handlinger.');
+    expect(commandHistoryLine('UNDO: Reverted 1 operation.', 'da')).toBe('UNDO: Fortrød 1 handling.');
+    // A line written before tekstfejl-samlekort-2 is shown with the right number too.
+    expect(commandHistoryLine('UNDO: Reverted 1 operation(s).', 'da')).toBe('UNDO: Fortrød 1 handling.');
     expect(commandHistoryLine('UNDO Control set to NONE.', 'de')).toBe('UNDO Control auf NONE gesetzt.');
     expect(commandHistoryLine('UNDO: Unrecognized option "XYZ".', 'zh')).toBe('UNDO：未知选项 "XYZ"。');
   });
@@ -186,9 +189,11 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   const RESULT = /^-?[A-Z][A-Z0-9_]*(?: \([^)]*\))?: \S/;
   // Each logs: [...] array and each appendLogs([...]) call, also when spread over several source lines.
   // A parametric message (paramMsg) is filled in with its English text, and the picked entity type with "line".
+  // Since #308 the command's own name (`${state.name}`, and `${name}` before ": ") is filled in with "MOVE".
   const englishParts = (literal: string) => literal
     .replace(/\$\{paramMsg\('(\w+)'\)\}/g, (_, key: string) => paramMsg(key, undefined, 'en'))
-    .replace(/\$\{hit\.type\}/g, 'line');
+    .replace(/\$\{hit\.type\}/g, 'line')
+    .replace(/^\$\{name\}: /, 'MOVE: ').replace(/\$\{state\.name\}/g, 'MOVE');
   const resultLines = () => sourceFiles.flatMap(({ file, text }) => text.split(/\blogs:\s*\[|appendLogs\(/).slice(1)
     .map((call: string) => call.slice(0, call.search(/\]\s*[,)}]|\)\s*;/) + 1 || undefined))
     .flatMap((call: string) => literalsOn(call).filter((s) => RESULT.test(s)))
@@ -200,7 +205,7 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
   it('finds the JOIN and edit command results in the source', () => {
     const covered = resultLines().filter(({ line }) => COVERED.test(line)).map(({ line }) => line);
     expect(covered).toEqual(expect.arrayContaining([
-      'JOIN: Merged 2 objects into 2 polylines.', 'ERASE: Deleted 2 object(s). (Type OOPS to restore.)',
+      'JOIN: Merged 2 objects into 2 polylines.', 'ERASE: Deleted 2 objects. (Type OOPS to restore.)',
       'UNGROUP: Ungrouped 2 group(s).', 'DRAWORDER: Select objects first.',
     ]));
     expect(covered.length).toBeGreaterThanOrEqual(11);
@@ -236,6 +241,9 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     'FILLET: Applied radius 2': ['FILLET: Applied radius 2.', 'FILLET: Applied radius 2 (removed 1 invalidated constraint(s)).',
       'FILLET: Applied radius 2. Use RESTORECORNER to restore the sharp corner.'],
     'FILLET: Sharp corner created': ['FILLET: Sharp corner created.', 'FILLET: Sharp corner created (removed 3 invalidated constraint(s)).'],
+    // FILLET Polyline with R=0 (fillet-radius-nul-01, fillet-restfejl-01).
+    'FILLET (Polyline): Made 2 rounded corner(s) sharp': ['FILLET (Polyline): Made 1 rounded corner(s) sharp.',
+      'FILLET (Polyline): Made 4 rounded corner(s) sharp.', 'FILLET (Polyline): Made 4 rounded corner(s) sharp (removed 2 invalidated constraint(s)).'],
     '-LAYER: Applied 2 to 2.': ['-LAYER: Applied FREEZE to Walls.', '-LAYER: Applied LOCK to "0".'],
     // PURGE result built by purgeRemovedText (#298); integration beta.37 (oversaet-cam-s-rest-01 RAPPORT §5).
     'PURGE: 2': ['PURGE: Removed 1 unused layer and 1 unused block.', 'PURGE: Removed 1 unused layer and 3 unused blocks.',
@@ -255,5 +263,56 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     const english = OTHER_LANGS.flatMap((lang) => runnerResults()
       .filter((line) => commandHistoryLine(line, lang) === line).map((line) => `${lang}: ${line}`));
     expect(english, english.join('\n')).toEqual([]);
+  });
+
+  // Guard (#308): every fixed sentence the command runner writes to the history is translated in every language,
+  // also the lines without a "<CMD>: " prefix and the select step every modify command shares.
+  // bank-f-033-02: also the short lines with a single lowercase word ("LINE closed.", "CIRCLE created (R=2).",
+  // "-LAYER finished."). A message key (one word, no space) is not a line. The lines the scan cannot fill in
+  // (a nested template or the dimension's own name) are checked with real examples (SHORT_DYNAMIC).
+  const SENTENCE = /[a-z]{3,} [a-z]{2,}/;
+  const SHORT = / [a-z]{3,}\b/;
+  const SHORT_DYNAMIC: Record<string, string[]> = {
+    'MOVE created.': ['DIMLINEAR created.', 'DIMALIGNED created.'],
+    'MOVE created (associative).': ['DIMLINEAR created (associative).', 'DIMALIGNED created (associative).'],
+    'RECTANG created (2 x 2${fillet > 0 ? ': ['RECTANG created (100.00 x 50.00).', 'RECTANG created (100.00 x 50.00, F=5, Rot=30°).'],
+    'TEXT created: "2"${styleName ? ': ['TEXT created: "Room 1".', 'TEXT created: "Room 1" [Standard].'],
+  };
+  const runnerSentences = () => sourceFiles.filter(({ file }) => file === 'engine/commandRunner.ts')
+    .flatMap(({ text }) => text.split(/\blogs:\s*\[/).slice(1))
+    .map((call: string) => call.slice(0, call.search(/\]\s*[,)}]|\)\s*;/) + 1 || undefined))
+    .flatMap((call: string) => literalsOn(call)).map(englishParts).flatMap(sample)
+    .filter((line) => (SENTENCE.test(line) || SHORT.test(line)) && !line.startsWith(' ') && !NEUTRAL.test(line))
+    .flatMap((line) => DYNAMIC[line] ?? SHORT_DYNAMIC[line] ?? [line]);
+
+  it('finds the select step and the lines without a command prefix in the command runner', () => {
+    expect(runnerSentences()).toEqual(expect.arrayContaining([
+      'MOVE: Selected all 2 unlocked visible object(s). Press Enter to continue.', 'MOVE: 2 object(s) in previous selection.',
+      'MOVE: Placed 2 point node(s).', 'MOVE: Locked layer "2".', 'Regenerating model... done.', 'UCS reset to World (0, 0, 0°).',
+      // SELECTALL's "Selected {count} objects." is written with historyLineCount now (historyCommandFiles guard).
+      'LINE closed.', '-LAYER finished.', 'CIRCLE created (R=2).', 'PLINE created (2 vertices).',
+      'DIMLINEAR created.', 'TEXT created: "Room 1" [Standard].',
+    ]));
+    expect(runnerSentences().length).toBeGreaterThanOrEqual(290);
+  });
+
+  it('has a translation for every fixed sentence the command runner writes', () => {
+    const english = OTHER_LANGS.flatMap((lang) => runnerSentences()
+      .filter((line) => commandHistoryLine(line, lang) === line).map((line) => `${lang}: ${line}`));
+    expect(english, english.join('\n')).toEqual([]);
+  });
+
+  // Ratchet (#308): the history lines the other source files write (App, v3/v4/v5 commands, blocks, sheets …) that
+  // German still shows in English. Lines translated when they are written (trFmt/trBi) count as done. Lower the
+  // number when you translate more; it must never grow.
+  const REMAINING_ENGLISH = 63; // udvikling-opstart-01: 495 (oversaet-rest-app-01) and 186 (oversaet-rest-kommandoer-01) → 63 together
+  it('does not add English history lines outside the command runner', () => {
+    const lines = new Set(sourceFiles.filter(({ file }) => file !== 'engine/commandRunner.ts')
+      .flatMap(({ text }) => text.split(/\blogs:\s*\[|appendLogs\(\[|writeLogs\(\[/).slice(1))
+      .map((call: string) => call.slice(0, call.search(/\]\s*[,)}]|\)\s*;/) + 1 || undefined))
+      .flatMap((call: string) => literalsOn(call)).map(englishParts).flatMap(sample)
+      .filter((line) => SENTENCE.test(line) && !line.startsWith(' ') && !line.startsWith('> ') && !/\{\w+\}/.test(line)));
+    const english = [...lines].filter((line) => commandHistoryLine(line, 'de') === line);
+    expect(english.length, english.join('\n')).toBeLessThanOrEqual(REMAINING_ENGLISH);
   });
 });

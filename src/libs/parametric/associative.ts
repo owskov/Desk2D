@@ -1,8 +1,9 @@
-import type { CadDocument, CadEntity, DimensionEntity } from '../core/types';
+import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
 import { extractClosedLoop } from '../core/entityOps';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
-import { add, angleBetweenPoints, arcEndpoints, dist, eqPt, polarPoint, scale, sub, type Point2D } from '../geom/index';
+import { add, angleBetweenPoints, arcEndpoints, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type Point2D } from '../geom/index';
+import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
 type Anchor = { ref: Ref; point: Point2D };
@@ -199,6 +200,23 @@ function keepAssociativeOrdinateFrames(prevById: Map<string, CadEntity>, nextDoc
   return entities ? { ...nextDoc, entities } : nextDoc;
 }
 
+/** The segment of `next` with the same two end points as the segment of `prev` that starts at `start`. */
+function remapSegmentStart(prev: CadEntity | undefined, next: CadEntity | undefined, start: number): number | undefined {
+  if (prev?.type !== 'polyline' || next?.type !== 'polyline') return undefined;
+  const s = polylineSegmentStart(prev, start);
+  if (s < 0) return undefined;
+  const a = prev.vertices[s];
+  const b = prev.vertices[polylineSegmentEnd(prev, s)];
+  const n = next.vertices.length;
+  const segments = next.closed ? n : n - 1;
+  for (let k = 0; k < segments; k++) {
+    const p = next.vertices[k];
+    const q = next.vertices[(k + 1) % n];
+    if ((eqPt(p, a, 1e-3) && eqPt(q, b, 1e-3)) || (eqPt(p, b, 1e-3) && eqPt(q, a, 1e-3))) return k;
+  }
+  return undefined;
+}
+
 export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDocument): CadDocument {
   // Fast-exit with zero Map/Array allocations when no associative dimensions exist in model or paper scopes
   const hasModelAssocDim = nextDocIn.entities.some(isAssociativeDimension);
@@ -258,6 +276,7 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
   }
 
   if (topoChanged.size === 0 && swappedLines.size === 0 && swappedArcs.size === 0) return nextDoc;
+  let nextById: Map<string, CadEntity> | null = null;
 
   const repairScope = (scope: CadEntity[]): { entities: CadEntity[]; changed: boolean } => {
     let anyUpdated = false;
@@ -284,6 +303,15 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
             anyUpdated = true;
             return { ...ref, pointRole: 'start' };
           }
+        }
+        if (ref.vertexIndex !== undefined && (ref.pointRole === 'edge' || ref.pointRole === 'center' || ref.pointRole === 'rim') &&
+          topoChanged.has(ref.entityId)) {
+          // A ref to a polyline segment (SKETCHDIM radius / angle): follow the segment with the same end points.
+          nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
+          const remapped = remapSegmentStart(prevById.get(ref.entityId), nextById.get(ref.entityId), ref.vertexIndex);
+          if (remapped === ref.vertexIndex) return ref;
+          anyUpdated = true;
+          return remapped === undefined ? undefined : { ...ref, vertexIndex: remapped };
         }
         if (ref.pointRole !== 'vertex' || !currentPt) return ref;
         const pts = topoChanged.get(ref.entityId);
@@ -343,8 +371,15 @@ type Sources = (id: string) => CadEntity | undefined;
 function syncEntities(
   doc: CadDocument,
   hasTarget: (entity: CadEntity) => boolean,
-  update: (entity: CadEntity, source: Sources) => CadEntity,
+  update: (entity: CadEntity, source: Sources, before: Sources) => CadEntity,
+  prev?: CadDocument,
 ): CadDocument {
+  const none: Sources = () => undefined;
+  const lookup = (list: readonly CadEntity[] | undefined): Sources => {
+    if (!list) return none;
+    let map: Map<string, CadEntity> | null = null;
+    return (id) => (map ??= new Map(list.map((e) => [e.id, e]))).get(id);
+  };
   let modelMap: Map<string, CadEntity> | null = null;
   const getModel = (id: string): CadEntity | undefined => {
     if (!modelMap) {
@@ -353,7 +388,7 @@ function syncEntities(
     return modelMap.get(id);
   };
 
-  function sync(scope: CadEntity[], source: Sources): CadEntity[] {
+  function sync(scope: CadEntity[], source: Sources, before: Sources): CadEntity[] {
     let next: CadEntity[] | null = null;
     for (let i = 0; i < scope.length; i++) {
       const ent = scope[i];
@@ -361,7 +396,7 @@ function syncEntities(
         if (next) next[i] = ent;
         continue;
       }
-      const updated = update(ent, source);
+      const updated = update(ent, source, before);
       if (updated !== ent) {
         if (!next) {
           next = scope.slice();
@@ -372,12 +407,13 @@ function syncEntities(
     return next ?? scope;
   }
 
-  const entities = doc.entities.some(hasTarget) ? sync(doc.entities, getModel) : doc.entities;
+  const prevModel = lookup(prev?.entities);
+  const entities = doc.entities.some(hasTarget) ? sync(doc.entities, getModel, prevModel) : doc.entities;
   let blocks = doc.blocks;
   for (const [name, block] of Object.entries(doc.blocks)) {
     if (!block.entities.some(hasTarget)) continue;
     const local = new Map(block.entities.map((e) => [e.id, e]));
-    const members = sync(block.entities, (id) => local.get(id));
+    const members = sync(block.entities, (id) => local.get(id), lookup(prev?.blocks[name]?.entities));
     if (members !== block.entities) {
       if (blocks === doc.blocks) blocks = { ...blocks };
       blocks[name] = { ...block, entities: members };
@@ -387,7 +423,8 @@ function syncEntities(
   for (const [i, layout] of doc.layouts.entries()) {
     if (!layout.paperEntities?.length || !layout.paperEntities.some(hasTarget)) continue;
     const local = new Map(layout.paperEntities.map((e) => [e.id, e]));
-    const members = sync(layout.paperEntities, (id) => local.get(id) ?? getModel(id));
+    const prevPaper = lookup(prev?.layouts.find((l) => l.id === layout.id)?.paperEntities);
+    const members = sync(layout.paperEntities, (id) => local.get(id) ?? getModel(id), (id) => prevPaper(id) ?? prevModel(id));
     if (members !== layout.paperEntities) {
       if (layouts === doc.layouts) layouts = [...layouts];
       layouts[i] = { ...layout, paperEntities: members };
@@ -396,10 +433,88 @@ function syncEntities(
   return entities === doc.entities && blocks === doc.blocks && layouts === doc.layouts ? doc : { ...doc, entities, blocks, layouts };
 }
 
+/** The arc of the curved polyline segment that starts at vertex `start` (center / rim refs with a vertexIndex). */
+export function polylineSegmentArc(source: CadEntity, start: number | undefined): { center: Point2D; radius: number } | null {
+  if (source.type !== 'polyline' || start === undefined) return null;
+  const s = polylineSegmentStart(source, start);
+  const bulge = polylineSegmentBulge(source, s);
+  if (s < 0 || !bulge) return null;
+  const arc = bulgeToArc(source.vertices[s], source.vertices[polylineSegmentEnd(source, s)], bulge);
+  return arc ? { center: arc.center, radius: arc.radius } : null;
+}
+
+/** The straight edge an `edge` ref names: a line, or the polyline segment starting at `vertexIndex`. */
+export function edgeOfRef(source: CadEntity | undefined, ref: Ref | undefined): { p: Point2D; q: Point2D } | null {
+  if (!source || !ref || ref.pointRole !== 'edge') return null;
+  if (source.type === 'line') return { p: source.p1, q: source.p2 };
+  if (source.type !== 'polyline') return null;
+  const s = polylineSegmentStart(source, ref.vertexIndex);
+  if (s < 0 || polylineSegmentBulge(source, s)) return null;
+  return { p: source.vertices[s], q: source.vertices[polylineSegmentEnd(source, s)] };
+}
+
+/** A sketch angle dimension (SKETCHDIM): an angular dimension whose rays are kept on two straight edges. */
+export function isSketchAngleDimension(dim: CadEntity): boolean {
+  return dim.type === 'dimension' && dim.dimType === 'angular' && !!dim.p3 &&
+    dim.assocRef2?.pointRole === 'edge' && dim.assocRef3?.pointRole === 'edge';
+}
+
+const unitOf = (v: Point2D): Point2D | null => {
+  const l = Math.hypot(v.x, v.y);
+  return l > 1e-12 ? { x: v.x / l, y: v.y / l } : null;
+};
+
+/**
+ * Keep a sketch angle dimension on its two edges: the vertex is where the edge lines cross, and each ray stays on the
+ * side of its edge it was on (a driving dimension takes the second side from its rule, so a large solve that turns
+ * the second edge keeps the measured sector). The text stays where it was unless it would leave the sector.
+ */
+function syncSketchAngleDimension(
+  dim: DimensionEntity,
+  get: (id: string) => CadEntity | undefined,
+  constraints: readonly ParametricConstraint[] | undefined,
+): DimensionEntity {
+  const a = edgeOfRef(dim.assocRef2 && get(dim.assocRef2.entityId), dim.assocRef2);
+  const b = edgeOfRef(dim.assocRef3 && get(dim.assocRef3.entityId), dim.assocRef3);
+  if (!a || !b || !dim.p3) return dim;
+  const ua = unitOf(sub(a.q, a.p));
+  const ub = unitOf(sub(b.q, b.p));
+  if (!ua || !ub) return dim;
+  const cr = ua.x * ub.y - ua.y * ub.x;
+  if (Math.abs(cr) < 1e-9) return dim;
+  const t = ((b.p.x - a.p.x) * ub.y - (b.p.y - a.p.y) * ub.x) / cr;
+  const vertex = { x: a.p.x + ua.x * t, y: a.p.y + ua.y * t };
+  const prev1 = sub(dim.p2, dim.p1);
+  const prev2 = sub(dim.p3, dim.p1);
+  const s1 = ua.x * prev1.x + ua.y * prev1.y >= 0 ? 1 : -1;
+  const rule = constraints?.find((c) => c.dimensionId === dim.id && c.kind === 'angle' && c.angleReference);
+  const s2 = rule?.angleReference
+    ? (rule.angleReference.offset === 180 ? -s1 : s1)
+    : (ub.x * prev2.x + ub.y * prev2.y >= 0 ? 1 : -1);
+  const r1 = { x: ua.x * s1, y: ua.y * s1 };
+  const r2 = { x: ub.x * s2, y: ub.y * s2 };
+  const l1 = Math.max(Math.hypot(prev1.x, prev1.y), 1e-6);
+  const l2 = Math.max(Math.hypot(prev2.x, prev2.y), 1e-6);
+  const p2 = { x: vertex.x + r1.x * l1, y: vertex.y + r1.y * l1 };
+  const p3 = { x: vertex.x + r2.x * l2, y: vertex.y + r2.y * l2 };
+  let textPos = add(vertex, sub(dim.textPos, dim.p1));
+  const d = sub(textPos, vertex);
+  const rc = r1.x * r2.y - r1.y * r2.x;
+  const inside = Math.abs(rc) > 1e-12 && (d.x * r2.y - d.y * r2.x) / rc > 0 && (r1.x * d.y - r1.y * d.x) / rc > 0;
+  if (!inside) {
+    const mid = unitOf(add(r1, r2)) ?? r1;
+    const r = Math.max(Math.hypot(d.x, d.y), 1e-6);
+    textPos = { x: vertex.x + mid.x * r, y: vertex.y + mid.y * r };
+  }
+  if (eqPt(vertex, dim.p1, 0) && eqPt(p2, dim.p2, 0) && eqPt(p3, dim.p3, 0) && eqPt(textPos, dim.textPos, 0)) return dim;
+  return { ...dim, p1: vertex, p2, p3, textPos };
+}
+
 export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
   return syncEntities(doc, isAssociativeDimension, (entity, get) => {
     if (entity.type !== 'dimension' || !(entity.assocRef1 || entity.assocRef2 || entity.assocRef3)) return entity;
     if (isEntityLocked(entity, doc)) return entity;
+    if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);
     const dim = entity;
     function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
       const source = ref && get(ref.entityId);
@@ -407,6 +522,14 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
       if (ref.pointRole === 'rim' && (source.type === 'circle' || source.type === 'arc')) {
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(source.center, source.radius, ang);
+      }
+      if ((ref.pointRole === 'center' || ref.pointRole === 'rim') && source.type === 'polyline' && ref.vertexIndex !== undefined) {
+        // A radius / diameter on a curved polyline segment (SKETCHDIM).
+        const arc = polylineSegmentArc(source, ref.vertexIndex);
+        if (!arc) return;
+        if (ref.pointRole === 'center') return arc.center;
+        const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
+        return polarPoint(arc.center, arc.radius, ang);
       }
       for (const a of anchors(source)) {
         if (a.ref.pointRole === ref.pointRole && a.ref.vertexIndex === ref.vertexIndex) return a.point;
@@ -431,10 +554,34 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
   });
 }
 
-export function syncAssociativeHatches(doc: CadDocument): CadDocument {
-  return syncEntities(doc, isAssociativeHatch, (entity, get) => {
+/** The boundary object is where it was before this edit (same object, or the same outline). */
+function unmoved(before: CadEntity | undefined, now: CadEntity): boolean {
+  if (!before) return false;
+  if (before === now) return true;
+  const a = extractClosedLoop(before);
+  const b = extractClosedLoop(now);
+  return Boolean(a && b) && sameLoops([a!], [b!]);
+}
+
+const sameLoops = (a: readonly Point2D[][], b: readonly Point2D[][]): boolean =>
+  a === b || (a.length === b.length && a.every((l, i) => l === b[i] || (l.length === b[i].length && l.every((p, j) => eqPt(p, b[i][j], 0)))));
+
+/**
+ * Associative hatches and gradients follow their boundary objects. With `prev` (the document before this edit),
+ * a fill that was itself moved, rotated, scaled, mirrored or stretched away from a boundary that stayed where it
+ * was (locked, frozen, off or simply not selected) keeps the shape the user gave it and loses its associativity,
+ * as in AutoCAD; `onDetach` is told so the user gets a notice. Pulling it back onto the unmoved boundary would
+ * silently change its shape, e.g. clip its hole away (skravering-areal-01). Without `prev`, boundaries always win.
+ */
+export function syncAssociativeHatches(
+  doc: CadDocument, prev?: CadDocument, onDetach?: (entity: CadEntity) => void,
+): CadDocument {
+  return syncEntities(doc, isAssociativeHatch, (entity, get, before) => {
     if ((entity.type !== 'hatch' && entity.type !== 'gradient') || !entity.associativeIds?.length) return entity;
     if (isEntityLocked(entity, doc)) return entity;
+    const old = before(entity.id);
+    const edited = old !== undefined && old !== entity && (old.type === 'hatch' || old.type === 'gradient')
+      && !sameLoops(old.associativeBoundary?.loops ?? old.loops, entity.associativeBoundary?.loops ?? entity.loops);
     // Keep index alignment with source IDs even if a previous edit clipped away part of a hole.
     const original = entity.associativeBoundary?.loops ?? entity.loops;
     const loops = original.slice();
@@ -447,9 +594,15 @@ export function syncAssociativeHatches(doc: CadDocument): CadDocument {
       const loop = source.type === 'circle' && previous ? updateCircleFillBoundary(source, previous) : extractClosedLoop(source);
       if (!loop || loop === previous) continue;
       if (previous?.length === loop.length && previous.every((p, j) => eqPt(p, loop[j], 0))) continue;
+      if (edited && unmoved(before(id), source)) {
+        // The fill moved away from a boundary that stayed: keep the fill as edited, drop the association.
+        const { associativeIds: _ids, associativeBoundary: _boundary, ...rest } = entity;
+        onDetach?.(entity);
+        return rest as CadEntity;
+      }
       loops[i] = loop;
       changed = true;
     }
     return changed ? { ...entity, ...clipEditedFill(original, loops, entity.associativeBoundary) } : entity;
-  });
+  }, prev);
 }

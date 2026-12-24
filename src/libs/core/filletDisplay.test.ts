@@ -90,11 +90,12 @@ it.each([0, 25])('explains a repeated FILLET pick at R=%i and keeps the original
   const start = startCommand('FILLET', doc, new Set()).nextState!;
   const first = handleCommandPoint(start, { x: 60, y: 0 }, doc, 0.1).nextState!;
   const repeat = handleCommandPoint(first, { x: 90, y: 0 }, doc, 0.1);
-  expect(repeat.nextState).toBe(first);
+  const raw = 'FILLET: Already selected. Pick a different line or arc.';
+  // The step is unchanged; bank-f-049 #3 also shows the line on the canvas instruction.
+  expect(repeat.nextState).toEqual({ ...first, notice: raw });
   expect(first.clickPoints).toEqual([{ x: 60, y: 0 }]);
   expect(repeat.docPatch).toBeUndefined();
   expect(repeat.pushUndo).toBeUndefined();
-  const raw = 'FILLET: Already selected. Pick a different line or arc.';
   expect(repeat.logs).toEqual([raw]);
   expect(commandHistoryLine(raw, 'da')).toBe('FILLET: Allerede valgt. Vælg en anden linje eller bue.');
   expect(commandHistoryLine(raw, 'en')).toBe(raw);
@@ -107,9 +108,10 @@ it('explains a missed FILLET pick in both Danish histories without changing the 
   const doc = createBlankDocument();
   const activeCommand = startCommand('FILLET', doc, new Set()).nextState!;
   const miss = handleCommandPoint(activeCommand, { x: 535, y: 150 }, doc, 0.1);
-  expect(miss.nextState).toBe(activeCommand);
   const logs = miss.logs!;
   const raw = 'FILLET: Click a Line or Arc entity (or choose Polyline option).';
+  // The step is unchanged; bank-f-049 #3 also shows the line on the canvas instruction.
+  expect(miss.nextState).toEqual({ ...activeCommand, notice: raw });
   const da = 'FILLET: Klik på en linje eller bue, eller vælg Polylinje [P].';
   const render = (uiLang: 'da' | 'en') => renderToStaticMarkup(createElement(CommandBar, {
     uiLang, activeCommand, logs, logIds: logs.map((_, i) => i), logReset: 0, historyExpanded: true, inputRef: { current: null },
@@ -192,7 +194,8 @@ it('lets a typed RESTORECORNER end the repeating FILLET, and says so in the chos
   const notice = 'FILLET: Finished — starting RESTORECORNER.';
   expect(commandHistoryLine(notice, 'en')).toBe(notice);
   expect(commandHistoryLine(notice, 'da')).toBe('FILLET: Afsluttet — starter RESTORECORNER.');
-  expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Finished — starting LINE.');
+  // oversaet-rest-app-01: the same notice from any pick tool (App.tsx) now reads like FILLET's.
+  expect(commandHistoryLine('WIRECONNECT: Finished — starting LINE.', 'da')).toBe('WIRECONNECT: Afsluttet — starter LINE.');
   const missed = 'RESTORECORNER: Pick a fillet arc or chamfer line that can be restored.';
   expect(commandHistoryLine(missed, 'en')).toBe(missed);
   expect(commandHistoryLine(missed, 'da')).toBe('RESTORECORNER: Vælg en afrundingsbue eller affasningslinje, der kan genskabes.');

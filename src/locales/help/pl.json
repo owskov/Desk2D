@@ -186,6 +186,7 @@
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
         "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
+        "Przecinek w wierszu poleceń: domyślnie przecinek oddziela x i y, więc 12,5 to punkt x=12, y=5 (wpisz 12.5, aby podać liczbę). W Ustawieniach możesz zamiast tego wybrać Separator dziesiętny (12,5): wtedy 12,5 to liczba, a punkt wpisuje się jako 10,5;20. Gdy po raz pierwszy wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D zapyta. @ i < działają w obu przypadkach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
         "Użyj UCS, aby przesunąć lub obrócić roboczy układ współrzędnych dla ukośnych skrzydeł albo obróconych podzespołów; kliknij przycisk UCS na Pasku stanu, aby wrócić do WCS."
       ],
       "tips": [
@@ -299,7 +300,7 @@
         "UNION łączy kształty, INTERSECT zachowuje tylko ich część wspólną. Uruchom polecenie i wskaż kształty (lub zaznacz je najpierw), a następnie naciśnij Enter.",
         "SUBTRACT wycina otwory: kliknij najpierw kształt bazowy, potem otwory i naciśnij Enter. Jeśli kolejność dałaby pusty wynik, Subtract wraca do pierwszego kroku, aby można było wskazać ponownie.",
         "Przycisk Gotowe informuje, co stanie się ze wskazanymi kształtami. Włącz „Zachowaj oryginały”, aby dodać wynik i zachować źródłowe kształty w tej operacji. Każda nowa operacja startuje w trybie „Zastąp oryginały”.",
-        "SUPERHATCH (Wstaw › Fills & Regions › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
+        "SUPERHATCH (Wstaw › Wypełnienia i regiony › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
         "Wybierz Spoina (odstęp między elementami) lub rozstaw osiowy w jednostkach rysunku, Siatka / Wiązanie wozówkowe / Wiązanie ⅓, obrót i zachowanie na krawędzi: docinane elementy (płytki), tylko całe elementy lub elementy ze środkiem wewnątrz (rośliny). Przytrzymaj Ctrl i kliknij kilka elementów, aby je mieszać.",
         "Kliknij wewnątrz obszarów na rysunku: otwory i wyspy pozostają puste, podgląd pokazuje najpierw wynik, a wiersz poleceń podaje liczbę (całe + docięte) oraz pole powierzchni — użyj „Kopiuj listę materiałów” w oknie, aby wkleić ją do arkusza kalkulacyjnego.",
         "GRADIENT używa tego samego wykrywania obszarów co HATCH: przerywany kontur pokazuje obszar do wypełnienia, otwory są zachowywane, a wypełnienie podąża za obwiednią po edycji kształtu. Kolory i kąt ustawia się na karcie Gradient w ustawieniach Kreskowanie i gradient.",
@@ -419,6 +420,39 @@
         "Wstaw › Dodaj pole (ATTDEF) wstawia wspólne pole do bloku z jego wysokością tekstu. Edytuj wartości (ATTEDIT) lub Właściwości zmienia wartość jednej kopii i automatycznie dodaje brakującą wartość. Synchronizuj pola (ATTSYNC) pokazuje podgląd, które kopie zyskają lub stracą pola przed zastosowaniem aktualizacji.",
         "WBlock zapisuje blok (z jego polami i uchwytami), zaznaczone obiekty lub cały rysunek jako plik .DWG (format R2000, otwierany w innych programach CAD); bez zaznaczenia pyta o zakres zapisu, punkt bazowy i nazwę pliku.",
         "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wbuduj XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W Wiąż XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wiąż, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD."
+      ]
+    },
+    "find-blocks": {
+      "title": "Znajdź bloki: zamiana powtarzającej się geometrii na bloki",
+      "summary": "Wybierz jedną kopię powtarzającej się geometrii, np. rozbity blok w zaimportowanym pliku DXF lub DWG. Desk2D znajduje każdą dokładną kopię i zamienia je wszystkie na wstawienia jednego nowego bloku.",
+      "keywords": [
+        "znajdź bloki",
+        "findblocks",
+        "powtarzający",
+        "identyczny",
+        "kopie",
+        "duplikat",
+        "rozbity",
+        "rozbij",
+        "konwertuj",
+        "blok",
+        "bloki",
+        "wstaw",
+        "dxf",
+        "dwg",
+        "import",
+        "szukaj"
+      ],
+      "steps": [
+        "Wstaw › Znajdź bloki (FINDBLOCKS): najpierw wybierz jedną kopię powtarzającej się geometrii albo uruchom Znajdź bloki, kliknij obiekty jednej kopii lub przeciągnij wokół niej okno i naciśnij Enter.",
+        "Desk2D znajduje każdą dokładną kopię, także przesunięte i obrócone, i je podświetla. Wiersz poleceń pokazuje, ile kopii znaleziono.",
+        "Naciśnij Enter lub kliknij Utwórz blok, aby użyć proponowanej nazwy, albo wpisz nazwę i naciśnij Enter. Zaznaczenie i każda kopia stają się wstawieniami nowego bloku, a wstawienia pozostają zaznaczone. Cofnij (Ctrl+Z) przywraca luźną geometrię w jednym kroku. Esc przed tym niczego nie zmienia.",
+        "Tolerancja (T) określa w jednostkach rysunku, o ile mogą różnić się punkty. Domyślnie jest to jedna milionowa rozmiaru zaznaczenia, co najmniej 0,00001. Gdy nie znaleziono kopii, Znajdź bloki proponuje dziesięć razy większą tolerancję."
+      ],
+      "tips": [
+        "Kopie muszą pasować dokładnie: te same linie, polilinie, łuki, okręgi, elipsy i punkty o tym samym rozmiarze, warstwie, kolorze i rodzaju linii. Kopie lustrzane lub przeskalowane nie są zamieniane. Teksty, kreskowania, wymiary i bloki nie mogą jeszcze być porównywane.",
+        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane.",
+        "Podobne do Smart Blocks: Search and Convert w AutoCAD, ale bez AI: Desk2D porównuje samą geometrię."
       ]
     },
     "symbol-library-domain-tools": {
@@ -743,7 +777,7 @@
       ],
       "tips": [
         "Jeśli plik nadal otwiera się w innym programie, Windows wymaga potwierdzenia zmiany: kliknij Otwórz ustawienia Windows, wybierz Desk2D dla danego typu pliku, a potem Ustaw jako domyślną.",
-        "Anonimowe statystyki aktualizacji (system, wersja, kraj — nigdy rysunki ani IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
+        "Anonimowe statystyki aktualizacji (system, wersja, kraj, region i strefa czasowa — nigdy rysunki ani adres IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
         "Wersja z instalatora: aby przywrócić poprzedni program dla danego typu pliku, odznacz go i kliknij Zastosuj zmiany. Jeśli wybrano Desk2D w Ustawieniach Windows, zmień to tam (Aplikacje domyślne -> Wybierz wartości domyślne według typu pliku)."
       ]
     },
@@ -786,7 +820,7 @@
     },
     "sketch-dimensions": {
       "title": "Wymiary szkicu: narysuj z grubsza, potem zwymiaruj (SKETCHDIM)",
-      "summary": "Narysuj przybliżony kontur, kliknij krawędź, umieść wymiar i wpisz długość: wymiar steruje geometrią. Wymiary sterowane są pokazywane w nawiasach.",
+      "summary": "Narysuj przybliżony kontur, kliknij krawędź, okrąg, łuk lub dwie linie, umieść wymiar i wpisz wartość: wymiar steruje geometrią. Wymiary sterowane są pokazywane w nawiasach.",
       "keywords": [
         "szkic",
         "wymiar szkicu",
@@ -797,19 +831,25 @@
         "inventor",
         "parametryczny",
         "długość",
+        "promień",
+        "średnica",
+        "kąt",
         "odniesienie"
       ],
       "steps": [
         "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
-        "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE lub RECTANG. Wymiary nie muszą się jeszcze zgadzać.",
-        "Kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
-        "Wpisz długość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Enter bez nowej wartości zachowuje obecną długość. Esc anuluje rozpoczęty wymiar.",
-        "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz.",
-        "Gdy inne reguły już ustalają długość, wymiar jest sterowany: jest pokazany w nawiasach i tylko podaje długość. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
+        "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE, RECTANG, CIRCLE lub ARC. Wymiary nie muszą się jeszcze zgadzać.",
+        "Długość: kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
+        "Promień lub średnica: kliknij okrąg, łuk lub zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
+        "Kąt: kliknij linię, a potem drugą linię lub prostą krawędź, która nie jest równoległa. Przesuń mysz do kąta, który chcesz (wymiar pokazuje, który), i kliknij, aby go umieścić.",
+        "Wpisz wartość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Działa zarówno 12,5, jak i 12.5. Enter bez nowej wartości zachowuje obecną wartość. Esc w polu wraca, aby można było kliknąć inny obiekt; kolejne Esc kończy narzędzie.",
+        "Jeśli na przeszkodzie stoją inne wymiary lub reguły, pole nazywa je prostymi słowami i zaznacza je na czerwono na rysunku. Najpierw zmień lub usuń to, albo kliknij Dodaj jako sterowany, aby zachować nowy wymiar w nawiasach.",
+        "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
       ],
       "tips": [
-        "Zaznacz jedną linię przed kliknięciem Wymiar szkicu, aby od razu umieścić jej wymiar. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie.",
-        "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w pliku .f2d."
+        "Zaznacz jedną linię, okrąg lub łuk przed kliknięciem Wymiar szkicu, aby od razu umieścić jego wymiar. Zaznacz dwie linie, aby zwymiarować kąt między nimi. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie i łuki.",
+        "Promień na zakrzywionym segmencie polilinii zachowuje jego wygięcie: dwa punkty końcowe się przesuwają, aby łuk dostał nowy promień.",
+        "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w .f2d."
       ]
     },
     "2d-sheet-nesting": {
@@ -980,6 +1020,42 @@
         "Zachowana geometria cięcia nigdy nie jest przesuwana ani skalowana; luźne segmenty są łączone tylko wtedy, gdy ich końce leżą bliżej niż tolerancja łączenia (domyślnie 0,001 mm).",
         "Jeśli po czyszczeniu plik ma komunikat „Nie pozostała żadna geometria cięcia”, dodaj warstwę części do Warstw do zachowania lub wyłącz odpowiednią regułę dla tego pliku.",
         "Jeden rysunek z wieloma częściami? Podziel go najpierw narzędziem Podziel części (SPLITPARTS) i zapisz części jako pliki DXF, a potem wrzuć je do Czyszczenia pod laser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Pudełko na wczepy palcowe do lasera i CNC (FINGERBOX)",
+      "summary": "Utwórz 5 lub 6 płyt pudełka na wczepy palcowe na podstawie wymiaru wewnętrznego lub zewnętrznego, grubości materiału, szerokości cięcia (kerf) i szerokości zęba. Płyty to zamknięte, skompensowane kontury, rozłożone bez nakładania i gotowe do NEST i eksportu DXF.",
+      "keywords": [
+        "pudełko",
+        "box maker",
+        "generator pudełek",
+        "laserbox",
+        "skrzynka",
+        "wczepy palcowe",
+        "ząb",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "szerokość cięcia",
+        "sklejka",
+        "mdf",
+        "pokrywa"
+      ],
+      "steps": [
+        "Otwórz Wyjście -> Generator pudełek (lub wpisz FINGERBOX / BOXGEN).",
+        "Wybierz, czy wymiar jest wewnętrzny (miejsce w pudełku), czy zewnętrzny, i wpisz szerokość (X), głębokość (Y) i wysokość (Z).",
+        "Wpisz grubość materiału, szerokość cięcia (to, co usuwa wiązka lasera lub frez, np. 0,15 mm dla lasera CO2 w sklejce 3 mm) i szerokość zęba. Każda krawędź dostaje nieparzystą liczbę równych zębów zbliżonych do tej szerokości; podsumowanie pokazuje rzeczywiste szerokości.",
+        "Zaznacz Z pokrywą dla zamkniętego pudełka z 6 płyt lub odznacz dla otwartego z 5 płyt. Podgląd aktualizuje się podczas pisania; nieprawidłowa wartość jest zaznaczona na czerwono z komunikatem, co zmienić.",
+        "Kliknij Wstaw na rysunek →, przesuń mysz i kliknij, aby wstawić płyty (OSNAP działa, albo wpisz x,y). Naciśnij R (lub Obróć o 90°), aby obrócić następną kopię o 90°. Wstawianie trwa dalej: kliknij ponownie, aby dodać kolejne pudełko, i zakończ klawiszem Enter, Esc lub przyciskiem Gotowe. Esc przed pierwszym kliknięciem wraca do okna dialogowego z Twoimi wartościami. Każda kopia to jeden krok Cofnij (Ctrl+Z).",
+        "Płyty ostatniej kopii pozostają zaznaczone: otwórz NEST, aby rozmieścić je na arkuszu, lub wyeksportuj DXF/SVG do lasera."
+      ],
+      "tips": [
+        "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
+        "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
+        "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
+        "Płyty to zamknięte polilinie na bieżącej warstwie."
       ]
     },
     "cnc-cam-workflow": {
@@ -2078,9 +2154,9 @@
     },
     "engrave": {
       "categoryLabel": "Pliki, układy i drukowanie PDF",
-      "title": "Wsadowe grawerowanie części DXF: przycinanie nazw, tekst seryjny i pełny ekran",
-      "summary": "Skracaj długie nazwy plików produkcyjnych do czytelnych kodów części, dodawaj wspólny tekst seryjny, umieszczaj grawer wewnątrz lub na zewnątrz części i sprawdzaj podgląd na pełnym ekranie w ENGRAVETEXT.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "title": "Grawerowanie wsadowe numerów części z nazw plików na częściach DXF",
+      "summary": "Usuń prefiksy zlecenia i roku z nazw plików DXF regułami przycinania, sprawdź automatycznie dopasowany tekst jednokreskowy suwakiem przed/po na pełnym ekranie, dostosuj wysokość dla każdej części i wyeksportuj każdy DXF z warstwą ENGRAVE za pomocą ENGRAVETEXT.",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "graweruj",
         "engravetext",
@@ -2196,8 +2272,8 @@
     "ailaser": {
       "categoryLabel": "Pliki, układy i drukowanie PDF",
       "title": "Przygotuj pliki Illustrator (.ai) pod cięcie laserowe 1 kliknięciem",
-      "summary": "Importuj pliki Adobe Illustrator (.ai) przez AIIMPORT i przygotuj gotowe warstwy CUT, SCORE i ENGRAVE w AILASER z naprawą szczelin, mostkami szablonowymi, dopasowaniem łuków i podglądem 5000%.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "summary": "Importuj pliki Adobe Illustrator (.ai) poleceniem AIIMPORT i przygotuj gotowe do lasera wyjścia CUT, SCORE i ENGRAVE w AILASER: zamknij mikroszczeliny, popraw nakładania, dodaj mostki szablonowe 2 mm i porównaj przed/po na pełnym ekranie.",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2282,7 +2358,7 @@
       "categoryLabel": "Pliki, układy i drukowanie PDF",
       "title": "Wsadowe czyszczenie plików DXF pod cięcie laserowe",
       "summary": "Usuwaj tabelki rysunkowe, wymiary, linie gięcia i warstwy nieprzeznaczone do cięcia z całej partii plików DXF/DWG z podglądem przed/po w LASERCLEAN.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "laser",
         "laserclean",

@@ -184,6 +184,7 @@
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
         "Entrada directa de distancia: orienta el cursor a lo largo de una guía Orto o Polar, escribe un solo número (por ejemplo, 250) y pulsa Enter.",
+        "Coma en la línea de comandos: por defecto una coma separa x e y, así que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Configuración puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escribe 12,5 donde se espera un número, Desk2D pregunta. @ y < funcionan con ambas opciones; los scripts, LISP y los comandos de IA siempre leen la coma como x,y.",
         "Usa UCS para mover o girar el origen de coordenadas de trabajo en alas inclinadas o subconjuntos girados; haz clic en el botón UCS de la Barra de estado para restablecer al WCS."
       ],
       "tips": [
@@ -300,7 +301,7 @@
         "UNION combina formas e INTERSECT conserva únicamente su solape. Inicia el comando y haz clic en las formas (o selecciónalas primero), luego pulsa Enter.",
         "SUBTRACT recorta agujeros: haz clic primero en la forma base, luego en los agujeros y pulsa Enter. Si el orden dejara un resultado vacío, Subtract vuelve al primer paso para que puedas elegir de nuevo.",
         "El botón Listo indica qué ocurre con las formas seleccionadas. Activa «Conservar originales» para añadir el resultado manteniendo dichas formas en esta operación. Cada nueva operación comienza con «Reemplazar originales».",
-        "SUPERHATCH (Insertar › Fills & Regions › SuperHatch) rellena un área con elementos: bloques del dibujo, símbolos de la biblioteca o tu propia geometría (Tu propia geometría › Designar objetos en el lienzo; se crea un bloque automáticamente).",
+        "SUPERHATCH (Insertar › Rellenos y regiones › SuperHatch) rellena un área con elementos: bloques del dibujo, símbolos de la biblioteca o tu propia geometría (Tu propia geometría › Designar objetos en el lienzo; se crea un bloque automáticamente).",
         "Elige Junta (separación entre elementos) o Paso entre centros en unidades de dibujo, Rejilla / Aparejo a soga / Aparejo a tercios, rotación y comportamiento en los bordes: cortar elementos (baldosas), solo elementos enteros o todo elemento cuyo centro quede dentro (plantas). Usa Ctrl+clic en varios elementos para mezclarlos.",
         "Haz clic dentro de áreas del dibujo: los agujeros e islas quedan vacíos, la vista previa muestra primero el resultado y la línea de comandos detalla el recuento (enteros + cortados) y el área; usa «Copiar lista de materiales» en el diálogo para llevarlo a una hoja de cálculo.",
         "GRADIENT usa la misma detección de áreas que HATCH: el contorno discontinuo muestra qué se rellenará, se respetan los agujeros y el relleno sigue al contorno al editar la forma. Los colores y el ángulo están en la pestaña Degradado de los ajustes de Sombreado y degradado.",
@@ -422,6 +423,39 @@
         "Insertar › Añadir campo (ATTDEF) coloca un campo compartido en el bloque usando su altura de texto. Editar valores (ATTEDIT) o Propiedades cambia el valor en una sola copia y añade automáticamente un valor faltante. Sincronizar campos (ATTSYNC) previsualiza qué copias ganarán o perderán campos antes de aplicar la actualización.",
         "WBlock guarda un bloque (con sus campos y pinzamientos), los objetos seleccionados o el dibujo completo como un archivo .DWG (formato R2000, compatible con otros programas CAD); sin selección pregunta qué guardar, el punto base y el nombre de archivo.",
         "Insertar › Enlazar XREF (XATTACH) permite hacer clic donde situar el archivo o pulsar Enter para 0,0. Delimitar XREF (XCLIP) y Unir XREF (XBIND) piden designar una referencia si no hay nada seleccionado. En Unir XREF, elige Insertar para fusionar sus capas con las tuyas o Unir para mantenerlas separadas. Nombrar bloques (RENAMEANONBLOCKS) permite dar nombre a bloques *U… procedentes de otros programas CAD."
+      ]
+    },
+    "find-blocks": {
+      "title": "Buscar bloques: convertir geometría repetida en bloques",
+      "summary": "Seleccione una copia de geometría que se repite, por ejemplo un bloque descompuesto en un DXF o DWG importado. Desk2D encuentra cada copia exacta y las convierte todas en inserciones de un bloque nuevo.",
+      "keywords": [
+        "buscar bloques",
+        "findblocks",
+        "repetido",
+        "idéntico",
+        "copias",
+        "duplicado",
+        "descompuesto",
+        "descomponer",
+        "convertir",
+        "bloque",
+        "bloques",
+        "insertar",
+        "dxf",
+        "dwg",
+        "importar",
+        "buscar"
+      ],
+      "steps": [
+        "Insertar › Buscar bloques (FINDBLOCKS): seleccione primero una copia de la geometría repetida, o inicie Buscar bloques, haga clic en los objetos de una copia o arrastre una ventana a su alrededor, y pulse Enter.",
+        "Desk2D encuentra cada copia exacta, también las desplazadas y giradas, y las resalta. La línea de comandos muestra cuántas copias se encontraron.",
+        "Pulse Enter o haga clic en Crear bloque para usar el nombre propuesto, o escriba un nombre y pulse Enter. La selección y cada copia se convierten en inserciones del bloque nuevo, y las inserciones quedan seleccionadas. Deshacer (Ctrl+Z) restaura la geometría suelta en un solo paso. Esc antes de eso no cambia nada.",
+        "Tolerancia (T) define, en unidades de dibujo, cuánto pueden diferir los puntos. El valor predeterminado es una millonésima del tamaño de la selección, como mínimo 0.00001. Si no se encuentran copias, Buscar bloques propone una tolerancia diez veces mayor."
+      ],
+      "tips": [
+        "Las copias deben coincidir exactamente: las mismas líneas, polilíneas, arcos, círculos, elipses y puntos con el mismo tamaño, capa, color y tipo de línea. Las copias reflejadas o escaladas no se convierten. Los textos, sombreados, cotas y bloques aún no se pueden comparar.",
+        "Los objetos ocultos, los objetos en capas bloqueadas y los objetos usados por restricciones, cotas asociativas, sombreados o matrices no se modifican.",
+        "Similar a Smart Blocks: Search and Convert de AutoCAD, pero sin IA: Desk2D compara la propia geometría."
       ]
     },
     "symbol-library-domain-tools": {
@@ -749,7 +783,7 @@
       ],
       "tips": [
         "Si un archivo sigue abriéndose en otro programa, Windows requiere confirmar el cambio: haz clic en Abrir Configuración de Windows, elige Desk2D para ese tipo de archivo y pulsa Establecer valor predeterminado.",
-        "Las estadísticas anónimas de actualización (SO, versión, país; nunca dibujos ni IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
+        "Las estadísticas anónimas de actualización (SO, versión, país, región y zona horaria; nunca dibujos ni dirección IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
         "Versión instalador: para devolver un tipo de archivo a su programa anterior, desmárcalo y haz clic en Aplicar cambios. Si elegiste Desk2D en Configuración de Windows, cámbialo allí (Aplicaciones predeterminadas -> Establecer un valor predeterminado para un tipo de archivo)."
       ]
     },
@@ -793,7 +827,7 @@
     },
     "sketch-dimensions": {
       "title": "Cotas de boceto: dibuja a mano alzada y acota después (SKETCHDIM)",
-      "summary": "Dibuja un contorno aproximado, haz clic en un lado, coloca la cota y escribe la longitud: la cota controla la geometría. Las cotas conducidas aparecen entre paréntesis.",
+      "summary": "Dibuja un contorno aproximado, haz clic en un lado, una circunferencia, un arco o dos líneas, coloca la cota y escribe el valor: la cota controla la geometría. Las cotas conducidas aparecen entre paréntesis.",
       "keywords": [
         "boceto",
         "cota de boceto",
@@ -804,18 +838,24 @@
         "inventor",
         "paramétrico",
         "longitud",
+        "radio",
+        "diámetro",
+        "ángulo",
         "referencia"
       ],
       "steps": [
         "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
-        "Dibuja primero la forma de manera aproximada con LINE, PLINE o RECTANG. Las medidas no tienen que ser correctas.",
-        "Haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
-        "Escribe la longitud en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Intro sin un valor nuevo mantiene la longitud actual. Esc cancela la cota en curso.",
-        "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez.",
-        "Cuando otras reglas ya fijan una longitud, la cota es conducida: aparece entre paréntesis y solo informa de la longitud. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
+        "Dibuja primero la forma de manera aproximada con LINE, PLINE, RECTANG, CIRCLE o ARC. Las medidas no tienen que ser correctas.",
+        "Longitud: haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
+        "Radio o diámetro: haz clic en una circunferencia, un arco o un tramo curvo de polilínea. Haz clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
+        "Ángulo: haz clic en una línea y después en una segunda línea o lado recto que no sea paralelo. Mueve el ratón hacia el ángulo que quieras (la cota muestra cuál) y haz clic para colocarla.",
+        "Escribe el valor en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Tanto 12,5 como 12.5 funcionan. Intro sin un valor nuevo mantiene el valor actual. Esc en el cuadro vuelve atrás para que puedas hacer clic en otro objeto; un segundo Esc termina la herramienta.",
+        "Si otras cotas o reglas lo impiden, el cuadro las nombra con palabras sencillas y las marca en rojo en el dibujo. Cambia o elimina primero esa, o haz clic en Añadir como conducida para mantener la nueva cota entre paréntesis.",
+        "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
       ],
       "tips": [
-        "Selecciona una línea antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona una polilínea para elegir solo sus lados.",
+        "Selecciona una línea, una circunferencia o un arco antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona dos líneas para acotar el ángulo entre ellas. Selecciona una polilínea para elegir solo sus lados y arcos.",
+        "Un radio en un tramo curvo de polilínea mantiene la curvatura del tramo: los dos extremos se mueven para que el arco tenga el nuevo radio.",
         "Los archivos DWG y DXF reciben la geometría calculada y las cotas como cotas normales. Las reglas de control se guardan en .f2d."
       ]
     },
@@ -989,6 +1029,41 @@
         "La geometría de corte conservada nunca se desplaza ni se escala; los segmentos sueltos solo se unen cuando sus extremos están más cerca que la tolerancia de unión (0.001 mm por defecto).",
         "Si un archivo termina con «No queda geometría de corte», añade su capa de pieza a Capas a conservar o desactiva la regla correspondiente para ese archivo.",
         "¿Un solo dibujo con muchas piezas? Divídelo primero con Dividir piezas (SPLITPARTS), guarda las piezas como archivos DXF y suelta esos archivos en Limpieza láser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Caja con uniones de dedos para láser y CNC (FINGERBOX)",
+      "summary": "Cree las 5 o 6 placas de una caja con uniones de dedos a partir de su medida interior o exterior, el espesor del material, el ancho de corte (kerf) y el ancho de dedo. Las placas son contornos cerrados y compensados, dispuestos sin solaparse y listos para NEST y exportar a DXF.",
+      "keywords": [
+        "caja",
+        "box maker",
+        "generador cajas",
+        "laserbox",
+        "unión de dedos",
+        "dedo",
+        "fingerbox",
+        "boxgen",
+        "láser",
+        "cnc",
+        "kerf",
+        "ancho de corte",
+        "contrachapado",
+        "mdf",
+        "tapa"
+      ],
+      "steps": [
+        "Abra Salida -> Generador cajas (o escriba FINGERBOX / BOXGEN).",
+        "Elija si la medida es la interior (el espacio dentro de la caja) o la exterior, e introduzca ancho (X), profundidad (Y) y altura (Z).",
+        "Introduzca el espesor del material, el ancho de corte (lo que elimina el haz láser o la fresa, p. ej. 0,15 mm para un láser CO2 en contrachapado de 3 mm) y el ancho de dedo. Cada borde recibe un número impar de dedos iguales cercanos a ese ancho; el resumen muestra los anchos reales.",
+        "Marque Con tapa para una caja cerrada de 6 placas o desmárquelo para una caja abierta de 5 placas. La vista previa se actualiza al escribir; un valor que no funciona se marca en rojo con un mensaje que indica qué cambiar.",
+        "Haga clic en Colocar en el lienzo →, mueva el ratón y haga clic para colocar las placas (OSNAP funciona, o escriba x,y). Pulse R (o Girar 90°) para girar 90° la siguiente copia. La colocación sigue activa: haga clic de nuevo para otra caja y termine con Intro, Esc o Listo. Esc antes del primer clic vuelve al cuadro de diálogo con sus valores. Cada copia es un paso de Deshacer (Ctrl+Z).",
+        "Las placas de la última copia quedan seleccionadas: abra NEST para anidarlas en su hoja o exporte DXF/SVG para el láser."
+      ],
+      "tips": [
+        "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",
+        "Mida el ancho de corte con un corte de prueba: corte un cuadrado de 20 mm, mídalo y use 20 menos la medida obtenida. Una unión demasiado floja necesita más ancho de corte; una demasiado apretada, menos.",
+        "Para una fresadora CNC, añada alivios de esquina con Alivios Dogbone (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
+        "Las placas son polilíneas cerradas en la capa actual."
       ]
     },
     "cnc-cam-workflow": {
@@ -2102,9 +2177,9 @@
     },
     "engrave": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
-      "title": "Grabar piezas DXF por lotes: recortar nombres, texto de lote y pantalla completa",
-      "summary": "Recorta nombres largos de archivo de taller en códigos de pieza limpios, añade texto común de lote, haz clic para colocar el grabado dentro o fuera de las piezas y revisa a pantalla completa con ENGRAVETEXT.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "title": "Grabar en lote números de pieza desde el nombre de archivo en piezas DXF",
+      "summary": "Quita prefijos de trabajo y año de los nombres de archivo DXF con reglas de recorte, revisa el texto de un solo trazo ajustado automáticamente con el control antes/después a pantalla completa, ajusta la altura por pieza y exporta cada DXF con una capa ENGRAVE usando ENGRAVETEXT.",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "grabar",
         "grabado",
@@ -2222,8 +2297,8 @@
     "ailaser": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Prepara archivos de Illustrator (.ai) para corte láser en 1 clic",
-      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas listas para láser CUT, SCORE y ENGRAVE en AILASER con cierre de brechas, puentes de plantilla, ajuste de arcos y vista previa al 5000 %.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas CUT, SCORE y ENGRAVE listas para láser en AILASER: cierra microhuecos, corrige solapes, añade puentes de plantilla de 2 mm y compara antes/después a pantalla completa.",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2307,7 +2382,7 @@
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Limpiar archivos DXF para corte láser (por lotes)",
       "summary": "Elimina cajetines, cotas, líneas de plegado y capas sin corte en todo un lote de dibujos DXF/DWG con revisión de antes/después mediante LASERCLEAN.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "láser",
         "laserclean",

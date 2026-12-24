@@ -193,6 +193,7 @@
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -321,7 +322,7 @@
         "UNION voegt vormen samen, INTERSECT behoudt alleen de overlap. Start de opdracht, klik de vormen aan (of selecteer vooraf) en druk op Enter.",
         "SUBTRACT snijdt gaten uit: klik eerst op de basisvorm, daarna op de gaten en druk op Enter. Als de volgorde een leeg resultaat zou geven, keert Subtract terug naar de eerste stap zodat je opnieuw kunt kiezen.",
         "De knop Gereed geeft aan wat er met de gekozen vormen gebeurt. Schakel \"Originelen behouden\" in om het resultaat toe te voegen en die vormen voor deze bewerking te behouden. Elke nieuwe bewerking start met \"Originelen vervangen\".",
-        "SUPERHATCH (Invoegen › Fills & Regions › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
+        "SUPERHATCH (Invoegen › Vullingen & regio's › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
         "Kies Voeg (tussenruimte) of Hart-op-hart-afstand in tekeningeenheden, Raster / Halfsteensverband / ⅓-verband, rotatie en randafwerking: gesneden objecten (tegels), alleen hele objecten, of elk object waarvan het middelpunt binnen ligt (planten). Ctrl+klik op meerdere objecten om ze te mengen.",
         "Klik binnen gebieden in de tekening: gaten en eilanden blijven vrij, het voorbeeld toont eerst het resultaat en de opdrachtregel geeft de telling (heel + gesneden) en oppervlakte — gebruik \"Materiaallijst kopiëren\" in het dialoogvenster voor een spreadsheet.",
         "GRADIENT gebruikt dezelfde gebiedsdetectie als HATCH: de stippellijn toont wat gevuld wordt, gaten blijven open en de vulling volgt de begrenzing wanneer de vorm wordt aangepast. Kleuren en hoek stel je in op het tabblad Kleurverloop van de instellingen voor Arcering & Kleurverloop.",
@@ -462,6 +463,39 @@
         "Invoegen › Veld toevoegen (ATTDEF) plaatst een gedeeld veld in het blok met de bijbehorende teksthoogte. Waarden bewerken (ATTEDIT) of Eigenschappen past de waarde van één exemplaar aan en voegt een ontbrekende waarde automatisch toe. Velden synchroniseren (ATTSYNC) toont vooraf bij welke exemplaren velden worden toegevoegd of verwijderd voordat je de update toepast.",
         "WBlock slaat een blok (inclusief velden en grips), geselecteerde objecten of de hele tekening op als .DWG-bestand (R2000-formaat, te openen in andere CAD-programma's); zonder selectie vraagt het wat je wilt opslaan, het basispunt en de bestandsnaam.",
         "Met Invoegen › XREF koppelen (XATTACH) klik je waar het bestand moet komen of druk je op Enter voor 0,0. XREF bijsnijden (XCLIP) en XREF binden (XBIND) vragen om een referentie aan te wijzen als er niets is geselecteerd. Kies in Xref binden voor Invoegen om de lagen samen te voegen met je eigen lagen, of voor Binden om de lagen apart te houden. Blokken benoemen (RENAMEANONBLOCKS) geeft een naam aan *U…-blokken uit andere CAD-programma's."
+      ]
+    },
+    "find-blocks": {
+      "title": "Blokken zoeken: herhaalde geometrie omzetten in blokken",
+      "summary": "Selecteer één kopie van geometrie die zich herhaalt, bijvoorbeeld een geëxplodeerd blok in een geïmporteerde DXF of DWG. Desk2D vindt elke exacte kopie en zet ze allemaal om in invoegingen van één nieuw blok.",
+      "keywords": [
+        "blokken zoeken",
+        "findblocks",
+        "herhaald",
+        "identiek",
+        "kopieën",
+        "duplicaat",
+        "geëxplodeerd",
+        "exploderen",
+        "omzetten",
+        "blok",
+        "blokken",
+        "invoegen",
+        "dxf",
+        "dwg",
+        "import",
+        "zoeken"
+      ],
+      "steps": [
+        "Invoegen › Blokken zoeken (FINDBLOCKS): selecteer eerst één kopie van de herhaalde geometrie, of start Blokken zoeken, klik op de objecten van één kopie of sleep er een venster omheen, en druk op Enter.",
+        "Desk2D vindt elke exacte kopie, ook verplaatste en geroteerde, en markeert ze. De opdrachtregel toont hoeveel kopieën er zijn gevonden.",
+        "Druk op Enter of klik op Blok maken om de voorgestelde naam te gebruiken, of typ een naam en druk op Enter. De selectie en elke kopie worden invoegingen van het nieuwe blok, en de invoegingen blijven geselecteerd. Ongedaan maken (Ctrl+Z) herstelt de losse geometrie in één stap. Esc daarvoor verandert niets.",
+        "Tolerantie (T) bepaalt in tekeneenheden hoeveel punten mogen afwijken. Standaard is één miljoenste van de grootte van de selectie, minstens 0,00001. Als er geen kopieën worden gevonden, stelt Blokken zoeken een tien keer grotere tolerantie voor."
+      ],
+      "tips": [
+        "Kopieën moeten exact overeenkomen: dezelfde lijnen, polylijnen, bogen, cirkels, ellipsen en punten met dezelfde grootte, laag, kleur en lijntype. Gespiegelde of geschaalde kopieën worden niet omgezet. Tekst, arceringen, maten en blokken kunnen nog niet worden vergeleken.",
+        "Verborgen objecten, objecten op vergrendelde lagen en objecten die door beperkingen, associatieve maten, arceringen of reeksen worden gebruikt, worden niet gewijzigd.",
+        "Vergelijkbaar met Smart Blocks: Search and Convert in AutoCAD, maar zonder AI: Desk2D vergelijkt de geometrie zelf."
       ]
     },
     "symbol-library-domain-tools": {
@@ -803,7 +837,7 @@
       ],
       "tips": [
         "Opent een bestand toch in een ander programma, dan wil Windows dat je de wijziging bevestigt: klik op Windows-instellingen openen, kies Desk2D voor dat bestandstype en klik op Standaard instellen.",
-        "Anonieme updatestatistieken (besturingssysteem, versie, land — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
+        "Anonieme updatestatistieken (besturingssysteem, versie, land, regio en tijdzone — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
         "Installatieversie: om een bestandstype terug te zetten vink je het uit en klik je op Wijzigingen toepassen: het keert terug naar het vorige programma. Heb je Desk2D ervoor gekozen in Windows-instellingen, wijzig het dan daar (Standaard-apps → Een standaard instellen voor een bestandstype)."
       ]
     },
@@ -848,7 +882,7 @@
     },
     "sketch-dimensions": {
       "title": "Schetsmaten: grof tekenen, daarna maatvoeren (SKETCHDIM)",
-      "summary": "Teken een grove omtrek, klik op een zijde, plaats de maat en typ de lengte: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
+      "summary": "Teken een grove omtrek, klik op een zijde, een cirkel, een boog of twee lijnen, plaats de maat en typ de waarde: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
       "keywords": [
         "schets",
         "schetsmaat",
@@ -856,21 +890,28 @@
         "sturend",
         "gestuurd",
         "maat",
+        "maatvoering",
         "inventor",
         "parametrisch",
         "lengte",
+        "straal",
+        "diameter",
+        "hoek",
         "referentie"
       ],
       "steps": [
         "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
-        "Teken de vorm eerst grof met LINE, PLINE of RECTANG. De maten hoeven nog niet te kloppen.",
-        "Klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
-        "Typ de lengte in het vak in de maat en druk op Enter: de geometrie verandert meteen. Enter zonder nieuwe waarde behoudt de huidige lengte. Esc annuleert de maat waarmee u bezig bent.",
-        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan.",
-        "Als andere regels een lengte al vastleggen, wordt de maat gestuurd: hij staat tussen haakjes en toont alleen de lengte. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
+        "Teken de vorm eerst grof met LINE, PLINE, RECTANG, CIRCLE of ARC. De maten hoeven nog niet te kloppen.",
+        "Lengte: klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
+        "Straal of diameter: klik op een cirkel, een boog of een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
+        "Hoek: klik op een lijn en daarna op een tweede lijn of rechte zijde die niet parallel is. Beweeg de muis in de gewenste hoek (de maat laat zien welke) en klik om hem te plaatsen.",
+        "Typ de waarde in het vak in de maat en druk op Enter: de geometrie verandert meteen. Zowel 12,5 als 12.5 werkt. Enter zonder nieuwe waarde behoudt de huidige waarde. Esc in het vak gaat terug zodat u op een ander object kunt klikken; nog een keer Esc stopt het gereedschap.",
+        "Als andere maten of regels in de weg zitten, noemt het vak ze in gewone woorden en omlijnt ze rood in de tekening. Wijzig of verwijder die eerst, of klik op Als gestuurde maat om de nieuwe maat tussen haakjes te houden.",
+        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
       ],
       "tips": [
-        "Selecteer één lijn voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer één polylijn om alleen de zijden daarvan te kunnen kiezen.",
+        "Selecteer één lijn, cirkel of boog voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer twee lijnen om de hoek ertussen te maatvoeren. Selecteer één polylijn om alleen de zijden en bogen daarvan te kunnen kiezen.",
+        "Een straal op een gebogen polylijnsegment behoudt de welving van het segment: de twee eindpunten verschuiven zodat de boog de nieuwe straal krijgt.",
         "DWG- en DXF-bestanden krijgen de berekende geometrie en de maten als gewone maatvoering. De sturende regels worden in .f2d opgeslagen."
       ]
     },
@@ -1045,6 +1086,41 @@
         "Behouden snijgeometrie wordt nooit verplaatst of geschaald; losse segmenten worden alleen samengevoegd wanneer hun eindpunten dichter bij elkaar liggen dan de samenvoegtolerantie (standaard 0,001 mm).",
         "Eindigt een bestand met “Geen snijgeometrie over”, voeg dan de onderdeellaag toe aan Lagen behouden of schakel de betreffende regel voor dat bestand uit.",
         "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Doos met vingerverbindingen voor laser en CNC (FINGERBOX)",
+      "summary": "Maak de 5 of 6 platen van een doos met vingerverbindingen op basis van de binnen- of buitenmaat, materiaaldikte, snedebreedte (kerf) en vingerbreedte. De platen zijn gesloten, gecompenseerde contouren, zonder overlap neergelegd en klaar voor NEST en DXF-export.",
+      "keywords": [
+        "doos",
+        "box maker",
+        "dozengenerator",
+        "laserbox",
+        "vingerverbinding",
+        "vinger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snedebreedte",
+        "multiplex",
+        "mdf",
+        "deksel"
+      ],
+      "steps": [
+        "Open Uitvoer -> Dozengenerator (of typ FINGERBOX / BOXGEN).",
+        "Kies of de maat de binnenmaat (de ruimte in de doos) of de buitenmaat is, en voer breedte (X), diepte (Y) en hoogte (Z) in.",
+        "Voer de materiaaldikte, de snedebreedte (wat de laserstraal of frees wegneemt, bijv. 0,15 mm voor een CO2-laser in 3 mm multiplex) en de vingerbreedte in. Elke rand krijgt een oneven aantal gelijke vingers dicht bij die breedte; het overzicht toont de werkelijke breedtes.",
+        "Vink Met deksel aan voor een gesloten doos met 6 platen, of uit voor een open doos met 5 platen. De voorvertoning werkt bij terwijl u typt; een waarde die niet werkt wordt rood gemarkeerd met een melding wat u moet wijzigen.",
+        "Klik op Op canvas plaatsen →, beweeg de muis en klik om de platen te plaatsen (OSNAP werkt, of typ x,y). Druk op R (of 90° roteren) om de volgende kopie 90° te draaien. Plaatsen blijft actief: klik opnieuw voor nog een doos en sluit af met Enter, Esc of Klaar. Esc vóór de eerste klik brengt u terug naar het dialoogvenster met uw waarden. Elke kopie is één stap Ongedaan maken (Ctrl+Z).",
+        "De platen van de laatste kopie blijven geselecteerd: open NEST om ze op uw plaat te nesten, of exporteer DXF/SVG voor de laser."
+      ],
+      "tips": [
+        "De contouren bevatten de snedebreedte al: vingers worden één snedebreedte breder en sleuven één snedebreedte smaller getekend, zodat beide na het snijden precies de vingerbreedte zijn. Zet de kerf-offset in uw lasersoftware op 0.",
+        "Meet de snedebreedte met een proefsnede: snijd een vierkant van 20 mm, meet het en gebruik 20 min de gemeten maat. Een te losse verbinding vraagt een grotere snedebreedte, een te strakke een kleinere.",
+        "Voeg voor een CNC-frees hoekvrijdraaiingen toe met Dogbones (DOGBONE), zodat de vierkante sleufhoeken passen.",
+        "De platen zijn gesloten polylijnen op de huidige laag."
       ]
     },
     "cnc-cam-workflow": {
@@ -2147,9 +2223,9 @@
     },
     "engrave": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "DXF-onderdelen in batch graveren: namen inkorten, batchtekst & volledig scherm",
-      "summary": "Kort lange werkplaats-bestandsnamen in tot nette onderdeelcodes, voeg gezamenlijke batchtekst toe, klik om gravures binnen of buiten onderdelen te plaatsen en controleer op volledig scherm met ENGRAVETEXT.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "title": "Onderdeelnummers uit bestandsnamen in batch graveren op DXF-onderdelen",
+      "summary": "Verwijder order- en jaarvoorvoegsels uit DXF-bestandsnamen met trimregels, controleer de automatisch passend gemaakte enkellijnstekst met de voor/na-schuif op volledig scherm, pas de hoogte per onderdeel aan en exporteer elke DXF met een ENGRAVE-laag via ENGRAVETEXT.",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "graveren",
         "engravetext",
@@ -2265,8 +2341,8 @@
     "ailaser": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
-      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER met herstel van openingen, sjabloonbruggen, boogpassing en 5.000% zoomvoorvertoning.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak lasergerede CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2353,7 +2429,7 @@
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
       "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "laser",
         "laserclean",
