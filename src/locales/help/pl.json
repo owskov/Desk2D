@@ -1021,7 +1021,8 @@
         "Przypadki niepewne oznaczają plik jako „Sprawdź”: pierścienie pogłębień lub łuki gwintów bez opisu CSK/M8 przy otworze, pojedyncza linia przez otwór, zamknięte kształty przerywanym/osiowym rodzajem linii lub na zamrożonej warstwie. Profil Konserwatywny wyłącza wszystkie heurystyki geometryczne i używa tylko nazw warstw/bloków, typów obiektów i rodzajów linii.",
         "Zachowana geometria cięcia nigdy nie jest przesuwana ani skalowana; luźne segmenty są łączone tylko wtedy, gdy ich końce leżą bliżej niż tolerancja łączenia (domyślnie 0,001 mm).",
         "Jeśli po czyszczeniu plik ma komunikat „Nie pozostała żadna geometria cięcia”, dodaj warstwę części do Warstw do zachowania lub wyłącz odpowiednią regułę dla tego pliku.",
-        "Jeden rysunek z wieloma częściami? Podziel go najpierw narzędziem Podziel części (SPLITPARTS) i zapisz części jako pliki DXF, a potem wrzuć je do Czyszczenia pod laser."
+        "Jeden rysunek z wieloma częściami? Podziel go najpierw narzędziem Podziel części (SPLITPARTS) i zapisz części jako pliki DXF, a potem wrzuć je do Czyszczenia pod laser.",
+        "Aby zachować linie gięcia jako oznaczenia, odznacz Linie gięcia w sekcji Usuń albo dodaj warstwę gięcia do Zachowaj warstwy. Nigdy nie są cięte: zostają na własnej warstwie (BEND albo pod nazwą tej warstwy) w widoku Po, po Zastosuj do rysunku i w zapisanym pliku DXF, więc program do cięcia może pominąć tę warstwę. Jeśli obiekt na warstwie gięcia nie jest prostą linią, Laser Clean przed zapisem pyta, czy to linia gięcia, czy cięcie."
       ]
     },
     "finger-joint-box": {

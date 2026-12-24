@@ -1050,7 +1050,8 @@
         "Casos incertos marcam o arquivo como “Verificar”: anéis de escareado ou arcos de rosca sem indicação CSK/M8 naquele furo, uma linha única atravessando um furo, formas fechadas com tipo de linha tracejada/centro ou em camada congelada. O perfil Conservador desativa todas as inferências geométricas e usa apenas nomes de camada/bloco, tipos de objeto e tipos de linha.",
         "A geometria de corte mantida nunca é movida nem escalada; segmentos soltos só são unidos quando suas extremidades estão mais próximas do que a tolerância de união (padrão 0,001 mm).",
         "Se um arquivo terminar com “Nenhuma geometria de corte restante”, adicione a camada da peça em Manter camadas ou desative a regra correspondente para aquele arquivo.",
-        "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser."
+        "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser.",
+        "Para manter as linhas de dobra como marcação, desmarque Linhas de dobra em Remover ou adicione a camada de dobra em Manter camadas. Elas nunca são cortadas: ficam na própria camada (BEND ou o nome da própria camada) em Depois, depois de Aplicar ao desenho e no DXF salvo, para que o programa de corte possa pular essa camada. Se um objeto em uma camada de dobra não for uma linha reta, o Laser Clean pergunta antes de você salvar se ele é uma linha de dobra ou um corte."
       ]
     },
     "finger-joint-box": {
