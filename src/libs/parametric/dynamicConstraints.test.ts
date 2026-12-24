@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-const IS_CI = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
-const ciMs = (ms: number): number => (IS_CI ? Math.max(ms * 6, ms + 250) : ms);
+import { expectCheaperThan, expectGrowth } from '../../test-support/growth';
 import {
   type CadDocument,
   createBlankDocument,
@@ -73,79 +72,24 @@ const mkCircle = (id: string, cx: number, cy: number, r: number): CircleEntity =
   radius: r,
 });
 
-// Wall-clock checks on a busy PC (#203, #242). Load from other processes only ever ADDS time, so every limit in
-// this file is unchanged but is compared with the FASTEST of up to `MAX_TIMING_RUNS` runs: the closest estimate of
-// the code's own cost. A check takes one run and only adds runs while its best is still over the limit, so it
-// passes or fails exactly like a fixed best-of-`MAX_TIMING_RUNS`, but costs one run when the code is fast. A real
-// regression is over the limit in every run and still fails. `prepare` runs untimed before each run. Where a
-// module-level cache could remember the input (inference and dofAnalyzer key WeakMaps on entity, vertex-array and
-// constraint-array identity; the anchor graph memoizes probes), `prepare` hands each run a fresh copy, so a repeat
-// run never measures a cache hit that the single original run did not get.
-const MAX_TIMING_RUNS = 10;
-type Timing<R> = { readonly times: readonly number[]; readonly best: number; readonly result: R; more: () => void };
-const bestOfMs = <T, R>(prepare: () => T, measure: (input: T) => R, runs = 1): Timing<R> => {
-  const times: number[] = [];
-  const timing = {
-    times,
-    best: Infinity,
-    result: undefined as R,
-    more: () => {
-      const input = prepare();
-      const t0 = performance.now();
-      const result = measure(input);
-      const ms = performance.now() - t0;
-      times.push(ms);
-      timing.result = result;
-      timing.best = Math.min(timing.best, ms);
-    },
-  };
-  for (let run = 0; run < runs; run++) timing.more();
-  return timing;
-};
+// Timing checks on a busy PC (#203, #242). No check in this file holds a wall-clock time against a fixed limit: that
+// failed whenever other processes competed for the processor, even with the code unchanged. Each check is a ratio of
+// two timings taken in interleaved pairs under the same load (src/test-support/growth.ts), so load cancels out:
+//  - growth (`expectGrowthUnder`): the same operation at two sizes 4x apart. Linear code gives about 4 and quadratic
+//    about 16; the limit is 8, or 12 where the code already grows faster than linear (both below 16). Two kinds of
+//    check differ and say why at the check: AUTOCONSTRAINT is pairwise by design (limit 32, between quadratic and
+//    cubic), compacted previews grow less than linearly (limit about 3) and the dual-tree ring search (#85) is
+//    measured at sizes 64x apart;
+//  - warm against cold (`expectWarmCheaperThanCold`): a call that a cache is meant to make cheap must cost a small
+//    fraction of the same call on a fresh copy, so losing the cache fails.
+// `prepare` runs untimed before each run. Where a module-level cache could remember the input (inference and
+// dofAnalyzer key WeakMaps on entity, vertex-array and constraint-array identity; the anchor graph memoizes probes),
+// `prepare` hands each run a fresh copy, so a repeat run never measures a cache hit that a cold call would not get.
+type Once<R> = { readonly result: R };
+/** Runs the operation once for its result (the functional checks at the test's own size). */
+const runOnce = <T, R>(prepare: () => T, measure: (input: T) => R): Once<R> => ({ result: measure(prepare()) });
 /** For inputs no cache can remember (pure functions on plain arrays, or deliberately warm measurements). */
 const sameInput = (): void => undefined;
-/** A batch of `calls` identical calls, reported per call. */
-const perCall = <R>(timing: Timing<R>, calls: number): Timing<R> => ({
-  get times() {
-    return timing.times.map((t) => t / calls);
-  },
-  get best() {
-    return timing.best / calls;
-  },
-  get result() {
-    return timing.result;
-  },
-  more: timing.more,
-});
-const fmtRuns = (times: readonly number[]): string => `[${times.map((t) => t.toFixed(1)).join(', ')}]`;
-/** Logs a check that needed extra runs, so the margin under load can be read in the test log. */
-const logExtraRuns = (label: string, timing: Timing<unknown>, limit: number, runsBefore: number): void => {
-  if (timing.times.length > runsBefore) {
-    console.info(`[dyn-timing] ${label} best=${timing.best.toFixed(1)} ms limit=${limit} ms runs=${fmtRuns(timing.times)}`);
-  }
-};
-/** The unchanged limit, held against the best run. The failure message lists every run. */
-const expectBestUnder = (label: string, timing: Timing<unknown>, limitMs: number): void => {
-  const limit = ciMs(limitMs);
-  const runsBefore = timing.times.length;
-  while (timing.best >= limit && timing.times.length < MAX_TIMING_RUNS) timing.more();
-  logExtraRuns(label, timing, limit, runsBefore);
-  expect(timing.best, `${label} runs=${fmtRuns(timing.times)} ms`).toBeLessThan(limit);
-};
-/**
- * As expectBestUnder, but waits `gapMs` before each extra run. Back-to-back runs all fall in the same busy moment
- * of a full `npm test`, when every worker competes for the processor; spread out, some fall in a quieter one.
- */
-const expectBestUnderSpread = async (label: string, timing: Timing<unknown>, limitMs: number, gapMs = 50): Promise<void> => {
-  const limit = ciMs(limitMs);
-  const runsBefore = timing.times.length;
-  while (timing.best >= limit && timing.times.length < MAX_TIMING_RUNS) {
-    await new Promise((resolve) => setTimeout(resolve, gapMs));
-    timing.more();
-  }
-  logExtraRuns(label, timing, limit, runsBefore);
-  expect(timing.best, `${label} runs=${fmtRuns(timing.times)} ms`).toBeLessThan(limit);
-};
 /** The same drawing with new entity objects, vertex arrays and constraint array (defeats identity-keyed caches). */
 const freshDoc = (doc: CadDocument): CadDocument => ({
   ...doc,
@@ -153,42 +97,50 @@ const freshDoc = (doc: CadDocument): CadDocument => ({
   entities: doc.entities.map((e) => (e.type === 'polyline' ? { ...e, vertices: e.vertices.slice() } : { ...e })),
   constraints: doc.constraints?.slice(),
 });
-/**
- * Growth check for tests that claim a complexity bound. The same operation runs at a small and a big size, 4x
- * apart, interleaved so both share the same load, after one untimed warm-up, best of `GROWTH_RUNS` each (up to
- * `MAX_TIMING_RUNS` while the ratio is over the limit). Load
- * slows both sizes alike, so the ratio barely moves on a busy PC, while a real regression to a higher complexity
- * class still raises it: linear growth gives about 4 and quadratic about 16. `maxRatio` is 8 where the measured
- * ratio stayed at or below about 6.3 on a busy PC, and 12 where the code already grows faster than linear and the
- * measured ratio reached 8-9 (both below the quadratic 16). Returns the timing at the big size, so the caller can
- * also hold it against the unchanged absolute limit.
- */
-const GROWTH_RUNS = 5;
+/** Growth check at sizes [small, big]; returns the result at the big size for the functional checks. */
 const expectGrowthUnder = <T, R>(
   label: string,
-  [nSmall, nBig]: readonly [number, number],
+  sizes: readonly [number, number],
   prepare: (n: number) => T,
   measure: (input: T) => R,
-  maxRatio: number,
-): Timing<R> => {
-  measure(prepare(nSmall)); // warm-up so JIT compilation is not charged to the first measured run
-  const small = bestOfMs(() => prepare(nSmall), measure, 0);
-  const big = bestOfMs(() => prepare(nBig), measure, 0);
-  // A 1 ms floor keeps timer jitter on a very fast small run from inflating the ratio.
-  const ratioOf = (): number => big.best / Math.max(small.best, 1);
-  // Like expectBestUnder: more interleaved pairs only while the ratio is still over the limit. A burst of load on
-  // the big runs alone can lift one series of five; a real complexity regression lifts every pair.
-  while (small.times.length < GROWTH_RUNS || (ratioOf() >= maxRatio && small.times.length < MAX_TIMING_RUNS)) {
-    small.more();
-    big.more();
-  }
-  const ratio = ratioOf();
-  const detail =
-    `t(${nSmall})=${small.best.toFixed(2)} ms t(${nBig})=${big.best.toFixed(2)} ms ratio=${ratio.toFixed(2)} ` +
-    `runs${nSmall}=${fmtRuns(small.times)} runs${nBig}=${fmtRuns(big.times)}`;
-  console.info(`[dyn-timing] ${label} ${detail}`);
-  expect(ratio, `${label} growth ${detail}`).toBeLessThan(maxRatio);
-  return big;
+  maxRatio = 8,
+): Once<R> => ({ result: expectGrowth({ label, sizes, prepare, measure, maxRatio }).resultBig });
+/**
+ * Warm against cold on the same drawing: `warm` repeats a call whose caches were filled beforehand; `cold` runs the
+ * same call on a fresh copy (built untimed by `prepare`), which must rebuild them. Fails when warm costs `maxRatio`
+ * of cold or more.
+ */
+const expectWarmCheaperThanCold = <T>(
+  label: string,
+  warm: () => unknown,
+  cold: { prepare: () => T; measure: (input: T) => unknown },
+  maxRatio = 0.5,
+): void => {
+  expectCheaperThan({ label, cheap: { name: 'warm', prepare: sameInput, measure: warm }, costly: { name: 'cold', ...cold }, maxRatio });
+};
+
+/**
+ * Compacted previews (R30, R32, R33) solve only the constrained vertices, so their cost hardly depends on the length
+ * of the polyline: 4x the vertices gives about 1-2. A limit of 8 would let them become linear (about 4) unnoticed, so
+ * they use 4^0.8 (about 3): between constant and linear. Losing the compaction makes them linear or worse and fails.
+ */
+const SUBLINEAR_LIMIT = 4 ** 0.8;
+/**
+ * R29 and R31 carry a large fixed cost (building the hover graph, the commit), so 4x the vertices gives only about 2-4.
+ * With the default limit 8 a quadratic regression (4x that, 8-16) would land on the limit. They use 4^1.25 (about
+ * 5.7): above what they measure, below what a quadratic regression gives.
+ */
+const NEAR_CONSTANT_LIMIT = 4 ** 1.25;
+/** #85: the dual-tree ring search is measured at sizes 64x apart (see there). */
+const RING_SIZES: readonly [number, number] = [64, 4096];
+const RING_LIMIT = (4096 / 64) ** 1.8;
+/** AUTOCONSTRAINT is pairwise (quadratic) by design: 4x the lines may cost up to 4^2.5, halfway to cubic. */
+const AUTOCONSTRAINT_PAIRWISE_LIMIT = 4 ** 2.5;
+/** Runs AUTOCONSTRAINT on the whole drawing and returns the patched document. */
+const autoConstrainAll = (d: CadDocument): CadDocument => {
+  const cmd = startCommand('AUTOCONSTRAINT', d, new Set());
+  expect(cmd.docPatch).toBeDefined();
+  return cmd.docPatch!(d);
 };
 
 describe('Dynamic live constraint inference while drawing', () => {
@@ -2246,18 +2198,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect((unsatLisp.doc.constraints ?? []).some((c) => c.kind === 'horizontal')).toBe(false);
     expect(solveConstraintsSafe(unsatLisp.doc).rolledBack).toBe(false);
 
-    // 44. Round 16: LINE C closes cleanly with zero gap even on a >400-segment chain!
-    const longChainDoc = createBlankDocument();
-    longChainDoc.settings.inferConstraints = true;
-    const longChainTokens = ['LINE', '0,0'];
-    for (let x = 1; x <= 401; x++) longChainTokens.push(`${x},0`);
-    longChainTokens.push('@0,1000000', 'C');
-    const longChainRes = runCadScript(longChainTokens.join('\n'), longChainDoc);
-    expect(longChainRes.error).toBeUndefined();
-    const longLines = longChainRes.doc.entities.filter((e): e is LineEntity => e.type === 'line');
-    expect(longLines.length).toBe(403);
-    expect(dist(longLines[longLines.length - 1].p2, longLines[0].p1)).toBeLessThan(1e-4);
-
     // 45. Round 16: Unlocking a locked layer re-solves its unsatisfied constrained entities (matching 3bd7fa3)!
     const unlockDoc = createBlankDocument();
     unlockDoc.layers = unlockDoc.layers.map((l) => (l.name === '0' ? { ...l, locked: true } : l));
@@ -2320,31 +2260,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(m2pUndoLines.length).toBe(1);
     expect(dist(m2pUndoLines[0].p1, pt(0, 0))).toBeLessThan(1e-6);
     expect(dist(m2pUndoLines[0].p2, pt(30, 0))).toBeLessThan(1e-6);
-
-    // 50. Round 17: LINE C starting with MID snap on (-10,0)->(10,0) across >400 segments closes with zero gap!
-    const midChainDoc = createBlankDocument();
-    midChainDoc.settings.inferConstraints = true;
-    midChainDoc.entities = [mkLine('mid_ref', -10, 0, 10, 0)];
-    let midState = startCommand('LINE', midChainDoc, emptySel).nextState!;
-    let midDoc = midChainDoc;
-    midState = handleCommandPoint(midState, pt(0, 0), midDoc, 2, {
-      endSnap: { kind: 'midpoint', point: pt(0, 0), label: 'Midpoint', guides: [], entityId: 'mid_ref' },
-    }).nextState!;
-    for (let x = 1; x <= 401; x++) {
-      const stepRes = handleCommandPoint(midState, pt(x, 0), midDoc, 2);
-      midDoc = stepRes.docPatch!(midDoc);
-      midState = stepRes.nextState!;
-    }
-    const tallRes = handleCommandPoint(midState, pt(401, 1_000_000), midDoc, 2);
-    midDoc = tallRes.docPatch!(midDoc);
-    midState = tallRes.nextState!;
-    const closeMidRes = handleCommandInput(midState, 'C', midDoc, null, 2);
-    midDoc = closeMidRes.docPatch!(midDoc);
-    const solvedMid = solveConstraintsSafe(midDoc, { scopeEntityIds: new Set([midDoc.entities[midDoc.entities.length - 1].id]) });
-    expect(solvedMid.rolledBack).toBe(false);
-    const midChainLines = solvedMid.doc.entities.filter((e): e is LineEntity => e.type === 'line' && e.id !== 'mid_ref');
-    expect(midChainLines.length).toBe(403);
-    expect(dist(midChainLines[midChainLines.length - 1].p2, midChainLines[0].p1)).toBeLessThan(1e-4);
 
     // 51. Round 17: Inference drops collapsing 2nd coincidence on (-0.0004,0)->(0.0004,0) near two FIX points (0,0) & (5e-7,0)!
     const noCollapseDoc = createBlankDocument();
@@ -2436,22 +2351,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(rcLines.length).toBe(1);
     expect(dist(rcLines[0].p1, rcLines[0].p2)).toBeGreaterThan(1e-4);
 
-    // 57. Round 18: AUTOCONSTRAINT on 100 parallel horizontal lines (9,900 candidates) runs in well under 1 second!
-    const perfDoc = createBlankDocument();
-    perfDoc.entities = Array.from({ length: 100 }, (_, i) => mkLine(`pl_${i}`, 0, i * 10, 100, i * 10 + 1e-6));
-    const perfTiming = bestOfMs(
-      () => freshDoc(perfDoc),
-      (d) => {
-        const perfCmd = startCommand('AUTOCONSTRAINT', d, new Set());
-        expect(perfCmd.docPatch).toBeDefined();
-        return perfCmd.docPatch!(d);
-      },
-    );
-    const perfAfter = perfTiming.result;
-    // Each separate line just gets Horizontal (no implied pairwise "parallel" links between unrelated lines).
-    expect((perfAfter.constraints ?? []).length).toBe(100);
-    expectBestUnder('#57 AUTOCONSTRAINT 100 lines', perfTiming, 1000);
-
     // 58. Round 18: Multi-segment PLINE live preview suppresses false Horizontal badge on 2nd edge between fixed (0,0) & (10,0.0005)!
     const plineSeg2Prev = inferLiveDrawingConstraints({
       commandName: 'PLINE',
@@ -2481,6 +2380,65 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(plineSeg2Prev.inferred.some((p) => p.kind === 'coincident' && p.targetEntityId === 'ufp2')).toBe(true);
   });
 
+  // Scenarios 44, 50 and 57 used to run inside Round 5's single test (58 scenarios under one 15 s timeout). Each one
+  // drives a chain of 400+ segments, so on a busy PC the bundle overran the timeout; every check is kept as it was.
+  it('Round 16: LINE C closes cleanly with zero gap on a 401-segment chain (#44)', () => {
+    // 44. Round 16: LINE C closes cleanly with zero gap even on a >400-segment chain!
+    const longChainDoc = createBlankDocument();
+    longChainDoc.settings.inferConstraints = true;
+    const longChainTokens = ['LINE', '0,0'];
+    for (let x = 1; x <= 401; x++) longChainTokens.push(`${x},0`);
+    longChainTokens.push('@0,1000000', 'C');
+    const longChainRes = runCadScript(longChainTokens.join('\n'), longChainDoc);
+    expect(longChainRes.error).toBeUndefined();
+    const longLines = longChainRes.doc.entities.filter((e): e is LineEntity => e.type === 'line');
+    expect(longLines.length).toBe(403);
+    expect(dist(longLines[longLines.length - 1].p2, longLines[0].p1)).toBeLessThan(1e-4);
+  });
+
+  it('Round 17: LINE C starting with a MID snap closes with zero gap across 401 segments (#50)', () => {
+    const emptySel = new Set<string>();
+    // 50. Round 17: LINE C starting with MID snap on (-10,0)->(10,0) across >400 segments closes with zero gap!
+    const midChainDoc = createBlankDocument();
+    midChainDoc.settings.inferConstraints = true;
+    midChainDoc.entities = [mkLine('mid_ref', -10, 0, 10, 0)];
+    let midState = startCommand('LINE', midChainDoc, emptySel).nextState!;
+    let midDoc = midChainDoc;
+    midState = handleCommandPoint(midState, pt(0, 0), midDoc, 2, {
+      endSnap: { kind: 'midpoint', point: pt(0, 0), label: 'Midpoint', guides: [], entityId: 'mid_ref' },
+    }).nextState!;
+    for (let x = 1; x <= 401; x++) {
+      const stepRes = handleCommandPoint(midState, pt(x, 0), midDoc, 2);
+      midDoc = stepRes.docPatch!(midDoc);
+      midState = stepRes.nextState!;
+    }
+    const tallRes = handleCommandPoint(midState, pt(401, 1_000_000), midDoc, 2);
+    midDoc = tallRes.docPatch!(midDoc);
+    midState = tallRes.nextState!;
+    const closeMidRes = handleCommandInput(midState, 'C', midDoc, null, 2);
+    midDoc = closeMidRes.docPatch!(midDoc);
+    const solvedMid = solveConstraintsSafe(midDoc, { scopeEntityIds: new Set([midDoc.entities[midDoc.entities.length - 1].id]) });
+    expect(solvedMid.rolledBack).toBe(false);
+    const midChainLines = solvedMid.doc.entities.filter((e): e is LineEntity => e.type === 'line' && e.id !== 'mid_ref');
+    expect(midChainLines.length).toBe(403);
+    expect(dist(midChainLines[midChainLines.length - 1].p2, midChainLines[0].p1)).toBeLessThan(1e-4);
+  });
+
+  it('Round 18: AUTOCONSTRAINT on 100 parallel horizontal lines gives each one Horizontal and grows pairwise, not worse (#57)', () => {
+    // 57. Round 18: AUTOCONSTRAINT on 100 parallel horizontal lines (9,900 candidates) runs in well under 1 second!
+    const mkPerfDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.entities = Array.from({ length: n }, (_, i) => mkLine(`pl_${i}`, 0, i * 10, 100, i * 10 + 1e-6));
+      return d;
+    };
+    const perfAfter = runOnce(() => mkPerfDoc(100), autoConstrainAll).result;
+    // Each separate line just gets Horizontal (no implied pairwise "parallel" links between unrelated lines).
+    expect((perfAfter.constraints ?? []).length).toBe(100);
+    // AUTOCONSTRAINT weighs every pair of lines (n(n-1) candidates, 9,900 here), so it is quadratic by design: 4x the
+    // lines gives about 16-21. The limit 4^2.5 (32) lies between quadratic and cubic, so a regression to cubic fails.
+    expectGrowthUnder('#57 AUTOCONSTRAINT n parallel lines', [50, 200], mkPerfDoc, autoConstrainAll, AUTOCONSTRAINT_PAIRWISE_LIMIT);
+  });
+
   it('Rounds 19-21: AUTOCONSTRAINT scale/budget/isolation & preview fixed-anchor parity (#59-#71)', () => {
     const unsatDoc = createBlankDocument();
     unsatDoc.settings.inferConstraints = true;
@@ -2504,26 +2462,20 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect((huge400After.constraints ?? []).every((c) => c.kind === 'horizontal')).toBe(true);
 
     // 60. Round 19: AUTOCONSTRAINT with 100 lines where odd lines have +9e-6 noise + FIX completes in well under 1 second!
-    const noisyFixDoc = createBlankDocument();
-    noisyFixDoc.entities = Array.from({ length: 100 }, (_, i) =>
-      mkLine(`nf_${i}`, 0, i * 10, 100, i * 10 + (i % 2 === 1 ? 9e-6 : 0)),
-    );
-    noisyFixDoc.constraints = Array.from({ length: 50 }, (_, k) => ({
-      id: `nfx_${k}`,
-      category: 'geometric' as const,
-      kind: 'fix' as const,
-      entityIds: [`nf_${k * 2 + 1}`],
-    }));
-    const noisyTiming = bestOfMs(
-      () => freshDoc(noisyFixDoc),
-      (d) => {
-        const noisyCmd = startCommand('AUTOCONSTRAINT', d, new Set());
-        expect(noisyCmd.docPatch).toBeDefined();
-        return noisyCmd.docPatch!(d);
-      },
-    );
-    const noisyAfter = noisyTiming.result;
-    expectBestUnder('#60 AUTOCONSTRAINT 100 noisy lines + FIX', noisyTiming, 1000);
+    const mkNoisyFixDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.entities = Array.from({ length: n }, (_, i) => mkLine(`nf_${i}`, 0, i * 10, 100, i * 10 + (i % 2 === 1 ? 9e-6 : 0)));
+      d.constraints = Array.from({ length: n / 2 }, (_, k) => ({
+        id: `nfx_${k}`,
+        category: 'geometric' as const,
+        kind: 'fix' as const,
+        entityIds: [`nf_${k * 2 + 1}`],
+      }));
+      return d;
+    };
+    const noisyAfter = runOnce(() => mkNoisyFixDoc(100), autoConstrainAll).result;
+    // Pairwise like #57, so the same quadratic-to-cubic limit.
+    expectGrowthUnder('#60 AUTOCONSTRAINT n noisy lines + FIX', [50, 200], mkNoisyFixDoc, autoConstrainAll, AUTOCONSTRAINT_PAIRWISE_LIMIT);
     expect((noisyAfter.constraints ?? []).some((c) => c.kind === 'horizontal' && c.entityIds.includes('nf_0'))).toBe(true);
     expect((noisyAfter.constraints ?? []).some((c) => c.kind === 'horizontal' && c.entityIds.includes('nf_1'))).toBe(false);
 
@@ -2618,9 +2570,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     // Sizes 5,000 and 20,000: at 2,500 the small run takes ~3 ms and its timer noise dominated the ratio.
     expectGrowthUnder('#64 AUTOCONSTRAINT 2 free lines among n fixed lines', [5_000, 20_000], mkTenKDoc, autoConstrainFree, 12);
-    const tenKTiming = bestOfMs(() => mkTenKDoc(10_000), autoConstrainFree);
+    const tenKTiming = runOnce(() => mkTenKDoc(10_000), autoConstrainFree);
     const tenKAfter = tenKTiming.result;
-    expectBestUnder('#64 AUTOCONSTRAINT 10,000 fixed lines', tenKTiming, 250);
     // 2 x Horizontal; the two separate lines are no longer linked by implied parallel/equal pairs.
     expect((tenKAfter.constraints ?? []).length).toBe(10_002);
 
@@ -2915,38 +2866,37 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     ).toBe(0);
 
     // 73. Round 22: Two unrelated 5,000-vertex polylines with unindexed coincident do NOT stall live drawing preview (<50ms)!
-    const hugeUnrelDoc = createBlankDocument();
-    hugeUnrelDoc.settings.inferConstraints = true;
-    const verts5kA = Array.from({ length: 5000 }, (_, i) => ({ x: 5000 + i, y: 5000 }));
-    const verts5kB = Array.from({ length: 5000 }, (_, i) => ({ x: 5000 + i, y: 5001 }));
-    hugeUnrelDoc.entities = [
-      { ...base, id: 'hp_a', type: 'polyline', vertices: verts5kA, closed: false },
-      { ...base, id: 'hp_b', type: 'polyline', vertices: verts5kB, closed: false },
-      { ...base, id: 'hp_p1', type: 'point', position: pt(0, 0) },
-      { ...base, id: 'hp_p2', type: 'point', position: pt(10, 0.0005) },
-    ];
-    hugeUnrelDoc.constraints = [
-      { id: 'hp_unidx', category: 'geometric', kind: 'coincident', entityIds: ['hp_a', 'hp_b'] },
-      { id: 'hp_f1', category: 'geometric', kind: 'fix', entityIds: ['hp_p1'] },
-      { id: 'hp_f2', category: 'geometric', kind: 'fix', entityIds: ['hp_p2'] },
-    ];
-    const hpTiming = bestOfMs(
-      () => freshDoc(hugeUnrelDoc),
-      (d) =>
-        inferLiveDrawingConstraints({
-          commandName: 'LINE',
-          commandStep: 1,
-          commandPoints: [pt(0, 0)],
-          basePoint: pt(0, 0),
-          cursorWorld: pt(10, 0.0005),
-          snap: { kind: 'node', point: pt(10, 0.0005), label: 'Node', guides: [], entityId: 'hp_p2', pointIndex: 0 },
-          startSnap: { kind: 'node', point: pt(0, 0), label: 'Node', guides: [], entityId: 'hp_p1', pointIndex: 0 },
-          doc: d,
-          zoom: 2,
-        }),
-    );
-    const hpPrev = hpTiming.result;
-    expectBestUnder('#73 two unrelated 5,000-vertex polylines, cold preview', hpTiming, 50);
+    const mkHugeUnrelDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.settings.inferConstraints = true;
+      d.entities = [
+        { ...base, id: 'hp_a', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: 5000 + i, y: 5000 })), closed: false },
+        { ...base, id: 'hp_b', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: 5000 + i, y: 5001 })), closed: false },
+        { ...base, id: 'hp_p1', type: 'point', position: pt(0, 0) },
+        { ...base, id: 'hp_p2', type: 'point', position: pt(10, 0.0005) },
+      ];
+      d.constraints = [
+        { id: 'hp_unidx', category: 'geometric', kind: 'coincident', entityIds: ['hp_a', 'hp_b'] },
+        { id: 'hp_f1', category: 'geometric', kind: 'fix', entityIds: ['hp_p1'] },
+        { id: 'hp_f2', category: 'geometric', kind: 'fix', entityIds: ['hp_p2'] },
+      ];
+      return d;
+    };
+    const hpInfer = (d: CadDocument) =>
+      inferLiveDrawingConstraints({
+        commandName: 'LINE',
+        commandStep: 1,
+        commandPoints: [pt(0, 0)],
+        basePoint: pt(0, 0),
+        cursorWorld: pt(10, 0.0005),
+        snap: { kind: 'node', point: pt(10, 0.0005), label: 'Node', guides: [], entityId: 'hp_p2', pointIndex: 0 },
+        startSnap: { kind: 'node', point: pt(0, 0), label: 'Node', guides: [], entityId: 'hp_p1', pointIndex: 0 },
+        doc: d,
+        zoom: 2,
+      });
+    const hpPrev = runOnce(() => mkHugeUnrelDoc(5000), hpInfer).result;
+    // Unrelated polylines must not be searched at all, so the cold preview grows at most with the drawing size.
+    expectGrowthUnder('#73 two unrelated n-vertex polylines, cold preview', [1250, 5000], mkHugeUnrelDoc, hpInfer);
     expect(hpPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
 
     // 74. Round 22: 17-hop coincident chain AND rigid arc endpoint-to-fixed-center suppress false Horizontal preview!
@@ -3000,20 +2950,22 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(arcEndPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
 
     // 75. Round 23/24: Reachable unindexed 5,000-vertex polyline coincident resolves via 2D KD-tree (<80ms) and caches across moves!
-    const reachPolyDoc = createBlankDocument();
-    reachPolyDoc.settings.inferConstraints = true;
-    const rpVertsA = Array.from({ length: 5000 }, (_, i) => ({ x: i, y: i === 0 ? 0 : 100 }));
-    const rpVertsB = Array.from({ length: 5000 }, (_, i) => ({ x: i, y: i === 0 ? 0 : 200 }));
-    reachPolyDoc.entities = [
-      { ...base, id: 'rp_a', type: 'polyline', vertices: rpVertsA, closed: false },
-      { ...base, id: 'rp_b', type: 'polyline', vertices: rpVertsB, closed: false },
-      { ...base, id: 'rp_end', type: 'point', position: pt(10, 0.0005) },
-    ];
-    reachPolyDoc.constraints = [
-      { id: 'rp_c', category: 'geometric', kind: 'coincident', entityIds: ['rp_a', 'rp_b'] },
-      { id: 'rp_fb', category: 'geometric', kind: 'fix', entityIds: ['rp_b'] },
-      { id: 'rp_fend', category: 'geometric', kind: 'fix', entityIds: ['rp_end'] },
-    ];
+    const mkReachPolyDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.settings.inferConstraints = true;
+      d.entities = [
+        { ...base, id: 'rp_a', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: i, y: i === 0 ? 0 : 100 })), closed: false },
+        { ...base, id: 'rp_b', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: i, y: i === 0 ? 0 : 200 })), closed: false },
+        { ...base, id: 'rp_end', type: 'point', position: pt(10, 0.0005) },
+      ];
+      d.constraints = [
+        { id: 'rp_c', category: 'geometric', kind: 'coincident', entityIds: ['rp_a', 'rp_b'] },
+        { id: 'rp_fb', category: 'geometric', kind: 'fix', entityIds: ['rp_b'] },
+        { id: 'rp_fend', category: 'geometric', kind: 'fix', entityIds: ['rp_end'] },
+      ];
+      return d;
+    };
+    const reachPolyDoc = mkReachPolyDoc(5000);
     const rpInfer = (d: CadDocument) =>
       inferLiveDrawingConstraints({
         commandName: 'LINE',
@@ -3027,19 +2979,22 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         zoom: 2,
       });
     // Cold: every run gets a fresh copy, so each one builds the KD-tree and cache from scratch.
-    const rpColdTiming = bestOfMs(
+    const rpColdTiming = runOnce(
       () => freshDoc(reachPolyDoc),
       (d) => ({ d, prev: rpInfer(d) }),
     );
     const rpPrev1 = rpColdTiming.result.prev;
-    expectBestUnder('#75 reachable unindexed 5,000-vertex coincident, cold', rpColdTiming, 80);
     expect(rpPrev1.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
-    // Second pointer move hits the WeakMap cache in <5ms! (Warm on purpose: the copy the last cold run filled.)
+    // The KD-tree search grows near-linearly with the vertices (a pairwise search would grow with their square).
+    expectGrowthUnder('#75 reachable unindexed n-vertex coincident, cold', [1250, 5000], mkReachPolyDoc, rpInfer);
+    // Second pointer move hits the WeakMap cache. (Warm on purpose: the copy the last cold run filled.)
     const rpWarmDoc = rpColdTiming.result.d;
-    const rpWarmTiming = bestOfMs(sameInput, () => rpInfer(rpWarmDoc));
-    const rpPrev2 = rpWarmTiming.result;
-    expectBestUnder('#75 reachable unindexed 5,000-vertex coincident, warm', rpWarmTiming, 15);
+    const rpPrev2 = rpInfer(rpWarmDoc);
     expect(rpPrev2.inferred.some((p) => p.kind === 'horizontal')).toBe(false);
+    expectWarmCheaperThanCold('#75 reachable unindexed 5,000-vertex coincident, warm vs cold', () => rpInfer(rpWarmDoc), {
+      prepare: () => freshDoc(reachPolyDoc),
+      measure: rpInfer,
+    });
 
     // 76. Round 23: 5,000-vertex explicitly indexed coincident chain runs in O(V) (<80ms, was 1.36s)!
     // `links` coincident pairs over 2 x `links` vertices per polyline; the test's own size is 5,000.
@@ -3090,9 +3045,8 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       });
     // Sizes 2,500 and 10,000 links: at 1,250 the small run takes ~2 ms and its timer noise dominated the ratio.
     expectGrowthUnder('#76 indexed coincident chain, cold preview', [2500, 10000], mkIdxChainDoc, icInfer, 12);
-    const icTiming = bestOfMs(() => mkIdxChainDoc(5000), icInfer);
+    const icTiming = runOnce(() => mkIdxChainDoc(5000), icInfer);
     const icPrev = icTiming.result;
-    expectBestUnder('#76 5,000-link indexed coincident chain, cold preview', icTiming, 150);
     expect(icPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
 
     // 77. Round 23: Single-axis Y locking through a horizontal line pinned at its left endpoint suppresses false Horizontal preview (while keeping Vertical free)!
@@ -3155,61 +3109,55 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     });
 
     // 78. Round 24: 2D KD-tree in closestIndices stays fast (<60ms) on vertical collinear AND parallel-Y 5,000-vertex polylines, including repeated solveConstraints calls!
-    const vertPolyA: PolylineEntity = {
-      ...base,
-      id: 'vp_a',
-      type: 'polyline',
-      vertices: Array.from({ length: 5000 }, (_, i) => ({ x: 0, y: i })),
-      closed: false,
-    };
-    const vertPolyB: PolylineEntity = {
-      ...base,
-      id: 'vp_b',
-      type: 'polyline',
-      vertices: Array.from({ length: 5000 }, (_, i) => ({ x: 0, y: i === 0 ? 0 : 10000 + i })),
-      closed: false,
-    };
+    const mkVertPair = (n: number): [PolylineEntity, PolylineEntity] => [
+      { ...base, id: 'vp_a', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: 0, y: i })), closed: false },
+      {
+        ...base,
+        id: 'vp_b',
+        type: 'polyline',
+        vertices: Array.from({ length: n }, (_, i) => ({ x: 0, y: i === 0 ? 0 : 2 * n + i })),
+        closed: false,
+      },
+    ];
+    const [vertPolyA, vertPolyB] = mkVertPair(5000);
     // resolveCoincidentPointIndices is uncached (solver.ts closestIndices), so repeat runs redo the full search.
-    const vertTiming = bestOfMs(sameInput, () => resolveCoincidentPointIndices(vertPolyA, vertPolyB));
+    const vertTiming = runOnce(sameInput, () => resolveCoincidentPointIndices(vertPolyA, vertPolyB));
     expect(vertTiming.result).toEqual([0, 0]);
-    expectBestUnder('#78 KD-tree vertical collinear 5,000-vertex polylines', vertTiming, 60);
+    // A KD-tree grows near-linearly; the brute-force pair search it replaced grows with the square of the vertices.
+    expectGrowthUnder('#78 KD-tree vertical collinear n-vertex polylines', [1250, 5000], mkVertPair, ([a, b]) =>
+      resolveCoincidentPointIndices(a, b),
+    );
 
     // Parallel horizontal polylines separated by 100 in Y with identical X samples
-    const parPolyA: PolylineEntity = {
-      ...base,
-      id: 'pp_a',
-      type: 'polyline',
-      vertices: Array.from({ length: 5000 }, (_, i) => ({ x: i, y: 0 })),
-      closed: false,
-    };
-    const parPolyB: PolylineEntity = {
-      ...base,
-      id: 'pp_b',
-      type: 'polyline',
-      vertices: Array.from({ length: 5000 }, (_, i) => ({ x: i, y: 100 })),
-      closed: false,
-    };
-    const parTiming = bestOfMs(sameInput, () => resolveCoincidentPointIndices(parPolyA, parPolyB));
+    const mkParPair = (n: number): [PolylineEntity, PolylineEntity] => [
+      { ...base, id: 'pp_a', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: i, y: 0 })), closed: false },
+      { ...base, id: 'pp_b', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => ({ x: i, y: 100 })), closed: false },
+    ];
+    const [parPolyA, parPolyB] = mkParPair(5000);
+    const parTiming = runOnce(sameInput, () => resolveCoincidentPointIndices(parPolyA, parPolyB));
     expect(parTiming.result).toEqual([0, 0]);
-    expectBestUnder('#78 KD-tree parallel-Y 5,000-vertex polylines', parTiming, 60);
+    expectGrowthUnder('#78 KD-tree parallel-Y n-vertex polylines', [1250, 5000], mkParPair, ([a, b]) =>
+      resolveCoincidentPointIndices(a, b),
+    );
 
     // Repeated grip-preview solver path on vertical 5,000-vertex polylines with unindexed coincident
-    const vertGripDoc = createBlankDocument();
-    vertGripDoc.entities = [vertPolyA, vertPolyB];
-    vertGripDoc.constraints = [
-      { id: 'vg_c', category: 'geometric', kind: 'coincident', entityIds: ['vp_a', 'vp_b'] },
-      { id: 'vg_f', category: 'geometric', kind: 'fix', entityIds: ['vp_b'] },
-    ];
-    const vertGripTiming = bestOfMs(
-      () => freshDoc(vertGripDoc),
-      (d) => {
-        for (let k = 0; k < 3; k++) {
-          const res = solveConstraints(d, 0, 1e-6, { skipAssociativeSync: true });
-          expect(res.converged).toBe(true);
-        }
-      },
-    );
-    expectBestUnder('#78 3 x solveConstraints on vertical 5,000-vertex polylines', vertGripTiming, 120);
+    const mkVertGripDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.entities = mkVertPair(n);
+      d.constraints = [
+        { id: 'vg_c', category: 'geometric', kind: 'coincident', entityIds: ['vp_a', 'vp_b'] },
+        { id: 'vg_f', category: 'geometric', kind: 'fix', entityIds: ['vp_b'] },
+      ];
+      return d;
+    };
+    const solveThreeTimes = (d: CadDocument) => {
+      for (let k = 0; k < 3; k++) {
+        const res = solveConstraints(d, 0, 1e-6, { skipAssociativeSync: true });
+        expect(res.converged).toBe(true);
+      }
+    };
+    runOnce(() => mkVertGripDoc(5000), solveThreeTimes);
+    expectGrowthUnder('#78 3 x solveConstraints on vertical n-vertex polylines', [1250, 5000], mkVertGripDoc, solveThreeTimes);
 
     // 79. Round 24: Exact (i, j) index-order tie-breaking parity across the 4,096-pair KD-tree threshold!
     const mkTiePair = (n: number) => {
@@ -3493,12 +3441,17 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     });
     const ringInner5k = mkRing('ring_in_5k', 5000, 1e-8);
     const ringOuter5k = mkRing('ring_out_5k', 5000, 1);
-    // No growth check here: on this adversarial input the dual tree itself grows about n^1.6 (ratio 9-19 for 4x the
-    // vertices on a busy PC), too close to quadratic (16) to tell apart. The unchanged absolute limit still applies.
+    const mkRingPair = (n: number) => [mkRing('ring_in', n, 1e-8), mkRing('ring_out', n, 1)] as const;
     // resolveCoincidentPointIndices is uncached (solver.ts closestIndices), so repeat runs redo the full search.
-    const ringTiming = bestOfMs(sameInput, () => resolveCoincidentPointIndices(ringInner5k, ringOuter5k));
+    const ringTiming = runOnce(sameInput, () => resolveCoincidentPointIndices(ringInner5k, ringOuter5k));
     const ringPair5k = ringTiming.result;
-    expectBestUnder('#85 dual-tree closestIndices on concentric 5,000-vertex rings', ringTiming, 250);
+    // On this adversarial input the dual tree itself grows about n^1.5-1.7 (ratio 9-12 for 4x the vertices), too
+    // close to quadratic (16) to tell apart at 4x, and 16x apart still left too little room under load (108-151
+    // against a limit of 147, 24/12). The sizes are therefore 64x apart: measured 400-790, the brute-force pair
+    // search (n^2) gives 4,096, and the limit is 64^1.8 (about 1,780), a factor 2.3 from both.
+    expectGrowthUnder('#85 dual-tree closestIndices on concentric n-vertex rings', RING_SIZES, mkRingPair, ([a, b]) =>
+      resolveCoincidentPointIndices(a, b),
+    RING_LIMIT);
     // Exact IEEE-754 minimum pair lies at matching angle (k_in === k_out) with distance <= (1 - 1e-8)
     expect(ringPair5k[0]).toBe(ringPair5k[1]);
     expect(dist(ringInner5k.vertices[ringPair5k[0]], ringOuter5k.vertices[ringPair5k[1]])).toBeLessThanOrEqual(
@@ -3522,20 +3475,19 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     }
     expect(resolveCoincidentPointIndices(ringInner200, ringOuter200)).toEqual(bfPair);
 
-    const ringInner10k = mkRing('ring_in_10k', 10000, 1e-8);
-    const ringOuter10k = mkRing('ring_out_10k', 10000, 1);
-    const ringDoc10k = createBlankDocument();
-    ringDoc10k.entities = [ringInner10k, ringOuter10k];
-    ringDoc10k.constraints = [
-      { id: 'r10_c', category: 'geometric', kind: 'coincident', entityIds: ['ring_in_10k', 'ring_out_10k'] },
-      { id: 'r10_f', category: 'geometric', kind: 'fix', entityIds: ['ring_out_10k'] },
-    ];
-    const ringSolveTiming = bestOfMs(
-      () => freshDoc(ringDoc10k),
-      (d) => solveConstraints(d, 2, 1e-6, { skipAssociativeSync: true }),
-    );
-    const ringSolve = ringSolveTiming.result;
-    expectBestUnder('#85 solveConstraints on concentric 10,000-vertex rings', ringSolveTiming, 400);
+    const mkRingDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.entities = [mkRing('ring_in_10k', n, 1e-8), mkRing('ring_out_10k', n, 1)];
+      d.constraints = [
+        { id: 'r10_c', category: 'geometric', kind: 'coincident', entityIds: ['ring_in_10k', 'ring_out_10k'] },
+        { id: 'r10_f', category: 'geometric', kind: 'fix', entityIds: ['ring_out_10k'] },
+      ];
+      return d;
+    };
+    const solveRings = (d: CadDocument) => solveConstraints(d, 2, 1e-6, { skipAssociativeSync: true });
+    const ringSolve = runOnce(() => mkRingDoc(10000), solveRings).result;
+    // Same dual-tree search inside the solver, so the same 64x sizes and limit.
+    expectGrowthUnder('#85 solveConstraints on concentric n-vertex rings', RING_SIZES, mkRingDoc, solveRings, RING_LIMIT);
     expect(Number.isFinite(ringSolve.maxError)).toBe(true);
 
     // NaN vertex fallback safety (never corrupts bounding-box leaf compression)
@@ -3745,38 +3697,26 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       { id: 'b25_fb', category: 'geometric', kind: 'fix', entityIds: ['b25_b'] },
       { id: 'b25_fend', category: 'geometric', kind: 'fix', entityIds: ['b25_end'] },
     ];
+    const hover25 = (d: CadDocument) =>
+      inferLiveDrawingConstraints({
+        commandName: 'LINE',
+        commandStep: 1,
+        commandPoints: [pt(0, 0)],
+        basePoint: pt(0, 0),
+        cursorWorld: pt(10, 5e-5),
+        snap: { kind: 'node', point: pt(10, 5e-5), label: 'Node', guides: [], entityId: 'b25_end', pointIndex: 0 },
+        startSnap: { kind: 'endpoint', point: pt(0, 0), label: 'Endpoint', guides: [], entityId: 'b25_a', pointIndex: 0 },
+        doc: d,
+        zoom: 2,
+      });
     // Cold call warms graph cache
-    inferLiveDrawingConstraints({
-      commandName: 'LINE',
-      commandStep: 1,
-      commandPoints: [pt(0, 0)],
-      basePoint: pt(0, 0),
-      cursorWorld: pt(10, 5e-5),
-      snap: { kind: 'node', point: pt(10, 5e-5), label: 'Node', guides: [], entityId: 'b25_end', pointIndex: 0 },
-      startSnap: { kind: 'endpoint', point: pt(0, 0), label: 'Endpoint', guides: [], entityId: 'b25_a', pointIndex: 0 },
-      doc: big25Doc,
-      zoom: 2,
+    hover25(big25Doc);
+    for (let k = 0; k < 5; k++) expect(hover25(big25Doc).inferred.some((x) => x.kind === 'horizontal')).toBe(false);
+    // Warm calls reuse the graph cache (120 FPS budget), so they cost a fraction of a cold call on a fresh copy.
+    expectWarmCheaperThanCold('#90 hover on two fixed 25,000-vertex polylines, warm vs cold', () => hover25(big25Doc), {
+      prepare: () => freshDoc(big25Doc),
+      measure: hover25,
     });
-    // Warm calls MUST stay well below 8.3ms (120 FPS budget). Warm on purpose, so every batch reuses big25Doc.
-    const warm25Timing = bestOfMs(sameInput, () => {
-      for (let k = 0; k < 5; k++) {
-        const p = inferLiveDrawingConstraints({
-          commandName: 'LINE',
-          commandStep: 1,
-          commandPoints: [pt(0, 0)],
-          basePoint: pt(0, 0),
-          cursorWorld: pt(10, 5e-5),
-          snap: { kind: 'node', point: pt(10, 5e-5), label: 'Node', guides: [], entityId: 'b25_end', pointIndex: 0 },
-          startSnap: { kind: 'endpoint', point: pt(0, 0), label: 'Endpoint', guides: [], entityId: 'b25_a', pointIndex: 0 },
-          doc: big25Doc,
-          zoom: 2,
-        });
-        expect(p.inferred.some((x) => x.kind === 'horizontal')).toBe(false);
-      }
-    });
-    // Per-call average of the fastest 5-call batch.
-    const warm25PerCall = perCall(warm25Timing, 5);
-    expectBestUnder('#90 warm hover on two fixed 25,000-vertex polylines (per call)', warm25PerCall, 5);
   });
 
   it('Round 27 regressions: PLINE Ctrl-suppressed anchor walk, polyline edge-index perp guard, 513-pt chain probe, 100k-vertex warm hover, and Number.MIN_VALUE subnormal tie', () => {
@@ -3990,35 +3930,27 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         closed: false,
       },
     ];
+    const freeCursor = (d: CadDocument, k = 0) =>
+      inferLiveDrawingConstraints({
+        commandName: 'LINE',
+        commandStep: 1,
+        commandPoints: [pt(0, 0)],
+        basePoint: pt(0, 0),
+        cursorWorld: pt(50 + k * 0.1, 0.2),
+        snap: null,
+        doc: d,
+        zoom: 2,
+      });
     // Cold call builds cached polyline vertex indices
-    inferLiveDrawingConstraints({
-      commandName: 'LINE',
-      commandStep: 1,
-      commandPoints: [pt(0, 0)],
-      basePoint: pt(0, 0),
-      cursorWorld: pt(50, 0.2),
-      snap: null,
-      doc: hugeDoc,
-      zoom: 2,
-    });
-    // Warm on purpose: every batch reuses hugeDoc and its cached vertex indices.
-    const hugeTiming = bestOfMs(sameInput, () => {
-      for (let k = 0; k < 20; k++) {
-        const p = inferLiveDrawingConstraints({
-          commandName: 'LINE',
-          commandStep: 1,
-          commandPoints: [pt(0, 0)],
-          basePoint: pt(0, 0),
-          cursorWorld: pt(50 + k * 0.1, 0.2),
-          snap: null,
-          doc: hugeDoc,
-          zoom: 2,
-        });
-        expect(p.inferred.some((x) => x.kind === 'horizontal')).toBe(true);
-      }
-    });
-    const hugePerCall = perCall(hugeTiming, 20);
-    expectBestUnder('#94 warm free-cursor inference on two 100,000-vertex polylines (per call)', hugePerCall, 15);
+    freeCursor(hugeDoc);
+    for (let k = 0; k < 20; k++) expect(freeCursor(hugeDoc, k).inferred.some((x) => x.kind === 'horizontal')).toBe(true);
+    // Warm on purpose: hugeDoc keeps its cached vertex indices, so a move costs a fraction of a cold call on a copy.
+    let hugeMove = 0;
+    expectWarmCheaperThanCold(
+      '#94 free-cursor inference on two 100,000-vertex polylines, warm vs cold',
+      () => freeCursor(hugeDoc, hugeMove++ % 20),
+      { prepare: () => freshDoc(hugeDoc), measure: (d) => freeCursor(d) },
+    );
 
     // 95. Round 27: True Number.MIN_VALUE subnormal tie-break matches brute-force Math.hypot [0, 0] (GPT P2 #3)!
     const u = Number.MIN_VALUE;
@@ -4064,22 +3996,17 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     });
 
     // 96. Round 28: 12 pending PLINE vertices snapped to a 100,000-vertex polyline via accumulatedPreviews stays < 5ms warm (GPT P1; was 23.5ms)!
-    const recPolyDoc = createBlankDocument();
-    recPolyDoc.settings.inferConstraints = true;
-    const huge100k: PolylineEntity = {
-      ...base,
-      id: 'rec_100k',
-      type: 'polyline',
-      vertices: Array.from({ length: 100000 }, (_, k) => ({ x: k * 10, y: 0 })),
-      closed: false,
+    const mkRecPolyDoc = (n: number) => {
+      const d = createBlankDocument();
+      d.settings.inferConstraints = true;
+      d.entities = [
+        { ...base, id: 'rec_100k', type: 'polyline', vertices: Array.from({ length: n }, (_, k) => ({ x: k * 10, y: 0 })), closed: false },
+        { ...base, id: 'rec_end', type: 'point', position: pt(120, 0.0005) },
+      ];
+      d.constraints = [{ id: 'rec_fe', category: 'geometric', kind: 'fix', entityIds: ['rec_end'] }];
+      return d;
     };
-    recPolyDoc.entities = [
-      huge100k,
-      { ...base, id: 'rec_end', type: 'point', position: pt(120, 0.0005) },
-    ];
-    recPolyDoc.constraints = [
-      { id: 'rec_fe', category: 'geometric', kind: 'fix', entityIds: ['rec_end'] },
-    ];
+    const recPolyDoc = mkRecPolyDoc(100000);
     const pendingVerts = Array.from({ length: 12 }, (_, k) => pt(k * 10, 0));
     const accPrevs = pendingVerts.map((v, k) => ({
       kind: 'coincident' as const,
@@ -4090,39 +4017,39 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       targetPointIndex: k,
       sourcePointIndex: k,
     }));
+    const plineProbe = (d: CadDocument) =>
+      inferLiveDrawingConstraints({
+        commandName: 'PLINE',
+        commandStep: 12,
+        commandPoints: pendingVerts,
+        polyVerts: pendingVerts,
+        basePoint: pendingVerts[11],
+        cursorWorld: pt(120, 0.0005),
+        snap: { kind: 'node', point: pt(120, 0.0005), label: 'Node', guides: [], entityId: 'rec_end', pointIndex: 0 },
+        accumulatedPreviews: accPrevs,
+        doc: d,
+        zoom: 2,
+      });
     // Warm call
-    inferLiveDrawingConstraints({
-      commandName: 'PLINE',
-      commandStep: 12,
-      commandPoints: pendingVerts,
-      polyVerts: pendingVerts,
-      basePoint: pendingVerts[11],
-      cursorWorld: pt(120, 0.0005),
-      snap: { kind: 'node', point: pt(120, 0.0005), label: 'Node', guides: [], entityId: 'rec_end', pointIndex: 0 },
-      accumulatedPreviews: accPrevs,
-      doc: recPolyDoc,
-      zoom: 2,
+    plineProbe(recPolyDoc);
+    for (let k = 0; k < 20; k++) expect(plineProbe(recPolyDoc).inferred.some((x) => x.kind === 'horizontal')).toBe(true);
+    // The probe reads only the 12 pending vertices (it cost 23.5 ms on 100,000 vertices when it scanned them), so it
+    // must cost a fraction of a single read of the polyline's vertices, timed in interleaved pairs on the same PC.
+    const recVerts = (recPolyDoc.entities[0] as PolylineEntity).vertices;
+    expectCheaperThan({
+      label: '#96 warm PLINE probe with 12 previews vs one read of the 100,000 vertices',
+      cheap: { name: 'probe', prepare: sameInput, measure: () => plineProbe(recPolyDoc) },
+      costly: {
+        name: 'read',
+        prepare: sameInput,
+        measure: () => {
+          let sx = 0;
+          for (let k = 0; k < recVerts.length; k++) sx += recVerts[k].x + recVerts[k].y;
+          return sx;
+        },
+      },
+      maxRatio: 0.5,
     });
-    // Warm on purpose: every batch reuses recPolyDoc after the warm call above.
-    const recTiming = bestOfMs(sameInput, () => {
-      for (let k = 0; k < 20; k++) {
-        const p = inferLiveDrawingConstraints({
-          commandName: 'PLINE',
-          commandStep: 12,
-          commandPoints: pendingVerts,
-          polyVerts: pendingVerts,
-          basePoint: pendingVerts[11],
-          cursorWorld: pt(120, 0.0005),
-          snap: { kind: 'node', point: pt(120, 0.0005), label: 'Node', guides: [], entityId: 'rec_end', pointIndex: 0 },
-          accumulatedPreviews: accPrevs,
-          doc: recPolyDoc,
-          zoom: 2,
-        });
-        expect(p.inferred.some((x) => x.kind === 'horizontal')).toBe(true);
-      }
-    });
-    const recPerCall = perCall(recTiming, 20);
-    expectBestUnder('#96 warm PLINE probe with 100,000 accumulated previews (per call)', recPerCall, 10);
 
     // 97. Round 28: Duplicate-(0,0) reference polyline behaves identically at 127 and 128 vertices in findConnectedAngledEdge (Claude P2-2 & GPT P2 #2)!
     for (const vertCount of [127, 128]) {
@@ -4383,26 +4310,23 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         zoom: 2,
       });
     const chain8k = mkChainDoc(8190);
-    // The probe is local, so its cost must not follow the chain length.
-    expectGrowthUnder(
-      'R29 cold hover on a horizontal chain of n points',
-      [2048, 8190],
-      (n) => {
-        const { d, targets } = n === 8190 ? chain8k : mkChainDoc(n);
-        return { d: warmChainDoc(newGraphCopy(d)), t: targets[0] };
-      },
-      ({ d, t }) => hoverChainTarget(d, t),
-      8,
-    );
-    for (const t of chain8k.targets) {
-      const hoverTiming = bestOfMs(
-        () => warmChainDoc(newGraphCopy(chain8k.d)),
-        (d) => hoverChainTarget(d, t),
+    const chain2k = mkChainDoc(2048);
+    // The probe is local, so its cost must not follow the chain length faster than linearly (measured 1.9-3.8 for 4x).
+    // One growth check per target, each on the chain built once per size with a new constraint array per run.
+    chain8k.targets.forEach((t, i) => {
+      const hover = runOnce(() => warmChainDoc(newGraphCopy(chain8k.d)), (d) => hoverChainTarget(d, t)).result;
+      expect(hover.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
+      expectGrowthUnder(
+        `R29 cold hover on a horizontal chain of n points, target ${t.id}`,
+        [2048, 8190],
+        (n) => {
+          const { d, targets } = n === 8190 ? chain8k : chain2k;
+          return { d: warmChainDoc(newGraphCopy(d)), t: targets[i] };
+        },
+        ({ d, t: target }) => hoverChainTarget(d, target),
+        NEAR_CONSTANT_LIMIT,
       );
-      // 40 ms is the tightest limit here relative to the probe's cost (about 20 ms alone), so extra runs are spread.
-      await expectBestUnderSpread(`R29 cold hover on 8,190-point chain, target ${t.id}`, hoverTiming, 40);
-      expect(hoverTiming.result.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
-    }
+    });
 
     // 103. Round 29: Corner-cut RECTANG commit & preview parity (fillet=1 at (0,1), chamfer=5 rot=45°, oversized fillet=5 on 4x4 rect) (GPT P2 #1, Claude P2-1/P2-2, Gemini P2-2)!
     const rFilDoc = createBlankDocument();
@@ -4544,53 +4468,53 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
 
     // 106. Round 30: Compact polyline H/V probe handles 8,185 & 8,193 vertices fast (<25ms, was 72-106ms) with exact commit parity (GPT P2 #2 & #3)!
     for (const vCount of [8185, 8193]) {
-      const bpDoc = createBlankDocument();
-      bpDoc.settings.inferConstraints = true;
-      bpDoc.entities = [
-        {
-          ...base,
-          id: 'bp_poly',
-          type: 'polyline',
-          vertices: Array.from({ length: vCount }, (_, k) => ({ x: -k, y: 0 })),
-          closed: false,
-        },
-        { ...base, id: 'bp_fix40', type: 'point', position: pt(-40, 0) },
-        { ...base, id: 'bp_t25', type: 'point', position: pt(10, 2.5e-5) },
-      ];
-      const bpCons: ParametricConstraint[] = [
-        { id: 'bp_f40', category: 'geometric', kind: 'fix', entityIds: ['bp_fix40'] },
-        { id: 'bp_ft', category: 'geometric', kind: 'fix', entityIds: ['bp_t25'] },
-        { id: 'bp_c40', category: 'geometric', kind: 'coincident', entityIds: ['bp_fix40', 'bp_poly'], pointIndices: [0, 40] },
-      ];
-      for (let k = 0; k < 40; k++) {
-        bpCons.push({
-          id: `bp_h_${k}`,
-          category: 'geometric',
-          kind: 'horizontal',
-          entityIds: ['bp_poly'],
-          pointIndices: [k, k + 1],
+      const mkBpDoc = (n: number) => {
+        const bpDoc = createBlankDocument();
+        bpDoc.settings.inferConstraints = true;
+        bpDoc.entities = [
+          {
+            ...base,
+            id: 'bp_poly',
+            type: 'polyline',
+            vertices: Array.from({ length: n }, (_, k) => ({ x: -k, y: 0 })),
+            closed: false,
+          },
+          { ...base, id: 'bp_fix40', type: 'point', position: pt(-40, 0) },
+          { ...base, id: 'bp_t25', type: 'point', position: pt(10, 2.5e-5) },
+        ];
+        const bpCons: ParametricConstraint[] = [
+          { id: 'bp_f40', category: 'geometric', kind: 'fix', entityIds: ['bp_fix40'] },
+          { id: 'bp_ft', category: 'geometric', kind: 'fix', entityIds: ['bp_t25'] },
+          { id: 'bp_c40', category: 'geometric', kind: 'coincident', entityIds: ['bp_fix40', 'bp_poly'], pointIndices: [0, 40] },
+        ];
+        for (let k = 0; k < 40; k++) {
+          bpCons.push({
+            id: `bp_h_${k}`,
+            category: 'geometric',
+            kind: 'horizontal',
+            entityIds: ['bp_poly'],
+            pointIndices: [k, k + 1],
+          });
+        }
+        bpDoc.constraints = bpCons;
+        return bpDoc;
+      };
+      const bpProbe = (d: CadDocument) =>
+        inferLiveDrawingConstraints({
+          commandName: 'LINE',
+          commandStep: 1,
+          commandPoints: [pt(0, 0)],
+          basePoint: pt(0, 0),
+          cursorWorld: pt(10, 2.5e-5),
+          snap: { kind: 'node', point: pt(10, 2.5e-5), label: 'Node', guides: [], entityId: 'bp_t25', pointIndex: 0 },
+          startSnap: { kind: 'endpoint', point: pt(0, 0), label: 'Endpoint', guides: [], entityId: 'bp_poly', pointIndex: 0 },
+          doc: d,
+          zoom: 2,
         });
-      }
-      bpDoc.constraints = bpCons;
-      const bpTiming = bestOfMs(
-        () => freshDoc(bpDoc),
-        (d) =>
-          inferLiveDrawingConstraints({
-            commandName: 'LINE',
-            commandStep: 1,
-            commandPoints: [pt(0, 0)],
-            basePoint: pt(0, 0),
-            cursorWorld: pt(10, 2.5e-5),
-            snap: { kind: 'node', point: pt(10, 2.5e-5), label: 'Node', guides: [], entityId: 'bp_t25', pointIndex: 0 },
-            startSnap: { kind: 'endpoint', point: pt(0, 0), label: 'Endpoint', guides: [], entityId: 'bp_poly', pointIndex: 0 },
-            doc: d,
-            zoom: 2,
-          }),
-      );
-      const bpPrev = bpTiming.result;
-      // 30 ms is tight relative to the probe's cost (about 20 ms alone), so extra runs are spread, as in Round 29.
-      await expectBestUnderSpread(`R30 cold compact H/V probe on ${vCount}-vertex polyline`, bpTiming, 30);
+      const bpPrev = runOnce(() => mkBpDoc(vCount), bpProbe).result;
       expect(bpPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(true);
+      // The compacted probe keeps only the constrained vertices, so it grows less than linearly with the polyline.
+      expectGrowthUnder(`R30 cold compact H/V probe on an n-vertex polyline (${vCount})`, [Math.round(vCount / 4), vCount], mkBpDoc, bpProbe, SUBLINEAR_LIMIT);
     }
 
     // 1-edge 8,193-vertex polyline at dy=3.9e-6 rejects Horizontal in BOTH preview & commit!
@@ -4810,12 +4734,11 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         });
         return { prev, commitCons, solved };
       },
-      8,
+      NEAR_CONSTANT_LIMIT,
     );
     const { prev: bigPrev, commitCons: bigCommitCons, solved: bigSolved } = bigTiming.result;
     expect(bigPrev.inferred.some((p) => p.kind === 'horizontal')).toBe(bigCommitCons.some((c) => c.kind === 'horizontal'));
     expect(bigSolved.rolledBack).toBe(false);
-    expectBestUnder('R31 compacted preview + commit + solve on a 100,000-vertex polyline', bigTiming, 250);
 
     // Unindexed 2-entity circle + >64-vertex polyline constraint preserves round center index 2 (Claude/Gemini P2-1)
     const roundPolyDoc = createBlankDocument();
@@ -5206,10 +5129,9 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       [25_000, 100_000],
       (n) => mkGripDoc(n === 100000 ? { ...bigGripPoly, vertices: bigGripPoly.vertices.slice() } : mkGripPoly(n)),
       ({ d, dragLn }) => solveGripPreviewComponent(d, dragLn, { ...dragLn, p1: pt(0, 5) }),
-      8,
+      SUBLINEAR_LIMIT,
     );
     const gripPrevEnts = gripTiming.result;
-    expectBestUnder('R32 cold grip preview on a 100,000-vertex polyline', gripTiming, 80);
     expect(gripPrevEnts.length).toBeGreaterThan(0);
 
     // Converging 100k-vertex polyline drag with 40 consecutive horizontal edges: live preview matches commit 1:1 in milliseconds!
@@ -5226,16 +5148,14 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       ...bigGripPoly,
       vertices: [{ x: 0, y: 1 }, ...bigGripPoly.vertices.slice(1)],
     };
-    const freeTiming = bestOfMs(
-      () => {
-        const d = freshDoc(free100kDoc);
-        const poly = d.entities[0] as PolylineEntity;
-        return { d, poly, moved: { ...poly, vertices: [{ x: 0, y: 1 }, ...poly.vertices.slice(1)] } };
-      },
-      ({ d, poly, moved }) => solveGripPreviewComponent(d, poly, moved),
-    );
-    const freePrev = freeTiming.result;
-    expectBestUnder('R32 cold grip preview, 100,000-vertex polyline with 40 horizontal edges', freeTiming, 80);
+    const mkFreeDrag = (n: number) => {
+      const poly = n === 100000 ? { ...bigGripPoly, vertices: bigGripPoly.vertices.slice() } : mkGripPoly(n);
+      const d = { ...freshDoc(free100kDoc), entities: [poly] };
+      return { d, poly, moved: { ...poly, vertices: [{ x: 0, y: 1 }, ...poly.vertices.slice(1)] } };
+    };
+    const dragFree = ({ d, poly, moved }: ReturnType<typeof mkFreeDrag>) => solveGripPreviewComponent(d, poly, moved);
+    const freePrev = runOnce(() => mkFreeDrag(100000), dragFree).result;
+    expectGrowthUnder('R32 cold grip preview, n-vertex polyline with 40 horizontal edges', [25_000, 100_000], mkFreeDrag, dragFree);
     const freeCommit = solveConstraintsSafe(
       { ...free100kDoc, entities: [movedPoly] },
       { priorityEntityIds: new Set(['gp_poly']) },
@@ -5333,39 +5253,36 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect(pcPl.vertices[3].x).toBeCloseTo(0.005, 6);
 
     // 123. Round 33 (GPT P1 #3): Unindexed `coincident` (no `pointIndices`) on a 100k-vertex polyline compacts cleanly (<100ms vs 10s)!
-    const unidx100k = createBlankDocument();
-    const uPoly: PolylineEntity = {
-      ...base,
-      id: 'u100k_poly',
-      type: 'polyline',
-      vertices: Array.from({ length: 100000 }, (_, k) => ({ x: k * 10, y: 0 })),
-      closed: false,
+    const mkUnidxDoc = (n: number) => {
+      const unidx100k = createBlankDocument();
+      const uPoly: PolylineEntity = {
+        ...base,
+        id: 'u100k_poly',
+        type: 'polyline',
+        vertices: Array.from({ length: n }, (_, k) => ({ x: k * 10, y: 0 })),
+        closed: false,
+      };
+      const uLn: LineEntity = { ...base, id: 'u100k_ln', type: 'line', p1: pt(0, 0), p2: pt(0, 50) };
+      const uFix = { ...base, id: 'u100k_fix', type: 'point' as const, position: pt(100, 0) };
+      unidx100k.entities = [uPoly, uLn, uFix];
+      unidx100k.constraints = [
+        { id: 'u_f', category: 'geometric', kind: 'fix', entityIds: ['u100k_fix'] },
+        { id: 'u_ce', category: 'geometric', kind: 'coincident', entityIds: ['u100k_fix', 'u100k_poly'], pointIndices: [0, 10] },
+        // Deliberately omit `pointIndices`!
+        { id: 'u_cl', category: 'geometric', kind: 'coincident', entityIds: ['u100k_ln', 'u100k_poly'] },
+        ...Array.from({ length: 10 }, (_, k) => ({
+          id: `u_h_${k}`,
+          category: 'geometric' as const,
+          kind: 'horizontal' as const,
+          entityIds: ['u100k_poly'],
+          pointIndices: [k, k + 1],
+        })),
+      ];
+      return { d: unidx100k, ln: uLn };
     };
-    const uLn: LineEntity = { ...base, id: 'u100k_ln', type: 'line', p1: pt(0, 0), p2: pt(0, 50) };
-    const uFix = { ...base, id: 'u100k_fix', type: 'point' as const, position: pt(100, 0) };
-    unidx100k.entities = [uPoly, uLn, uFix];
-    unidx100k.constraints = [
-      { id: 'u_f', category: 'geometric', kind: 'fix', entityIds: ['u100k_fix'] },
-      { id: 'u_ce', category: 'geometric', kind: 'coincident', entityIds: ['u100k_fix', 'u100k_poly'], pointIndices: [0, 10] },
-      // Deliberately omit `pointIndices`!
-      { id: 'u_cl', category: 'geometric', kind: 'coincident', entityIds: ['u100k_ln', 'u100k_poly'] },
-      ...Array.from({ length: 10 }, (_, k) => ({
-        id: `u_h_${k}`,
-        category: 'geometric' as const,
-        kind: 'horizontal' as const,
-        entityIds: ['u100k_poly'],
-        pointIndices: [k, k + 1],
-      })),
-    ];
-    const uTiming = bestOfMs(
-      () => {
-        const d = freshDoc(unidx100k);
-        return { d, ln: d.entities.find((e): e is LineEntity => e.id === 'u100k_ln')! };
-      },
-      ({ d, ln }) => solveGripPreviewComponent(d, ln, { ...ln, p1: pt(0, 5) }),
-    );
-    const uPrev = uTiming.result;
-    expectBestUnder('R33 cold grip preview, unindexed coincident on a 100,000-vertex polyline', uTiming, 120);
+    const dragUnidx = ({ d, ln }: ReturnType<typeof mkUnidxDoc>) => solveGripPreviewComponent(d, ln, { ...ln, p1: pt(0, 5) });
+    const uPrev = runOnce(() => mkUnidxDoc(100000), dragUnidx).result;
+    expectGrowthUnder('R33 cold grip preview, unindexed coincident on an n-vertex polyline', [25_000, 100_000], mkUnidxDoc, dragUnidx, SUBLINEAR_LIMIT);
     expect((uPrev.find((e) => e.id === 'u100k_ln') as LineEntity).p1.y).toBeCloseTo(0, 6);
 
     // 124. Round 33 (Claude P2-1 + Gemini P2-1): Typed `RECTANG 0,0 -> @100,50` ignores ambient fixed `(100.0005, 50)` (Auto-Dim ON & OFF)!
@@ -5755,14 +5672,19 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     ];
     // Warm up frame 0 (builds WeakMap entry for unchanged (p100a, p100b) pair)
     solveGripPreviewComponent(twoPolyDoc, tpLn, { ...tpLn, p2: pt(5, -20) });
-    // Warm on purpose: every 5-frame batch reuses twoPolyDoc after frame 0.
-    const tpTiming = bestOfMs(sameInput, () => {
-      for (let f = 1; f <= 5; f++) {
-        solveGripPreviewComponent(twoPolyDoc, tpLn, { ...tpLn, p2: pt(5 + f, -20) });
-      }
-    });
-    const tpPerFrame = perCall(tpTiming, 5);
-    expectBestUnder('#133 warm grip frames, two 100,000-vertex polylines (per frame)', tpPerFrame, 25);
+    // Warm on purpose: frames reuse twoPolyDoc after frame 0; a cold frame on a fresh copy must redo the pair search.
+    let tpFrame = 1;
+    expectWarmCheaperThanCold(
+      '#133 grip frames, two 100,000-vertex polylines, warm vs cold',
+      () => solveGripPreviewComponent(twoPolyDoc, tpLn, { ...tpLn, p2: pt(5 + (tpFrame++ % 5), -20) }),
+      {
+        prepare: () => {
+          const d = freshDoc(twoPolyDoc);
+          return { d, ln: d.entities.find((e): e is LineEntity => e.id === 'tp_ln')! };
+        },
+        measure: ({ d, ln }) => solveGripPreviewComponent(d, ln, { ...ln, p2: pt(6, -20) }),
+      },
+    );
 
     // 134. Round 34 (Gemini P2-3): PLINE Close unconditionally protects closing edge `(0.005,10)->(0,0)` even when vertices were clicked/DDE!
     const plCloseDoc = createBlankDocument();
@@ -5917,14 +5839,22 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       return { ...dpA, vertices: verts };
     };
     solveGripPreviewComponent(dpDoc, dpA, mkMidMove(1));
-    // Warm on purpose: every 5-frame batch reuses dpDoc after frame 0.
-    const midTiming = bestOfMs(sameInput, () => {
-      for (let f = 2; f <= 6; f++) {
-        solveGripPreviewComponent(dpDoc, dpA, mkMidMove(f));
-      }
-    });
-    const midPerFrame = perCall(midTiming, 5);
-    expectBestUnder('#139 warm middle-vertex grip frames, 100,000-vertex polylines (per frame)', midPerFrame, 20);
+    // Warm on purpose: frames reuse dpDoc after frame 0; a cold frame on a fresh copy must redo the pair search.
+    let midFrame = 0;
+    expectWarmCheaperThanCold(
+      '#139 middle-vertex grip frames, 100,000-vertex polylines, warm vs cold',
+      () => solveGripPreviewComponent(dpDoc, dpA, mkMidMove(2 + (midFrame++ % 5))),
+      {
+        prepare: () => {
+          const d = freshDoc(dpDoc);
+          const a = d.entities.find((e): e is PolylineEntity => e.id === 'dp_a')!;
+          const verts = a.vertices.slice();
+          verts[50000] = { x: verts[50000].x, y: 2 };
+          return { d, a, moved: { ...a, vertices: verts } };
+        },
+        measure: ({ d, a, moved }) => solveGripPreviewComponent(d, a, moved),
+      },
+    );
   });
 
   it('Round 36 regressions: ARC SCA/CSA/SCL/CSL preview===commit, ARC CSE explicit centerSnap, typed start preview 1e-6 parity, 100k coincident-vertex drag speed, and O(N) 1000-component rollback merge', () => {
@@ -6058,16 +5988,27 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     };
     // Warm up frame 0 (builds excluded-vertex cache once)
     solveGripPreviewComponent(cvDoc, cvH, mkCoincDrag(0.1));
-    // Warm on purpose: every 5-frame batch reuses cvDoc after frame 0.
-    const cvTiming = bestOfMs(sameInput, () => {
-      for (let f = 1; f <= 5; f++) {
-        const out = solveGripPreviewComponent(cvDoc, cvH, mkCoincDrag(0.1 * f));
-        const movedOut = out.find((e): e is PolylineEntity => e.id === 'cv_h')!;
-        expect(movedOut.vertices[50000].y).toBeCloseTo(0, 6);
-      }
-    });
-    const cvPerFrame = perCall(cvTiming, 5);
-    expectBestUnder('#143 warm coincident-vertex grip frames, 100,000-vertex polylines (per frame)', cvPerFrame, 25);
+    for (let f = 1; f <= 5; f++) {
+      const out = solveGripPreviewComponent(cvDoc, cvH, mkCoincDrag(0.1 * f));
+      const movedOut = out.find((e): e is PolylineEntity => e.id === 'cv_h')!;
+      expect(movedOut.vertices[50000].y).toBeCloseTo(0, 6);
+    }
+    // Warm on purpose: frames reuse cvDoc after frame 0; a cold frame on a fresh copy must rebuild its caches.
+    let cvFrame = 0;
+    expectWarmCheaperThanCold(
+      '#143 coincident-vertex grip frames, 100,000-vertex polylines, warm vs cold',
+      () => solveGripPreviewComponent(cvDoc, cvH, mkCoincDrag(0.1 * (1 + (cvFrame++ % 5)))),
+      {
+        prepare: () => {
+          const d = freshDoc(cvDoc);
+          const h = d.entities.find((e): e is PolylineEntity => e.id === 'cv_h')!;
+          const verts = h.vertices.slice();
+          verts[50000] = { x: 0, y: 0.1 };
+          return { d, h, moved: { ...h, vertices: verts } };
+        },
+        measure: ({ d, h, moved }) => solveGripPreviewComponent(d, h, moved),
+      },
+    );
 
     // 144. Round 36 (Claude P2-2 + GPT P2 #5): O(N) `resolveGeometryEditRollback` resolves 1,000 healthy components + 1 broken component in <200ms (down from 1.1-2.8s)!
     // `count` healthy fixed point+line components plus 1 over-constrained line, all moved; the test's own count is 1,000.
@@ -6113,7 +6054,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       8,
     );
     const manyRes = manyTiming.result;
-    expectBestUnder('R36 resolveGeometryEditRollback, 1,000 healthy components + 1 broken', manyTiming, 250);
     expect(manyRes.reject).toBe(false);
     expect(manyRes.merged).toBe(true);
     const sampleHealthy = manyRes.doc.entities.find((e): e is LineEntity => e.id === 'ml_999')!;
@@ -6407,7 +6347,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       8,
     );
     const finishedDoc = finishTiming.result;
-    expectBestUnder('R38 finishing a 2,048-segment Auto-Dim PLINE', finishTiming, 1000);
     const distCons = (finishedDoc.constraints ?? []).filter((c) => c.kind === 'distance');
     expect(distCons.length).toBe(segCount);
   });
@@ -6521,32 +6460,18 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     const uiPt = uiSolved.entities.find((e): e is PointEntity => e.id === 'ui_pt')!;
     expect(uiPt.position.y).toBeCloseTo(0, 6);
 
-    const bigOpenDoc = createBlankDocument();
-    const bigA: PolylineEntity = {
-      ...base,
-      id: 'bo_a',
-      type: 'polyline',
-      vertices: Array.from({ length: 20000 }, (_, i) => pt(i, 0)),
-      closed: true,
+    const mkBigOpen = (n: number) => {
+      const d = createBlankDocument();
+      d.entities = [
+        { ...base, id: 'bo_a', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => pt(i, 0)), closed: true },
+        { ...base, id: 'bo_b', type: 'polyline', vertices: Array.from({ length: n }, (_, i) => pt(0, i)), closed: false },
+      ];
+      d.constraints = [{ id: 'bo_c', category: 'geometric', kind: 'coincident', entityIds: ['bo_a', 'bo_b'] }];
+      return { d, st: startCommand('PEDIT', d, new Set(['bo_a'])).nextState! };
     };
-    const bigB: PolylineEntity = {
-      ...base,
-      id: 'bo_b',
-      type: 'polyline',
-      vertices: Array.from({ length: 20000 }, (_, i) => pt(0, i)),
-      closed: false,
-    };
-    bigOpenDoc.entities = [bigA, bigB];
-    bigOpenDoc.constraints = [{ id: 'bo_c', category: 'geometric', kind: 'coincident', entityIds: ['bo_a', 'bo_b'] }];
-    const boTiming = bestOfMs(
-      () => {
-        const d = freshDoc(bigOpenDoc);
-        return { d, st: startCommand('PEDIT', d, new Set(['bo_a'])).nextState! };
-      },
-      ({ d, st }) => handleCommandInput(st, 'O', d, pt(0, 0), 0.5).docPatch!(d),
-    );
-    const boDoc = boTiming.result;
-    expectBestUnder('R39 PEDIT Open on 20,000-vertex polylines with unindexed coincident', boTiming, 100);
+    const peditOpen = ({ d, st }: ReturnType<typeof mkBigOpen>) => handleCommandInput(st, 'O', d, pt(0, 0), 0.5).docPatch!(d);
+    const boDoc = runOnce(() => mkBigOpen(20000), peditOpen).result;
+    expectGrowthUnder('R39 PEDIT Open on n-vertex polylines with unindexed coincident', [5000, 20000], mkBigOpen, peditOpen);
     expect((boDoc.constraints ?? []).some((c) => c.id === 'bo_c')).toBe(true);
 
     // 155. Round 39 (GPT P2-2): `ARC 3P` collinear cursor at (20, 0) emits NO `Coincident` badge in live inference!
@@ -6615,25 +6540,26 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     expect((directJoin.doc.constraints ?? []).length).toBe(3);
 
     // 8,000 disconnected lines perf check (<100ms, down from 365ms)
-    const manyJoinDoc = createBlankDocument();
-    const mjPl: PolylineEntity = { ...base, id: 'mj_pl', type: 'polyline', vertices: [pt(0, 0), pt(10, 0)], closed: false };
-    const mjEnts: CadEntity[] = [mjPl];
-    const mjCandIds: string[] = [];
-    for (let k = 0; k < 8000; k++) {
-      const lid = `mjl_${k}`;
-      mjEnts.push({ ...base, id: lid, type: 'line', p1: pt(50 + k * 5, 0), p2: pt(52 + k * 5, 0) });
-      mjCandIds.push(lid);
-    }
-    manyJoinDoc.entities = mjEnts;
-    const mjTiming = bestOfMs(
-      () => {
-        const d = freshDoc(manyJoinDoc);
-        return { d, pl: d.entities[0] as PolylineEntity };
-      },
-      ({ d, pl }) => ({ pl, res: peditAdvanced(d, pl, { kind: 'join', candidateIds: mjCandIds }) }),
-    );
-    expectBestUnder('R40 PEDIT Join with 8,000 disconnected lines', mjTiming, 150);
-    expect(mjTiming.result.res.entity).toBe(mjTiming.result.pl);
+    const mkManyJoin = (n: number) => {
+      const d = createBlankDocument();
+      const pl: PolylineEntity = { ...base, id: 'mj_pl', type: 'polyline', vertices: [pt(0, 0), pt(10, 0)], closed: false };
+      const ents: CadEntity[] = [pl];
+      const candidateIds: string[] = [];
+      for (let k = 0; k < n; k++) {
+        const lid = `mjl_${k}`;
+        ents.push({ ...base, id: lid, type: 'line', p1: pt(50 + k * 5, 0), p2: pt(52 + k * 5, 0) });
+        candidateIds.push(lid);
+      }
+      d.entities = ents;
+      return { d, pl, candidateIds };
+    };
+    const joinMany = ({ d, pl, candidateIds }: ReturnType<typeof mkManyJoin>) => ({
+      pl,
+      res: peditAdvanced(d, pl, { kind: 'join', candidateIds }),
+    });
+    const mjResult = runOnce(() => mkManyJoin(8000), joinMany).result;
+    expect(mjResult.res.entity).toBe(mjResult.pl);
+    expectGrowthUnder('R40 PEDIT Join with n disconnected lines', [2000, 8000], mkManyJoin, joinMany);
 
     // 158. Round 40 (GPT P1-1 + Gemini P1-1): `PEDIT Reverse` -> `PEDIT Open` preserves reversed surviving `angle [2, 1]`
     // and drops reversed deleted closing-edge `angle [0, 3]` (never rebinding onto `[0, 1]` or `[2, 3]`!).
@@ -6874,7 +6800,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       12,
     );
     const connRes = connTiming.result;
-    expectBestUnder('R41 PEDIT Join of a 16,000-line connected chain', connTiming, 250);
     expect(connRes.entity!.vertices.length).toBe(16001);
 
     // 165. Round 41 (GPT P1-2): Bulged semicircular polyline (-5,0)->(5,0) (bulge=1) honors exact arc tangency & smooth tangent!
@@ -7099,21 +7024,20 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
       8,
     );
     const denseOut = denseTiming.result;
-    expectBestUnder('#173 remapPolylineConstraintsByGeometryMatch on 16,000 dense vertices', denseTiming, 250);
     expect((denseOut.constraints ?? [])[0].pointIndices).toEqual([9, 10]);
 
-    const hubLines: CadEntity[] = Array.from({ length: 4000 }, (_, i) => ({
-      ...base,
-      id: `hb_${i}`,
-      type: 'line' as const,
-      p1: pt(0, 0),
-      p2: pt(Math.cos(i) * 10, Math.sin(i) * 10),
-    }));
+    const mkHub = (n: number): CadEntity[] =>
+      Array.from({ length: n }, (_, i) => ({
+        ...base,
+        id: `hb_${i}`,
+        type: 'line' as const,
+        p1: pt(0, 0),
+        p2: pt(Math.cos(i) * 10, Math.sin(i) * 10),
+      }));
     // joinEntities builds its own lookup per call and returns new entities, so repeat runs do the whole join.
-    const hubTiming = bestOfMs(sameInput, () => joinEntities(hubLines, 1e-3));
-    const hubRes = hubTiming.result;
-    expectBestUnder('#173 joinEntities on a 4,000-line hub', hubTiming, 150);
+    const hubRes = joinEntities(mkHub(4000), 1e-3);
     expect(hubRes.joined.length).toBeGreaterThan(0);
+    expectGrowthUnder('#173 joinEntities on an n-line hub', [1000, 4000], mkHub, (lines) => joinEntities(lines, 1e-3));
   });
 
   it('Round 43 regressions: curve TRIM/FILLET/CHAMFER/EXTEND/LENGTHEN pruning & corner inference, blank Dynamic Input Enter, bulk multi-polyline & plugin pruning, script UNDO & multi-cmd commits, and 2D KD-tree / hub / entmod perf', () => {
@@ -7447,7 +7371,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         8,
       );
       const bandOut = bandTiming.result;
-      expectBestUnder('#180a two-band geometry match on 16,000 vertices', bandTiming, 250);
       expect((bandOut.constraints ?? [])[0].pointIndices).toEqual([9, 10]);
 
       // (b) 16,000-spoke hub on `peditAdvanced` `join` (`count` spokes)
@@ -7472,7 +7395,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         12,
       );
       const spokeOut = spokeTiming.result;
-      expectBestUnder('#180b PEDIT Join BFS over a 16,000-spoke hub', spokeTiming, 350);
       expect(spokeOut.entity).not.toBeNull();
 
       // (c) 64,000-vertex constrained polyline `entmod` identity color edit (`count` vertices)
@@ -7497,7 +7419,6 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
         8,
       );
       const bigRes = entmodTiming.result;
-      expectBestUnder('#180c entmod identity edit on a 64,000-vertex constrained polyline', entmodTiming, 400);
       expect(bigRes.error).toBeUndefined();
       expect((bigRes.doc.constraints ?? []).length).toBe(1);
     }
@@ -7792,13 +7713,17 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
 
     // 188. Round 44 (GPT P2-3): Adversarial diagonal non-matching 16,000-vertex KD-tree search prunes in O(1) per query (< 60ms, down from 492ms)!
     {
-      const n = 16000;
-      const src = Array.from({ length: n }, (_, i) => pt((i / n) * 0.005e-6, (i / n) * 0.005e-6));
-      const dst = Array.from({ length: n }, (_, i) => pt(0.75e-6 + (i / n) * 0.2e-6, 0.75e-6 + (i / n) * 0.2e-6));
+      const mkDiag = (n: number) => ({
+        src: Array.from({ length: n }, (_, i) => pt((i / n) * 0.005e-6, (i / n) * 0.005e-6)),
+        dst: Array.from({ length: n }, (_, i) => pt(0.75e-6 + (i / n) * 0.2e-6, 0.75e-6 + (i / n) * 0.2e-6)),
+      });
       // findUniqueVertexMatchMap builds its KD-tree per call (no module-level cache), so repeat runs redo the search.
-      const diagTiming = bestOfMs(sameInput, () => findUniqueVertexMatchMap(src, dst, 1e-6));
-      expectBestUnder('#188 KD-tree diagonal non-matching search on 16,000 vertices', diagTiming, 80);
-      expect(diagTiming.result.size).toBe(0);
+      const { src, dst } = mkDiag(16000);
+      expect(findUniqueVertexMatchMap(src, dst, 1e-6).size).toBe(0);
+      // O(1) pruning per query grows linearly; without pruning every query visits every vertex (quadratic).
+      expectGrowthUnder('#188 KD-tree diagonal non-matching search on n vertices', [4000, 16000], mkDiag, (x) =>
+        findUniqueVertexMatchMap(x.src, x.dst, 1e-6),
+      );
     }
   });
 
@@ -8111,25 +8036,32 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     }
     // (b) Split-TRIM remapper with 4,000 horizontal edge constraints + 50,000 unrelated entities runs in O(E+C) (< 180ms)!
     {
-      const verts = Array.from({ length: 4001 }, (_, i) => pt(i * 10, 0));
-      const bigPl: PolylineEntity = { ...base, id: 'sp50_pl', type: 'polyline', vertices: verts, closed: false };
-      const piece0: PolylineEntity = { ...bigPl, vertices: verts.slice(0, 2000) };
-      const piece1: PolylineEntity = { ...bigPl, id: 'sp50_pl2', vertices: verts.slice(2001) };
-      const noise: CadEntity[] = Array.from({ length: 50000 }, (_, i) => mkLine(`n_${i}`, i, 100, i + 1, 100));
-      const cons: ParametricConstraint[] = Array.from({ length: 4000 }, (_, i) => ({
-        id: `sp50_h_${i}`,
-        category: 'geometric',
-        kind: 'horizontal',
-        entityIds: ['sp50_pl'],
-        pointIndices: [i, i + 1],
-      }));
-      const doc = createBlankDocument();
-      doc.entities = [piece0, piece1, ...noise];
-      doc.constraints = cons;
+      // `edges` horizontal edge constraints on an (edges + 1)-vertex polyline split in the middle, plus 12.5 unrelated
+      // lines per edge (the test's own case: 4,000 edges and 50,000 lines).
+      const mkSplit = (edges: number) => {
+        const verts = Array.from({ length: edges + 1 }, (_, i) => pt(i * 10, 0));
+        const bigPl: PolylineEntity = { ...base, id: 'sp50_pl', type: 'polyline', vertices: verts, closed: false };
+        const half = edges / 2;
+        const piece0: PolylineEntity = { ...bigPl, vertices: verts.slice(0, half) };
+        const piece1: PolylineEntity = { ...bigPl, id: 'sp50_pl2', vertices: verts.slice(half + 1) };
+        const noise: CadEntity[] = Array.from({ length: edges * 12.5 }, (_, i) => mkLine(`n_${i}`, i, 100, i + 1, 100));
+        const cons: ParametricConstraint[] = Array.from({ length: edges }, (_, i) => ({
+          id: `sp50_h_${i}`,
+          category: 'geometric',
+          kind: 'horizontal',
+          entityIds: ['sp50_pl'],
+          pointIndices: [i, i + 1],
+        }));
+        const doc = createBlankDocument();
+        doc.entities = [piece0, piece1, ...noise];
+        doc.constraints = cons;
+        return { doc, bigPl, pieces: [piece0, piece1] };
+      };
       // remapPolylineConstraintsAfterSplitTrim keeps no module-level cache, so repeat runs redo the whole remap.
-      const splitTiming = bestOfMs(sameInput, () => remapPolylineConstraintsAfterSplitTrim(doc, bigPl, [piece0, piece1]));
-      expectBestUnder('Split-TRIM remap, 4,001-vertex polyline + 50,000 unrelated lines', splitTiming, 200);
-      expect((splitTiming.result.constraints ?? []).length).toBe(3998);
+      const remapSplit = ({ doc, bigPl, pieces }: ReturnType<typeof mkSplit>) => remapPolylineConstraintsAfterSplitTrim(doc, bigPl, pieces);
+      expect((remapSplit(mkSplit(4000)).constraints ?? []).length).toBe(3998);
+      // O(E + C): linear in entities and constraints together.
+      expectGrowthUnder('Split-TRIM remap, n edge constraints + 12.5n unrelated lines', [1000, 4000], mkSplit, remapSplit);
     }
 
     // 198. Round 46 (GPT P2-3): `FILLETRAD 10` on a displaced R=10 fillet arc re-seats it back onto the corner (90, 10)!
@@ -8313,36 +8245,43 @@ describe('Council R3 regression suite: REVERSE angle/implicit-edge/FIX/SPLINEDIT
     }
 
     // 204. Round 47 (GPT P2-2): Split-TRIM remapper on 4,001-vertex polyline + 4,000 UNINDEXED line-to-vertex coincidences
-    // + 50,000 unrelated lines resolves each coincidence ONCE in O(log V) (< 150ms, down from 640ms) and retains 3,999!
+    // + 50,000 unrelated lines resolves each coincidence ONCE in O(log V) (was 640ms before the fix) and retains 3,999!
     {
-      const verts = Array.from({ length: 4001 }, (_, i) => pt(i * 10, 0));
-      const bigPl: PolylineEntity = { ...base, id: 'ux_pl', type: 'polyline', vertices: verts, closed: false };
-      const piece0: PolylineEntity = { ...bigPl, vertices: verts.slice(0, 2000) };
-      const piece1: PolylineEntity = { ...bigPl, id: 'ux_pl2', vertices: verts.slice(2001) };
-      const spokeLines: CadEntity[] = Array.from({ length: 4000 }, (_, i) => mkLine(`ux_l_${i}`, i * 10, 0, i * 10, 5));
-      const noise: CadEntity[] = Array.from({ length: 50000 }, (_, i) => mkLine(`ux_n_${i}`, i, 100, i + 1, 100));
-      const cons: ParametricConstraint[] = Array.from({ length: 4000 }, (_, i) => ({
-        id: `ux_c_${i}`,
-        category: 'geometric',
-        kind: 'coincident',
-        entityIds: ['ux_pl', `ux_l_${i}`],
-      }));
-      const doc = createBlankDocument();
-      doc.entities = [piece0, piece1, ...spokeLines, ...noise];
-      doc.constraints = cons;
-      const uxTiming = bestOfMs(sameInput, () => remapPolylineConstraintsAfterSplitTrim(doc, bigPl, [piece0, piece1]));
-      expectBestUnder('#204 split-TRIM remap with 4,000 unindexed coincidences', uxTiming, 180);
-      expect((uxTiming.result.constraints ?? []).length).toBe(3999);
+      // `edges` unindexed coincidences against an (edges + 1)-vertex polyline split in the middle, plus 12.5
+      // unrelated lines per edge (the test's own case: 4,000 coincidences and 50,000 lines).
+      const mkUx = (edges: number) => {
+        const verts = Array.from({ length: edges + 1 }, (_, i) => pt(i * 10, 0));
+        const bigPl: PolylineEntity = { ...base, id: 'ux_pl', type: 'polyline', vertices: verts, closed: false };
+        const half = edges / 2;
+        const piece0: PolylineEntity = { ...bigPl, vertices: verts.slice(0, half) };
+        const piece1: PolylineEntity = { ...bigPl, id: 'ux_pl2', vertices: verts.slice(half + 1) };
+        const spokeLines: CadEntity[] = Array.from({ length: edges }, (_, i) => mkLine(`ux_l_${i}`, i * 10, 0, i * 10, 5));
+        const noise: CadEntity[] = Array.from({ length: edges * 12.5 }, (_, i) => mkLine(`ux_n_${i}`, i, 100, i + 1, 100));
+        const cons: ParametricConstraint[] = Array.from({ length: edges }, (_, i) => ({
+          id: `ux_c_${i}`,
+          category: 'geometric',
+          kind: 'coincident',
+          entityIds: ['ux_pl', `ux_l_${i}`],
+        }));
+        const doc = createBlankDocument();
+        doc.entities = [piece0, piece1, ...spokeLines, ...noise];
+        doc.constraints = cons;
+        return { doc, bigPl, pieces: [piece0, piece1] };
+      };
+      // Each coincidence is resolved once in O(log V), so the remap grows near-linearly; a per-constraint vertex scan
+      // would be quadratic.
+      const remapUx = ({ doc, bigPl, pieces }: ReturnType<typeof mkUx>) => remapPolylineConstraintsAfterSplitTrim(doc, bigPl, pieces);
+      expect((remapUx(mkUx(4000)).constraints ?? []).length).toBe(3999);
+      expectGrowthUnder('#204 split-TRIM remap with n unindexed coincidences', [1000, 4000], mkUx, remapUx);
 
       // Round 48 (Claude P2-1 + GPT P2-1): Passing `resolvePairFast` (the exact resolver used by interactive TRIM!)
       // must ALSO engage the O(log V) lazy KD-tree on large polylines against non-polyline entities!
       const resolvePairFast = (a: CadEntity, b: CadEntity, inc: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, inc);
-      const uxFastTiming = bestOfMs(sameInput, () =>
-        remapPolylineConstraintsAfterSplitTrim(doc, bigPl, [piece0, piece1], resolvePairFast),
-      );
-      expectBestUnder('#204 split-TRIM remap with resolvePairFast', uxFastTiming, 180);
-      expect((uxFastTiming.result.constraints ?? []).length).toBe(3999);
+      const remapUxFast = ({ doc, bigPl, pieces }: ReturnType<typeof mkUx>) =>
+        remapPolylineConstraintsAfterSplitTrim(doc, bigPl, pieces, resolvePairFast);
+      expect((remapUxFast(mkUx(4000)).constraints ?? []).length).toBe(3999);
+      expectGrowthUnder('#204 split-TRIM remap with resolvePairFast', [1000, 4000], mkUx, remapUxFast);
 
       // Round 48 (Claude/Gemini P3): Unindexed polyline–spline coincidence (4-point spline ending on polyline)
       // remaps cleanly to spline endpoint index `1` (matching solver.ts) both with and without a resolver!

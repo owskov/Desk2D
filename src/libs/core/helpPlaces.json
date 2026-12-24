@@ -61,6 +61,11 @@
   },
   "de": {
    "Modify": "Ändern",
+   "Blocks & Symbols": "Blöcke & Symbole",
+   "Fills & Regions": "Füllungen & Regionen",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, Nachzeichnen & Teile",
+   "Text, Tables & GD&T": "Text, Tabellen & GD&T",
+   "Styles & QA": "Stile & Prüfung",
    "Join points": "Koinzident (Punkte verbinden)",
    "Vertical": "Vertikal",
    "Perpendicular": "Lotrecht",
@@ -109,10 +114,16 @@
    "Save All": "Alle speichern",
    "GRID": "RASTER",
    "SNAP": "FANG",
-   "LWT": "LST"
+   "LWT": "LST",
+   "Text & Leaders": "Text & Führungslinien"
   },
   "es": {
    "Modify": "Modificar",
+   "Blocks & Symbols": "Bloques y símbolos",
+   "Fills & Regions": "Rellenos y regiones",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, vectorizar y piezas",
+   "Text, Tables & GD&T": "Texto, tablas y GD&T",
+   "Styles & QA": "Estilos y revisión",
    "Join points": "Unir puntos",
    "Parallel": "Paralelo",
    "Tangent": "Tangente",
@@ -163,10 +174,16 @@
    "SNAP": "FORZAR",
    "ORTHO": "ORTO",
    "DYN": "DIN",
-   "LWT": "GROSOR"
+   "LWT": "GROSOR",
+   "Text & Leaders": "Texto y directrices"
   },
   "fr": {
    "Modify": "Modifier",
+   "Blocks & Symbols": "Blocs et symboles",
+   "Fills & Regions": "Remplissages et régions",
+   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vectorisation et pièces",
+   "Text, Tables & GD&T": "Texte, tableaux et GD&T",
+   "Styles & QA": "Styles et contrôle",
    "Join points": "Points coïncidents",
    "Perpendicular": "Perpendiculaire",
    "Parallel": "Parallèle",
@@ -216,10 +233,16 @@
    "GRID": "GRILLE",
    "SNAP": "RÉSOL",
    "POLAR 45°": "POLAIRE 45°",
-   "LWT": "ÉPAIS"
+   "LWT": "ÉPAIS",
+   "Text & Leaders": "Texte et lignes de repère"
   },
   "it": {
    "Modify": "Modifica",
+   "Blocks & Symbols": "Blocchi e simboli",
+   "Fills & Regions": "Riempimenti e regioni",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traccia e parti",
+   "Text, Tables & GD&T": "Testo, tabelle e GD&T",
+   "Styles & QA": "Stili e controllo",
    "Join points": "Unisci punti",
    "Horizontal": "Orizzontale",
    "Vertical": "Verticale",
@@ -273,10 +296,16 @@
    "GRID": "GRIGLIA",
    "ORTHO": "ORTO",
    "POLAR 45°": "POLARE 45°",
-   "LWT": "SPESS"
+   "LWT": "SPESS",
+   "Text & Leaders": "Testo e direttrici"
   },
   "nl": {
    "Modify": "Bewerken",
+   "Blocks & Symbols": "Blokken & symbolen",
+   "Fills & Regions": "Vullingen & regio's",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traceren & onderdelen",
+   "Text, Tables & GD&T": "Tekst, tabellen & GD&T",
+   "Styles & QA": "Stijlen & controle",
    "Join points": "Punten samenvoegen",
    "Horizontal": "Horizontaal",
    "Vertical": "Verticaal",
@@ -326,10 +355,16 @@
    "Save (.dwg)": "Opslaan (.dwg)",
    "Save All": "Alles opslaan",
    "GRID": "RASTER",
-   "POLAR 45°": "POLAIR 45°"
+   "POLAR 45°": "POLAIR 45°",
+   "Text & Leaders": "Tekst & verwijslijnen"
   },
   "pl": {
    "Modify": "Modyfikuj",
+   "Blocks & Symbols": "Bloki i symbole",
+   "Fills & Regions": "Wypełnienia i regiony",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, wektoryzacja i części",
+   "Text, Tables & GD&T": "Tekst, tabele i GD&T",
+   "Styles & QA": "Style i kontrola",
    "Join points": "Wspólny punkt",
    "Horizontal": "Poziomo",
    "Vertical": "Pionowo",
@@ -381,10 +416,16 @@
    "GRID": "SIATKA",
    "SNAP": "SKOK",
    "ORTHO": "ORTO",
-   "POLAR 45°": "BIEGUN 45°"
+   "POLAR 45°": "BIEGUN 45°",
+   "Text & Leaders": "Tekst i linie odniesienia"
   },
   "pt": {
    "Modify": "Modificar",
+   "Blocks & Symbols": "Blocos e símbolos",
+   "Fills & Regions": "Preenchimentos e regiões",
+   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vetorização e peças",
+   "Text, Tables & GD&T": "Texto, tabelas e GD&T",
+   "Styles & QA": "Estilos e revisão",
    "Join points": "Unir pontos",
    "Parallel": "Paralelo",
    "Tangent": "Tangente",
@@ -432,10 +473,16 @@
    "Save (.dwg)": "Salvar (.dwg)",
    "Save All": "Salvar tudo",
    "GRID": "GRADE",
-   "ORTHO": "ORTO"
+   "ORTHO": "ORTO",
+   "Text & Leaders": "Texto e linhas de chamada"
   },
   "sv": {
    "Modify": "Ändra",
+   "Blocks & Symbols": "Block och symboler",
+   "Fills & Regions": "Fyllningar och regioner",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, spårning och detaljer",
+   "Text, Tables & GD&T": "Text, tabeller och GD&T",
+   "Styles & QA": "Stilar och kontroll",
    "Join points": "Sammanfallande punkter",
    "Horizontal": "Horisontell",
    "Vertical": "Vertikal",
@@ -485,10 +532,16 @@
    "Save All": "Spara alla",
    "GRID": "RUTNÄT",
    "ORTHO": "ORTO",
-   "POLAR 45°": "POLÄR 45°"
+   "POLAR 45°": "POLÄR 45°",
+   "Text & Leaders": "Text och hänvisningslinjer"
   },
   "no": {
    "Modify": "Endre",
+   "Blocks & Symbols": "Blokker og symboler",
+   "Fills & Regions": "Fyll og regioner",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, sporing og deler",
+   "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
+   "Styles & QA": "Stiler og kontroll",
    "Join points": "Koble punkter",
    "Horizontal": "Horisontal",
    "Vertical": "Vertikal",
@@ -537,10 +590,16 @@
    "Save (.dwg)": "Lagre (.dwg)",
    "Save All": "Lagre alle",
    "GRID": "RUTENETT",
-   "ORTHO": "ORTO"
+   "ORTHO": "ORTO",
+   "Text & Leaders": "Tekst og henvisningslinjer"
   },
   "tr": {
    "Modify": "Düzenle",
+   "Blocks & Symbols": "Bloklar ve semboller",
+   "Fills & Regions": "Dolgular ve bölgeler",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, izleme ve parçalar",
+   "Text, Tables & GD&T": "Metin, tablolar ve GD&T",
+   "Styles & QA": "Stiller ve denetim",
    "Join points": "Noktaları birleştir",
    "Horizontal": "Yatay",
    "Vertical": "Dikey",
@@ -592,10 +651,16 @@
    "Save (.dwg)": "Kaydet (.dwg)",
    "Save All": "Tümünü kaydet",
    "GRID": "IZGARA",
-   "SNAP": "KENETLE"
+   "SNAP": "KENETLE",
+   "Text & Leaders": "Metin ve kılavuz çizgiler"
   },
   "zh": {
    "Modify": "修改",
+   "Blocks & Symbols": "块和符号",
+   "Fills & Regions": "填充和面域",
+   "Xref, PDF/AI, Trace & Parts": "外部参照、PDF/AI、描摹和零件",
+   "Text, Tables & GD&T": "文字、表格和 GD&T",
+   "Styles & QA": "样式和检查",
    "Join points": "重合（连接点）",
    "Horizontal": "水平",
    "Vertical": "竖直",
@@ -650,7 +715,8 @@
    "SNAP": "捕捉",
    "ORTHO": "正交",
    "POLAR 45°": "极轴 45°",
-   "LWT": "线宽"
+   "LWT": "线宽",
+   "Text & Leaders": "文字和引线"
   }
  },
  "places": [

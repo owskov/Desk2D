@@ -193,6 +193,7 @@
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -321,7 +322,7 @@
         "UNION voegt vormen samen, INTERSECT behoudt alleen de overlap. Start de opdracht, klik de vormen aan (of selecteer vooraf) en druk op Enter.",
         "SUBTRACT snijdt gaten uit: klik eerst op de basisvorm, daarna op de gaten en druk op Enter. Als de volgorde een leeg resultaat zou geven, keert Subtract terug naar de eerste stap zodat je opnieuw kunt kiezen.",
         "De knop Gereed geeft aan wat er met de gekozen vormen gebeurt. Schakel \"Originelen behouden\" in om het resultaat toe te voegen en die vormen voor deze bewerking te behouden. Elke nieuwe bewerking start met \"Originelen vervangen\".",
-        "SUPERHATCH (Invoegen › Fills & Regions › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
+        "SUPERHATCH (Invoegen › Vullingen & regio's › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
         "Kies Voeg (tussenruimte) of Hart-op-hart-afstand in tekeningeenheden, Raster / Halfsteensverband / ⅓-verband, rotatie en randafwerking: gesneden objecten (tegels), alleen hele objecten, of elk object waarvan het middelpunt binnen ligt (planten). Ctrl+klik op meerdere objecten om ze te mengen.",
         "Klik binnen gebieden in de tekening: gaten en eilanden blijven vrij, het voorbeeld toont eerst het resultaat en de opdrachtregel geeft de telling (heel + gesneden) en oppervlakte — gebruik \"Materiaallijst kopiëren\" in het dialoogvenster voor een spreadsheet.",
         "GRADIENT gebruikt dezelfde gebiedsdetectie als HATCH: de stippellijn toont wat gevuld wordt, gaten blijven open en de vulling volgt de begrenzing wanneer de vorm wordt aangepast. Kleuren en hoek stel je in op het tabblad Kleurverloop van de instellingen voor Arcering & Kleurverloop.",
@@ -659,7 +660,7 @@
       "steps": [
         "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
         "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
-        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren.",
+        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren. Bij een vaste schaal waarschuwt het venster als de tekening buiten het blad of onder het titelblok zou vallen, en lost het met één klik op: blad draaien, groter blad of kleinere schaal. Elk genoemd punt van de controle vóór export opent de controle bij dat punt; ‹ Terug naar het PDF-venster keert terug met je keuzes bewaard.",
         "Gebruik PUBLISH om meerdere lay-outs samen te exporteren, of ETRANSMIT om DWG, DXF, F2D, rasteronderleggers en een manifest in één ZIP-archief te bundelen."
       ]
     },
@@ -763,7 +764,7 @@
         "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster schat op basis van de namen welke tekening ouder is (pas dit zo nodig aan). Rood = verwijderd, groen = toegevoegd, blauw = verplaatst, geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over).",
         "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt.",
         "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps.",
-        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan).",
+        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan). Geopend vanuit het PDF-venster noemt de controle het punt om na te kijken en biedt ‹ Terug naar het PDF-venster met je keuzes bewaard.",
         "Beeld › Revisielaag: een rode opmerkingenlaag boven op de tekening; de tekening zelf verandert nooit. Extra › Delen voor controle slaat een offline HTML-pagina op voor je klant; het door hen opgeslagen .json-bestand komt via Opmerkingen importeren terug als een nieuwe (inactieve) beoordelingslaag."
       ]
     },
@@ -836,7 +837,7 @@
       ],
       "tips": [
         "Opent een bestand toch in een ander programma, dan wil Windows dat je de wijziging bevestigt: klik op Windows-instellingen openen, kies Desk2D voor dat bestandstype en klik op Standaard instellen.",
-        "Anonieme updatestatistieken (besturingssysteem, versie, land — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
+        "Anonieme updatestatistieken (besturingssysteem, versie, land, regio en tijdzone — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
         "Installatieversie: om een bestandstype terug te zetten vink je het uit en klik je op Wijzigingen toepassen: het keert terug naar het vorige programma. Heb je Desk2D ervoor gekozen in Windows-instellingen, wijzig het dan daar (Standaard-apps → Een standaard instellen voor een bestandstype)."
       ]
     },
@@ -881,7 +882,7 @@
     },
     "sketch-dimensions": {
       "title": "Schetsmaten: grof tekenen, daarna maatvoeren (SKETCHDIM)",
-      "summary": "Teken een grove omtrek, klik op een zijde, plaats de maat en typ de lengte: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
+      "summary": "Teken een grove omtrek, klik op een zijde, een cirkel, een boog of twee lijnen, plaats de maat en typ de waarde: de maat stuurt de geometrie. Gestuurde maten staan tussen haakjes.",
       "keywords": [
         "schets",
         "schetsmaat",
@@ -889,21 +890,28 @@
         "sturend",
         "gestuurd",
         "maat",
+        "maatvoering",
         "inventor",
         "parametrisch",
         "lengte",
+        "straal",
+        "diameter",
+        "hoek",
         "referentie"
       ],
       "steps": [
         "Zet Voorvertoning / Experimentele functies tonen aan in Instellingen, open het tabblad Parametrisch en klik op Schetsmaat (of typ SKETCHDIM).",
-        "Teken de vorm eerst grof met LINE, PLINE of RECTANG. De maten hoeven nog niet te kloppen.",
-        "Klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
-        "Typ de lengte in het vak in de maat en druk op Enter: de geometrie verandert meteen. Enter zonder nieuwe waarde behoudt de huidige lengte. Esc annuleert de maat waarmee u bezig bent.",
-        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan.",
-        "Als andere regels een lengte al vastleggen, wordt de maat gestuurd: hij staat tussen haakjes en toont alleen de lengte. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
+        "Teken de vorm eerst grof met LINE, PLINE, RECTANG, CIRCLE of ARC. De maten hoeven nog niet te kloppen.",
+        "Lengte: klik op een lijn of een rechte polylijnzijde. Een maat volgt de cursor: klik waar de maatlijn moet komen (OSNAP werkt). Uitgelijnd, Horizontaal en Verticaal op de opdrachtregel wisselen wat er wordt gemeten.",
+        "Straal of diameter: klik op een cirkel, een boog of een gebogen polylijnsegment. Klik waar de maat moet komen. Straal en Diameter op de opdrachtregel wisselen tussen R en Ø.",
+        "Hoek: klik op een lijn en daarna op een tweede lijn of rechte zijde die niet parallel is. Beweeg de muis in de gewenste hoek (de maat laat zien welke) en klik om hem te plaatsen.",
+        "Typ de waarde in het vak in de maat en druk op Enter: de geometrie verandert meteen. Zowel 12,5 als 12.5 werkt. Enter zonder nieuwe waarde behoudt de huidige waarde. Esc in het vak gaat terug zodat u op een ander object kunt klikken; nog een keer Esc stopt het gereedschap.",
+        "Als andere maten of regels in de weg zitten, noemt het vak ze in gewone woorden en omlijnt ze rood in de tekening. Wijzig of verwijder die eerst, of klik op Als gestuurde maat om de nieuwe maat tussen haakjes te houden.",
+        "Dubbelklik later op een maat om een nieuwe waarde te typen. Ctrl+Z maakt telkens één maat of één wijziging ongedaan. Selecteer een maat en druk op Delete om hem samen met zijn regel te verwijderen."
       ],
       "tips": [
-        "Selecteer één lijn voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer één polylijn om alleen de zijden daarvan te kunnen kiezen.",
+        "Selecteer één lijn, cirkel of boog voordat u op Schetsmaat klikt om direct de maat ervan te plaatsen. Selecteer twee lijnen om de hoek ertussen te maatvoeren. Selecteer één polylijn om alleen de zijden en bogen daarvan te kunnen kiezen.",
+        "Een straal op een gebogen polylijnsegment behoudt de welving van het segment: de twee eindpunten verschuiven zodat de boog de nieuwe straal krijgt.",
         "DWG- en DXF-bestanden krijgen de berekende geometrie en de maten als gewone maatvoering. De sturende regels worden in .f2d opgeslagen."
       ]
     },
@@ -1789,7 +1797,7 @@
     "dims": {
       "categoryLabel": "Lagen, blokken & annotatie",
       "title": "Een tekening van maatvoering voorzien",
-      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, koppel ze strak door met DIMCONTINUE en bemeten afgeronde hoeken met DIMRADIUS.",
+      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, keten ze netjes aan elkaar met DIMCONTINUE en geef afgeronde hoeken een maat met DIMRADIUS.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "maatvoering",
@@ -1910,7 +1918,7 @@
     "export": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Een tekening verzenden als DWG, DXF of SVG",
-      "summary": "Exporteer je voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
+      "summary": "Exporteer uw voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "exporteren",
@@ -2075,7 +2083,7 @@
     },
     "select": {
       "categoryLabel": "Tekenen & bewerken",
-      "title": "Vind en isoleer precies wat je nodig hebt",
+      "title": "Vind en isoleer precies wat u nodig hebt",
       "summary": "Kies alleen de gewenste objecten met QSELECT, verberg al het overige met ISOLATEOBJECTS en herstel de volledige tekening met UNISOLATEOBJECTS.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
@@ -2215,7 +2223,7 @@
     },
     "engrave": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "Onderdeelnummers uit bestandsnamen in batch graveren op DXF-onderdelen",
+      "title": "Onderdeelnamen uit bestandsnamen in batch graveren op DXF-onderdelen",
       "summary": "Verwijder order- en jaarvoorvoegsels uit DXF-bestandsnamen met trimregels, controleer de automatisch passend gemaakte enkellijnstekst met de voor/na-schuif op volledig scherm, pas de hoogte per onderdeel aan en exporteer elke DXF met een ENGRAVE-laag via ENGRAVETEXT.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
@@ -2313,7 +2321,7 @@
     "regions": {
       "categoryLabel": "Precisie & tekenen",
       "title": "2D-Booleans, SuperHatch & Overgang",
-      "summary": "Combineer vormen en snijd uitsparingen met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
+      "summary": "Combineer vormen en trek ze van elkaar af met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "regio's",
@@ -2333,7 +2341,7 @@
     "ailaser": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
-      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak lasergerede CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "ai",
@@ -2375,7 +2383,7 @@
     },
     "cam": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "CNC-hoekuitsparingen, kerf-offset, zaaglijst en G-code",
+      "title": "CNC-dogbones, kerf-offset, zaaglijst en G-code",
       "summary": "Voeg binnenhoek-uitsparingen toe met DOGBONE, geef contouren een kerf-offset met KERFCOMP, genereer een paneel-CUTLIST en exporteer 2D GRBL G-code met houdbruggen via GCODEOUT.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
@@ -2419,7 +2427,7 @@
     },
     "laserclean": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
+      "title": "DXF-bestanden van klanten opschonen voor lasersnijden (batch)",
       "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [

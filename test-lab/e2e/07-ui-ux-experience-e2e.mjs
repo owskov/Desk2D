@@ -2382,11 +2382,47 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           });
           await page.reload({ waitUntil: 'load' });
           await waitForDesk2dReady(page, { requireTestHooks: true });
+          const panel = page.locator('[data-testid="academy-panel"]');
+          // Wait until the app has finished starting before the Esc below. With no key or click in its first 350 ms
+          // the app opens Quick setup over the panel, and an Esc then closes Quick setup (the top dialog), not the
+          // panel. A fast PC sent the Esc inside those 350 ms; a busy one did not, and ACADEMY (a toggle) then turned
+          // the mode OFF. On this new profile Quick setup always opens: it is the sign that start-up is over. Close it
+          // with Skip, not Esc: in the first frame after it appears its own Esc listener is not attached yet, and an
+          // Esc would also reach the panel. If Quick setup does not open, carry on.
+          const quickSetup = page.locator('#quick-setup');
+          if (await quickSetup.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false)) {
+            await quickSetup.getByRole('button', { name: 'Skip', exact: true }).click();
+            await quickSetup.waitFor({ state: 'detached', timeout: 5000 });
+          }
+          await panel.waitFor({ state: 'visible', timeout: 15000 });
+          if (await page.getByTestId('academy-expand').count()) {
+            failures.push(`${theme}: the panel opened folded, so the Esc below cannot be judged`);
+            continue;
+          }
           await page.keyboard.press('Escape');
+          // The Esc, with nothing to cancel, must take the open panel out of the way. Either it closes the panel and
+          // turns Academy Mode off (User Test R2-S2: ✕, Esc and View → Academy share one state), or it folds the panel
+          // to its strip and keeps the mode on (F-061 User Test R1-2). An Esc that leaves the open panel as it was fails.
+          const strayEsc = await page
+            .waitForFunction(() => {
+              const mode = localStorage.getItem('desk2d_academy_mode_v1');
+              if (!document.querySelector('[data-testid="academy-panel"]')) return mode === '0' && 'closed';
+              return mode === '1' && Boolean(document.querySelector('[data-testid="academy-expand"]')) && 'folded';
+            }, null, { timeout: 5000 })
+            .then((handle) => handle.jsonValue(), () => null);
+          if (!strayEsc) {
+            const seen = await page.evaluate(() => ({
+              panel: document.querySelectorAll('[data-testid="academy-panel"]').length,
+              folded: Boolean(document.querySelector('[data-testid="academy-expand"]')),
+              mode: localStorage.getItem('desk2d_academy_mode_v1'),
+            }));
+            failures.push(`${theme}: Esc with nothing to cancel neither closed the panel (mode off) nor folded it (mode on): ${JSON.stringify(seen)}`);
+            // Reopening below would only time out; the failure above is the finding.
+            continue;
+          }
           if (theme === 'light') {
             await page.locator('.cad-topbar-right .qat-btn', { hasText: /Light|Dark/ }).first().click();
           }
-          const panel = page.locator('[data-testid="academy-panel"]');
           const runAudit = (label, probes) => page.evaluate(({ label, probes }) => {
             const parse = (str) => {
               const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(str || '');
@@ -2440,12 +2476,10 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             return out;
           }, { label, probes });
 
-          // The Esc above, with nothing to cancel, closed the panel and turned Academy Mode off (User Test R2-S2:
-          // ✕, Esc and View → Academy share one state). Typing ACADEMY turns it on again.
-          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc with nothing to cancel did not close the panel`);
-          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
-          await submitCli(page, 'ACADEMY');
-          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          // Open the panel again: after a close, ACADEMY turns the mode back on; after a fold, the strip opens it.
+          if (strayEsc === 'closed') await submitCli(page, 'ACADEMY');
+          else await page.getByTestId('academy-expand').click();
+          await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 });
           // A command without a guide of its own: the docked panel shows its neutral note.
           await submitCli(page, 'ID');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
@@ -2470,8 +2504,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           if (ring.id !== 'academy-close') failures.push(`${theme}: Tab from fold did not reach close (${ring.id})`);
           if (!ring.outline && !ring.shadow) failures.push(`${theme}: no visible keyboard focus ring on the close button`);
           await page.keyboard.press('Escape');
-          await page.waitForTimeout(100);
-          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc in the panel did not close it`);
+          // Wait for the close instead of a fixed 100 ms, which a busy PC can overrun; it still fails if Esc does not close.
+          const escInPanelClosed = await panel.waitFor({ state: 'detached', timeout: 5000 }).then(() => true, () => false);
+          if (!escInPanelClosed) failures.push(`${theme}: Esc in the panel did not close it`);
           const after = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
           if (after !== 'cli-input') failures.push(`${theme}: focus after Esc is ${after}, expected the command line`);
           const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
@@ -2479,6 +2514,13 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
 
           // Folded tab: one labelled button with aria-expanded=false. Esc closed the panel and turned the mode off.
           await page.keyboard.press('Escape');
+          const modeOffAgain = await page
+            .waitForFunction(() => localStorage.getItem('desk2d_academy_mode_v1') === '0', null, { timeout: 5000 })
+            .then(() => true, () => false);
+          if (!modeOffAgain) {
+            failures.push(`${theme}: Esc in the panel did not turn Academy Mode off`);
+            continue;
+          }
           await submitCli(page, 'ACADEMY');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-collapse').click();

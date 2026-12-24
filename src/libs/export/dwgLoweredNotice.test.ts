@@ -197,7 +197,7 @@ describe('the way on after a lowered DWG save', () => {
     expect(q.message).toBe('2 viewports on the sheets are kept only for Desk2D. Other CAD programs show those sheets without them.');
     expect(dwgLossQuestion([kept.replace('2 layout', '1 layout') + '; 3 layout viewport(s) were too large to store and are not in the file.'], 'en')!.message)
       .toBe('1 viewport on the sheets is kept only for Desk2D. Other CAD programs show the sheet without it. 3 viewports on the sheets are too large for the DWG file and are left out.');
-    expect(dwgLossQuestion([kept], 'da')!.message).toContain('2 visningsfelter på arkene gemmes kun til Desk2D.');
+    expect(dwgLossQuestion([kept], 'da')!.message).toContain('2 visningsvinduer på arkene gemmes kun til Desk2D.');
     for (const lang of ['de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const) {
       expect(dwgLossQuestion([kept], lang)!.message).toContain('2');
       expect(dwgLossQuestion([kept], lang)!.message).not.toMatch(/dwgAsk|viewport\(s\)/);

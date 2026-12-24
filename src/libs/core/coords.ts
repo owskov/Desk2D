@@ -133,6 +133,61 @@ export function parseNumberExpr(raw: string): number | null {
 }
 
 /**
+ * How a comma typed by a person on the command line or in the dynamic input field is read (#252).
+ * - `separator`: x,y as in AutoCAD (also the behaviour when nothing is set, and always for scripts, LISP and AI).
+ * - `decimal`: 12,5 is the number 12.5; a point is written 10,5;20 (semicolon between x and y).
+ * Only `withTypedCommaMode` sets it, around one synchronous call for typed input, so automation never sees it.
+ */
+export type TypedCommaMode = 'separator' | 'decimal';
+
+/** What `parseCadInput` did with comma text while a typed comma mode was active. */
+export type CommaReading =
+  | { raw: string; as: 'point'; point: Point2D; ambiguous: boolean }
+  | { raw: string; as: 'number'; value: number }
+  | { raw: string; as: 'rejected' };
+
+let typedCommaMode: TypedCommaMode | null = null;
+let commaReadings: CommaReading[] = [];
+
+/** True for text that is both a valid x,y point and a number with a decimal comma: "12,5", "-2,5", "1,250". */
+export function isAmbiguousCommaNumber(raw: string): boolean {
+  return /^[-+]?\d+,\d+$/.test(raw.trim());
+}
+
+/**
+ * Run `fn` (one synchronous engine call for text a person typed) with the given comma reading and collect what
+ * `parseCadInput` did with comma text. Nested or later calls without this wrapper keep the AutoCAD x,y reading.
+ */
+export function withTypedCommaMode<T>(mode: TypedCommaMode, fn: () => T): { result: T; readings: CommaReading[] } {
+  const prevMode = typedCommaMode;
+  const prevReadings = commaReadings;
+  typedCommaMode = mode;
+  commaReadings = [];
+  try {
+    const result = fn();
+    return { result, readings: commaReadings };
+  } finally {
+    typedCommaMode = prevMode;
+    commaReadings = prevReadings;
+  }
+}
+
+/** Run scripts, LISP and AI tool calls with the AutoCAD x,y reading, even when started from typed input. */
+export function withScriptCommaReading<T>(fn: () => T): T {
+  const prevMode = typedCommaMode;
+  typedCommaMode = null;
+  try {
+    return fn();
+  } finally {
+    typedCommaMode = prevMode;
+  }
+}
+
+function noteCommaReading(r: CommaReading) {
+  if (!commaReadings.some((x) => x.raw === r.raw && x.as === r.as)) commaReadings.push(r);
+}
+
+/**
  * Parse authentic AutoCAD CLI coordinate / distance / keyword input:
  * - "100,50" -> absolute point (100, 50)
  * - "#100,50" -> absolute point (100, 50)
@@ -206,28 +261,39 @@ export function parseCadInput(
     }
   }
 
+  // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
+  // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
+  if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
+    const n = !isRelative && !isAbsoluteForced ? parseNumberExpr(s) : null;
+    if (n !== null) {
+      noteCommaReading({ raw: s, as: 'number', value: n });
+      return { kind: 'number', value: n };
+    }
+    if (/^[-+\d.,\s]+$/.test(body)) {
+      noteCommaReading({ raw: s, as: 'rejected' });
+      return { kind: 'keyword', keyword: s.toUpperCase() };
+    }
+  }
+
   // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
   if (body.includes(',')) {
     const parts = body.split(',');
-    if (parts.length >= 2) {
+    // x,y or x,y,z (z ignored in 2D). Four or more parts are no coordinate: "20,5,3,25" typed with decimal commas
+    // must not quietly become the point (20, 5) (gns-tegn-01).
+    if (parts.length === 2 || parts.length === 3) {
       const x = parseNumberExpr(parts[0]);
       const y = parseNumberExpr(parts[1]);
       if (x !== null && y !== null) {
+        let point: Point2D;
         if (isRelative && basePoint) {
           const c = Math.cos(ucsRot);
           const sn = Math.sin(ucsRot);
-          return {
-            kind: 'point',
-            point: {
-              x: origin.x + x * c - y * sn,
-              y: origin.y + x * sn + y * c,
-            },
-          };
+          point = { x: origin.x + x * c - y * sn, y: origin.y + x * sn + y * c };
+        } else {
+          point = isAbsoluteForced ? { x, y } : ucsLocalToWorld({ x, y }, ucs);
         }
-        return {
-          kind: 'point',
-          point: isAbsoluteForced ? { x, y } : ucsLocalToWorld({ x, y }, ucs),
-        };
+        if (typedCommaMode) noteCommaReading({ raw: s, as: 'point', point, ambiguous: isAmbiguousCommaNumber(s) });
+        return { kind: 'point', point };
       }
     }
   }

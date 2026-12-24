@@ -183,6 +183,7 @@
         "Coordinate relative: anteponi @ (ad esempio @50,25) per misurare dal punto precedente.",
         "Coordinate polari: digita @distanza<angolo in gradi in senso antiorario (ad esempio @120<45).",
         "Immissione diretta della distanza: orienta il cursore lungo una guida Orto o Polare, digita un singolo valore (ad esempio 250) e premi Invio.",
+        "Virgola nella riga di comando: per impostazione predefinita la virgola separa x e y, quindi 12,5 è il punto x=12, y=5 (digita 12.5 per un numero). In Impostazioni puoi scegliere Separatore decimale (12,5): allora 12,5 è un numero e un punto si digita 10,5;20. La prima volta che digiti 12,5 dove è atteso un numero, Desk2D lo chiede. @ e < funzionano in entrambi i casi; script, LISP e comandi IA leggono sempre la virgola come x,y.",
         "Usa UCS per spostare o ruotare l'origine del sistema di coordinate per ali inclinate o sottoassiemi ruotati; fai clic sul pulsante UCS nella Barra di stato per ripristinare WCS."
       ],
       "tips": [
@@ -295,7 +296,7 @@
         "UNION combina più forme, INTERSECT mantiene solo la loro sovrapposizione. Avvia il comando e fai clic sulle forme (oppure selezionale prima), quindi premi Invio.",
         "SUBTRACT ritaglia fori: fai clic prima sulla forma base, poi sui fori e premi Invio. Se l'ordine producesse un risultato vuoto, Subtract torna al primo passaggio per consentirti di selezionare di nuovo.",
         "Il pulsante Fine indica cosa accade alle forme selezionate. Attiva \"Mantieni originali\" per aggiungere il risultato conservando le forme sorgente per questa operazione. Ogni nuova operazione inizia con \"Sostituisci originali\".",
-        "SUPERHATCH (Inserisci › Fills & Regions › SuperHatch) riempie un'area con elementi: blocchi del disegno, simboli della libreria o geometria personale (La tua geometria › Seleziona oggetti sull'area grafica — viene creato un blocco automaticamente).",
+        "SUPERHATCH (Inserisci › Riempimenti e regioni › SuperHatch) riempie un'area con elementi: blocchi del disegno, simboli della libreria o geometria personale (La tua geometria › Seleziona oggetti sull'area grafica — viene creato un blocco automaticamente).",
         "Scegli Fuga (spazio tra gli elementi) o Passo interasse in unità di disegno, posa a Griglia / A correre / A ⅓, rotazione e comportamento lungo il bordo: elementi tagliati (piastrelle), solo elementi interi oppure tutti gli elementi con centro interno (piante). Usa Ctrl+clic su più elementi per mescolarli.",
         "Fai clic all'interno delle aree nel disegno: fori e isole restano vuoti, l'anteprima mostra subito il risultato e la riga di comando elenca il conteggio (interi + tagliati) e l'area; usa \"Copia lista materiali\" nella finestra di dialogo per un foglio di calcolo.",
         "GRADIENT usa lo stesso rilevamento aree di HATCH: il contorno tratteggiato mostra l'area da riempire, i fori vengono preservati e il riempimento segue il contorno quando la forma viene modificata. Colori e angolo si trovano nella scheda Sfumatura delle impostazioni Tratteggio e sfumatura.",
@@ -601,7 +602,7 @@
       "steps": [
         "Passa da Modello a una scheda Layout (es. Layout1 / Layout2) nella Barra di stato in basso per visualizzare l'anteprima del foglio con squadratura e cartiglio.",
         "Usa LAYOUT e MVIEW per configurare formato carta (A4–A0, ANSI/Arch), orientamento, scala (1:1, 1:50, 1:100, Adatta), stile di stampa monocromatico e più finestre di layout in scala.",
-        "Premi Ctrl+P o esegui PLOT per esportare un PDF vettoriale nitido e ricercabile direttamente dal browser o dall'app desktop.",
+        "Premi Ctrl+P o esegui PLOT per esportare un PDF vettoriale nitido e ricercabile direttamente dal browser o dall'app desktop. Con una scala fissa la finestra avvisa se il disegno uscirebbe dal foglio o finirebbe sotto il cartiglio e lo corregge con un clic: ruota il foglio, foglio più grande o scala più piccola. Ogni voce del controllo pre-esportazione che nomina apre il controllo su quella voce; ‹ Torna alla finestra PDF ritorna con le scelte invariate.",
         "Usa PUBLISH per esportare più layout insieme, oppure ETRANSMIT per raccogliere DWG, DXF, F2D, sottoposti raster e manifesto in un unico archivio ZIP."
       ]
     },
@@ -701,7 +702,7 @@
         "Strumenti › Confronto DWG: apri entrambe le revisioni e fai clic su Confronta; la finestra deduce quale disegno è il più vecchio dai nomi (modificalo se necessario). Rosso = rimosso, verde = aggiunto, blu = spostato, conteggiati dal disegno più vecchio a quello più recente. La scheda dei risultati resta accanto al disegno con filtri, Esporta CSV e \"Copia oggetti aggiunti\" (salta i duplicati e le linee di lunghezza zero).",
         "Strumenti › Conteggio: conta l'intero disegno o la selezione, segnala i blocchi sovrapposti uno sull'altro (\"Seleziona le copie extra\" poi Canc) e posiziona una tabella di conteggio dove fai clic.",
         "Strumenti › Distinta parti (BOM): una riga per blocco con Qtà e una colonna per attributo (es. codice articolo). Scegli righe, tipi di blocco e colonne, quindi Scarica CSV (usa \";\" per Excel europeo) oppure posiziona la tabella sull'area grafica con anteprima fantasma e snap ad oggetto.",
-        "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla).",
+        "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla). Aperto dalla finestra PDF, indica la voce da controllare e offre ‹ Torna alla finestra PDF con le scelte invariate.",
         "Vista › Traccia di revisione: un layer di commenti rosso sopra il disegno; il disegno originale non viene mai modificato. Strumenti › Condividi per revisione salva una pagina HTML offline per il cliente; il suo file .json salvato viene reimportato con Importa revisioni come nuovo layer di revisione (inattivo)."
       ]
     },
@@ -773,7 +774,7 @@
       ],
       "tips": [
         "Se un file continua ad aprirsi in un altro programma, Windows richiede la tua conferma: fai clic su Apri Impostazioni Windows, scegli Desk2D per quel tipo di file e poi Imposta predefinito.",
-        "Le statistiche anonime sugli aggiornamenti (sistema operativo, versione, paese — mai disegni né IP) sono una casella separata e facoltativa; gli aggiornamenti automatici funzionano anche senza.",
+        "Le statistiche anonime sugli aggiornamenti (sistema operativo, versione, paese, regione e fuso orario — mai disegni né indirizzo IP) sono una casella separata e facoltativa; gli aggiornamenti automatici funzionano anche senza.",
         "Versione con installer: per ripristinare un tipo di file, deselezionalo e fai clic su Applica modifiche: tornerà al programma usato in precedenza. Se hai scelto Desk2D nelle Impostazioni di Windows, modificalo direttamente lì (App predefinite -> Imposta un'app predefinita per un tipo di file)."
       ]
     },
@@ -817,7 +818,7 @@
     },
     "sketch-dimensions": {
       "title": "Quote di schizzo: disegna a grandi linee, poi quota (SKETCHDIM)",
-      "summary": "Disegna un contorno approssimativo, fai clic su un lato, posiziona la quota e digita la lunghezza: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
+      "summary": "Disegna un contorno approssimativo, poi fai clic su un lato, un cerchio, un arco o due linee, posiziona la quota e digita il valore: la quota comanda la geometria. Le quote condotte sono mostrate tra parentesi.",
       "keywords": [
         "schizzo",
         "quota di schizzo",
@@ -828,18 +829,24 @@
         "inventor",
         "parametrico",
         "lunghezza",
+        "raggio",
+        "diametro",
+        "angolo",
         "riferimento"
       ],
       "steps": [
         "Attiva Mostra funzioni in anteprima / sperimentali nelle Impostazioni, apri la scheda Parametrico e fai clic su Quota schizzo (oppure digita SKETCHDIM).",
-        "Disegna prima la forma a grandi linee con LINE, PLINE o RECTANG. Le misure non devono essere esatte.",
-        "Fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
-        "Digita la lunghezza nella casella della quota e premi Invio: la geometria cambia subito. Invio senza un nuovo valore mantiene la lunghezza attuale. Esc annulla la quota in corso.",
-        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta.",
-        "Quando altre regole fissano già una lunghezza, la quota è condotta: è mostrata tra parentesi e riporta solo la lunghezza. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
+        "Disegna prima la forma a grandi linee con LINE, PLINE, RECTANG, CIRCLE o ARC. Le misure non devono essere esatte.",
+        "Lunghezza: fai clic su una linea o su un lato rettilineo di polilinea. Una quota segue il cursore: fai clic dove va la linea di quota (OSNAP funziona). Allineata, Orizzontale e Verticale nella riga di comando cambiano ciò che viene misurato.",
+        "Raggio o diametro: fai clic su un cerchio, un arco o un tratto curvo di polilinea. Fai clic dove va la quota. Raggio e Diametro nella riga di comando passano da R a Ø.",
+        "Angolo: fai clic su una linea, poi su una seconda linea o un lato rettilineo non parallelo. Sposta il mouse nell’angolo che vuoi (la quota mostra quale) e fai clic per posizionarla.",
+        "Digita il valore nella casella della quota e premi Invio: la geometria cambia subito. Funzionano sia 12,5 sia 12.5. Invio senza un nuovo valore mantiene il valore attuale. Esc nella casella torna indietro per poter fare clic su un altro oggetto; un secondo Esc termina lo strumento.",
+        "Se altre quote o regole sono di ostacolo, la casella le nomina con parole semplici e le segna in rosso nel disegno. Modifica o elimina prima quella, oppure fai clic su Aggiungi come condotta per mantenere la nuova quota tra parentesi.",
+        "In seguito fai doppio clic su una quota per digitare un nuovo valore. Ctrl+Z annulla una quota o una modifica alla volta. Seleziona una quota e premi Canc per rimuoverla insieme alla sua regola."
       ],
       "tips": [
-        "Seleziona una linea prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona una polilinea per poter scegliere solo i suoi lati.",
+        "Seleziona una linea, un cerchio o un arco prima di fare clic su Quota schizzo per passare subito al posizionamento della sua quota. Seleziona due linee per quotare l’angolo tra loro. Seleziona una polilinea per poter scegliere solo i suoi lati e archi.",
+        "Un raggio su un tratto curvo di polilinea mantiene la curvatura del tratto: i due estremi si spostano in modo che l’arco abbia il nuovo raggio.",
         "I file DWG e DXF ricevono la geometria calcolata e le quote come quote normali. Le regole di comando vengono salvate nel file .f2d."
       ]
     },
@@ -2105,8 +2112,8 @@
     },
     "poweredit": {
       "categoryLabel": "Disegno e modifica",
-      "title": "Ripulire un DXF fornitore con gli strumenti Power Edit",
-      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF ricevuto. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per asole di montaggio mancanti.",
+      "title": "Ripulire un DXF del fornitore con gli strumenti Modifica Pro",
+      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF del fornitore. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per un'asola di montaggio mancante.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "power edit",
@@ -2143,8 +2150,8 @@
     },
     "engrave": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Incidere in batch i codici pezzo dal nome file su parti DXF",
-      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di taglio, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
+      "title": "Incidere in batch i nomi dei pezzi dai nomi file delle parti DXF",
+      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di rimozione, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "incidi",
@@ -2201,7 +2208,7 @@
     },
     "compare": {
       "categoryLabel": "Layer, blocchi e annotazioni",
-      "title": "Confrontare revisioni ed estrarre distinta parti",
+      "title": "Confrontare revisioni ed estrarre la distinta parti",
       "summary": "Individua geometrie rimosse, aggiunte e spostate tra revisioni con DWGCOMPARE, conta i blocchi con COUNT ed esporta una distinta parti / BOM con DATAEXTRACTION.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2239,7 +2246,7 @@
     },
     "regions": {
       "categoryLabel": "Precisione e disegno tecnico",
-      "title": "Operazioni booleane 2D, SuperHatch e Blend",
+      "title": "Operazioni booleane 2D, SuperHatch e Raccordo curva",
       "summary": "Unisci e sottrai forme con REGION e SUBTRACT, conta le piastrelle di pavimentazione con SUPERHATCH, aggiungi sfumature con GRADIENT e raccorda percorsi curvi con BLEND.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2302,8 +2309,8 @@
     },
     "cam": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Scarichi d'angolo CNC, compensazione taglio, lista tagli e G-Code",
-      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una lista tagli pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
+      "title": "Scarichi d'angolo CNC, offset larghezza taglio, distinta di taglio e G-Code",
+      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una distinta di taglio dei pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "cam",
@@ -2344,7 +2351,7 @@
     },
     "laserclean": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Ripulire file DXF per il taglio laser (batch)",
+      "title": "Ripulire in batch i file DXF dei clienti per il taglio laser",
       "summary": "Rimuovi cartigli, quote, linee di piega e layer non di taglio su un intero lotto di disegni DXF/DWG con verifica prima/dopo tramite LASERCLEAN.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [

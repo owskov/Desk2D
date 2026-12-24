@@ -124,7 +124,7 @@ export function tryStartEngraveCommand(name: string, doc: CadDocument, selectedI
     dialogTab: sel.length > 0 ? 'selection' : undefined,
     logs: [
       sel.length > 0
-        ? `ENGRAVETEXT: Engrave studio opened for the ${sel.length} selected object(s) — add more files for a batch.`
+        ? `ENGRAVETEXT: Engrave studio opened for the ${sel.length} selected ${sel.length === 1 ? 'object' : 'objects'} — add more files for a batch.`
         : 'ENGRAVETEXT: Engrave studio opened for the open drawing — add files (or a folder) for a batch.',
     ],
   };

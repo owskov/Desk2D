@@ -234,7 +234,8 @@ function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
 }
 
 // The notes the DWG writer adds (drawingDwg.ts, r2000Writer.ts). Type names, counts and block names stay as written.
-const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted']);
+const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted',
+  'Multi-line attribute values saved on one line']);
 const one = (n: string, singular: string, plural: string) => (n === '1' ? singular : plural);
 
 /** One part of the layout viewport note ("2 layout viewport(s) are kept … (1 without …)", "1 layout viewport(s) were too large …"). */

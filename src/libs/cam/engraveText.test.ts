@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { aciToHex, createBlankDocument, layerColorAci, type CadDocument, type CadEntity, type TextEntity } from '@core/index';
 import { parseDxf, writeDxf } from '@dxf/index';
 import { sampleEllipticalArc } from '@geom/index';
+import { expectGrowth } from '../../test-support/growth';
 import { parseDxfWithStats } from '../dxf/parser';
 import {
   applyEngraveNameRules,
@@ -920,14 +921,23 @@ describe('engrave apply + DXF output', () => {
     expect(res.skippedTypes).toContain('REGION');
   });
 
-  it('plans a hard no-fit plate (400 holes) without a long freeze', () => {
-    const holes: Array<{ x: number; y: number; r: number }> = [];
-    for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) holes.push({ x: 15 + i * 30, y: 15 + j * 30, r: 14 });
-    const doc = plateDoc(rect(600, 600), holes);
-    const t0 = performance.now();
-    const plan = planEngraving(doc, { fileName: 'A-VERY-LONG-PART-NAME-THAT-WILL-NOT-FIT.dxf', index: 1 }, P());
-    expect(plan.fits).toBe(false);
-    expect(performance.now() - t0).toBeLessThan(4000);
+  it('plans a hard no-fit plate full of holes without a long freeze', () => {
+    // A square plate filled with a k x k grid of R14 holes on a 30 mm pitch: no room for the name anywhere.
+    const holePlate = (k: number) => {
+      const holes: Array<{ x: number; y: number; r: number }> = [];
+      for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) holes.push({ x: 15 + i * 30, y: 15 + j * 30, r: 14 });
+      return plateDoc(rect(30 * k, 30 * k), holes);
+    };
+    const name = { fileName: 'A-VERY-LONG-PART-NAME-THAT-WILL-NOT-FIT.dxf', index: 1 };
+    // Sizes are holes (3 x 3 and 6 x 6; the original plate had 20 x 20, which took 2-4 s on its own). The search may
+    // grow with plate area and holes, but not with their product.
+    expectGrowth({
+      label: 'no-fit engraving plan',
+      sizes: [9, 36],
+      prepare: (holes) => holePlate(Math.round(Math.sqrt(holes))),
+      measure: (doc) => planEngraving(doc, name, P()),
+      check: (plan) => expect(plan.fits).toBe(false),
+    });
   });
 
   it('does not treat a bolt-circle centre line or a hidden reference frame as a cut-out', () => {
