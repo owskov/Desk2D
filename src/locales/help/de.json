@@ -2188,9 +2188,9 @@
     },
     "engrave": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "DXF-Teile im Stapel gravieren: Namen kürzen, Stapeltext & Vollbild",
-      "summary": "Kürzen Sie lange Werkstatt-Dateinamen auf saubere Teilenummern, fügen Sie gemeinsamen Stapeltext hinzu, platzieren Sie Gravuren per Klick innerhalb oder außerhalb der Teile und prüfen Sie alles im Vollbild-Zoom mit ENGRAVETEXT.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "title": "Teilenummern aus Dateinamen auf DXF-Teile gravieren (Stapel)",
+      "summary": "Entfernen Sie Auftrags- und Jahrespräfixe mit Kürzungsregeln aus DXF-Dateinamen, prüfen Sie den automatisch eingepassten Einstrichtext im Vollbild-Vorher/Nachher-Regler, passen Sie die Höhe pro Teil an und exportieren Sie alle DXF-Dateien mit ENGRAVE-Layer über ENGRAVETEXT.",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "gravieren",
         "engravetext",
@@ -2307,8 +2307,8 @@
     "ailaser": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "Illustrator-Dateien (.ai) mit 1 Klick fürs Laserschneiden vorbereiten",
-      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER mit Lückenschluss, Schablonenstegen, Bogenanpassung und 5.000-%-Zoomvorschau.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "summary": "Importieren Sie Adobe-Illustrator-Dateien (.ai) mit AIIMPORT und erstellen Sie laserfertige CUT-, SCORE- und ENGRAVE-Ausgaben in AILASER: Mikrolücken schließen, Überlappungen beheben, 2-mm-Schablonenstege hinzufügen und Vorher/Nachher im Vollbild vergleichen.",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2396,7 +2396,7 @@
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
       "summary": "Entfernen Sie Schriftfelder, Bemaßungen, Biegelinien und Nicht-Schneidlayer aus einem ganzen Stapel von DXF/DWG-Zeichnungen mit Vorher/Nachher-Prüfung über LASERCLEAN.",
-      "langNote": "Ton + Untertitel in 9 Sprachen",
+      "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
         "laser",
         "laserclean",

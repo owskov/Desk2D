@@ -44,6 +44,8 @@ interface RibbonToolCtxValue {
   customAliases?: Record<string, string>;
   lispCommands?: Record<string, string>;
   onRunCommand: (cmd: string) => void;
+  /** A tool button with its own action (a dialog, an export) was clicked; `cmd` is the command it stands for. */
+  onToolButton?: (cmd: string) => void;
 }
 
 const RibbonToolContext = createContext<RibbonToolCtxValue>({
@@ -180,7 +182,7 @@ const ToolBtn: React.FC<{
   /** Shows the button as active while the panel it opens is open. */
   open?: boolean;
 }> = React.memo(({ cmd, label, ariaLabel, icon, large, onClick, title, describe, hintCmd, suppressHintOnClick, desc, annotateWord, open }) => {
-  const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand } = useContext(RibbonToolContext);
+  const { activeCommand, uiLang, customAliases, lispCommands, onRunCommand, onToolButton } = useContext(RibbonToolContext);
   const learningEnabled = useCommandLearningEnabled();
   const effectiveHintCmd = hintCmd === undefined ? cmd : hintCmd;
   const highlight = useRibbonButtonHighlight(effectiveHintCmd);
@@ -221,8 +223,10 @@ const ToolBtn: React.FC<{
             keepWhileActive: !onClick,
           });
         }
-        if (onClick) onClick();
-        else onRunCommand(cmd);
+        if (onClick) {
+          onToolButton?.(cmd); // Academy Mode shows the same film as for the typed command
+          onClick();
+        } else onRunCommand(cmd);
         // Pointer clicks on Ribbon tools return focus to the workspace so typing/Enter reach the CLI.
         if (e.detail > 0) e.currentTarget.blur();
       }}
@@ -358,6 +362,8 @@ interface RibbonProps {
   /** The QuickCalc tool panel is open. */
   quickCalcOpen?: boolean;
   onRunCommand: (cmd: string) => void;
+  /** A tool button with its own action (a dialog, an export) was clicked; `cmd` is the command it stands for. */
+  onToolButton?: (cmd: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   onNewBlank: (units?: CadUnit) => void;
@@ -650,8 +656,9 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       customAliases: props.customAliases ?? doc.customAliases,
       lispCommands: props.lispCommands,
       onRunCommand,
+      onToolButton: props.onToolButton,
     }),
-    [activeCommand, uiLang, localeRev, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand],
+    [activeCommand, uiLang, localeRev, props.customAliases, doc.customAliases, props.lispCommands, onRunCommand, props.onToolButton],
   );
   const toggleFileMenu = () => {
     setFileMenuOpen((prev) => {

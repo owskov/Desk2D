@@ -2102,9 +2102,9 @@
     },
     "engrave": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
-      "title": "Grabar piezas DXF por lotes: recortar nombres, texto de lote y pantalla completa",
-      "summary": "Recorta nombres largos de archivo de taller en códigos de pieza limpios, añade texto común de lote, haz clic para colocar el grabado dentro o fuera de las piezas y revisa a pantalla completa con ENGRAVETEXT.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "title": "Grabar en lote números de pieza desde el nombre de archivo en piezas DXF",
+      "summary": "Quita prefijos de trabajo y año de los nombres de archivo DXF con reglas de recorte, revisa el texto de un solo trazo ajustado automáticamente con el control antes/después a pantalla completa, ajusta la altura por pieza y exporta cada DXF con una capa ENGRAVE usando ENGRAVETEXT.",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "grabar",
         "grabado",
@@ -2222,8 +2222,8 @@
     "ailaser": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Prepara archivos de Illustrator (.ai) para corte láser en 1 clic",
-      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas listas para láser CUT, SCORE y ENGRAVE en AILASER con cierre de brechas, puentes de plantilla, ajuste de arcos y vista previa al 5000 %.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas CUT, SCORE y ENGRAVE listas para láser en AILASER: cierra microhuecos, corrige solapes, añade puentes de plantilla de 2 mm y compara antes/después a pantalla completa.",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2307,7 +2307,7 @@
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Limpiar archivos DXF para corte láser (por lotes)",
       "summary": "Elimina cajetines, cotas, líneas de plegado y capas sin corte en todo un lote de dibujos DXF/DWG con revisión de antes/después mediante LASERCLEAN.",
-      "langNote": "Audio + subtítulos en 9 idiomas",
+      "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "láser",
         "laserclean",
