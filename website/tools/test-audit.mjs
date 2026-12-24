@@ -793,6 +793,34 @@ try {
     fs.writeFileSync(cfgPath, origCfg);
   }
 
+  // What the app sends: the website texts about app statistics must name every count category that /api/track keeps.
+  // Commands (c) and how they are started (in) use the same words as the app's "What is shared?" (ProgressSettings.tsx).
+  {
+    const trackSrc = fs.readFileSync(path.join(SITE, 'functions', 'api', 'track.js'), 'utf8');
+    const cats = JSON.parse((trackSrc.match(/const USAGE_MAP_CATEGORIES = (\[[^\]]*\]);/) || [, '[]'])[1].replace(/'/g, '"'));
+    const appWords = {
+      en: 'commands and how they are started (Ribbon, command line, shortcut, menu or Help)',
+      da: 'kommandoer og hvordan de startes (bånd, kommandolinje, genvej, menu eller Hjælp)',
+    };
+    const appTextProblems = [];
+    if (!cats.includes('c') || !cats.includes('in')) appTextProblems.push(`track.js keeps ${cats.join(',')}: update this check and the texts`);
+    for (const lang of ['en', 'da']) {
+      const loc = JSON.parse(fs.readFileSync(path.join(SITE, 'content', 'locales', `${lang}.json`), 'utf8'));
+      const texts = {
+        'privacy panel': loc.s6.privacyApp.join(' '),
+        'AI/privacy FAQ': loc.s8.items.map((q) => q.a).join(' '),
+        'cookie policy summary': loc.cookiesPage.summaryItems.join(' '),
+      };
+      for (const [where, text] of Object.entries(texts)) if (!text.includes(appWords[lang])) appTextProblems.push(`${lang} ${where}`);
+    }
+    if (appTextProblems.length) {
+      console.log(`✖ website texts about app statistics miss commands/how they are started: ${appTextProblems.join('; ')}`);
+      ok = false;
+    } else {
+      console.log('✔ verified the website names every app usage count category that /api/track keeps (EN/DA, 3 places each)');
+    }
+  }
+
   // Behavioral unit tests for main.js (continuation safety guards + multi-word catalog search)
   {
     const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
