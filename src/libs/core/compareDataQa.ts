@@ -133,6 +133,9 @@ function plainAuditText(raw: string, doc: CadDocument): AuditIssue {
         : `${what} has too few points to be drawn.`;
   } else if (/^missing block (.*)$/i.test(reason)) {
     text = `${what} points to a block definition that does not exist.`;
+  } else if (/^layer (.*) is spelled (.*)$/i.test(reason)) {
+    const [, from, to] = /^layer (.*) is spelled (.*)$/i.exec(reason)!;
+    text = `${what} names layer "${from}" in another letter case — it is set to "${to}".`;
   } else if (/^missing layer (.*)$/i.test(reason)) {
     text = `${what} uses a layer that does not exist — it is moved to layer "0".`;
   } else if (/^non-finite /i.test(reason)) {
