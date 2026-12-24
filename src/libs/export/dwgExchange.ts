@@ -1,7 +1,6 @@
 import type { CadDocument } from '@core/index';
 import { writeDwgR2000WithReport, type DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { writeDxf, type DxfExportVersion } from '@dxf/writer';
-import { prepareVisibleOnlyDwgDoc } from './hiddenDwgSave';
 import { readDwgVersionMagic } from './templateIO';
 
 /**
@@ -42,15 +41,15 @@ export function exportDwgExchange(
   doc: CadDocument,
   options: { includeDxf?: boolean; dxfVersion?: DxfExportVersion } = {},
 ): DwgExchangeResult {
-  const safeDoc = prepareVisibleOnlyDwgDoc(doc);
-  const { bytes: dwgBytes, ...report } = writeDwgR2000WithReport(safeDoc);
+  // Hidden objects stay in both files, hidden (DXF 60).
+  const { bytes: dwgBytes, ...report } = writeDwgR2000WithReport(doc);
   const dwgVersion = readDwgVersionMagic(dwgBytes);
   const includeDxf = options.includeDxf ?? true;
   const dxfVersion: DxfExportVersion = options.dxfVersion ?? 'AC1015';
   return {
     dwgBytes,
     dwgVersion,
-    ...(includeDxf ? { dxfText: writeDxf(safeDoc, { version: dxfVersion }), dxfVersion } : {}),
+    ...(includeDxf ? { dxfText: writeDxf(doc, { version: dxfVersion }), dxfVersion } : {}),
     report,
   };
 }

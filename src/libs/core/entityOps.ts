@@ -6723,6 +6723,8 @@ export function joinEntities(
     start: Point2D;
     end: Point2D;
     template: CadEntity;
+    /** Lines merged into this one because they overlap it: consumed with it. */
+    alsoConsumes?: string[];
   }
 
   const reverseOpenVerts = (verts: readonly PolylineVertex[]): PolylineVertex[] => {
@@ -6738,16 +6740,25 @@ export function joinEntities(
     return out;
   };
 
+  // An edge drawn as two overlapping lines (0→120 and 80→200) or drawn twice must not make a path that runs back
+  // over itself: lines lying on top of each other join as one line, so an outline that meets is closed.
+  const overlapMerged = mergeOverlappingJoinLines(entities, tol);
+
   // Keep each open polyline as ONE atomic unit so JOIN never tears off one segment and deletes the rest!
   const units: ChainUnit[] = [];
   for (const e of entities) {
     if (e.type === 'line') {
+      const m = overlapMerged.get(e.id);
+      if (m === null) continue;
+      const p1 = m?.p1 ?? e.p1;
+      const p2 = m?.p2 ?? e.p2;
       units.push({
         sourceId: e.id,
-        verts: [{ x: e.p1.x, y: e.p1.y }, { x: e.p2.x, y: e.p2.y }],
-        start: e.p1,
-        end: e.p2,
+        verts: [{ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }],
+        start: p1,
+        end: p2,
         template: e,
+        alsoConsumes: m?.alsoConsumes,
       });
     } else if (e.type === 'arc') {
       const { start, end } = arcEndpoints(e);
@@ -6903,12 +6914,106 @@ export function joinEntities(
         vertices,
         closed,
       });
+      for (const u of ordered) for (const extra of u.alsoConsumes ?? []) sourceIds.add(extra);
       for (const sid of sourceIds) consumedIds.add(sid);
       consumedIdsByChain.push(sourceIds);
     }
   }
 
   return { joined, consumedIds, consumedIdsByChain };
+}
+
+/**
+ * JOIN helper: lines that lie on top of a collinear line (overlapping by more than `tol`, or identical) become one
+ * line. The map gives, per line id, the merged line (on the first line of a group, with the ids it absorbs) or
+ * null for a line absorbed by another. Lines that only touch end to end are not in the map.
+ */
+function mergeOverlappingJoinLines(
+  entities: readonly CadEntity[],
+  tol: number,
+): Map<string, { p1: Point2D; p2: Point2D; alsoConsumes: string[] } | null> {
+  type JoinLine = { id: string; order: number; p1: Point2D; p2: Point2D; s: number; t: number };
+  const out = new Map<string, { p1: Point2D; p2: Point2D; alsoConsumes: string[] } | null>();
+  const buckets = new Map<string, { ux: number; uy: number; lines: JoinLine[] }>();
+  const cell = Math.max(tol, 1e-9) * 100;
+  let order = 0;
+  for (const e of entities) {
+    order++;
+    if (e.type !== 'line') continue;
+    const dx = e.p2.x - e.p1.x;
+    const dy = e.p2.y - e.p1.y;
+    if (Math.hypot(dx, dy) <= tol) continue;
+    let theta = Math.atan2(dy, dx);
+    if (theta < 0) theta += Math.PI;
+    if (theta >= Math.PI - 1e-9) theta = 0;
+    const offset = -Math.sin(theta) * e.p1.x + Math.cos(theta) * e.p1.y;
+    const key = `${Math.round(theta * 1e4)}:${Math.round(offset / cell)}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { ux: Math.cos(theta), uy: Math.sin(theta), lines: [] };
+      buckets.set(key, bucket);
+    }
+    const a = e.p1.x * bucket.ux + e.p1.y * bucket.uy;
+    const b = e.p2.x * bucket.ux + e.p2.y * bucket.uy;
+    bucket.lines.push({ id: e.id, order, p1: e.p1, p2: e.p2, s: Math.min(a, b), t: Math.max(a, b) });
+  }
+  // Sweep each bucket by start along the line: only groups still reaching past the current start can overlap it,
+  // so a long touching chain keeps one open group and stays O(n log n).
+  type Group = { lines: JoinLine[]; base: Point2D; gx: number; gy: number; glen: number; lo: number; hi: number };
+  for (const bucket of buckets.values()) {
+    if (bucket.lines.length < 2) continue;
+    bucket.lines.sort((l, m) => l.s - m.s || l.order - m.order);
+    let open: Group[] = [];
+    const groups: Group[] = [];
+    for (const line of bucket.lines) {
+      open = open.filter((g) => g.hi > line.s + tol);
+      let into: Group | null = null;
+      for (const g of open) {
+        const off = (p: Point2D) => Math.abs(g.gx * (p.y - g.base.y) - g.gy * (p.x - g.base.x)) / g.glen;
+        if (off(line.p1) > tol || off(line.p2) > tol) continue;
+        if (Math.min(g.hi, line.t) - Math.max(g.lo, line.s) <= tol) continue;
+        into = g;
+        break;
+      }
+      if (into) {
+        into.lines.push(line);
+        into.lo = Math.min(into.lo, line.s);
+        into.hi = Math.max(into.hi, line.t);
+      } else {
+        const gx = line.p2.x - line.p1.x;
+        const gy = line.p2.y - line.p1.y;
+        const g: Group = { lines: [line], base: line.p1, gx, gy, glen: Math.hypot(gx, gy), lo: line.s, hi: line.t };
+        open.push(g);
+        groups.push(g);
+      }
+    }
+    for (const g of groups) {
+      if (g.lines.length < 2) continue;
+      const keep = g.lines.reduce((m, l) => (l.order < m.order ? l : m));
+      // Extend the kept line along its own direction to cover the whole group.
+      const ux = g.gx / g.glen;
+      const uy = g.gy / g.glen;
+      const along = (p: Point2D) => (p.x - g.base.x) * ux + (p.y - g.base.y) * uy;
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const l of g.lines) for (const p of [l.p1, l.p2]) {
+        const v = along(p);
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      const ends = [
+        { x: g.base.x + ux * lo, y: g.base.y + uy * lo },
+        { x: g.base.x + ux * hi, y: g.base.y + uy * hi },
+      ];
+      // Keep the kept line's own orientation.
+      const kDir = (keep.p2.x - keep.p1.x) * ux + (keep.p2.y - keep.p1.y) * uy;
+      const [p1, p2] = kDir >= 0 ? ends : [ends[1], ends[0]];
+      const others = g.lines.filter((l) => l !== keep).sort((l, m) => l.order - m.order);
+      out.set(keep.id, { p1, p2, alsoConsumes: others.map((l) => l.id) });
+      for (const l of others) out.set(l.id, null);
+    }
+  }
+  return out;
 }
 
 // ---------- INTERACTIVE AUTOCAD GRIPS ----------
