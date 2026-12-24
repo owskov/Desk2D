@@ -1,6 +1,6 @@
 import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
 import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
-import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, translateEntity } from './entityOps';
+import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { getLayerMap, isEntityVisible } from './colors';
 
@@ -115,18 +115,16 @@ function compareSignature(ent: CadEntity, doc: CadDocument, offLayers?: Readonly
       .map((c) => ({ ...c, layer: c.layer.toLowerCase(), visible: c.visible !== false, __resolvedColor: colorOf(c) }));
     // Attribute values are block DATA (item numbers in the parts list) even when the attribute is invisible
     // and draws nothing: compare the effective value of every attribute (an explicit value, also blank, wins).
-    const defs = Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName]?.attDefs ?? [] : [];
-    const own = ent.attributes ?? {};
-    const attValues = defs.map((a) => [a.tag.toUpperCase(), Object.prototype.hasOwnProperty.call(own, a.tag) ? own[a.tag] : a.defaultValue]);
-    const definedTags = new Set(defs.map((definition) => definition.tag));
-    const extraAttValues = Object.entries(own)
-      .filter(([tag]) => !definedTags.has(tag))
-      .map(([tag, value]) => [tag.toUpperCase(), value])
+    const slots = insertAttributeSlots(ent, Object.prototype.hasOwnProperty.call(doc.blocks, ent.blockName) ? doc.blocks[ent.blockName] : undefined);
+    const attValues = slots.filter((s) => !s.extra).map((s) => [s.key.toUpperCase(), s.value]);
+    const extraAttValues = slots
+      .filter((s) => s.extra)
+      .map((s) => [s.key.toUpperCase(), s.value])
       .sort(([tagA, valueA], [tagB, valueB]) => tagA.localeCompare(tagB) || valueA.localeCompare(valueB));
     // DXFOUT writes effective ATTRIB geometry even if the insert had no overrides.
     // The resolved text already includes that geometry and any actual visual overrides.
     return {
-      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined,
+      ...ent, layer, visible: ent.visible !== false, attributes: undefined, attributeOverrides: undefined, attributeTags: undefined, exactAttributes: undefined,
       __resolvedColor: colorOf(ent), __resolvedChildren: children, __attValues: attValues, __extraAttValues: extraAttValues,
     };
   }
