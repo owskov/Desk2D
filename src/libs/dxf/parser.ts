@@ -1,5 +1,6 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
@@ -1296,6 +1297,48 @@ function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[];
     }
   }
   return { tag, reals, strings };
+}
+
+/** Wire and pipe connections (FR-044) found on model-space objects, restored once the whole file is read. */
+const dxfWireMeta = new WeakMap<CadEntity, WireNetXdata>();
+const dxfWireLabelMeta = new WeakMap<CadEntity, string>();
+
+function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+  const x = desk2dXdata(pairs);
+  if (x?.tag === WIRE_NET_XDATA_TAG && ent.type === 'polyline') {
+    const meta = parseWireNetXdata(x.strings);
+    if (meta) dxfWireMeta.set(ent, meta);
+  } else if (x?.tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && x.strings[0]) {
+    dxfWireLabelMeta.set(ent, x.strings[0]);
+  }
+}
+
+/** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
+function blockPinsXdata(pairs: readonly DxfPair[]): BlockDefinition['connectionPins'] | undefined {
+  const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
+  if (i < 0) return undefined;
+  const strings: string[] = [];
+  for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
+  return parseBlockPinsXdata(strings);
+}
+
+/** Restores the connections of a Desk2D DXF: pins onto their blocks, then the wires that still end on them. */
+function restoreDxfWireNets(doc: CadDocument, pinsByBlock: ReadonlyMap<string, NonNullable<BlockDefinition['connectionPins']>>): void {
+  if (pinsByBlock.size) {
+    for (const block of Object.values(doc.blocks)) {
+      const pins = pinsByBlock.get(block.name.toUpperCase());
+      if (pins && !block.connectionPins?.length) block.connectionPins = pins;
+    }
+  }
+  const wires = new Map<CadEntity, WireNetXdata>();
+  const labels = new Map<CadEntity, string>();
+  for (const e of doc.entities) {
+    const meta = dxfWireMeta.get(e);
+    if (meta) wires.set(e, meta);
+    const label = dxfWireLabelMeta.get(e);
+    if (label) labels.set(e, label);
+  }
+  restoreWireNets(doc, wires, labels);
 }
 
 const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> = {
@@ -2612,6 +2655,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       }
       continue;
     }
+    if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
     if (ent.type === 'insert') {
       // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
       ent.exactAttributes = true;
@@ -3050,6 +3094,7 @@ function* parseDxfCore(
   const viewportsByBlockName = new Map<string, RawDxfViewport[]>();
   const ac1004PaperByIdx = new Map<number, CadEntity[]>();
   const blockRecordHandleToName = new Map<string, string>();
+  const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
   const replaced = emptyOpenReplacements();
@@ -3508,6 +3553,7 @@ function* parseDxfCore(
             k++;
             let handle = '';
             let recName = '';
+            const recStart = k;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5) handle = p.value.trim().toUpperCase();
@@ -3516,6 +3562,8 @@ function* parseDxfCore(
             if (handle && recName) {
               blockRecordHandleToName.set(handle, recName.toUpperCase());
             }
+            const pins = recName ? blockPinsXdata(secPairs.slice(recStart, k)) : undefined;
+            if (pins) blockPinsByName.set(recName.toUpperCase(), pins);
           } else {
             k++;
           }
@@ -3919,6 +3967,7 @@ function* parseDxfCore(
   doc.entities = entities;
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
+  restoreDxfWireNets(doc, blockPinsByName);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.

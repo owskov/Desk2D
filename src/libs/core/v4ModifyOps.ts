@@ -827,6 +827,11 @@ export interface GeometryDoctorReport {
   polylinesSimplified: number;
   /** Repeated / near-repeated polyline vertices removed (e.g. DXF rectangles whose last point repeats the first). */
   verticesCleaned: number;
+  /**
+   * Hidden lines, arcs, circles, points and polylines (HIDEOBJECTS, layer off or frozen) in scope that every step left
+   * alone, as OVERKILL does. Objects on locked layers are left alone too but are not counted here (they are visible).
+   */
+  hiddenSkipped?: number;
   /** IDs of edited entities as they exist in `doc` after the fix (changed or newly created). */
   changedIds: string[];
   /** IDs of input entities that the fix deletes (zero-length, duplicates, merged originals). */
@@ -869,8 +874,17 @@ export function formatGeometryDoctorSummary(r: Omit<GeometryDoctorReport, 'doc' 
     branched > 0
       ? ` ${GEOMETRY_DOCTOR_BRANCH_NOTE(branched)}`
       : '';
-  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}${branchNote}`;
+  return `Geometry Doctor: ${fixes}. ${open === 0 ? 'No open endpoints remain.' : `${plural(open, 'open endpoint')} remain (join or close them before cutting).`}${branchNote}${geometryDoctorHiddenNote(r.hiddenSkipped ?? 0)}`;
 }
+
+/** " N hidden objects were skipped." (the OVERKILL sentence, overkillHiddenText) or '' when none were. */
+export function geometryDoctorHiddenNote(hidden: number): string {
+  if (hidden <= 0) return '';
+  return hidden === 1 ? ' 1 hidden object was skipped.' : ` ${hidden} hidden objects were skipped.`;
+}
+
+/** The object types Geometry Doctor fixes (zero-length, duplicates, heal, join, simplify): the OVERKILL types. */
+const GEOMETRY_DOCTOR_TYPES: ReadonlySet<CadEntity['type']> = new Set(['line', 'arc', 'circle', 'point', 'polyline']);
 
 /** Remove consecutive repeated vertices and a closing vertex that repeats the first one (within `closeTol`). */
 function cleanPolylineVertices(
@@ -954,6 +968,12 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   const noPrintLayers = new Set(doc.layers.filter((l) => l.printable === false).map((l) => l.name));
   // (generated CAM kerf toolpaths count as reference too: they are never healed, simplified or de-duplicated)
   const isRef = (e: CadEntity): boolean => noPrintLayers.has(e.layer) || NON_PART_LAYER_RE.test(e.layer) || Boolean(e.camKerf);
+  // Only what the user can see and edit is fixed. Hidden objects (HIDEOBJECTS, layer off or frozen) are never changed,
+  // deleted or used as the reason to change a visible object, in any step (the shared rule of OVERKILL).
+  const canFix = (e: CadEntity): boolean => canEdit(e) && !isRef(e) && isEntityVisible(e, doc);
+  const hiddenSkipped = doc.entities.filter(
+    (e) => GEOMETRY_DOCTOR_TYPES.has(e.type) && (!scope || scope.has(e.id)) && !isEntityLocked(e, doc) && !isRef(e) && !isEntityVisible(e, doc),
+  ).length;
   let zeroLengthRemoved = 0;
   let duplicatesRemoved = 0;
   let collinearMerged = 0;
@@ -964,11 +984,11 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
   let polylinesSimplified = 0;
   let verticesCleaned = 0;
 
-  // 1. Remove zero-length / degenerate entities (never mutate locked or out-of-scope entities!)
+  // 1. Remove zero-length / degenerate entities (never mutate locked, hidden or out-of-scope entities!)
   const zeroIds = new Set(
     selectZeroLengthEntities(working, 1e-5).filter((id) => {
       const ent = working.entities.find((x) => x.id === id);
-      return ent ? canEdit(ent) && !isRef(ent) : false;
+      return ent ? canFix(ent) : false;
     }),
   );
   zeroLengthRemoved = zeroIds.size;
@@ -1010,13 +1030,13 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     }
   }
 
-  // 3. Heal micro-gaps on open polylines and snap near-touching dangling line endpoints (skip locked!)
+  // 3. Heal micro-gaps on open polylines and snap near-touching dangling line endpoints (skip locked and hidden!)
   if (opts.healMicroGaps ?? true) {
     // Clean repeated vertices, drop a closing vertex that repeats the start (DXF "closed rectangle with 5 points"),
     // and close open polylines whose start/end are within gapTol — the near-duplicate end point is dropped so the
     // closing segment lands exactly on the start corner instead of leaving a micro-edge.
     working.entities = working.entities.map((e) => {
-      if (!canEdit(e) || isRef(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
+      if (!canFix(e) || e.type !== 'polyline' || e.vertices.length < 2) return e;
       let closed = e.closed;
       let verts: PolylineVertex[] = e.vertices;
       let changed = false;
@@ -1076,7 +1096,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     };
 
     // Snap only editable dangling/open line endpoints within gapTol
-    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canEdit(e) && !isRef(e));
+    const lines = working.entities.filter((e): e is LineEntity => e.type === 'line' && canFix(e));
     const isConnected = (lineIdx: number, key: 'p1' | 'p2'): boolean => {
       const selfId = lines[lineIdx].id;
       const p = lines[lineIdx][key];
@@ -1127,7 +1147,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       const postZero = new Set(
         selectZeroLengthEntities(working, 1e-5).filter((id) => {
           const ent = working.entities.find((x) => x.id === id);
-          return ent ? canEdit(ent) && !isRef(ent) : false;
+          return ent ? canFix(ent) : false;
         }),
       );
       if (postZero.size > 0) {
@@ -1249,7 +1269,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     // 3c. Healing can turn a near-duplicate into an exact duplicate (e.g. an open copy of a closed panel):
     // remove those too, otherwise the part is cut twice.
     if ((opts.removeDuplicates ?? true) && (loopsClosed > 0 || microGapsHealed > 0 || outlinesJoined > 0 || verticesCleaned > 0)) {
-      const editable = working.entities.filter((e) => canEdit(e) && !isRef(e));
+      const editable = working.entities.filter(canFix);
       const lateDupIds = new Set(selectDuplicateEntities({ ...working, entities: editable }, Math.min(gapTol, 1e-3)));
       if (lateDupIds.size > 0) {
         duplicatesRemoved += lateDupIds.size;
@@ -1258,10 +1278,10 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     }
   }
 
-  // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED noisy polylines
+  // 4. Optional Douglas-Peucker simplification & arc fitting on UNLOCKED, VISIBLE noisy polylines
   if (opts.simplifyTolerance && opts.simplifyTolerance > 0) {
     working.entities = working.entities.map((e) => {
-      if (canEdit(e) && !isRef(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
+      if (canFix(e) && e.type === 'polyline' && e.vertices.length >= 5 && e.vertices.every((v) => !v.bulge)) {
         const simp = simplifyPolylineDP(e.vertices, opts.simplifyTolerance!);
         const nextVerts = opts.fitArcs ? fitArcsToMicroSegments(simp, opts.simplifyTolerance!) : simp.map((p) => ({ x: p.x, y: p.y }));
         // Never collapse a closed outline into a 2-point "lens"
@@ -1305,6 +1325,7 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
     outlinesBranched,
     polylinesSimplified,
     verticesCleaned,
+    hiddenSkipped,
     changedIds: autoFix ? changedIds : [],
     removedIds: autoFix ? removedIds : [],
     remainingOpenLoops,

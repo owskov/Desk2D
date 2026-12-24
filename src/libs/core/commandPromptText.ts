@@ -1,5 +1,5 @@
 import { trUi, tUi, UI_TRANSLATIONS, type AppLanguage } from './i18n';
-import { HISTORY_CTX } from './historyMessage';
+import { HISTORY_CTX, writtenHistoryLine } from './historyMessage';
 import { PROMPT_KEYS_REST, PROMPT_WORDS } from './commandPromptRest';
 
 // UT bank-f-033-02 F9: the command-line prompt and the canvas banner stayed English in the languages without
@@ -259,6 +259,9 @@ function historyWord(word: string, lang: AppLanguage): string | null {
   const catalog = UI_TRANSLATIONS[lang];
   const own = catalog?.[`${HISTORY_CTX}::${word}`];
   if (typeof own === 'string' && own) return own;
+  // A phrase the command wrote with historyWordText (e.g. the GEOMDOCTOR plan with its counts)
+  const written = writtenHistoryLine(word, lang);
+  if (written !== null) return written;
   const count = /-?\d+(?:\.\d+)?/.exec(word);
   if (!count) return null;
   const counted = catalog?.[`${HISTORY_CTX}::${word.replace(count[0], '{count}')}`];
