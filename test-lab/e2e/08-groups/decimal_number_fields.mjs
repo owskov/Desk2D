@@ -10,6 +10,16 @@ import { selectLanguage } from '../select-language.mjs';
 
 const near = (a, b) => typeof a === 'number' && Math.abs(a - b) < 1e-9;
 
+/** selectLanguage waits for <html lang> == code; Chinese is applied as lang="zh-Hans". */
+async function useLanguage(page, code) {
+  if (code !== 'zh') return selectLanguage(page, code);
+  if (!(await page.locator('html').getAttribute('lang'))?.startsWith('zh')) {
+    await page.getByTestId('lang-toggle-btn').click();
+    await page.getByTestId('lang-opt-zh').click();
+  }
+  await page.waitForFunction(() => document.documentElement.lang.startsWith('zh'), null, { timeout: 3000 });
+}
+
 export default {
   id: 'decimal_number_fields',
   title: 'Decimal comma and point give the same number in Properties, SuperHatch and block fields (en/da/de/zh)',
@@ -82,7 +92,7 @@ export default {
       for (const lang of ['en', 'da', 'de', 'zh']) {
         await recordStep('Properties', `Radius in ${lang}`, 'Comma and point typed and pasted', async () => {
           await leaveField();
-          await selectLanguage(page, lang);
+          await useLanguage(page, lang);
           for (const [key, text, how] of [['typed 12,5', '12,5', 'type'], ['pasted 12,5', '12,5', 'paste'], ['typed 12.5', '12.5', 'type'], ['pasted 12.5', '12.5', 'paste']]) {
             await enter(await radiusField(37), text, how);
             const r = await radius();
@@ -122,7 +132,7 @@ export default {
       for (const lang of ['en', 'da']) {
         await recordStep('Save and reopen', `Radius 12,5 in ${lang}`, 'Save As download + File > Open', async () => {
           await leaveField();
-          await selectLanguage(page, lang);
+          await useLanguage(page, lang);
           // Start from 20, so the typed 12,5 is always a real change (the reopened drawing already holds 12.5).
           await enter(await radiusField(await radius()), '20', 'type');
           assert(near(await radius(), 20), `${lang}: typing 20 gave radius ${await radius()}`);
@@ -152,7 +162,7 @@ export default {
       for (const lang of ['en', 'da']) {
         await recordStep('SuperHatch', `Spacing in ${lang}`, 'Comma and point typed', async () => {
           await leaveField();
-          await selectLanguage(page, lang);
+          await useLanguage(page, lang);
           await page.keyboard.press('Escape');
           await submitCli(page, 'SUPERHATCH');
           await page.waitForSelector('[data-testid="sh-tab-library"]', { timeout: 3000 });
