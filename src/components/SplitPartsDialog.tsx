@@ -70,6 +70,7 @@ import { useUiI18n } from './UiLanguageContext';
 import {
   splitAlreadyExistText, splitExportedLog, splitExportedNotice, splitFolderSavedLog, splitFolderSavedNotice, splitLoadedNotice,
 } from './splitPartsSaveText';
+import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { noteFileWrite } from '@core/savedDrawing';
 
@@ -3367,11 +3368,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                                 </label>
                                 <label className="tiny">
                                   <span>{tr("Qty")}</span>
-                                  <input
-                                    type="number"
+                                  <NumberInput
                                     min={1}
                                     max={99999}
                                     value={rawQty}
+                                    onDraftChange={(t) => t.trim() === '' && updatePartEdit(item.part.id, { quantityDraft: '' })}
                                     onChange={(e) => {
                                       const raw = e.target.value;
                                       const parsed = parseInt(raw, 10);
@@ -3589,11 +3590,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                       </label>
                       <label>
                         <span>{trFmt("Proximity Gap ({v0}, 0=auto)", { v0: workingDoc.settings.units }, uiLang)}</span>
-                        <input
-                          type="number"
+                        <NumberInput
                           min={0}
                           step={0.5}
                           value={profile.proximityGap}
+                          onDraftChange={(t) => t.trim() === '' && updateProfile({ proximityGap: 0 })}
                           onChange={(e) => {
                             const v = parseFloat(e.target.value);
                             updateProfile({ proximityGap: Number.isFinite(v) && v >= 0 ? v : 0 });
@@ -3679,11 +3680,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                             <span>{tr("Auto (")}{analysis.effectiveSearchDistance.toFixed(0)})</span>
                           </label>
                           {profile.textSearchDistance !== 'auto' && (
-                            <input
-                              type="number"
+                            <NumberInput
                               min={0}
                               step={10}
                               value={profile.textSearchDistance}
+                              onDraftChange={(t) => t.trim() === '' && updateProfile({ textSearchDistance: 0 })}
                               onChange={(e) => {
                                 const v = parseFloat(e.target.value);
                                 updateProfile({ textSearchDistance: Number.isFinite(v) && v >= 0 ? v : 0 });

@@ -698,7 +698,7 @@ async function runWorkflow(ctx, page) {
     await cli('RECTANG', '0,0', '300,200', 'ZOOM', 'W', '-80,-210', '610,330');
     const inspector = page.locator('.left-dock .dock-body');
     const title = inspector.getByRole('textbox', { name: 'Title', exact: true });
-    const height = inspector.getByRole('spinbutton', { name: 'Text Height', exact: true });
+    const height = inspector.getByRole('textbox', { name: 'Text Height', exact: true });
     const grid = inspector.getByRole('region', { name: 'Table cells' });
     const exportCsv = inspector.getByRole('button', { name: 'Export Table CSV' });
     const inspect = async (table) => {

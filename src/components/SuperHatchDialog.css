@@ -23,6 +23,7 @@
   min-width: 0;
 }
 .sh-layout .grid-2 input[type='number'],
+.sh-layout .grid-2 input[data-number-input],
 .sh-layout .grid-2 select {
   width: 100%;
   min-width: 0;

@@ -735,7 +735,7 @@ export default {
         const layout = await page.locator('.modal-superhatch').evaluate((modal) => {
           const body = modal.querySelector('.sh-body');
           const right = body.getBoundingClientRect().right;
-          const fields = [...modal.querySelectorAll('.sh-layout select, .sh-layout input[type="number"]')];
+          const fields = [...modal.querySelectorAll('.sh-layout select, .sh-layout input[data-number-input]')];
           return {
             overflow: body.scrollWidth - body.clientWidth,
             clips: fields.filter((el) => el.getBoundingClientRect().right > right - 1).map((el) => el.parentElement.innerText),

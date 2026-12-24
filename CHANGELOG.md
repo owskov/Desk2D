@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - FILLET on a line and its fillet arc, picked in either order, works on that corner as if both lines were picked: radius 0 makes it sharp and another radius replaces the old rounding, instead of doing nothing, leaving the old arc or turning an arc into a full circle. A line and arc fillet never commits a full-circle arc.
 - FILLET adds no undo step when nothing changes (a corner that is already sharp or already has the radius) and says so, and radius 0 on parallel lines says that the lines are parallel instead of that the radius is too large. The new messages are in all 13 languages.
 - A layer whose lineweight is Default keeps Default when saved as DWG, instead of becoming 0.25 mm.
+- Number fields read a decimal comma as a decimal point in every UI language. Typing or pasting 12,5 in Properties, SuperHatch, Block Attributes, CAM Studio, Engrave, AI → Laser, Laser Cleanup, 2D Nesting, Split Parts, Gradient or the BOM text height gave 125 without a word; it now gives 12.5, the same as 12.5. The fields still show a point, keep their arrow-key steps, Enter, Escape, Tab and empty-field behaviour, and no longer show the browser's spinner buttons. The command line is unchanged: 12,5 there is still the point (12,5), as in AutoCAD.
 
 ### Changed
 
