@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Laser Clean: the file list fits its pane on wide screens too. The category columns now follow the width of the list, not of the window, so at 1366–2560 px the list needs no sideways scrolling and the file name, status and the row's ✕ stay in view. Tick "Show category columns" to see them.
+
 ## [1.0.0-beta.37] - 2026-12-23
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.

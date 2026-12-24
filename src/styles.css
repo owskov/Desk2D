@@ -8781,10 +8781,13 @@ body {
   .bfs-modal[data-operation="laser-clean"] .laser-layer-list { max-height: 60px; }
   .bfs-modal[data-operation="laser-clean"] .bfs-settings { max-height: 19vh; }
 }
-@media (max-width: 1350px) {
+/* The list pane, not the window, decides whether the category columns fit: the dialog caps at 1480 px, so on
+   wide screens the pane stays near 820 px while the full table needs about 1200 px (German is widest). */
+.bfs-modal[data-operation="laser-clean"] .bfs-list-pane { container: laser-list / inline-size; }
+@container laser-list (max-width: 1259px) {
   .laser-category-columns { display: flex; align-items: center; gap: 5px; padding: 2px 8px; border-bottom: 1px solid var(--border-subtle); }
   .bfs-modal[data-operation="laser-clean"] .bfs-list-pane:not(:has(.laser-category-columns input:checked)) .bfs-table :is([data-col="thumb"], [data-col="titleblock"], [data-col="text"], [data-col="dimension"], [data-col="bend"], [data-col="countersink"], [data-col="thread"], [data-col="centerline"], [data-col="hatch"], [data-col="other"]) { display: none; }
-  .bfs-modal[data-operation="laser-clean"] .bfs-file { max-width: 152px; }
+  .bfs-modal[data-operation="laser-clean"] .bfs-file { max-width: clamp(152px, 26cqi, 240px); }
   .bfs-modal[data-operation="laser-clean"] .bfs-note { min-width: 65px; }
   .bfs-modal[data-operation="laser-clean"] .bfs-warn-cell { max-width: 78px; }
 }
