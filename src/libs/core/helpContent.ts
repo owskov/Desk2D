@@ -235,13 +235,14 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     categoryLabel: HELP_CATEGORY_LABELS['drafting'],
     title: 'Exact Coordinates, Relative & Polar Input, and Custom UCS',
     summary: 'Type exact CAD coordinates or distances while drawing lines, circles, arcs, moves, and copies.',
-    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal'],
+    keywords: ['coordinates', 'coord', 'absolute', 'relative', 'polar', 'angle', 'distance', 'direct distance', 'ucs', 'wcs', 'origin', 'dynamic input', 'f12', 'comma', 'decimal', 'fraction', 'inch'],
     steps: [
       'Absolute coordinates: type X,Y (for example 100,50) to place a point relative to the origin (0,0).',
       'Relative coordinates: prefix with @ (for example @50,25) to measure from the previous point.',
       'Polar coordinates: type @distance<angle in degrees CCW (for example @120<45).',
       'Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.',
       'Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.',
+      'Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used. On the command line Space ends the input like Enter, so type 6-3/4 without a space.',
       'Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS.',
     ],
     tips: [

@@ -177,7 +177,9 @@
         "wcs",
         "origen",
         "entrada dinámica",
-        "f12"
+        "f12",
+        "fracción",
+        "pulgada"
       ],
       "steps": [
         "Coordenadas absolutas: escribe X,Y (por ejemplo, 100,50) para situar un punto respecto al origen (0,0).",
@@ -185,6 +187,7 @@
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
         "Entrada directa de distancia: orienta el cursor a lo largo de una guía Orto o Polar, escribe un solo número (por ejemplo, 250) y pulsa Enter.",
         "Coma en la línea de comandos: por defecto una coma separa x e y, así que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Configuración puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escribe 12,5 donde se espera un número, Desk2D pregunta. @ y < funcionan con ambas opciones; los scripts, LISP y los comandos de IA siempre leen la coma como x,y.",
+        "Fracciones en dibujos en pulgadas y pies: 6-3/4 y 6 3/4 son 6,75 y 3/4 es 0,75, también en @6-3/4<0, @1-1/2,2-1/4 y en los campos numéricos de Propiedades y de los cuadros de diálogo. En dibujos en milímetros, 100-3/4 es 100 menos 3/4 (escriba 100+3/4 para 100,75). El historial de comandos muestra qué número se usó. En la línea de comandos, un espacio termina la entrada como Enter, así que escriba 6-3/4 sin espacio.",
         "Usa UCS para mover o girar el origen de coordenadas de trabajo en alas inclinadas o subconjuntos girados; haz clic en el botón UCS de la Barra de estado para restablecer al WCS."
       ],
       "tips": [

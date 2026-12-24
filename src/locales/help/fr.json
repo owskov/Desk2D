@@ -183,7 +183,9 @@
         "scu général",
         "origine",
         "saisie dynamique",
-        "f12"
+        "f12",
+        "fraction",
+        "pouce"
       ],
       "steps": [
         "Coordonnées absolues : saisissez X,Y (par exemple 100,50) pour placer un point par rapport à l'origine (0,0).",
@@ -191,6 +193,7 @@
         "Coordonnées polaires : saisissez @distance<angle en degrés dans le sens antihoraire (par exemple @120<45).",
         "Saisie directe de distance : orientez le curseur le long d'un guide Ortho ou Polaire, saisissez une valeur unique (par exemple 250), puis appuyez sur Enter.",
         "Virgule dans la ligne de commande : par défaut, une virgule sépare x et y, donc 12,5 est le point x=12, y=5 (tapez 12.5 pour un nombre). Dans Paramètres, vous pouvez choisir Séparateur décimal (12,5) : 12,5 est alors un nombre et un point se tape 10,5;20. La première fois que vous tapez 12,5 là où un nombre est attendu, Desk2D vous le demande. @ et < fonctionnent dans les deux cas ; les scripts, LISP et les commandes IA lisent toujours la virgule comme x,y.",
+        "Fractions dans les dessins en pouces et en pieds : 6-3/4 et 6 3/4 valent 6,75 et 3/4 vaut 0,75, aussi dans @6-3/4<0, @1-1/2,2-1/4 et dans les champs numériques des Propriétés et des boîtes de dialogue. Dans les dessins en millimètres, 100-3/4 vaut 100 moins 3/4 (saisissez 100+3/4 pour 100,75). L’historique des commandes indique le nombre utilisé. Sur la ligne de commande, un espace termine la saisie comme Enter : saisissez donc 6-3/4 sans espace.",
         "Utilisez UCS pour déplacer ou faire pivoter l'origine du système de coordonnées de travail pour des ailes inclinées ou des sous-ensembles pivotés ; cliquez sur le bouton UCS dans la Barre d'état pour revenir au WCS."
       ],
       "tips": [

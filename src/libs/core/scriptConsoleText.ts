@@ -158,6 +158,9 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
     const inner = scriptErrorText(m[2], lang);
     return inner === m[2] ? text : trFmt('Line {line}: {error}', { line: m[1], error: inner }, lang, TF);
   }
+  // broek-indtastning-01: "6 3/4" in a script, split by the space.
+  if ((m = /^Invalid input "(.*)" after "(.*)": a space ends the input like Enter\. Type (.*) without a space\.$/s.exec(text)))
+    return trFmt('Invalid input "{input}" after "{whole}": a space ends the input like Enter. Type {suggestion} without a space.', { input: m[1], whole: m[2], suggestion: m[3] }, lang, TF);
   if ((m = /^Paper Space is active \("(.*)"\): JavaScript macros change Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) and run again\.$/s.exec(text)))
     return trFmt('Paper Space is active ("{layout}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.', { layout: m[1] }, lang, TF);
   if ((m = /^Paper Space is active \("(.*)"\): \(command "(.*)"\) targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))
