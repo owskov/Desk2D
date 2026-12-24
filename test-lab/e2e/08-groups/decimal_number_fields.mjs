@@ -1,7 +1,7 @@
 // A decimal comma typed or pasted into a number field must give the same number as a decimal point, in every UI
-// language. A native <input type="number"> follows <html lang>: in English and Chinese Chromium drops the comma, so
-// "12,5" became 125 without a word. Properties, SuperHatch spacing and the block field height are checked by keyboard
-// and by Ctrl+V, together with the unchanged arrow, Escape and empty-field behaviour, and a save/reopen round trip.
+// language. A native <input type="number"> drops a comma it does not take as the decimal mark, so "12,5" became 125
+// without a word (seen in en, da, de and zh). Properties (typed and Ctrl+V), SuperHatch spacing, the BLOCK base point
+// and the ATTDEF text height are checked, with the unchanged arrow, Escape and empty-field behaviour and a save/reopen.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,7 +23,7 @@ async function useLanguage(page, code) {
 export default {
   id: 'decimal_number_fields',
   title: 'Decimal comma and point give the same number in Properties, SuperHatch and block fields (en/da/de/zh)',
-  commands: ['PROPERTIES', 'SUPERHATCH', 'ATTDEF'],
+  commands: ['PROPERTIES', 'SUPERHATCH', 'BLOCK', 'ATTDEF'],
   async run(ctx) {
     const { assert, submitCli, getActiveDoc, worldToPagePoint, waitRaf, recordStep } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1440, height: 900 }, enablePreview: true });
@@ -181,6 +181,32 @@ export default {
           await page.keyboard.press('Escape');
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
           return `${lang}: ${observed[lang]['SuperHatch spacing typed 12.5']} / ${observed[lang]['SuperHatch spacing typed 12,5']}`;
+        });
+        await recordStep('Block base point', `BLOCK base point in ${lang}`, 'Comma and point typed in the BLOCK dialog', async () => {
+          const name = `DEC_${lang.toUpperCase()}`;
+          const x0 = lang === 'en' ? 140 : 200;
+          for (const c of ['ZOOM', 'W', '-40,-150', '260,250', 'RECTANG', `${x0},-140`, `${x0 + 40},-120`]) await submitCli(page, c);
+          await page.keyboard.press('Escape');
+          const edge = await worldToPagePoint(page, x0 + 10, -140);
+          await page.mouse.click(edge.x, edge.y);
+          await waitRaf(page);
+          await submitCli(page, 'BLOCK');
+          const modal = page.locator('.modal-card');
+          await modal.locator('input[type="text"]:not([data-number-input])').first().fill(name);
+          const base = modal.locator('input[type="number"], input[data-number-input]');
+          for (const [i, text] of [[0, '12,5'], [1, '12.5']]) {
+            await base.nth(i).click();
+            await page.keyboard.press('Control+a');
+            await page.keyboard.type(text);
+            await page.keyboard.press('Tab');
+          }
+          await modal.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          const block = (await getActiveDoc(page)).blocks?.[name];
+          assert(block, `BLOCK did not create ${name}`);
+          note(lang, 'Block base point X typed 12,5', block.basePoint.x);
+          note(lang, 'Block base point Y typed 12.5', block.basePoint.y);
+          return `${lang}: ${name} base point ${JSON.stringify(block.basePoint)}`;
         });
         await recordStep('Block field', `Text height in ${lang}`, 'Comma and point typed (ATTDEF)', async () => {
           await submitCli(page, 'ATTDEF');
