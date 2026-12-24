@@ -1056,6 +1056,9 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                         <option value="portrait">{tr("Portrait")}</option>
                       </select>
                     </label>
+                    <span className="prop-hint" style={{ gridColumn: '1 / -1' }} data-testid="batch-own-paper-hint">
+                      {tr('Sheets drawn on their own paper keep their paper size and orientation.')}
+                    </span>
                   </div>
                 )}
 

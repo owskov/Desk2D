@@ -111,11 +111,11 @@ export function PdfExportButton({ source, lang, onExport, children, ...buttonPro
     if (checking) return;
     const asked = source;
     const warnings = hiddenPdfSources(asked);
-    // Loads the bundled CJK font only when the drawing has such text; Latin drawings return at once.
+    // Loads the bundled CJK font only when the drawing or the title block in the UI language has such text.
     setChecking(true);
     let cjk: PdfCjkCheck | null = null;
     try {
-      cjk = await checkPdfCjkText(sourceDocs(asked));
+      cjk = await checkPdfCjkText(sourceDocs(asked), { lang });
     } catch {
       cjk = null;
     } finally {
