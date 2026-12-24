@@ -267,7 +267,7 @@
         "CIRCLE (C) oferece suporte a Centro-Raio, Diâmetro, 2P, 3P e TTR; ARC (A) desenha arcos circulares por 3 pontos ou baseados no centro.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
         "SPLINECV desenha splines posicionando vértices de controle.",
-        "HATCH (H) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos.",
+        "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",
         "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão."
       ]
@@ -315,7 +315,7 @@
       "tips": [
         "Quando a camada 0 está ativa, os preenchimentos usam HATCH. Mão livre, Spline CV, Arco elíptico e Espiral usam a camada ativa se estiver visível e desbloqueada, ou recorrem a CURVES. Se CURVES não estiver disponível, usam uma camada CURVES numerada. Blend usa a camada da primeira curva.",
         "Um preenchimento SuperHatch forma um único grupo: clique em um item para selecionar o preenchimento inteiro. Em DXF, os itens inteiros permanecem como referências de bloco e os itens cortados são exportados recortados.",
-        "Atalhos: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Atalhos: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {

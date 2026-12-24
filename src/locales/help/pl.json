@@ -266,7 +266,7 @@
         "CIRCLE (C) obsługuje metody Środek-Promień, Średnica, 2P, 3P i TTR; ARC (A) rysuje łuki kołowe 3-punktowe lub oparte na środku.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) i SPLINE tworzą zamknięte profile i gładkie krzywe NURBS.",
         "SPLINECV rysuje splajny poprzez wskazywanie wierzchołków kontrolnych.",
-        "HATCH (H) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni.",
+        "HATCH (H, BH) wypełnia zamknięte obwiednie standardowymi wzorami CAD (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX itd.) i zachowuje asocjatywność po przesunięciu obwiedni.",
         "GRADIENT wypełnia kliknięty obszar płynnym dwukolorowym gradientem (z tym samym wykrywaniem obszaru co HATCH).",
         "Użyj MLINE do równoległych podwójnych ścian, WIPEOUT do przysłaniania geometrii pod spodem oraz REVCLOUD do chmurek rewizji."
       ]
@@ -310,7 +310,7 @@
       "tips": [
         "Gdy warstwa 0 jest bieżąca, wypełnienia używają warstwy HATCH. Odręcznie, Splajn CV, Łuk elipsy i Spirala używają widocznej, odblokowanej warstwy bieżącej lub przechodzą na CURVES. Jeśli CURVES jest niedostępna, tworzą numerowaną warstwę CURVES. Przejście (BLEND) przejmuje warstwę pierwszej krzywej.",
         "Wypełnienie SuperHatch stanowi jedną grupę: kliknij jeden element, aby zaznaczyć całość. W pliku DXF całe elementy pozostają odniesieniami bloków, a docięte są eksportowane jako przycięte.",
-        "Aliasy: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Aliasy: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {

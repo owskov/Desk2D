@@ -263,7 +263,7 @@
         "CIRCLE (C) 支持圆心-半径、直径、2P、3P 和 TTR；ARC (A) 绘制三点或基于圆心的圆弧。",
         "RECTANG (REC)、POLYGON (POL)、ELLIPSE (EL) 和 SPLINE 用于创建闭合轮廓和平滑的 NURBS 曲线。",
         "SPLINECV 通过放置控制点绘制样条曲线。",
-        "HATCH (H) 使用标准 CAD 图案（SOLID、ANSI31、ANSI32、ANSI37、CROSS、AR-BRICK、AR-CONC、HEX 等）填充闭合边界，边界移动时填充保持关联。",
+        "HATCH (H, BH) 使用标准 CAD 图案（SOLID、ANSI31、ANSI32、ANSI37、CROSS、AR-BRICK、AR-CONC、HEX 等）填充闭合边界，边界移动时填充保持关联。",
         "GRADIENT 用平滑的双色渐变填充您单击的区域内部（区域检测方式与 HATCH 相同）。",
         "使用 MLINE 绘制平行双线墙体，使用 WIPEOUT 遮盖下方图形，使用 REVCLOUD 绘制修订标记云线。"
       ]
@@ -307,7 +307,7 @@
       "tips": [
         "当图层 0 为当前图层时，填充使用 HATCH 图层。徒手画、CV 样条曲线、椭圆弧和螺旋线使用可见且未锁定的当前图层，否则回退到 CURVES 图层。如果 CURVES 不可用，则使用带编号的 CURVES 图层。光顺曲线采用第一条曲线的图层。",
         "SuperHatch 填充是一个编组：单击其中一个项目即可选择整个填充。在 DXF 中，完整项目保持为块参照，裁切项目以剪裁后的形式导出。",
-        "别名：REG、UNI、SUB、ISECT、GD、SHATCH、FREEHAND、HELIX、ELA、SPLCV、BLD。"
+        "别名：REG、UNI、SUB、SU、ISECT、IN、GD、SHATCH、FREEHAND、HELIX、ELA、SPLCV、BLD。"
       ]
     },
     "editing-modifying": {

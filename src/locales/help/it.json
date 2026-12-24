@@ -262,7 +262,7 @@
         "CIRCLE (C) supporta Centro-Raggio, Diametro, 2P, 3P e TTR; ARC (A) disegna archi circolari per 3 punti o tramite centro.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
         "SPLINECV disegna spline posizionando i vertici di controllo.",
-        "HATCH (H) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati.",
+        "HATCH (H, BH) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati.",
         "GRADIENT riempie l'area in cui fai clic con una sfumatura uniforme a due colori (stesso rilevamento aree di HATCH).",
         "Usa MLINE per pareti doppie parallele, WIPEOUT per mascherare geometrie sottostanti e REVCLOUD per nuvolette di revisione."
       ]
@@ -306,7 +306,7 @@
       "tips": [
         "Quando il layer corrente è 0, i riempimenti usano HATCH. Mano libera, Spline CV, Arco ellittico e Spirale usano un layer corrente visibile e sbloccato oppure ripiegano su CURVES. Se CURVES non è disponibile, creano un layer CURVES numerato. Blend usa il layer della prima curva.",
         "Un riempimento SuperHatch forma un unico gruppo: fai clic su un elemento per selezionare l'intero riempimento. In DXF gli elementi interi restano riferimenti di blocco, mentre gli elementi tagliati vengono esportati ritagliati.",
-        "Alias: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
