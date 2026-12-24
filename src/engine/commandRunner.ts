@@ -35,7 +35,6 @@ import {
   Point2D,
   pointInPolygon,
   polygonArea,
-  polygonBooleanArea,
   polygonFromEdge,
   PolylineVertex,
   RAD2DEG,
@@ -5215,14 +5214,16 @@ export function handleCommandPoint(
       if (state.mode === 'O') {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['AREA: Click a closed circle, polyline, ellipse, region or hatch.'] };
-        if (hit.type === 'region' && hit.loops.length > 0) {
-          // Net area (holes subtracted, all pieces added); perimeter of every boundary, holes included.
-          const area = polygonBooleanArea(hit.loops);
+        if ((hit.type === 'region' || hit.type === 'hatch' || hit.type === 'gradient') && hit.loops.length > 0) {
+          // Net area as drawn, the same number Properties and LIST show; perimeter of every boundary, holes included.
+          const area = getEntityMetrics(hit, doc).area ?? 0;
           let perim = 0;
           for (const l of hit.loops) for (let i = 0; i < l.length; i++) perim += dist(l[i], l[(i + 1) % l.length]);
           return {
             nextState: null,
-            logs: [`AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
+            logs: [hit.type === 'region'
+              ? `AREA (Region, ${hit.loops.length} boundary loop(s)): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`
+              : `AREA (Object): Area = ${area.toFixed(prec)} ${doc.settings.units}² | Perimeter = ${perim.toFixed(prec)} ${doc.settings.units}`],
           };
         }
         // Measure circles before contour sampling loses the exact radius.

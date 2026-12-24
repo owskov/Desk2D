@@ -151,6 +151,10 @@ const TEMPLATES: readonly Template[] = [
     (m) => `HATCH: Filled ${one(m[1], '1 selected boundary loop', '{count} selected boundary loops')} with {pattern}${m[3] ? ' ({associative})' : ''}.`,
     ['count', 'pattern', 'associative'], { associative: (_, lang) => hatchDetail('assoc', lang) }],
   [/^HATCH: Island detection mode set to (".*")\.$/, 'HATCH: Island detection mode set to {mode}.', ['mode']],
+  // skravering-areal-01: a fill moved away from a boundary that stayed keeps its shape and loses associativity.
+  [/^HATCH: (\d+) hatch\(es\) kept their new shape and are no longer associative: a boundary stayed in place \(locked, frozen, off or not selected\)\.$/,
+    (m) => one(m[1], 'HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).',
+      'HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).'), ['count']],
   [/^HATCH: Active custom \.PAT pattern set to (".*")\.$/s, 'HATCH: Active custom .PAT pattern set to {name}.', ['name']],
   [/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/s, 'PLACEBLOCK: Block {name} no longer exists in drawing.', ['name']],
   [re(`PLACEBLOCK: Placed (".*")(?: ([^"]+?))? at \\(${NUM}, ${NUM}\\), rot ${NUM}°, scale (.+)\\.`, 's'),

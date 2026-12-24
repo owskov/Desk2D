@@ -7146,6 +7146,8 @@
   "SCALE: Copied & scaled {count} objects by {factor}x.": "SCALE：已复制并将 {count} 个对象按 {factor} 倍缩放。",
   "MOVE: Displaced 1 object by ({dx}, {dy}).": "MOVE：已将 1 个对象移动 ({dx}, {dy})。",
   "MOVE: Displaced {count} objects by ({dx}, {dy}).": "MOVE：已将 {count} 个对象移动 ({dx}, {dy})。",
+  "HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH：1 个图案填充保留了新形状，不再关联：有一个边界留在原处（已锁定、已冻结、已关闭或未选中）。",
+  "HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH：{count} 个图案填充保留了新形状，不再关联：有一个边界留在原处（已锁定、已冻结、已关闭或未选中）。",
   "COPY: Placed 1 copied object.": "COPY：已放置 1 个复制的对象。",
   "COPY: Placed {count} copied objects.": "COPY：已放置 {count} 个复制的对象。",
   "MIRROR: Mirrored 1 object.": "MIRROR：已镜像 1 个对象。",

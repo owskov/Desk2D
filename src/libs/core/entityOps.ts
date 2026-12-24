@@ -53,6 +53,7 @@ import {
   pointOnEllipse,
   Point2D,
   polarPoint,
+  fillLoopsArea,
   polygonArea,
   polygonCentroid,
   polylineLength,
@@ -7106,13 +7107,11 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
         area: Math.PI * entity.rx * entity.ry,
         angleDeg: entity.rotation * RAD2DEG,
       };
-    case 'hatch': {
-      const outer = entity.loops[0];
-      if (!outer) return {};
-      let area = polygonArea(outer);
-      for (let i = 1; i < entity.loops.length; i++) area -= polygonArea(entity.loops[i]);
-      return { area: Math.max(0, area) };
-    }
+    case 'hatch':
+    case 'gradient':
+    case 'region':
+      // As drawn (even-odd): islands on any level, separate pieces, loops in any order (skravering-areal-01).
+      return entity.loops.length ? { area: fillLoopsArea(entity.loops) } : {};
     case 'dimension': {
       const g = computeDimensionGeometry(entity, doc);
       return { length: g.value };
