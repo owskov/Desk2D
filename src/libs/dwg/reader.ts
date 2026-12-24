@@ -66,6 +66,7 @@ import {
   LayoutConfig,
   LinetypeName,
   PaperViewport,
+  repeatedAttributeKey,
   TextStyle,
   translateEntity,
 } from '@core/index';
@@ -522,6 +523,8 @@ function convertDwgEntity(
   isPreR2007 = false,
   dimCtx?: { dimStyles?: Map<string, DimStyle>; defaultDimStyle?: DimStyle; ordinateAxis?: ReadonlyMap<string, 'x' | 'y'>; ordinateHorizDir?: ReadonlyMap<string, number> },
   budget?: DwgExpansionBudget,
+  /** The file gives each INSERT its ATTRIBs (R13 and later; LibreDWG gives none before), see InsertEntity.exactAttributes. */
+  exactAttributes = false,
 ): CadEntity[] {
   const base = {
     id: createId(),
@@ -890,6 +893,7 @@ function convertDwgEntity(
       const sx = e.xScale || 1;
       const sy = e.yScale || 1;
       let attrs: Record<string, string> | undefined;
+      let attrTags: Record<string, string> | undefined;
       let attrOverrides:
         | Record<
             string,
@@ -923,7 +927,11 @@ function convertDwgEntity(
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
           if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
-          attrs[tag] = decodeAutoCadText(val);
+          // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
+          let key = tag;
+          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+          if (key !== tag) (attrTags ??= {})[key] = tag;
+          attrs[key] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
           const aFlags = Number(a?.flags ?? 0);
           if ((aFlags & 1) !== 0) ov.invisible = true;
@@ -972,7 +980,7 @@ function convertDwgEntity(
           if (aLayer) ov.layer = aLayer;
           const aColor = dwgEntityColor(a ?? {}).color;
           if (aColor !== 'BYLAYER') ov.color = aColor;
-          if (Object.keys(ov).length > 0) ovs[tag] = ov;
+          if (Object.keys(ov).length > 0) ovs[key] = ov;
         }
         if (Object.keys(ovs).length > 0) attrOverrides = ovs;
       }
@@ -994,6 +1002,8 @@ function convertDwgEntity(
             scaleY: sy,
             rotation: rot,
             attributes: attrs,
+            ...(attrTags ? { attributeTags: attrTags } : {}),
+            ...(exactAttributes ? { exactAttributes: true } : {}),
             ...(attrOverrides && rows === 1 && cols === 1 ? { attributeOverrides: attrOverrides } : {}),
           });
         }
@@ -2111,6 +2121,8 @@ export function dwgDatabaseToCadDocument(
   // Only R2004 (AC1018) and earlier DWGs store 8-bit ASCII strings that LibreDWG can misread as UTF-16LE.
   // R2007+ (AC1021–AC1032) are natively UTF-16LE and MUST NOT run `repairGarbledUtf16Ascii` (protects valid CJK like `木材`!).
   const isPreR2007 = /^AC10(0[2-9]|1[0-8])$/.test(verStr) || /^MC0\./.test(verStr);
+  // Before R13 LibreDWG gives an INSERT no ATTRIBs, so such copies keep showing their block's defaults.
+  const exactAttributes = !/^AC10(0[2-9]|1[01])$/.test(verStr) && !/^MC0\./.test(verStr);
   const detectedUnits: CadUnit =
     unitFromDwgCode(hdr?.INSUNITS) ??
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
@@ -2393,7 +2405,7 @@ export function dwgDatabaseToCadDocument(
     if (!upper.startsWith('*T')) continue;
     const ents: CadEntity[] = [];
     for (const ce of blk.entities ?? []) {
-      pushAll(ents, convertDwgEntity(ce, ang2lnMap, splineWeightsMap, rawTextMap, isPreR2000, undefined, isPreR2007, dimCtx, dwgBudget));
+      pushAll(ents, convertDwgEntity(ce, ang2lnMap, splineWeightsMap, rawTextMap, isPreR2000, undefined, isPreR2007, dimCtx, dwgBudget, exactAttributes));
     }
     if (ents.length > 0) {
       anonTableBlocks.set(upper, ents);
@@ -2417,6 +2429,7 @@ export function dwgDatabaseToCadDocument(
       isPreR2007,
       dimCtx,
       dwgBudget,
+      exactAttributes,
     );
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
@@ -2509,6 +2522,7 @@ export function dwgDatabaseToCadDocument(
           const worldX = vShift !== 0 ? ax - Math.sin(rotation) * vShift : ax;
           const worldY = vShift !== 0 ? ay + Math.cos(rotation) * vShift : ay;
           const invisible = (Number(ae.flags ?? 0) & 1) !== 0;
+          const constant = (Number(ae.flags ?? 0) & 2) !== 0;
           const attStyle = decodeDxfSymbolName(String(txtObj.styleName ?? ae.styleName ?? '').trim()) || undefined;
           const attWf = Number(txtObj.xScale ?? ae.xScale);
           const attObl = Number(txtObj.obliqueAngle ?? ae.obliqueAngle);
@@ -2524,6 +2538,8 @@ export function dwgDatabaseToCadDocument(
             rotation,
             ...(align !== 'left' ? { align } : {}),
             ...(invisible ? { invisible: true } : {}),
+            ...(constant ? { constant: true } : {}),
+            ...((Number(ae.flags ?? 0) & ~3 & 0xff) > 0 ? { otherFlags: Number(ae.flags ?? 0) & ~3 & 0xff } : {}),
             ...(attStyle ? { styleName: attStyle } : {}),
             ...(Number.isFinite(attWf) && attWf > 0 && Math.abs(attWf - 1) > 1e-9 ? { widthFactor: attWf } : {}),
             ...(Number.isFinite(attObl) && Math.abs(attObl) > 1e-6 ? { obliqueDeg: attObl * (180 / Math.PI) } : {}),
@@ -3086,6 +3102,13 @@ export async function parseDwg(
     if (dxfBytes && dxfBytes.length > 0) {
       const dxfText = decodeDxfBytes(dxfBytes);
       const doc = parseDxf(dxfText, cleanName);
+      // LibreDWG writes no ATTRIBs for a pre-R13 INSERT, so its copies keep showing their block's defaults.
+      const inexact = (ents: readonly CadEntity[] | undefined) => {
+        for (const e of ents ?? []) if (e.type === 'insert') delete e.exactAttributes;
+      };
+      inexact(doc.entities);
+      for (const b of Object.values(doc.blocks)) inexact(b.entities);
+      for (const l of doc.layouts) inexact(l.paperEntities);
       const hasPaperEnts = doc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0);
       if (doc.entities.length > 0 || hasPaperEnts) {
         // GNU LibreDWG's pre-R13 DXF serializer emits `62 = 0` (BYBLOCK) for entities because
