@@ -164,14 +164,18 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
   return next;
 }
 
-/** `ATTEDIT`: Update attribute tag values on a specific `InsertEntity` by ID. */
+/**
+ * `ATTEDIT`: Update attribute tag values on one `InsertEntity` by ID, or on several copies at once (ATTEDIT with
+ * "all selected copies"): one document change, so one undo step. Only the given keys change on each copy.
+ */
 export function updateInsertAttributes(
   doc: CadDocument,
-  insertId: string,
+  insertId: string | readonly string[],
   attrs: Record<string, string>,
 ): CadDocument {
+  const ids = new Set<string>(typeof insertId === 'string' ? [insertId] : insertId);
   const updateEntity = (entity: CadEntity): CadEntity => {
-    if (entity.id !== insertId || entity.type !== 'insert') return entity;
+    if (!ids.has(entity.id) || entity.type !== 'insert') return entity;
     const blk = Object.prototype.hasOwnProperty.call(doc.blocks, entity.blockName) ? doc.blocks[entity.blockName] : undefined;
     return applyInsertAttributeValues(entity, blk, attrs);
   };
@@ -268,6 +272,33 @@ export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): 
         ...(s.constant ? { constant: true } : {}),
       };
     });
+}
+
+/** One field across several copies of the same block (ATTEDIT on all selected copies). */
+export interface SharedAttributeRow extends InsertAttributeRow {
+  /** The value of each copy, in the order the copies were given. */
+  values: string[];
+  /** True when the copies show different values: the editor shows none, and keeps them unless a new one is typed. */
+  varies: boolean;
+}
+
+/**
+ * Rows for editing several copies together, or null when that is not possible: the copies belong to different blocks
+ * or do not show the same fields (e.g. one has an extra attribute of its own). `value` is the shared value, or ''
+ * when the copies differ.
+ */
+export function getSharedAttributeRows(inserts: readonly InsertEntity[], doc: CadDocument): SharedAttributeRow[] | null {
+  if (inserts.length < 2 || inserts.some((e) => e.blockName !== inserts[0].blockName)) return null;
+  const perCopy = inserts.map((e) => getInsertAttributeRows(e, doc));
+  const first = perCopy[0];
+  if (first.length === 0) return null;
+  const sameFields = perCopy.every((rows) => rows.length === first.length && rows.every((r, i) => r.tag === first[i].tag));
+  if (!sameFields) return null;
+  return first.map((row, i) => {
+    const values = perCopy.map((rows) => rows[i].value);
+    const varies = values.some((v) => v !== values[0]);
+    return { ...row, value: varies ? '' : values[0], missing: perCopy.some((rows) => rows[i].missing), values, varies };
+  });
 }
 
 export interface AttributeSyncPlanItem {

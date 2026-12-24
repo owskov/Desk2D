@@ -1,4 +1,4 @@
-import { HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import { ExactLoopArea, HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
 
 export type LinetypeName =
   | 'BYLAYER'
@@ -546,6 +546,8 @@ export interface HatchEntity extends BaseEntity {
   associativeIds?: (string | null)[];
   /** Source loops and their original hole ownership when the displayed loops need clipping. */
   associativeBoundary?: AssociativeFillBoundary;
+  /** Exact area of each loop whose points sample arcs (null = the points are the outline). */
+  exactLoops?: (ExactLoopArea | null)[];
   /** Gap tolerance used when detecting boundaries (HPGAPTOL, FR-014) */
   gapTolerance?: number;
   /** Island detection mode (FR-014) */
@@ -567,6 +569,8 @@ export interface GradientEntity extends BaseEntity {
   /** Associative boundary source entity IDs per loop (null = loop traced from loose segments), shared with HATCH. */
   associativeIds?: (string | null)[];
   associativeBoundary?: AssociativeFillBoundary;
+  /** Exact area of each loop whose points sample arcs, shared with HATCH. */
+  exactLoops?: (ExactLoopArea | null)[];
 }
 
 export interface RegionEntity extends BaseEntity {
@@ -574,6 +578,8 @@ export interface RegionEntity extends BaseEntity {
   /** Outer & hole polygon loops (even-odd winding) */
   loops: Point2D[][];
   fillOpacity?: number;
+  /** Exact area of each loop whose points sample arcs, shared with HATCH. */
+  exactLoops?: (ExactLoopArea | null)[];
 }
 
 export type DimensionKind =

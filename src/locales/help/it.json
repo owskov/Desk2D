@@ -700,8 +700,8 @@
       ],
       "steps": [
         "Strumenti › Confronto DWG: apri entrambe le revisioni e fai clic su Confronta; la finestra deduce quale disegno è il più vecchio dai nomi (modificalo se necessario). Rosso = rimosso, verde = aggiunto, blu = spostato, conteggiati dal disegno più vecchio a quello più recente. La scheda dei risultati resta accanto al disegno con filtri, Esporta CSV e \"Copia oggetti aggiunti\" (salta i duplicati e le linee di lunghezza zero).",
-        "Strumenti › Conteggio: conta l'intero disegno o la selezione, segnala i blocchi sovrapposti uno sull'altro (\"Seleziona le copie extra\" poi Canc) e posiziona una tabella di conteggio dove fai clic.",
-        "Strumenti › Distinta parti (BOM): una riga per blocco con Qtà e una colonna per attributo (es. codice articolo). Scegli righe, tipi di blocco e colonne, quindi Scarica CSV (usa \";\" per Excel europeo) oppure posiziona la tabella sull'area grafica con anteprima fantasma e snap ad oggetto.",
+        "Strumenti › Conteggio: conta l'intero disegno o la selezione, segnala i blocchi sovrapposti uno sull'altro (\"Seleziona le copie extra\" poi Canc) e posiziona una tabella di conteggio dove fai clic. Vengono contati anche i blocchi dentro altri blocchi: una riga mostra ad es. \"SGABELLO 4 (1 nel disegno, 3 dentro altri blocchi)\", e Seleziona sceglie le copie singole e i blocchi che contengono le altre.",
+        "Strumenti › Distinta parti (BOM): una riga per blocco con Qtà e una colonna per attributo (es. codice articolo). Scegli righe, tipi di blocco e colonne, quindi Scarica CSV (usa \";\" per Excel europeo) oppure posiziona la tabella sull'area grafica con anteprima fantasma e snap ad oggetto. \"Conta i blocchi dentro altri blocchi\" è attivo di default: un blocco che ne contiene altri (ad es. un'isola cucina) mantiene la sua riga, e ogni blocco al suo interno viene contato una volta nella propria riga, quindi niente viene contato due volte. Disattivalo per elencare solo i blocchi inseriti direttamente nel disegno. Conteggio, distinta parti, la sua tabella e il CSV danno gli stessi numeri. Gli oggetti su layer nascosti o congelati non vengono contati, nemmeno dentro i blocchi, a meno che tu non spunti \"Includi oggetti sui layer nascosti\".",
         "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla). Aperto dalla finestra PDF, indica la voce da controllare e offre ‹ Torna alla finestra PDF con le scelte invariate.",
         "Vista › Traccia di revisione: un layer di commenti rosso sopra il disegno; il disegno originale non viene mai modificato. Strumenti › Condividi per revisione salva una pagina HTML offline per il cliente; il suo file .json salvato viene reimportato con Importa revisioni come nuovo layer di revisione (inattivo)."
       ]
@@ -1575,6 +1575,28 @@
         "esc",
         "interrompi",
         "deseleziona"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in un pannello laterale)",
+      "action": "Chiudi quel pannello (QuickCalc, Layer, Proprietà); un comando in corso continua",
+      "context": "Pannelli",
+      "keywords": [
+        "chiudi",
+        "pannello",
+        "escape",
+        "quickcalc",
+        "layer",
+        "proprietà"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Mostra / nascondi Proprietà",
+      "context": "Pannelli",
+      "keywords": [
+        "proprietà",
+        "pannello",
+        "properties"
       ]
     },
     "Enter / Space": {
