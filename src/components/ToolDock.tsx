@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import type { AppLanguage } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { dockCloseTitle } from './dockCloseTitle';
 
 export type ToolPanelId =
   | 'preflight'
@@ -63,7 +64,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
   footer,
   children,
 }) => {
-  const { tr } = useUiI18n();
+  const { lang } = useUiI18n();
   const asideRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -72,6 +73,8 @@ export const ToolDock: React.FC<ToolDockProps> = ({
     const preferred = el.querySelector<HTMLElement>('[data-autofocus="true"], input:not([type="hidden"]):not([disabled])');
     if (preferred) {
       preferred.focus({ preventScroll: true });
+      // A value kept from last time (QuickCalc remembers its entry) is selected, so typing replaces it.
+      if (preferred instanceof HTMLInputElement && preferred.value && /^(text|search|)$/.test(preferred.type)) preferred.select();
     } else {
       el.focus({ preventScroll: true });
     }
@@ -97,12 +100,12 @@ export const ToolDock: React.FC<ToolDockProps> = ({
         </div>
         <button
           type="button"
-          className="dock-close-btn tool-dock-close"
+          className="dock-close tool-dock-close"
           onClick={onClose}
-          title={tr("Close tool panel (Esc)")}
+          title={dockCloseTitle(title, lang)}
           aria-label={trFmt("Close {v0}", { v0: title }, uiLang)}
         >
-          ×
+          ✕
         </button>
       </div>
       <div className="tool-dock-body">{children}</div>

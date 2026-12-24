@@ -1577,6 +1577,28 @@
         "deseleziona"
       ]
     },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in un pannello laterale)",
+      "action": "Chiudi quel pannello (QuickCalc, Layer, Proprietà); un comando in corso continua",
+      "context": "Pannelli",
+      "keywords": [
+        "chiudi",
+        "pannello",
+        "escape",
+        "quickcalc",
+        "layer",
+        "proprietà"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Mostra / nascondi Proprietà",
+      "context": "Pannelli",
+      "keywords": [
+        "proprietà",
+        "pannello",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Conferma input o ripeti ultimo comando",
       "context": "Riga di comando",

@@ -633,7 +633,7 @@
       "steps": [
         "Utilisez l'onglet Paramétrique pour appliquer des contraintes 2D dynamiques (Coïncident, Parallèle, Perpendiculaire, Horizontal, Vertical, Égal, Concentrique, Tangente, Fixe) et gérer vos variables dans PARAMETERS.",
         "Activez Mesure rapide (MEASUREGEOM) dans l'onglet Vue pour contrôler en direct les jeux et les angles en survolant simplement l'intérieur des pièces ou des intervalles.",
-        "Lancez DIST (DI) pour la distance et l'angle entre deux points, AREA (AA) pour le périmètre et l'aire, ID pour les coordonnées d'un point et CAL pour la calculatrice d'expressions QuickCalc intégrée.",
+        "Lancez DIST (DI) pour la distance et l'angle entre deux points, AREA (AA) pour le périmètre et l'aire, ID pour les coordonnées d'un point et CAL pour Calcul rapide, la calculatrice d'expressions intégrée.",
         "Utilisez COUNT pour dénombrer les blocs et géométries du dessin, ou DATAEXTRACTION (DX) pour exporter un tableau CSV / BOM structuré."
       ]
     },
@@ -1688,6 +1688,28 @@
         "esc",
         "arrêter",
         "désélectionner"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (dans un panneau latéral)",
+      "action": "Fermer ce panneau (Calcul rapide, Calques, Propriétés) ; une commande en cours continue",
+      "context": "Panneaux",
+      "keywords": [
+        "fermer",
+        "panneau",
+        "échap",
+        "calcul rapide",
+        "calques",
+        "propriétés"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Afficher / masquer Propriétés",
+      "context": "Panneaux",
+      "keywords": [
+        "propriétés",
+        "panneau",
+        "properties"
       ]
     },
     "Enter / Space": {
