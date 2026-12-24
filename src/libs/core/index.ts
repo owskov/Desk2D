@@ -5,6 +5,7 @@ export * from './commandComma';
 export * from './entityOps';
 export * from './snap';
 export * from './modifyOps';
+export * from './findReplace';
 export * from './commands';
 export * from './samples';
 export * from './analysisOps';

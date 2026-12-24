@@ -126,7 +126,6 @@ import {
   getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
-  findAndReplaceText,
   formatDrawingFileName,
   freezeNonDefaultTableHandles,
   getOrCreateInstanceId,
@@ -7186,6 +7185,20 @@ export const App: React.FC = () => {
     'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
     uiLang,
   );
+  /** The Model/layout tabs and Find & Replace (a match on another sheet) switch space the same way. */
+  const switchSpace = (space: string) => {
+    if (currentTab.beditSession && space !== 'model') {
+      appendLogs([finishBlockBeforeLayout]);
+      return;
+    }
+    if (activeCommand?.name === 'MVIEW') {
+      appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
+    }
+    clearAllCommands();
+    // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
+    if (space !== doc.activeSpace) setSelectedIds(new Set());
+    commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+  };
   // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
   // Preview on and then start the command. History and notice stay in English and are translated when shown.
   const showPreviewGateNotice = useCallback(
@@ -11524,8 +11537,11 @@ export const App: React.FC = () => {
               setActiveCommand(st);
               appendLogs([st.prompt]);
             }}
+            onSwitchSpace={switchSpace}
+            blockEditor={Boolean(currentTab.beditSession)}
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
+              if (action === 'layers') openLayersPanel();
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
@@ -11850,19 +11866,7 @@ export const App: React.FC = () => {
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
-        onSwitchSpace={(space) => {
-          if (currentTab.beditSession && space !== 'model') {
-            appendLogs([finishBlockBeforeLayout]);
-            return;
-          }
-          if (activeCommand?.name === 'MVIEW') {
-            appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
-          }
-          clearAllCommands();
-          // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
-          if (space !== doc.activeSpace) setSelectedIds(new Set());
-          commitDocChange((d) => ({ ...d, activeSpace: space }), false);
-        }}
+        onSwitchSpace={switchSpace}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
@@ -12562,23 +12566,6 @@ export const App: React.FC = () => {
             noun: `table (${ent.rows}×${ent.cols})`,
             returnTo: { dialog: 'table', draftKey: 'TABLE' },
           });
-        }}
-        onFindReplace={(query, replacement, caseSensitive) => {
-          if (doc.activeTraceId) {
-            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to run Find & Replace.']);
-            return;
-          }
-          const { doc: nextDoc, matchCount } = findAndReplaceText(doc, query, replacement, caseSensitive);
-          if (matchCount > 0) {
-            commitDocChange(() => nextDoc, true, {
-              onOutcome: (applied, rejected) => {
-                if (applied && !rejected) recordUsageWorkflowDone('find');
-              },
-            });
-            appendLogs([`FIND: Replaced ${matchCount} ${matchCount === 1 ? 'occurrence' : 'occurrences'} of "${query}" with "${replacement}".`]);
-          } else {
-            appendLogs([`FIND: No matches found for "${query}".`]);
-          }
         }}
         onSaveView={(name) => {
           const nv: NamedView = {

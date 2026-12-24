@@ -293,7 +293,6 @@ interface DialogsProps {
   onSelectIds: (ids: Set<string>) => void;
   onCreateMText: (text: string, pos: Point2D, height: number, width: number, rotDeg: number) => void;
   onCreateTable: (table: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => void;
-  onFindReplace: (query: string, replacement: string, caseSensitive: boolean) => void;
   onSaveView: (name: string) => void;
   onRestoreView: (cam: CameraState) => void;
   onDeleteView: (id: string) => void;
@@ -794,13 +793,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             uiLang={props.uiLang ?? 'en'}
             onClose={onClose}
             onCreate={props.onCreateTable}
-          />
-        )}
-        {dialog === 'find' && (
-          <FindReplaceModal
-            doc={doc}
-            onClose={onClose}
-            onApply={props.onFindReplace}
           />
         )}
         {dialog === 'views' && (
@@ -4805,65 +4797,6 @@ const BlockEditorModal: React.FC<{
             </button>
           </>
         )}
-      </div>
-    </>
-  );
-};
-
-const FindReplaceModal: React.FC<{
-  doc: CadDocument;
-  onClose: () => void;
-  onApply: (q: string, r: string, cs: boolean) => void;
-}> = ({ doc, onClose, onApply }) => {
-  const { tr } = useUiI18n();
-  const [query, setQuery] = useState('');
-  const [replacement, setReplacement] = useState('');
-  const [cs, setCs] = useState(false);
-
-  let matchCount = 0;
-  if (query) {
-    const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(esc, cs ? 'g' : 'gi');
-    for (const e of doc.entities) {
-      if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-        matchCount += e.text.match(re)?.length ?? 0;
-      } else if (e.type === 'dimension' && e.textOverride) {
-        matchCount += e.textOverride.match(re)?.length ?? 0;
-      } else if (e.type === 'table') {
-        if (e.title) matchCount += e.title.match(re)?.length ?? 0;
-        for (const r of e.cells) for (const c of r) matchCount += c.match(re)?.length ?? 0;
-      }
-    }
-  }
-
-  return (
-    <>
-      <div className="modal-header">
-        <h3>{tr("Find & Replace Text (FIND)")}</h3>
-        <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
-      </div>
-      <div className="modal-body grid-2">
-        <label className="span-2">{tr("Find What")}<input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search TEXT, MTEXT, LEADER, TABLE, DIM...")} /></label>
-        <label className="span-2">{tr("Replace With")}<input type="text" value={replacement} onChange={(e) => setReplacement(e.target.value)} /></label>
-        <label className="check-inline span-2">
-          <input type="checkbox" checked={cs} onChange={(e) => setCs(e.target.checked)} />
-          {tr("Match Case")}
-        </label>
-        <p className="span-2 prop-hint">{tr("Matches found across drawing:")} <strong>{matchCount}</strong></p>
-      </div>
-      <div className="modal-footer">
-        <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={!query || matchCount === 0}
-          onClick={() => {
-            onApply(query, replacement, cs);
-            onClose();
-          }}
-        >
-          {tr("Replace All (")}{matchCount})
-        </button>
       </div>
     </>
   );
