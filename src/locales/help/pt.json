@@ -623,7 +623,7 @@
       "steps": [
         "Alterne de Modelo para uma aba de Layout (por exemplo, Layout1 / Layout2) na Barra de status inferior para visualizar sua folha com margens e carimbo.",
         "Use LAYOUT e MVIEW para configurar o tamanho do papel (A4–A0, ANSI/Arch), orientação, escala (1:1, 1:50, 1:100, Ajustar), estilo de plotagem monocromático e vários viewports em escala.",
-        "Pressione Ctrl+P ou execute PLOT para exportar um PDF vetorial nítido e pesquisável diretamente pelo navegador ou pelo aplicativo desktop.",
+        "Pressione Ctrl+P ou execute PLOT para exportar um PDF vetorial nítido e pesquisável diretamente pelo navegador ou pelo aplicativo desktop. Com uma escala fixa, a caixa avisa quando o desenho sairia da folha ou ficaria sob a legenda e corrige com um clique: rodar a folha, folha maior ou escala menor. Cada item da verificação pré-exportação que indica abre a verificação nesse item; ‹ Voltar à caixa PDF regressa com as suas escolhas mantidas.",
         "Use PUBLISH para exportar vários layouts juntos, ou ETRANSMIT para empacotar DWG, DXF, F2D, imagens raster subjacentes e um manifesto em um único arquivo ZIP."
       ]
     },
@@ -724,7 +724,7 @@
         "Ferramentas › Comparar DWG: abra as duas revisões e clique em Comparar; a caixa de diálogo identifica qual desenho é o mais antigo pelos nomes (altere se necessário). Vermelho = removido, verde = adicionado, azul = movido, contados do desenho mais antigo para o mais recente. O cartão de resultados permanece ao lado do desenho com filtros, Exportar CSV e \"Copiar objetos adicionados\" (ignora duplicados e linhas de comprimento zero).",
         "Ferramentas › Contar: conta o desenho inteiro ou sua seleção, alerta sobre blocos empilhados uns sobre os outros (\"Selecionar cópias extras\" e depois Delete) e insere uma tabela de contagem onde você clicar.",
         "Ferramentas › Lista de peças (BOM): uma linha por bloco com Qtd. e uma coluna por atributo (por exemplo, número do item). Escolha linhas, tipos de bloco e colunas e clique em Baixar CSV (use \";\" para Excel em português/europeu) ou posicione a tabela na tela com prévia fantasma e snaps a objeto.",
-        "Ferramentas › Verificação pré-exportação → Limpar e preparar mostra a prévia de reparos, linhas sobrepostas e Unir opcional na mesma camada (0,001 mm). Aplique de uma vez e desfaça com Ctrl+Z. Revise quaisquer problemas restantes antes da exportação DXF. A verificação lista erros de desenho, objetos de comprimento zero, valores de altura (Z), extremidades soltas, cotas sobrepostas e cópias empilhadas — cada um com \"Selecionar e aplicar zoom\" e uma correção. Auditar e corrigir pede confirmação antes de apagar qualquer coisa (Ctrl+Z desfaz).",
+        "Ferramentas › Verificação pré-exportação → Limpar e preparar mostra a prévia de reparos, linhas sobrepostas e Unir opcional na mesma camada (0,001 mm). Aplique de uma vez e desfaça com Ctrl+Z. Revise quaisquer problemas restantes antes da exportação DXF. A verificação lista erros de desenho, objetos de comprimento zero, valores de altura (Z), extremidades soltas, cotas sobrepostas e cópias empilhadas — cada um com \"Selecionar e aplicar zoom\" e uma correção. Auditar e corrigir pede confirmação antes de apagar qualquer coisa (Ctrl+Z desfaz). Aberta a partir da caixa PDF, indica o item a verificar e oferece ‹ Voltar à caixa PDF com as suas escolhas mantidas.",
         "Vista › Revisar Trace: uma camada vermelha de comentários sobre o desenho; o desenho em si nunca é alterado. Ferramentas › Compartilhar para revisão salva uma página HTML offline para o cliente; o arquivo .json salvo por ele volta com Importar marcações como uma nova camada de revisão (inativa)."
       ]
     },
@@ -1673,7 +1673,7 @@
   "videos": {
     "tour": {
       "categoryLabel": "Primeiros passos",
-      "title": "Conheça o Desk2D em 3 minutos — Uma planta baixa, seis paradas",
+      "title": "Conheça o Desk2D em 3 minutos — Uma planta baixa, seis etapas",
       "summary": "Explore a planta baixa integrada: navegue pelo espaço de trabalho, meça uma parede com DIST e OSNAP, alterne camadas, abra a Ajuda F1 e exporte um PDF vetorial nítido.",
       "langNote": "Áudio + legendas em 7 idiomas",
       "keywords": [
@@ -1753,7 +1753,7 @@
     "draw": {
       "categoryLabel": "Desenho e edição",
       "title": "Desenhar linhas e retângulos exatos",
-      "summary": "Ative o modo ORTO, desenhe comprimentos exatos com LINE e posicione ambientes ou móveis dimensionados com RECTANG.",
+      "summary": "Ative ORTHO, desenhe comprimentos exatos com LINE e posicione ambientes ou móveis dimensionados com RECTANG.",
       "langNote": "Áudio + legendas em 9 idiomas",
       "keywords": [
         "desenhar",
@@ -2185,7 +2185,7 @@
     },
     "poweredit": {
       "categoryLabel": "Desenho e edição",
-      "title": "Limpar um DXF de fornecedor com ferramentas Power Edit",
+      "title": "Limpar um DXF de fornecedor com as ferramentas de Edição avançada",
       "summary": "Use Início → Modificar → PowerScale (CALIBRATE) para definir uma distância conhecida em um DXF de fornecedor. A aba Edição avançada também oferece SIMPLIFYCURVES para curvas serrilhadas de PDF e SLOT para um rasgo de fixação ausente.",
       "langNote": "Áudio + legendas em 9 idiomas",
       "keywords": [
@@ -2226,8 +2226,8 @@
     },
     "engrave": {
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
-      "title": "Gravar em lote números de peça a partir do nome do arquivo em peças DXF",
-      "summary": "Remova prefixos de trabalho e ano dos nomes de arquivos DXF com regras de corte, confira o texto de traço único ajustado automaticamente no controle antes/depois em tela cheia, ajuste a altura por peça e exporte cada DXF com uma camada ENGRAVE usando ENGRAVETEXT.",
+      "title": "Gravar em lote nomes de peças a partir dos nomes dos arquivos das peças DXF",
+      "summary": "Remova prefixos de trabalho e ano dos nomes de arquivos DXF com regras de remoção, confira o texto de traço único ajustado automaticamente no controle antes/depois em tela cheia, ajuste a altura por peça e exporte cada DXF com uma camada ENGRAVE usando ENGRAVETEXT.",
       "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "gravar",
@@ -2430,7 +2430,7 @@
     },
     "laserclean": {
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
-      "title": "Limpar arquivos DXF para corte a laser (em lote)",
+      "title": "Limpar em lote os arquivos DXF dos clientes para corte a laser",
       "summary": "Remova carimbos, cotas, linhas de dobra e camadas sem corte em um lote inteiro de desenhos DXF/DWG com revisão antes/depois usando LASERCLEAN.",
       "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [

@@ -1,0 +1,168 @@
+import type {
+  BlockDefinition,
+  CadDocument,
+  CadEntity,
+  CadUnit,
+  DimStyle,
+  DimensionEntity,
+  DrawingSettings,
+  InsertEntity,
+  TextStyle,
+} from './types';
+import { scaleEntity } from './entityOps';
+
+// kopi-enheder-01: objects copied from one drawing keep their real size when they are pasted into a drawing
+// with other units. A drawing whose units were not declared (or not representable) is never converted.
+
+const UNIT_TO_MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
+const UNIT_NAMES: Record<CadUnit, string> = { mm: 'millimeters', cm: 'centimeters', m: 'meters', in: 'inches', ft: 'feet' };
+
+/** The units a copy remembers about the drawing it came from. */
+export interface ClipboardUnits {
+  units: CadUnit;
+  /** False when the drawing's units were assumed on import or could not be represented. */
+  declared: boolean;
+  /** The tab the objects were copied from: pasting back there never converts or reports anything. */
+  sourceKey?: string;
+}
+
+/** The units of a drawing as a copy remembers them. */
+export function clipboardUnitsOf(settings: DrawingSettings, sourceKey?: string): ClipboardUnits {
+  return {
+    units: settings.units,
+    declared: !settings.importUnitsNote && !settings.unsupportedSourceUnits,
+    ...(sourceKey !== undefined ? { sourceKey } : {}),
+  };
+}
+
+export type PasteUnitsPlan =
+  | { kind: 'same'; factor: 1 }
+  | { kind: 'undeclared'; factor: 1; side: 'source' | 'target'; line: string }
+  | { kind: 'scaled'; factor: number; line: string };
+
+/** Shown factor: "25.4" for a larger result, "1/25.4" for a smaller one (6 significant digits). */
+export function formatUnitFactor(fromUnit: CadUnit, toUnit: CadUnit): string {
+  const short = (v: number) => String(Number(v.toPrecision(6)));
+  const up = UNIT_TO_MM[fromUnit] / UNIT_TO_MM[toUnit];
+  if (up >= 1) return short(up);
+  const down = UNIT_TO_MM[toUnit] / UNIT_TO_MM[fromUnit];
+  // 1/25.4 reads better than 0.0393701; 0.3048 reads better than 1/3.28084.
+  return Math.abs(Number(down.toPrecision(6)) - down) <= 1e-9 * down ? `1/${short(down)}` : short(up);
+}
+
+/**
+ * Whether, and by how much, objects from `source` must be scaled when pasted (or attached, `cmd` XATTACH) into a
+ * drawing with `target` settings. The history line is English; appHistoryText translates it when shown.
+ */
+export function planPasteUnits(
+  source: ClipboardUnits | undefined,
+  target: DrawingSettings,
+  targetKey?: string,
+  cmd: 'PASTE' | 'XATTACH' = 'PASTE',
+): PasteUnitsPlan {
+  if (!source) return { kind: 'same', factor: 1 };
+  if (source.sourceKey !== undefined && source.sourceKey === targetKey) return { kind: 'same', factor: 1 };
+  const targetUnits = clipboardUnitsOf(target);
+  if (!source.declared || !targetUnits.declared) {
+    const side = !source.declared ? 'source' : 'target';
+    return {
+      kind: 'undeclared',
+      factor: 1,
+      side,
+      line: side === 'source'
+        ? `${cmd}: Not scaled: the ${cmd === 'PASTE' ? 'copied' : 'attached'} drawing does not declare its units.`
+        : `${cmd}: Not scaled: this drawing does not declare its units.`,
+    };
+  }
+  if (source.units === targetUnits.units) return { kind: 'same', factor: 1 };
+  const factor = UNIT_TO_MM[source.units] / UNIT_TO_MM[targetUnits.units];
+  return {
+    kind: 'scaled',
+    factor,
+    line: `${cmd}: Scaled ${formatUnitFactor(source.units, targetUnits.units)}: ${UNIT_NAMES[source.units]} to ${UNIT_NAMES[targetUnits.units]}.`,
+  };
+}
+
+const scaleP = (p: { x: number; y: number }, f: number) => ({ x: p.x * f, y: p.y * f });
+
+/** Length fields of a dimension style or of one dimension's overrides. Ratios, precision and formats stay. */
+function scaleDimLengths<T extends Partial<DimStyle>>(s: T, f: number): T {
+  const out: Partial<DimStyle> = { ...s };
+  for (const k of ['textHeight', 'arrowSize', 'extOffset', 'extExtend', 'tickExtend', 'multilineWrapWidth', 'roundOff', 'toleranceUpper', 'toleranceLower'] as const) {
+    const v = out[k];
+    if (typeof v === 'number') out[k] = v * f;
+  }
+  return out as T;
+}
+
+/**
+ * Scale one object by `f` about the origin for a unit change. Inserts move but keep their scale, because the block
+ * definitions they use are converted too (new ones) or already belong to the target drawing (existing names).
+ */
+export function scaleEntityForUnits(e: CadEntity, f: number): CadEntity {
+  if (e.type === 'insert') {
+    const ins: InsertEntity = { ...e, position: scaleP(e.position, f) };
+    if (e.dynamicValues) {
+      ins.dynamicValues = {
+        ...e.dynamicValues,
+        ...(e.dynamicValues.stretchX !== undefined ? { stretchX: e.dynamicValues.stretchX * f } : {}),
+        ...(e.dynamicValues.stretchY !== undefined ? { stretchY: e.dynamicValues.stretchY * f } : {}),
+      };
+    }
+    if (e.attributeOverrides) {
+      ins.attributeOverrides = Object.fromEntries(Object.entries(e.attributeOverrides).map(([k, ov]) => [k, {
+        ...ov,
+        ...(ov.position ? { position: scaleP(ov.position, f) } : {}),
+        ...(ov.height !== undefined ? { height: ov.height * f } : {}),
+      }]));
+    }
+    if (e.clipPolygon) ins.clipPolygon = e.clipPolygon.map((p) => scaleP(p, f));
+    ins.ltscale = (e.ltscale || 1) * f;
+    return ins;
+  }
+  const out = scaleEntity(e, { x: 0, y: 0 }, f) as CadEntity;
+  out.ltscale = (e.ltscale || 1) * f;
+  if (out.type === 'dimension') {
+    const dim = out as DimensionEntity;
+    if (dim.styleOverrides) dim.styleOverrides = scaleDimLengths(dim.styleOverrides, f);
+  }
+  return out;
+}
+
+/** Scale a block definition's geometry, base point, attribute definitions, pins and dynamic parameters. */
+export function scaleBlockForUnits(blk: BlockDefinition, f: number): BlockDefinition {
+  return {
+    ...blk,
+    basePoint: scaleP(blk.basePoint, f),
+    entities: blk.entities.map((e) => scaleEntityForUnits(e, f)),
+    ...(blk.attDefs ? { attDefs: blk.attDefs.map((ad) => ({ ...ad, position: scaleP(ad.position, f), height: ad.height * f })) } : {}),
+    ...(blk.connectionPins ? { connectionPins: blk.connectionPins.map((pin) => ({ ...pin, position: scaleP(pin.position, f) })) } : {}),
+    ...(blk.dynamicParams ? { dynamicParams: blk.dynamicParams.map((dp) => ({ ...dp, position: scaleP(dp.position, f) })) } : {}),
+    ...(blk.wipeoutPadding !== undefined ? { wipeoutPadding: blk.wipeoutPadding * f } : {}),
+    ...(blk.wallCenterY !== undefined ? { wallCenterY: blk.wallCenterY * f } : {}),
+  };
+}
+
+export interface UnitScalablePayload {
+  entities: CadEntity[];
+  blocks: Record<string, BlockDefinition>;
+  textStyles: NonNullable<CadDocument['textStyles']>;
+  dimStyles: NonNullable<CadDocument['dimStyles']>;
+}
+
+/**
+ * Convert copied objects, the block definitions they bring and their new text and dimension styles by `f`.
+ * Styles and blocks whose names already exist in the target are kept from the target there (as before), so only
+ * the ones that will be added are converted. `f === 1` returns the payload untouched (bit for bit).
+ */
+export function scalePayloadForUnits<P extends UnitScalablePayload>(payload: P, f: number): P {
+  if (f === 1 || !Number.isFinite(f) || f <= 0) return payload;
+  const scaleTextStyle = (ts: TextStyle): TextStyle => (ts.height > 0 ? { ...ts, height: ts.height * f } : ts);
+  return {
+    ...payload,
+    entities: payload.entities.map((e) => scaleEntityForUnits(e, f)),
+    blocks: Object.fromEntries(Object.entries(payload.blocks).map(([name, blk]) => [name, scaleBlockForUnits(blk, f)])),
+    textStyles: payload.textStyles.map(scaleTextStyle),
+    dimStyles: payload.dimStyles.map((ds) => scaleDimLengths(ds, f)),
+  };
+}

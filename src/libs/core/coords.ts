@@ -278,7 +278,9 @@ export function parseCadInput(
   // Cartesian: x,y (UCS when plain, WCS when prefixed with '#', rotated delta when '@')
   if (body.includes(',')) {
     const parts = body.split(',');
-    if (parts.length >= 2) {
+    // x,y or x,y,z (z ignored in 2D). Four or more parts are no coordinate: "20,5,3,25" typed with decimal commas
+    // must not quietly become the point (20, 5) (gns-tegn-01).
+    if (parts.length === 2 || parts.length === 3) {
       const x = parseNumberExpr(parts[0]);
       const y = parseNumberExpr(parts[1]);
       if (x !== null && y !== null) {

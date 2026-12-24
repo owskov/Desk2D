@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBlankDocument, type CadDocument } from '@core/index';
 import { startCommand } from '../engine/commandRunner';
 import { createSheetSetProject, parseSheetSet, serializeSheetSet } from '@export/sheetSetOps';
-import { hiddenPdfSources } from './PdfExportButton';
+import { cjkCopy, hiddenPdfSources } from './PdfExportButton';
 import { batchSelectionIsCurrent, batchSource, drawingTabLabels } from './batchSelection';
 import { buildBatchPdfExport } from '@export/batchFileOps';
 
@@ -103,5 +103,23 @@ describe('PDF visibility warning', () => {
     const sheets = [a, b, a].map((source, i) => ({ doc: source, sheetNumber: String(i), fileName: 'Part.f2d' }));
     expect(hiddenPdfSources(sheets).map(row => row.sheets)).toEqual([['0', '2'], ['1']]);
     expect(hiddenPdfSources(sheets.slice(1, 2))).toEqual([{ name: 'Part.f2d', hidden: 1, sheets: ['1'] }]);
+  });
+});
+
+describe('message about Chinese, Japanese and Korean characters', () => {
+  it('has every text in all 13 languages', () => {
+    expect(Object.keys(cjkCopy).sort()).toEqual(['da', 'de', 'en', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh']);
+    for (const row of Object.values(cjkCopy)) {
+      expect(row).toHaveLength(6);
+      for (const text of row) expect(text.trim().length).toBeGreaterThan(0);
+    }
+  });
+
+  it('uses the same form of address as the rest of the app: Brazilian Portuguese and informal Dutch', () => {
+    const nl = cjkCopy.nl.join(' ');
+    expect(nl).not.toMatch(/(^|[^\p{L}])(u|uw|U|Uw)(?![\p{L}])/u);
+    const pt = cjkCopy.pt.join(' ');
+    // European Portuguese forms: enclitic pronouns, "a + infinitive" progressive, "em falta", "ficheiro"/"ecrã".
+    expect(pt).not.toMatch(/\p{L}-(os|as|o|a|lo|la|los|las)\b|\bA verificar\b|\bEm falta\b|continuam a poder|\bficheiros?\b|\becrã\b/u);
   });
 });

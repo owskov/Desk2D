@@ -611,7 +611,7 @@
       "steps": [
         "Cambia de Modelo a una pestaña de Presentación (por ejemplo, Layout1 / Layout2) en la Barra de estado inferior para previsualizar tu hoja con márgenes y cajetín.",
         "Usa LAYOUT y MVIEW para configurar tamaño de papel (A4–A0, ANSI/Arch), orientación, escala (1:1, 1:50, 1:100, Ajustar), estilo de trazado monocromo y varias ventanas gráficas a escala.",
-        "Pulsa Ctrl+P o ejecuta PLOT para exportar un PDF vectorial nítido y con texto buscable directamente desde el navegador o la app de escritorio.",
+        "Pulsa Ctrl+P o ejecuta PLOT para exportar un PDF vectorial nítido y con texto buscable directamente desde el navegador o la app de escritorio. Con una escala fija, el cuadro avisa si el dibujo se saldría de la hoja o quedaría bajo el cajetín y lo corrige con un clic: girar la hoja, una hoja mayor o una escala menor. Cada punto de la comprobación previa que nombra abre la comprobación en ese punto; ‹ Volver al cuadro PDF regresa con tus opciones intactas.",
         "Usa PUBLISH para exportar varias presentaciones juntas, o ETRANSMIT para empaquetar DWG, DXF, F2D, calcos ráster y un manifiesto en un único archivo ZIP."
       ]
     },
@@ -711,7 +711,7 @@
         "Herramientas › Comparar DWG: abre ambas revisiones y haz clic en Comparar; el diálogo deduce qué dibujo es el anterior a partir de los nombres (cámbialo si hace falta). Rojo = eliminado, verde = añadido, azul = desplazado, contado del dibujo antiguo al nuevo. La tarjeta de resultados permanece junto al dibujo con filtros, Exportar CSV y «Copiar objetos añadidos» (omite duplicados y líneas de longitud cero).",
         "Herramientas › Contar: cuenta todo el dibujo o tu selección, avisa sobre bloques apilados unos encima de otros («Seleccionar copias sobrantes» y luego Suprimir) y coloca una tabla de recuento donde hagas clic.",
         "Herramientas › Lista de piezas (BOM): una fila por bloque con Cantidad y una columna por atributo (p. ej., código de artículo). Elige filas, tipos de bloque y columnas, y luego Descargar CSV (usa «;» para Excel europeo) o coloca la tabla en el lienzo con vista previa fantasma y referencias a objetos.",
-        "Herramientas › Revisión pre-exportación → Limpiar y preparar previsualiza reparaciones, líneas solapadas y la unión opcional en la misma capa (0.001 mm). Aplica en un paso y deshaz con Ctrl+Z. Revisa los problemas restantes antes de exportar DXF. La comprobación enumera errores de dibujo, objetos de longitud cero, valores de cota Z, extremos sueltos, cotas solapadas y copias apiladas — cada uno con «Seleccionar y enfocar» y una corrección. Revisar y reparar pregunta antes de borrar nada (Ctrl+Z deshace).",
+        "Herramientas › Revisión pre-exportación → Limpiar y preparar previsualiza reparaciones, líneas solapadas y la unión opcional en la misma capa (0.001 mm). Aplica en un paso y deshaz con Ctrl+Z. Revisa los problemas restantes antes de exportar DXF. La comprobación enumera errores de dibujo, objetos de longitud cero, valores de cota Z, extremos sueltos, cotas solapadas y copias apiladas — cada uno con «Seleccionar y enfocar» y una corrección. Revisar y reparar pregunta antes de borrar nada (Ctrl+Z deshace). Abierta desde el cuadro PDF, nombra el punto que revisar y ofrece ‹ Volver al cuadro PDF con tus opciones intactas.",
         "Vista › Trazo de revisión: una capa roja de comentarios sobre el dibujo; el dibujo en sí nunca cambia. Herramientas › Compartir para revisión guarda una página HTML sin conexión para tu cliente; su archivo .json guardado vuelve mediante Importar marcas como una nueva capa de revisión (inactiva)."
       ]
     },
@@ -1651,8 +1651,8 @@
   "videos": {
     "tour": {
       "categoryLabel": "Primeros pasos",
-      "title": "Conoce Desk2D en 3 minutos — Un plano de planta, seis paradas",
-      "summary": "Recorre el plano de planta integrado: navega por el espacio de trabajo, mide un muro con DIST y OSNAP, alterna capas, abre la ayuda con F1 y exporta un PDF vectorial limpio.",
+      "title": "Conozca Desk2D en 3 minutos — Un plano de planta, seis paradas",
+      "summary": "Recorra el plano de planta integrado: navegue por el espacio de trabajo, mida un muro con DIST y OSNAP, alterne capas, abra la ayuda con F1 y exporte un PDF vectorial limpio.",
       "langNote": "Audio + subtítulos en 7 idiomas",
       "keywords": [
         "recorrido",
@@ -1672,7 +1672,7 @@
     "measure": {
       "categoryLabel": "Precisión y dibujo técnico",
       "title": "Medir distancias y áreas",
-      "summary": "Mide longitudes de muros y áreas de estancias directamente sobre un dibujo con DIST y AREA usando referencias a objetos para esquinas exactas.",
+      "summary": "Mida longitudes de muros y áreas de estancias directamente sobre un dibujo con DIST y AREA usando referencias a objetos para esquinas exactas.",
       "langNote": "Audio + subtítulos en 7 idiomas",
       "keywords": [
         "medir",
@@ -1691,7 +1691,7 @@
     "layers": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Abrir un DWG y controlar sus capas",
-      "summary": "Abre un dibujo DWG entrante, desactiva las capas que distraen, aísla una sola capa con LAYISO y restaura todo con LAYON.",
+      "summary": "Abra un dibujo DWG recibido, desactive las capas que distraen, aísle una sola capa con LAYISO y restaure todo con LAYON.",
       "langNote": "Audio + subtítulos en 7 idiomas",
       "keywords": [
         "dwg",
@@ -1711,7 +1711,7 @@
     "pdf": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Del dibujo a PDF a escala 1:50",
-      "summary": "Traza un PDF vectorial nítido a escala exacta 1:50 conservando el tamaño de papel, la orientación y el cajetín.",
+      "summary": "Trace un PDF vectorial nítido a escala exacta 1:50 conservando el tamaño de papel, la orientación y el cajetín.",
       "langNote": "Audio + subtítulos en 7 idiomas",
       "keywords": [
         "pdf",
@@ -1731,7 +1731,7 @@
     "draw": {
       "categoryLabel": "Dibujo y edición",
       "title": "Dibujar líneas y rectángulos exactos",
-      "summary": "Activa ORTHO, dibuja longitudes exactas con LINE y coloca estancias o mobiliario acotado con RECTANG.",
+      "summary": "Active ORTHO, dibuje longitudes exactas con LINE y coloque estancias o mobiliario de tamaño definido con RECTANG.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "dibujar",
@@ -1752,7 +1752,7 @@
     "offset": {
       "categoryLabel": "Dibujo y edición",
       "title": "Desfase, recortar y redondear esquinas",
-      "summary": "Crea bordes paralelos con OFFSET, limpia esquinas que se cruzan con TRIM y redondea esquinas suavemente con FILLET.",
+      "summary": "Cree bordes paralelos con OFFSET, limpie esquinas que se cruzan con TRIM y redondee esquinas suavemente con FILLET.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "desfase",
@@ -1774,7 +1774,7 @@
     "dims": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Acotar un dibujo",
-      "summary": "Coloca cotas lineales con DIMLINEAR, encadénalas limpiamente con DIMCONTINUE y acota esquinas redondeadas con DIMRADIUS.",
+      "summary": "Coloque cotas lineales con DIMLINEAR, encadénelas limpiamente con DIMCONTINUE y acote esquinas redondeadas con DIMRADIUS.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "cota",
@@ -1794,7 +1794,7 @@
     "hatch": {
       "categoryLabel": "Dibujo y edición",
       "title": "Sombrear un área y encontrar huecos",
-      "summary": "Rellena regiones cerradas con HATCH, localiza pequeñas brechas en el contorno con HATCHLEAKS y cierra aberturas mínimas con HPGAPTOL.",
+      "summary": "Rellene regiones cerradas con HATCH, localice pequeñas brechas en el contorno con HATCHLEAKS y cierre aberturas mínimas con HPGAPTOL.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "sombreado",
@@ -1814,7 +1814,7 @@
     "text": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Añadir texto y notas",
-      "summary": "Etiqueta estancias con TEXT, señala detalles mediante llamadas LEADER y añade notas de varias líneas con MTEXT.",
+      "summary": "Etiquete estancias con TEXT, señale detalles mediante llamadas LEADER y añada notas de varias líneas con MTEXT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "texto",
@@ -1834,7 +1834,7 @@
     "blocks": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Reutilizar símbolos con bloques",
-      "summary": "Convierte geometría en un símbolo reutilizable con BLOCK y estampa copias con INSERT, vista previa fantasma en vivo y OSNAP.",
+      "summary": "Convierta geometría en un símbolo reutilizable con BLOCK y estampe copias con INSERT, vista previa fantasma en vivo y OSNAP.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "bloque",
@@ -1853,7 +1853,7 @@
     "copy": {
       "categoryLabel": "Dibujo y edición",
       "title": "Copiar, simetría y matriz",
-      "summary": "Duplica elementos con COPY, refleja distribuciones simétricas con MIRROR y reparte elementos repetitivos uniformemente con ARRAY.",
+      "summary": "Duplique elementos con COPY, refleje distribuciones simétricas con MIRROR y reparta elementos repetitivos uniformemente con ARRAY.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "copiar",
@@ -1875,7 +1875,7 @@
     "pdfimport": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Abrir un plano PDF y medirlo",
-      "summary": "Importa un PDF vectorial como geometría CAD editable con PDFIMPORT, calíbralo a tamaño real con SCALE y mide con DIST.",
+      "summary": "Importe un PDF vectorial como geometría CAD editable con PDFIMPORT, calíbrelo a tamaño real con SCALE y mida con DIST.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "pdfimport",
@@ -1895,7 +1895,7 @@
     "export": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Enviar un dibujo como DWG, DXF o SVG",
-      "summary": "Exporta tu dibujo terminado como DWG binario, DXF listo para láser o SVG nítido directamente desde la pestaña Salida.",
+      "summary": "Exporte su dibujo terminado como DWG binario, DXF listo para láser o SVG nítido directamente desde la pestaña Salida.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "exportar",
@@ -1915,7 +1915,7 @@
     "image": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Convertir un boceto escaneado en CAD",
-      "summary": "Enlaza un escaneo o fotografía con IMAGEATTACH, recorta con IMAGECLIP, vectoriza a polilíneas con IMAGETRACE y escala a tamaño real.",
+      "summary": "Enlace un escaneo o fotografía con IMAGEATTACH, recorte con IMAGECLIP, vectorice a polilíneas con IMAGETRACE y escale a tamaño real.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "imagen",
@@ -1935,7 +1935,7 @@
     "props": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Cambiar muchos objetos a la vez",
-      "summary": "Filtra objetos coincidentes con QSELECT, edítalos juntos en PROPERTIES y copia estilos con MATCHPROP.",
+      "summary": "Filtre objetos coincidentes con QSELECT, edítelos juntos en PROPERTIES y copie estilos con MATCHPROP.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "qselect",
@@ -1955,7 +1955,7 @@
     "parts": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Insertar tornillos normalizados y engranajes rectos",
-      "summary": "Inserta tornillos hexagonales ISO/DIN paramétricos con STDPART, colócalos con INSERT y genera engranajes rectos de perfil evolvente con GEAR.",
+      "summary": "Inserte tornillos hexagonales ISO/DIN paramétricos con STDPART, colóquelos con INSERT y genere engranajes rectos de perfil evolvente con GEAR.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "stdpart",
@@ -1976,7 +1976,7 @@
     "edit": {
       "categoryLabel": "Dibujo y edición",
       "title": "Estirar, escalar y alinear",
-      "summary": "Redimensiona formas limpiamente con STRETCH, corrige la escala del dibujo con SCALE y alinea objetos sobre bordes inclinados con ALIGN.",
+      "summary": "Redimensione formas limpiamente con STRETCH, corrija la escala del dibujo con SCALE y alinee objetos sobre bordes inclinados con ALIGN.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "estirar",
@@ -1998,7 +1998,7 @@
     "markup": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Anotar revisiones en un dibujo",
-      "summary": "Destaca cambios con REVCLOUD, señala directamente un problema con LEADER y deja una nota de revisión clara con TEXT.",
+      "summary": "Destaque cambios con REVCLOUD, señale directamente un problema con LEADER y deje una nota de revisión clara con TEXT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "marcas",
@@ -2018,7 +2018,7 @@
     "tiles": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Imprimir un dibujo grande en varias hojas A4",
-      "summary": "Divide un dibujo a escala real 1:1 en varias páginas A4 con solape, marcas de alineación y etiquetas de hoja mediante TILEDPLOT.",
+      "summary": "Divida un dibujo a escala real 1:1 en varias páginas A4 con solape, marcas de alineación y etiquetas de hoja mediante TILEDPLOT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "tiledplot",
@@ -2039,7 +2039,7 @@
     "polyline": {
       "categoryLabel": "Dibujo y edición",
       "title": "Unir, partir y editar polilíneas",
-      "summary": "Combina líneas sueltas en una polilínea cerrada con JOIN, abre huecos con BREAK y ajusta el grosor de polilínea con PEDIT.",
+      "summary": "Combine líneas sueltas en una polilínea cerrada con JOIN, abra huecos con BREAK y ajuste el grosor de polilínea con PEDIT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "polilínea",
@@ -2061,7 +2061,7 @@
     "select": {
       "categoryLabel": "Dibujo y edición",
       "title": "Buscar y aislar lo que necesitas",
-      "summary": "Elige exactamente los objetos que necesitas con QSELECT, oculta todo lo demás con ISOLATEOBJECTS y restaura el dibujo completo con UNISOLATEOBJECTS.",
+      "summary": "Elija exactamente los objetos que necesita con QSELECT, oculte todo lo demás con ISOLATEOBJECTS y restaure el dibujo completo con UNISOLATEOBJECTS.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "seleccionar",
@@ -2079,7 +2079,7 @@
     "points": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Importar puntos topográficos desde CSV o TXT",
-      "summary": "Importa coordenadas topográficas desde CSV o TXT con IMPORTPOINTS, dibuja contornos directamente sobre los puntos con PLINE y OSNAP, y añade nuevos puntos con POINT.",
+      "summary": "Importe coordenadas topográficas desde CSV o TXT con IMPORTPOINTS, dibuje contornos directamente sobre los puntos con PLINE y OSNAP, y añada nuevos puntos con POINT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "puntos",
@@ -2098,7 +2098,7 @@
     "units": {
       "categoryLabel": "Primeros pasos",
       "title": "Convertir un dibujo de pulgadas a milímetros",
-      "summary": "Comprueba las unidades del dibujo con UNITS, convierte limpiamente la escala de todo el dibujo con UNITSWITCH y realiza cálculos rápidos con CAL.",
+      "summary": "Compruebe las unidades del dibujo con UNITS, convierta limpiamente la escala de todo el dibujo con UNITSWITCH y realice cálculos rápidos con CAL.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "unidades",
@@ -2120,7 +2120,7 @@
     "nest": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Anidar piezas en una chapa y reducir retales",
-      "summary": "Distribuye piezas en una chapa con el mínimo desperdicio usando Anidado 2D (NEST) en la pestaña Salida, revisa el aprovechamiento de chapa y exporta un DXF limpio.",
+      "summary": "Distribuya piezas en una chapa con el mínimo desperdicio usando Anidado 2D (NEST) en la pestaña Salida, revise el aprovechamiento de chapa y exporte un DXF limpio.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "nest",
@@ -2140,7 +2140,7 @@
     "deep-nestdeep": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Anidado 2D a fondo — Tamaño de chapa, separación, giro y DXF",
-      "summary": "Recorre paso a paso un trabajo de anidado multipieza de taller: selección, contornos abiertos, cantidades, tamaño de chapa, separación y margen, giro según veta y exportación DXF limpia.",
+      "summary": "Recorra paso a paso un trabajo de anidado multipieza de taller: selección, contornos abiertos, cantidades, tamaño de chapa, separación y margen, giro según veta y exportación DXF limpia.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "nest",
@@ -2161,8 +2161,8 @@
     },
     "poweredit": {
       "categoryLabel": "Dibujo y edición",
-      "title": "Limpiar un DXF de proveedor con Power Edit",
-      "summary": "Usa Inicio → Modificar → PowerScale (CALIBRATE) para fijar una distancia conocida en un DXF de proveedor. La pestaña Edición Pro también incluye SIMPLIFYCURVES para curvas PDF dentadas y SLOT para ranuras de montaje faltantes.",
+      "title": "Limpiar un DXF de proveedor con las herramientas de Edición Pro",
+      "summary": "Use Inicio → Modificar → PowerScale (CALIBRATE) para fijar una distancia conocida en un DXF de proveedor. La pestaña Edición Pro también incluye SIMPLIFYCURVES para curvas PDF dentadas y SLOT para ranuras de montaje faltantes.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "power edit",
@@ -2181,7 +2181,7 @@
     "xref": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Editar bloques y enlazar referencias externas (XREF)",
-      "summary": "Edita todas las copias de un bloque in situ con BEDIT, actualiza un único atributo con ATTEDIT, enlaza un plano externo con XATTACH y recórtalo limpiamente con XCLIP.",
+      "summary": "Edite todas las copias de un bloque in situ con BEDIT, actualice un único atributo con ATTEDIT, enlace un plano externo con XATTACH y recórtelo limpiamente con XCLIP.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "bloque",
@@ -2199,8 +2199,8 @@
     },
     "engrave": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
-      "title": "Grabar en lote números de pieza desde el nombre de archivo en piezas DXF",
-      "summary": "Quita prefijos de trabajo y año de los nombres de archivo DXF con reglas de recorte, revisa el texto de un solo trazo ajustado automáticamente con el control antes/después a pantalla completa, ajusta la altura por pieza y exporta cada DXF con una capa ENGRAVE usando ENGRAVETEXT.",
+      "title": "Grabar en lote nombres de pieza desde el nombre de archivo en piezas DXF",
+      "summary": "Quite prefijos de trabajo y año de los nombres de archivo DXF con reglas de recorte, revise el texto de un solo trazo ajustado automáticamente con el control antes/después a pantalla completa, ajuste la altura por pieza y exporte cada DXF con una capa ENGRAVE usando ENGRAVETEXT.",
       "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "grabar",
@@ -2221,7 +2221,7 @@
     "sheets": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Planos en espacio papel y PDF",
-      "summary": "Crea un plano limpio a escala 1:50 en espacio papel con LAYOUT, coloca ventanas gráficas con MVIEW, oculta capas por ventana gráfica con VPLAYER y exporta con PUBLISH.",
+      "summary": "Cree un plano limpio a escala 1:50 en espacio papel con LAYOUT, coloque ventanas gráficas con MVIEW, oculte capas por ventana gráfica con VPLAYER y exporte con PUBLISH.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "planos",
@@ -2242,7 +2242,7 @@
     "parametric": {
       "categoryLabel": "Precisión y dibujo técnico",
       "title": "Restricciones paramétricas 2D",
-      "summary": "Redimensiona una pieza sin romper sus esquinas ni la alineación de taladros usando GEOMCONSTRAINT, cotas directoras con DCDISTANCE y variables en vivo en PARAMETERS.",
+      "summary": "Redimensione una pieza sin romper sus esquinas ni la alineación de taladros usando GEOMCONSTRAINT, cotas directoras con DCDISTANCE y variables en vivo en PARAMETERS.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "paramétrico",
@@ -2260,7 +2260,7 @@
     "compare": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Comparar revisiones y lista de piezas",
-      "summary": "Detecta geometría eliminada, añadida y desplazada entre revisiones con DWGCOMPARE, cuenta bloques con COUNT y exporta una lista de piezas / BOM con DATAEXTRACTION.",
+      "summary": "Detecte geometría eliminada, añadida y desplazada entre revisiones con DWGCOMPARE, cuente bloques con COUNT y exporte una lista de piezas / BOM con DATAEXTRACTION.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "comparar",
@@ -2279,7 +2279,7 @@
     "symbols": {
       "categoryLabel": "Capas, bloques y anotación",
       "title": "Biblioteca de símbolos, huecos de muro inteligentes y cables",
-      "summary": "Estampa puertas y símbolos a escala desde la biblioteca acoplada TOOLPALETTES, abre huecos inteligentes WALLOPENING que se mueven con el bloque y traza cables activos con WIRECONNECT.",
+      "summary": "Estampe puertas y símbolos a escala desde la biblioteca acoplada TOOLPALETTES, abra huecos inteligentes WALLOPENING que se mueven con el bloque y trace cables activos con WIRECONNECT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "símbolos",
@@ -2298,7 +2298,7 @@
     "regions": {
       "categoryLabel": "Precisión y dibujo técnico",
       "title": "Operaciones booleanas 2D, SuperHatch y Fusión",
-      "summary": "Combina y sustrae formas con REGION y SUBTRACT, cuenta baldosas con SUPERHATCH, añade rellenos degradados con GRADIENT y une curvas suaves con BLEND.",
+      "summary": "Combine y sustraiga formas con REGION y SUBTRACT, cuente baldosas con SUPERHATCH, añada rellenos degradados con GRADIENT y conecte trazados curvos con BLEND.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "regiones",
@@ -2318,8 +2318,8 @@
     },
     "ailaser": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
-      "title": "Prepara archivos de Illustrator (.ai) para corte láser en 1 clic",
-      "summary": "Importa archivos de Adobe Illustrator (.ai) con AIIMPORT y prepara salidas CUT, SCORE y ENGRAVE listas para láser en AILASER: cierra microhuecos, corrige solapes, añade puentes de plantilla de 2 mm y compara antes/después a pantalla completa.",
+      "title": "Prepare archivos de Illustrator (.ai) para corte láser en 1 clic",
+      "summary": "Importe archivos de Adobe Illustrator (.ai) con AIIMPORT y prepare salidas CUT, SCORE y ENGRAVE listas para láser en AILASER: cierre microhuecos, corrija solapes, añada puentes de plantilla de 2 mm y compare antes/después a pantalla completa.",
       "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "ai",
@@ -2342,7 +2342,7 @@
     "splitparts": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Dividir una chapa DXF multipieza en archivos individuales",
-      "summary": "Agrupa contornos exteriores con sus taladros interiores, mueve el texto de material y cantidad a propiedades DXF y exporta archivos individuales de cada pieza junto con un BOM CSV con SPLITPARTS.",
+      "summary": "Agrupe contornos exteriores con sus taladros interiores, mueva el texto de material y cantidad a propiedades DXF y exporte archivos individuales de cada pieza junto con un BOM CSV con SPLITPARTS.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "dividir",
@@ -2361,7 +2361,7 @@
     "cam": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
       "title": "Alivios Dogbone CNC, compensación de ancho de corte, lista de corte y G-code",
-      "summary": "Añade alivios en esquinas interiores con DOGBONE, desfasa contornos con KERFCOMP, genera una lista de corte de tableros con CUTLIST y exporta G-code 2D GRBL con pestañas de sujeción mediante GCODEOUT.",
+      "summary": "Añada alivios en esquinas interiores con DOGBONE, desfase contornos con KERFCOMP, genere una lista de corte de tableros con CUTLIST y exporte G-code 2D GRBL con pestañas de sujeción mediante GCODEOUT.",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "cam",
@@ -2383,7 +2383,7 @@
     "scripts": {
       "categoryLabel": "App de escritorio, rendimiento y preguntas frecuentes",
       "title": "LISP, scripts y macros JS",
-      "summary": "Automatiza tareas repetitivas de CAD 2D con CAD LISP (APPLOAD), scripts de comandos (SCRIPT), macros JavaScript aisladas (JSRUN) y atajos personalizados (ALIASEDIT).",
+      "summary": "Automatice tareas repetitivas de CAD 2D con CAD LISP (APPLOAD), scripts de comandos (SCRIPT), macros JavaScript aisladas (JSRUN) y atajos personalizados (ALIASEDIT).",
       "langNote": "Audio + subtítulos en 9 idiomas",
       "keywords": [
         "lisp",
@@ -2402,8 +2402,8 @@
     },
     "laserclean": {
       "categoryLabel": "Archivos, presentaciones y trazado PDF",
-      "title": "Limpiar archivos DXF para corte láser (por lotes)",
-      "summary": "Elimina cajetines, cotas, líneas de plegado y capas sin corte en todo un lote de dibujos DXF/DWG con revisión de antes/después mediante LASERCLEAN.",
+      "title": "Limpiar por lotes los archivos DXF de los clientes para corte láser",
+      "summary": "Elimine cajetines, cotas, líneas de plegado y capas sin corte en todo un lote de dibujos DXF/DWG con revisión de antes/después mediante LASERCLEAN.",
       "langNote": "Audio en 4 idiomas + subtítulos en 19",
       "keywords": [
         "láser",

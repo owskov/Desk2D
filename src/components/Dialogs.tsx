@@ -53,6 +53,7 @@ import {
   getLocalizedHelpCategoryLabels,
   getLocalizedHelpQuickTopics,
   getVideosForHelpArticle,
+  getVisibleHelpVideos,
   getVisibleRibbonTabs,
   HELP_CATEGORY_LABELS,
   HELP_QUICK_TOPICS,
@@ -67,6 +68,7 @@ import {
   getManualDownloadSectionUrl,
   openAllowedUpdateUrl,
   openExternalHelpUrl,
+  trFmt,
   PAPER_SIZES_MM,
   PaperSizeName,
   parseNumberExpr,
@@ -81,12 +83,12 @@ import {
   trUi,
   updateAssociativeArray,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
-import { computeTiledPdfGrid } from '@export/index';
+import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
@@ -103,6 +105,18 @@ import { PackageExportDialog } from './PackageExportDialog';
 import { PdfExportButton } from './PdfExportButton';
 import { UpdateDialog } from './UpdateDialog';
 import { buildHatchThumbnailSegments } from '../libs/ui/hatchPreview';
+import {
+  getHelpFunctions,
+  groupHelpFunctions,
+  type HelpFunction,
+  type HelpPlace,
+  type HelpPlaceContext,
+  placeSteps,
+  searchHelpFunctions,
+  withoutEndStop,
+} from '@core/helpButtons';
+import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
+import { requestRibbonReveal } from './ribbonReveal';
 
 export interface BlockCreateDraft {
   explicitBase?: boolean;
@@ -159,6 +173,12 @@ const V3_DIALOG_SET = new Set<string>([
   'spell', 'aliases', 'field', 'attributes', 'preflight', 'wireReport', 'wblock',
 ]);
 
+/** PDF dialog choices kept while the user checks an item in the Pre-Export Check, restored on the way back. */
+export interface PlotDraft {
+  cfg: LayoutConfig;
+  scaleText: string;
+}
+
 export interface MTextDraft {
   text: string;
   px: number;
@@ -206,7 +226,9 @@ interface DialogsProps {
   blockCreateDraft?: BlockCreateDraft | null;
   mtextDraft?: MTextDraft | null;
   onStartMTextPickPoint?: (draft: MTextDraft) => void;
-  onOpenPreExportCheck?: () => void;
+  /** From the PDF dialog: the item to check and the dialog choices to restore (dialogTab `return`). */
+  onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
+  plotDraft?: PlotDraft | null;
   onOpenSymbolLibrary?: () => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onOpenCreateBlock?: () => void;
@@ -578,7 +600,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : undefined}
+        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -588,10 +610,12 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             doc={props.exportDoc ?? doc}
             uiLang={props.uiLang ?? 'en'}
             initialTiled={props.dialogTab === 'tiled'}
+            initialDraft={props.dialogTab === 'return' ? props.plotDraft ?? undefined : undefined}
             onClose={onClose}
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
+            onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
               props.exportDoc && props.exportDoc !== doc
@@ -792,6 +816,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         {dialog === 'help' && (
           <HelpModal
             showPreviewFeatures={props.showPreviewFeatures}
+            hiddenRibbonTabs={props.hiddenRibbonTabs}
             onClose={onClose}
             onRunCommand={props.onRunCommand}
             onOpenFeedback={props.onOpenFeedback}
@@ -913,17 +938,21 @@ const PlotModal: React.FC<{
   doc: CadDocument;
   uiLang?: AppLanguage;
   initialTiled?: boolean;
+  /** Choices to restore when coming back from the Pre-Export Check. */
+  initialDraft?: PlotDraft;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
-  onOpenPreExportCheck?: () => void;
+  onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
+  /** Open Publish PDF (all sheets in one PDF). */
+  onOpenPublish?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onFixDimScale }) => {
+}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
-  const [cfg, setCfg] = useState<LayoutConfig>({
+  const [cfg, setCfg] = useState<LayoutConfig>(() => initialDraft?.cfg ?? {
     // No demo author/number/revision in the title block; an auto sheet name follows its paper.
     ...clearDemoTitleFields(initial),
     name: autoLayoutNameForPaper(initial.name, initial.paperSize),
@@ -936,6 +965,18 @@ const PlotModal: React.FC<{
     tileScale: initial.tileScale ?? 1,
     autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
   });
+  const startCfg = useRef(cfg).current;
+  // The sheet's own title block sits where Desk2D's would be printed (the importer then turns Desk2D's off).
+  const ownTitleArea = useMemo(() => sheetHasOwnTitleArea(doc, initial), [doc, initial]);
+  // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
+  const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
+  const openPublish = () => {
+    if (!onOpenPublish) return;
+    // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
+    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) onSaveLayout(cfg);
+    onClose();
+    onOpenPublish();
+  };
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
@@ -960,7 +1001,19 @@ const PlotModal: React.FC<{
     [doc, dimFixScale],
   );
   // The scale field takes "50" or "1:50" as the label says; anything else is flagged, never silently changed.
-  const [scaleText, setScaleText] = useState(() => String(cfg.scale));
+  const [scaleText, setScaleText] = useState(() => initialDraft?.scaleText ?? String(cfg.scale));
+  // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
+  // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
+  const plotExtents = useMemo(() => modelPlotExtents(doc), [doc]);
+  const sheetFit = useMemo(
+    () => checkSheetFit(doc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
+    [doc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+  );
+  const openPreExportCheck = (focusKey?: string) => {
+    if (!onOpenPreExportCheck) return;
+    onClose();
+    onOpenPreExportCheck(focusKey, { cfg, scaleText });
+  };
   const scaleInvalid = parsePlotScaleText(scaleText) === null;
 
   const tileGrid = useMemo(
@@ -1021,7 +1074,7 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
-          {(precheckIssues.length > 0 || !dimCheck) && (
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit)) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -1031,20 +1084,78 @@ const PlotModal: React.FC<{
                 ? '⚠ ' + trFmt(precheckIssues.length === 1 ? '{count} item to check before export' : '{count} items to check before export', { count: precheckIssues.length })
                 : tr("✓ Drawing passed pre-export check")}
             </span>
+            {precheckIssues.length > 0 && (
+              // Name every item. Each opens the check on that item; the way back keeps these choices.
+              <span className="plot-precheck-items" data-testid="plot-precheck-items">
+                {precheckIssues.map((c) =>
+                  onOpenPreExportCheck ? (
+                    <button key={c.key} type="button" className="mini-btn" data-testid={`plot-precheck-item-${c.key}`} onClick={() => openPreExportCheck(c.key)}>
+                      {`${tr(c.title)} (${c.count})`}
+                    </button>
+                  ) : (
+                    <span key={c.key} data-testid={`plot-precheck-item-${c.key}`}>{`${tr(c.title)} (${c.count})`}</span>
+                  ),
+                )}
+              </span>
+            )}
             {precheckIssues.length > 0 && onOpenPreExportCheck && (
               <button
                 type="button"
                 className="mini-btn accent"
                 data-testid="plot-open-precheck-btn"
-                onClick={() => {
-                  onClose();
-                  onOpenPreExportCheck();
-                }}
+                onClick={() => openPreExportCheck(precheckIssues[0].key)}
               >
                 {tr("Pre-Export Check →")}
               </button>
             )}
           </div>
+          )}
+          {sheetFit && (
+            <div className="plot-precheck-chip plot-sheet-fit span-2 has-issues" data-testid="plot-sheet-fit" role="alert">
+              <span>
+                {'⚠ ' +
+                  trFmt('At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
+                    scale: `1:${Number(cfg.scale.toFixed(2))}`,
+                    need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
+                    free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,
+                  })}
+              </span>
+              <span className="plot-sheet-fit-fixes">
+                {sheetFit.turn && (
+                  <button type="button" className="mini-btn accent" data-testid="plot-fit-turn" onClick={() => setCfg({ ...cfg, orientation: sheetFit.turn! })}>
+                    {tr(sheetFit.turn === 'portrait' ? 'Portrait sheet' : 'Landscape sheet')}
+                  </button>
+                )}
+                {sheetFit.larger && (
+                  <button
+                    type="button"
+                    className="mini-btn accent"
+                    data-testid="plot-fit-larger"
+                    onClick={() => {
+                      const { paperSize, orientation } = sheetFit.larger!;
+                      setCfg({ ...cfg, paperSize, orientation, name: autoLayoutNameForPaper(cfg.name, paperSize) });
+                    }}
+                  >
+                    {trFmt('Larger sheet: {paper}', {
+                      paper: sheetFit.larger.orientation === cfg.orientation
+                        ? sheetFit.larger.paperSize
+                        : `${sheetFit.larger.paperSize} ${tr(sheetFit.larger.orientation === 'portrait' ? 'Portrait' : 'Landscape')}`,
+                    })}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  data-testid="plot-fit-scale"
+                  onClick={() => {
+                    setCfg({ ...cfg, scale: sheetFit.scale });
+                    setScaleText(String(sheetFit.scale));
+                  }}
+                >
+                  {trFmt('Smaller scale: {scale}', { scale: `1:${sheetFit.scale}` })}
+                </button>
+              </span>
+            </div>
           )}
           {dimFixedTo !== null && !dimCheck && (
             <div className="plot-dim-fixed span-2" data-testid="plot-dim-fixed" role="status">
@@ -1097,6 +1208,14 @@ const PlotModal: React.FC<{
                   {trFmt('Set dimension scale to {factor}', { factor: dimCheck.fixFactor })}
                 </button>
               )}
+            </div>
+          )}
+          {publishSheetCount > 1 && onOpenPublish && (
+            <div className="plot-precheck-chip span-2" data-testid="plot-publish-all">
+              <span>{trFmt('This drawing has {count} sheets. Plot makes a PDF of this sheet only.', { count: publishSheetCount })}</span>
+              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" style={{ whiteSpace: 'nowrap' }} disabled={scaleInvalid} onClick={openPublish}>
+                {tr('All sheets in one PDF →')}
+              </button>
             </div>
           )}
           <label>
@@ -1178,9 +1297,16 @@ const PlotModal: React.FC<{
               )}
             </label>
             <label className="check-inline">
-              <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
+              <input type="checkbox" data-testid="plot-title-block" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
               {tr("Include Engineering Title Block")}
             </label>
+            {ownTitleArea && (
+              <span className="prop-hint" data-testid="plot-own-title-block" role="status">
+                {cfg.showTitleBlock
+                  ? tr("Desk2D's title block will be printed over the sheet's own content.")
+                  : tr("This sheet already has its own content where the title block goes, so Desk2D's title block is off.")}
+              </span>
+            )}
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}
@@ -1814,7 +1940,7 @@ const HatchModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{showGradient ? 'Hatch & Gradient Settings (HATCH / GRADIENT)' : 'Hatch Pattern Settings (HATCH)'}</h3>
+        <h3>{showGradient ? tr('Hatch & Gradient Settings (HATCH / GRADIENT)') : tr('Hatch Pattern Settings (HATCH)')}</h3>
         <button type="button" onClick={onClose} aria-label={tr("Close dialog")} title={tr("Close (Esc)")}>✕</button>
       </div>
       {showGradient && (
@@ -1915,7 +2041,7 @@ const HatchModal: React.FC<{
             onClose();
           }}
         >
-          {showGradient ? 'Apply' : 'Apply Hatch Settings'}
+          {showGradient ? tr('Apply') : tr('Apply Hatch Settings')}
         </button>
       </div>
     </>
@@ -2144,10 +2270,11 @@ const DefaultAppsModal: React.FC<{
     // The baseline is always known once the first status arrives; the ticks follow it only until the user edits them.
     // Types that just turned green (chosen in Windows) are done: they join the ticks AND the baseline.
     const newly = newlyDesk2DTypes(prevDefaultsRef.current, fileAssocStatus.items);
+    const touched = selectionTouchedRef.current;
     setBaselineKey((prev) =>
-      prev === null || !selectionTouchedRef.current ? mergedKey : selectionKeyWith(prev, newly),
+      prev === null || !touched ? mergedKey : selectionKeyWith(prev, newly),
     );
-    if (!selectionTouchedRef.current) setSelected(merged);
+    if (!touched) setSelected(merged);
     else if (newly.length > 0) setSelected((prev) => withTypes(prev, newly));
     // Keep "applied this selection" true after the merge, so kept-type guidance survives (Sol R8).
     if (newly.length > 0) setAppliedKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
@@ -3448,7 +3575,8 @@ const MTextModal: React.FC<{
 
 const HELP_APP_VERSION = typeof __FREE2DCAD_APP_VERSION__ !== 'undefined' ? __FREE2DCAD_APP_VERSION__ : '1.0.0';
 
-type HelpTabId = 'all' | 'guides' | 'videos' | 'commands' | 'shortcuts';
+type HelpTabId = 'functions' | 'guides' | 'videos' | 'commands' | 'shortcuts';
+type HelpFnFilter = 'all' | 'menus' | 'status' | 'command' | `tab:${RibbonTabId}`;
 
 function HelpPlayIcon() {
   return (
@@ -3459,8 +3587,26 @@ function HelpPlayIcon() {
   );
 }
 
+/** Move keyboard focus between the function rows of the open list (↑/↓, Home/End). */
+function moveHelpRowFocus(from: HTMLElement, key: string): boolean {
+  const scope = from.closest('.help-fn-main');
+  if (!scope) return false;
+  const rows = Array.from(scope.querySelectorAll<HTMLElement>('.help-fn-row')).filter((r) => r.offsetParent !== null);
+  const i = rows.indexOf(from);
+  const next = key === 'ArrowDown' ? rows[i + 1] : key === 'ArrowUp' ? rows[i - 1] : key === 'Home' ? rows[0] : key === 'End' ? rows[rows.length - 1] : undefined;
+  if (key === 'ArrowUp' && i === 0) {
+    scope.closest('.modal-card')?.querySelector<HTMLInputElement>('.help-search')?.focus();
+    return true;
+  }
+  if (!next) return false;
+  next.focus();
+  next.scrollIntoView({ block: 'nearest' });
+  return true;
+}
+
 const HelpModal: React.FC<{
   showPreviewFeatures: boolean;
+  hiddenRibbonTabs?: readonly RibbonTabId[];
   onClose: () => void;
   onRunCommand?: (cmd: string) => void;
   onOpenFeedback?: (mode?: 'bug' | 'feature') => void;
@@ -3468,6 +3614,7 @@ const HelpModal: React.FC<{
   initialArticleId?: string;
 }> = ({
   showPreviewFeatures,
+  hiddenRibbonTabs,
   onClose,
   onRunCommand,
   onOpenFeedback,
@@ -3487,13 +3634,17 @@ const HelpModal: React.FC<{
     [helpLang, helpLocaleRev],
   );
   const [q, setQ] = useState('');
-  const [activeTab, setActiveTab] = useState<HelpTabId>('guides');
+  const [activeTab, setActiveTab] = useState<HelpTabId>(initialArticleId ? 'guides' : 'functions');
   const [guideCategory, setGuideCategory] = useState<'all' | HelpArticleCategory>(
     () => HELP_ARTICLES.find((a) => a.id === initialArticleId)?.category ?? 'all',
   );
   const [videoCategory, setVideoCategory] = useState<'all' | HelpArticleCategory>('all');
   const [cmdCategory, setCmdCategory] = useState<string>('all');
-  const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? 'getting-started-overview');
+  const [expandedId, setExpandedId] = useState<string | null>(initialArticleId ?? null);
+  const [fnFilter, setFnFilter] = useState<HelpFnFilter>('all');
+  const [picked, setPicked] = useState<{ id: string; place?: HelpPlace } | null>(null);
+  const showBtnRef = useRef<HTMLButtonElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
   // Do not inflate 'getting-started-overview' on generic F1 opens; record only explicit initialArticleId
   // opens, explicit user article expansions (re-armed on collapse), or search-result article interactions.
   const recordedInitialHelpRef = useRef<string | null>(null);
@@ -3504,20 +3655,79 @@ const HelpModal: React.FC<{
     }
   }, [initialArticleId]);
 
+  // Functions with their buttons and places, ordered as the Ribbon (see helpButtons.ts).
+  const narrow = useMemo(() => typeof window !== 'undefined' && window.innerWidth < 1400, []);
+  const placeCtx = useMemo<HelpPlaceContext>(
+    () => ({ lang: helpLang, showPreviewFeatures, hiddenTabs: hiddenRibbonTabs ?? [], narrow }),
+    [helpLang, showPreviewFeatures, hiddenRibbonTabs, narrow],
+  );
+  const functions = useMemo(() => getHelpFunctions(placeCtx), [placeCtx, helpLocaleRev]);
+  const fnById = useMemo(() => new Map(functions.map((f) => [f.id, f])), [functions]);
+  const sections = useMemo(() => groupHelpFunctions(functions, placeCtx), [functions, placeCtx]);
+
   const results = useMemo(
     () => searchHelpContent(q, COMMAND_CATALOG, showPreviewFeatures, helpLang),
     [q, showPreviewFeatures, helpLang, helpLocaleRev],
   );
   const isSearching = q.trim().length > 0;
-  const effectiveTab: HelpTabId = isSearching && activeTab === 'guides' && results.articles.length === 0
-    ? results.videos.length > 0
-      ? 'videos'
-      : results.commands.length > 0
-        ? 'commands'
-        : results.shortcuts.length > 0
-          ? 'shortcuts'
-          : 'all'
-    : activeTab;
+  const fnSearch = useMemo(() => searchHelpFunctions(q, functions, placeCtx), [q, functions, placeCtx]);
+  // With Preview off, say so when the best match is a Preview tool instead of showing nothing.
+  const previewHits = useMemo(() => {
+    if (showPreviewFeatures || !isSearching) return [];
+    const pctx = { ...placeCtx, showPreviewFeatures: true };
+    const extra = getHelpFunctions(pctx).filter((f) => !fnById.has(f.id));
+    const res = searchHelpFunctions(q, extra, pctx);
+    const top = [res.best, ...res.alternatives].filter((h): h is NonNullable<typeof h> => Boolean(h));
+    const bar = fnSearch.best ? fnSearch.best.score * 0.8 : 0;
+    return top.filter((h) => h.score >= bar).slice(0, 3);
+  }, [showPreviewFeatures, isSearching, placeCtx, fnById, q, fnSearch.best]);
+  const allVideos = useMemo(() => getVisibleHelpVideos(showPreviewFeatures, helpLang), [showPreviewFeatures, helpLang, helpLocaleRev]);
+  const videoFor = (id: string) => allVideos.find((v) => v.academyCommand === id) ?? allVideos.find((v) => v.relatedCommands[0] === id);
+
+  const visibleSections = useMemo(() => sections.filter((s) => {
+    if (fnFilter === 'all') return true;
+    if (fnFilter === 'menus') return s.at === 'qat' || s.at === 'file';
+    if (fnFilter === 'status') return s.at === 'status' || s.at === 'context';
+    if (fnFilter === 'command') return s.at === 'command';
+    return s.at === 'ribbon' && `tab:${s.tab}` === fnFilter;
+  }), [sections, fnFilter]);
+
+  // On close, hand focus back to where it was, or else to the command line so keyboard users stay in the
+  // drawing (as the Academy panel does), unless something else took it. Read during the first render: by the
+  // time effects run, the search field already has focus.
+  const [focusBefore] = useState<HTMLElement | null>(() =>
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+  useEffect(() => () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== null) return;
+      const target = focusBefore?.isConnected ? focusBefore : document.querySelector<HTMLInputElement>('[data-testid="cli-input"]');
+      target?.focus({ preventScroll: true });
+    });
+  }, [focusBefore]);
+  // Open fast: draw the first Ribbon sections at once and the remaining ~300 functions one frame later.
+  const [fullList, setFullList] = useState(false);
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setFullList(true));
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const listedSections = fullList ? visibleSections : visibleSections.slice(0, 3);
+
+  // The function shown in the answer card: the user's pick, else the best search answer, else the first in the list.
+  const fallback = isSearching
+    ? fnSearch.best?.fn ?? previewHits[0]?.fn
+    : visibleSections[0]?.items[0]?.fn;
+  const pickedFn = picked ? fnById.get(picked.id) ?? previewHits.find((h) => h.fn.id === picked.id)?.fn : undefined;
+  const cardFnBase = pickedFn ?? fallback;
+  const cardPlace = pickedFn ? picked?.place : (!isSearching ? visibleSections[0]?.items[0]?.place : undefined);
+  const cardFn = cardFnBase && cardPlace && cardFnBase.places.includes(cardPlace)
+    ? { ...cardFnBase, places: [cardPlace, ...cardFnBase.places.filter((p) => p !== cardPlace)] }
+    : cardFnBase;
+  const cardIsPreviewOnly = Boolean(cardFn && !fnById.has(cardFn.id));
+  const cardCtx = cardIsPreviewOnly ? { ...placeCtx, showPreviewFeatures: true } : placeCtx;
+
+  useEffect(() => {
+    setPicked(null);
+  }, [q]);
 
   const visibleArticles = useMemo(() => {
     const listed = guideCategory === 'all' || isSearching
@@ -3564,16 +3774,188 @@ const HelpModal: React.FC<{
   };
 
   const handleExternalLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
+    trackActivity('guide');
     if (getTauriInvoke()) {
       e.preventDefault();
       void openExternalHelpUrl(url);
     }
   };
 
+  /** Pick a function: the answer card shows it; from a guide or film it switches to the function list. */
+  const pickFunction = (fn: HelpFunction, place?: HelpPlace) => {
+    setPicked({ id: fn.id, place });
+  };
+  const pickCommand = (cmd: string) => {
+    const fn = fnById.get(cmd.toUpperCase());
+    if (!fn) return;
+    setActiveTab('functions');
+    setPicked({ id: fn.id });
+    requestAnimationFrame(() => showBtnRef.current?.focus());
+  };
+
+  /** »Show on the Ribbon«: close Help, switch tab, open the slide-out or File menu, scroll and light the button. */
+  const showOnRibbon = (fn: HelpFunction, place: HelpPlace) => {
+    onClose();
+    void requestRibbonReveal({
+      cmd: place.cmd,
+      place: place.at === 'context' ? 'ribbon' : place.at,
+      tab: place.tab,
+      slideout: narrow && place.narrowSlideId ? place.narrowSlideId : place.slideId,
+    });
+  };
+
+  const onRowKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (moveHelpRowFocus(e.currentTarget, e.key)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Enter') {
+      // Enter shows the answer and moves to »Show on the Ribbon«; it never starts a tool.
+      e.preventDefault();
+      e.currentTarget.click();
+      requestAnimationFrame(() => (showBtnRef.current ?? asideRef.current)?.focus());
+    }
+  };
+
+  const rowFor = (fn: HelpFunction, place?: HelpPlace, key?: React.Key) => (
+    <HelpFunctionRow
+      key={key ?? fn.id}
+      fn={fn}
+      place={place ?? fn.places[0]}
+      ctx={!fnById.has(fn.id) ? { ...placeCtx, showPreviewFeatures: true } : placeCtx}
+      selected={cardFn?.id === fn.id && (!place || !cardFn.places[0] || cardFn.places[0] === place)}
+      onSelect={pickFunction}
+      onKeyNav={onRowKey}
+    />
+  );
+
+  /** Buttons for the commands a guide or film names: the button, its name and place; a click shows its card. */
+  const relatedButtons = (cmds: readonly string[]) => {
+    const fns = cmds.map((c) => fnById.get(c.toUpperCase())).filter((f): f is HelpFunction => Boolean(f));
+    if (fns.length === 0) return null;
+    return (
+      <div className="help-rel-cmds help-rel-buttons">
+        <span>{__tr("Buttons in this guide:")}</span>
+        {fns.map((fn) => (
+          <button key={fn.id} type="button" className="help-rel-button" data-cmd={fn.id} onClick={() => pickCommand(fn.id)}
+            title={fn.places[0] ? placeSteps(fn.places[0], placeCtx, fn.name).join(' › ') : fn.id}>
+            <HelpButtonFace place={fn.places[0]} fn={fn} lang={helpLang} />
+            <span className="help-rel-button-text">
+              <span className="help-rel-button-name">{fn.name}</span>
+              {fn.places[0] && <HelpPlacePath steps={placeSteps(fn.places[0], placeCtx, fn.name)} className="help-fn-path" />}
+            </span>
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  const renderArticle = (art: (typeof visibleArticles)[number]) => {
+    const isOpen = expandedId === art.id;
+    const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures, helpLang);
+    return (
+      <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
+        <button
+          type="button"
+          className="help-article-head"
+          onClick={() => {
+            const nextOpen = isOpen ? null : art.id;
+            if (nextOpen) recordUsageHelpArticle(nextOpen);
+            setExpandedId(nextOpen);
+          }}
+          aria-expanded={isOpen}
+        >
+          <div className="help-article-head-main">
+            <span className="help-cat-badge">{art.categoryLabel}</span>
+            <strong>{art.title}</strong>
+          </div>
+          <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
+        </button>
+        <p className="help-article-summary">{art.summary}</p>
+        {artVideos.length > 0 && (
+          <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
+            {artVideos.map((vid) => (
+              <a
+                key={vid.slug}
+                href={vid.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="help-video-inline-link"
+                onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
+                aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
+              >
+                <HelpPlayIcon />
+                <span>{vid.title}</span>
+                <span className="help-link-time">{vid.duration} ↗</span>
+              </a>
+            ))}
+          </div>
+        )}
+        {isOpen && (
+          <div className="help-article-details">
+            <ol className="help-steps">
+              {art.steps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+            {art.tips && art.tips.length > 0 && (
+              <div className="help-tip-box">
+                {art.tips.map((tip, i) => (
+                  <div key={i}><strong>{__tr("Tip:")}</strong> {tip}</div>
+                ))}
+              </div>
+            )}
+            {art.relatedCommands && art.relatedCommands.length > 0 && relatedButtons(art.relatedCommands)}
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  const tabButton = (id: HelpTabId, label: React.ReactNode, count: number) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={activeTab === id}
+      data-help-tab={id}
+      className={activeTab === id ? 'active' : ''}
+      onClick={() => setActiveTab(id)}
+    >
+      {label}{count})
+    </button>
+  );
+
+  const fnCount = isSearching
+    ? (fnSearch.best ? 1 : 0) + fnSearch.alternatives.length + fnSearch.more.length + previewHits.length
+    : functions.length;
+  const liveText = isSearching
+    ? fnSearch.best
+      ? trFmt('Best answer: {name}. {where}', {
+        name: withoutEndStop(fnSearch.best.fn.name),
+        where: fnSearch.best.fn.places[0] ? placeSteps(fnSearch.best.fn.places[0], placeCtx, fnSearch.best.fn.name).join(' › ') : '',
+      }, helpLang)
+      : previewHits[0]
+        ? trFmt('Only with Preview features: {name}. {where}', {
+          name: withoutEndStop(previewHits[0].fn.name),
+          where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
+        }, helpLang)
+        : __tr("No function matched.")
+    : '';
+  const filters: Array<[HelpFnFilter, string]> = [
+    ['all', __tr("All")],
+    ...getVisibleRibbonTabs(showPreviewFeatures)
+      .filter((t) => sections.some((s) => s.at === 'ribbon' && s.tab === t))
+      .map((t): [HelpFnFilter, string] => [`tab:${t}`, getRibbonTabLabel(t, helpLang)]),
+    ['menus', __tr("File menu & Quick Access")],
+    ['status', __tr("Status bar & right-click")],
+    ['command', __tr("Only as a command")],
+  ];
+
   return (
     <>
       <div className="modal-header">
-        <h3>{__tr("Desk2D Help Center — Guides, Videos, Commands & Shortcuts")}</h3>
+        <h3 id="help-modal-title">{__tr("Desk2D Help: every function, its button and where it sits")}</h3>
         <button type="button" onClick={onClose} aria-label={__tr("Close Help")} title={__tr("Close (Esc)")}>✕</button>
       </div>
 
@@ -3583,15 +3965,23 @@ const HelpModal: React.FC<{
           <input
             type="text"
             className="help-search"
-            placeholder={__tr("Search guides, video tutorials, CAD commands, aliases, shortcuts, DWG/DXF, plotting...")}
+            placeholder={__tr("What do you want to do? E.g. round corners, save as dwg, dimension, layer…")}
             aria-label={__tr("Search Help")}
+            aria-describedby="help-search-hint"
             value={q}
             onChange={(e) => {
               const next = e.target.value;
+              if (next.trim().length > 0 && q.trim().length === 0) setActiveTab('functions');
               setQ(next);
-              if (next.trim().length > 0 && activeTab !== 'all') {
-                setActiveTab('all');
-              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowDown' && e.key !== 'Enter') return;
+              // ↓ or Enter moves to the best answer. Enter never starts a tool.
+              const first = (e.currentTarget.closest('.modal-card')?.querySelector<HTMLElement>('.help-fn-main .help-fn-row')) ?? null;
+              if (!first) return;
+              e.preventDefault();
+              setActiveTab('functions');
+              first.focus();
             }}
           />
           {q && (
@@ -3600,13 +3990,17 @@ const HelpModal: React.FC<{
               className="help-search-clear"
               onClick={() => {
                 setQ('');
-                setActiveTab('guides');
+                setActiveTab('functions');
               }}
               title={__tr("Clear search")}
+              aria-label={__tr("Clear search")}
             >
               ✕
             </button>
           )}
+        </div>
+        <div id="help-search-hint" className="help-sr-only">
+          {__tr("Press the down arrow to go to the answers. Enter shows where the button is; it does not start the tool.")}
         </div>
         <div className="help-quick-chips">
           <span className="help-chip-label">{__tr("Quick topics:")}</span>
@@ -3617,7 +4011,7 @@ const HelpModal: React.FC<{
               className={`help-chip ${q.toLowerCase() === topic.query.toLowerCase() ? 'active' : ''}`}
               onClick={() => {
                 setQ(topic.query);
-                setActiveTab('all');
+                setActiveTab('functions');
               }}
             >
               {topic.label}
@@ -3625,59 +4019,143 @@ const HelpModal: React.FC<{
           ))}
         </div>
       </div>
+      <div className="help-sr-only" aria-live="polite" data-testid="help-live">{liveText}</div>
 
       {/* Section Tabs with Live Match Counts */}
-      <div className="modal-tabs help-tabs">
-        <button
-          type="button"
-          className={effectiveTab === 'all' ? 'active' : ''}
-          onClick={() => setActiveTab('all')}
-        >
-          {__tr("All (")}{results.totalMatches})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'guides' ? 'active' : ''}
-          onClick={() => setActiveTab('guides')}
-        >
-          {__tr("Guides (")}{results.articles.length})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'videos' ? 'active' : ''}
-          onClick={() => setActiveTab('videos')}
-        >
-          <HelpPlayIcon /> {__tr("Videos (")}{results.videos.length})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'commands' ? 'active' : ''}
-          onClick={() => setActiveTab('commands')}
-        >
-          {__tr("Commands (")}{results.commands.length})
-        </button>
-        <button
-          type="button"
-          className={effectiveTab === 'shortcuts' ? 'active' : ''}
-          onClick={() => setActiveTab('shortcuts')}
-        >
-          {__tr("Shortcuts & Mouse (")}{results.shortcuts.length})
-        </button>
+      <div className="modal-tabs help-tabs" role="tablist">
+        {tabButton('functions', __tr("Buttons & functions ("), fnCount)}
+        {tabButton('guides', __tr("Guides ("), results.articles.length)}
+        {tabButton('videos', <><HelpPlayIcon /> {__tr("Videos (")}</>, results.videos.length)}
+        {tabButton('commands', __tr("Commands ("), results.commands.length)}
+        {tabButton('shortcuts', __tr("Shortcuts & Mouse ("), results.shortcuts.length)}
       </div>
 
       <div className="modal-body help-body">
-        {results.totalMatches === 0 && (
-          <div className="help-empty">
-            <p>{__tr("No help guides, commands, or shortcuts matched")} <strong>{__tr("&ldquo;")}{q}{__tr("&rdquo;")}</strong>.</p>
-            <p>{__tr("Try simpler terms like")} <code>dwg</code>, <code>zoom</code>, <code>osnap</code>, <code>layer</code>, <code>block</code>, <code>pdf</code>{__tr(", or")} <code>autosave</code>.</p>
+        {/* BUTTONS & FUNCTIONS: ordered as the Ribbon, each with its button and place; the answer card on the right */}
+        {activeTab === 'functions' && (
+          <div className="help-fn-layout" data-testid="help-functions">
+            <div className="help-fn-main">
+              {!isSearching && (
+                <div className="help-filter-row" role="group" aria-label={__tr("Show functions from")}>
+                  {filters.map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`help-filter-pill ${fnFilter === key ? 'active' : ''}`}
+                      aria-pressed={fnFilter === key}
+                      onClick={() => {
+                        setFnFilter(key);
+                        setPicked(null);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {!isSearching && listedSections.map((sec) => (
+                <section key={sec.key} className="help-fn-section" aria-label={sec.title}>
+                  <h4 className="help-fn-section-title">{sec.title}</h4>
+                  <div className="help-fn-list">
+                    {sec.items.map((it, i) => rowFor(it.fn, it.place, `${it.fn.id}:${i}`))}
+                  </div>
+                </section>
+              ))}
+              {isSearching && (
+                <>
+                  {fnSearch.best ? (
+                    <section className="help-fn-section help-fn-best" aria-label={__tr("Best answer")}>
+                      <h4 className="help-section-heading">{__tr("Best answer")}</h4>
+                      <div className="help-fn-list single">{rowFor(fnSearch.best.fn)}</div>
+                    </section>
+                  ) : previewHits.length === 0 && (
+                    <div className="help-empty">
+                      <p>{__tr("No function matched")} <strong>“{q}”</strong>.</p>
+                      <p>{__tr("Try another word, e.g. what you want to do: round corners, measure distance, print.")}</p>
+                    </div>
+                  )}
+                  {fnSearch.alternatives.length > 0 && (
+                    <section className="help-fn-section" aria-label={__tr("Or did you mean")}>
+                      <h4 className="help-section-heading">{__tr("Or did you mean")}</h4>
+                      <div className="help-fn-list single">{fnSearch.alternatives.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
+                  {previewHits.length > 0 && (
+                    <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
+                      <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
+                      <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
+                      <div className="help-fn-list single">{previewHits.map((h) => rowFor(h.fn))}</div>
+                    </section>
+                  )}
+                  {fnSearch.more.length > 0 && (
+                    <details className="help-fold">
+                      <summary>{trFmt('More functions that match ({n})', { n: fnSearch.more.length }, helpLang)}</summary>
+                      <div className="help-fn-list">{fnSearch.more.slice(0, 40).map((h) => rowFor(h.fn))}</div>
+                    </details>
+                  )}
+                  {results.articles.length > 0 && (
+                    <details className="help-fold" open={fnSearch.best ? undefined : true}>
+                      <summary>{trFmt('Guides ({n})', { n: results.articles.length }, helpLang)}</summary>
+                      <div className="help-article-list">{results.articles.map(renderArticle)}</div>
+                    </details>
+                  )}
+                  {results.videos.length > 0 && (
+                    <details className="help-fold">
+                      <summary>{trFmt('Videos ({n})', { n: results.videos.length }, helpLang)}</summary>
+                      <div className="help-article-videos help-fold-videos">
+                        {results.videos.slice(0, 8).map((vid) => (
+                          <a key={vid.slug} href={vid.url} target="_blank" rel="noopener noreferrer" className="help-video-inline-link"
+                            onClick={(e) => handleExternalLinkClick(e, vid.url)}
+                            aria-label={trFmt('Watch {title} on YouTube ({duration}, opens in browser)', { title: vid.title, duration: vid.duration }, helpLang)}>
+                            <HelpPlayIcon />
+                            <span>{vid.title}</span>
+                            <span className="help-link-time">{vid.duration} ↗</span>
+                          </a>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                  {results.shortcuts.length > 0 && (
+                    <details className="help-fold">
+                      <summary>{trFmt('Shortcuts ({n})', { n: results.shortcuts.length }, helpLang)}</summary>
+                      <table className="help-table">
+                        <tbody>
+                          {results.shortcuts.slice(0, 8).map((sc) => (
+                            <tr key={sc.keys}>
+                              <td><kbd className="help-kbd">{sc.keys}</kbd></td>
+                              <td>{sc.action}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+            <aside className="help-fn-aside" ref={asideRef} tabIndex={-1} aria-label={__tr("Where the button is")}>
+              {cardFn && (
+                <HelpFunctionCard
+                  fn={cardFn}
+                  ctx={cardCtx}
+                  badge={isSearching && !picked && fnSearch.best?.fn.id === cardFn.id ? __tr("Best answer") : undefined}
+                  video={videoFor(cardFn.id)}
+                  canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
+                  previewOff={cardIsPreviewOnly}
+                  onShow={showOnRibbon}
+                  onRun={(fn) => fn.command && launchCmd(fn.command.name)}
+                  onVideo={handleExternalLinkClick}
+                  showRef={showBtnRef}
+                />
+              )}
+            </aside>
           </div>
         )}
 
         {/* GUIDES & WORKFLOWS */}
-        {(effectiveTab === 'guides' || (effectiveTab === 'all' && visibleArticles.length > 0)) && (
+        {activeTab === 'guides' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Guides & Workflows (")}{visibleArticles.length})</h4>}
-            {effectiveTab === 'guides' && !isSearching && (
+            {!isSearching && (
               <div className="help-filter-row">
                 <button
                   type="button"
@@ -3698,115 +4176,31 @@ const HelpModal: React.FC<{
                 ))}
               </div>
             )}
-
-            <div className="help-article-list">
-              {visibleArticles.map((art) => {
-                const isOpen = isSearching || expandedId === art.id;
-                const artVideos = getVideosForHelpArticle(art.id, showPreviewFeatures);
-                return (
-                  <article key={art.id} className={`help-article-card ${isOpen ? 'open' : ''}`}>
-                      <button
-                        type="button"
-                        className="help-article-head"
-                        onClick={() => {
-                          if (isSearching) {
-                            recordUsageHelpArticle(art.id);
-                            setExpandedId(art.id);
-                            return;
-                          }
-                          const nextOpen = isOpen ? null : art.id;
-                          if (nextOpen) recordUsageHelpArticle(nextOpen);
-                          setExpandedId(nextOpen);
-                        }}
-                        aria-expanded={isOpen}
-                      >
-                      <div className="help-article-head-main">
-                        <span className="help-cat-badge">{art.categoryLabel}</span>
-                        <strong>{art.title}</strong>
-                      </div>
-                      <span className="help-article-chev">{isOpen ? '▾' : '▸'}</span>
-                    </button>
-                    <p className="help-article-summary">{art.summary}</p>
-                    {artVideos.length > 0 && (
-                      <div className="help-article-videos" role="group" aria-label={__tr("YouTube tutorials")}>
-                        {artVideos.map((vid) => (
-                          <a
-                            key={vid.slug}
-                            href={vid.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="help-video-inline-link"
-                            onClick={(e) => { trackActivity('guide'); handleExternalLinkClick(e, vid.url); }}
-                            title={`Open "${vid.title}" on YouTube (${vid.langNote})`}
-                            aria-label={`Watch ${vid.title} on YouTube (${vid.duration}, opens in browser)`}
-                          >
-                            <HelpPlayIcon />
-                            <span>{vid.title}</span>
-                            <span className="help-link-time">{vid.duration} ↗</span>
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                    {isOpen && (
-                      <div className="help-article-details">
-                        <ol className="help-steps">
-                          {art.steps.map((step, i) => (
-                            <li key={i}>{step}</li>
-                          ))}
-                        </ol>
-                        {art.tips && art.tips.length > 0 && (
-                          <div className="help-tip-box">
-                            {art.tips.map((tip, i) => (
-                              <div key={i}><strong>{__tr("Tip:")}</strong> {tip}</div>
-                            ))}
-                          </div>
-                        )}
-                        {art.relatedCommands && art.relatedCommands.length > 0 && (
-                          <div className="help-rel-cmds">
-                            <span>{__tr("Related commands:")}</span>
-                            {art.relatedCommands.map((cmd) => (
-                              <button
-                                key={cmd}
-                                type="button"
-                                className="help-cmd-chip"
-                                onClick={() => launchCmd(cmd)}
-                                title={onRunCommand ? `Click to run ${cmd}` : cmd}
-                              >
-                                {cmd}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
+            {visibleArticles.length === 0 && (
+              <div className="help-empty"><p>{__tr("No help guides, commands, or shortcuts matched")} <strong>“{q}”</strong>.</p></div>
+            )}
+            <div className="help-article-list">{visibleArticles.map(renderArticle)}</div>
           </section>
         )}
 
         {/* YOUTUBE VIDEO TUTORIALS */}
-        {(effectiveTab === 'videos' || (effectiveTab === 'all' && visibleVideos.length > 0)) && (
+        {activeTab === 'videos' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Video Tutorials on YouTube (")}{visibleVideos.length})</h4>}
-            {effectiveTab === 'videos' && (
-              <div className="help-video-banner">
-                <span>
-                  {__tr("Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.")}
-                </span>
-                <a
-                  href={HELP_VIDEO_CHANNEL_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="help-video-channel-link"
-                  onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
-                >
-                  <HelpPlayIcon /> {__tr("Open YouTube Channel ↗")}
-                </a>
-              </div>
-            )}
-            {effectiveTab === 'videos' && !isSearching && videoCategories.length > 1 && (
+            <div className="help-video-banner">
+              <span>
+                {__tr("Short walkthroughs with multi-language audio &amp; subtitles. Links open YouTube in your browser.")}
+              </span>
+              <a
+                href={HELP_VIDEO_CHANNEL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="help-video-channel-link"
+                onClick={(e) => handleExternalLinkClick(e, HELP_VIDEO_CHANNEL_URL)}
+              >
+                <HelpPlayIcon /> {__tr("Open YouTube Channel ↗")}
+              </a>
+            </div>
+            {!isSearching && videoCategories.length > 1 && (
               <div className="help-filter-row">
                 <button
                   type="button"
@@ -3847,10 +4241,10 @@ const HelpModal: React.FC<{
                           key={cmd}
                           type="button"
                           className="help-cmd-chip"
-                          onClick={() => launchCmd(cmd)}
-                          title={onRunCommand ? `Click to run ${cmd}` : cmd}
+                          onClick={() => pickCommand(cmd)}
+                          title={__tr("Show where the button is")}
                         >
-                          {cmd}
+                          {fnById.get(cmd)?.name ?? cmd}
                         </button>
                       ))}
                     </div>
@@ -3859,7 +4253,7 @@ const HelpModal: React.FC<{
                       target="_blank"
                       rel="noopener noreferrer"
                       className="help-video-watch-btn"
-                      onClick={(e) => { trackActivity('guide'); handleExternalLinkClick(e, vid.url); }}
+                      onClick={(e) => handleExternalLinkClick(e, vid.url)}
                       aria-label={`Watch ${vid.title} on YouTube (opens in browser)`}
                       title={`Watch "${vid.title}" on YouTube`}
                     >
@@ -3873,10 +4267,9 @@ const HelpModal: React.FC<{
         )}
 
         {/* COMMANDS & ALIASES */}
-        {(effectiveTab === 'commands' || (effectiveTab === 'all' && visibleCommands.length > 0)) && (
+        {activeTab === 'commands' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("CAD Commands & Aliases (")}{visibleCommands.length})</h4>}
-            {effectiveTab === 'commands' && !isSearching && (
+            {!isSearching && (
               <div className="help-filter-row">
                 <button
                   type="button"
@@ -3903,32 +4296,42 @@ const HelpModal: React.FC<{
                   <tr>
                     <th>{__tr("Command")}</th>
                     <th>{__tr("Aliases")}</th>
-                    <th>{__tr("Category")}</th>
+                    <th>{__tr("Where:")}</th>
                     <th>{__tr("Description")}</th>
                     {onRunCommand && <th style={{ width: 58 }}>{__tr("Run")}</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleCommands.map((c) => (
-                    <tr key={c.name}>
-                      <td><code>{c.name}</code></td>
-                      <td><code>{c.aliases.join(', ')}</code></td>
-                      <td>{c.category}</td>
-                      <td>{c.description}</td>
-                      {onRunCommand && (
+                  {visibleCommands.map((c) => {
+                    const fn = fnById.get(c.name);
+                    const where = fn?.places[0];
+                    return (
+                      <tr key={c.name}>
+                        <td><code>{c.name}</code></td>
+                        <td><code>{c.aliases.join(', ')}</code></td>
                         <td>
-                          <button
-                            type="button"
-                            className="mini-btn"
-                            onClick={() => launchCmd(c.name)}
-                            title={`Run ${c.name}`}
-                          >
-                            {__tr("Run")}
-                          </button>
+                          {where ? (
+                            <button type="button" className="help-where-link" onClick={() => pickCommand(c.name)}>
+                              <HelpPlacePath steps={placeSteps(where, placeCtx, fn.name)} />
+                            </button>
+                          ) : <span className="help-fn-path">{__tr("Only as a command")}</span>}
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td>{c.description}</td>
+                        {onRunCommand && (
+                          <td>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              onClick={() => launchCmd(c.name)}
+                              title={`Run ${c.name}`}
+                            >
+                              {__tr("Run")}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -3936,9 +4339,8 @@ const HelpModal: React.FC<{
         )}
 
         {/* KEYBOARD & MOUSE SHORTCUTS */}
-        {(effectiveTab === 'shortcuts' || (effectiveTab === 'all' && results.shortcuts.length > 0)) && (
+        {activeTab === 'shortcuts' && (
           <section className="help-section">
-            {effectiveTab === 'all' && <h4 className="help-section-heading">{__tr("Keyboard & Mouse Shortcuts (")}{results.shortcuts.length})</h4>}
             <div className="help-table-wrap">
               <table className="help-table">
                 <thead>

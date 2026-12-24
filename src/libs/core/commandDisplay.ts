@@ -9,7 +9,7 @@ import { scriptHistoryLine } from './scriptConsoleText';
 import { engraveHistoryLine } from '../cam/engraveStudioText';
 import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
 import { historyRestLine, openedDetails } from './historyRestText';
-import { catalogPrompt } from './commandPromptText';
+import { catalogPrompt, promptTemplate } from './commandPromptText';
 import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
@@ -323,7 +323,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   const pick = pickStepPrompt(prompt, lang);
   if (pick) return pick;
   const start = prompt.indexOf(' ') + 1;
-  if (prompt.startsWith('HATCH Pick internal point (')) {
+  // The first HATCH step has its own prompt.* key (catalogPrompt); other variants only translate the instruction.
+  if (prompt.startsWith('HATCH Pick internal point (') && !promptTemplate(prompt)) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
   }
   const translated = trUi(prompt.slice(start), lang);
@@ -422,6 +423,10 @@ const messages = new Map([
   ['PLINE: Line mode is already on. Click the next point.', 'PLINE: Linjetilstand er allerede valgt. Klik på næste punkt.'],
   ['PLINE: Arc mode is already on. Type L for lines or C to close.', 'PLINE: Buetilstand er allerede valgt. Skriv L for linjer eller C for at lukke.'],
   ['PLINE: Arc mode is already on. Type L for lines.', 'PLINE: Buetilstand er allerede valgt. Skriv L for linjer.'],
+  ['PLINE: Zero-length segment ignored — specify a distinct next point.', 'PLINE: Linjestykke med længden 0 ignoreret. Angiv et andet næste punkt.'],
+  ['SPLINE: Fit point ignored — it is the same as the previous point.', 'SPLINE: Punktet er ignoreret, fordi det er det samme som det forrige.'],
+  ['XLINE: Pick a through point away from the first point.', 'XLINE: Vælg et gennemløbspunkt et andet sted end det første punkt.'],
+  ['RAY: Pick a through point away from the start point.', 'RAY: Vælg et gennemløbspunkt et andet sted end startpunktet.'],
   ['All polyline segments already undone.', 'Alle polylinjens segmenter er allerede fortrudt.'],
   ['POLYGON: Edge length must be > 0.', 'POLYGON: Kantens længde skal være større end 0.'],
   ['Radius must be > 0.', 'Radius skal være større end 0.'],
@@ -933,19 +938,6 @@ function danishMviewLine(line: string): string {
     .replace(/^MVIEW: New viewports will use scale (.+)\.$/, (_, value) => 'MVIEW: Målestok for nye visningsvinduer er ' + scale(value) + '.');
 }
 
-// DXF export simplification notes (writer.ts summarizeDxfExportSimplifications), shown after Batch export.
-const exportNotes = new Map([
-  ['leaders exported as polyline + solid arrowhead + text', 'ledere gemt som polylinje + udfyldt pilespids + tekst'],
-  ['tables exported as grid lines + text', 'tabeller gemt som gitterlinjer + tekst'],
-  ['MLINEs exported as parallel lines', 'MLINE gemt som parallelle linjer'],
-  ['MLINE wall openings kept as fixed geometry', 'åbninger i MLINE-vægge bevaret som fast geometri'],
-  ['WIPEOUTs exported as boundary polylines', 'WIPEOUT gemt som afgrænsende polylinjer'],
-  ['raster IMAGEs exported as boundary frames', 'rasterbilleder (IMAGE) gemt som rammer'],
-  ['gradients/regions exported as solid hatch + outline', 'gradienter/regioner gemt som udfyldt skravering + kontur'],
-  ['ARCTEXT exploded to per-glyph TEXT', 'ARCTEXT opdelt i TEXT pr. tegn'],
-  ['arc-length/jogged dimensions exported as primitives', 'buelængde- og knækmål gemt som enkeltelementer'],
-]);
-
 // LIST report rows (entityOps.ts formatEntityListReport). Only the fixed labels change;
 // layer names, block names and text values stay exactly as in the drawing.
 function danishListLine(line: string): string {
@@ -1006,19 +998,26 @@ export function drawingCounts(entities: number, layers: number): string {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** The sentence OVERKILL adds when it left hidden objects alone, e.g. "2 hidden objects were skipped." */
+export function overkillHiddenText(hidden: number, lang: AppLanguage = 'en'): string {
+  if (lang === 'da') return hidden === 1 ? '1 skjult objekt blev sprunget over.' : `${hidden} skjulte objekter blev sprunget over.`;
+  return hidden === 1 ? '1 hidden object was skipped.' : `${hidden} hidden objects were skipped.`;
+}
+
 /** Plain-language OVERKILL result with correct singular/plural in English and Danish. */
-export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en'): string {
+export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en', hidden = 0): string {
   const da = lang === 'da';
+  const skipped = hidden > 0 ? ` ${overkillHiddenText(hidden, lang)}` : '';
   if (removed === 0 && merged === 0) {
-    return da
+    return (da
       ? `Ingen dubletter eller overlap fundet (${count(checked, 'objekt', 'objekter')} kontrolleret).`
-      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`;
+      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`) + skipped;
   }
   const parts: string[] = [];
   if (removed > 0) parts.push(da ? `fjernede ${count(removed, 'dublet', 'dubletter')}` : `removed ${count(removed, 'duplicate', 'duplicates')}`);
   if (merged > 0) parts.push(da ? `samlede ${count(merged, 'overlappende linje', 'overlappende linjer')}` : `merged ${count(merged, 'overlapping line', 'overlapping lines')}`);
   const text = parts.join(da ? ' og ' : ' and ');
-  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+  return text.charAt(0).toUpperCase() + text.slice(1) + '.' + skipped;
 }
 
 /** Scope shown in the OVERKILL log line, e.g. "selection, 3 objects" or "whole drawing". */
@@ -1029,6 +1028,11 @@ export function overkillScope(selected: number | null, lang: AppLanguage = 'en')
 
 /** Translate an English overkillSummary() sentence. Returns null for any other text. */
 function danishOverkillSummary(text: string): string | null {
+  const hidden = / (\d+) hidden objects? (?:was|were) skipped\.$/.exec(text);
+  if (hidden) {
+    const head = danishOverkillSummary(text.slice(0, hidden.index));
+    return head === null ? null : `${head} ${overkillHiddenText(Number(hidden[1]), 'da')}`;
+  }
   const none = /^No duplicates or overlaps found \((\d+) objects? checked\)\.$/.exec(text);
   if (none) return overkillSummary(0, 0, Number(none[1]), 'da');
   const done = /^(?:Removed (\d+) duplicates?)?(?: and )?(?:[Mm]erged (\d+) overlapping lines?)?\.$/.exec(text);
@@ -1176,7 +1180,8 @@ export function danishHistoryLine(line: string): string {
   if (line === 'BATCHEXPORT: Select at least one open drawing to export.') return 'BATCHEXPORT: Vælg mindst én åben tegning at eksportere.';
   const notice = /^Batch export notice: ([^:]+): (.+)\.$/.exec(line);
   if (notice) {
-    const notes = notice[2].split('; ').map(n => exportNotes.get(n) ?? n).join('; ');
+    // DXF export notes (writer.ts summarizeDxfExportSimplifications) use the `app.history::` catalog words, as the batch notice does.
+    const notes = notice[2].split('; ').map(n => trUi(n, 'da', 'app.history')).join('; ');
     return `Batch-eksport, bemærk: ${notice[1]}: ${notes}.`;
   }
   if (line.startsWith('ARRAY')) return line

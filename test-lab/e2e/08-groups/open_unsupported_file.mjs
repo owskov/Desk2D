@@ -87,7 +87,7 @@ export default {
         ]);
         await page.getByRole('alert').filter({ hasText: 'Plate-copy.f2d' }).first().waitFor({ timeout: 5000 });
         const said = ((await fileNotice.count()) ? await fileNotice.innerText() : '').replace(/\s+/g, ' ');
-        assert(!said.includes('Closed the notice'), `A card the user closed is not announced again: ${said}`);
+        assert(!said.includes('the notice about'), `A card the user closed is not announced again: ${said}`);
         return `First Tab: ${first}; L went to the command line; Esc closed the card and focused the command line`;
       });
 
@@ -124,11 +124,11 @@ export default {
         await notice.waitFor({ state: 'detached', timeout: 3000 });
         await fileNotice.waitFor({ timeout: 3000 });
         const said = (await fileNotice.innerText()).replace(/\s+/g, ' ');
-        assert(said.includes('Closed the notice about 3 files that did not open. They are still listed in the command history.'),
+        assert(said.includes('You opened more files, so the notice about 3 files that did not open was closed. They are still listed in the command history.'),
           `Closing the card must be said: ${said}`);
         await page.getByTestId('cli-history-toggle').click();
         const history = (await page.getByTestId('cli-history-expanded').innerText()).replace(/\s+/g, ' ');
-        for (const name of ['housing.step', 'plot.plt', 'Plate-copy.f2d', 'Closed the notice about 3 files'])
+        for (const name of ['housing.step', 'plot.plt', 'Plate-copy.f2d', 'the notice about 3 files that did not open was closed'])
           assert(history.includes(name), `The command history must still list ${name}: ${history.slice(-600)}`);
         await page.getByTestId('cli-history-toggle').click();
         return said;
@@ -152,7 +152,7 @@ export default {
         const got = await inOrder();
         assert(JSON.stringify(got) === JSON.stringify(['Open another file…', 'Close']), `A refused file only offers Open and Close: ${got.join(' · ')}`);
         const said = (await fileNotice.innerText()).replace(/\s+/g, ' ');
-        assert(said.includes('Closed the notice about “Plate-copy.f2d”.'), `Replacing the card must be said: ${said}`);
+        assert(said.includes('the notice about “Plate-copy.f2d” was closed.'), `Replacing the card must be said: ${said}`);
         return `${first.slice(0, 40)}… → ${second.slice(0, 40)}…; ${said}`;
       });
 

@@ -175,7 +175,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           const layouts = paperLayoutsForPublishing(namedDoc);
           const ids = defaultPublishLayouts(layouts).map((l) => l.id);
           const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
-          if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
+          if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles, hiddenDwgMode });
         const zipName = `${base}_eTransmit.zip`;

@@ -668,7 +668,7 @@
       "steps": [
         "Passez de l'Espace objet à un onglet de Présentation (par ex. Layout1 / Layout2) dans la Barre d'état en bas pour prévisualiser votre feuille avec ses bordures et son cartouche.",
         "Utilisez LAYOUT et MVIEW pour configurer le format papier (A4–A0, ANSI/Arch), l'orientation, l'échelle (1:1, 1:50, 1:100, Ajuster), le style de tracé monochrome et plusieurs fenêtres de présentation à l'échelle.",
-        "Appuyez sur Ctrl+P ou lancez PLOT (Tracer) pour exporter un PDF vectoriel net et indexable directement depuis le navigateur ou l'application de bureau.",
+        "Appuyez sur Ctrl+P ou lancez PLOT (Tracer) pour exporter un PDF vectoriel net et indexable directement depuis le navigateur ou l'application de bureau. À échelle fixe, la boîte prévient si le dessin sortirait de la feuille ou passerait sous le cartouche, et corrige en un clic : tourner la feuille, une feuille plus grande ou une échelle plus petite. Chaque point de la vérification avant export qu'elle cite ouvre la vérification sur ce point ; ‹ Retour à la boîte PDF revient avec vos choix conservés.",
         "Utilisez PUBLISH pour exporter plusieurs présentations ensemble, ou ETRANSMIT pour regrouper DWG, DXF, F2D, images en sous-couche et manifeste dans une seule archive ZIP."
       ]
     },
@@ -778,7 +778,7 @@
         "Outils › Comparer DWG : ouvrez les deux révisions et cliquez sur Comparer ; la boîte de dialogue déduit le dessin le plus ancien à partir des noms (modifiez-le si nécessaire). Rouge = supprimé, vert = ajouté, bleu = déplacé, comptés du dessin ancien vers le nouveau. La fiche de résultats reste à côté du dessin avec filtres, Exporter CSV et « Copier les objets ajoutés » (ignore les doublons et les lignes de longueur nulle).",
         "Outils › Compter : compte l'ensemble du dessin ou votre sélection, avertit en cas de blocs superposés (« Sélectionner les copies en trop » puis Delete) et place un tableau de comptage à l'endroit où vous cliquez.",
         "Outils › Nomenclature (BOM) : une ligne par bloc avec Qté et une colonne par attribut (ex. numéro d'article). Choisissez les lignes, types de blocs et colonnes, puis Télécharger CSV (utilisez « ; » pour Excel européen) ou placez le tableau sur la zone de dessin avec aperçu fantôme et accrochages aux objets (OSNAP).",
-        "Outils › Vérification pré-export → Nettoyer et préparer prévisualise les réparations, les lignes superposées et la jonction optionnelle sur un même calque (0,001 mm). Appliquez en une fois, annulez avec Ctrl+Z. Vérifiez les problèmes restants avant l'exportation DXF. La vérification recense les erreurs de dessin, objets de longueur nulle, valeurs d'altitude (Z), extrémités de lignes libres, cotes superposées et copies empilées — chacun avec « Sélectionner et zoomer » et un correctif. Contrôler et réparer demande confirmation avant toute suppression (Ctrl+Z annule).",
+        "Outils › Vérification pré-export → Nettoyer et préparer prévisualise les réparations, les lignes superposées et la jonction optionnelle sur un même calque (0,001 mm). Appliquez en une fois, annulez avec Ctrl+Z. Vérifiez les problèmes restants avant l'exportation DXF. La vérification recense les erreurs de dessin, objets de longueur nulle, valeurs d'altitude (Z), extrémités de lignes libres, cotes superposées et copies empilées — chacun avec « Sélectionner et zoomer » et un correctif. Contrôler et réparer demande confirmation avant toute suppression (Ctrl+Z annule). Ouverte depuis la boîte PDF, elle cite le point à vérifier et propose ‹ Retour à la boîte PDF avec vos choix conservés.",
         "Vue › Calque de révision : un calque de commentaires rouge superposé au dessin ; le dessin lui-même n'est jamais modifié. Outils › Partager pour révision enregistre une page HTML hors ligne pour votre client ; son fichier .json enregistré revient via Importer les annotations sous forme d'un nouveau calque de révision (inactif)."
       ]
     },
@@ -2249,8 +2249,8 @@
     },
     "poweredit": {
       "categoryLabel": "Dessin et modification",
-      "title": "Nettoyer un DXF fournisseur avec les outils Power Edit",
-      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong.",
+      "title": "Nettoyer un DXF fournisseur avec les outils d'Édition avancée",
+      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong de fixation manquant.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "power edit",
@@ -2287,8 +2287,8 @@
     },
     "engrave": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Graver en lot les références depuis le nom de fichier sur des pièces DXF",
-      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de coupe, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
+      "title": "Graver en lot les noms de pièces depuis le nom de fichier sur des pièces DXF",
+      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de rognage, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
       "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "graver",
@@ -2348,7 +2348,7 @@
     "compare": {
       "categoryLabel": "Calques, blocs et annotations",
       "title": "Comparer des révisions et exporter une nomenclature",
-      "summary": "Repérez les géométries supprimées, ajoutées ou déplacées entre deux révisions avec DWGCOMPARE, comptez les blocs avec COUNT et exportez une liste de pièces / BOM avec DATAEXTRACTION.",
+      "summary": "Repérez les géométries supprimées, ajoutées ou déplacées entre deux révisions avec DWGCOMPARE, comptez les blocs avec COUNT et exportez une nomenclature (BOM) avec DATAEXTRACTION.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "comparer",
@@ -2386,7 +2386,7 @@
     },
     "regions": {
       "categoryLabel": "Précision et dessin",
-      "title": "Booléens 2D, SuperHatch et Raccordement",
+      "title": "Booléens 2D, SuperHachures et Raccord fondu",
       "summary": "Combinez et soustrayez des formes avec REGION et SUBTRACT, comptez les dalles avec SUPERHATCH, ajoutez des remplissages GRADIENT lisses et reliez des courbes avec BLEND.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
@@ -2494,7 +2494,7 @@
     },
     "laserclean": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Nettoyer des fichiers DXF pour la découpe laser (en lot)",
+      "title": "Nettoyer en lot les fichiers DXF des clients pour la découpe laser",
       "summary": "Supprimez les cartouches, cotes, lignes de pliage et calques hors découpe sur tout un lot de dessins DXF/DWG avec contrôle avant/après grâce à LASERCLEAN.",
       "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [

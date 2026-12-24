@@ -34,8 +34,8 @@ export function unsupportedOpenLog(file: UnsupportedOpen, lang: AppLanguage): st
  */
 export function closedOpenNoticeText(names: readonly string[], lang: AppLanguage): string {
   return names.length === 1
-    ? trFmt('Closed the notice about “{v0}”. It is still listed in the command history.', { v0: names[0] }, lang)
-    : trFmt('Closed the notice about {v0} files that did not open. They are still listed in the command history.', { v0: names.length }, lang);
+    ? trFmt('You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.', { v0: names[0] }, lang)
+    : trFmt('You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.', { v0: names.length }, lang);
 }
 
 /**
