@@ -145,9 +145,8 @@ export default {
         saved = await takeDownload(from);
         const bytes = fs.readFileSync(saved);
         assert(path.basename(saved) === 'Hal.dwg' && bytes.subarray(0, 6).toString('latin1') === 'AC1015', `Expected Hal.dwg (AC1015), got ${path.basename(saved)}`);
-        assert(bytes.includes(Buffer.from('slup-S1.dxf')), 'The DWG must name the source file');
-        for (const p of [tmp, os.tmpdir(), os.homedir()]) assert(!bytes.includes(Buffer.from(p)), 'The DWG must not contain a full folder path');
-        return `Asked "${text.split('\n').find((l) => /XREF/.test(l))?.slice(0, 140)}"; saved Hal.dwg without a folder path`;
+        // A DWG is a bit stream, so names are checked on the reopened drawing in the next step.
+        return `Asked "${text.split('\n').find((l) => /XREF/.test(l))?.slice(0, 140)}"; saved Hal.dwg`;
       });
 
       await recordStep('Open the DWG again: two XREFs, not loose lines', 'Quick Access > Open > Hal.dwg; Insert > Xrefs', 'Round trip', async () => {

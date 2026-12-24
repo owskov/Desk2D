@@ -51,7 +51,7 @@ async function raw(bytes: Uint8Array) {
   type Ent = { type: string; layer?: string; name?: string; insertionPoint?: { x: number; y: number }; xScale?: number; rotation?: number };
   const blocks = database.tables.BLOCK_RECORD.entries as unknown as Array<{ name: string; entities?: Ent[] }>;
   const layers = database.tables.LAYER.entries as unknown as Array<{ name: string; colorIndex?: number }>;
-  return { blocks, layers, model: blocks.find((b) => b.name.toUpperCase() === '*MODEL_SPACE')?.entities ?? [] };
+  return { database, blocks, layers, model: blocks.find((b) => b.name.toUpperCase() === '*MODEL_SPACE')?.entities ?? [] };
 }
 
 describe('Save as DWG keeps XREFs', () => {
@@ -113,7 +113,9 @@ describe('Save as DWG keeps XREFs', () => {
     const doc = host();
     for (const e of doc.entities) (e as XrefEntity).fileName = 'C:\\Projekter\\Hal\\slup-S1.dxf';
     const { bytes } = serializeDrawingDwg(doc);
-    const text = new TextDecoder('latin1').decode(bytes);
+    // A DWG is a bit stream: search every decoded string of the file (names, descriptions and XDATA), not the bytes.
+    const text = JSON.stringify((await raw(bytes)).database);
+    expect(text).toContain('slup-S1.dxf');
     expect(text).not.toContain('Projekter');
     const back = (await parseDwg(bytes, 'Hal.dwg')).doc;
     expect(back.entities.map((e) => (e as XrefEntity).fileName)).toEqual(Array(4).fill('slup-S1.dxf'));
