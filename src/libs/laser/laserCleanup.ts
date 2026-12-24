@@ -36,7 +36,7 @@ import {
   type SplineEntity,
 } from '@core/index';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
-import type { Point2D, PolylineVertex } from '@geom/index';
+import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -1149,7 +1149,8 @@ function closedOutline(e: CadEntity): Point2D[] | null {
     for (let i = 0; i < 48; i++) pts.push(arcPoint(e.center, e.radius, (i / 48) * TWO_PI));
     return pts;
   }
-  if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
+  // A disc of two half arcs is an outline too (hatch-to-buer-01).
+  if (e.type === 'polyline' && e.closed && polylineIsClosedLoop(e.vertices, true)) {
     const pts: Point2D[] = [];
     const v = e.vertices;
     for (let i = 0; i < v.length; i++) {

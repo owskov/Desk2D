@@ -7577,6 +7577,8 @@
   "cmd.history:: (incl. report CSV/JSON)": " (inkl. rapport CSV/JSON)",
   "cmd.history::HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.": "HATCH: Fyllde 1 vald kontur med {pattern}{assoc}.",
   "cmd.history::HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.": "HATCH: Fyllde {count} valda konturer med {pattern}{assoc}.",
+  "cmd.history::HATCH: 1 picked object is not a closed boundary and was not filled.": "HATCH: 1 valt objekt är inte en sluten kontur och fylldes inte.",
+  "cmd.history::HATCH: {count} picked objects are not closed boundaries and were not filled.": "HATCH: {count} valda objekt är inte slutna konturer och fylldes inte.",
   "cmd.history:: (associative)": " (associativ)",
   "cmd.history::BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).": "BOUNDARY: Skapade en sluten polylinje som kontur ({count} brytpunkter{bridged}).",
   "cmd.history::, gap-bridged": ", öppning överbryggad",

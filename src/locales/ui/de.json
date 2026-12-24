@@ -7577,6 +7577,8 @@
   "cmd.history:: (incl. report CSV/JSON)": " (inkl. Bericht CSV/JSON)",
   "cmd.history::HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.": "HATCH: 1 ausgewählte Umgrenzung mit {pattern} gefüllt{assoc}.",
   "cmd.history::HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.": "HATCH: {count} ausgewählte Umgrenzungen mit {pattern} gefüllt{assoc}.",
+  "cmd.history::HATCH: 1 picked object is not a closed boundary and was not filled.": "HATCH: 1 ausgewähltes Objekt ist keine geschlossene Umgrenzung und wurde nicht gefüllt.",
+  "cmd.history::HATCH: {count} picked objects are not closed boundaries and were not filled.": "HATCH: {count} ausgewählte Objekte sind keine geschlossenen Umgrenzungen und wurden nicht gefüllt.",
   "cmd.history:: (associative)": " (assoziativ)",
   "cmd.history::BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).": "BOUNDARY: Geschlossene Polylinie als Umgrenzung erstellt ({count} Scheitelpunkte{bridged}).",
   "cmd.history::, gap-bridged": ", Lücke überbrückt",

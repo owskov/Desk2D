@@ -7577,6 +7577,8 @@
   "cmd.history:: (incl. report CSV/JSON)": " (rapport CSV/JSON inclus)",
   "cmd.history::HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.": "HATCH : 1 boucle de contour sélectionnée remplie avec {pattern}{assoc}.",
   "cmd.history::HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.": "HATCH : {count} boucles de contour sélectionnées remplies avec {pattern}{assoc}.",
+  "cmd.history::HATCH: 1 picked object is not a closed boundary and was not filled.": "HATCH : 1 objet sélectionné n'est pas un contour fermé et n'a pas été rempli.",
+  "cmd.history::HATCH: {count} picked objects are not closed boundaries and were not filled.": "HATCH : {count} objets sélectionnés ne sont pas des contours fermés et n'ont pas été remplis.",
   "cmd.history:: (associative)": " (associatif)",
   "cmd.history::BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).": "BOUNDARY : Contour en polyligne fermée créé ({count} sommets{bridged}).",
   "cmd.history::, gap-bridged": ", écarts pontés",

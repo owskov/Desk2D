@@ -7566,6 +7566,8 @@
   "cmd.history:: (incl. report CSV/JSON)": " (rapor CSV/JSON dahil)",
   "cmd.history::HATCH: Filled 1 selected boundary loop with {pattern}{assoc}.": "HATCH: Seçili 1 sınır {pattern} ile dolduruldu{assoc}.",
   "cmd.history::HATCH: Filled {count} selected boundary loops with {pattern}{assoc}.": "HATCH: Seçili {count} sınır {pattern} ile dolduruldu{assoc}.",
+  "cmd.history::HATCH: 1 picked object is not a closed boundary and was not filled.": "HATCH: Seçili 1 nesne kapalı bir sınır değil ve doldurulmadı.",
+  "cmd.history::HATCH: {count} picked objects are not closed boundaries and were not filled.": "HATCH: Seçili {count} nesne kapalı sınır değil ve doldurulmadı.",
   "cmd.history:: (associative)": " (ilişkisel)",
   "cmd.history::BOUNDARY: Created closed polyline boundary ({count} vertices{bridged}).": "BOUNDARY: Kapalı çoklu çizgi sınır oluşturuldu ({count} köşe{bridged}).",
   "cmd.history::, gap-bridged": ", boşluklar kapatıldı",

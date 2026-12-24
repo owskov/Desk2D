@@ -47,11 +47,13 @@ import {
   PolylineEntity,
 } from './types';
 import {
+  boundaryCandidateEntities,
   cloneEntity,
   createId,
   detectEnclosedLoops,
   entityBBox,
   entityToPrimitives,
+  extractClosedLoop,
   joinEntities,
   makeBaseProps,
   sampleSplineEntity,
@@ -3998,18 +4000,11 @@ export function detectEnclosedLoopsWithGapTol(
   if (outerLoop && outerLoop.length >= 3) {
     // Also detect any closed entity islands inside the bridged outer loop
     const islands: Point2D[][] = [];
-    for (const e of doc.entities) {
+    // The same closed objects as detectEnclosedLoops (circle of two half arcs, objects inside blocks;
+    // hatch-to-buer-01), sampled as extractClosedLoop so each island links back to its object.
+    for (const e of boundaryCandidateEntities(doc)) {
       if (!isEntityVisible(e, doc)) continue;
-      let pts: Point2D[] | null = null;
-      if (e.type === 'circle') {
-        // Same 64-point sampling as extractClosedLoop, so the island links back to its circle.
-        pts = Array.from({ length: 64 }, (_, i) => {
-          const a = (i * Math.PI * 2) / 64;
-          return pt(e.center.x + e.radius * Math.cos(a), e.center.y + e.radius * Math.sin(a));
-        });
-      } else if (e.type === 'polyline' && e.closed && e.vertices.length >= 3) {
-        pts = samplePolyline(e.vertices, true);
-      }
+      const pts = extractClosedLoop(e);
       if (pts && pts.length >= 3 && Math.abs(polygonArea(pts)) < Math.abs(polygonArea(outerLoop)) - 1e-4) {
         if (pointInPolygon(pts[0], outerLoop)) islands.push(pts);
       }
