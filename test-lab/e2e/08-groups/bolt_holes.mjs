@@ -79,7 +79,7 @@ export default {
       const polar = (r, deg) => ({ x: r * Math.cos((deg * Math.PI) / 180), y: r * Math.sin((deg * Math.PI) / 180) });
       // On the pitch circle midway between holes.
       const pitchInk = () => overlayInk([0, 45, 90, 135, 180, 225, 270, 315].map((deg) => polar(75, deg)));
-      // On each hole's radial centerline, just outside the hole (radius 7, line reaches 1.18 × 7 past the centre).
+      // On each hole's radial centerline, just outside the hole (radius 7, line reaches 1.5 × 7 past the centre).
       const radialInk = () => overlayInk(HOLES.map((_, i) => polar(75 + 7.6, 22.5 + 45 * i)));
       // Where a horizontal cross arm of each hole would be (beside the hole, off the radial line and the pitch circle).
       const crossInk = () => overlayInk(HOLES.map((h) => ({ x: h.x + (h.x > 0 ? 7.6 : -7.6), y: h.y })));

@@ -288,8 +288,8 @@ function onSegment(p: Point2D, a: Point2D, b: Point2D, tol: number): boolean {
   return Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx) / len <= tol;
 }
 
-/** How far a center mark (and a radial centerline) reaches past the hole: 18 % of its radius, as CENTERMARK. */
-const MARK_EXT = 1.18;
+/** How far a radial centerline reaches from the hole centre: half a hole radius past the edge, as on a technical drawing. */
+const RADIAL_EXT = 1.5;
 /** The main centerlines reach this much past the pattern (or the outline around it). */
 const AXIS_EXT = 1.08;
 
@@ -306,7 +306,7 @@ function centerLine(p1: Point2D, p2: Point2D, layer: string): LineEntity {
 export function radialCenterlines(fit: PitchCircleFit, layer: string): { axes: LineEntity[]; radials: { hole: HoleCenter; line: LineEntity }[] } {
   const { center: c, radius: r } = fit;
   let reach = 0;
-  for (const h of fit.holes) reach = Math.max(reach, r + h.outerRadius * MARK_EXT);
+  for (const h of fit.holes) reach = Math.max(reach, r + h.outerRadius * RADIAL_EXT);
   const outline = Math.max(r + Math.max(...fit.holes.map((h) => h.outerRadius)), fit.middle?.outerRadius ?? 0);
   const half = Math.max(outline * AXIS_EXT, reach * 1.02);
   const axes = [
@@ -317,7 +317,7 @@ export function radialCenterlines(fit: PitchCircleFit, layer: string): { axes: L
     const dx = hole.center.x - c.x, dy = hole.center.y - c.y;
     const d = Math.hypot(dx, dy) || 1;
     const ux = dx / d, uy = dy / d;
-    const ext = hole.outerRadius * MARK_EXT;
+    const ext = hole.outerRadius * RADIAL_EXT;
     const inner = Math.max(r - ext, 0), outer = r + ext;
     return { hole, line: centerLine({ x: c.x + ux * inner, y: c.y + uy * inner }, { x: c.x + ux * outer, y: c.y + uy * outer }, layer) };
   });

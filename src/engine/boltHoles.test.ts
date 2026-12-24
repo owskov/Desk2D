@@ -432,7 +432,7 @@ describe('BOLTHOLES radial centerlines on a bolt pattern (F-060)', () => {
     expect(pcd[0].radius).toBeCloseTo(pr, 6);
     const ls = lines(out);
     // Main centerlines: one horizontal and one vertical through the centre, past the pattern and the outline.
-    const reach = Math.max(outline, pr + Math.max(...holes.map((h) => h.radius)) * 1.18);
+    const reach = Math.max(outline, pr + Math.max(...holes.map((h) => h.radius)) * 1.5);
     const horizontal = ls.filter((l) => Math.abs(l.p1.y - c.y) < EPS && Math.abs(l.p2.y - c.y) < EPS && Math.min(l.p1.x, l.p2.x) < c.x - reach && Math.max(l.p1.x, l.p2.x) > c.x + reach);
     const vertical = ls.filter((l) => Math.abs(l.p1.x - c.x) < EPS && Math.abs(l.p2.x - c.x) < EPS && Math.min(l.p1.y, l.p2.y) < c.y - reach && Math.max(l.p1.y, l.p2.y) > c.y + reach);
     expect(horizontal).toHaveLength(1);
@@ -447,14 +447,15 @@ describe('BOLTHOLES radial centerlines on a bolt pattern (F-060)', () => {
           Math.max(ux * (l.p1.x - c.x) + uy * (l.p1.y - c.y), ux * (l.p2.x - c.x) + uy * (l.p2.y - c.y)) >= pr + h.radius * 1.1;
       });
       expect(through.length, `centerline through the hole at ${JSON.stringify(h.center)}`).toBe(1);
-      const short = ls.filter((l) => Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y) < 3 * h.radius &&
+      const short = ls.filter((l) => Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y) < 3.5 * h.radius &&
         Math.hypot((l.p1.x + l.p2.x) / 2 - h.center.x, (l.p1.y + l.p2.y) / 2 - h.center.y) < EPS);
       // Only the radial line may be centred on the hole; an axis-parallel cross would add a second short line.
       expect(short.length).toBeLessThanOrEqual(1);
       if (short.length) {
         const l = short[0];
         expect(Math.abs(cross(l.p2.x - l.p1.x, l.p2.y - l.p1.y, ux, uy))).toBeLessThan(1e-6);
-        expect(Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y)).toBeCloseTo(2 * 1.18 * h.radius, 6);
+        // Half a hole radius past the edge on both sides.
+        expect(Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y)).toBeCloseTo(2 * 1.5 * h.radius, 6);
       }
     }
     noDoubleLines(out);
