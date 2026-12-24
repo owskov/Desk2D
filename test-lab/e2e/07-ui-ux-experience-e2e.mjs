@@ -1362,7 +1362,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           buffer: Buffer.from('This is not a DWG file. '.repeat(40)),
         });
         // setInputFiles only dispatches the change event. Wait for the asynchronous reader to finish.
-        await page.locator('.cli-history .cli-log-line', { hasText: 'Error opening "broken-sample.dwg"' }).first()
+        await page.locator('.cli-history .cli-log-line', { hasText: 'Could not open "broken-sample.dwg"' }).first()
           .waitFor({ state: 'attached', timeout: 15000 });
         await openFeedback(page);
         await page.getByTestId('feedback-opt-failed-open').waitFor({ timeout: 8000 });
