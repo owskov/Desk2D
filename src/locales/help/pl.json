@@ -186,6 +186,7 @@
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
         "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
+        "Przecinek w wierszu poleceń: domyślnie przecinek oddziela x i y, więc 12,5 to punkt x=12, y=5 (wpisz 12.5, aby podać liczbę). W Ustawieniach możesz zamiast tego wybrać Separator dziesiętny (12,5): wtedy 12,5 to liczba, a punkt wpisuje się jako 10,5;20. Gdy po raz pierwszy wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D zapyta. @ i < działają w obu przypadkach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
         "Użyj UCS, aby przesunąć lub obrócić roboczy układ współrzędnych dla ukośnych skrzydeł albo obróconych podzespołów; kliknij przycisk UCS na Pasku stanu, aby wrócić do WCS."
       ],
       "tips": [

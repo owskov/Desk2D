@@ -184,6 +184,7 @@
         "Göreli koordinatlar: önceki noktadan ölçmek için başına @ ekleyin (örneğin @50,25).",
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
         "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
+        "Komut satırında virgül: varsayılan olarak virgül x ile y’yi ayırır, yani 12,5 x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar’da bunun yerine Ondalık işareti (12,5) seçebilirsiniz: o zaman 12,5 bir sayıdır ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen yere ilk kez 12,5 yazdığınızda Desk2D sorar. @ ve < her iki seçimle de çalışır; betikler, LISP ve yapay zekâ komutları virgülü her zaman x,y olarak okur.",
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın."
       ],
       "tips": [

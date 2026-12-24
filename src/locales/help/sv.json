@@ -188,6 +188,7 @@
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
         "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
+        "Kommatecken på kommandoraden: som standard skiljer ett kommatecken x och y, så 12,5 är punkten x=12, y=5 (skriv 12.5 för ett tal). I Inställningar kan du i stället välja Decimaltecken (12,5): då är 12,5 ett tal och en punkt skrivs 10,5;20. Första gången du skriver 12,5 där Desk2D väntar ett tal frågar Desk2D. @ och < fungerar med båda valen; skript, LISP och AI-kommandon läser alltid kommatecken som x,y.",
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS."
       ],
       "tips": [

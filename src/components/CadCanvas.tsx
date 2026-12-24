@@ -97,7 +97,7 @@ import {
   scaleFactorFromDrag,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
-import { normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
+import { cursorCommaText, normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -2699,6 +2699,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitDynInput = (suppressConstraints = false) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
+    // "Comma on the command line" (#252): comma text goes the command-line way, so it follows the same choice.
+    const commaText = cursorCommaText(activeCommand, dynDist, dynAng);
+    if (commaText !== null) {
+      onCommandInput(commaText, suppressConstraints || ctrlHeld ? { suppressConstraints: true } : undefined);
+      setDynDist('');
+      setDynAng('');
+      setDynFieldFocused(null);
+      setDynAnchor(null);
+      dynDistRef.current?.blur();
+      dynAngRef.current?.blur();
+      return;
+    }
     const effectiveSuppress = suppressConstraints || ctrlHeld;
     const base = activeCommand.basePoint;
     const livePt = liveInference ? liveInference.point : snap ? snap.point : cursorWorld ?? base;

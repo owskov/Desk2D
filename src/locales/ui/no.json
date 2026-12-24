@@ -8811,5 +8811,21 @@
   "option::Opening width…": "Åpningsbredde…",
   "option::Use outline area": "Bruk omrissets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en vegg eller søyle (for smal eller for liten til et rom) — klikk inne i rommet.",
-  "roomname::Room": "Rom"
+  "roomname::Room": "Rom",
+  "Is {raw} a point or a number?": "Er {raw} et punkt eller et tall?",
+  "Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.": "Desk2D venter på ett tall her. Et komma kan skille x og y eller være desimaltegn.",
+  "Separates x and y (as in most CAD programs)": "Skiller x og y (som i de fleste CAD-programmer)",
+  "{raw} becomes the point x={x}, y={y}. Type {dot} for the number.": "{raw} blir punktet x={x}, y={y}. Skriv {dot} for tallet.",
+  "Decimal mark (12,5)": "Desimaltegn (12,5)",
+  "{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.": "{raw} blir tallet {dot}. Skriv et punkt som {example}, med semikolon mellom x og y.",
+  "Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.": "Valget huskes. Du kan endre det i Innstillinger under Komma på kommandolinjen. Esc går tilbake til kommandolinjen.",
+  "Comma on the command line": "Komma på kommandolinjen",
+  "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "Gjelder det du skriver på kommandolinjen og i feltet ved markøren. Med desimaltegn skriver du et punkt som 10,5;20. @ og < virker med begge valg. Skript, LISP og AI-kommandoer leser alltid komma som x,y.",
+  "Point as 10,5;20 · number as 12,5 · or an option...": "Punkt som 10,5;20 · tall som 12,5 · eller et valg...",
+  "Settings: Comma on the command line — {v0}.": "Innstillinger: Komma på kommandolinjen — {v0}.",
+  "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "Med desimaltegn brukes ikke {v0}. Skriv et punkt som {v1} med semikolon mellom x og y. @ og < virker også, f.eks. @10,5<45.",
+  "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ikke valgt ennå. Desk2D spør første gang du skriver et tall som 12,5 der det ventes ett tall.",
+  "{v0} was read as the number {v1}.": "{v0} ble lest som tallet {v1}.",
+  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} ble lest som punktet {v1}. Skriv {v2} for tallet.",
+  "{v0} was read as the point {v1}.": "{v0} ble lest som punktet {v1}."
 }

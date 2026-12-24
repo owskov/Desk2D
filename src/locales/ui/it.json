@@ -8811,5 +8811,21 @@
   "option::Opening width…": "Larghezza apertura…",
   "option::Use outline area": "Usa area del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Questo punto è dentro un muro o un pilastro (troppo stretto o troppo piccolo per un locale) — fai clic all’interno del locale.",
-  "roomname::Room": "Locale"
+  "roomname::Room": "Locale",
+  "Is {raw} a point or a number?": "{raw} è un punto o un numero?",
+  "Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.": "Desk2D attende un numero qui. Una virgola può separare x e y oppure essere il separatore decimale.",
+  "Separates x and y (as in most CAD programs)": "Separa x e y (come nella maggior parte dei programmi CAD)",
+  "{raw} becomes the point x={x}, y={y}. Type {dot} for the number.": "{raw} diventa il punto x={x}, y={y}. Digita {dot} per il numero.",
+  "Decimal mark (12,5)": "Separatore decimale (12,5)",
+  "{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.": "{raw} diventa il numero {dot}. Digita un punto come {example}, con il punto e virgola tra x e y.",
+  "Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.": "La scelta viene ricordata. Puoi cambiarla in Impostazioni, alla voce Virgola nella riga di comando. Esc torna alla riga di comando.",
+  "Comma on the command line": "Virgola nella riga di comando",
+  "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "Per ciò che digiti nella riga di comando e nel campo vicino al cursore. Con il separatore decimale, digita un punto come 10,5;20. @ e < funzionano in entrambi i casi. Script, LISP e comandi IA leggono sempre la virgola come x,y.",
+  "Point as 10,5;20 · number as 12,5 · or an option...": "Punto come 10,5;20 · numero come 12,5 · o un’opzione...",
+  "Settings: Comma on the command line — {v0}.": "Impostazioni: Virgola nella riga di comando — {v0}.",
+  "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "Con il separatore decimale, {v0} non viene usato. Per un punto, digita {v1} con il punto e virgola tra x e y. Anche @ e < funzionano, ad es. @10,5<45.",
+  "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Non ancora scelto. Desk2D lo chiede la prima volta che digiti un numero come 12,5 dove è atteso un solo numero.",
+  "{v0} was read as the number {v1}.": "{v0} è stato letto come il numero {v1}.",
+  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} è stato letto come il punto {v1}. Digita {v2} per il numero.",
+  "{v0} was read as the point {v1}.": "{v0} è stato letto come il punto {v1}."
 }

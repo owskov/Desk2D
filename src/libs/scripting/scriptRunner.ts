@@ -5,6 +5,7 @@ import {
   resolveCommandName,
   routeAndProtectActiveTrace,
   suggestCommands,
+  withScriptCommaReading,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import { isPdfClipInput } from '@core/pdfClipText';
@@ -329,8 +330,13 @@ function unknownCommandMessage(token: string, lispNames: Iterable<string>): stri
 
 /**
  * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine.
+ * A comma is always x,y here, whatever the "Comma on the command line" choice (#252).
  */
-export function runCadScript(
+export function runCadScript(...args: Parameters<typeof runCadScriptInner>): CadScriptResult {
+  return withScriptCommaReading(() => runCadScriptInner(...args));
+}
+
+function runCadScriptInner(
   scriptText: string,
   doc: CadDocument,
   hostHistory?: HostHistoryState,
