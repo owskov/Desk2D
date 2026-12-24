@@ -193,6 +193,7 @@
         "Relatieve coördinaten: zet @ voor de waarden (bijvoorbeeld @50,25) om vanaf het vorige punt te meten.",
         "Polaire coördinaten: typ @afstand<hoek in graden tegen de klok in (bijvoorbeeld @120<45).",
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
+        "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -321,7 +322,7 @@
         "UNION voegt vormen samen, INTERSECT behoudt alleen de overlap. Start de opdracht, klik de vormen aan (of selecteer vooraf) en druk op Enter.",
         "SUBTRACT snijdt gaten uit: klik eerst op de basisvorm, daarna op de gaten en druk op Enter. Als de volgorde een leeg resultaat zou geven, keert Subtract terug naar de eerste stap zodat je opnieuw kunt kiezen.",
         "De knop Gereed geeft aan wat er met de gekozen vormen gebeurt. Schakel \"Originelen behouden\" in om het resultaat toe te voegen en die vormen voor deze bewerking te behouden. Elke nieuwe bewerking start met \"Originelen vervangen\".",
-        "SUPERHATCH (Invoegen › Fills & Regions › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
+        "SUPERHATCH (Invoegen › Vullingen & regio's › SuperHatch) vult een gebied met objecten: blokken in de tekening, symbolen uit de bibliotheek of je eigen geometrie (Eigen geometrie › Objecten op tekenveld kiezen — er wordt automatisch een blok aangemaakt).",
         "Kies Voeg (tussenruimte) of Hart-op-hart-afstand in tekeningeenheden, Raster / Halfsteensverband / ⅓-verband, rotatie en randafwerking: gesneden objecten (tegels), alleen hele objecten, of elk object waarvan het middelpunt binnen ligt (planten). Ctrl+klik op meerdere objecten om ze te mengen.",
         "Klik binnen gebieden in de tekening: gaten en eilanden blijven vrij, het voorbeeld toont eerst het resultaat en de opdrachtregel geeft de telling (heel + gesneden) en oppervlakte — gebruik \"Materiaallijst kopiëren\" in het dialoogvenster voor een spreadsheet.",
         "GRADIENT gebruikt dezelfde gebiedsdetectie als HATCH: de stippellijn toont wat gevuld wordt, gaten blijven open en de vulling volgt de begrenzing wanneer de vorm wordt aangepast. Kleuren en hoek stel je in op het tabblad Kleurverloop van de instellingen voor Arcering & Kleurverloop.",
@@ -836,7 +837,7 @@
       ],
       "tips": [
         "Opent een bestand toch in een ander programma, dan wil Windows dat je de wijziging bevestigt: klik op Windows-instellingen openen, kies Desk2D voor dat bestandstype en klik op Standaard instellen.",
-        "Anonieme updatestatistieken (besturingssysteem, versie, land — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
+        "Anonieme updatestatistieken (besturingssysteem, versie, land, regio en tijdzone — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
         "Installatieversie: om een bestandstype terug te zetten vink je het uit en klik je op Wijzigingen toepassen: het keert terug naar het vorige programma. Heb je Desk2D ervoor gekozen in Windows-instellingen, wijzig het dan daar (Standaard-apps → Een standaard instellen voor een bestandstype)."
       ]
     },

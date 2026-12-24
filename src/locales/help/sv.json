@@ -188,6 +188,7 @@
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
         "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
+        "Kommatecken på kommandoraden: som standard skiljer ett kommatecken x och y, så 12,5 är punkten x=12, y=5 (skriv 12.5 för ett tal). I Inställningar kan du i stället välja Decimaltecken (12,5): då är 12,5 ett tal och en punkt skrivs 10,5;20. Första gången du skriver 12,5 där Desk2D väntar ett tal frågar Desk2D. @ och < fungerar med båda valen; skript, LISP och AI-kommandon läser alltid kommatecken som x,y.",
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS."
       ],
       "tips": [
@@ -309,7 +310,7 @@
         "UNION slår ihop former, INTERSECT behåller endast deras överlappning. Starta kommandot och klicka på formerna (eller markera först) och tryck på Enter.",
         "SUBTRACT skär ut hål: klicka först på basformen, sedan på hålen, och tryck på Enter. Om ordningen skulle ge ett tomt resultat återgår Subtract till första steget så att du kan välja igen.",
         "Knappen Klar visar vad som händer med de valda formerna. Slå på ”Behåll original” för att lägga till resultatet och behålla källformerna i denna operation. Varje ny operation startar med ”Ersätt original”.",
-        "SUPERHATCH (Infoga › Fills & Regions › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
+        "SUPERHATCH (Infoga › Fyllningar och regioner › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
         "Välj Fog (mellanrum mellan objekt) eller Centrum-till-centrum-avstånd i ritningsenheter, Rutnät / Halvförband / ⅓-förband, rotation och hur kanterna ska hanteras: kapade objekt (plattor), bara hela objekt eller varje objekt vars centrum ligger innanför (växter). Ctrl+klicka på flera objekt för att blanda dem.",
         "Klicka inne i ytor i ritningen: hål och öar lämnas tomma, förhandsvisningen visar resultatet först och kommandoraden listar antalet (hela + kapade) samt arean — använd ”Kopiera materiallista” i dialogen för kalkylblad.",
         "GRADIENT använder samma ytdetektering som HATCH: den streckade konturen visar vad som fylls, hål bevaras och fyllningen följer sin kontur när formen redigeras. Färger och vinkel finns på fliken Gradient i inställningarna för Skraffering och gradient.",
@@ -808,7 +809,7 @@
       ],
       "tips": [
         "Om en fil fortfarande öppnas i ett annat program kräver Windows att du bekräftar ändringen: klicka på Öppna Windows-inställningar, välj Desk2D för den filtypen och klicka på Ange som standard.",
-        "Anonym uppdateringsstatistik (OS, version, land — aldrig ritningar eller IP) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
+        "Anonym uppdateringsstatistik (OS, version, land, region och tidszon — aldrig ritningar eller IP-adress) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
         "Installationsversionen: för att återställa en filtyp avmarkerar du den och klickar på Verkställ ändringar så återgår den till tidigare program. Om du valde Desk2D i Windows-inställningar ändrar du i stället där (Standardappar → Ange en standard för en filtyp)."
       ]
     },

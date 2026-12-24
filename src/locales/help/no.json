@@ -186,6 +186,7 @@
         "Relative koordinater: sett @ foran (for eksempel @50,25) for å måle fra forrige punkt.",
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
         "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
+        "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der Desk2D venter ett tall, spør Desk2D. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
       ],
       "tips": [
@@ -307,7 +308,7 @@
         "UNION slår sammen former, INTERSECT beholder bare overlappet. Start kommandoen og klikk på formene (eller velg dem først), og trykk deretter Enter.",
         "SUBTRACT skjærer ut hull: klikk på grunnformen først, deretter hullene, og trykk Enter. Hvis rekkefølgen ville gitt et tomt resultat, går Subtract tilbake til første trinn slik at du kan velge på nytt.",
         "Ferdig-knappen viser hva som skjer med de valgte formene. Slå på «Behold originaler» for å legge til resultatet og samtidig beholde formene for denne operasjonen. Hver nye operasjon starter med «Erstatt originaler».",
-        "SUPERHATCH (Sett inn › Fills & Regions › SuperHatch) fyller et område med objekter: blokker i tegningen, symboler fra biblioteket eller din egen geometri (Din egen geometri › Velg objekter på tegneflaten – en blokk opprettes automatisk).",
+        "SUPERHATCH (Sett inn › Fyll og regioner › SuperHatch) fyller et område med objekter: blokker i tegningen, symboler fra biblioteket eller din egen geometri (Din egen geometri › Velg objekter på tegneflaten – en blokk opprettes automatisk).",
         "Velg fuge (avstand mellom objekter) eller senter-til-senter-avstand i tegningsenheter, rutenett / halvstensforband / ⅓-forband, rotasjon og hva som skjer langs kanten: kuttede objekter (fliser), bare hele objekter, eller alle objekter med sentrum inne i området (planter). Ctrl+klikk på flere objekter for å blande dem.",
         "Klikk inne i områder på tegningen: hull og øyer holdes åpne, forhåndsvisningen viser resultatet først, og kommandolinjen oppgir antallet (hele + kuttede) og arealet – bruk «Kopier materialliste» i dialogen for regneark.",
         "GRADIENT bruker samme områdegjenkjenning som HATCH: den stiplede konturen viser hva som blir fylt, hull bevares, og fyllet følger avgrensningen når formen redigeres. Farger og vinkel stilles inn på Gradient-fanen i innstillingene for Skravering og gradient.",
@@ -801,7 +802,7 @@
       ],
       "tips": [
         "Hvis en fil fortsatt åpnes i et annet program, krever Windows at du bekrefter endringen: klikk på Åpne Windows-innstillinger, velg Desk2D for filtypen og klikk Angi standard.",
-        "Anonym oppdateringsstatistikk (OS, versjon, land – aldri tegninger eller IP) er en egen, valgfri avkrysningsboks; automatiske oppdateringer fungerer uten den.",
+        "Anonym oppdateringsstatistikk (OS, versjon, land, region og tidssone – aldri tegninger eller IP-adresse) er en egen, valgfri avkrysningsboks; automatiske oppdateringer fungerer uten den.",
         "Installasjonsversjonen: for å sette en filtype tilbake fjerner du avmerkingen og klikker Bruk endringer – da går den tilbake til programmet som ble brukt før. Hvis du valgte Desk2D i Windows-innstillinger, må du endre den der i stedet (Standardapper -> Angi en standard for en filtype)."
       ]
     },

@@ -185,6 +185,7 @@
         "Relative koordinater: sæt @ foran (for eksempel @50,25) for at måle fra det forrige punkt.",
         "Polære koordinater: skriv @afstand<vinkel i grader mod uret (for eksempel @120<45).",
         "Direkte afstand: peg markøren langs en Orto- eller Polar-hjælpelinje, skriv et enkelt tal (for eksempel 250) og tryk Enter.",
+        "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tal). I Indstillinger kan du i stedet vælge Decimaltegn (12,5): så er 12,5 et tal, og et punkt skrives 10,5;20. Første gang du skriver 12,5, hvor Desk2D venter ét tal, spørger Desk2D. @ og < virker med begge valg; scripts, LISP og AI-kommandoer læser altid komma som x,y.",
         "Brug UCS til at flytte eller rotere arbejdskoordinatsystemets origo til skrå fløje eller roterede delsamlinger; klik på UCS-knappen på statuslinjen for at nulstille til WCS."
       ],
       "tips": [
@@ -818,7 +819,7 @@
       ],
       "tips": [
         "Hvis en fil stadig åbner i et andet program, vil Windows have dig til at bekræfte ændringen: klik Åbn Windows Indstillinger, vælg Desk2D for filtypen og klik Angiv standard.",
-        "Anonym opdateringsstatistik (OS, version, land — aldrig tegninger eller IP) er et separat, valgfrit afkrydsningsfelt; automatiske opdateringer virker uden.",
+        "Anonym opdateringsstatistik (OS, version, land, region og tidszone — aldrig tegninger eller IP-adresse) er et separat, valgfrit afkrydsningsfelt; automatiske opdateringer virker uden.",
         "Installationsversion: for at skifte en filtype tilbage fjerner du fluebenet og klikker Anvend ændringer, så vender den tilbage til det tidligere program. Hvis du valgte Desk2D i Windows Indstillinger, skal du skifte det der i stedet (Standardapps -> Angiv en standard for en filtype)."
       ]
     },

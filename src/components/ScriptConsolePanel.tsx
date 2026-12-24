@@ -481,11 +481,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const names = [...new Set(actions.map((a) => a.action.replace(/^command:/, '').toUpperCase()))].join(', ');
     lines.push({
       kind: 'info',
-      text: trBi(
-        `Skipped for an AI script: ${names}. Run it yourself if you need it.`,
-        `Sprunget over for et AI-script: ${names}. Kør det selv, hvis du har brug for det.`,
-        uiLang,
-      ),
+      text: trFmt('Skipped for an AI script: {v0}. Run it yourself if you need it.', { v0: names }),
     });
   };
 
@@ -618,7 +614,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const ctrl = new AbortController();
     jsAbortRef.current = ctrl;
     setJsBusy(true);
-    setOutput([appLine('info', (l) => trIn(l, 'Running…'))], 'js');
+    setOutput([appLine('info', (l) => trUi('Running…', l, 'script'))], 'js');
     props.onBeforeJsRun?.();
     void runJsMacro(buf.code, snapDoc, { selectedIds, signal: ctrl.signal })
       .then((res) => {
@@ -947,7 +943,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
               : tr('Run (Ctrl+Enter). One Ctrl+Z normally undoes the run. Code or drawing UNDO settings can change this.')}
             onClick={run}
           >
-            {jsBusy ? (lang === 'js' ? tr('Running…') : tr('JS macro running… (Esc cancels)')) : tr(info.run)}
+            {jsBusy ? (lang === 'js' ? tr('Running…', 'script') : tr('JS macro running… (Esc cancels)')) : tr(info.run)}
           </button>
           {jsBusy && (
             <button type="button" className="btn-secondary" onClick={cancelJs}>

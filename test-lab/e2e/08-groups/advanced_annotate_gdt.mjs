@@ -1212,6 +1212,12 @@ export default {
     const width = Number(process.env.ANNOTATE_REVIEW_WIDTH);
     const { page, context, guards } = await ctx.openWorkflowPage(width ? { viewport: { width, height: width === 1280 ? 900 : 1080 } } : {});
     try {
+      // This group types x,y coordinates, also where a distance may be given (ELLIPSE other axis 50,0): it plays a user
+      // who has chosen "Separates x and y" for Comma on the command line, so the one-time question (#252) does not come.
+      await page.evaluate(() => {
+        localStorage.setItem('desk2d_command_comma_v1', 'separator');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'desk2d_command_comma_v1', newValue: 'separator' }));
+      });
       await runWorkflow(ctx, page);
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
     } finally {

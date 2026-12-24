@@ -149,18 +149,20 @@ describe('external paste (system clipboard when Desk2D’s own clipboard is empt
       expect(own).toContain('7');
       expect(own).toContain('V');
       expect(own).not.toContain('{count}');
-      const pasted = commandHistoryLine('Pasted 7 object(s).', lang);
-      const traced = commandHistoryLine('Pasted 7 object(s) into active Trace.', lang);
+      const pasted = commandHistoryLine('Pasted 7 objects.', lang);
+      const traced = commandHistoryLine('Pasted 7 objects into active Trace.', lang);
       expect(pasted).toContain('7');
       expect(traced).toContain('7');
       if (lang !== 'en') {
         expect(own).not.toBe(ownCopyClipboardText(7, 'en'));
-        expect(pasted).not.toBe('Pasted 7 object(s).');
-        expect(traced).not.toBe('Pasted 7 object(s) into active Trace.');
+        expect(pasted).not.toBe('Pasted 7 objects.');
+        expect(traced).not.toBe('Pasted 7 objects into active Trace.');
       }
     }
-    expect(commandHistoryLine('Pasted 3 object(s).', 'da')).toBe('Indsatte 3 objekt(er).');
-    expect(commandHistoryLine('Pasted 3 object(s).', 'de')).toBe('3 Objekt(e) eingefügt.');
+    // tekstfejl-samlekort-2: singular and plural, also for a line written before the change.
+    expect(commandHistoryLine('Pasted 3 objects.', 'da')).toBe('Indsatte 3 objekter.');
+    expect(commandHistoryLine('Pasted 1 object.', 'da')).toBe('Indsatte 1 objekt.');
+    expect(commandHistoryLine('Pasted 3 object(s).', 'de')).toBe('3 Objekte eingefügt.');
   });
   it('lets Paste from the menu choose like Ctrl+V: Desk2D’s copy unless something newer was copied elsewhere', () => {
     const own = ownCopyClipboardText(2, 'en');
@@ -189,8 +191,8 @@ describe('external paste (system clipboard when Desk2D’s own clipboard is empt
       'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
       'CUTCLIP: No unlocked objects selected.',
       'PASTE: Switch to Model Space to paste geometry.',
-      'Copied 3 object(s) to clipboard.',
-      'Cut 3 object(s) to clipboard.',
+      'Copied 3 objects to clipboard.',
+      'Cut 3 objects to clipboard.',
       'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
     ];
     for (const lang of SUPPORTED_APP_LANGUAGES) {

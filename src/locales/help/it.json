@@ -183,6 +183,7 @@
         "Coordinate relative: anteponi @ (ad esempio @50,25) per misurare dal punto precedente.",
         "Coordinate polari: digita @distanza<angolo in gradi in senso antiorario (ad esempio @120<45).",
         "Immissione diretta della distanza: orienta il cursore lungo una guida Orto o Polare, digita un singolo valore (ad esempio 250) e premi Invio.",
+        "Virgola nella riga di comando: per impostazione predefinita la virgola separa x e y, quindi 12,5 è il punto x=12, y=5 (digita 12.5 per un numero). In Impostazioni puoi scegliere Separatore decimale (12,5): allora 12,5 è un numero e un punto si digita 10,5;20. La prima volta che digiti 12,5 dove è atteso un numero, Desk2D lo chiede. @ e < funzionano in entrambi i casi; script, LISP e comandi IA leggono sempre la virgola come x,y.",
         "Usa UCS per spostare o ruotare l'origine del sistema di coordinate per ali inclinate o sottoassiemi ruotati; fai clic sul pulsante UCS nella Barra di stato per ripristinare WCS."
       ],
       "tips": [
@@ -295,7 +296,7 @@
         "UNION combina più forme, INTERSECT mantiene solo la loro sovrapposizione. Avvia il comando e fai clic sulle forme (oppure selezionale prima), quindi premi Invio.",
         "SUBTRACT ritaglia fori: fai clic prima sulla forma base, poi sui fori e premi Invio. Se l'ordine producesse un risultato vuoto, Subtract torna al primo passaggio per consentirti di selezionare di nuovo.",
         "Il pulsante Fine indica cosa accade alle forme selezionate. Attiva \"Mantieni originali\" per aggiungere il risultato conservando le forme sorgente per questa operazione. Ogni nuova operazione inizia con \"Sostituisci originali\".",
-        "SUPERHATCH (Inserisci › Fills & Regions › SuperHatch) riempie un'area con elementi: blocchi del disegno, simboli della libreria o geometria personale (La tua geometria › Seleziona oggetti sull'area grafica — viene creato un blocco automaticamente).",
+        "SUPERHATCH (Inserisci › Riempimenti e regioni › SuperHatch) riempie un'area con elementi: blocchi del disegno, simboli della libreria o geometria personale (La tua geometria › Seleziona oggetti sull'area grafica — viene creato un blocco automaticamente).",
         "Scegli Fuga (spazio tra gli elementi) o Passo interasse in unità di disegno, posa a Griglia / A correre / A ⅓, rotazione e comportamento lungo il bordo: elementi tagliati (piastrelle), solo elementi interi oppure tutti gli elementi con centro interno (piante). Usa Ctrl+clic su più elementi per mescolarli.",
         "Fai clic all'interno delle aree nel disegno: fori e isole restano vuoti, l'anteprima mostra subito il risultato e la riga di comando elenca il conteggio (interi + tagliati) e l'area; usa \"Copia lista materiali\" nella finestra di dialogo per un foglio di calcolo.",
         "GRADIENT usa lo stesso rilevamento aree di HATCH: il contorno tratteggiato mostra l'area da riempire, i fori vengono preservati e il riempimento segue il contorno quando la forma viene modificata. Colori e angolo si trovano nella scheda Sfumatura delle impostazioni Tratteggio e sfumatura.",
@@ -773,7 +774,7 @@
       ],
       "tips": [
         "Se un file continua ad aprirsi in un altro programma, Windows richiede la tua conferma: fai clic su Apri Impostazioni Windows, scegli Desk2D per quel tipo di file e poi Imposta predefinito.",
-        "Le statistiche anonime sugli aggiornamenti (sistema operativo, versione, paese — mai disegni né IP) sono una casella separata e facoltativa; gli aggiornamenti automatici funzionano anche senza.",
+        "Le statistiche anonime sugli aggiornamenti (sistema operativo, versione, paese, regione e fuso orario — mai disegni né indirizzo IP) sono una casella separata e facoltativa; gli aggiornamenti automatici funzionano anche senza.",
         "Versione con installer: per ripristinare un tipo di file, deselezionalo e fai clic su Applica modifiche: tornerà al programma usato in precedenza. Se hai scelto Desk2D nelle Impostazioni di Windows, modificalo direttamente lì (App predefinite -> Imposta un'app predefinita per un tipo di file)."
       ]
     },

@@ -185,6 +185,7 @@
         "Coordenadas relativas: preceda com @ (por exemplo, @50,25) para medir a partir do ponto anterior.",
         "Coordenadas polares: digite @distância<ângulo em graus no sentido anti-horário (por exemplo, @120<45).",
         "Entrada de distância direta: aponte o cursor ao longo de uma guia Orto ou Polar, digite um único número (por exemplo, 250) e pressione Enter.",
+        "Vírgula na linha de comandos: por predefinição, a vírgula separa x e y, por isso 12,5 é o ponto x=12, y=5 (escreva 12.5 para um número). Em Definições pode escolher Separador decimal (12,5): então 12,5 é um número e um ponto escreve-se 10,5;20. Na primeira vez que escrever 12,5 onde se espera um número, o Desk2D pergunta. @ e < funcionam com ambas as opções; scripts, LISP e comandos de IA leem sempre a vírgula como x,y.",
         "Use UCS para mover ou rotacionar a origem de coordenadas de trabalho em alas inclinadas ou subconjuntos rotacionados; clique no botão UCS na Barra de status para redefinir para WCS."
       ],
       "tips": [
@@ -304,7 +305,7 @@
         "UNION combina formas e INTERSECT mantém apenas a sobreposição entre elas. Inicie o comando e clique nas formas (ou selecione antes), depois pressione Enter.",
         "SUBTRACT corta furos: clique primeiro na forma base, depois nos furos e pressione Enter. Se a ordem gerar um resultado vazio, Subtract retorna à primeira etapa para que você selecione novamente.",
         "O botão Concluir informa o que acontece com as formas escolhidas. Ative \"Manter originais\" para adicionar o resultado preservando essas formas nesta operação. Cada nova operação começa com \"Substituir originais\".",
-        "SUPERHATCH (Inserir › Fills & Regions › SuperHatch) preenche uma área com itens: blocos do desenho, símbolos da biblioteca ou sua própria geometria (Sua própria geometria › Selecionar objetos na tela — um bloco é criado automaticamente).",
+        "SUPERHATCH (Inserir › Preenchimentos e regiões › SuperHatch) preenche uma área com itens: blocos do desenho, símbolos da biblioteca ou sua própria geometria (Sua própria geometria › Selecionar objetos na tela — um bloco é criado automaticamente).",
         "Escolha Junta (espaço entre itens) ou espaçamento de centro a centro em unidades do desenho, Grade / Amarração / Amarração ⅓, rotação e o comportamento na borda: cortar itens (revestimentos), apenas itens inteiros ou todos os itens cujo centro esteja dentro (plantas). Use Ctrl+clique em vários itens para misturá-los.",
         "Clique dentro das áreas no desenho: furos e ilhas ficam vazios, a prévia mostra o resultado antes e a linha de comando lista a contagem (inteiros + cortados) e a área — use \"Copiar lista de materiais\" na caixa de diálogo para colar em uma planilha.",
         "GRADIENT usa a mesma detecção de área que HATCH: o contorno tracejado mostra o que será preenchido, os furos são preservados e o preenchimento acompanha seu contorno quando a forma é editada. Cores e ângulo ficam na aba Gradiente das configurações de Hachura e Gradiente.",
@@ -796,7 +797,7 @@
       ],
       "tips": [
         "Se um arquivo continuar abrindo em outro programa, o Windows exige sua confirmação: clique em Abrir Configurações do Windows, escolha Desk2D para esse tipo de arquivo e clique em Definir padrão.",
-        "As estatísticas anônimas de atualização (SO, versão, país — nunca desenhos ou IP) ficam em uma caixa de seleção separada e opcional; as atualizações automáticas funcionam sem elas.",
+        "As estatísticas anônimas de atualização (SO, versão, país, região e fuso horário — nunca desenhos ou endereço IP) ficam em uma caixa de seleção separada e opcional; as atualizações automáticas funcionam sem elas.",
         "Versão do instalador: para devolver um tipo de arquivo ao programa anterior, desmarque-o e clique em Aplicar alterações. Se você escolheu o Desk2D para ele nas Configurações do Windows, altere-o lá (Aplicativos padrão -> Definir um padrão para um tipo de arquivo)."
       ]
     },
