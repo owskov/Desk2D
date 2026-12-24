@@ -5,6 +5,7 @@ import {
   attachDesk2dPageGuards,
   launchEdgeBrowser,
   submitCli,
+  submitCliAllowPreview,
   waitForDesk2dReady,
 } from '../harness/browser.mjs';
 import { startStaticAppServer } from '../harness/staticServer.mjs';
@@ -498,7 +499,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       // accessible close button aria-label, and Escape close across all real CAD dialogs (derived from SUITE07_MODAL_CLI_COMMANDS!)
       const testedModals = [];
       for (const cmd of SUITE07_MODAL_CLI_COMMANDS) {
-        await submitCli(page, cmd);
+        await submitCliAllowPreview(page, cmd);
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const box = await page.evaluate(() => {
@@ -633,7 +634,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await submitCli(page, 'PROPERTIES');
       await page.waitForSelector('.cad-dock-panel', { timeout: 4000 });
       // JSRUN opens the docked Script Console (never a modal that covers the result): fits, labelled, Esc closes it.
-      await submitCli(page, 'JSRUN');
+      await submitCliAllowPreview(page, 'JSRUN');
       await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
       const dock = await page.evaluate(() => {
         const el = document.querySelector('[data-testid="script-console"]');
@@ -838,7 +839,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
-        await submitCli(page, 'CAM');
+        await submitCliAllowPreview(page, 'CAM');
         await page.waitForSelector('.modal-card', { timeout: 4000 });
         // Trigger camMsg by clicking Kerf/Export button or check V4StudioDialog header + accent button/status
         await page.locator('.modal-card button', { hasText: /Apply Kerf/i }).first().click();
@@ -2250,7 +2251,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.locator('[data-testid="settings-preview-features-toggle"]').check();
           await page.locator('.modal-footer .btn-primary').click();
           await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-          await submitCli(page, 'JSRUN');
+          await submitCliAllowPreview(page, 'JSRUN');
           await page.waitForSelector('[data-testid="script-console"]', { timeout: 4000 });
           await page.waitForTimeout(300);
           assert(await page.locator('[data-testid="script-ai"]').count() === 0, 'Browser edition shows AI script help');
@@ -2487,7 +2488,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               code.toUpperCase(),
               { timeout: 5000 },
             );
-            await submitCli(page, 'GCODEOUT');
+            await submitCliAllowPreview(page, 'GCODEOUT');
             const select = page.locator('section[aria-labelledby="cam-step-3"] select').first();
             await select.waitFor({ timeout: 8000 });
             await select.scrollIntoViewIfNeeded();
@@ -2543,7 +2544,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               code.toUpperCase(),
               { timeout: 5000 },
             );
-            await submitCli(page, 'GCODEOUT');
+            await submitCliAllowPreview(page, 'GCODEOUT');
             const card = page.locator('section[aria-labelledby="cam-step-4"]');
             await card.locator('select').first().waitFor({ timeout: 8000 });
             await card.locator('details > summary').click();
