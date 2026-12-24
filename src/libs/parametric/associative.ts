@@ -304,9 +304,9 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
             return { ...ref, pointRole: 'start' };
           }
         }
-        if (ref.vertexIndex !== undefined && (ref.pointRole === 'edge' || ref.pointRole === 'center' || ref.pointRole === 'rim') &&
-          topoChanged.has(ref.entityId)) {
-          // A ref to a polyline segment (SKETCHDIM radius / angle): follow the segment with the same end points.
+        if (ref.vertexIndex !== undefined && ref.pointRole !== 'vertex' && topoChanged.has(ref.entityId)) {
+          // A ref to a polyline segment (radius / diameter / arc length / SKETCHDIM angle): follow the segment with
+          // the same end points.
           nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
           const remapped = remapSegmentStart(prevById.get(ref.entityId), nextById.get(ref.entityId), ref.vertexIndex);
           if (remapped === ref.vertexIndex) return ref;
@@ -433,14 +433,23 @@ function syncEntities(
   return entities === doc.entities && blocks === doc.blocks && layouts === doc.layouts ? doc : { ...doc, entities, blocks, layouts };
 }
 
-/** The arc of the curved polyline segment that starts at vertex `start` (center / rim refs with a vertexIndex). */
-export function polylineSegmentArc(source: CadEntity, start: number | undefined): { center: Point2D; radius: number } | null {
+/**
+ * The arc of the curved polyline segment that starts at vertex `start` (center / rim / start / end refs with a
+ * vertexIndex). `start` / `end` are the arc's ends in counter-clockwise order, as an arc length dimension reads them.
+ */
+export function polylineSegmentArc(
+  source: CadEntity, start: number | undefined,
+): { center: Point2D; radius: number; start: Point2D; end: Point2D } | null {
   if (source.type !== 'polyline' || start === undefined) return null;
   const s = polylineSegmentStart(source, start);
   const bulge = polylineSegmentBulge(source, s);
   if (s < 0 || !bulge) return null;
-  const arc = bulgeToArc(source.vertices[s], source.vertices[polylineSegmentEnd(source, s)], bulge);
-  return arc ? { center: arc.center, radius: arc.radius } : null;
+  const p = source.vertices[s];
+  const q = source.vertices[polylineSegmentEnd(source, s)];
+  const arc = bulgeToArc(p, q, bulge);
+  if (!arc) return null;
+  const [a, b] = bulge > 0 ? [p, q] : [q, p];
+  return { center: arc.center, radius: arc.radius, start: { x: a.x, y: a.y }, end: { x: b.x, y: b.y } };
 }
 
 /** The straight edge an `edge` ref names: a line, or the polyline segment starting at `vertexIndex`. */
@@ -523,11 +532,15 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(source.center, source.radius, ang);
       }
-      if ((ref.pointRole === 'center' || ref.pointRole === 'rim') && source.type === 'polyline' && ref.vertexIndex !== undefined) {
-        // A radius / diameter on a curved polyline segment (SKETCHDIM).
+      if ((ref.pointRole === 'center' || ref.pointRole === 'rim' || ref.pointRole === 'start' || ref.pointRole === 'end') &&
+        source.type === 'polyline' && ref.vertexIndex !== undefined) {
+        // A radius, diameter or arc length on a curved polyline segment (DIMRADIUS, DIMDIAMETER, DIMARC, SKETCHDIM).
+        // A segment that is no longer curved leaves the dimension where it was, showing what it showed.
         const arc = polylineSegmentArc(source, ref.vertexIndex);
         if (!arc) return;
         if (ref.pointRole === 'center') return arc.center;
+        if (ref.pointRole === 'start') return arc.start;
+        if (ref.pointRole === 'end') return arc.end;
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(arc.center, arc.radius, ang);
       }

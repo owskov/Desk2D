@@ -9,3 +9,4 @@ export * from './autoConstrain';
 export * from './parametricText';
 export * from './variableDelete';
 export * from './sketchDimension';
+export * from './curveTarget';
