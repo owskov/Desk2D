@@ -1145,7 +1145,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const fillNote = '';
         const budgetNote =
           relabeledResult.timedOut && !relabeledResult.fillCapped
-            ? ` · ${__tr('Time limit reached: the last parts were placed with quick placement')}`
+            ? ` · ${__tr('Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.')}`
             : '';
 
         if (snapRemnant) {
@@ -1924,10 +1924,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           <div className="nest-confirm-close-bar" data-testid="nest-confirm-close-bar" role="alert">
             <span>
               {!applyDisabled
-                ? lang === 'da'
-                  ? 'Kun forhåndsvisning. Overfør emnerne til tegningen, eller kassér visningen og de tilføjede filer.'
-                  : __tr("Preview only. Apply to Drawing to keep the parts, or discard the preview and added files.")
-                : <>{__tr("Discard")} <strong>{externalSources.length} {__tr("added file(s)")}</strong> {__tr("and your Qty/Rotation sheet?")}</>}
+                ? externalSources.length > 0
+                  ? __tr('Preview only. Apply to Drawing to keep the parts, or discard the preview and added files.')
+                  : __tr('Preview only. Apply to Drawing to keep the parts, or discard the preview.')
+                : externalSources.length > 0
+                  ? __trFmt('Discard {count} added file(s) and your Qty/Rotation changes?', { count: externalSources.length })
+                  : __tr('Discard your Qty/Rotation changes?')}
             </span>
             <div className="nest-confirm-close-actions">
               {!applyDisabled && <button type="button" className="mini-btn accent" onClick={handleApplyToDrawing}>{lang === 'da' ? 'Overfør til tegning' : __tr("Apply to Drawing")}</button>}
@@ -2979,12 +2981,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               <div className="nest-view-controls">
                 <button
                   type="button"
-                  className={`mini-btn ${fillSheetMode ? 'accent' : ''}`}
-                  aria-pressed={fillSheetMode}
-                  onClick={() => setFillSheetMode((v) => !v)}
+                  className={`mini-btn ${fillSheetMode && previewInvalidReason !== 'cancelled' ? 'accent' : ''}`}
+                  aria-pressed={fillSheetMode && previewInvalidReason !== 'cancelled'}
+                  onClick={() => {
+                    // After Stop there is no filled sheet, so the button reads as off and one click fills again
+                    // instead of quietly switching filling off.
+                    if (fillSheetMode && previewInvalidReason === 'cancelled') runPreview();
+                    else setFillSheetMode((v) => !v);
+                  }}
                   title={__tr("Fill sheet with maximum copies of enabled parts")}
                 >
-                  {fillSheetMode ? '✓ ' : '▦ '}
+                  {fillSheetMode && previewInvalidReason !== 'cancelled' ? '✓ ' : '▦ '}
                   {__tr('Fill Sheet')}
                 </button>
                 <label className="nest-check compact">

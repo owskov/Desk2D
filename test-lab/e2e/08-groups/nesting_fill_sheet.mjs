@@ -257,8 +257,14 @@ export default {
         // The Danish studio says the run was cancelled in Danish.
         await page.waitForFunction(() => /afbrudt/i.test(document.querySelector('[data-testid="nest-status"]')?.textContent || ''), null, { timeout: 5000 });
         assert(await page.getByTestId('nest-apply-btn').isDisabled(), 'a cancelled fill must not offer a stale Apply');
+        // After Stop the Fill Sheet button must not look active, and one click on it fills the sheet again.
+        assert((await fillToggle().getAttribute('aria-pressed')) === 'false', 'after Stop, Fill Sheet must not look active');
+        await fillToggle().click();
+        const again = await waitFreshPreview();
+        assert((await fillToggle().getAttribute('aria-pressed')) === 'true', 'Fill Sheet should be pressed again after refilling');
+        assert(again >= second, `one click on Fill Sheet after Stop must fill the sheet again: ${again} (before ${second})`);
         await closeStudio();
-        return `limit notice "${text}"; Continue: ${first} → ${second}, sheet full; frame ${Math.round(frameMs)} ms while filling; Stop cancels`;
+        return `limit notice "${text}"; Continue: ${first} → ${second}, sheet full; frame ${Math.round(frameMs)} ms while filling; Stop cancels; Fill Sheet after Stop refills ${again}`;
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
