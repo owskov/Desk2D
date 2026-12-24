@@ -3439,14 +3439,14 @@ describe('Council R13 Regression Suite — Anon *D Blocks, Miter/Xref XCLIP, DWG
   });
 
   it('preserves AC1004 DWG tolerances, limits, alt units, precision, dot ticks, dimScale, *D blocks & unique 31-char layers', async () => {
-    // 1. Floor Plan precision=0 stays '900' (not '900.00') AND emits real *D0..*D4 AC1004 blocks!
+    // 1. Floor Plan precision=0 stays '9000' (not '9000.00') AND emits real *D0..*D4 AC1004 blocks!
     const floor = createFloorPlanSample();
     const floorBytes = writeDwg(floor);
     const floorRe = (await parseDwg(floorBytes, 'floor.dwg')).doc;
     const floorLabels = floorRe.entities
       .filter((e) => e.type === 'dimension')
       .map((d) => computeDimensionGeometry(d as any, floorRe).label);
-    expect(floorLabels).toEqual(['900', '520', '380', '600', '600']);
+    expect(floorLabels).toEqual(['9000', '5200', '3800', '6000', '6000']);
 
     // 2. Deviation tolerance + alt units + precision 3 (Sol P1-4 & Opus P1-1)
     const tolDoc = createBlankDocument('TolDwg', 'mm');
@@ -8056,14 +8056,14 @@ describe('Council R29 Regression Suite — Real-Geometry Crossing, MuPDF Diacrit
     expect(entityMatchesBox(donut, { minX: -10, minY: -10, maxX: 10, maxY: 10 }, true, doc)).toBe(false);
     expect(entityMatchesBox(donut, { minX: 35, minY: -2, maxX: 45, maxY: 2 }, true, doc)).toBe(true);
 
-    // 4. Floor Plan sample (900 x 600 footprint): empty room interior (80..85, 80..85) misses wall HATCH/INSERT, while perimeter wall (5..10, 5..10) hits wall HATCH!
+    // 4. Floor Plan sample (9000 x 6000 mm footprint): empty room interior (800..850, 800..850) misses wall HATCH/INSERT, while perimeter wall (50..100, 50..100) hits wall HATCH!
     const floor = createFloorPlanSample();
     const emptyHits = floor.entities.filter(
-      (e) => (e.type === 'hatch' || e.type === 'insert') && entityMatchesBox(e, { minX: 80, minY: 80, maxX: 85, maxY: 85 }, true, floor),
+      (e) => (e.type === 'hatch' || e.type === 'insert') && entityMatchesBox(e, { minX: 800, minY: 800, maxX: 850, maxY: 850 }, true, floor),
     );
     expect(emptyHits).toHaveLength(0);
     const wallHits = floor.entities.filter(
-      (e) => e.type === 'hatch' && entityMatchesBox(e, { minX: 5, minY: 5, maxX: 10, maxY: 10 }, true, floor),
+      (e) => e.type === 'hatch' && entityMatchesBox(e, { minX: 50, minY: 50, maxX: 100, maxY: 100 }, true, floor),
     );
     expect(wallHits.length).toBeGreaterThanOrEqual(1);
 
@@ -8341,12 +8341,12 @@ describe('Council R30 Regression Suite — Cloned-Session & Quota-Safe Autosave,
     expect(entityMatchesBox(convexArc, { minX: -4, minY: 112, maxX: 4, maxY: 118 }, true, doc)).toBe(true);
     expect(entityMatchesBox(convexArc, { minX: 108, minY: 10, maxX: 114, maxY: 16 }, true, doc)).toBe(false);
 
-    // 2. Floor Plan DIMENSION "900" (horizontal) & "600" (vertical): hits actual rendered glyphs, misses empty air below/beside!
+    // 2. Floor Plan DIMENSION "9000" (horizontal) & "6000" (vertical): hits actual rendered glyphs, misses empty air below/beside!
     const floor = createFloorPlanSample();
     const dims = floor.entities.filter((e) => e.type === 'dimension');
-    const hit900Glyphs = dims.some((d) => entityMatchesBox(d, { minX: 440, minY: 676, maxX: 460, maxY: 681 }, true, floor));
-    const hit900Below = dims.some((d) => entityMatchesBox(d, { minX: 440, minY: 656, maxX: 460, maxY: 662 }, true, floor));
-    const hit600Right = dims.some((d) => entityMatchesBox(d, { minX: 969, minY: 296, maxX: 978, maxY: 304 }, true, floor));
+    const hit900Glyphs = dims.some((d) => entityMatchesBox(d, { minX: 4400, minY: 6760, maxX: 4600, maxY: 6810 }, true, floor));
+    const hit900Below = dims.some((d) => entityMatchesBox(d, { minX: 4400, minY: 6560, maxX: 4600, maxY: 6620 }, true, floor));
+    const hit600Right = dims.some((d) => entityMatchesBox(d, { minX: 9690, minY: 2960, maxX: 9780, maxY: 3040 }, true, floor));
     expect(hit900Glyphs).toBe(true);
     expect(hit900Below).toBe(false);
     expect(hit600Right).toBe(false);
