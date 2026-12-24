@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Collected text fixes in all 13 UI languages: the drawing tab tooltip, UNDO, copy/paste, import, export and tab-closing lines with real singular and plural, the engraving placement, the TABLE/TOLERANCE placement prompt and the default table headers, the Nest on Remnant lines, the Sketch Dim Preview line, the Nesting title, quality, sheet presets and "in background" label, the feature group names in Settings, and clearer save messages: a protected original now says that it is not overwritten and that you choose a new name, and the download question names its "Download verified" button next to a new "Not yet" button. The update statistics texts and "What is shared?" now name region, time zone, error type and how often the built-in sample drawings are opened, as sent.
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
 - The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.

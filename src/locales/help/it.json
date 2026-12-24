@@ -773,7 +773,7 @@
       ],
       "tips": [
         "Se un file continua ad aprirsi in un altro programma, Windows richiede la tua conferma: fai clic su Apri Impostazioni Windows, scegli Desk2D per quel tipo di file e poi Imposta predefinito.",
-        "Le statistiche anonime sugli aggiornamenti (sistema operativo, versione, paese — mai disegni né IP) sono una casella separata e facoltativa; gli aggiornamenti automatici funzionano anche senza.",
+        "Le statistiche anonime sugli aggiornamenti (sistema operativo, versione, paese, regione e fuso orario — mai disegni né indirizzo IP) sono una casella separata e facoltativa; gli aggiornamenti automatici funzionano anche senza.",
         "Versione con installer: per ripristinare un tipo di file, deselezionalo e fai clic su Applica modifiche: tornerà al programma usato in precedenza. Se hai scelto Desk2D nelle Impostazioni di Windows, modificalo direttamente lì (App predefinite -> Imposta un'app predefinita per un tipo di file)."
       ]
     },

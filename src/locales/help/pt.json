@@ -796,7 +796,7 @@
       ],
       "tips": [
         "Se um arquivo continuar abrindo em outro programa, o Windows exige sua confirmação: clique em Abrir Configurações do Windows, escolha Desk2D para esse tipo de arquivo e clique em Definir padrão.",
-        "As estatísticas anônimas de atualização (SO, versão, país — nunca desenhos ou IP) ficam em uma caixa de seleção separada e opcional; as atualizações automáticas funcionam sem elas.",
+        "As estatísticas anônimas de atualização (SO, versão, país, região e fuso horário — nunca desenhos ou endereço IP) ficam em uma caixa de seleção separada e opcional; as atualizações automáticas funcionam sem elas.",
         "Versão do instalador: para devolver um tipo de arquivo ao programa anterior, desmarque-o e clique em Aplicar alterações. Se você escolheu o Desk2D para ele nas Configurações do Windows, altere-o lá (Aplicativos padrão -> Definir um padrão para um tipo de arquivo)."
       ]
     },

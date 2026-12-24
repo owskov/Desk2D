@@ -854,7 +854,7 @@
       ],
       "tips": [
         "Si un fichier s'ouvre toujours dans un autre programme, Windows demande votre confirmation : cliquez sur Ouvrir les paramètres Windows, choisissez Desk2D pour ce type de fichier, puis Définir par défaut.",
-        "Les statistiques de mise à jour anonymes (OS, version, pays — jamais de dessins ni d'adresse IP) font l'objet d'une case distincte et facultative ; les mises à jour automatiques fonctionnent sans elles.",
+        "Les statistiques de mise à jour anonymes (OS, version, pays, région et fuseau horaire — jamais de dessins ni d'adresse IP) font l'objet d'une case distincte et facultative ; les mises à jour automatiques fonctionnent sans elles.",
         "Version installateur : pour rétablir un type de fichier, décochez-le et cliquez sur Appliquer les modifications : il revient au programme utilisé précédemment. Si vous avez sélectionné Desk2D dans les paramètres Windows, modifiez-le au même endroit (Applications par défaut -> Définir une valeur par défaut pour un type de fichier)."
       ]
     },

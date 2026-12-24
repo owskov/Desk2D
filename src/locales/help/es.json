@@ -782,7 +782,7 @@
       ],
       "tips": [
         "Si un archivo sigue abriéndose en otro programa, Windows requiere confirmar el cambio: haz clic en Abrir Configuración de Windows, elige Desk2D para ese tipo de archivo y pulsa Establecer valor predeterminado.",
-        "Las estadísticas anónimas de actualización (SO, versión, país; nunca dibujos ni IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
+        "Las estadísticas anónimas de actualización (SO, versión, país, región y zona horaria; nunca dibujos ni dirección IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
         "Versión instalador: para devolver un tipo de archivo a su programa anterior, desmárcalo y haz clic en Aplicar cambios. Si elegiste Desk2D en Configuración de Windows, cámbialo allí (Aplicaciones predeterminadas -> Establecer un valor predeterminado para un tipo de archivo)."
       ]
     },

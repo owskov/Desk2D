@@ -801,7 +801,7 @@
       ],
       "tips": [
         "Hvis en fil fortsatt åpnes i et annet program, krever Windows at du bekrefter endringen: klikk på Åpne Windows-innstillinger, velg Desk2D for filtypen og klikk Angi standard.",
-        "Anonym oppdateringsstatistikk (OS, versjon, land – aldri tegninger eller IP) er en egen, valgfri avkrysningsboks; automatiske oppdateringer fungerer uten den.",
+        "Anonym oppdateringsstatistikk (OS, versjon, land, region og tidssone – aldri tegninger eller IP-adresse) er en egen, valgfri avkrysningsboks; automatiske oppdateringer fungerer uten den.",
         "Installasjonsversjonen: for å sette en filtype tilbake fjerner du avmerkingen og klikker Bruk endringer – da går den tilbake til programmet som ble brukt før. Hvis du valgte Desk2D i Windows-innstillinger, må du endre den der i stedet (Standardapper -> Angi en standard for en filtype)."
       ]
     },

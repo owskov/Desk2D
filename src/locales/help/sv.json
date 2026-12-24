@@ -808,7 +808,7 @@
       ],
       "tips": [
         "Om en fil fortfarande öppnas i ett annat program kräver Windows att du bekräftar ändringen: klicka på Öppna Windows-inställningar, välj Desk2D för den filtypen och klicka på Ange som standard.",
-        "Anonym uppdateringsstatistik (OS, version, land — aldrig ritningar eller IP) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
+        "Anonym uppdateringsstatistik (OS, version, land, region och tidszon — aldrig ritningar eller IP-adress) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
         "Installationsversionen: för att återställa en filtyp avmarkerar du den och klickar på Verkställ ändringar så återgår den till tidigare program. Om du valde Desk2D i Windows-inställningar ändrar du i stället där (Standardappar → Ange en standard för en filtyp)."
       ]
     },

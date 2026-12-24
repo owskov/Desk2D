@@ -772,7 +772,7 @@
       ],
       "tips": [
         "Bir dosya hâlâ başka bir programda açılıyorsa Windows değişikliği onaylamanızı ister: Windows Ayarlarını aç'a tıklayın, o dosya türü için Desk2D'yi seçin ve ardından Varsayılan olarak ayarla'ya tıklayın.",
-        "Anonim güncelleme istatistikleri (işletim sistemi, sürüm, ülke — asla çizimler veya IP değil) ayrı, isteğe bağlı bir onay kutusudur; otomatik güncellemeler bunlar olmadan da çalışır.",
+        "Anonim güncelleme istatistikleri (işletim sistemi, sürüm, ülke, bölge ve saat dilimi — asla çizimler veya IP adresi değil) ayrı, isteğe bağlı bir onay kutusudur; otomatik güncellemeler bunlar olmadan da çalışır.",
         "Yükleyici sürümü: bir dosya türünü eski haline döndürmek için işaretini kaldırın ve Değişiklikleri uygula'ya tıklayın: dosya türü daha önce kullandığı programa geri döner. Windows Ayarları'nda bu tür için Desk2D'yi seçtiyseniz, bunu orada değiştirin (Varsayılan uygulamalar -> Dosya türü için varsayılan ayarla)."
       ]
     },

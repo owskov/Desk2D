@@ -44,6 +44,7 @@ import {
   FileAssociationStatusResponse,
   filterVisibleRibbonTabs,
   getFeatureGraduationSummary,
+  getFeatureGroupLabel,
   getPreExportCheck,
   isPreExportIssue,
   getRibbonTabLabel,
@@ -76,6 +77,7 @@ import {
   TableEntity,
   tUi,
   trBi,
+  trUi,
   updateAssociativeArray,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -2785,7 +2787,7 @@ const UnitsModal: React.FC<{
                   return (
                     <tr key={spec.id}>
                       <td>
-                        <strong>{spec.label}</strong>
+                        <strong>{getFeatureGroupLabel(spec, uiLang)}</strong>
                       </td>
                       <td>
                         {spec.tier === 'core' ? (
@@ -3960,7 +3962,8 @@ const TableModal: React.FC<{
   const initTh = defaultHeight > 0 ? Number((defaultHeight * 0.8).toFixed(4)) : 8;
   const [th, setTh] = useState(draft.th ?? initTh);
   const [cells, setCells] = useState<string[][]>(draft.cells ?? [
-    uiLang === 'da' ? ['POS.', 'BESKRIVELSE', 'ANTAL'] : ['ITEM', 'DESCRIPTION', 'QTY'],
+    // tekstfejl-samlekort-2 item 12: the default headers in the UI language (Danish keeps POS., BESKRIVELSE, ANTAL).
+    ['ITEM', 'DESCRIPTION', 'QTY'].map((h) => trUi(h, uiLang, 'tableHeader')),
     ['1', '', ''],
     ['2', '', ''],
     ['3', '', ''],

@@ -776,7 +776,7 @@
       ],
       "tips": [
         "Jeśli plik nadal otwiera się w innym programie, Windows wymaga potwierdzenia zmiany: kliknij Otwórz ustawienia Windows, wybierz Desk2D dla danego typu pliku, a potem Ustaw jako domyślną.",
-        "Anonimowe statystyki aktualizacji (system, wersja, kraj — nigdy rysunki ani IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
+        "Anonimowe statystyki aktualizacji (system, wersja, kraj, region i strefa czasowa — nigdy rysunki ani adres IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
         "Wersja z instalatora: aby przywrócić poprzedni program dla danego typu pliku, odznacz go i kliknij Zastosuj zmiany. Jeśli wybrano Desk2D w Ustawieniach Windows, zmień to tam (Aplikacje domyślne -> Wybierz wartości domyślne według typu pliku)."
       ]
     },

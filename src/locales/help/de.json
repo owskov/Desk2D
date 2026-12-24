@@ -826,7 +826,7 @@
       ],
       "tips": [
         "Öffnet sich eine Datei weiterhin in einem anderen Programm, verlangt Windows Ihre Bestätigung: Klicken Sie auf „Windows-Einstellungen öffnen“, wählen Sie Desk2D für diesen Dateityp und anschließend „Als Standard festlegen“.",
-        "Anonyme Update-Statistiken (Betriebssystem, Version, Land — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
+        "Anonyme Update-Statistiken (Betriebssystem, Version, Land, Region und Zeitzone — niemals Zeichnungen oder IP-Adressen) sind ein separates, freiwilliges Kontrollkästchen; automatische Updates funktionieren auch ohne sie.",
         "Installer-Version: Um einen Dateityp wieder zurückzustellen, entfernen Sie den Haken und klicken Sie auf „Änderungen anwenden“ — er kehrt zum zuvor verwendeten Programm zurück. Haben Sie Desk2D dafür in den Windows-Einstellungen gewählt, ändern Sie es dort (Standard-Apps → Standard für einen Dateityp auswählen)."
       ]
     },

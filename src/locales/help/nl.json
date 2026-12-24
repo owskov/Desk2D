@@ -836,7 +836,7 @@
       ],
       "tips": [
         "Opent een bestand toch in een ander programma, dan wil Windows dat je de wijziging bevestigt: klik op Windows-instellingen openen, kies Desk2D voor dat bestandstype en klik op Standaard instellen.",
-        "Anonieme updatestatistieken (besturingssysteem, versie, land — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
+        "Anonieme updatestatistieken (besturingssysteem, versie, land, regio en tijdzone — nooit tekeningen of IP-adres) zijn een apart, optioneel selectievakje; automatische updates werken ook zonder.",
         "Installatieversie: om een bestandstype terug te zetten vink je het uit en klik je op Wijzigingen toepassen: het keert terug naar het vorige programma. Heb je Desk2D ervoor gekozen in Windows-instellingen, wijzig het dan daar (Standaard-apps → Een standaard instellen voor een bestandstype)."
       ]
     },
