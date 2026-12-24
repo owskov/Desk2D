@@ -105,6 +105,11 @@ export type UsageFrictionKey =
   | 'import_unsupported_type'
   | 'cli_unknown_cmd'
   | 'command_rejected';
+/**
+ * Academy Mode counters (F-061): Academy turned on, the view the user chose, the panel popping out by itself or
+ * opened by a click, Play on a film, and a film that could not get its own window (opened the usual way).
+ */
+export type UsageAcademyKey = 'on' | 'dynamic' | 'always' | 'manual' | 'popout' | 'open' | 'play' | 'fallback';
 export type UsageEntitySizeBucket = 'empty' | 'xs' | 's' | 'm' | 'l' | 'xl';
 export type UsageUnitsCode = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 export type UsageThemeCode = 'dark' | 'light';
@@ -120,6 +125,7 @@ export interface UsageCountMaps {
   sd: Record<string, number>;
   se: Record<string, number>;
   in: Record<string, number>;
+  ac: Record<string, number>;
 }
 
 export interface UsageContextSnapshot {
@@ -181,6 +187,7 @@ export interface UsageSummaryPayload {
   sd?: Record<string, number>;
   se?: Record<string, number>;
   in?: Record<string, number>;
+  ac?: Record<string, number>;
   nr?: string[];
 }
 
@@ -230,7 +237,7 @@ const MAX_ROLLOVER_BATCHES = 20;
 const MAX_APPLIED_OP_IDS = 128;
 const SUMMARY_WEB_LOCK_NAME = 'desk2d_usage_summary_v1';
 
-const COUNT_MAP_KEYS = ['g', 'c', 'of', 'ef', 'h', 'so', 'sd', 'se', 'in'] as const;
+const COUNT_MAP_KEYS = ['g', 'c', 'of', 'ef', 'h', 'so', 'sd', 'se', 'in', 'ac'] as const;
 type CountMapCategory = (typeof COUNT_MAP_KEYS)[number];
 
 const SIZE_BUCKET_RANK: Record<UsageEntitySizeBucket, number> = {
@@ -328,6 +335,17 @@ export const ALLOWED_USAGE_FRICTION_KEYS: ReadonlySet<UsageFrictionKey> = new Se
   'command_rejected',
 ]);
 
+export const ALLOWED_USAGE_ACADEMY_KEYS: ReadonlySet<UsageAcademyKey> = new Set([
+  'on',
+  'dynamic',
+  'always',
+  'manual',
+  'popout',
+  'open',
+  'play',
+  'fallback',
+]);
+
 export const ALLOWED_USAGE_INPUT_SOURCES: ReadonlySet<UsageInputSource> = new Set([
   'ribbon',
   'cli',
@@ -356,6 +374,7 @@ function createEmptyCounts(): UsageCountMaps {
     sd: {},
     se: {},
     in: {},
+    ac: {},
   };
 }
 
@@ -511,6 +530,8 @@ function isAllowedKeyForCategory(cat: CountMapCategory, key: string): boolean {
       return ALLOWED_USAGE_FRICTION_KEYS.has(key as UsageFrictionKey);
     case 'in':
       return ALLOWED_USAGE_INPUT_SOURCES.has(key as UsageInputSource);
+    case 'ac':
+      return ALLOWED_USAGE_ACADEMY_KEYS.has(key as UsageAcademyKey);
   }
 }
 
@@ -2850,6 +2871,14 @@ export function recordUsageWorkflowDone(
   return recordCountInternal('sd', workflowId.trim(), opts?.nowMs, opts?.env);
 }
 
+/** Record an Academy Mode counter (fixed keys only, never a film, command or address). */
+export function recordUsageAcademy(
+  key: UsageAcademyKey,
+  opts?: { nowMs?: number; env?: UpdateTelemetryEnvironmentOptions },
+): boolean {
+  return recordCountInternal('ac', typeof key === 'string' ? key.trim() : '', opts?.nowMs, opts?.env);
+}
+
 /** Record a friction / empty / import-error enum (never free text or error messages). */
 export function recordUsageFriction(
   frictionKey: UsageFrictionKey,
@@ -3102,7 +3131,7 @@ export function buildUsageSummaryPayload(
       return true;
     };
 
-    const trimOrder: CountMapCategory[] = ['c', 'h', 'so', 'sd', 'se', 'g', 'of', 'ef', 'in'];
+    const trimOrder: CountMapCategory[] = ['c', 'h', 'so', 'sd', 'se', 'ac', 'g', 'of', 'ef', 'in'];
     while (utf8ByteLength(JSON.stringify(payload)) > TARGET_MAX_PAYLOAD_BYTES) {
       let trimmed = false;
       for (const cat of trimOrder) {

@@ -27,7 +27,6 @@ import {
 } from '../engine/blockXrefCommands';
 import { SymbolSvgPreview } from './SymbolPreview';
 import { NumberInput } from './NumberInput';
-import { hiddenDwgObjects } from '@export/hiddenDwgSave';
 import { useUiI18n } from './UiLanguageContext';
 
 /**
@@ -896,7 +895,6 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
   // Verb-first: "Selected objects" with nothing selected → pick them on the canvas, then the base point (no dead end).
   const pickObjectsFirst = source === 'selection' && selCount === 0 && Boolean(onStartCommandState);
   const mouseBase = source !== 'block' && Boolean(onStartCommandState);
-  const hiddenCount = source === 'drawing' ? hiddenDwgObjects(doc) : 0;
   const baseX = parseFloat(bx);
   const baseY = parseFloat(by);
 
@@ -947,11 +945,6 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
         <p className="prop-hint" style={{ margin: 0 }}>
           {tr("Will be saved as")} <strong>{effectiveFile}.dwg</strong> {tr("in DWG R2000 format.")}
         </p>
-        {hiddenCount > 0 && (
-          <div role="note" className="file-action-notice warning">
-            {`${hiddenCount} ${tr(hiddenCount === 1 ? 'hidden object in Model Space. You will choose whether to show all or export visible only before saving DWG.' : 'hidden objects in Model Space. You will choose whether to show all or export visible only before saving DWG.')}`}
-          </div>
-        )}
       </div>
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
