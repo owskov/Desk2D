@@ -23,6 +23,7 @@
 - **Files Desk2D cannot open:** An IFC export, a ZIP archive or another unsupported file shows one clear message with the supported types and “Open another file…”.
 - **New drawings save as .f2d:** New drawings are saved as lossless Desk2D files (.f2d) by default, so dimensions and hatches survive the first Ctrl+S. Opened DWG and DXF files keep their own format, and DWG/DXF stay one click away in Save As.
 - **Saving as DWG:** Desk2D says which objects become loose lines and offers an editable .f2d or DXF copy with one click.
+- **DWG ordinate dimensions:** Opening a DWG keeps X ordinate dimensions as X ordinates. Earlier versions opened them as Y ordinates with the wrong value, for example “Y=0” instead of “X=100”. Open the original DWG again to get the correct dimensions.
 - **PDF plot:** Desk2D warns when dimensions would print too small to read and offers a one-click dimension scale.
 - **AI → Laser:** The new option “Hold inner islands via neighbours” (on by default) holds inner stencil islands through neighbouring islands. Laser Clean stays responsive on large stencils and says what it leaves after Apply to Drawing.
 - **Help videos:** F1 Help and desk2d.com/videos/ list the one-minute command videos and 64 task videos, also searchable in Danish.

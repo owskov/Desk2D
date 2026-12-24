@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Opening a DWG no longer turns X ordinate dimensions into Y ordinates. Before, an X ordinate showed the wrong value, for example "Y=0" instead of "X=100", and saving kept the wrong axis. All earlier versions were affected. Open the original DWG again to get the correct dimensions.
-
 ## [1.0.0-beta.37] - 2026-12-23
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
@@ -50,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Scripts panel's tab hints, example names and the Run LISP / Run JavaScript buttons are shown in the app language.
 - F1 Help names the Ribbon tabs, groups, buttons and dialog buttons as they appear in each language, keeps translated guide lines in Core mode, and describes what Skip and Esc keep in Quick setup. Closing Quick setup with Escape keeps the chosen language.
 - DXF and DWG: per-dimension DSTYLE overrides are applied on open and kept on save. SVG import keeps tspan lines and inherits the text size from groups.
+- Opening a DWG no longer turns X ordinate dimensions into Y ordinates. Before, an X ordinate showed the wrong value, for example "Y=0" instead of "X=100", and saving kept the wrong axis. All earlier versions were affected. Open the original DWG again to get the correct dimensions.
 - Imported circles, ellipses and splines stay smooth when zoomed in, and fit-point spline loops close.
 - Laser Clean and AI → Laser: AI → Laser stays responsive on one hole with many islands (bridges are found in a worker, with Cancel, and the result is unchanged), Laser Clean says what it leaves after Apply to Drawing and selects it, says when islands are still loose, and no longer asks to enable bridges, Repair self-X or Merge that are already on. A repeated ⚠ in the result bar is shown once.
 - With "Hold inner islands via neighbours" off, AI → Laser reports the right number of bridged islands in the dialog, the note, the command summary and the ZIP report. The cut geometry is unchanged.
