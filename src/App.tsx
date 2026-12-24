@@ -4159,8 +4159,10 @@ export const App: React.FC = () => {
       ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
       : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
     if (!closing && !rename) {
+      // Every browser download says where the file went (bank-f-044-01 User Test r1).
+      const where = browserDownloadNote(name, uiLang, typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ';
       const notice = verify?.notice ?? (verify
-        ? (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
+        ? where + (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
           : 'Did “' + name + '” finish downloading? Confirm to clear the *.')
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
@@ -4496,7 +4498,8 @@ export const App: React.FC = () => {
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
       if (warning) {
-        const where = saveRes.via === 'browser' ? browserDownloadNote(confirmedName, uiLang) + ' ' : '';
+        const where = saveRes.via === 'browser' ? browserDownloadNote(confirmedName, uiLang,
+          typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ' : '';
         if (colorsLine) paletteTold.current.add(target.tabId);
         const notice = where + warning + (colorsLine ? ' ' + colorsLine : '') + ' ' + trBi("The tab stays marked * until you save as .f2d.",
           "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang);
@@ -4980,7 +4983,10 @@ export const App: React.FC = () => {
           ? ' ' + trFmt("This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.", {
             v0: targetTab.sourceFileName ?? formatDrawingFileName(targetTab.doc.name, defaultDrawingFormat), v1: confirmedName }, uiLang)
           : '';
-        const warning = lossy + keptTab;
+        // A plain browser download says where the file went.
+        const where = res.via === 'browser' ? browserDownloadNote(serialized.fileName, uiLang,
+          typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') : '';
+        const warning = lossy ? (where ? where + ' ' : '') + lossy + keptTab : '';
         if (arrayNotice) setFileNotice(arrayNotice);
         else if (warning) {
           editableCopy.current = { notice: warning, tabId: savedTabId, formats: format === 'dwg' ? editableCopyFormats(targetDoc, serialized.notices) : [] };
@@ -4990,6 +4996,7 @@ export const App: React.FC = () => {
           if (res.via === 'browser') await checkDownload(serialized.fileName, false);
           else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
         }
+        else if (where && !associate) setFileNotice(where);
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.

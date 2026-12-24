@@ -2049,6 +2049,7 @@
   "dwgAsk.alsoF2d": "Ayrıca .f2d kaydet (önerilir)",
   "dwgAsk.cancel": "İptal",
   "save.browserDownloads": "“{file}” tarayıcınızın indirilenler klasöründe. Bu tarayıcı dosyanın nereye kaydedileceğini seçemez.",
+  "save.browserDownloadsHere": "“{file}” tarayıcınızın indirilenler klasöründe.",
   "Also save as .f2d to retain Desk2D data.": "Desk2D verilerini korumak için ayrıca .f2d olarak da kaydedin.",
   "Content was changed or omitted. See the command history.": "İçerik değiştirildi veya çıkarıldı. Komut geçmişine bakın.",
   "The tab stays marked * until you save as .f2d.": "Sekme, .f2d olarak kaydedene kadar * ile işaretli kalır.",

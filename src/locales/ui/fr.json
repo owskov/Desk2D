@@ -2092,6 +2092,7 @@
   "dwgAsk.alsoF2d": "Enregistrer aussi un .f2d (recommandé)",
   "dwgAsk.cancel": "Annuler",
   "save.browserDownloads": "« {file} » se trouve dans le dossier de téléchargements du navigateur. Ce navigateur ne permet pas de choisir où enregistrer un fichier.",
+  "save.browserDownloadsHere": "« {file} » se trouve dans le dossier de téléchargements du navigateur.",
   "Also save as .f2d to retain Desk2D data.": "Enregistrez aussi en .f2d pour conserver les données Desk2D.",
   "Content was changed or omitted. See the command history.": "Du contenu a été modifié ou omis. Voir l’historique des commandes.",
   "The tab stays marked * until you save as .f2d.": "L’onglet reste marqué * jusqu’à l’enregistrement en .f2d.",

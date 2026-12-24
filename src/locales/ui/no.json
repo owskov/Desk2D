@@ -2092,6 +2092,7 @@
   "dwgAsk.alsoF2d": "Lagre også en .f2d (anbefalt)",
   "dwgAsk.cancel": "Avbryt",
   "save.browserDownloads": "«{file}» ligger i nedlastingsmappen til nettleseren. Denne nettleseren kan ikke velge hvor en fil lagres.",
+  "save.browserDownloadsHere": "«{file}» ligger i nedlastingsmappen til nettleseren.",
   "Also save as .f2d to retain Desk2D data.": "Lagre også som .f2d for å beholde Desk2D-dataene.",
   "Content was changed or omitted. See the command history.": "Innhold er endret eller utelatt. Se kommandologgen.",
   "The tab stays marked * until you save as .f2d.": "Fanen forblir merket med * til du lagrer som .f2d.",

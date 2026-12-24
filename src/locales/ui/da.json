@@ -2092,6 +2092,7 @@
   "dwgAsk.alsoF2d": "Gem også en .f2d (anbefalet)",
   "dwgAsk.cancel": "Annuller",
   "save.browserDownloads": "“{file}” ligger i browserens mappe til overførsler. Denne browser kan ikke vælge, hvor en fil gemmes.",
+  "save.browserDownloadsHere": "“{file}” ligger i browserens mappe til overførsler.",
   "Also save as .f2d to retain Desk2D data.": "Gem også som .f2d for at bevare Desk2D-data.",
   "Content was changed or omitted. See the command history.": "Indhold er ændret eller udeladt. Se kommandologgen.",
   "The tab stays marked * until you save as .f2d.": "Fanen forbliver markeret *, indtil du gemmer som .f2d.",

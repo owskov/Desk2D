@@ -194,5 +194,8 @@ describe('the way on after a lowered DWG save', () => {
   it('says where a browser download went, and why', () => {
     expect(browserDownloadNote('Plate.dwg', 'en')).toBe('“Plate.dwg” is in your browser’s downloads folder. This browser cannot choose where to save a file.');
     expect(browserDownloadNote('Plate.dwg', 'da')).toContain('“Plate.dwg” ligger i browserens mappe til overførsler.');
+    // A browser that has a file picker only says where the download went.
+    expect(browserDownloadNote('Plate.dwg', 'en', true)).toBe('“Plate.dwg” is in your browser’s downloads folder.');
+    expect(browserDownloadNote('Plate.dwg', 'zh', true)).toBe('“Plate.dwg”位于浏览器的下载文件夹中。');
   });
 });

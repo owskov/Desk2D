@@ -2049,6 +2049,7 @@
   "dwgAsk.alsoF2d": "同时保存 .f2d（推荐）",
   "dwgAsk.cancel": "取消",
   "save.browserDownloads": "“{file}”位于浏览器的下载文件夹中。此浏览器无法选择文件的保存位置。",
+  "save.browserDownloadsHere": "“{file}”位于浏览器的下载文件夹中。",
   "Also save as .f2d to retain Desk2D data.": "另外保存为 .f2d 以保留 Desk2D 数据。",
   "Content was changed or omitted. See the command history.": "部分内容已更改或省略。请查看命令历史。",
   "The tab stays marked * until you save as .f2d.": "在另存为 .f2d 之前，标签页会一直标记 *。",

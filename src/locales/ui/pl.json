@@ -2092,6 +2092,7 @@
   "dwgAsk.alsoF2d": "Zapisz też plik .f2d (zalecane)",
   "dwgAsk.cancel": "Anuluj",
   "save.browserDownloads": "„{file}” znajduje się w folderze pobranych plików przeglądarki. Ta przeglądarka nie pozwala wybrać miejsca zapisu.",
+  "save.browserDownloadsHere": "„{file}” znajduje się w folderze pobranych plików przeglądarki.",
   "Also save as .f2d to retain Desk2D data.": "Zapisz także jako .f2d, aby zachować dane Desk2D.",
   "Content was changed or omitted. See the command history.": "Zawartość została zmieniona lub pominięta. Zobacz historię poleceń.",
   "The tab stays marked * until you save as .f2d.": "Karta pozostaje oznaczona *, dopóki nie zapiszesz jako .f2d.",

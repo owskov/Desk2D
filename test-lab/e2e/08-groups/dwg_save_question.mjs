@@ -133,6 +133,20 @@ export default {
           return 'Bracket.dwg was written without a question or a loss warning';
         });
 
+        await recordStep('A plain download says where the file went', 'Home > Dim > Ctrl+S', 'Lossless DWG, no file picker', async () => {
+          await h.drawLinearDimension(-30);
+          const before = await h.noticeCount();
+          const from = h.downloads.length;
+          await h.ctrlS();
+          const [saved] = await h.takeDownloads(from, 1);
+          assert(/\.dwg$/.test(saved.name), `Ctrl+S saved "${saved.name}"`);
+          assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'Nothing is lost, so no question');
+          const notice = await h.noticesSince(before);
+          assert(notice.includes(`“${saved.name}” is in your browser’s downloads folder. This browser cannot choose where to save a file.`),
+            `A plain download must say where the file went, got "${notice.slice(0, 300)}"`);
+          return `Ctrl+S downloaded ${saved.name} and said: "${notice.split('\n')[0].slice(0, 160)}"`;
+        });
+
         let seen = 0;
         const askOnCtrlS = async () => {
           seen = await h.noticeCount();

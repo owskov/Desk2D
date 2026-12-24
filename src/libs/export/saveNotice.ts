@@ -346,8 +346,9 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
 }
 
 /** Said after a lossy save that the browser could only download: where the file went, and why. */
-export function browserDownloadNote(fileName: string, lang: AppLanguage): string {
-  return say('save.browserDownloads', lang, { file: fileName });
+/** Where a browser download went. Says the browser cannot choose a folder only when it really has no file picker. */
+export function browserDownloadNote(fileName: string, lang: AppLanguage, canChoose = false): string {
+  return say(canChoose ? 'save.browserDownloadsHere' : 'save.browserDownloads', lang, { file: fileName });
 }
 
 export function interruptedSave(lang: AppLanguage, browser: boolean) {

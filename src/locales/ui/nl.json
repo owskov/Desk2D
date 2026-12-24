@@ -2092,6 +2092,7 @@
   "dwgAsk.alsoF2d": "Ook een .f2d opslaan (aanbevolen)",
   "dwgAsk.cancel": "Annuleren",
   "save.browserDownloads": "“{file}” staat in de downloadmap van je browser. Deze browser kan niet kiezen waar een bestand wordt opgeslagen.",
+  "save.browserDownloadsHere": "“{file}” staat in de downloadmap van je browser.",
   "Also save as .f2d to retain Desk2D data.": "Sla ook op als .f2d om de Desk2D-gegevens te behouden.",
   "Content was changed or omitted. See the command history.": "Inhoud is gewijzigd of weggelaten. Zie de opdrachtgeschiedenis.",
   "The tab stays marked * until you save as .f2d.": "Het tabblad blijft gemarkeerd met * totdat je opslaat als .f2d.",
