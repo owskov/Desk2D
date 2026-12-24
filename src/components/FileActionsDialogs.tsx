@@ -747,13 +747,15 @@ export interface BatchExportDialogProps {
   ) => boolean | Promise<boolean>;
 }
 
-const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; labelEn: string; labelDa: string }> = [
-  { id: 'pdf-merged', labelEn: 'PDF (Merged)', labelDa: 'PDF (Samlet)' },
-  { id: 'pdf-zip', labelEn: 'PDF (Separate ZIP)', labelDa: 'PDF (Separate ZIP)' },
-  { id: 'dwg-zip', labelEn: 'DWG (.zip)', labelDa: 'DWG (.zip)' },
-  { id: 'dxf-zip', labelEn: 'DXF (.zip)', labelDa: 'DXF (.zip)' },
-  { id: 'f2d-zip', labelEn: 'F2D (.zip)', labelDa: 'F2D (.zip)' },
-  { id: 'svg-zip', labelEn: 'SVG (.zip)', labelDa: 'SVG (.zip)' },
+// Tab labels in every UI language (nest-eksport-rest User Test R1 B7): the PDF labels are translated, the format
+// names stay as they are.
+const BATCH_FORMAT_TABS: ReadonlyArray<{ id: BatchExportFormat; label: string; translate?: true }> = [
+  { id: 'pdf-merged', label: 'PDF (Merged)', translate: true },
+  { id: 'pdf-zip', label: 'PDF (Separate ZIP)', translate: true },
+  { id: 'dwg-zip', label: 'DWG (.zip)' },
+  { id: 'dxf-zip', label: 'DXF (.zip)' },
+  { id: 'f2d-zip', label: 'F2D (.zip)' },
+  { id: 'svg-zip', label: 'SVG (.zip)' },
 ];
 
 const PAPER_KEYS = Object.keys(PAPER_SIZES_MM) as PaperSizeName[];
@@ -929,7 +931,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                   className={`batch-format-tab ${format === t.id ? 'active' : ''}`}
                   onClick={() => handleSelectFormat(t.id)}
                 >
-                  {da ? t.labelDa : t.labelEn}
+                  {t.translate ? tr(t.label) : t.label}
                 </button>
               ))}
             </div>
@@ -995,12 +997,12 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             {(missing || failed) && (
               <div role="alert" className="file-action-notice warning">
                 {missing
-                  ? (da ? 'En valgt tegning er lukket. Vælg tegningerne igen.' : 'A selected drawing closed. Select your drawings again.')
-                  : (da ? 'Eksporten blev stoppet. Kontrollér de valgte tegninger og prøv igen.' : 'Export stopped. Check the selected drawings and try again.')}
+                  ? tr('A selected drawing closed. Select your drawings again.')
+                  : tr('Export stopped. Check the selected drawings and try again.')}
                 <button type="button" className="mini-btn" onClick={() => {
                   setSelectedIds(new Set(selectedTabs.map(t => t.tabId)));
                   setFailed(false);
-                }}>{da ? 'Brug det viste valg' : 'Use current selection'}</button>
+                }}>{tr('Use current selection')}</button>
               </div>
             )}
             {selectedTabs.length === 0 && (
@@ -1123,8 +1125,8 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
           <div className="modal-footer">
             <span className="file-action-preview-pill" title={outFileName}>
               {isPdf
-                ? `${totalSheets} ${da ? (totalSheets === 1 ? 'side' : 'sider') : totalSheets === 1 ? 'page' : 'pages'} → ${outFileName}`
-                : `${selectedTabs.length} ${da ? (selectedTabs.length === 1 ? 'fil' : 'filer') : selectedTabs.length === 1 ? 'file' : 'files'} → ${outFileName}`}
+                ? trFmt(totalSheets === 1 ? '1 page → {file}' : '{count} pages → {file}', { count: totalSheets, file: outFileName }, uiLang)
+                : trFmt(selectedTabs.length === 1 ? '1 file → {file}' : '{count} files → {file}', { count: selectedTabs.length, file: outFileName }, uiLang)}
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="button" className="btn-secondary" onClick={onClose}>
