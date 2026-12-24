@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createBlankDocument, loadAppLanguage, makeBaseProps, type CadDocument, type CadEntity, type InsertEntity, type LayoutConfig } from '@core/index';
 import { applyOwnTitleBlockDefault, sheetHasOwnTitleArea } from '@core/paperSheet';
-import { restoreFileTitleBlocks, withFileTitleBlocks } from '@core/titleBlockFile';
+import { isUserSheetTitle, restoreFileTitleBlocks, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { parseDwg } from '@dwg/index';
 import { getLibreDwg } from '@dwg/reader';
 import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
@@ -9,6 +9,7 @@ import { serializeDrawingDwg } from './drawingDwg';
 import { saveDetail } from './saveNotice';
 import { verifyDrawingSave } from './verifyDrawingSave';
 import { exportDocumentToPdf } from './pdfExporter';
+import { deserializeProject, serializeProject } from './projectIO';
 
 const LONG = ('Ombygning af kælder og 1. sal, æøå ÆØÅ, 中文图纸说明 — ').repeat(6).slice(0, 300);
 type Fields = Pick<LayoutConfig, 'title' | 'drawingNumber' | 'revision' | 'author' | 'showTitleBlock'>;
@@ -189,6 +190,77 @@ describe('the sheet\'s print settings in DWG', () => {
     const back = await viaDwg(doc);
     expect(back.layouts.map(print)).toEqual(doc.layouts.map(print));
   }, 30000);
+});
+
+describe('a title nobody typed never puts a title block in the file (open A, save as B, open B, save)', () => {
+  // titelblok-dwg-felter-02: the r12 sample got Desk2D's title block on the second save, stamped with the old file name.
+  // A customer file from another program: the public r12 sample (one sheet, no Desk2D data).
+  let DXF_IN = '';
+  beforeAll(async () => {
+    const fsModule = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsModule)) as { readFileSync: (p: string) => Uint8Array };
+    DXF_IN = new TextDecoder('latin1').decode(fs.readFileSync('test-lab/corpus/public/dxf/r12-ac1009-sample.dxf'));
+  });
+  const titleBlocks = (dxf: string) => dxfPaperInserts(dxf).filter((i) => /DESK2D_TITLEBLOCK/i.test(i.block)).length;
+  type Fmt = { ext: string; save: (doc: CadDocument) => Promise<string>; open: (doc: CadDocument, name: string) => Promise<CadDocument> };
+  const DXF: Fmt = { ext: 'dxf', save: async (doc) => writeDxf(doc), open: async (doc, name) => parseDxf(writeDxf(doc), name) };
+  const DWG: Fmt = {
+    ext: 'dwg',
+    save: async (doc) => writeDxf((await parseDwg(serializeDrawingDwg(doc).bytes, `${doc.name}.dwg`)).doc),
+    open: async (doc, name) => (await parseDwg(serializeDrawingDwg(doc).bytes, `${name}.dwg`)).doc,
+  };
+  /** A customer file opened as A, saved as B, B opened and saved again (and once more through .f2d and the other format). */
+  async function rounds(fmt: Fmt, fill?: (l: LayoutConfig) => void) {
+    let doc = parseDxf(DXF_IN, 'Kunde_A');
+    if (fill) fill(doc.layouts[0]);
+    const out: string[] = [];
+    for (const name of ['Kunde_B', 'Kunde_C_rev2', 'Omdoebt']) {
+      doc = await fmt.open(doc, name);
+      out.push(writeDxf(doc), await fmt.save(doc));
+    }
+    doc = deserializeProject(serializeProject(doc), 'Fra_f2d');
+    out.push(writeDxf(doc), await (fmt === DXF ? DWG : DXF).save(doc));
+    return { doc, files: out };
+  }
+
+  it.each([['DXF', DXF], ['DWG', DWG]] as const)('%s: an untouched sheet gets no title block and no extra objects', async (_n, fmt) => {
+    const { doc, files } = await rounds(fmt);
+    expect(files.map(titleBlocks)).toEqual(files.map(() => 0));
+    expect(doc.layouts.map((l) => l.paperEntities?.length ?? 0)).toEqual(doc.layouts.map(() => 0));
+    expect(Object.keys(doc.blocks).filter((n) => /DESK2D_TITLEBLOCK/i.test(n))).toEqual([]);
+  }, 60000);
+
+  it.each([['DXF', DXF], ['DWG', DWG]] as const)('%s: a title the user typed gives exactly one title block every time', async (_n, fmt) => {
+    const { doc, files } = await rounds(fmt, (l) => { l.title = 'Lagerhal 3 æøå'; });
+    expect(files.map(titleBlocks)).toEqual(files.map(() => 1));
+    expect(doc.layouts[0].title).toBe('Lagerhal 3 æøå');
+    expect(doc.layouts[0].paperEntities ?? []).toEqual([]);
+  }, 60000);
+
+  it('Save As / rename: the title the file name gave the sheet does not become the user\'s, in DXF and DWG', () => {
+    const doc = parseDxf(DXF_IN, 'Kunde_A');
+    doc.name = 'Kunde_B';
+    const latin1 = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
+    expect(writeDxf(doc)).not.toMatch(/DESK2D_TITLEBLOCK/);
+    expect(latin1(serializeDrawingDwg(doc).bytes)).not.toMatch(/DESK2D_TITLEBLOCK/);
+    expect(titleFieldIssues(doc)).toEqual([]);
+    doc.layouts[0].title = 'Kunde_A rev. 2';
+    expect(latin1(serializeDrawingDwg(doc).bytes)).toMatch(/DESK2D_TITLEBLOCK/);
+  });
+
+  it('a title a dialog filled in by itself stays automatic until the user changes it', () => {
+    // The PDF dialog fills in the shown title (here the drawing name) and saves it with the sheet.
+    expect(isUserSheetTitle({ title: 'Drawing1', autoTitle: 'Drawing1' }, 'Kunde_B')).toBe(false);
+    expect(isUserSheetTitle({ title: 'Drawing1' }, 'Kunde_B')).toBe(true);
+    expect(isUserSheetTitle({ title: 'Lagerhal 3', autoTitle: 'Drawing1' }, 'Kunde_B')).toBe(true);
+    expect(isUserSheetTitle({ title: 'Kunde_B' }, 'Kunde_B.dxf')).toBe(false);
+  });
+
+  it('the r12 sample opened under its own name, saved, and opened under another name: no title block', () => {
+    const s1 = writeDxf(parseDxf(DXF_IN, 'r12-ac1009-sample'));
+    expect(s1).not.toMatch(/DESK2D_TITLEBLOCK/);
+    expect(writeDxf(parseDxf(s1, 'attr'))).not.toMatch(/DESK2D_TITLEBLOCK/);
+  });
 });
 
 describe('saving to an existing file', () => {

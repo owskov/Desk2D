@@ -56,12 +56,20 @@ function shownValues(layout: LayoutConfig, docName: string): Record<TitleField, 
   };
 }
 
-/** Fields the user filled in. The drawing name, which every sheet shows as title by default, does not count. */
+/**
+ * The sheet's title is one the user typed. The drawing name, which every sheet shows by default, does not count, and
+ * neither does a title a reader or dialog filled in by itself (`autoTitle`), also after Save As or renaming.
+ */
+export function isUserSheetTitle(layout: Pick<LayoutConfig, 'title' | 'autoTitle'>, docName: string): boolean {
+  const title = (layout.title ?? '').trim();
+  return Boolean(title) && title !== DEFAULT_LAYOUT_TITLE && title !== docName.trim() && title !== drawingBaseName(docName) &&
+    title !== (layout.autoTitle ?? '').trim();
+}
+
+/** Fields the user filled in. */
 export function filledTitleFields(layout: LayoutConfig, docName: string): TitleField[] {
   const f = clearDemoTitleFields(layout);
-  const title = (layout.title ?? '').trim();
-  const defaultTitle = !title || title === DEFAULT_LAYOUT_TITLE || title === docName.trim() || title === drawingBaseName(docName);
-  return FIELDS.filter((k) => (k === 'title' ? !defaultTitle : Boolean((f[k] ?? '').trim())));
+  return FIELDS.filter((k) => (k === 'title' ? isUserSheetTitle(layout, docName) : Boolean((f[k] ?? '').trim())));
 }
 
 /**
@@ -187,7 +195,7 @@ const PRINT_SETTINGS = {
 } as const;
 type PrintSetting = keyof typeof PRINT_SETTINGS;
 const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false };
-type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | TitleField> & Partial<Pick<LayoutConfig, PrintSetting>>;
+type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | TitleField> & Partial<Pick<LayoutConfig, PrintSetting | 'autoTitle'>>;
 
 /** The Page Setup fields Desk2D keeps for a sheet in a DWG (as Desk2D data), or null when the reader's defaults are right. */
 export function sheetFieldsForFile(layout: LayoutConfig, docName: string): SheetFields | null {
@@ -200,6 +208,7 @@ export function sheetFieldsForFile(layout: LayoutConfig, docName: string): Sheet
   return {
     showTitleBlock: layout.showTitleBlock !== false, title: layout.title ?? '', drawingNumber: layout.drawingNumber ?? '',
     revision: layout.revision ?? '', author: layout.author ?? '', ...print,
+    ...(layout.autoTitle !== undefined ? { autoTitle: layout.autoTitle } : {}),
   };
 }
 
@@ -209,6 +218,7 @@ export function applySheetFieldsFromFile(layout: LayoutConfig, raw: unknown): vo
   const r = raw as Record<string, unknown>;
   if (typeof r.showTitleBlock === 'boolean') layout.showTitleBlock = r.showTitleBlock;
   for (const f of FIELDS) if (typeof r[f] === 'string') layout[f] = r[f] as string;
+  if (typeof r.autoTitle === 'string') layout.autoTitle = r.autoTitle;
   const target = layout as unknown as Record<string, unknown>;
   for (const [k, type] of Object.entries(PRINT_SETTINGS)) {
     const v = r[k];
