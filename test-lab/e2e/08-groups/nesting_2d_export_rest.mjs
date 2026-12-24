@@ -2,8 +2,8 @@
 // copies, or a laser cuts every part twice (nest-eksport-rest-01; Export DXF itself is covered by nesting_2d).
 // Mouse-first on a synthetic drawing (a 100×60 and a 50×40 plate and a Ø30 disc, 2 copies each):
 //   Batch ZIP (DXF) asks like Export DXF and writes "<name>_sheets.dxf"; a drawing without nest is never asked about;
-//   Undo removes the "Nesting done" notice and its button (User Test R1 B6); Plot PDF asks, "Whole drawing" is used for
-//   that file only and the next Plot asks again (R1 B4), "Sheets only" is kept; WBLOCK of the whole drawing asks and
+//   Undo removes the "Nesting done" notice and its button (User Test R1 B6); Plot PDF offers the choice in its dialog,
+//   "Whole drawing" is used for that file only and the next Plot starts on Sheets only again (R1 B4), "Sheets only" is kept; WBLOCK of the whole drawing asks and
 //   writes "<name>_sheets.dwg"; Split Parts splits the 6 ordered parts on the sheets (R1 B5); typed DXFOUT asks (R1 B1);
 //   Publish PDF (R1 B2) and Send as ZIP (R1 B3) start on Sheets only; Save As DXF still saves the whole drawing.
 // Every written file is read back (ZIP entries and DXF group codes without the Desk2D parser, PDF path operators, the
@@ -243,21 +243,26 @@ export default {
       });
 
       let wholeSubpaths;
-      await recordStep('Plot PDF', 'Open .f2d › Ribbon › Output › Plot PDF › Download Vector PDF', 'Whole drawing is for one file; the next Plot asks again; Sheets only is kept', async () => {
+      // The PDF dialog shows the choice itself (team 445, User Test R2 N1), so its warning and preview follow the answer.
+      await recordStep('Plot PDF', 'Open .f2d › Ribbon › Output › Plot PDF › Whole drawing / Sheets only › Download Vector PDF', 'Whole drawing is for one file; the next Plot starts on Sheets only again; Sheets only is kept', async () => {
         await openF2d(f2dBytes, 'brackets-plot.f2d');
-        await (await plotPdf()).click();
-        await dialog.waitFor({ state: 'visible', timeout: 4000 });
-        assert(/cut every part twice/i.test(await dialog.innerText()), 'Plot PDF asks like Export DXF');
+        const firstDownload = await plotPdf();
+        const choice = page.getByTestId('plot-nest-choice');
+        await choice.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/cut every part twice/i.test(await choice.innerText()), 'Plot PDF offers the same choice as Export DXF');
+        assert(await page.getByTestId('plot-nest-sheets').isChecked(), 'Plot PDF starts on Sheets only');
+        await page.getByTestId('plot-nest-whole').check();
         await shot('plot-pdf-question');
-        const [whole] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-secondary').click()]);
+        const [whole] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), firstDownload.click()]);
+        assert(!(await dialog.isVisible()), 'the answer in the PDF dialog is not asked again');
         assert(!/_sheets/.test(whole.suggestedFilename()), `whole drawing keeps its name: ${whole.suggestedFilename()}`);
         wholeSubpaths = countPdfSubpaths(await bytesOf(whole));
         assert(/cuts every part twice/.test(await lastLogs()), 'the log says the whole drawing holds every part twice');
 
-        // R1 B4: "Whole drawing" is not kept, so the next Plot asks again.
-        await (await plotPdf()).click();
-        await dialog.waitFor({ state: 'visible', timeout: 4000 });
-        const [sheets] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-confirm').click()]);
+        // R1 B4: "Whole drawing" is not kept, so the next Plot starts on Sheets only again.
+        const secondDownload = await plotPdf();
+        assert(await page.getByTestId('plot-nest-sheets').isChecked(), 'Whole drawing was kept for the next Plot');
+        const [sheets] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), secondDownload.click()]);
         assert(/_sheets_.*\.pdf$/.test(sheets.suggestedFilename()), `file name: ${sheets.suggestedFilename()}`);
         const sheetSubpaths = countPdfSubpaths(await bytesOf(sheets));
         // Same page, same plot settings: the sheets-only PDF lacks exactly the 3 originals.
@@ -268,7 +273,7 @@ export default {
         assert(!(await dialog.isVisible()), 'Sheets only is kept for the same nest');
         assert(/_sheets_.*\.pdf$/.test(kept.suggestedFilename()) && countPdfSubpaths(await bytesOf(kept)) === sheetSubpaths, 'kept: the sheets only');
         await modalGone();
-        return `Whole drawing ${wholeSubpaths} outlines; next Plot asked again; Sheets only ${sheetSubpaths} (${sheets.suggestedFilename()}), then kept without a question`;
+        return `Whole drawing ${wholeSubpaths} outlines; next Plot back on Sheets only ${sheetSubpaths} (${sheets.suggestedFilename()}), then kept without a question`;
       });
 
       let wblockDwg;
@@ -391,14 +396,8 @@ export default {
         await cmd('PLOT');
         await page.getByTestId('plot-title-block').check();
         const download = page.locator('.modal-card').getByRole('button', { name: /^Hent vektor-PDF$/ });
-        const [plot] = await Promise.all([
-          page.waitForEvent('download', { timeout: 10000 }),
-          (async () => {
-            await download.click();
-            await dialog.waitFor({ state: 'visible', timeout: 4000 });
-            await page.getByTestId('confirm-dialog-confirm').click();
-          })(),
-        ]);
+        assert(await page.getByTestId('plot-nest-sheets').isChecked(), 'Danish Plot starts on Kun plader');
+        const [plot] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), download.click()]);
         const plotText = (await bytesOf(plot)).toString('latin1');
         assert(/_sheets_.*\.pdf$/.test(plot.suggestedFilename()), `Danish Plot file name: ${plot.suggestedFilename()}`);
         assert(/\(TEGNINGSTITEL\)/.test(plotText) && !/\(DRAWING TITLE\)/.test(plotText), 'Danish Plot: Danish title block');

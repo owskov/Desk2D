@@ -33,7 +33,7 @@ const LINES: ReadonlySet<string> = new Set([
   // F8: PURGE from the Ribbon.
   'PURGE: No unused layers or block definitions found.',
   'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.',
-  'TRACE mode active: exit Trace before running PURGE on the base drawing.',
+  'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.',
   // F4: save and export.
   'SAVEAS cancelled. The drawing was closed.',
   'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
@@ -313,6 +313,9 @@ const TEMPLATES: readonly Template[] = [
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],
+  // find-erstat-alt-01: Find & Replace never changes a locked layer and says so. {layers} are the layer names.
+  [/^FIND: (\d+) on locked layers not changed \((.*)\)\. Unlock the layer in the Layers panel and replace again\.$/s,
+    'FIND: {count} on locked layers not changed ({layers}). Unlock the layer in the Layers panel and replace again.', ['count', 'layers']],
 ];
 
 function re(source: string, flags = ''): RegExp {

@@ -8583,6 +8583,10 @@ body {
   border-color: var(--amber);
   color: var(--amber);
 }
+/* The reason takes the full width; Open Layers sits on its own line below, never squeezed (User Test R3 N9). */
+.file-action-notice.nothing-to-print { flex-wrap: wrap; justify-content: flex-start; }
+.file-action-notice.nothing-to-print > div { flex: 1 1 100%; min-width: 0; }
+.file-action-notice.nothing-to-print > button { flex: none; white-space: nowrap; }
 .file-action-summary {
   margin: 0 0 8px;
   font-size: 12.5px;
@@ -11146,6 +11150,11 @@ div.ribbon-smart-wide {
   max-width: 46px;
   min-width: 30px;
 }
+/* The slide-out title is one word (Ledninger, Przewody …): never break it mid-word, widen the button instead. */
+.cad-header .ribbon-rooms .cad-tool-btn.large.ribbon-slideout-trigger {
+  max-width: 64px;
+  overflow-wrap: normal;
+}
 
 /* ---------- SCRIPT CONSOLE (Scripts & Macros dock: .scr / LISP / JavaScript) ---------- */
 .script-dock {
@@ -11943,7 +11952,8 @@ div.ribbon-smart-wide {
 
 /* The chip names every item and the sheet warning offers its fixes: wrap rather than squeeze. */
 .plot-precheck-chip:has(.plot-precheck-items),
-.plot-precheck-chip.plot-sheet-fit {
+.plot-precheck-chip.plot-sheet-fit,
+.plot-precheck-chip.plot-nothing-to-print {
   flex-wrap: wrap;
 }
 
@@ -11955,7 +11965,8 @@ div.ribbon-smart-wide {
   min-width: 0;
 }
 
-.plot-precheck-chip.plot-sheet-fit > span:first-child {
+.plot-precheck-chip.plot-sheet-fit > span:first-child,
+.plot-precheck-chip.plot-nothing-to-print > span:first-child {
   flex: 1 1 100%;
   min-width: 0;
   overflow-wrap: anywhere;

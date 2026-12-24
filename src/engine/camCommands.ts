@@ -29,7 +29,7 @@ import {
   type CutListReport,
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
-import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, historyWordText, type HistoryText } from '@core/historyMessage';
 
 const UNIT_TO_MM: Record<CadDocument['settings']['units'], number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
@@ -93,6 +93,14 @@ function doctorBranchNote(n: number): HistoryText {
     'Left {count} loops of loose lines unjoined because another line touches or crosses them (a shared edge between two parts, or a divider / score line) – draw each part as its own closed outline (RECTANG or PLINE), or delete the divider, then run Geometry Doctor again.');
 }
 
+/** " N hidden objects were skipped." (the OVERKILL sentence) when Geometry Doctor left hidden objects alone, else ''. */
+function doctorHiddenNote(r: GeometryDoctorReport): HistoryText | '' {
+  const hidden = r.hiddenSkipped ?? 0;
+  return hidden > 0
+    ? historyPart(' {note}', { note: historyCount(hidden, '1 hidden object was skipped.', '{count} hidden objects were skipped.') })
+    : '';
+}
+
 /** Future-tense list of the fixes a preview will apply (English in the prompt, the UI language in the history). */
 function doctorPlan(r: GeometryDoctorReport): HistoryText {
   const parts: HistoryText[] = [];
@@ -106,10 +114,11 @@ function doctorPlan(r: GeometryDoctorReport): HistoryText {
   if (r.polylinesSimplified > 0) parts.push(historyCount(r.polylinesSimplified, 'simplify 1 noisy polyline', 'simplify {count} noisy polylines'));
   const open = r.remainingOpenLoops.length;
   const branched = r.outlinesBranched ?? 0;
-  return historyPart('{fixes}{open}{branch}', {
+  return historyPart('{fixes}{open}{branch}{hidden}', {
     fixes: parts.length > 0 ? historyPart('{list}.', { list: historyJoin(parts) }) : historyPart('nothing to join.'),
     open: open > 0 ? historyCount(open, ' 1 open endpoint will remain.', ' {count} open endpoints will remain.') : '',
     branch: branched > 0 ? historyPart(' {note}', { note: doctorBranchNote(branched) }) : '',
+    hidden: doctorHiddenNote(r),
   });
 }
 
@@ -126,11 +135,12 @@ export function doctorSummary(r: GeometryDoctorReport): HistoryText {
   if (r.polylinesSimplified > 0) parts.push(historyCount(r.polylinesSimplified, 'simplified 1 noisy polyline', 'simplified {count} noisy polylines'));
   const open = r.remainingOpenLoops.length;
   const branched = r.outlinesBranched ?? 0;
-  return historyPart('{fixes}. {open}{branch}', {
+  return historyPart('{fixes}. {open}{branch}{hidden}', {
     fixes: parts.length > 0 ? historyJoin(parts) : historyPart('nothing to fix'),
     open: open === 0 ? historyPart('No open endpoints remain.')
       : historyCount(open, '1 open endpoint remain (join or close them before cutting).', '{count} open endpoints remain (join or close them before cutting).'),
     branch: branched > 0 ? historyPart(' {note}', { note: doctorBranchNote(branched) }) : '',
+    hidden: doctorHiddenNote(r),
   });
 }
 
@@ -155,7 +165,7 @@ function startGeometryDoctor(
       name: 'GEOMDOCTOR',
       step: 0,
       mode: 'CONFIRM',
-      prompt: `GEOMDOCTOR (${where}) will fix: ${doctorPlan(report)} Red dashed lines are removed; the preview shows the repaired outlines. Apply? [Apply/Cancel] <Apply>:`,
+      prompt: `GEOMDOCTOR (${where}) will fix: ${historyWordText(doctorPlan(report))} Red dashed lines are removed; the preview shows the repaired outlines. Apply? [Apply/Cancel] <Apply>:`,
       options: [
         { label: 'Apply fixes', keyword: 'APPLY' },
         { label: 'Cancel', keyword: 'CANCEL' },

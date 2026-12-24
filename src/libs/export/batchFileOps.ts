@@ -4,8 +4,11 @@ import {
   DefaultDrawingFormat,
   formatDrawingFileName,
   LayoutConfig,
+  nothingToPrintText,
   PaperSizeName,
   resolveDrawingFileFormat,
+  sheetLeftOutText,
+  sheetPrintsNothing,
 } from '@core/index';
 import { serializeDrawingDwg } from './drawingDwg';
 import { describeBlockMetaDropped, describeLayoutViewportReport } from '@dwg/r2000Writer';
@@ -283,16 +286,29 @@ export function buildSaveAllZip(
   };
 }
 
+/** The sheets of one drawing that Batch Export prints (before the chosen paper settings are applied). */
+function batchSheetsOf(doc: CadDocument, includeAllLayouts: boolean): LayoutConfig[] {
+  return doc.layouts && doc.layouts.length > 0
+    ? includeAllLayouts
+      ? doc.layouts
+      : [doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0]]
+    : [createDefaultLayouts()[0]];
+}
+
+/** True when every sheet Batch Export would print is empty (all objects on Plot-off, hidden or frozen layers). */
+export function batchPdfPrintsNothing(tabs: ReadonlyArray<Pick<BatchTabSource, 'doc'>>, includeAllLayouts: boolean): boolean {
+  let sheets = 0;
+  for (const { doc } of tabs) {
+    for (const layout of batchSheetsOf(doc, includeAllLayouts)) {
+      sheets++;
+      if (!sheetPrintsNothing(doc, layout)) return false;
+    }
+  }
+  return sheets > 0;
+}
+
 function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): LayoutConfig[] {
-  const fallbackLayout = createDefaultLayouts()[0];
-  const baseLayouts =
-    doc.layouts && doc.layouts.length > 0
-      ? config.includeAllLayouts
-        ? doc.layouts
-        : [
-            doc.layouts.find((l) => l.id === doc.activeSpace) ?? doc.layouts[0],
-          ]
-      : [fallbackLayout];
+  const baseLayouts = batchSheetsOf(doc, config.includeAllLayouts);
 
   return baseLayouts.map((layout, idx) => {
     const title = layout.title && layout.title !== 'Desk2D Drawing'
@@ -350,6 +366,11 @@ export function buildBatchPdfExport(
         layouts.length > 1
           ? `${sanitizeDrawingBaseName(tab.doc.name)}_${sanitizeDrawingBaseName(layout.name, 'Sheet')}`
           : sanitizeDrawingBaseName(tab.doc.name);
+      // An empty page helps nobody: leave the sheet out and say so.
+      if (sheetPrintsNothing(tab.doc, layout)) {
+        notices.push(sheetLeftOutText(sheetBase, config.lang ?? 'en'));
+        continue;
+      }
       sheets.push({ doc: tab.doc, layout, baseName: sheetBase });
     }
     const docNotices = summarizePdfExportSimplifications(tab.doc);
@@ -357,6 +378,8 @@ export function buildBatchPdfExport(
       notices.push(`${tab.doc.name}: ${docNotices.join('; ')}`);
     }
   }
+
+  if (sheets.length === 0) throw new Error(nothingToPrintText(config.lang ?? 'en'));
 
   const pdfOptions: PdfExportOptions = {
     includeLayers: config.includeLayers,

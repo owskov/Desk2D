@@ -14,6 +14,18 @@ export const exactPaletteNotice = 'TrueColor kept for Desk2D, indexed colors for
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
 
+/** e.g. `Wire connections not kept (2)`: connections a DWG save cannot bring back on open (wireNetExchange.ts). */
+export function wireLossNote(count: number): string {
+  return 'Wire connections not kept (' + count + ')';
+}
+const wireLossCount = (note: string) => Number(/^Wire connections not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
+/** Objects marked Annotative lose that setting in DWG (the drawing keeps their current size). */
+export function annotativeLossNote(count: number): string {
+  return 'Annotative setting not kept (' + count + ')';
+}
+const annotativeLossCount = (note: string) => Number(/^Annotative setting not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
 /** DWG R2000 writes these objects as loose lines, fills and text, so they can no longer be edited as such. */
 export const loweredNotice = 'Converted to plain geometry';
 
@@ -234,6 +246,22 @@ function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
   return sentences.join(' ');
 }
 
+/** The DWG note for saved layer states, which DWG files from Desk2D do not hold: `Layer states omitted ("A", "B")`. */
+export function layerStatesNote(names: readonly string[]): string {
+  return 'Layer states omitted (' + names.map(n => JSON.stringify(n)).join(', ') + ')';
+}
+/** The names in a layer state note, or null for any other note. */
+export function layerStatesParts(note: string): string[] | null {
+  const m = /^Layer states omitted \((".*")\)$/s.exec(note);
+  if (!m) return null;
+  try {
+    return JSON.parse('[' + m[1] + ']') as string[];
+  } catch {
+    return null;
+  }
+}
+const quoted = (items: readonly string[], lang: AppLanguage) => joinAnd(items.map(n => '"' + n + '"'), lang);
+
 // The notes the DWG writer adds (drawingDwg.ts, r2000Writer.ts). Type names, counts and block names stay as written.
 const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted',
   'Multi-line attribute values saved on one line']);
@@ -255,6 +283,12 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
 function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
+  const states = layerStatesParts(note);
+  if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
+  const wires = wireLossCount(note);
+  if (wires) return say(wires === 1 ? 'wireExchange.log.one' : 'wireExchange.log.many', lang, { n: wires });
+  const annotative = annotativeLossCount(note);
+  if (annotative) return say(annotative === 1 ? 'annotativeLoss.log.one' : 'annotativeLoss.log.many', lang, { n: annotative });
   const titleNote = translateTitleFieldNote(note, lang);
   if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
@@ -334,9 +368,18 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     if (palette.length === 1) lines.push(say('dwgPalette.file', lang, { file: palette[0].fileName }) + ' ' + what(palette[0], ONE_FILE));
     else lines.push([say('dwgPalette.files', lang), ...palette.map(c => c.fileName + ': ' + what(c, PER_FILE))].join(' '));
   }
+  // Saved layer states the DWG lacks are named, not only "see the command history" (grupper-lagtilstande-gem-01 User Test r1).
+  const states = copies.map(c => ({ c, names: c.notices.map(layerStatesParts).find(Boolean) }))
+    .filter((x): x is { c: Copy; names: string[] } => !!x.names);
+  if (!options.log) {
+    for (const { c, names } of states) {
+      const text = say(names.length === 1 ? 'dwgAsk.layerStates.one' : 'dwgAsk.layerStates.many', lang, { list: quoted(names, lang) });
+      lines.push(states.length > 1 || options.zip ? c.fileName + ': ' + text : text);
+    }
+  }
   const block = copies.some(c => c.pendingBlock);
   if (block) lines.push(say2('Pending block edits are excluded. Save the block (BSAVE), then save the drawing again.', lang));
-  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n)))) {
+  if (copies.some(c => c.notices.some(n => !isPalette(n) && !loweredParts(n) && (options.log || !layerStatesParts(n))))) {
     lines.push(say2('Content was changed or omitted. See the command history.', lang));
   }
   if (options.snapshot) lines.push(say2('This is an earlier snapshot. Save again.', lang));
@@ -366,8 +409,11 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
 } | null {
   const lowered = notices.map(loweredParts).find(Boolean) ?? null;
   const viewports = notices.map(viewportParts).find(Boolean) ?? null;
-  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
-  if (!lowered && !viewports && !other) return null;
+  const states = notices.map(layerStatesParts).find(Boolean) ?? null;
+  const wires = notices.map(wireLossCount).find(Boolean) ?? 0;
+  const annotative = notices.map(annotativeLossCount).find(Boolean) ?? 0;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n) && !wireLossCount(n) && !annotativeLossCount(n) && !layerStatesParts(n));
+  if (!lowered && !viewports && !wires && !annotative && !states && !other) return null;
   const sentences: string[] = [];
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
@@ -378,6 +424,11 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
   }
+  // Saved layer states are named (grupper-lagtilstande-gem-01): DXF and .f2d keep them.
+  if (states) sentences.push(say(states.length === 1 ? 'dwgAsk.layerStates.one' : 'dwgAsk.layerStates.many', lang, { list: quoted(states, lang) }));
+  // Wire and pipe connections are named with their count (ledning-dwg-forbindelse-01): .f2d keeps them.
+  if (wires) sentences.push(say(wires === 1 ? 'wireExchange.dwgAsk.one' : 'wireExchange.dwgAsk.many', lang, { n: wires }));
+  if (annotative) sentences.push(say(annotative === 1 ? 'annotativeLoss.dwgAsk.one' : 'annotativeLoss.dwgAsk.many', lang, { n: annotative }));
   if (other) sentences.push(say('dwgAsk.other', lang));
   return {
     title: say('dwgAsk.title', lang),
@@ -394,7 +445,7 @@ const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT
 
 /**
  * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
- * (director, 24/12): the new DWG has what Desk2D shows, some AutoCAD data is not included, and the original is
+ * (director, 24/12): the new DWG has what Desk2D shows, some DWG-specific data is not included, and the original is
  * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
  * objects, and tables that became lines and text.
  */

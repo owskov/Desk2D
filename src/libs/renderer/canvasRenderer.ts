@@ -55,6 +55,7 @@ import {
   hasRichMTextCodes,
   isEntityVisible,
   parseRichMText,
+  plotExtents,
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
@@ -3376,15 +3377,8 @@ export function viewportFitBox(doc: CadDocument, frozenLayers: readonly string[]
   }
   const hit = perDoc.get(key);
   if (hit) return hit;
-  const frozen = new Set(frozenLayers.map((n) => n.toLowerCase()));
-  let bb = emptyBBox();
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
-  }
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // What this viewport prints (the PDF's rule): no Plot-off or viewport-frozen layers.
+  const bb = plotExtents(doc, doc.entities, { frozenLayers }) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const out = { size: bboxSize(bb), center: bboxCenter(bb) };
   perDoc.set(key, out);
   return out;
@@ -3443,8 +3437,8 @@ function renderPaperSpaceLayout(
   const drawW = sheetW - margin * 2 - 8;
   const drawH = sheetH - margin * 2 - tbH - 8;
 
-  let bb = documentBBox(doc);
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
+  const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
 
@@ -4000,8 +3994,8 @@ export function renderPlotPreview(
   ctx.restore();
 
   // Draw model geometry scaled at 1:tileGrid.scale centered on tiled poster
-  let bb = documentBBox(plotDoc);
-  if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
+  // Same extents as computeTiledPdfGrid and the tiled PDF.
+  const bb = plotExtents(plotDoc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
   const sz = bboxSize(bb);
   const ctr = bboxCenter(bb);
   const unitToMm =
