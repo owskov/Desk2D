@@ -286,6 +286,8 @@ import {
   type HelpVideoOpenResult,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
+import { doubleClickEditFor, type DoubleClickEdit } from '@core/doubleClickEdit';
+import { historyLine } from '@core/historyMessage';
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
@@ -1495,6 +1497,8 @@ export const App: React.FC = () => {
     setSidePanelLayout((l) => ({ ...l, [id]: { ...l[id], side: l[id].side === 'left' ? 'right' : 'left' } }));
   }, []);
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
+  // A double-click asks Properties to put the cursor in an object's field (see handleDoubleClickEdit).
+  const [propsEditFocus, setPropsEditFocus] = useState<{ id: string; edit: DoubleClickEdit; nonce: number } | null>(null);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
   // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
   // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
@@ -8461,6 +8465,31 @@ export const App: React.FC = () => {
     [currentTab.beditSession, doc, commitDocChange, appendLogs, uiLang],
   );
 
+  // dobbeltklik-redigerer-01: a double-click on a text, dimension, leader, table or block field opens the edit it already
+  // has. Properties gets the cursor in the field (opened if closed); a text in a block opens ATTEDIT on that field. Only
+  // the double-clicked object stays selected. A locked layer says so and nothing gets the cursor.
+  const handleDoubleClickEdit = useCallback(
+    (id: string, at: Point2D, tol: number): boolean => {
+      const space = doc.activeSpace === 'model' ? doc.entities : (doc.layouts?.find((l) => l.id === doc.activeSpace)?.paperEntities ?? []);
+      const entity = space.find((e) => e.id === id);
+      const edit = entity ? doubleClickEditFor(entity, doc, at, tol) : null;
+      if (!edit) return false;
+      setSelectedIds(new Set([id]));
+      if (edit.kind === 'locked') {
+        appendLogs([historyLine('This object is on the locked layer "{layer}". Unlock the layer in the Layers panel to edit it.', { layer: edit.layer })]);
+        return true;
+      }
+      if (edit.kind === 'attribute') {
+        openModal('attributes', `values:${edit.key}`);
+        return true;
+      }
+      setShowPropsPanel(true);
+      setPropsEditFocus({ id, edit, nonce: Date.now() });
+      return true;
+    },
+    [doc, setSelectedIds, appendLogs, openModal],
+  );
+
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
   // and Undo as a badge edit); a driven or ordinary edge dimension becomes driving when the value can apply.
   const handleSketchDimValue = useCallback(
@@ -11144,6 +11173,7 @@ export const App: React.FC = () => {
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}
             showCutListMeta={isFeatureEnabled('cam_nesting', showPreviewFeatures)}
+            editFocusRequest={propsEditFocus}
           />
         )}
 
@@ -11357,6 +11387,7 @@ export const App: React.FC = () => {
           onUpdateConstraint={handleUpdateConstraint}
           onDeleteConstraint={handleDeleteConstraint}
           onSketchDimValue={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimValue : undefined}
+          onDoubleClickEdit={handleDoubleClickEdit}
           onSketchDimMakeDriven={isFeatureEnabled('sketch_dimensions', showPreviewFeatures) ? handleSketchDimMakeDriven : undefined}
           constraintFocusRequest={constraintFocusRequest}
           onSelectedConstraintChange={setCanvasSelectedConstraintId}
