@@ -485,7 +485,7 @@ function convertDwgEntity(
   isPreR2000 = false,
   anonTableBlocks?: ReadonlyMap<string, CadEntity[]>,
   isPreR2007 = false,
-  dimCtx?: { dimStyles?: Map<string, DimStyle>; defaultDimStyle?: DimStyle },
+  dimCtx?: { dimStyles?: Map<string, DimStyle>; defaultDimStyle?: DimStyle; ordinateAxis?: ReadonlyMap<string, 'x' | 'y'> },
   budget?: DwgExpansionBudget,
 ): CadEntity[] {
   const base = {
@@ -1258,8 +1258,8 @@ function convertDwgEntity(
         ];
       }
       if (dimKind === 6) {
-        const isXType = (rawType & 64) !== 0;
         const feat = { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 };
+        const isXType = ordinateIsX(e, feat, dimCtx?.ordinateAxis?.get(String(e.handle ?? '').toUpperCase()));
         const leaderEnd = e.subDefinitionPoint2 ? { x: e.subDefinitionPoint2.x, y: e.subDefinitionPoint2.y } : textPos;
         return [
           {
@@ -1554,6 +1554,49 @@ function convertDwgEntity(
     default:
       return [];
   }
+}
+
+/**
+ * The axis of each ordinate DIMENSION (DWG type 20), from its own "Flags 2" field (bit 0 set = X datum), by handle.
+ * libredwg-web reports that bit as 128 in `dimensionType`, where 128 also means "text moved by the user", so the
+ * converted type cannot tell an X ordinate from a Y ordinate with moved text.
+ */
+function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number): Map<string, 'x' | 'y'> {
+  const map = new Map<string, 'x' | 'y'>();
+  try {
+    const ld = libredwg as any;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 20) continue;
+      const hObj = ld.dwg_object_get_handle_object(obj);
+      const handleKey = hObj && hObj.value !== undefined ? BigInt(hObj.value).toString(16).toUpperCase() : '';
+      const tio = handleKey ? ld.dwg_object_to_entity_tio(obj) : null;
+      const flag2 = tio ? ld.dwg_dynapi_entity_value(tio, 'flag2') : null;
+      if (flag2?.success && typeof flag2.data === 'number') map.set(handleKey, flag2.data & 1 ? 'x' : 'y');
+    }
+  } catch {
+    // Older libredwg-web without dynapi: the measurement decides (see ordinateIsX).
+  }
+  return map;
+}
+
+/**
+ * True for an X-datum ordinate. Its own flag decides when known. Otherwise the stored measurement does when it fits
+ * only one axis (X: feature.x − origin.x, Y: feature.y − origin.y), and only then the converted type bit 64.
+ */
+export function ordinateIsX(e: { measurement?: unknown; definitionPoint?: { x?: number; y?: number }; dimensionType?: number },
+  feat: Point2D, axis: 'x' | 'y' | undefined): boolean {
+  if (axis) return axis === 'x';
+  const m = Number(e.measurement);
+  if (Number.isFinite(m)) {
+    const dx = Math.abs(Math.abs(feat.x - (e.definitionPoint?.x ?? 0)) - Math.abs(m));
+    const dy = Math.abs(Math.abs(feat.y - (e.definitionPoint?.y ?? 0)) - Math.abs(m));
+    const tol = 1e-6 * Math.max(1, Math.abs(m));
+    if (dx <= tol && dy > tol) return true;
+    if (dy <= tol && dx > tol) return false;
+  }
+  return ((e.dimensionType ?? 0) & 64) !== 0;
 }
 
 function extractAng2LnMap(libredwg: LibreDwg, dwgPtr: number): Map<string, Ang2LnRawData> {
@@ -1935,6 +1978,7 @@ export function dwgDatabaseToCadDocument(
   rawTextMap?: ReadonlyMap<string, string>,
   styleExtrasMap?: ReadonlyMap<string, StyleExtraData>,
   versionHint?: string,
+  ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
 ): { doc: CadDocument; droppedCount: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2211,7 +2255,7 @@ export function dwgDatabaseToCadDocument(
   const pushAll = <T>(target: T[], items: readonly T[]): void => {
     for (let i = 0; i < items.length; i++) target.push(items[i]);
   };
-  const dimCtx = { dimStyles: dimStylesMap, defaultDimStyle: doc.dimStyle };
+  const dimCtx = { dimStyles: dimStylesMap, defaultDimStyle: doc.dimStyle, ordinateAxis: ordinateAxisMap };
   const dwgBudget = createDwgExpansionBudget();
   const anonTableBlocks = new Map<string, CadEntity[]>();
   const allBlockRecs = (db.tables?.BLOCK_RECORD?.entries ?? []) as DwgBlockRecordTableEntry[];
@@ -2708,6 +2752,7 @@ export function convertLibreDwgPtrToCadDocument(
   const layoutPlotMap = extractLayoutPlotSettingsMap(libredwg, dwgPtr);
   const rawTextMap = extractRawTextMap(libredwg, dwgPtr);
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
+  const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr);
   const { doc, droppedCount } = dwgDatabaseToCadDocument(
     database,
     name,
@@ -2717,6 +2762,7 @@ export function convertLibreDwgPtrToCadDocument(
     rawTextMap,
     styleExtrasMap,
     versionHint,
+    ordinateAxisMap,
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   applyOffLayerColors(doc, libredwg, dwgPtr);
