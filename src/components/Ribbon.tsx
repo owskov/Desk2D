@@ -12,6 +12,7 @@ import {
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
   getRibbonTabLabel,
+  getLayer,
   getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
@@ -540,9 +541,10 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
   React.useLayoutEffect(() => {
     const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
-    // Output gets the same measured fit: its Preview tools are wider than the strip at 1280 px in
-    // some languages and with other systems' font metrics. Only Home has scroll buttons.
-    if (!strip || (activeTab !== 'home' && activeTab !== 'output')) return;
+    // Output and Insert get the same measured fit: their tools (Output's Preview tools, Insert's
+    // Find Blocks column) can be wider than the strip at 1280 px in some languages and with other
+    // systems' font metrics. Only Home has scroll buttons.
+    if (!strip || (activeTab !== 'home' && activeTab !== 'output' && activeTab !== 'insert')) return;
     const row = rowRef.current!;
     strip.scrollLeft = 0;
     let lastWidth = strip.clientWidth;
@@ -1097,7 +1099,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <label className="mini-label">{tr("Current Layer")}</label>
                   <select
                     className="layer-dropdown"
-                    value={doc.currentLayer}
+                    value={getLayer(doc, doc.currentLayer).name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
                     {doc.layers.map((l) => (
@@ -1913,9 +1915,15 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="LASERCLEAN" label={tr("Laser Clean")} icon="LASERCLEAN" title={tr("DXF Laser Cleanup — strip title block, text, dimensions, bend lines… from one drawing or a batch of files (LASERCLEAN)")} />
                   )}
                 </div>
-                {feat('nesting_remnant') && (
+                {(feat('nesting_remnant') || feat('laser_box_maker')) && (
+                  // Box Maker shares this column: a column of its own made Output too wide at 1280 px in German with other systems' fonts.
                   <div className="ribbon-col">
-                    <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                    {feat('nesting_remnant') && (
+                      <ToolBtn cmd="NESTREMNANT" label={tr("Nest on Remnant")} icon="NEST" title={tr("Preview — nest parts inside a leftover plate: pick its closed outline on the canvas (NESTREMNANT)")} />
+                    )}
+                    {feat('laser_box_maker') && (
+                      <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
+                    )}
                   </div>
                 )}
                 {feat('cam_nesting') && (
@@ -1923,11 +1931,6 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="GEOMDOCTOR" label={tr("Geometry Doctor")} title={tr("CNC step 1 — clean duplicates, close tiny gaps (preview before apply)")} />
                     <ToolBtn cmd="DOGBONE" label={tr("Dog-bones")} title={tr("CNC step 2 (router) — round corner reliefs so square parts fit")} />
                     <ToolBtn cmd="KERFCOMP" label={tr("Kerf Offset")} title={tr("CNC step 3 — offset outlines by half the kerf / bit diameter")} />
-                  </div>
-                )}
-                {feat('laser_box_maker') && (
-                  <div className="ribbon-col">
-                    <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
                   </div>
                 )}
                 {(feat('cam_nesting') || feat('dxf_engrave_filename')) && (

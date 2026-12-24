@@ -452,8 +452,7 @@
       ],
       "tips": [
         "Kopyalar tam olarak eşleşmelidir: aynı boyut, katman, renk ve çizgi tipine sahip aynı çizgiler, çoklu çizgiler, yaylar, daireler, elipsler ve noktalar. Aynalanmış veya ölçeklenmiş kopyalar dönüştürülmez. Metinler, taramalar, ölçüler ve bloklar henüz karşılaştırılamaz.",
-        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez.",
-        "AutoCAD'deki Smart Blocks: Search and Convert özelliğine benzer, ancak yapay zekâ kullanmaz: Desk2D geometrinin kendisini karşılaştırır."
+        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez."
       ]
     },
     "symbol-library-domain-tools": {

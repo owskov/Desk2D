@@ -51,6 +51,7 @@ import {
   createDefaultSettings,
   entityBBox,
   isEntityVisible,
+  withLayerTableSpelling,
   createId,
   DimensionEntity,
   DimStyle,
@@ -4095,8 +4096,9 @@ function* parseDxfCore(
     doc.customProperties = headerCustomProperties;
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
   return {
-    doc,
+    doc: withLayerTableSpelling(doc),
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

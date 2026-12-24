@@ -8,6 +8,7 @@
  */
 import { COMMAND_CATALOG, localizeCommandMeta, type CommandMeta } from './commands';
 import {
+  FEATURE_REGISTRY,
   getRibbonTabLabel,
   getVisibleRibbonTabs,
   isCommandInPreview,
@@ -146,6 +147,9 @@ function sortPlaces(a: HelpPlace, b: HelpPlace, preview: boolean): number {
   return AT_RANK[a.at] - AT_RANK[b.at] || tabRank(a.tab) - tabRank(b.tab) || a.order[i] - b.order[i];
 }
 
+/** The AI commands. The registry has their group only in builds with MCP. */
+const AI_COMMANDS: ReadonlySet<string> = new Set(FEATURE_REGISTRY.find((g) => g.id === 'experimental_ai')?.commands ?? []);
+
 /**
  * AI commands this edition does not have: the browser edition has neither AI Chat nor the AI agent connection,
  * so Help must not offer them (App.tsx enables them the same way).
@@ -153,6 +157,9 @@ function sortPlaces(a: HelpPlace, b: HelpPlace, preview: boolean): number {
 export function missingInThisEdition(id: string): boolean {
   const ai = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
   const mcp = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
+  // The browser edition is built without AI and MCP. Then every AI command is missing, and their names come from the
+  // registry's AI group, which only MCP builds contain, so the browser bundle holds none of them (AGENTS.md §2.2, Suite 01 1.3).
+  if (!ai && !mcp) return AI_COMMANDS.has(id);
   // Same rule as the app (App.tsx aiEnabled): AI needs the AI build or the desktop app's local chat.
   // The AI agent and AI script also need MCP; in a plain browser the app refuses them with a message.
   const aiHere = ai || (mcp && Boolean(getTauriInvoke()));

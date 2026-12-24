@@ -22,6 +22,7 @@ import {
   GdtSymbol,
   InsertEntity,
   getEntityMetrics,
+  getLayer,
   isEntityLocked,
   LinetypeName,
   sanitizeCustomProperties,
@@ -170,6 +171,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
     }
     return first;
   };
+
+  // The layer as the layer table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
+  const layerShown = commonVal((e) => getLayer(doc, e.layer).name);
 
   const updateUnlockedSelected = (updater: (e: CadEntity) => CadEntity) => {
     if (allLocked) return;
@@ -458,15 +462,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               <div className="prop-row">
                 <label>{tr("Layer")}</label>
                 <select
+                  aria-label={tr("Layer")}
+                  data-testid="props-layer"
                   disabled={allLocked}
-                  value={String(commonVal((e) => e.layer))}
+                  value={String(layerShown)}
                   onChange={(e) => {
                     const layer = e.target.value;
                     if (layer === '*VARIES*') return;
                     updateUnlockedSelected((ent) => ({ ...ent, layer }));
                   }}
                 >
-                  {commonVal((e) => e.layer) === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
+                  {layerShown === '*VARIES*' && <option value="*VARIES*">{tr("*Varies*")}</option>}
                   {doc.layers.map((l) => (
                     <option key={l.name} value={l.name}>{l.name}</option>
                   ))}

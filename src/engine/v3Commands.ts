@@ -79,13 +79,13 @@ import {
   GeometricConstraintKind,
   BlockDefinition,
   GradientEntity,
+  getLayer,
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
-  layerMerge,
   layerThawAll,
   makeBaseProps,
   ParametricConstraint,
@@ -2173,49 +2173,39 @@ export function tryStartV3Command(
       };
     case 'LAYFRZ':
     case 'LAYMCUR':
-    case 'LAYMRG':
     case 'LAYDEL': {
       if (selectedIds.size === 0) {
         return { nextState: null, logs: [historyLine('{cmd}: Select an object on the target layer first.', { cmd })] };
       }
       const ent = doc.entities.find((e) => selectedIds.has(e.id));
       if (!ent) return { nextState: null };
+      // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
+      const layer = getLayer(doc, ent.layer).name;
       if (cmd === 'LAYFRZ') {
         return {
           nextState: null,
-          docPatch: (d) => layerFreezeByEntity(d, ent.layer),
+          docPatch: (d) => layerFreezeByEntity(d, layer),
           pushUndo: true,
           selection: new Set(),
-          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer: ent.layer })],
+          logs: [historyLine('LAYFRZ: Froze layer "{layer}".', { layer })],
         };
       }
       if (cmd === 'LAYMCUR') {
         return {
           nextState: null,
-          docPatch: (d) => layerMakeCurrent(d, ent.layer),
-          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer: ent.layer })],
+          docPatch: (d) => layerMakeCurrent(d, layer),
+          logs: [historyLine('LAYMCUR: Current layer set to "{layer}".', { layer })],
         };
       }
-      if (cmd === 'LAYMRG') {
-        if (ent.layer === doc.currentLayer) {
-          return { nextState: null, logs: ['LAYMRG: Selected object is already on the current layer. Switch current layer to the destination layer first.'] };
-        }
-        return {
-          nextState: null,
-          docPatch: (d) => layerMerge(d, ent.layer, d.currentLayer),
-          pushUndo: true,
-          logs: [historyLine('LAYMRG: Merged layer "{layer}" into "{target}".', { layer: ent.layer, target: doc.currentLayer })],
-        };
-      }
-      if (ent.layer === '0') {
+      if (layer === '0') {
         return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
       return {
         nextState: null,
-        docPatch: (d) => layerDeleteForce(d, ent.layer),
+        docPatch: (d) => layerDeleteForce(d, layer),
         pushUndo: true,
         selection: new Set(),
-        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer: ent.layer })],
+        logs: [historyLine('LAYDEL: Deleted layer "{layer}" and all entities on it.', { layer })],
       };
     }
     case 'SELECTSIMILAR': {

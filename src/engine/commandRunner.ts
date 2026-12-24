@@ -100,6 +100,7 @@ import {
   GeometricConstraintKind,
   type GradientStyle,
   InsertEntity,
+  getLayer,
   isEntityLocked,
   isEntityVisible,
   joinEntities,
@@ -203,6 +204,7 @@ import {
 import { createVerbFirstPickState } from './annotatePlacement';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
+import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
@@ -276,6 +278,8 @@ export interface ActiveCommandState {
   notice?: string;
   /** Temporary numeric parameters */
   numbers?: number[];
+  /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
+  layerMerge?: { sources: string[]; target?: string };
   /** Pending text content for TEXT/LEADER */
   textCentered?: boolean;
   offsetLayer?: 'Source' | 'Current';
@@ -965,6 +969,8 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
   // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
   if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
+  // LAYMRG layer names may hold spaces ("Walls new").
+  if (isLayerMergeTextStep(state)) return true;
   // RENAME names may hold spaces ("Dør 90").
   if (isRenameTextStep(state)) return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
@@ -977,6 +983,7 @@ export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
+  if (isLayerMergePickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
   if (powerPick !== undefined) return powerPick;
   // Window / Crossing corners are raw canvas points: no OSNAP, no ORTHO squashing the box into a line.
@@ -1608,6 +1615,8 @@ export function startCommand(
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
   if (findBlocksStart) return findBlocksStart;
+  const layerMergeStart = tryStartLayerMergeCommand(name, doc, selectedIds);
+  if (layerMergeStart) return layerMergeStart;
   const renameStart = tryStartRenameCommand(name, doc, selectedIds);
   if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
@@ -1897,7 +1906,8 @@ export function startCommand(
     case 'LAYOFF':
     case 'LAYLCK':
     case 'LAYULK': {
-      const targetLayer = selEntities[0]?.layer ?? doc.currentLayer;
+      // The layer as the table spells it: an object may name it in another letter case ("Walls" for WALLS).
+      const targetLayer = selEntities[0] ? getLayer(doc, selEntities[0].layer).name : doc.currentLayer;
       if (name === 'LAYISO') {
         return {
           nextState: null,
@@ -3112,6 +3122,8 @@ function handleCommandPointInner(
   pickTol: number,
   pointMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
+  if (layerMergePt) return layerMergePt;
   if (state.name === 'ROTATE') {
     if (state.mode === 'REF_BASE') {
       return {
@@ -6023,6 +6035,8 @@ function handleCommandInputInner(
   if (bxIn) return bxIn;
   const findBlocksIn = tryHandleFindBlocksInput(state, rawInput, doc);
   if (findBlocksIn) return findBlocksIn;
+  const layerMergeIn = tryHandleLayerMergeInput(state, rawInput, doc);
+  if (layerMergeIn) return layerMergeIn;
   const renameIn = tryHandleRenameInput(state, rawInput, doc);
   if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);

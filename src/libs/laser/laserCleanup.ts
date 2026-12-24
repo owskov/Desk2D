@@ -35,8 +35,11 @@ import {
   type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
+import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
 import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
+
+export { hasCutWord, tokenizeCadName };
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -276,14 +279,6 @@ const SUBSTRING_WORDS: ReadonlyArray<[string, NameCategory]> = [
   ['hjælpelinje', 'construction'], ['hjaelpelinje', 'construction'], ['hilfslinie', 'construction'], ['defpoints', 'construction'], ['construction', 'construction'],
 ];
 
-/** Split a layer/block name into lowercase tokens (handles `_`, `-`, spaces, digits and camelCase). */
-export function tokenizeCadName(name: string): string[] {
-  return name
-    .replace(/([a-zæøå])([A-ZÆØÅ])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9æøåäöüß]+|(?<=[a-zæøåäöüß])(?=[0-9])|(?<=[0-9])(?=[a-zæøåäöüß])/)
-    .filter(Boolean);
-}
 
 const WORD_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
   (Object.keys(NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(NAME_WORDS[k])]),
@@ -294,8 +289,6 @@ const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
 
 const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
 
-/** Tokens that mark a layer as cut geometry — they win over every marking word (`CUT_DIMENSIONED`). */
-const CUT_WORDS = new Set(['cut', 'cutting', 'kontur', 'konturen', 'contour', 'contours', 'outline', 'outlines', 'laser', 'schnitt', 'skær', 'skaer', 'skaere', 'skære', 'profil', 'profile']);
 
 /**
  * Which semantic category a layer/block name belongs to (null = looks like cut geometry).
@@ -939,10 +932,6 @@ function isStrongTitleBlockName(name: string): boolean {
   return STRONG_TITLE_COMPOUNDS.some((w) => squashed.includes(w));
 }
 
-/** True when a layer/block name carries an explicit cut word (CUT, KONTUR, LASER…). */
-export function hasCutWord(name: string | undefined): boolean {
-  return !!name && tokenizeCadName(name).some((t) => CUT_WORDS.has(t));
-}
 
 /**
  * The layers that decide an item's fate: its own layer, then the layers of the block references
