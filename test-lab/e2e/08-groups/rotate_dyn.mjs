@@ -23,6 +23,12 @@ export default {
         await ctx.startBlankViaRibbon(page);
         for (const c of ['LINE', '0,0', '100,0', '', 'ZOOM', 'W', '-120,-120', '120,120']) await submitCli(page, c);
         await waitRaf(page);
+        // -12,5 at the cursor is -12.5 degrees here: this user has chosen "Decimal mark (12,5)" for Comma on the command
+        // line (#252), so the angle field and the command line read it the same way.
+        await page.evaluate(() => {
+          localStorage.setItem('desk2d_command_comma_v1', 'decimal');
+          window.dispatchEvent(new StorageEvent('storage', { key: 'desk2d_command_comma_v1', newValue: 'decimal' }));
+        });
         const initial = (await entities())[0];
         assert(initial?.p2.x === 100 && (await getActiveDoc(page)).settings.dynInput, 'Expected 100-unit line and DYN on');
         for (const first of ['object', 'tool']) {

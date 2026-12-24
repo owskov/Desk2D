@@ -186,6 +186,7 @@
         "Relative koordinater: sett @ foran (for eksempel @50,25) for å måle fra forrige punkt.",
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
         "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
+        "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der Desk2D venter ett tall, spør Desk2D. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
       ],
       "tips": [
@@ -307,7 +308,7 @@
         "UNION slår sammen former, INTERSECT beholder bare overlappet. Start kommandoen og klikk på formene (eller velg dem først), og trykk deretter Enter.",
         "SUBTRACT skjærer ut hull: klikk på grunnformen først, deretter hullene, og trykk Enter. Hvis rekkefølgen ville gitt et tomt resultat, går Subtract tilbake til første trinn slik at du kan velge på nytt.",
         "Ferdig-knappen viser hva som skjer med de valgte formene. Slå på «Behold originaler» for å legge til resultatet og samtidig beholde formene for denne operasjonen. Hver nye operasjon starter med «Erstatt originaler».",
-        "SUPERHATCH (Sett inn › Fills & Regions › SuperHatch) fyller et område med objekter: blokker i tegningen, symboler fra biblioteket eller din egen geometri (Din egen geometri › Velg objekter på tegneflaten – en blokk opprettes automatisk).",
+        "SUPERHATCH (Sett inn › Fyll og regioner › SuperHatch) fyller et område med objekter: blokker i tegningen, symboler fra biblioteket eller din egen geometri (Din egen geometri › Velg objekter på tegneflaten – en blokk opprettes automatisk).",
         "Velg fuge (avstand mellom objekter) eller senter-til-senter-avstand i tegningsenheter, rutenett / halvstensforband / ⅓-forband, rotasjon og hva som skjer langs kanten: kuttede objekter (fliser), bare hele objekter, eller alle objekter med sentrum inne i området (planter). Ctrl+klikk på flere objekter for å blande dem.",
         "Klikk inne i områder på tegningen: hull og øyer holdes åpne, forhåndsvisningen viser resultatet først, og kommandolinjen oppgir antallet (hele + kuttede) og arealet – bruk «Kopier materialliste» i dialogen for regneark.",
         "GRADIENT bruker samme områdegjenkjenning som HATCH: den stiplede konturen viser hva som blir fylt, hull bevares, og fyllet følger avgrensningen når formen redigeres. Farger og vinkel stilles inn på Gradient-fanen i innstillingene for Skravering og gradient.",
@@ -801,7 +802,7 @@
       ],
       "tips": [
         "Hvis en fil fortsatt åpnes i et annet program, krever Windows at du bekrefter endringen: klikk på Åpne Windows-innstillinger, velg Desk2D for filtypen og klikk Angi standard.",
-        "Anonym oppdateringsstatistikk (OS, versjon, land – aldri tegninger eller IP) er en egen, valgfri avkrysningsboks; automatiske oppdateringer fungerer uten den.",
+        "Anonym oppdateringsstatistikk (OS, versjon, land, region og tidssone – aldri tegninger eller IP-adresse) er en egen, valgfri avkrysningsboks; automatiske oppdateringer fungerer uten den.",
         "Installasjonsversjonen: for å sette en filtype tilbake fjerner du avmerkingen og klikker Bruk endringer – da går den tilbake til programmet som ble brukt før. Hvis du valgte Desk2D i Windows-innstillinger, må du endre den der i stedet (Standardapper -> Angi en standard for en filtype)."
       ]
     },
@@ -845,7 +846,7 @@
     },
     "sketch-dimensions": {
       "title": "Skissemål: tegn grovt, sett mål på etterpå (SKETCHDIM)",
-      "summary": "Tegn en grov kontur, klikk på en kant, plasser målet og skriv lengden: målet styrer geometrien. Drevne mål vises i parentes.",
+      "summary": "Tegn en grov kontur, klikk på en kant, en sirkel, en bue eller to linjer, plasser målet og skriv verdien: målet styrer geometrien. Drevne mål vises i parentes.",
       "keywords": [
         "skisse",
         "skissemål",
@@ -853,21 +854,28 @@
         "styrende",
         "drevet",
         "mål",
+        "målsetting",
         "inventor",
         "parametrisk",
         "lengde",
+        "radius",
+        "diameter",
+        "vinkel",
         "referanse"
       ],
       "steps": [
         "Slå på Vis forhåndsvisning / eksperimentelle funksjoner under Innstillinger, åpne fanen Parametrisk og klikk på Skissemål (eller skriv SKETCHDIM).",
-        "Tegn formen grovt først med LINE, PLINE eller RECTANG. Målene trenger ikke å stemme.",
-        "Klikk på en linje eller en rett polylinjekant. Et mål følger markøren: klikk der mållinjen skal ligge (OSNAP virker). Justert, Horisontal og Vertikal på kommandolinjen bytter hva som måles.",
-        "Skriv lengden i feltet i målet og trykk Enter: geometrien endres med en gang. Enter uten ny verdi beholder den nåværende lengden. Esc avbryter målet du holder på med.",
-        "Dobbeltklikk på et mål senere for å skrive en ny verdi. Ctrl+Z angrer ett mål eller én endring om gangen.",
-        "Når andre regler allerede bestemmer en lengde, blir målet drevet: det vises i parentes og viser bare lengden. Merk et mål og trykk Delete for å fjerne det sammen med regelen."
+        "Tegn formen grovt først med LINE, PLINE, RECTANG, CIRCLE eller ARC. Målene trenger ikke å stemme.",
+        "Lengde: klikk på en linje eller en rett polylinjekant. Et mål følger markøren: klikk der mållinjen skal ligge (OSNAP virker). Justert, Horisontal og Vertikal på kommandolinjen bytter hva som måles.",
+        "Radius eller diameter: klikk på en sirkel, en bue eller et buet polylinjesegment. Klikk der målet skal ligge. Radius og Diameter på kommandolinjen bytter mellom R og Ø.",
+        "Vinkel: klikk på en linje og deretter på en andre linje eller rett kant som ikke er parallell. Flytt musen inn i vinkelen du vil ha (målet viser hvilken) og klikk for å plassere det.",
+        "Skriv verdien i feltet i målet og trykk Enter: geometrien endres med en gang. Både 12,5 og 12.5 fungerer. Enter uten ny verdi beholder den nåværende verdien. Esc i feltet går tilbake slik at du kan klikke på et annet objekt; én Esc til avslutter verktøyet.",
+        "Hvis andre mål eller regler er i veien, nevner feltet dem med vanlige ord og markerer dem med rødt på tegningen. Endre eller slett dem først, eller klikk på Legg til som drevet for å beholde det nye målet i parentes.",
+        "Dobbeltklikk på et mål senere for å skrive en ny verdi. Ctrl+Z angrer ett mål eller én endring om gangen. Merk et mål og trykk Delete for å fjerne det sammen med regelen."
       ],
       "tips": [
-        "Merk én linje før du klikker på Skissemål for å gå rett til å plassere målet. Merk én polylinje for bare å kunne velge kantene på den.",
+        "Merk én linje, sirkel eller bue før du klikker på Skissemål for å gå rett til å plassere målet. Merk to linjer for å sette mål på vinkelen mellom dem. Merk én polylinje for bare å kunne velge kantene og buene på den.",
+        "En radius på et buet polylinjesegment beholder krumningen til segmentet: de to endepunktene flyttes slik at buen får den nye radiusen.",
         "DWG- og DXF-filer får den beregnede geometrien og målene som vanlige mål. De styrende reglene lagres i .f2d."
       ]
     },

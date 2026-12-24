@@ -188,6 +188,7 @@
         "Relativa koordinater: inled med @ (till exempel @50,25) för att mäta från föregående punkt.",
         "Polära koordinater: skriv @avstånd<vinkel i grader moturs (till exempel @120<45).",
         "Direkt avståndsinmatning: rikta markören längs en Orto- eller Polär-hjälplinje, skriv ett tal (till exempel 250) och tryck på Enter.",
+        "Kommatecken på kommandoraden: som standard skiljer ett kommatecken x och y, så 12,5 är punkten x=12, y=5 (skriv 12.5 för ett tal). I Inställningar kan du i stället välja Decimaltecken (12,5): då är 12,5 ett tal och en punkt skrivs 10,5;20. Första gången du skriver 12,5 där Desk2D väntar ett tal frågar Desk2D. @ och < fungerar med båda valen; skript, LISP och AI-kommandon läser alltid kommatecken som x,y.",
         "Använd UCS för att flytta eller rotera arbetskoordinatsystemets origo för snedställda flyglar eller vridna delmontage; klicka på UCS-knappen i statusfältet för att återgå till WCS."
       ],
       "tips": [
@@ -309,7 +310,7 @@
         "UNION slår ihop former, INTERSECT behåller endast deras överlappning. Starta kommandot och klicka på formerna (eller markera först) och tryck på Enter.",
         "SUBTRACT skär ut hål: klicka först på basformen, sedan på hålen, och tryck på Enter. Om ordningen skulle ge ett tomt resultat återgår Subtract till första steget så att du kan välja igen.",
         "Knappen Klar visar vad som händer med de valda formerna. Slå på ”Behåll original” för att lägga till resultatet och behålla källformerna i denna operation. Varje ny operation startar med ”Ersätt original”.",
-        "SUPERHATCH (Infoga › Fills & Regions › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
+        "SUPERHATCH (Infoga › Fyllningar och regioner › SuperHatch) fyller en yta med objekt: block i ritningen, symboler från biblioteket eller egen geometri (Egen geometri › Välj objekt på ritytan — ett block skapas åt dig).",
         "Välj Fog (mellanrum mellan objekt) eller Centrum-till-centrum-avstånd i ritningsenheter, Rutnät / Halvförband / ⅓-förband, rotation och hur kanterna ska hanteras: kapade objekt (plattor), bara hela objekt eller varje objekt vars centrum ligger innanför (växter). Ctrl+klicka på flera objekt för att blanda dem.",
         "Klicka inne i ytor i ritningen: hål och öar lämnas tomma, förhandsvisningen visar resultatet först och kommandoraden listar antalet (hela + kapade) samt arean — använd ”Kopiera materiallista” i dialogen för kalkylblad.",
         "GRADIENT använder samma ytdetektering som HATCH: den streckade konturen visar vad som fylls, hål bevaras och fyllningen följer sin kontur när formen redigeras. Färger och vinkel finns på fliken Gradient i inställningarna för Skraffering och gradient.",
@@ -808,7 +809,7 @@
       ],
       "tips": [
         "Om en fil fortfarande öppnas i ett annat program kräver Windows att du bekräftar ändringen: klicka på Öppna Windows-inställningar, välj Desk2D för den filtypen och klicka på Ange som standard.",
-        "Anonym uppdateringsstatistik (OS, version, land — aldrig ritningar eller IP) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
+        "Anonym uppdateringsstatistik (OS, version, land, region och tidszon — aldrig ritningar eller IP-adress) är en separat, valfri kryssruta; automatiska uppdateringar fungerar utan den.",
         "Installationsversionen: för att återställa en filtyp avmarkerar du den och klickar på Verkställ ändringar så återgår den till tidigare program. Om du valde Desk2D i Windows-inställningar ändrar du i stället där (Standardappar → Ange en standard för en filtyp)."
       ]
     },
@@ -852,7 +853,7 @@
     },
     "sketch-dimensions": {
       "title": "Skissmått: rita grovt, måttsätt sedan (SKETCHDIM)",
-      "summary": "Rita en grov kontur, klicka på en kant, placera måttet och skriv längden: måttet styr geometrin. Drivna mått visas inom parentes.",
+      "summary": "Rita en grov kontur, klicka på en kant, en cirkel, en båge eller två linjer, placera måttet och skriv värdet: måttet styr geometrin. Drivna mått visas inom parentes.",
       "keywords": [
         "skiss",
         "skissmått",
@@ -860,21 +861,28 @@
         "styrande",
         "drivet",
         "mått",
+        "måttsättning",
         "inventor",
         "parametrisk",
         "längd",
+        "radie",
+        "diameter",
+        "vinkel",
         "referens"
       ],
       "steps": [
         "Slå på Visa förhands- / experimentella funktioner i Inställningar, öppna fliken Parametrisk och klicka på Skissmått (eller skriv SKETCHDIM).",
-        "Rita först formen grovt med LINE, PLINE eller RECTANG. Måtten behöver inte stämma.",
-        "Klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
-        "Skriv längden i rutan i måttet och tryck Enter: geometrin ändras direkt. Enter utan nytt värde behåller den nuvarande längden. Esc avbryter måttet du håller på med.",
-        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget.",
-        "När andra regler redan bestämmer en längd blir måttet drivet: det visas inom parentes och visar bara längden. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
+        "Rita först formen grovt med LINE, PLINE, RECTANG, CIRCLE eller ARC. Måtten behöver inte stämma.",
+        "Längd: klicka på en linje eller en rak polylinjekant. Ett mått följer markören: klicka där måttlinjen ska ligga (OSNAP fungerar). Justerat, Horisontellt och Vertikalt på kommandoraden växlar vad som mäts.",
+        "Radie eller diameter: klicka på en cirkel, en båge eller ett böjt polylinjesegment. Klicka där måttet ska ligga. Radie och Diameter på kommandoraden växlar mellan R och Ø.",
+        "Vinkel: klicka på en linje och sedan på en andra linje eller rak kant som inte är parallell. Flytta musen in i den vinkel du vill ha (måttet visar vilken) och klicka för att placera det.",
+        "Skriv värdet i rutan i måttet och tryck Enter: geometrin ändras direkt. Både 12,5 och 12.5 fungerar. Enter utan nytt värde behåller det nuvarande värdet. Esc i rutan går tillbaka så att du kan klicka på ett annat objekt; ett till Esc avslutar verktyget.",
+        "Om andra mått eller regler är i vägen nämner rutan dem med vanliga ord och markerar dem med rött i ritningen. Ändra eller ta bort dem först, eller klicka på Lägg till som drivet för att behålla det nya måttet inom parentes.",
+        "Dubbelklicka på ett mått senare för att skriva ett nytt värde. Ctrl+Z ångrar ett mått eller en ändring i taget. Markera ett mått och tryck Delete för att ta bort det tillsammans med dess regel."
       ],
       "tips": [
-        "Markera en linje innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera en polylinje för att bara kunna välja dess kanter.",
+        "Markera en linje, cirkel eller båge innan du klickar på Skissmått för att gå direkt till att placera dess mått. Markera två linjer för att måttsätta vinkeln mellan dem. Markera en polylinje för att bara kunna välja dess kanter och bågar.",
+        "En radie på ett böjt polylinjesegment behåller segmentets krökning: de två ändpunkterna flyttas så att bågen får den nya radien.",
         "DWG- och DXF-filer får den beräknade geometrin och måtten som vanliga mått. De styrande reglerna sparas i .f2d."
       ]
     },

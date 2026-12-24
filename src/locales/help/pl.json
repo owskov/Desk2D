@@ -186,6 +186,7 @@
         "Współrzędne względne: poprzedź znakiem @ (na przykład @50,25), aby odmierzyć od poprzedniego punktu.",
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
         "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
+        "Przecinek w wierszu poleceń: domyślnie przecinek oddziela x i y, więc 12,5 to punkt x=12, y=5 (wpisz 12.5, aby podać liczbę). W Ustawieniach możesz zamiast tego wybrać Separator dziesiętny (12,5): wtedy 12,5 to liczba, a punkt wpisuje się jako 10,5;20. Gdy po raz pierwszy wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D zapyta. @ i < działają w obu przypadkach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
         "Użyj UCS, aby przesunąć lub obrócić roboczy układ współrzędnych dla ukośnych skrzydeł albo obróconych podzespołów; kliknij przycisk UCS na Pasku stanu, aby wrócić do WCS."
       ],
       "tips": [
@@ -299,7 +300,7 @@
         "UNION łączy kształty, INTERSECT zachowuje tylko ich część wspólną. Uruchom polecenie i wskaż kształty (lub zaznacz je najpierw), a następnie naciśnij Enter.",
         "SUBTRACT wycina otwory: kliknij najpierw kształt bazowy, potem otwory i naciśnij Enter. Jeśli kolejność dałaby pusty wynik, Subtract wraca do pierwszego kroku, aby można było wskazać ponownie.",
         "Przycisk Gotowe informuje, co stanie się ze wskazanymi kształtami. Włącz „Zachowaj oryginały”, aby dodać wynik i zachować źródłowe kształty w tej operacji. Każda nowa operacja startuje w trybie „Zastąp oryginały”.",
-        "SUPERHATCH (Wstaw › Fills & Regions › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
+        "SUPERHATCH (Wstaw › Wypełnienia i regiony › SuperHatch) wypełnia obszar elementami: blokami z rysunku, symbolami z biblioteki lub własną geometrią (Własna geometria › Wskaż obiekty na obszarze — blok zostanie utworzony automatycznie).",
         "Wybierz Spoina (odstęp między elementami) lub rozstaw osiowy w jednostkach rysunku, Siatka / Wiązanie wozówkowe / Wiązanie ⅓, obrót i zachowanie na krawędzi: docinane elementy (płytki), tylko całe elementy lub elementy ze środkiem wewnątrz (rośliny). Przytrzymaj Ctrl i kliknij kilka elementów, aby je mieszać.",
         "Kliknij wewnątrz obszarów na rysunku: otwory i wyspy pozostają puste, podgląd pokazuje najpierw wynik, a wiersz poleceń podaje liczbę (całe + docięte) oraz pole powierzchni — użyj „Kopiuj listę materiałów” w oknie, aby wkleić ją do arkusza kalkulacyjnego.",
         "GRADIENT używa tego samego wykrywania obszarów co HATCH: przerywany kontur pokazuje obszar do wypełnienia, otwory są zachowywane, a wypełnienie podąża za obwiednią po edycji kształtu. Kolory i kąt ustawia się na karcie Gradient w ustawieniach Kreskowanie i gradient.",
@@ -776,7 +777,7 @@
       ],
       "tips": [
         "Jeśli plik nadal otwiera się w innym programie, Windows wymaga potwierdzenia zmiany: kliknij Otwórz ustawienia Windows, wybierz Desk2D dla danego typu pliku, a potem Ustaw jako domyślną.",
-        "Anonimowe statystyki aktualizacji (system, wersja, kraj — nigdy rysunki ani IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
+        "Anonimowe statystyki aktualizacji (system, wersja, kraj, region i strefa czasowa — nigdy rysunki ani adres IP) są osobnym, opcjonalnym polem wyboru; automatyczne aktualizacje działają bez nich.",
         "Wersja z instalatora: aby przywrócić poprzedni program dla danego typu pliku, odznacz go i kliknij Zastosuj zmiany. Jeśli wybrano Desk2D w Ustawieniach Windows, zmień to tam (Aplikacje domyślne -> Wybierz wartości domyślne według typu pliku)."
       ]
     },
@@ -819,7 +820,7 @@
     },
     "sketch-dimensions": {
       "title": "Wymiary szkicu: narysuj z grubsza, potem zwymiaruj (SKETCHDIM)",
-      "summary": "Narysuj przybliżony kontur, kliknij krawędź, umieść wymiar i wpisz długość: wymiar steruje geometrią. Wymiary sterowane są pokazywane w nawiasach.",
+      "summary": "Narysuj przybliżony kontur, kliknij krawędź, okrąg, łuk lub dwie linie, umieść wymiar i wpisz wartość: wymiar steruje geometrią. Wymiary sterowane są pokazywane w nawiasach.",
       "keywords": [
         "szkic",
         "wymiar szkicu",
@@ -830,19 +831,25 @@
         "inventor",
         "parametryczny",
         "długość",
+        "promień",
+        "średnica",
+        "kąt",
         "odniesienie"
       ],
       "steps": [
         "Włącz Pokaż funkcje podglądu / eksperymentalne w Ustawieniach, otwórz kartę Parametryczne i kliknij Wymiar szkicu (lub wpisz SKETCHDIM).",
-        "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE lub RECTANG. Wymiary nie muszą się jeszcze zgadzać.",
-        "Kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
-        "Wpisz długość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Enter bez nowej wartości zachowuje obecną długość. Esc anuluje rozpoczęty wymiar.",
-        "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz.",
-        "Gdy inne reguły już ustalają długość, wymiar jest sterowany: jest pokazany w nawiasach i tylko podaje długość. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
+        "Najpierw narysuj kształt z grubsza poleceniem LINE, PLINE, RECTANG, CIRCLE lub ARC. Wymiary nie muszą się jeszcze zgadzać.",
+        "Długość: kliknij linię lub prostą krawędź polilinii. Wymiar podąża za kursorem: kliknij miejsce linii wymiarowej (OSNAP działa). Wyrównany, Poziomy i Pionowy w wierszu poleceń zmieniają to, co jest mierzone.",
+        "Promień lub średnica: kliknij okrąg, łuk lub zakrzywiony segment polilinii. Kliknij miejsce wymiaru. Promień i Średnica w wierszu poleceń przełączają między R i Ø.",
+        "Kąt: kliknij linię, a potem drugą linię lub prostą krawędź, która nie jest równoległa. Przesuń mysz do kąta, który chcesz (wymiar pokazuje, który), i kliknij, aby go umieścić.",
+        "Wpisz wartość w polu w wymiarze i naciśnij Enter: geometria zmienia się od razu. Działa zarówno 12,5, jak i 12.5. Enter bez nowej wartości zachowuje obecną wartość. Esc w polu wraca, aby można było kliknąć inny obiekt; kolejne Esc kończy narzędzie.",
+        "Jeśli na przeszkodzie stoją inne wymiary lub reguły, pole nazywa je prostymi słowami i zaznacza je na czerwono na rysunku. Najpierw zmień lub usuń to, albo kliknij Dodaj jako sterowany, aby zachować nowy wymiar w nawiasach.",
+        "Później kliknij dwukrotnie wymiar, aby wpisać nową wartość. Ctrl+Z cofa jeden wymiar lub jedną zmianę naraz. Zaznacz wymiar i naciśnij Delete, aby usunąć go razem z jego regułą."
       ],
       "tips": [
-        "Zaznacz jedną linię przed kliknięciem Wymiar szkicu, aby od razu umieścić jej wymiar. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie.",
-        "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w pliku .f2d."
+        "Zaznacz jedną linię, okrąg lub łuk przed kliknięciem Wymiar szkicu, aby od razu umieścić jego wymiar. Zaznacz dwie linie, aby zwymiarować kąt między nimi. Zaznacz jedną polilinię, aby wybierać tylko jej krawędzie i łuki.",
+        "Promień na zakrzywionym segmencie polilinii zachowuje jego wygięcie: dwa punkty końcowe się przesuwają, aby łuk dostał nowy promień.",
+        "Pliki DWG i DXF otrzymują obliczoną geometrię, a wymiary jako zwykłe wymiary. Reguły sterujące są zapisywane w .f2d."
       ]
     },
     "2d-sheet-nesting": {

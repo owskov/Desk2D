@@ -184,6 +184,7 @@
         "Coordenadas relativas: antepón @ (por ejemplo, @50,25) para medir desde el punto anterior.",
         "Coordenadas polares: escribe @distancia<ángulo en grados en sentido antihorario (por ejemplo, @120<45).",
         "Entrada directa de distancia: orienta el cursor a lo largo de una guía Orto o Polar, escribe un solo número (por ejemplo, 250) y pulsa Enter.",
+        "Coma en la línea de comandos: por defecto una coma separa x e y, así que 12,5 es el punto x=12, y=5 (escriba 12.5 para un número). En Configuración puede elegir Separador decimal (12,5): entonces 12,5 es un número y un punto se escribe 10,5;20. La primera vez que escribe 12,5 donde se espera un número, Desk2D pregunta. @ y < funcionan con ambas opciones; los scripts, LISP y los comandos de IA siempre leen la coma como x,y.",
         "Usa UCS para mover o girar el origen de coordenadas de trabajo en alas inclinadas o subconjuntos girados; haz clic en el botón UCS de la Barra de estado para restablecer al WCS."
       ],
       "tips": [
@@ -300,7 +301,7 @@
         "UNION combina formas e INTERSECT conserva únicamente su solape. Inicia el comando y haz clic en las formas (o selecciónalas primero), luego pulsa Enter.",
         "SUBTRACT recorta agujeros: haz clic primero en la forma base, luego en los agujeros y pulsa Enter. Si el orden dejara un resultado vacío, Subtract vuelve al primer paso para que puedas elegir de nuevo.",
         "El botón Listo indica qué ocurre con las formas seleccionadas. Activa «Conservar originales» para añadir el resultado manteniendo dichas formas en esta operación. Cada nueva operación comienza con «Reemplazar originales».",
-        "SUPERHATCH (Insertar › Fills & Regions › SuperHatch) rellena un área con elementos: bloques del dibujo, símbolos de la biblioteca o tu propia geometría (Tu propia geometría › Designar objetos en el lienzo; se crea un bloque automáticamente).",
+        "SUPERHATCH (Insertar › Rellenos y regiones › SuperHatch) rellena un área con elementos: bloques del dibujo, símbolos de la biblioteca o tu propia geometría (Tu propia geometría › Designar objetos en el lienzo; se crea un bloque automáticamente).",
         "Elige Junta (separación entre elementos) o Paso entre centros en unidades de dibujo, Rejilla / Aparejo a soga / Aparejo a tercios, rotación y comportamiento en los bordes: cortar elementos (baldosas), solo elementos enteros o todo elemento cuyo centro quede dentro (plantas). Usa Ctrl+clic en varios elementos para mezclarlos.",
         "Haz clic dentro de áreas del dibujo: los agujeros e islas quedan vacíos, la vista previa muestra primero el resultado y la línea de comandos detalla el recuento (enteros + cortados) y el área; usa «Copiar lista de materiales» en el diálogo para llevarlo a una hoja de cálculo.",
         "GRADIENT usa la misma detección de áreas que HATCH: el contorno discontinuo muestra qué se rellenará, se respetan los agujeros y el relleno sigue al contorno al editar la forma. Los colores y el ángulo están en la pestaña Degradado de los ajustes de Sombreado y degradado.",
@@ -782,7 +783,7 @@
       ],
       "tips": [
         "Si un archivo sigue abriéndose en otro programa, Windows requiere confirmar el cambio: haz clic en Abrir Configuración de Windows, elige Desk2D para ese tipo de archivo y pulsa Establecer valor predeterminado.",
-        "Las estadísticas anónimas de actualización (SO, versión, país; nunca dibujos ni IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
+        "Las estadísticas anónimas de actualización (SO, versión, país, región y zona horaria; nunca dibujos ni dirección IP) son una casilla opcional independiente; las actualizaciones automáticas funcionan sin ellas.",
         "Versión instalador: para devolver un tipo de archivo a su programa anterior, desmárcalo y haz clic en Aplicar cambios. Si elegiste Desk2D en Configuración de Windows, cámbialo allí (Aplicaciones predeterminadas -> Establecer un valor predeterminado para un tipo de archivo)."
       ]
     },
@@ -826,7 +827,7 @@
     },
     "sketch-dimensions": {
       "title": "Cotas de boceto: dibuja a mano alzada y acota después (SKETCHDIM)",
-      "summary": "Dibuja un contorno aproximado, haz clic en un lado, coloca la cota y escribe la longitud: la cota controla la geometría. Las cotas conducidas aparecen entre paréntesis.",
+      "summary": "Dibuja un contorno aproximado, haz clic en un lado, una circunferencia, un arco o dos líneas, coloca la cota y escribe el valor: la cota controla la geometría. Las cotas conducidas aparecen entre paréntesis.",
       "keywords": [
         "boceto",
         "cota de boceto",
@@ -837,18 +838,24 @@
         "inventor",
         "paramétrico",
         "longitud",
+        "radio",
+        "diámetro",
+        "ángulo",
         "referencia"
       ],
       "steps": [
         "Activa Mostrar funciones preliminares / experimentales en Ajustes, abre la pestaña Paramétrico y haz clic en Cota boceto (o escribe SKETCHDIM).",
-        "Dibuja primero la forma de manera aproximada con LINE, PLINE o RECTANG. Las medidas no tienen que ser correctas.",
-        "Haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
-        "Escribe la longitud en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Intro sin un valor nuevo mantiene la longitud actual. Esc cancela la cota en curso.",
-        "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez.",
-        "Cuando otras reglas ya fijan una longitud, la cota es conducida: aparece entre paréntesis y solo informa de la longitud. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
+        "Dibuja primero la forma de manera aproximada con LINE, PLINE, RECTANG, CIRCLE o ARC. Las medidas no tienen que ser correctas.",
+        "Longitud: haz clic en una línea o en un lado recto de polilínea. Una cota sigue al cursor: haz clic donde irá la línea de cota (OSNAP funciona). Alineada, Horizontal y Vertical en la línea de comandos cambian lo que se mide.",
+        "Radio o diámetro: haz clic en una circunferencia, un arco o un tramo curvo de polilínea. Haz clic donde irá la cota. Radio y Diámetro en la línea de comandos alternan entre R y Ø.",
+        "Ángulo: haz clic en una línea y después en una segunda línea o lado recto que no sea paralelo. Mueve el ratón hacia el ángulo que quieras (la cota muestra cuál) y haz clic para colocarla.",
+        "Escribe el valor en el cuadro de la cota y pulsa Intro: la geometría cambia al instante. Tanto 12,5 como 12.5 funcionan. Intro sin un valor nuevo mantiene el valor actual. Esc en el cuadro vuelve atrás para que puedas hacer clic en otro objeto; un segundo Esc termina la herramienta.",
+        "Si otras cotas o reglas lo impiden, el cuadro las nombra con palabras sencillas y las marca en rojo en el dibujo. Cambia o elimina primero esa, o haz clic en Añadir como conducida para mantener la nueva cota entre paréntesis.",
+        "Haz doble clic en una cota más tarde para escribir un valor nuevo. Ctrl+Z deshace una cota o un cambio cada vez. Selecciona una cota y pulsa Supr para quitarla junto con su regla."
       ],
       "tips": [
-        "Selecciona una línea antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona una polilínea para elegir solo sus lados.",
+        "Selecciona una línea, una circunferencia o un arco antes de hacer clic en Cota boceto para pasar directamente a colocar su cota. Selecciona dos líneas para acotar el ángulo entre ellas. Selecciona una polilínea para elegir solo sus lados y arcos.",
+        "Un radio en un tramo curvo de polilínea mantiene la curvatura del tramo: los dos extremos se mueven para que el arco tenga el nuevo radio.",
         "Los archivos DWG y DXF reciben la geometría calculada y las cotas como cotas normales. Las reglas de control se guardan en .f2d."
       ]
     },

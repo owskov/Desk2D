@@ -18,6 +18,7 @@ import {
 } from './solver';
 import { syncAssociativeDimensions, syncAssociativeHatches } from './associative';
 import { solveMinimalChangeVerified, type MinimalChangeAnchors } from './minimalSolver';
+import { bulgeRadiusPerChord, polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 import { describeConstraint, paramMsg } from './parametricText';
 
 /** Plain-language conflict warning (no internal ids) — "Conflicting constraints: …; geometry rolled back." */
@@ -382,6 +383,17 @@ export function evalConstraintEquations(
     case 'radius':
     case 'diameter': {
       if (target === undefined) return null;
+      if (e0.type === 'polyline' && !id1) {
+        // Curved polyline segment: its included angle (bulge) stays, so the radius follows the chord.
+        const start = polylineSegmentStart(e0, i0, i1);
+        const bulge = polylineSegmentBulge(e0, i0, i1);
+        if (start < 0 || !bulge) return null;
+        const p = readPtFromVars(id0, start, layout, vars, entityMap);
+        const q = readPtFromVars(id0, polylineSegmentEnd(e0, start), layout, vars, entityMap);
+        if (!p || !q) return null;
+        const r = Math.hypot(q.x - p.x, q.y - p.y) * bulgeRadiusPerChord(bulge);
+        return [(c.kind === 'diameter' ? 2 * r : r) - target];
+      }
       const r = readRadiusFromVars(id0, layout, vars, entityMap);
       if (r === null) return null;
       return [(c.kind === 'diameter' ? 2 * r : r) - target];
@@ -1148,8 +1160,19 @@ export function analyzeParametricDof(
         for (const c of group) addConflictId(c.id);
       }
     }
-    const radiusDims = list.filter((c) => c.kind === 'radius' || c.kind === 'diameter');
-    if (radiusDims.length > 1) {
+    const allRadiusDims = list.filter((c) => c.kind === 'radius' || c.kind === 'diameter');
+    // On a polyline each curved segment has its own radius: compare only rules on the same segment.
+    const radiusGroups: ParametricConstraint[][] = [allRadiusDims];
+    if (ent.type === 'polyline' && allRadiusDims.length > 1) {
+      const bySegment = new Map<number, ParametricConstraint[]>();
+      for (const c of allRadiusDims) {
+        const start = polylineSegmentStart(ent, c.pointIndices?.[0], c.pointIndices?.[1]);
+        bySegment.set(start, [...(bySegment.get(start) ?? []), c]);
+      }
+      radiusGroups.splice(0, 1, ...bySegment.values());
+    }
+    for (const radiusDims of radiusGroups) {
+      if (radiusDims.length <= 1) continue;
       const vals = radiusDims
         .map((c) => {
           const tv = evalConstraintTarget(c);
