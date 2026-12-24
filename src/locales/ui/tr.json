@@ -7058,6 +7058,8 @@
   "SCALE: Copied & scaled {count} objects by {factor}x.": "SCALE: {count} nesne kopyalandı ve {factor} çarpanıyla ölçeklendi.",
   "MOVE: Displaced 1 object by ({dx}, {dy}).": "MOVE: 1 nesne ({dx}, {dy}) kadar taşındı.",
   "MOVE: Displaced {count} objects by ({dx}, {dy}).": "MOVE: {count} nesne ({dx}, {dy}) kadar taşındı.",
+  "HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH: 1 tarama yeni şeklini korudu ve artık ilişkisel değil: bir sınır yerinde kaldı (kilitli, dondurulmuş, kapalı veya seçilmemiş).",
+  "HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH: {count} tarama yeni şeklini korudu ve artık ilişkisel değil: bir sınır yerinde kaldı (kilitli, dondurulmuş, kapalı veya seçilmemiş).",
   "COPY: Placed 1 copied object.": "COPY: Kopyalanan 1 nesne yerleştirildi.",
   "COPY: Placed {count} copied objects.": "COPY: Kopyalanan {count} nesne yerleştirildi.",
   "MIRROR: Mirrored 1 object.": "MIRROR: 1 nesne yansıtıldı.",

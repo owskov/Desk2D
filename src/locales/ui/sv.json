@@ -7067,6 +7067,8 @@
   "SCALE: Copied & scaled {count} objects by {factor}x.": "SCALE: Kopierade och skalade {count} objekt med faktor {factor}.",
   "MOVE: Displaced 1 object by ({dx}, {dy}).": "MOVE: Flyttade 1 objekt med ({dx}, {dy}).",
   "MOVE: Displaced {count} objects by ({dx}, {dy}).": "MOVE: Flyttade {count} objekt med ({dx}, {dy}).",
+  "HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH: 1 skraffering behöll sin nya form och är inte längre associativ: en kontur blev kvar på sin plats (låst, frusen, avstängd eller inte vald).",
+  "HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH: {count} skrafferingar behöll sin nya form och är inte längre associativa: en kontur blev kvar på sin plats (låst, frusen, avstängd eller inte vald).",
   "COPY: Placed 1 copied object.": "COPY: Placerade 1 kopierat objekt.",
   "COPY: Placed {count} copied objects.": "COPY: Placerade {count} kopierade objekt.",
   "MIRROR: Mirrored 1 object.": "MIRROR: Speglade 1 objekt.",

@@ -2032,7 +2032,7 @@ export const App: React.FC = () => {
 
         if (!entitiesUnchanged) {
           const repaired = repairDimensionVertexRefs(tab.doc, nextDoc);
-          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired)));
+          const synced = syncDocumentTableFormulas(syncAssociativeHatches(syncAssociativeDimensions(repaired), tab.doc));
           nextDoc = {
             ...synced,
             [AGENT_COMMITS_SYM]: nextCommits,
@@ -2722,6 +2722,14 @@ export const App: React.FC = () => {
         }
         const tab = prev[targetIdx];
         const warningSet = new Set<string>();
+        // A hatch moved away from a boundary that stayed keeps its shape and loses associativity (skravering-areal-01).
+        let detachedFills = 0;
+        let detachedLine = '';
+        const countDetached = () => {
+          warningSet.delete(detachedLine);
+          detachedLine = `HATCH: ${++detachedFills} hatch(es) kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).`;
+          warningSet.add(detachedLine);
+        };
 
         // Isolated BEDIT undo/redo stack — runs full associative repair & live sync inside block geometry!
         if (tab.beditSession) {
@@ -2739,7 +2747,7 @@ export const App: React.FC = () => {
               return prev;
             }
             nextDoc = repairDimensionVertexRefs(tab.doc, nextDoc);
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
             nextDoc = syncDocumentTableFormulas(nextDoc);
           }
           const pushedBedit = pushUndo
@@ -2751,7 +2759,7 @@ export const App: React.FC = () => {
                 tab.beditSession.undoMarks,
               )
             : null;
-          recordOutcome(true, []);
+          recordOutcome(true, Array.from(warningSet));
           const nextTab: DocTabState = {
             ...tab,
             doc: nextDoc,
@@ -2855,6 +2863,9 @@ export const App: React.FC = () => {
 
             // 3. Re-solve active 2D parametric constraints safely (skip in TRACE so markup NEVER alters base entities!)
             if (!isTraceActive && !opts?.skipConstraintSolve && (nextDoc.constraints?.length ?? 0) > 0) {
+              // The solver re-syncs associative hatches without the previous document: detach the hatches the user
+              // moved away from a boundary that stayed first, or the solver would pull them back onto it.
+              nextDoc = syncAssociativeHatches(nextDoc, tab.doc, countDetached);
               const solveScope = computeSolveScope(tab.doc, nextDoc, opts?.priorityEntityIds);
               if (solveScope.fullSolve || solveScope.priorityEntityIds || solveScope.scopeEntityIds) {
                 const solved = solveConstraintsSafe(
@@ -2956,7 +2967,7 @@ export const App: React.FC = () => {
                 }
               }
             }
-            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc));
+            nextDoc = syncAssociativeHatches(syncAssociativeDimensions(nextDoc), tab.doc, countDetached);
             if (nextDoc.entities !== tab.doc.entities) {
               const wsIds = nextDoc.entities.filter((e) => e.type === 'table' && e.worksheetBinding).map((e) => e.id);
               for (const wsId of wsIds) {
