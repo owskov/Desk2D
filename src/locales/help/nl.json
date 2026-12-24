@@ -935,13 +935,15 @@
         "laser",
         "plasma",
         "multiplex",
-        "spreadsheet"
+        "spreadsheet",
+        "alleen platen"
       ],
       "steps": [
         "Open Uitvoer → 2D Nesting (of typ NEST / NESTING in de Opdrachtregel).",
         "Gebruik geometrie uit de huidige tekening of importeer meerdere .dxf-, .dwg-, .svg- of .f2d-onderdeelbestanden in één batch rechtstreeks in Nesting Studio.",
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel.",
-        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening)."
+        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening).",
+        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening."
       ]
     },
     "nesting-remnant": {
