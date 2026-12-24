@@ -4136,7 +4136,8 @@ export type InsertAttributeOverrides = NonNullable<InsertEntity['attributeOverri
  * transform `m` as the insert, so the text follows MOVE, COPY, ROTATE, SCALE, MIRROR and every command built on them.
  *
  * Rotation, height and the readable mirror rule match `resolveBlockAttributeTexts` and plain TEXT:
- * the text direction is mapped through `m`, the height is scaled by the mean axis scale, and a mirrored text
+ * the text direction is mapped through `m`, the height is scaled by the area scale √|det m| (the axis scale for
+ * any similarity, and edits in steps multiply: Scale X 2 → 4 then Scale Y 2 → 4 doubles it), and a mirrored text
  * that would read upside down is turned 180° with left/right alignment swapped. Both importers store a
  * left-aligned ATTRIB without `align`, so a missing `align` counts as left here.
  * Width factor, oblique angle, style, layer, colour and visibility stay as they are, like on TEXT.
@@ -4144,8 +4145,9 @@ export type InsertAttributeOverrides = NonNullable<InsertEntity['attributeOverri
 export function transformAttributeOverrides(overrides: InsertAttributeOverrides, m: Matrix2D): InsertAttributeOverrides {
   // Translation or a uniform positive scale keeps every angle exactly; skip the trigonometry so nothing drifts.
   const keepsAngles = m.b === 0 && m.c === 0 && m.a === m.d && m.a > 0;
-  const scale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5;
-  const flipped = m.a * m.d - m.b * m.c < 0;
+  const det = m.a * m.d - m.b * m.c;
+  const scale = keepsAngles ? m.a : Math.sqrt(Math.abs(det));
+  const flipped = det < 0;
   const out: InsertAttributeOverrides = {};
   // Own properties even for an odd tag such as `__proto__` from a JSON file.
   const put = (tag: string, value: InsertAttributeOverrides[string]) =>

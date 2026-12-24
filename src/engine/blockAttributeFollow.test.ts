@@ -220,6 +220,10 @@ describe('#176 imported attribute text follows its block', () => {
     expectText(attText(doc, props({ rotation: Math.PI })), 50, 40, 180, 5);
     // Scale 2 → 4 about the insert point: offset (−10,0) doubles, height 5 → 10.
     expectText(attText(doc, props({ scaleX: 4, scaleY: 4 })), 30, 50, 90, 10);
+    // Scale X then Scale Y as two Properties edits: 2 → 4 in both ends at the uniform result, height 5 → 10.
+    const stepX = followInsertPlacement(ins, { ...ins, scaleX: 4 });
+    const stepXY = followInsertPlacement(stepX, { ...stepX, scaleY: 4 });
+    expectText(attText(doc, stepXY), 30, 50, 90, 10);
     // An unchanged placement returns the same object (no new undo step).
     const same = { ...ins };
     expect(followInsertPlacement(ins, same)).toBe(same);
