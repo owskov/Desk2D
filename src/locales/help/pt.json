@@ -1044,6 +1044,41 @@
         "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser."
       ]
     },
+    "finger-joint-box": {
+      "title": "Caixa com encaixes de dentes para laser e CNC (FINGERBOX)",
+      "summary": "Crie as 5 ou 6 placas de uma caixa com encaixes de dentes a partir da medida interna ou externa, espessura do material, largura do corte (kerf) e largura do dente. As placas são contornos fechados e compensados, dispostos sem sobreposição e prontos para NEST e exportação DXF.",
+      "keywords": [
+        "caixa",
+        "box maker",
+        "gerador caixas",
+        "laserbox",
+        "encaixe de dentes",
+        "dente",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "largura do corte",
+        "compensado",
+        "mdf",
+        "tampa"
+      ],
+      "steps": [
+        "Abra Saída -> Gerador caixas (ou digite FINGERBOX / BOXGEN).",
+        "Escolha se a medida é interna (o espaço dentro da caixa) ou externa e informe largura (X), profundidade (Y) e altura (Z).",
+        "Informe a espessura do material, a largura do corte (o que o feixe do laser ou a fresa remove, p. ex. 0,15 mm para um laser CO2 em compensado de 3 mm) e a largura do dente. Cada borda recebe um número ímpar de dentes iguais próximos dessa largura; o resumo mostra as larguras reais.",
+        "Marque Com tampa para uma caixa fechada com 6 placas ou desmarque para uma caixa aberta com 5 placas. A prévia é atualizada enquanto você digita; um valor que não funciona fica vermelho com uma mensagem dizendo o que mudar.",
+        "Clique em Posicionar na tela →, mova o mouse e clique para posicionar as placas (OSNAP funciona, ou digite x,y). Pressione R (ou Rotacionar 90°) para girar a próxima cópia em 90°. O posicionamento continua ativo: clique de novo para outra caixa e termine com Enter, Esc ou Concluído. Esc antes do primeiro clique volta à caixa de diálogo com seus valores. Cada cópia é uma etapa de Desfazer (Ctrl+Z).",
+        "As placas da última cópia ficam selecionadas: abra o NEST para encaixá-las na sua chapa ou exporte DXF/SVG para o laser."
+      ],
+      "tips": [
+        "Os contornos já incluem a largura do corte: os dentes são desenhados uma largura de corte mais largos e os encaixes uma mais estreitos, então após o corte ambos têm exatamente a largura do dente. Defina a compensação de kerf do software do laser como 0.",
+        "Meça a largura do corte com um corte de teste: corte um quadrado de 20 mm, meça-o e use 20 menos a medida. Um encaixe frouxo demais pede uma largura de corte maior; um apertado demais, menor.",
+        "Para uma fresadora CNC, adicione alívios de canto com Dog-bones (DOGBONE) para que os cantos quadrados dos encaixes se ajustem.",
+        "As placas são polilinhas fechadas na camada atual."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "Fluxo CNC / Laser: Limpar → Alívios de canto → Largura do corte → G-code (Prévia)",
       "summary": "Prepare contornos fechados de peças para tupia CNC, laser ou corte a plasma em quatro etapas, depois simule o percurso da ferramenta e exporte G-code. Cada etapa atua na seleção ou no desenho inteiro quando nada está selecionado.",

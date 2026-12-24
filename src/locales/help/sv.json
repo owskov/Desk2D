@@ -1056,6 +1056,41 @@
         "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning."
       ]
     },
+    "finger-joint-box": {
+      "title": "Låda med fingerskarvar för laser och CNC (FINGERBOX)",
+      "summary": "Skapa de 5 eller 6 skivorna till en låda med fingerskarvar utifrån inner- eller yttermått, materialtjocklek, snittbredd (kerf) och fingerbredd. Skivorna är slutna, kompenserade konturer, utlagda utan överlapp och klara för NEST och DXF-export.",
+      "keywords": [
+        "låda",
+        "box maker",
+        "lådgenerator",
+        "laserbox",
+        "fingerskarv",
+        "finger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snittbredd",
+        "plywood",
+        "mdf",
+        "lock"
+      ],
+      "steps": [
+        "Öppna Utdata -> Lådgenerator (eller skriv FINGERBOX / BOXGEN).",
+        "Välj om måttet är innermått (utrymmet i lådan) eller yttermått och ange bredd (X), djup (Y) och höjd (Z).",
+        "Ange materialtjocklek, snittbredd (bredden laserstrålen eller fräsen tar bort, t.ex. 0,15 mm för en CO2-laser i 3 mm plywood) och fingerbredd. Varje kant får ett udda antal lika fingrar nära den bredden; översikten visar de faktiska bredderna.",
+        "Kryssa i Med lock för en stängd låda med 6 skivor, eller avmarkera för en öppen låda med 5 skivor. Förhandsgranskningen uppdateras medan du skriver; ett värde som inte fungerar markeras rött med ett meddelande om vad som ska ändras.",
+        "Klicka på Placera på ritytan →, flytta musen och klicka för att placera skivorna (OSNAP fungerar, eller skriv x,y). Tryck R (eller Rotera 90°) för att vrida nästa kopia 90°. Placeringen fortsätter: klicka igen för en låda till och avsluta med Enter, Esc eller Klar. Esc före första klicket tar dig tillbaka till dialogen med dina värden. Varje kopia är ett Ångra-steg (Ctrl+Z).",
+        "Skivorna från den senaste kopian förblir markerade: öppna NEST för att nästla dem på din skiva, eller exportera DXF/SVG till lasern."
+      ],
+      "tips": [
+        "Konturerna innehåller redan snittbredden: fingrar ritas en snittbredd bredare och spår en snittbredd smalare, så båda blir exakt fingerbredden efter skärning. Ställ kerf-förskjutningen i ditt laserprogram på 0.",
+        "Mät snittbredden med ett provsnitt: skär en kvadrat på 20 mm, mät den och använd 20 minus det uppmätta. En för lös skarv behöver större snittbredd, en för stram mindre.",
+        "För en CNC-fräs lägger du till hörnavlastningar med Dog-bones (DOGBONE) så att de fyrkantiga spårhörnen passar.",
+        "Skivorna är slutna polylinjer på det aktuella lagret."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "CNC-/Laserflöde: Rensa → Hörnfrigång (Dogbone) → Snittbredd → G-kod (Förhandsvisning)",
       "summary": "Förbered slutna detaljkonturer för fräs, laser eller plasmaskärare i fyra steg, simulera sedan verktygsbanan och exportera G-kod. Varje steg arbetar på markeringen, eller på hela ritningen när inget är markerat.",

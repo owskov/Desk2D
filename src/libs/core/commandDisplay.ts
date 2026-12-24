@@ -306,6 +306,7 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'PASTE: Switch to Model Space to paste geometry.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.',
   'Zoomed to window.',
+  'FINGERBOX: Opened the finger-joint box generator — enter the size, material and kerf, then Place on Canvas.',
   'Zoomed All.',
   'Zoomed to drawing extents.',
   'ZOOM WINDOW: Specify first corner of window.',
@@ -410,6 +411,18 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^KERFCOMP: (\d+) outer \+ (\d+) hole toolpaths? offset by ±(\d+\.\d+) (\S+) on layer (\S+)\.$/,
     (m) => Number(m[1]) + Number(m[2]) === 1 ? 'KERFCOMP: {v0} outer + {v1} hole toolpath offset by ±{v2} {v3} on layer {v4}.'
       : 'KERFCOMP: {v0} outer + {v1} hole toolpaths offset by ±{v2} {v3} on layer {v4}.', ['v0', 'v1', 'v2', 'v3', 'v4']],
+  // Canvas placement from a dialog (PLACEENTITIES): stamping prompts and results (FINGERBOX and others).
+  [/^([A-Z][A-Z0-9_]*): Click to place \(OSNAP on\), or type x,y · R rotates 90° · Esc goes back to the dialog:$/,
+    '{cmd}: Click to place (OSNAP on), or type x,y · R rotates 90° · Esc goes back to the dialog:', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:$/,
+    '{cmd}: Click to place another copy, or type x,y · R rotates 90° · Enter or Esc ends:', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Nothing placed — back in the dialog with your values\.$/, '{cmd}: Nothing placed — back in the dialog with your values.', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Cancelled — nothing was placed\.$/, '{cmd}: Cancelled — nothing was placed.', ['cmd']],
+  [/^FINGERBOX: Placed box plates \((\d+)\) at \(([^)]+)\)\.$/, 'FINGERBOX: Placed box plates ({count}) at ({at}).', ['count', 'at']],
+  [/^FINGERBOX: Placed box plates \((\d+)\) at \(([^)]+)\), rotated (\d+)°\.$/, 'FINGERBOX: Placed box plates ({count}) at ({at}), rotated {angle}°.', ['count', 'at', 'angle']],
+  [/^([A-Z][A-Z0-9_]*): Rotation (\d+)°\.$/, '{cmd}: Rotation {angle}°.', ['cmd', 'angle']],
+  [/^([A-Z][A-Z0-9_]*): Click on the canvas or type x,y\. Esc cancels\.$/, '{cmd}: Click on the canvas or type x,y. Esc cancels.', ['cmd']],
+  [/^([A-Z][A-Z0-9_]*): Done — copies placed: (\d+)\.$/, '{cmd}: Done — copies placed: {count}.', ['cmd', 'count']],
 ];
 
 /** Catalog key of the PURGE result: 1 has its own wording for both the layer and the block count. */

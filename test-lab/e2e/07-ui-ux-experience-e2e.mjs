@@ -109,6 +109,7 @@ export const SUITE07_MODAL_CLI_COMMANDS = [
   'STDPART',
   'TILEDPLOT',
   'AILASER',
+  'FINGERBOX',
 ];
 
 const SUITE07_ALIAS_TO_CANONICAL = { CAM: 'GCODEOUT' };
@@ -821,6 +822,27 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
+        // FINGERBOX: labels, summary, preview text, the red error and the amber warning must all reach 4.5:1.
+        await submitCli(page, 'FINGERBOX');
+        await page.waitForSelector('.modal-card .fbox-preview svg', { timeout: 4000 });
+        await page.getByLabel(/^Finger width/).fill('2');
+        await page.waitForSelector('.modal-card .fbox-warning', { timeout: 3000 });
+        const fboxOk = await auditModalContrast(page, label, [
+          { name: 'fbox_labels', sel: '.modal-card .fbox-grid label', min: 4.5 },
+          { name: 'fbox_summary', sel: '.modal-card .fbox-summary dd, .modal-card .fbox-summary dt', min: 4.5 },
+          { name: 'fbox_warning', sel: '.modal-card .fbox-warning', min: 4.5 },
+          { name: 'fbox_plate_label', sel: '.modal-card .fbox-plate-label', min: 4.5 },
+        ]);
+        await page.getByLabel(/^Height \(Z\)/).fill('0');
+        await page.waitForSelector('.modal-card .fbox-error', { timeout: 3000 });
+        const fboxErr = await auditModalContrast(page, label, [
+          { name: 'fbox_error', sel: '.modal-card .fbox-error button', min: 4.5 },
+          { name: 'fbox_preview_empty', sel: '.modal-card .fbox-preview-empty', min: 4.5 },
+        ]);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        const fboxModal = { results: [...fboxOk.results, ...fboxErr.results], failures: [...fboxOk.failures, ...fboxErr.failures], elementsChecked: fboxOk.elementsChecked + fboxErr.elementsChecked };
+
         await submitCli(page, 'CHECKUPDATE');
         await page.waitForSelector('[data-testid="update-dialog"]', { timeout: 4000 });
         const updateDialogA11y = await page.evaluate(() => {
@@ -943,9 +965,9 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         if (prevVp) await page.setViewportSize(prevVp);
 
         return {
-          results: [...chrome.results, ...optModal.results, ...feedbackModal.results, ...updateModal.results, ...v4Modal.results, ...nestModal.results],
-          failures: [...chrome.failures, ...optModal.failures, ...feedbackModal.failures, ...updateModal.failures, ...v4Modal.failures, ...nestModal.failures],
-          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + feedbackModal.elementsChecked + updateModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
+          results: [...chrome.results, ...optModal.results, ...feedbackModal.results, ...updateModal.results, ...fboxModal.results, ...v4Modal.results, ...nestModal.results],
+          failures: [...chrome.failures, ...optModal.failures, ...feedbackModal.failures, ...updateModal.failures, ...fboxModal.failures, ...v4Modal.failures, ...nestModal.failures],
+          elementsChecked: chrome.elementsChecked + optModal.elementsChecked + feedbackModal.elementsChecked + updateModal.elementsChecked + fboxModal.elementsChecked + v4Modal.elementsChecked + nestModal.elementsChecked,
         };
       };
 

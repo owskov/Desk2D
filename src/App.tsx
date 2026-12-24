@@ -7510,7 +7510,11 @@ export const App: React.FC = () => {
         appendLogs(
           back
             ? ['*Cancel*', back.log]
-            : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0 ? `PLACEBLOCK: Done (${activeCommand.step} placed).` : '*Cancel*'],
+            : [activeCommand.name === 'PLACEBLOCK' && activeCommand.step > 0
+              ? `PLACEBLOCK: Done (${activeCommand.step} placed).`
+              : activeCommand.name === PLACE_ENTITIES_CMD && (activeCommand.placeStamp?.placed ?? 0) > 0
+                ? `${activeCommand.pendingText ?? 'PLACE'}: Done — copies placed: ${activeCommand.placeStamp!.placed}.`
+                : '*Cancel*'],
         );
       }
     } else if (toolPanel?.id === 'array') {
@@ -9225,9 +9229,11 @@ export const App: React.FC = () => {
         const lastInstant = placeInstantKeyRef.current;
         // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
         if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
+        const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
+        const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
         if (
           lastInstant &&
-          activeCommand?.name === 'PLACEBLOCK' &&
+          (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
           !inCli &&
           !isTextInput &&
           !e.ctrlKey &&
@@ -9239,7 +9245,7 @@ export const App: React.FC = () => {
           k !== 'f' &&
           performance.now() - lastInstant.at < 700 &&
           // a stamp placed since then means the letters were not typed together
-          (activeCommand.step ?? 0) === lastInstant.step
+          placeStep === lastInstant.step
         ) {
           const typed = lastInstant.letter + e.key.toUpperCase();
           const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
@@ -9256,6 +9262,23 @@ export const App: React.FC = () => {
             }
             return;
           }
+        }
+        // While stamping parts (PLACEENTITIES stamp, e.g. FINGERBOX): R rotates 90° (Shift+R = -90°) immediately
+        if (
+          stampingParts &&
+          activeCommand?.mode !== 'LEADER' &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          !inCli &&
+          !isTextInput &&
+          k === 'r'
+        ) {
+          e.preventDefault();
+          const instant = e.shiftKey ? 'R-90' : 'R90';
+          handleCliSubmit(instant);
+          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep };
+          return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
         if (

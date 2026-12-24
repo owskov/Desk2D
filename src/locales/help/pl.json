@@ -1015,6 +1015,42 @@
         "Jeden rysunek z wieloma częściami? Podziel go najpierw narzędziem Podziel części (SPLITPARTS) i zapisz części jako pliki DXF, a potem wrzuć je do Czyszczenia pod laser."
       ]
     },
+    "finger-joint-box": {
+      "title": "Pudełko na wczepy palcowe do lasera i CNC (FINGERBOX)",
+      "summary": "Utwórz 5 lub 6 płyt pudełka na wczepy palcowe na podstawie wymiaru wewnętrznego lub zewnętrznego, grubości materiału, szerokości cięcia (kerf) i szerokości zęba. Płyty to zamknięte, skompensowane kontury, rozłożone bez nakładania i gotowe do NEST i eksportu DXF.",
+      "keywords": [
+        "pudełko",
+        "box maker",
+        "generator pudełek",
+        "laserbox",
+        "skrzynka",
+        "wczepy palcowe",
+        "ząb",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "szerokość cięcia",
+        "sklejka",
+        "mdf",
+        "pokrywa"
+      ],
+      "steps": [
+        "Otwórz Wyjście -> Generator pudełek (lub wpisz FINGERBOX / BOXGEN).",
+        "Wybierz, czy wymiar jest wewnętrzny (miejsce w pudełku), czy zewnętrzny, i wpisz szerokość (X), głębokość (Y) i wysokość (Z).",
+        "Wpisz grubość materiału, szerokość cięcia (to, co usuwa wiązka lasera lub frez, np. 0,15 mm dla lasera CO2 w sklejce 3 mm) i szerokość zęba. Każda krawędź dostaje nieparzystą liczbę równych zębów zbliżonych do tej szerokości; podsumowanie pokazuje rzeczywiste szerokości.",
+        "Zaznacz Z pokrywą dla zamkniętego pudełka z 6 płyt lub odznacz dla otwartego z 5 płyt. Podgląd aktualizuje się podczas pisania; nieprawidłowa wartość jest zaznaczona na czerwono z komunikatem, co zmienić.",
+        "Kliknij Wstaw na rysunek →, przesuń mysz i kliknij, aby wstawić płyty (OSNAP działa, albo wpisz x,y). Naciśnij R (lub Obróć o 90°), aby obrócić następną kopię o 90°. Wstawianie trwa dalej: kliknij ponownie, aby dodać kolejne pudełko, i zakończ klawiszem Enter, Esc lub przyciskiem Gotowe. Esc przed pierwszym kliknięciem wraca do okna dialogowego z Twoimi wartościami. Każda kopia to jeden krok Cofnij (Ctrl+Z).",
+        "Płyty ostatniej kopii pozostają zaznaczone: otwórz NEST, aby rozmieścić je na arkuszu, lub wyeksportuj DXF/SVG do lasera."
+      ],
+      "tips": [
+        "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
+        "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
+        "Przy frezarce CNC dodaj podcięcia narożników przez Dog-bones (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
+        "Płyty to zamknięte polilinie na bieżącej warstwie."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "Proces CNC / Laser: Czyszczenie → Podcięcia narożników → Szerokość cięcia → G-code (Podgląd)",
       "summary": "Przygotuj zamknięte kontury części na frezarkę, laser lub plazmę w czterech krokach, a następnie zasymuluj ścieżkę narzędzia i wyeksportuj G-code. Każdy krok działa na zaznaczeniu lub na całym rysunku, gdy nic nie jest zaznaczone.",

@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "a0251f6c543036f8468a9d1c46e31f512f1c5a385abbbfc3ddc716b09626f3ad",
-    "featureRegistry.ts": "997726407dade10d53e627f96e1470ff04833ee4e0eec08b9eebe471bea80c7e"
+    "commands.ts": "5026362266cf4297725a8f45b6cdc1c46cb5c7592759aa965f8bef23878eed21",
+    "featureRegistry.ts": "d679b2ebf9b57ad5cbcc8c2e17e568e862ea9186984be6064d0f0a2d5a5f8d05"
   },
   "cleanGroups": [
     {
@@ -154,13 +154,20 @@
       "previewCommands": [
         "FINDBLOCKS"
       ]
+    },
+    {
+      "id": "laser_box_maker",
+      "graduated": false,
+      "previewCommands": [
+        "FINGERBOX"
+      ]
     }
   ],
-  "generatedAt": "2026-12-24T07:46:23.749Z",
+  "generatedAt": "2026-12-24T07:47:44.597Z",
   "totals": {
-    "declared": 300,
-    "v1Active": 297,
-    "v2Active": 300,
+    "declared": 301,
+    "v1Active": 298,
+    "v2Active": 301,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -173,12 +180,12 @@
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 23
+      "express": 24
     },
     "byMaturity": {
       "L0": 3,
       "L1": 241,
-      "L2": 32,
+      "L2": 33,
       "L3": 24
     }
   },
@@ -7904,6 +7911,34 @@
         "level": "L1",
         "l1Engine": true,
         "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FINGERBOX",
+      "aliases": [
+        "BOXGEN",
+        "LASERBOX"
+      ],
+      "label": "Finger-Joint Box",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L2",
+        "l1Engine": true,
+        "l2UiChrome": true,
         "l3Workflow": false
       }
     },

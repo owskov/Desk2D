@@ -1020,6 +1020,42 @@
         "One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean."
       ]
     },
+    "finger-joint-box": {
+      "title": "Finger-Joint Box for Laser & CNC (FINGERBOX)",
+      "summary": "Make the 5 or 6 plates of a finger-joint box from its inside or outside size, material thickness, kerf and finger width. The plates are closed, kerf-compensated outlines, laid out without overlap and ready for NEST and DXF export.",
+      "keywords": [
+        "box",
+        "box maker",
+        "laserbox",
+        "finger joint",
+        "finger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "plywood",
+        "mdf",
+        "tab",
+        "slot",
+        "joint",
+        "lid"
+      ],
+      "steps": [
+        "Open Output -> Box Maker (or type FINGERBOX / BOXGEN).",
+        "Choose whether the size is the inside size (the space in the box) or the outside size, and enter width (X), depth (Y) and height (Z).",
+        "Enter the material thickness, the kerf (the width your laser beam or bit removes, e.g. 0.15 mm for a CO2 laser in 3 mm plywood) and the finger width. Each edge gets an odd number of equal fingers close to that width; the summary shows the actual widths.",
+        "Tick With lid for a closed box with 6 plates, or untick it for an open box with 5 plates. The preview updates as you type; a value that does not work is marked red with a message that says what to change.",
+        "Click Place on Canvas →, move the mouse and click to place the plates (OSNAP works, or type x,y). Press R (or Rotate 90°) to turn the next copy 90°. Placement stays on: click again for another box, then press Enter, Esc or Done to finish. Esc before the first click returns to the dialog with your values. Each copy is one Undo step (Ctrl+Z).",
+        "The plates of the last copy stay selected: open NEST to nest them on your sheet, or export DXF/SVG for the laser."
+      ],
+      "tips": [
+        "The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.",
+        "Measure the kerf with a test cut: cut a 20 mm square, measure it and use 20 minus the measured size. A joint that is too loose needs a larger kerf, a joint that is too tight a smaller one.",
+        "For a CNC router, add corner reliefs with Dog-bones (DOGBONE) so the square slot corners fit.",
+        "The plates are closed polylines on the current layer."
+      ]
+    },
     "cnc-cam-workflow": {
       "title": "CNC / Laser Workflow: Clean → Dog-bones → Kerf → G-code (Preview)",
       "summary": "Prepare closed part outlines for a router, laser or plasma cutter in four steps, then simulate the toolpath and export G-code. Every step works on the selection, or on the whole drawing when nothing is selected.",
