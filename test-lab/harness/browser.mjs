@@ -292,6 +292,18 @@ export async function submitCli(page, text) {
   await input.press('Enter', { timeout });
 }
 
+/**
+ * Types a command like submitCli. When Preview is off and the command is a Preview command, the Command Line
+ * holds it and offers "Turn on Preview"; this clicks that button as a user would, so the command starts.
+ * For checks of a Preview tool itself. Suite 08 `preview_gate` covers the hold.
+ */
+export async function submitCliAllowPreview(page, text) {
+  await submitCli(page, text);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const enable = page.getByTestId('preview-gate-enable-btn');
+  if (await enable.isVisible().catch(() => false)) await enable.click();
+}
+
 export async function waitForDocRevision(page, minRev, timeoutMs = 10000) {
   await page.waitForFunction(
     (target) => (window.__DESK2D_TEST__?.getStateSummary().docRevision ?? 0) >= target,

@@ -4,6 +4,7 @@ import { roomTagText } from './roomTagMessages';
 import { pdfClipText } from './pdfClipText';
 import { laserCleanHistoryLine } from '../laser/laserCleanSummary';
 import { runnerResultLine } from './runnerResultText';
+import { previewGateHistoryLine } from './previewGate';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -556,6 +557,8 @@ export function catalogHistoryLine(line: string, lang: AppLanguage): string | nu
 // Translate only known application messages. Never substitute words in user commands or filenames.
 export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (lang === 'en') return line;
+  const previewGate = previewGateHistoryLine(line, lang);
+  if (previewGate) return previewGate;
   const roomTag = roomTagText(line, lang);
   if (roomTag) return roomTag;
   const pdfClip = pdfClipText(line, lang);
