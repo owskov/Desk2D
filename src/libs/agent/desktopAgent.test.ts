@@ -8,6 +8,8 @@ import { AgentDirectoryEntry, AgentHostIO, AgentToolResult } from './types';
 import { autoDimensionDocument } from './autoDimension';
 import { createMcpDispatcher, JsonRpcResponse } from './mcpProtocol';
 import { type AgentActivity, AgentTabView, DesktopMcpStatus, startDesktopMcpHost } from './desktopMcpHost';
+import { loadAppLanguage, type AppLanguage } from '../core/i18n';
+import { agentDrawingTabName } from '../core/untitledDrawing';
 import {
   AGENT_APPROVAL_CLIENTS,
   AGENT_CONNECTION_CHECK,
@@ -1341,7 +1343,7 @@ describe('MCP dispatcher: classic server vs desktop tools', () => {
 });
 
 describe('desktop MCP host — the engine inside an agent window', () => {
-  function makeWindow(options: { guide?: boolean; guideCommand?: (cmd: string, mode: string) => Promise<string>; windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void> } = {}) {
+  function makeWindow(options: { guide?: boolean; guideCommand?: (cmd: string, mode: string) => Promise<string>; windowVisible?: boolean; paired?: boolean; startCommand?: (cmd: string) => Promise<void>; lang?: AppLanguage } = {}) {
     let nextId = 1;
     const blank = (name: string): AgentTabView => ({
       tabId: `tab${nextId++}`,
@@ -1447,8 +1449,12 @@ describe('desktop MCP host — the engine inside an agent window', () => {
       },
       openTab: (doc, fileName) => {
         const only = tabs.length === 1 ? tabs[0] : null;
+        const replaces = Boolean(only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0);
+        // As the window does: an unnamed agent drawing is named like "+ New" names a tab.
+        const local = options.lang ? agentDrawingTabName(doc.name, fileName, replaces ? [] : tabs.map((x) => x.doc.name), options.lang) : null;
+        if (local) doc = { ...doc, name: local };
         const t: AgentTabView = { ...blank(doc.name), doc, fileName: fileName ?? `${doc.name}.dxf` };
-        if (only && !only.dirty && only.editRevision === 0 && only.doc.entities.length === 0) tabs.splice(0, 1, t);
+        if (replaces) tabs.splice(0, 1, t);
         else tabs.push(t);
         state.activeId = t.tabId;
         return { tabId: t.tabId, editRevision: t.editRevision };
@@ -1637,6 +1643,24 @@ describe('desktop MCP host — the engine inside an agent window', () => {
     expect(state.statuses[state.statuses.length - 1].state).toBe('connected');
     expect(state.statuses[state.statuses.length - 1].calls).toBe(5);
     host.stop();
+  });
+
+  it('names an unnamed agent drawing like "+ New" does, and keeps that name through later edits (bank-f-052)', async () => {
+    await loadAppLanguage('da');
+    const { tabs, tool } = makeWindow({ lang: 'da' });
+    expect((await tool('cad_new_drawing', { units: 'mm' })).isError).toBe(false);
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0].doc.name).toBe('Tegning1');
+    expect(tabs[0].fileName).toBe('Tegning1.dxf');
+    // The agent's next edit is applied to the tab without renaming it back to "Drawing1".
+    expect((await tool('cad_add_entities', { autoCreateLayers: true, entities: PLATE_ENTITIES })).isError).toBe(false);
+    expect(tabs[0].doc.entities.length).toBeGreaterThan(0);
+    expect(tabs[0].doc.name).toBe('Tegning1');
+    // A second unnamed drawing takes the next free number; a named one keeps the agent's name.
+    expect((await tool('cad_new_drawing', {})).isError).toBe(false);
+    expect(tabs.map((t) => t.doc.name)).toEqual(['Tegning1', 'Tegning2']);
+    expect((await tool('cad_new_drawing', { name: 'Bracket' })).isError).toBe(false);
+    expect(tabs.map((t) => t.doc.name)).toEqual(['Tegning1', 'Tegning2', 'Bracket']);
   });
 
   it('opens new drawings as tabs, exports through the guarded file commands and closes tabs safely', async () => {
