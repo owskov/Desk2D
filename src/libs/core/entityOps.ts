@@ -1587,7 +1587,7 @@ function stretchLocalBlockEntity(
 }
 
 /** Shared visibility-state entity filter used identically by block rendering and pin deformation. */
-function getVisibleBlockEntities(block: BlockDefinition, ins: InsertEntity): readonly CadEntity[] {
+export function getVisibleBlockEntities(block: BlockDefinition, ins: Pick<InsertEntity, 'dynamicValues'>): readonly CadEntity[] {
   const dyn = ins.dynamicValues ?? {};
   if (dyn.visibilityState !== undefined) {
     const visParam = (block.dynamicParams ?? []).find((p) => p.kind === 'visibility' && p.states);
