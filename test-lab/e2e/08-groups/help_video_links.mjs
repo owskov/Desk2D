@@ -162,9 +162,9 @@ export default {
           assert(asked === `https://desk2d.com/v/${slug}`, `${cmd}: the poster opened ${asked}, expected https://desk2d.com/v/${slug}`);
           const id = checkLanding(slug, landed, { cmd, duration: bySlug.get(slug).duration });
           checked.push(`${cmd}→${id}`);
-          // Esc inside the Academy panel, or an Esc with nothing left to cancel, closes the panel and turns
-          // Academy Mode off. So close a dialog the command opened (QSELECT, export) with its button, and
-          // cancel a running command with one Esc from the command line (clicked with the mouse).
+          // Esc inside the Academy panel closes it and turns Academy Mode off, and an Esc with nothing left to cancel
+          // folds it. So close a dialog the command opened (QSELECT, export) with its button, and cancel a running
+          // command with one Esc from the command line (clicked with the mouse).
           const close = page.locator('.modal-header button[aria-label]').first();
           if (await close.isVisible().catch(() => false)) await close.click();
           await waitRaf(page);

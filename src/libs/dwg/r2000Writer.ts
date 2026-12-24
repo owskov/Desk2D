@@ -60,6 +60,7 @@ import {
   LayoutConfig,
   LINETYPE_DASHES,
   PAPER_SIZES_MM,
+  insertAttributeDefs,
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -465,10 +466,14 @@ function toUnicodeEscapes(s: string): string {
   });
 }
 
-/** Encode a single-line TEXT/ATTRIB/ATTDEF value (same escaping rules as the AC1004 writer). */
-function encodeText(s: string, preserveArcSymbol = false): string {
+/**
+ * Encode a single-line TEXT/ATTRIB/ATTDEF value (same escaping rules as the AC1004 writer). The arc symbol ⌒ is
+ * kept (as \U+2312) like every other character: replacing it with "ARC " changed the user's text, and the label of an
+ * exploded arc-length dimension, on the next DWG save without a word.
+ */
+function encodeText(s: string): string {
   return toUnicodeEscapes(
-    (preserveArcSymbol ? s : s.replace(/⌒/g, 'ARC '))
+    s
       .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
       .replace(/%(?=%)/g, '\\U+0025')
       .replace(/\^([IJM])/g, '\\U+005E$1'),
@@ -1375,9 +1380,8 @@ class R2000Builder {
     styleName?: string,
     widthFactor?: number,
     obliqueDeg?: number,
-    options?: { preserveArcSymbol: boolean },
   ): void {
-    const text = encodeText(raw ?? '', options?.preserveArcSymbol);
+    const text = encodeText(raw ?? '');
     if (!text.trim()) return;
     const st = this.styleDef(styleName);
     out.push({
@@ -1468,7 +1472,7 @@ class R2000Builder {
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
         this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part),
-          part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg, { preserveArcSymbol: true });
+          part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source
         // hatches should contribute a separate simplification notice.
@@ -1860,14 +1864,18 @@ class R2000Builder {
     else for (const ch of children) this.lowerSafe(out, ch, depth + 1, inBlock);
   }
 
-  /** ATTRIBs of an INSERT, positioned exactly where Desk2D draws the copy's attribute values. */
+  /**
+   * ATTRIBs of an INSERT, positioned exactly where Desk2D draws the copy's attribute values. Also an attribute whose
+   * field is not (or no longer) in the block keeps its ATTRIB; the block definition is written unchanged.
+   */
   private attribsFor(e: InsertEntity, block: BlockDefinition): AttribSpec[] {
     const attribs: AttribSpec[] = [];
-    if (!block.attDefs || block.attDefs.length === 0) return attribs;
-    const texts = resolveBlockAttributeTexts(e, block);
+    const defs = insertAttributeDefs(e, block);
+    if (defs.length === 0) return attribs;
+    const texts = resolveBlockAttributeTexts(e, block, undefined, { includeExtraAttributes: true });
     const byId = new Map<string, TextEntity>();
     for (const t of texts) byId.set(t.id, t);
-    for (const ad of block.attDefs) {
+    for (const ad of defs) {
       const t = byId.get(`${e.id}_att_${ad.tag}`);
       if (!t) continue;
       const raw =

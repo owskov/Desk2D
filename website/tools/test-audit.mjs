@@ -644,7 +644,7 @@ try {
         const GUIDE_LABELS = [
           ['Quick setup'], ['Start with'], ['Blank drawing'], ['Start drawing'], ['+ New'], ['Command'], ['File'], ['Save As…'],
           ['Save {v0}', 'Save Drawing1.f2d', { v0: 'Drawing1.f2d' }], ['Did the download finish?'], ['Download verified'],
-          ['Not verified'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
+          ['download::Not yet', 'Not yet'], ['Open'], ['ribbonTab::Home', 'Home'], ['Dist'],
         ];
         // Shown in English in every app language (card title and the DIST read-out), plus typed input and values.
         const LITERAL_LABELS = ['Desk2D Project', 'Distance', 'RECTANG', '0,0', '@100,60', '.f2d', 'dX = 100.00', 'dY = 60.00'];
@@ -877,7 +877,7 @@ try {
       title: 'first line of the description', cont: 'flag: continues the same day', nr: 'which of the sent counts are new that day',
     };
     const W = (en, da, intro = {}) => ({ en, da, ...intro });
-    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke'], zh: ['国家'] });
+    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke', 'ülke'], zh: ['国家'] });
     const IP = W(['IP'], ['IP'], { de: ['IP'], es: ['IP'], 'pt-br': ['IP'], tr: ['IP'], zh: ['IP'] });
     const words = {
       site: {

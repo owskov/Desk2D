@@ -570,6 +570,153 @@ export function polygonBooleanArea(loops: readonly Point2D[][]): number {
   return Math.max(0, total);
 }
 
+const fillAreaCache = new WeakMap<readonly Point2D[][], { n: number; sx: number; sy: number; area: number }>();
+
+/**
+ * The area a HATCH, GRADIENT or REGION covers as it is drawn: even-odd over all loops, in any order, with islands
+ * on any level, separate pieces and overlapping loops. The one net-area rule for Properties, LIST, AREA, fields,
+ * data extraction and the AI tools. Cached per loop array, so selecting or listing the same fill again is free;
+ * an in-place edit of the points changes the fingerprint and is recomputed.
+ */
+export function fillLoopsArea(loops: readonly Point2D[][]): number {
+  let n = 0;
+  let sx = 0;
+  let sy = 0;
+  for (const loop of loops) {
+    for (const p of loop) {
+      n++;
+      sx += p.x * n;
+      sy += p.y * (n + 1);
+    }
+  }
+  const hit = fillAreaCache.get(loops);
+  if (hit && hit.n === n && hit.sx === sx && hit.sy === sy) return hit.area;
+  const usable = loops.filter((l) => l.length >= 3);
+  const area = usable.length === 0 ? 0 : (nestedLoopsArea(usable) ?? polygonBooleanArea(usable));
+  fillAreaCache.set(loops, { n, sx, sy, area });
+  return area;
+}
+
+/**
+ * Even-odd area of loops that neither cross nor touch (the normal hatch: pieces, holes and islands on any level):
+ * each loop counts + or − by how many other loops enclose it. Near-linear (edge grid), unlike the full Boolean.
+ * Returns null when any two edges cross or touch, or a loop crosses itself; the caller then uses the Boolean.
+ */
+function nestedLoopsArea(input: readonly Point2D[][]): number | null {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const loop of input) {
+    for (const p of loop) {
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+  }
+  const span = Math.max(maxX - minX, maxY - minY);
+  if (!(span > 0)) return 0;
+  const eps = Math.max(span * 1e-9, Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) * 1e-12);
+  // Drop repeated points (a closing point equal to the first), so neighbouring edges are the only ones that meet.
+  const loops: Point2D[][] = [];
+  for (const raw of input) {
+    const loop: Point2D[] = [];
+    for (const p of raw) {
+      const q = loop[loop.length - 1];
+      if (!q || Math.abs(p.x - q.x) > eps || Math.abs(p.y - q.y) > eps) loop.push(p);
+    }
+    while (loop.length > 1 && Math.abs(loop[0].x - loop[loop.length - 1].x) <= eps && Math.abs(loop[0].y - loop[loop.length - 1].y) <= eps) loop.pop();
+    if (loop.length >= 3) loops.push(loop);
+  }
+  if (loops.length === 0) return 0;
+
+  const edgeLoop: number[] = [];
+  const edgeIdx: number[] = [];
+  for (let li = 0; li < loops.length; li++) {
+    for (let k = 0; k < loops[li].length; k++) {
+      edgeLoop.push(li);
+      edgeIdx.push(k);
+    }
+  }
+  const total = edgeLoop.length;
+  const cols = Math.max(1, Math.min(2048, Math.ceil(Math.sqrt(total) * ((maxX - minX) / span || 1 / span))));
+  const rows = Math.max(1, Math.min(2048, Math.ceil(Math.sqrt(total) * ((maxY - minY) / span || 1 / span))));
+  const cw = (maxX - minX) / cols || 1;
+  const ch = (maxY - minY) / rows || 1;
+  const cell = (v: number, lo: number, size: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor((v - lo) / size)));
+  const grid = new Map<number, number[]>();
+  for (let e = 0; e < total; e++) {
+    const loop = loops[edgeLoop[e]];
+    const a = loop[edgeIdx[e]];
+    const b = loop[(edgeIdx[e] + 1) % loop.length];
+    const c0 = cell(Math.min(a.x, b.x) - eps, minX, cw, cols), c1 = cell(Math.max(a.x, b.x) + eps, minX, cw, cols);
+    const r0 = cell(Math.min(a.y, b.y) - eps, minY, ch, rows), r1 = cell(Math.max(a.y, b.y) + eps, minY, ch, rows);
+    if ((c1 - c0 + 1) * (r1 - r0 + 1) > 16384) return null;
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const key = r * cols + c;
+        const list = grid.get(key);
+        if (list) list.push(e);
+        else grid.set(key, [e]);
+      }
+    }
+  }
+  let budget = 64 * total + 100_000;
+  for (const list of grid.values()) {
+    for (let i = 0; i < list.length; i++) {
+      const ei = list[i];
+      const la = loops[edgeLoop[ei]];
+      const a = la[edgeIdx[ei]];
+      const b = la[(edgeIdx[ei] + 1) % la.length];
+      for (let j = i + 1; j < list.length; j++) {
+        if (--budget < 0) return null;
+        const ej = list[j];
+        if (edgeLoop[ei] === edgeLoop[ej]) {
+          const m = la.length;
+          const d = Math.abs(edgeIdx[ei] - edgeIdx[ej]);
+          if (d === 1 || d === m - 1) continue; // neighbours share exactly their common corner
+        }
+        const lb = loops[edgeLoop[ej]];
+        const c = lb[edgeIdx[ej]];
+        const d = lb[(edgeIdx[ej] + 1) % lb.length];
+        if (Math.max(a.x, b.x) + eps < Math.min(c.x, d.x) || Math.max(c.x, d.x) + eps < Math.min(a.x, b.x)) continue;
+        if (Math.max(a.y, b.y) + eps < Math.min(c.y, d.y) || Math.max(c.y, d.y) + eps < Math.min(a.y, b.y)) continue;
+        // A point within eps of the other edge's line counts as touching, like a crossing: the exact path decides.
+        const tab = eps * Math.hypot(b.x - a.x, b.y - a.y);
+        const tcd = eps * Math.hypot(d.x - c.x, d.y - c.y);
+        const o1 = orient(a, b, c), o2 = orient(a, b, d), o3 = orient(c, d, a), o4 = orient(c, d, b);
+        const s1 = Math.abs(o1) <= tab ? 0 : Math.sign(o1), s2 = Math.abs(o2) <= tab ? 0 : Math.sign(o2);
+        const s3 = Math.abs(o3) <= tcd ? 0 : Math.sign(o3), s4 = Math.abs(o4) <= tcd ? 0 : Math.sign(o4);
+        if (s1 * s2 <= 0 && s3 * s4 <= 0) return null;
+      }
+    }
+  }
+
+  const boxes = loops.map((loop) => {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of loop) {
+      if (p.x < x0) x0 = p.x;
+      if (p.x > x1) x1 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.y > y1) y1 = p.y;
+    }
+    return { x0, y0, x1, y1 };
+  });
+  let area = 0;
+  for (let i = 0; i < loops.length; i++) {
+    const p = loops[i][0];
+    let depth = 0;
+    for (let j = 0; j < loops.length; j++) {
+      if (j === i) continue;
+      const bx = boxes[j];
+      if (p.x < bx.x0 || p.x > bx.x1 || p.y < bx.y0 || p.y > bx.y1) continue;
+      if (pointInPolygon(p, loops[j])) depth++;
+    }
+    const a = Math.abs(polygonSignedArea(loops[i]));
+    area += depth % 2 === 0 ? a : -a;
+  }
+  return Math.max(0, area);
+}
+
 /**
  * Triangulate an arbitrary 2D even-odd multi-loop region (supporting concave polygons, >4-vertex
  * boundaries, multiple islands, and holes) into exact non-overlapping CCW triangles.

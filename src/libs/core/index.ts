@@ -1,6 +1,7 @@
 export * from './types';
 export * from './colors';
 export * from './coords';
+export * from './commandComma';
 export * from './entityOps';
 export * from './snap';
 export * from './modifyOps';
@@ -16,6 +17,7 @@ export * from './symbolLibrary';
 export * from './precisionOps';
 export * from './annotationOps';
 export * from './dimensionBreaks';
+export * from './dimensionDisplay';
 export * from './arcSymbolGlyph';
 export * from './instanceAutosave';
 export * from './appPreferences';

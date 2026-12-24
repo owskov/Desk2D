@@ -1,4 +1,5 @@
 import { importedFont } from '@core/cadExchange';
+import { applyOwnTitleBlockDefault } from '@core/paperSheet';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -3893,6 +3894,8 @@ function* parseDxfCore(
       }
     }
   }
+  // A sheet with its own title block never gets Desk2D's printed on top (sheets saved by Desk2D keep their choice).
+  if (!storedLayoutMeta?.layouts?.length) applyOwnTitleBlockDefault(doc, doc.layouts);
   if (auxiliaryHandles.size > 0) doc.dxfAuxiliaryHandles = [...auxiliaryHandles];
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;

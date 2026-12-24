@@ -57,6 +57,10 @@ const LINES: ReadonlySet<string> = new Set([
   'PLINE: Line mode is already on. Click the next point.',
   'PLINE: Arc mode is already on. Type L for lines or C to close.',
   'PLINE: Arc mode is already on. Type L for lines.',
+  'PLINE: Zero-length segment ignored — specify a distinct next point.',
+  'SPLINE: Fit point ignored — it is the same as the previous point.',
+  'XLINE: Pick a through point away from the first point.',
+  'RAY: Pick a through point away from the start point.',
   'M2P: Mid Between 2 Points — pick or type two points.',
   'FROM: Pick base point, then enter relative offset @dx,dy.',
   'ROTATE: Pick a different second point to define a direction.',
@@ -97,6 +101,16 @@ const LINES: ReadonlySet<string> = new Set([
   'FILLET: Select two lines, a line and an arc, or choose Polyline option.',
   'FILLET: Sharp corner created.',
   'FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.',
+  // FILLET / CHAMFER on two edges of one polyline, and Esc after the first pick (bank-f-049).
+  'FILLET: Pick a straight edge of the polyline.',
+  'FILLET: Pick a second edge of the same polyline.',
+  'FILLET: Pick an edge that meets the first one at a corner.',
+  'FILLET: First pick cleared. Press Esc again to leave FILLET.',
+  'CHAMFER: Pick a straight edge of the polyline.',
+  'CHAMFER: Pick a second edge of the same polyline.',
+  'CHAMFER: Pick an edge that meets the first one at a corner.',
+  'CHAMFER: The corner is already sharp — nothing changed.',
+  'CHAMFER: First pick cleared. Press Esc again to leave CHAMFER.',
   'CHAMFER: Object is on a locked layer.',
   'CHAMFER: Please click a Line entity.',
   'CHAMFER: Parametric FIX constraint prevents chamfering anchored line.',
@@ -151,6 +165,10 @@ const TEMPLATES: readonly Template[] = [
     (m) => `HATCH: Filled ${one(m[1], '1 selected boundary loop', '{count} selected boundary loops')} with {pattern}${m[3] ? ' ({associative})' : ''}.`,
     ['count', 'pattern', 'associative'], { associative: (_, lang) => hatchDetail('assoc', lang) }],
   [/^HATCH: Island detection mode set to (".*")\.$/, 'HATCH: Island detection mode set to {mode}.', ['mode']],
+  // skravering-areal-01: a fill moved away from a boundary that stayed keeps its shape and loses associativity.
+  [/^HATCH: (\d+) hatch\(es\) kept their new shape and are no longer associative: a boundary stayed in place \(locked, frozen, off or not selected\)\.$/,
+    (m) => one(m[1], 'HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).',
+      'HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).'), ['count']],
   [/^HATCH: Active custom \.PAT pattern set to (".*")\.$/s, 'HATCH: Active custom .PAT pattern set to {name}.', ['name']],
   [/^PLACEBLOCK: Block (".*") no longer exists in drawing\.$/s, 'PLACEBLOCK: Block {name} no longer exists in drawing.', ['name']],
   [re(`PLACEBLOCK: Placed (".*")(?: ([^"]+?))? at \\(${NUM}, ${NUM}\\), rot ${NUM}°, scale (.+)\\.`, 's'),
@@ -189,6 +207,7 @@ const TEMPLATES: readonly Template[] = [
   [re(`FILLET: Cannot apply radius ${NUM} \\(radius too large for segments or lines are parallel\\)\\.`),
     'FILLET: Cannot apply radius {radius} (radius too large for segments or lines are parallel).', ['radius']],
   [re(`FILLET: Cannot apply radius ${NUM} between selected line and arc\\.`), 'FILLET: Cannot apply radius {radius} between selected line and arc.', ['radius']],
+  [re(`FILLET: Cannot apply radius ${NUM} — it is too large for these edges\\.`), 'FILLET: Cannot apply radius {radius} — it is too large for these edges.', ['radius']],
   [re(`FILLET: Applied radius ${NUM} between line and arc(?:${REMOVED})?\\.`),
     (m) => (m[2] ? 'FILLET: Applied radius {radius} between line and arc ({removed}).' : 'FILLET: Applied radius {radius} between line and arc.'),
     ['radius', 'removed'], { removed: removedFragment('invalidated') }],
@@ -291,10 +310,24 @@ function hatchCreated(line: string, lang: AppLanguage): string | null {
   return trFmt(key, { pattern: m[1], count: m[2], details }, lang, 'log');
 }
 
+const OVERKILL_HIDDEN: readonly Template[] = [
+  [/^(\d+) hidden objects? (?:was|were) skipped\.$/,
+    (m) => one(m[1], '1 hidden object was skipped.', '{count} hidden objects were skipped.'), ['count']],
+];
+
+/** An OVERKILL summary, with the optional " N hidden objects were skipped." sentence translated on its own. */
+function overkillSummaryText(text: string, lang: AppLanguage): string | null {
+  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(text);
+  if (!hidden) return fill(text, OVERKILL_SUMMARY, lang);
+  const head = fill(text.slice(0, hidden.index), OVERKILL_SUMMARY, lang);
+  const tail = fill(hidden[1], OVERKILL_HIDDEN, lang);
+  return head === null || tail === null ? null : `${head} ${tail}`;
+}
+
 function overkillLine(line: string, lang: AppLanguage): string | null {
   const m = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/s.exec(line);
-  if (!m) return fill(line, OVERKILL_SUMMARY, lang);
-  const summary = fill(m[3], OVERKILL_SUMMARY, lang);
+  if (!m) return overkillSummaryText(line, lang);
+  const summary = overkillSummaryText(m[3], lang);
   if (summary === null) return null;
   const key = m[2] === undefined ? 'OVERKILL (whole drawing): {summary}'
     : one(m[2], 'OVERKILL (selection, 1 object): {summary}', 'OVERKILL (selection, {count} objects): {summary}');

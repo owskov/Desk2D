@@ -677,11 +677,11 @@ export default {
           });
         };
         await openInvalidDrawing();
-        const errorNotice = page.getByTestId('drawing-open-notice');
+        const errorNotice = page.getByTestId('file-open-notice');
         await errorNotice.waitFor({ timeout: 3000 });
         assert((await errorNotice.getByRole('alert').innerText()).includes('invalid-project.f2d'),
           'The drawing error must identify the rejected file');
-        assert(await errorNotice.getByRole('button', { name: /Review error report/ }).isVisible(),
+        assert(await errorNotice.getByRole('button', { name: /Report this problem/ }).isVisible(),
           'The error report must remain available alongside the WBLOCK notice');
         const history = page.getByTestId('cli-history-expanded');
         const f2 = page.getByTestId('cli-history-toggle');
@@ -693,7 +693,7 @@ export default {
               `Expected the file notice and ${expanded ? 'expanded' : 'compact'} history in ${theme}`);
             const overlap = await notice.evaluate((banner) => {
               const a = banner.getBoundingClientRect();
-              const error = document.querySelector('[data-testid="drawing-open-notice"]').getBoundingClientRect();
+              const error = document.querySelector('[data-testid="file-open-notice"]').getBoundingClientRect();
               const intersects = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
               return intersects(a, error) || ['.cli-input-row', '.cli-history', '.cli-history-drawer'].some((selector) => {
                 const cli = document.querySelector(selector)?.getBoundingClientRect();
@@ -709,12 +709,17 @@ export default {
         }
         await notice.getByRole('button', { name: 'OK' }).click();
         assert(!await notice.isVisible() && await errorNotice.isVisible(), 'OK must dismiss only the WBLOCK notice');
-        await errorNotice.getByRole('button', { name: 'Dismiss', exact: true }).click();
+        await errorNotice.getByRole('button', { name: 'Close', exact: true }).click();
         assert(!await errorNotice.isVisible(), 'The user must be able to dismiss the error offer separately');
         await escAll(); // Clear the WBLOCK selection before checking idle Escape.
         await openInvalidDrawing();
         await errorNotice.waitFor({ timeout: 3000 });
+        // bank-f-047 N2: an idle Esc meant for the drawing (focus on the command line, not on the card) no longer
+        // closes the card unannounced; Close does.
+        await page.getByTestId('cli-input').focus();
         await page.keyboard.press('Escape');
+        assert(await errorNotice.isVisible(), 'Esc on the drawing must not close the file card');
+        await errorNotice.getByRole('button', { name: 'Close', exact: true }).click();
         await errorNotice.waitFor({ state: 'hidden', timeout: 3000 });
 
         // Verb-first: nothing selected → dialog → pick objects on canvas → Enter → click base point.

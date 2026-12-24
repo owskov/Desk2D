@@ -19,6 +19,7 @@ import {
   isPristineDefaultLayout,
   paperLayoutsForPublishing,
   resolveSheetTitle,
+  sheetHasOwnTitleArea,
   viewportsOffPaper,
   VIEWPORT_SCALE_PRESETS,
 } from '@core/paperSheet';
@@ -220,9 +221,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     const before = prevDefaultRef.current;
     prevDefaultRef.current = defaultSelection;
     if (before === defaultSelection) return;
+    const touched = userTouchedRef.current;
     setPublishIds((prev) => {
       const next = new Set(prev);
-      const touched = userTouchedRef.current;
       for (const id of defaultSelection) if (!before.has(id) && !touched.has(id)) next.add(id);
       for (const id of before) if (!defaultSelection.has(id) && !touched.has(id)) next.delete(id);
       for (const id of next) if (!publishDoc.layouts.some((l) => l.id === id)) next.delete(id);
@@ -232,6 +233,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   }, [defaultSelection]);
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
+  // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
+  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(null);
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
   const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
@@ -346,18 +349,35 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   };
 
   const selectedSheetIds = publishDoc.layouts.filter(l => publishIds.has(l.id)).map(l => l.id);
+  // Desk2D's title block: the same per-sheet choice as Plot and Page setup (saved with the drawing).
+  const titleBlockOn = (l: LayoutConfig) => (modelOnly && modelTitleBlock !== null ? modelTitleBlock : l.showTitleBlock !== false);
+  const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
+  const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
+  const ownTitleSheets = selectedSheets.filter((l) => sheetHasOwnTitleArea(publishDoc, l));
+  const setPublishTitleBlock = (on: boolean) => {
+    if (modelOnly) {
+      setModelTitleBlock(on);
+      return;
+    }
+    const ids = new Set(selectedSheetIds);
+    onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
+  };
+  const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (titleBlockBoxRef.current) titleBlockBoxRef.current.indeterminate = titleBlockCount > 0 && titleBlockCount < selectedSheets.length;
+  });
   const publish = () => {
     const ids = selectedSheetIds;
     if (ids.length === 0) return;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
       ...publishDoc,
-      layouts: publishDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name) })),
+      layouts: publishDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name), showTitleBlock: titleBlockOn(l) })),
     };
     const fileName = `${sanitizeFileBase(publishName)}.pdf`;
     try {
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
-      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name) });
+      const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name), lang: uiLang });
       const notices = summarizePdfExportSimplifications(publishDoc);
       onDownloadBlob(new Blob([bytes as unknown as BlobPart], { type: 'application/pdf' }), fileName);
       const msg = trFmt(publishLayers
@@ -832,6 +852,24 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               <input type="checkbox" checked={publishLayers} onChange={(e) => setPublishLayers(e.target.checked)} />
               {t('PDF layers — CAD layers can be switched on/off in the PDF reader', 'PDF-lag — CAD-lag kan slås til/fra i PDF-læseren')}
             </label>
+            <label className="check-inline">
+              <input
+                type="checkbox"
+                ref={titleBlockBoxRef}
+                data-testid="sheets-publish-title-block"
+                disabled={selectedSheets.length === 0}
+                checked={selectedSheets.length > 0 && titleBlockCount === selectedSheets.length}
+                onChange={(e) => setPublishTitleBlock(e.target.checked)}
+              />
+              {tr('Include Engineering Title Block')}
+            </label>
+            {ownTitleSheets.length > 0 && (
+              <span className="prop-hint" role="status" data-testid="sheets-publish-own-title-block">
+                {ownTitleSheets.some(titleBlockOn)
+                  ? tr("Desk2D's title block will be printed over the sheet's own content.")
+                  : tr("Sheets that already have their own title block are printed without Desk2D's.")}
+              </span>
+            )}
             {publishResult && <p className="prop-hint" role="status" style={{ color: 'var(--green)', margin: 0 }}>{publishResult}</p>}
             {onRunCommand && (
               <p className="prop-hint" style={{ margin: 0 }}>

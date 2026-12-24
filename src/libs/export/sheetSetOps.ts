@@ -368,6 +368,7 @@ export function publishSheetSetToPdf(
   return exportMultiDocumentPdf(resolved, {
     includeLayers: options?.includeLayers,
     pdfA: options?.pdfA,
+    lang: options?.lang,
     title: options?.title ?? (project.projectNumber ? `${project.projectNumber} - ${project.name}` : project.name),
   });
 }

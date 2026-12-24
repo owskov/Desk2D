@@ -434,8 +434,8 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
   },
   {
     id: 'sketch_dimensions',
-    label: 'Sketch Dimensions (Inventor-style driving dimensions)',
-    summary: 'Draw roughly, click a line or polyline edge, place the dimension and type the length: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
+    label: 'Sketch Dimensions (driving dimensions)',
+    summary: 'Draw roughly, click a line, polyline edge, circle or arc (or two lines for an angle), place the dimension and type the value: the dimension drives the geometry through the parametric solver. Driven dimensions in parentheses, double-click to change.',
     tier: 'preview',
     l3TestLabVerified: true,
     ownerApproved: false,

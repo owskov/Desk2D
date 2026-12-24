@@ -35,6 +35,12 @@ export default {
       try {
         await ctx.startBlankViaRibbon(page);
         for (const c of ['LINE', '0,0', '100,0', '', 'ZOOM', 'W', '-250,-250', '250,250']) await submitCli(page, c);
+        // 0,6 and 12,5 at the cursor are decimal numbers here: this user has chosen "Decimal mark (12,5)" for Comma on
+        // the command line (#252). Without a choice Desk2D asks once, and with "Separates x and y" 12,5 is a point.
+        await page.evaluate(() => {
+          localStorage.setItem('desk2d_command_comma_v1', 'decimal');
+          window.dispatchEvent(new StorageEvent('storage', { key: 'desk2d_command_comma_v1', newValue: 'decimal' }));
+        });
         await waitRaf(page);
         assert((await getActiveDoc(page)).settings.dynInput, 'DYN must be on by default');
         assert((await entities()).length === 1, 'Expected the 100-unit start line');
