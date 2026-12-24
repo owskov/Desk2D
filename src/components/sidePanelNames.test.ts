@@ -61,7 +61,7 @@ describe('every side panel ✕ says the same', () => {
     // User Test R1 bug 2: the ✕ says where Esc closes the panel (Esc in the drawing cancels the command).
     expect(dockCloseTitle('QuickCalc', 'en')).toBe('Close QuickCalc (Esc in the panel)');
     expect(dockCloseTitle('Egenskaber', 'da', 'Ctrl+1')).toBe('Luk Egenskaber (Esc i panelet · Ctrl+1)');
-    for (const lang of LANGS) expect(LOCALES[lang]['Esc in the panel'], lang).toMatch(/Esc|Échap/);
+    for (const lang of LANGS) expect(LOCALES[lang]['Esc in the panel'], lang).toMatch(/\bEsc\b/);
   });
 });
 
@@ -82,7 +82,7 @@ describe('one ✕ and one Esc rule', () => {
     // User Test R3 S-6: the key label with words is shown in the UI language.
     for (const lang of LANGS) if (lang !== 'en') {
       const label = (HELP[lang].shortcuts['Esc (in a side panel)'] as { keys?: string }).keys;
-      expect(label, lang).toMatch(/Esc|Échap/);
+      expect(label, lang).toMatch(/\bEsc\b/);
       expect(label, lang).not.toBe('Esc (in a side panel)');
     }
   });

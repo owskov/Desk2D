@@ -1406,6 +1406,8 @@ export const App: React.FC = () => {
   const toolPanelOpenRef = useRef(false);
   toolPanelOpenRef.current = toolPanel !== null;
   const symbolPaletteOpenRef = useRef(false);
+  const showLayersPanelRef = useRef(showLayersPanel);
+  showLayersPanelRef.current = showLayersPanel;
   // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
   // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
   const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
@@ -1653,16 +1655,14 @@ export const App: React.FC = () => {
       // the same rule as opening it there: they share the one right column, and Layers waits until they close.
       const upTo1600 = window.innerWidth <= 1600;
       if (!narrow && upTo1600 && !wasUpTo1600Ref.current && layersTakesRightDock()) {
+        // Layers state is not changed earlier in this call: the narrow → desktop branch above never
+        // crosses 1600 px from above.
         if (toolPanelOpenRef.current) {
-          setShowLayersPanel((was) => {
-            if (was) rightDockBeforeToolRef.current.layers = true;
-            return false;
-          });
+          if (showLayersPanelRef.current) rightDockBeforeToolRef.current.layers = true;
+          setShowLayersPanel(false);
         } else if (symbolPaletteOpenRef.current) {
-          setShowLayersPanel((was) => {
-            if (was) layersHiddenForSymbolsRef.current = true;
-            return false;
-          });
+          if (showLayersPanelRef.current) layersHiddenForSymbolsRef.current = true;
+          setShowLayersPanel(false);
         }
       }
       wasUpTo1600Ref.current = upTo1600;

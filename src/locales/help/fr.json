@@ -1658,7 +1658,7 @@
       ]
     },
     "Esc (in a side panel)": {
-      "keys": "Échap (dans un panneau latéral)",
+      "keys": "Esc (dans un panneau latéral)",
       "action": "Fermer ce panneau (Calcul rapide, Calques, Propriétés) ; une commande en cours continue",
       "context": "Panneaux",
       "keywords": [
