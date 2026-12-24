@@ -20,7 +20,32 @@ export function fitDockedCamera(camera: CameraState, canvas: HTMLCanvasElement |
   return { x: camera.x + (view.left + view.right - left - right) / (2 * zoom), y: camera.y, zoom };
 }
 
-export type ScreenRect = Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
+type Size = { width: number; height: number };
+type Box = { minX: number; minY: number; maxX: number; maxY: number };
+
+function shows(bb: Box, cam: CameraState, size: Size) {
+  const halfW = size.width / (2 * cam.zoom), halfH = size.height / (2 * cam.zoom);
+  return bb.minX >= cam.x - halfW && bb.maxX <= cam.x + halfW && bb.minY >= cam.y - halfH && bb.maxY <= cam.y + halfH;
+}
+
+/** The canvas got lower at the same width and keeps its top edge (`anchored`). A drawing that was shown whole
+ * before would now lose its lower part: move it up just enough at the same zoom, or zoom out only as far as needed.
+ * Returns null when the anchored view is right as it is (the drawing was not whole before, or still is). */
+export function keepWholeOnShrink(bb: Box, cur: CameraState, anchored: CameraState, prev: Size, next: Size): CameraState | null {
+  if (!(cur.zoom > 0) || next.height >= prev.height || !shows(bb, cur, prev) || shows(bb, anchored, next)) return null;
+  const height = bb.maxY - bb.minY;
+  const margin = 12 / cur.zoom;
+  if ((height + 2 * margin) * cur.zoom <= next.height) {
+    // Same zoom: the smallest move that brings the bottom back above the edge.
+    const halfH = next.height / (2 * cur.zoom);
+    const y = Math.max(Math.min(anchored.y, bb.minY + halfH - margin), bb.maxY - halfH + margin);
+    return { ...anchored, y };
+  }
+  const zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(cur.zoom, (next.height * 0.92) / Math.max(height, 1e-9)));
+  return { x: cur.x, y: (bb.minY + bb.maxY) / 2, zoom };
+}
+
+export type ScreenRect =Pick<DOMRectReadOnly, 'left' | 'top' | 'right' | 'bottom'>;
 
 /** Side flyouts cover the drawing without resizing it. Docked panels already consume layout space. */
 export function visiblePaneSpan(left: number, width: number, panels: readonly Pick<ScreenRect, 'left' | 'right'>[]) {

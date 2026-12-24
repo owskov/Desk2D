@@ -5,9 +5,9 @@ import { hasComplexDxf, preserveComplexDxf, rememberComplexDxf } from '@dxf/pres
 import { QuickSetup } from './components/QuickSetup';
 import { StartupDrawingChoice } from './components/StartupDrawingChoice';
 import { ImportProgress, type DrawingImport } from './components/ImportProgress';
-import { DrawingOpenNotice, drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
-import { FileOpenNotice, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
-import { classifyOpenFile, withOpenProblem, withoutOpenProblem } from './libs/core/openFileType';
+import { drawingFailure, technicalDetail } from './components/DrawingOpenNotice';
+import { FileOpenNotice, closedOpenNoticeText, unsupportedOpenLog, type UnsupportedOpen } from './components/UnsupportedFileNotice';
+import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
@@ -1253,6 +1253,14 @@ export const App: React.FC = () => {
   }, [drawingFailures]);
   // Files of a type Desk2D cannot open: a plain explanation, never an error report (#252).
   const [unsupportedOpens, setUnsupportedOpens] = useState<UnsupportedOpen[]>([]);
+  // The file card shows the files from the latest open (bank-f-047 S2). A new open by the user closes the earlier
+  // card and says so on the command line, so no line disappears unannounced (S1, N3). Kept in a ref because the
+  // OS launch and drop handlers are registered once.
+  const openProblemsRef = useRef<string[]>([]);
+  openProblemsRef.current = [...drawingFailures, ...unsupportedOpens].map(f => f.name);
+  const startNewOpenRef = useRef<() => void>(() => {});
+  const [openBatch, setOpenBatch] = useState(0);
+  const fileCardShown = drawingFailures.length + unsupportedOpens.length > 0;
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -3416,7 +3424,6 @@ export const App: React.FC = () => {
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
-
   const handleZoomWindow = useCallback((
     p1: Point2D,
     p2: Point2D,
@@ -5557,6 +5564,20 @@ export const App: React.FC = () => {
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
+  const closedCardNotice = useRef<string | null>(null);
+  startNewOpenRef.current = () => {
+    const names = openProblemsRef.current;
+    if (names.length === 0) return;
+    openProblemsRef.current = [];
+    setOpenBatch(n => n + 1); // a new card, not the old one rewritten (it takes the focus again, R2 N-02)
+    setUnsupportedOpens([]);
+    setDrawingFailures([]);
+    const said = closedOpenNoticeText(names, uiLang);
+    appendLogs([said]);
+    closedCardNotice.current = said;
+    setFileNotice(said);
+  };
   // A dialog belongs to the drawing it was opened on. A drawing dropped on the window, opened from Explorer or still
   // loading when the dialog opened gets a tab and becomes active behind the dialog. The dialog's own drawing is made
   // active again, so the dialog keeps working on it with everything typed into it, and the other drawing stays open
@@ -5663,7 +5684,7 @@ export const App: React.FC = () => {
     noticeTab.current = fileNotice ? currentTab.tabId : null;
   }, [fileNotice]); // eslint-disable-line react-hooks/exhaustive-deps -- record the tab only when the notice changes
   useEffect(() => {
-    if (!fileNotice || checkingSave || [updatedNotice, submittedNotice, unchangedNotice].includes(fileNotice)) return;
+    if (!fileNotice || checkingSave || [updatedNotice, submittedNotice, unchangedNotice, closedCardNotice.current].includes(fileNotice)) return;
     if (noticeTab.current !== null && noticeTab.current !== currentTab.tabId) setFileNotice(null);
   }, [currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- runs on a tab switch only
 
@@ -8093,10 +8114,9 @@ export const App: React.FC = () => {
       closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
-    } else {
-      setDrawingFailures(failures => failures.length ? [] : failures);
-      setUnsupportedOpens(files => files.length ? [] : files);
     }
+    // The file card is not closed by an Esc meant for the drawing (bank-f-047 N2): it has its own Close, and Esc
+    // works when the focus is on the card.
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
@@ -8487,9 +8507,6 @@ export const App: React.FC = () => {
           appendLogs([unsupportedOpenLog(refused, uiLang)]);
           return;
         }
-        // Opening a listed file again takes its line off the notice; a new failure adds it back (F-040).
-        setUnsupportedOpens(prev => withoutOpenProblem(prev, file.name));
-        setDrawingFailures(prev => withoutOpenProblem(prev, file.name));
         // The same file opened again (ny-fane-navne-dubletfil-01). Same name and the same bytes as the file an
         // open tab came from: switch to that tab instead of a numbered copy. Images are placed in the current
         // drawing and a desktop DXF read by the host cannot be fingerprinted here, so neither is compared.
@@ -8501,7 +8518,6 @@ export const App: React.FC = () => {
           const unsaved = Boolean(open.dirty || open.beditSession?.dirty);
           const notice = formatUi(tUi(unsaved ? 'openDuplicate.switchedUnsaved' : 'openDuplicate.switched', uiLang), { file: file.name });
           duplicateOpenRef.current = { notice, tabId: open.tabId, file, origin };
-          // Only this file's line left the open notice above; other files that did not open stay listed (F-040).
           setActiveTabIdx(duplicate.index);
           clearAllCommands();
           setFileNotice(notice);
@@ -8820,6 +8836,7 @@ export const App: React.FC = () => {
               rescanNeeded = false;
               const items = await tauriInvoke('take_pending_open_files');
               if (Array.isArray(items)) {
+                if (items.length > 0) startNewOpenRef.current();
                 for (const item of items) {
                   if (!item || typeof item.name !== 'string') continue;
                   if (item.error === 'too-large' && typeof item.size === 'number') {
@@ -8877,6 +8894,7 @@ export const App: React.FC = () => {
             const buf = await res.arrayBuffer();
             const direct = new File([buf], decodedName);
             markDirectFile();
+            startNewOpenRef.current();
             await loadImportedFile(direct);
           })
           .catch(() => {
@@ -9348,6 +9366,7 @@ export const App: React.FC = () => {
     if (win.launchQueue?.setConsumer) {
       win.launchQueue.setConsumer((launchParams) => {
         const handles = launchParams?.files ?? [];
+        if (handles.length > 0) startNewOpenRef.current();
         void (async () => {
           for (const h of handles) {
             try {
@@ -10336,6 +10355,7 @@ export const App: React.FC = () => {
           ]);
         }
         if (files.length > 0) {
+          startNewOpenRef.current();
           void (async () => {
             for (const file of files) {
               markDirectFile();
@@ -10393,6 +10413,7 @@ export const App: React.FC = () => {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
           if (files.length > 0) {
+            startNewOpenRef.current();
             void (async () => {
               for (const f of files) {
                 await loadImportedFile(f);
@@ -10578,6 +10599,7 @@ export const App: React.FC = () => {
               const file = /\.dxf$/i.test(name) ? source : new File([
                 await readDxfFile(source, new AbortController().signal, () => {})
               ], name);
+              startNewOpenRef.current();
               await loadImportedFile(file, {protectExisting: true});
             } finally {
               await invoke('close_pending_dxf', {token: item.token}).catch(() => {});
@@ -10871,6 +10893,7 @@ export const App: React.FC = () => {
           activeCommand={activeCommand}
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || commaQuestion)}
+          keepDrawingWhole={fileCardShown}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
@@ -11564,7 +11587,7 @@ export const App: React.FC = () => {
         inputRef={cliInputRef}
         historyExpanded={cliHistoryExpanded}
         multipleNotices={!!((errorReportOffer && dialog !== 'feedback') || (importProgress && fileNotice))}
-        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && !dialog && (() => {
+        drawingNotice={(drawingFailures.length > 0 || unsupportedOpens.length > 0) && (() => {
           const reportFailures = () => {
             const last = drawingFailures.at(-1);
             const source = last && drawingFailureSources.current.get(last.name);
@@ -11575,13 +11598,18 @@ export const App: React.FC = () => {
               : buildErrorReportDescription({ source: 'import', message: details }, uiLang));
             openModal('feedback', 'bug');
           };
-          // One card for refused types and damaged drawings together (F-040); damaged drawings alone keep their card.
-          return unsupportedOpens.length > 0
-            ? <FileOpenNotice refused={unsupportedOpens} failures={drawingFailures} lang={uiLang}
-              close={() => { setUnsupportedOpens([]); setDrawingFailures([]); }}
-              openAnother={() => { setUnsupportedOpens([]); fileInputRef.current?.click(); }}
-              report={reportFailures} />
-            : <DrawingOpenNotice failures={drawingFailures} lang={uiLang} close={() => setDrawingFailures([])} report={reportFailures} />;
+          // One card for every file that did not open (F-040, bank-f-047). Behind a dialog it is only hidden, so it
+          // comes back as the user left it (N4). Open another file… leaves the card until files are chosen.
+          return <FileOpenNotice key={openBatch} refused={unsupportedOpens} failures={drawingFailures} lang={uiLang} hidden={!!dialog}
+            close={() => {
+              // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
+              const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
+              setUnsupportedOpens([]);
+              setDrawingFailures([]);
+              if (fromCard) cliInputRef.current?.focus({ preventScroll: true });
+            }}
+            openAnother={() => fileInputRef.current?.click()}
+            report={reportFailures} />;
         })()}
         notice={(importProgress || fileNotice || (errorReportOffer && dialog !== 'feedback')) && (
           <>
@@ -11671,7 +11699,10 @@ export const App: React.FC = () => {
                           const again = duplicateOpenRef.current;
                           duplicateOpenRef.current = null;
                           setFileNotice(null);
-                          if (again) void loadImportedFileRef.current(again.file, again.origin, true);
+                          if (again) {
+                            startNewOpenRef.current();
+                            void loadImportedFileRef.current(again.file, again.origin, true);
+                          }
                         }}>{tUi('openDuplicate.openCopy', uiLang)}</button>
                     )}
                     {fileNotice === copyRequiredNotice && copyRequiredTab.current === currentTab.tabId && (
