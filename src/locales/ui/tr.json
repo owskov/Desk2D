@@ -1070,7 +1070,7 @@
   "cmdLabel::Center Mark": "Merkez işareti",
   "Bolt Holes": "Delikler",
   "cmdLabel::Bolt Holes": "Cıvata delikleri",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Bir delik düzenine tek adımda merkez işaretleri ve bölüm dairesi ekle",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Bir cıvata düzenine tek adımda radyal ve ana eksen çizgileriyle bir bölüm dairesi ya da basit merkez işaretleri ekle",
   "Both": "Her ikisi",
   "Center marks": "Merkez işaretleri",
   "Pitch circle": "Bölüm dairesi",

@@ -1113,7 +1113,7 @@
   "cmdLabel::Center Mark": "Marque centrale",
   "Bolt Holes": "Trous",
   "cmdLabel::Bolt Holes": "Trous de boulons",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Ajouter des marques centrales et un cercle de perçage à un motif de trous en une seule étape",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Ajouter en une seule étape un cercle de perçage avec des axes radiaux et principaux, ou de simples marques centrales, à un motif de boulons",
   "Both": "Les deux",
   "Center marks": "Marques centrales",
   "Pitch circle": "Cercle de perçage",

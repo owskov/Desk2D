@@ -1113,7 +1113,7 @@
   "cmdLabel::Center Mark": "Znacznik środka",
   "Bolt Holes": "Otwory",
   "cmdLabel::Bolt Holes": "Otwory na śruby",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Dodaj znaczniki środka i okrąg podziałowy do układu otworów w jednym kroku",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Dodaj w jednym kroku okrąg podziałowy z osiami promieniowymi i głównymi lub zwykłe znaczniki środka do układu śrub",
   "Both": "Oba",
   "Center marks": "Znaczniki środka",
   "Pitch circle": "Okrąg podziałowy",

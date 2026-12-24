@@ -1113,7 +1113,7 @@
   "cmdLabel::Center Mark": "Mittelpunktsmarkierung",
   "Bolt Holes": "Lochbild",
   "cmdLabel::Bolt Holes": "Lochbild",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Mittelpunktsmarkierungen und einen Lochkreis für ein Lochbild in einem Schritt hinzufügen",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Einen Lochkreis mit radialen Mittellinien und Hauptmittellinien oder einfache Mittelpunktsmarkierungen in einem Schritt zu einem Lochbild hinzufügen",
   "Both": "Beides",
   "Center marks": "Mittelpunktsmarkierungen",
   "Pitch circle": "Lochkreis",

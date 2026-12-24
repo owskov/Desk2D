@@ -1113,7 +1113,7 @@
   "cmdLabel::Center Mark": "Marca de centro",
   "Bolt Holes": "Agujeros",
   "cmdLabel::Bolt Holes": "Agujeros de pernos",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Añadir marcas de centro y un círculo de taladros a un patrón de agujeros en un solo paso",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Añadir en un solo paso un círculo de taladros con líneas de centro radiales y principales, o marcas de centro simples, a un patrón de pernos",
   "Both": "Ambos",
   "Center marks": "Marcas de centro",
   "Pitch circle": "Círculo de taladros",
