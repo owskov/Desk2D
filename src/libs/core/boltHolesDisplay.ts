@@ -15,6 +15,7 @@ const FIXED = new Map<string, string>([
     'Tre huller i forskellig størrelse giver ingen sikker delecirkel. Vælg mindst 4 huller eller 3 af samme størrelse.'],
   ['The CENTER layer is locked, hidden, frozen or not printing. Fix it in the Layers panel first.',
     'Laget CENTER er låst, skjult, frosset eller udskrives ikke. Ret det i lagpanelet først.'],
+  ['These centerlines and the pitch circle are already in the drawing.', 'Disse centerlinjer og delecirklen findes allerede i tegningen.'],
   ['These center marks and the pitch circle are already in the drawing.', 'Disse centermærker og delecirklen findes allerede i tegningen.'],
   ['These center marks are already in the drawing.', 'Disse centermærker findes allerede i tegningen.'],
   ['This pitch circle is already in the drawing.', 'Denne delecirkel findes allerede i tegningen.'],
@@ -40,7 +41,9 @@ function danishCircleSummary(text: string): string | null {
 export function danishBoltHolesText(text: string): string | null {
   const fixed = FIXED.get(text);
   if (fixed) return fixed;
-  let m = /^A pitch circle needs at least 3 holes \((\d+) selected\)\.$/.exec(text);
+  let m = /^The holes form (\d+) bolt patterns\. Select the holes of one pattern at a time\.$/.exec(text);
+  if (m) return `Hullerne danner ${m[1]} boltmønstre. Vælg hullerne i ét mønster ad gangen.`;
+  m = /^A pitch circle needs at least 3 holes \((\d+) selected\)\.$/.exec(text);
   if (m) return `En delecirkel kræver mindst 3 huller (${m[1]} valgt).`;
   m = /^The holes are not on one circle: the hole at \((-?[\d.]+), (-?[\d.]+)\) is ([\d.]+) off \(tolerance ([\d.]+)\)\. Click it to leave it out, or choose Center marks\.$/.exec(text);
   if (m) {
@@ -59,12 +62,18 @@ export function danishBoltHolesText(text: string): string | null {
   }
   m = /^Added (.+) on the CENTER layer\. Ctrl\+Z undoes\.$/.exec(text);
   if (m) {
-    const parts = m[1].split(' and ').map((part) => {
+    const parts = m[1].split(/, | and /).map((part) => {
       const marks = /^center marks on (\d+) holes?$/.exec(part);
-      return marks ? `centermærker på ${holes(marks[1])}` : danishCircleSummary(part);
+      if (marks) return `centermærker på ${holes(marks[1])}`;
+      const radial = /^radial centerlines on (\d+) holes?$/.exec(part);
+      if (radial) return `radiale centerlinjer på ${holes(radial[1])}`;
+      const axes = /^(\d+) main centerlines?$/.exec(part);
+      if (axes) return `${axes[1]} ${axes[1] === '1' ? 'hovedcenterlinje' : 'hovedcenterlinjer'}`;
+      return danishCircleSummary(part);
     });
     if (parts.some((p) => p === null)) return null;
-    return `Tilføjede ${parts.join(' og ')} på laget CENTER. Ctrl+Z fortryder.`;
+    const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} og ${parts[parts.length - 1]}` : parts[0];
+    return `Tilføjede ${list} på laget CENTER. Ctrl+Z fortryder.`;
   }
   return null;
 }

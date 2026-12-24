@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bolt Holes (BOLTHOLES, Annotate) draws a bolt pattern as on a technical drawing: with Both, the pitch circle through the hole centers, one radial centerline through each hole a little past its edge, and a horizontal and a vertical main centerline through the center, past the pattern and its outline. No hole gets a cross of its own, a hole on a main centerline shares that line, and a second run adds nothing. Center marks, and holes without a valid pitch circle, still get a plain cross on each hole. When the selection holds two bolt patterns, the tool says so and asks for one pattern at a time. Bolt Holes has its own Ribbon icon: a pitch circle with small holes.
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
