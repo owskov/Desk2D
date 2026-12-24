@@ -455,6 +455,16 @@ export default {
           const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
           window.__TAURI_INTERNALS__ = {
             invoke: async (cmd, args = {}) => {
+              // Binds an opened drawing to its file when the host's copy has exactly the bytes the page parsed.
+              if (cmd === 'bind_open_drawing') {
+                const path = origins.get(args.id);
+                const file = path && files.get(path);
+                if (!file || file.length > 4 << 20) return false;
+                const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', file)), (x) => x.toString(16).padStart(2, '0')).join('');
+                if (args.hashes?.length !== 1 || args.hashes[0] !== hash) return false;
+                remembered.set(args.id, path);
+                return true;
+              }
               if (cmd !== 'save_exported_file') return null;
               let path;
               if (args.directKey && !args.saveCopy) {
