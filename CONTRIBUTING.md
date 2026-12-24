@@ -53,5 +53,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.
 powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
 ```
 
+### UI Text & Translations
+UI strings live in `src/locales/ui/<lang>.json` (one flat catalog per language) and F1 Help in `src/locales/help/<lang>.json`. English is the master; every other language must have the same keys.
+
+```bash
+node scripts/extract-i18n.mjs --check   # report what the code adds, write nothing (exit 1 if a run would change a file)
+node scripts/extract-i18n.mjs           # add the new keys to ui/en.json (+ inline Danish to ui/da.json) and help/en.json
+npm run check-i18n                      # list the keys the other languages still need
+```
+
+The extractor only adds keys and never changes, moves or deletes an existing one, so keys added by hand are safe and the Git diff is just the new lines. Keys that no code seems to use are listed in the terminal; check them before deleting with `--prune` (keys built at run time also show up there). It never writes the other languages: add their translations yourself, then run `npm run check-i18n`. Its own test: `node --test scripts/extract-i18n.test.mjs`.
+
 ### Commit Style
 Use clear Conventional Commits (`feat:`, `fix:`, `perf:`, `docs:`, `test:`, `chore:`). Every user-visible change should include an entry under `[Unreleased]` in `CHANGELOG.md`.
