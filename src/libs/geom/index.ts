@@ -10,3 +10,4 @@ export * from './curves2d';
 export * from './v4Geom';
 export * from './projections2d';
 export * from './booleanSequential';
+export * from './exactMeasure';

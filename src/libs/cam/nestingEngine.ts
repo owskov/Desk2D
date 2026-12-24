@@ -23,6 +23,7 @@ import {
   CadDocument,
   CadEntity,
   CadUnit,
+  closedEntityMeasure,
   createBlankDocument,
   createId,
   EllipseEntity,
@@ -3151,7 +3152,7 @@ export function extractNestableParts(
           color: ent.color,
           polygon: outerPts,
           meta: buildPolyMeta(outerPts),
-          area: outerArea,
+          area: Math.PI * ent.outerRadius * ent.outerRadius,
           curvePad: outerPad,
           exactCircle: { center: { ...ent.center }, radius: ent.outerRadius },
           entities: [
@@ -3179,7 +3180,7 @@ export function extractNestableParts(
             color: ent.color,
             polygon: innerPts,
             meta: buildPolyMeta(innerPts),
-            area: innerArea,
+            area: Math.PI * ent.innerRadius * ent.innerRadius,
             curvePad: innerPad,
             exactCircle: { center: { ...ent.center }, radius: ent.innerRadius },
             entities: [
@@ -3214,11 +3215,14 @@ export function extractNestableParts(
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Self-intersecting contour' });
         return;
       }
-      const area = Math.abs(polygonArea(closedRes.topoPts ?? closedRes.pts));
-      if (area <= minArea) {
+      const sampledArea = Math.abs(polygonArea(closedRes.topoPts ?? closedRes.pts));
+      if (sampledArea <= minArea) {
         skipped.push({ entityId: originId, entityType: ent.type, layer: ent.layer, reason: 'Zero or degenerate area' });
         return;
       }
+      // Part area (utilization) along the exact arcs, not the sampled chords (area-polylinjebuer-01).
+      const exact = closedEntityMeasure(closedRes.normalizedEntity);
+      const area = exact ? Math.abs(exact.signedArea) : sampledArea;
       const kind: ExtractedNestPart['sourceKind'] = fromBlock
         ? 'block'
         : ent.type === 'circle'

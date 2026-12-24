@@ -427,7 +427,8 @@
         "Utilisez les commutateurs de calque pour Activer/Désactiver (☀), Geler/Libérer (❄), Verrouiller/Déverrouiller (🔒) ou Isoler un calque unique (◎ / LAYISO). Restaurez les calques isolés avec LAYUNISO ou Tout activer.",
         "Laissez la couleur, le type de ligne et l'épaisseur de ligne des entités définis sur BYLAYER (DuCalque) afin que toute modification du calque mette à jour tous ses objets de manière cohérente.",
         "Activez LWT dans la Barre d'état pour prévisualiser à l'écran les épaisseurs de ligne réelles en millimètres.",
-        "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux."
+        "Lancez PURGE pour supprimer les calques, blocs et styles inutilisés dans les dessins importés volumineux.",
+        "Insertion › Renommer (RENAME) donne un nouveau nom à un bloc, un calque, un style de texte ou un style de cote, et tout ce qui l'utilise suit en une seule étape d'annulation. Les noms gardent les lettres que vous tapez : Murs reste Murs, et Murs et MURS sont le même nom."
       ]
     },
     "blocks-xrefs": {

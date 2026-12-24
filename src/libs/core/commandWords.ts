@@ -15,6 +15,7 @@ import { resolveCommandName } from './commands';
 export const LATER_ALIASES: ReadonlySet<string> = new Set([
   'BH', 'SU', 'IN', 'QLEADER', 'MLD', 'CHPROP', 'PROPS', 'PAINTER', 'DIMCENTER', 'DCE', 'JOG', 'DST', 'DIMSTY',
   'AP', 'IAT', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL', 'DDPTYPE', 'PTYPE', 'SNAP', 'SN', 'SNAPMODE', 'ISODRAFT', 'ISOMETRIC',
+  'RENAME', 'REN',
 ]);
 
 /** True when a shortcut target names a built-in command that is not one of `LATER_ALIASES`. */
@@ -43,7 +44,6 @@ export const UNAVAILABLE_TEXT = {
   dimOblique: 'Oblique extension lines are not available. DIMALIGNED measures along a sloped edge, with extension lines at right angles.',
   dimTextEdit: 'Moving only the text of a dimension is not available. To move the dimension line together with its text, select the dimension and drag the grip on the dimension line.',
   tileMode: 'Click the Model tab or a layout tab, or type MSPACE (model) or PSPACE (layout).',
-  rename: 'Layers, styles and named blocks cannot be renamed yet. Blocks without a name (*U…) get one with Insert › Name Blocks (RENAMEANONBLOCKS).',
   dwgProps: 'With nothing selected, Properties (PROPERTIES or Ctrl+1) shows the drawing overview and its custom properties.',
   noReplacement: 'There is no command that does the same.',
   isocircleWord: 'Draw it with ELLIPSE: pick the center and give the half-axes r × 1.2247 and r × 0.7071 for a circle of radius r.',
@@ -65,7 +65,6 @@ const HINT_BY_WORD: Readonly<Record<string, HintKey>> = {
   LIMITS: 'limits', TEXTTOFRONT: 'textToFront', MASSPROP: 'massProp',
   DED: 'dimEdit', DIMEDIT: 'dimEdit', DIMOBLIQUE: 'dimOblique', DIMTEDIT: 'dimTextEdit',
   TI: 'tileMode', TILEMODE: 'tileMode',
-  REN: 'rename', RENAME: 'rename',
   DWGPROPS: 'dwgProps',
   ISOCIRCLE: 'isocircleWord',
 };

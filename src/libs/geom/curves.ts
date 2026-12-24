@@ -1,4 +1,5 @@
 import { Arc2D, Circle2D, Ellipse2D, EPS, Point2D, PolylineVertex, TWO_PI } from './types';
+import { ellipseExactPerimeter, polylineExactLength } from './exactMeasure';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -207,10 +208,9 @@ export function sampleEllipse(el: Ellipse2D, segments = 72): Point2D[] {
   return pts;
 }
 
-/** Ramanujan approximation for full ellipse perimeter */
+/** Exact perimeter of a full ellipse (arithmetic-geometric mean, see exactMeasure.ts). */
 export function ellipsePerimeter(rx: number, ry: number): number {
-  const h = ((rx - ry) * (rx - ry)) / ((rx + ry) * (rx + ry));
-  return Math.PI * (rx + ry) * (1 + (3 * h) / (10 + Math.sqrt(4 - 3 * h)));
+  return ellipseExactPerimeter(rx, ry);
 }
 
 /**
@@ -321,12 +321,9 @@ export function samplePolyline(vertices: readonly PolylineVertex[], closed: bool
   return pts;
 }
 
+/** Exact length along the bulge arcs (the one formula in exactMeasure.ts). */
 export function polylineLength(vertices: readonly PolylineVertex[], closed: boolean): number {
-  let total = 0;
-  for (const pc of decomposePolyline(vertices, closed)) {
-    total += pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc);
-  }
-  return total;
+  return polylineExactLength(vertices, closed);
 }
 
 /** Signed polygon area (positive for CCW, negative for CW), shifted to points[0] for large-coordinate/UTM precision */

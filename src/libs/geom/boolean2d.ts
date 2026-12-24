@@ -1,5 +1,6 @@
 import { Point2D } from './types';
 import { pointInPolygon, polygonSignedArea } from './curves';
+import { exactLoopSignedArea, type ExactLoopArea } from './exactMeasure';
 
 /**
  * 2D polygon Boolean operations for REGION (UNION / SUBTRACT / INTERSECT).
@@ -570,7 +571,7 @@ export function polygonBooleanArea(loops: readonly Point2D[][]): number {
   return Math.max(0, total);
 }
 
-const fillAreaCache = new WeakMap<readonly Point2D[][], { n: number; sx: number; sy: number; area: number }>();
+const fillAreaCache = new WeakMap<readonly Point2D[][], { n: number; sx: number; sy: number; tags: unknown; area: number }>();
 
 /**
  * The area a HATCH, GRADIENT or REGION covers as it is drawn: even-odd over all loops, in any order, with islands
@@ -578,7 +579,7 @@ const fillAreaCache = new WeakMap<readonly Point2D[][], { n: number; sx: number;
  * data extraction and the AI tools. Cached per loop array, so selecting or listing the same fill again is free;
  * an in-place edit of the points changes the fingerprint and is recomputed.
  */
-export function fillLoopsArea(loops: readonly Point2D[][]): number {
+export function fillLoopsArea(loops: readonly Point2D[][], exact?: readonly (ExactLoopArea | null)[]): number {
   let n = 0;
   let sx = 0;
   let sy = 0;
@@ -590,10 +591,18 @@ export function fillLoopsArea(loops: readonly Point2D[][]): number {
     }
   }
   const hit = fillAreaCache.get(loops);
-  if (hit && hit.n === n && hit.sx === sx && hit.sy === sy) return hit.area;
-  const usable = loops.filter((l) => l.length >= 3);
-  const area = usable.length === 0 ? 0 : (nestedLoopsArea(usable) ?? polygonBooleanArea(usable));
-  fillAreaCache.set(loops, { n, sx, sy, area });
+  if (hit && hit.n === n && hit.sx === sx && hit.sy === sy && hit.tags === exact) return hit.area;
+  const usable: Point2D[][] = [];
+  const usableExact: (number | undefined)[] = [];
+  loops.forEach((l, i) => {
+    if (l.length < 3) return;
+    usable.push(l);
+    const tag = exact?.[i];
+    usableExact.push(tag ? Math.abs(exactLoopSignedArea(l, tag)) : undefined);
+  });
+  // Exact loop areas apply when the loops nest cleanly; overlapping loops fall back to the Boolean of the samples.
+  const area = usable.length === 0 ? 0 : (nestedLoopsArea(usable, usableExact) ?? polygonBooleanArea(usable));
+  fillAreaCache.set(loops, { n, sx, sy, tags: exact, area });
   return area;
 }
 
@@ -602,7 +611,7 @@ export function fillLoopsArea(loops: readonly Point2D[][]): number {
  * each loop counts + or − by how many other loops enclose it. Near-linear (edge grid), unlike the full Boolean.
  * Returns null when any two edges cross or touch, or a loop crosses itself; the caller then uses the Boolean.
  */
-function nestedLoopsArea(input: readonly Point2D[][]): number | null {
+function nestedLoopsArea(input: readonly Point2D[][], exactAreas?: readonly (number | undefined)[]): number | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const loop of input) {
     for (const p of loop) {
@@ -618,14 +627,19 @@ function nestedLoopsArea(input: readonly Point2D[][]): number | null {
   const eps = Math.max(span * 1e-9, Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minY), Math.abs(maxY)) * 1e-12);
   // Drop repeated points (a closing point equal to the first), so neighbouring edges are the only ones that meet.
   const loops: Point2D[][] = [];
-  for (const raw of input) {
+  const loopExact: (number | undefined)[] = [];
+  for (let r = 0; r < input.length; r++) {
+    const raw = input[r];
     const loop: Point2D[] = [];
     for (const p of raw) {
       const q = loop[loop.length - 1];
       if (!q || Math.abs(p.x - q.x) > eps || Math.abs(p.y - q.y) > eps) loop.push(p);
     }
     while (loop.length > 1 && Math.abs(loop[0].x - loop[loop.length - 1].x) <= eps && Math.abs(loop[0].y - loop[loop.length - 1].y) <= eps) loop.pop();
-    if (loop.length >= 3) loops.push(loop);
+    if (loop.length >= 3) {
+      loops.push(loop);
+      loopExact.push(exactAreas?.[r]);
+    }
   }
   if (loops.length === 0) return 0;
 
@@ -711,7 +725,7 @@ function nestedLoopsArea(input: readonly Point2D[][]): number | null {
       if (p.x < bx.x0 || p.x > bx.x1 || p.y < bx.y0 || p.y > bx.y1) continue;
       if (pointInPolygon(p, loops[j])) depth++;
     }
-    const a = Math.abs(polygonSignedArea(loops[i]));
+    const a = loopExact[i] ?? Math.abs(polygonSignedArea(loops[i]));
     area += depth % 2 === 0 ? a : -a;
   }
   return Math.max(0, area);

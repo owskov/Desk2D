@@ -30,7 +30,20 @@ import {
   dist,
   distPointToSegment,
   ellipsePerimeter,
+  ellipseArcSweep,
+  ellipseArea,
+  ellipticalArcLength,
   emptyBBox,
+  exactLoopLength,
+  exactLoopTagFits,
+  ExactLoopArea,
+  compactExactLoops,
+  CurveMeasure,
+  isFullEllipseSweep,
+  measureSampledCurve,
+  polygonSignedArea,
+  polylineSignedArea,
+  tagExactLoop,
   eqPt,
   EPS,
   generateHatchSegments,
@@ -97,6 +110,7 @@ import {
   SplineEntity,
   PolylineEntity,
   RegionEntity,
+  TableEntity,
   TextEntity,
   TextStyle,
   UcsState,
@@ -4646,6 +4660,22 @@ export function pickBestEntity(
   return bestCurve ?? bestFill ?? interior;
 }
 
+/** Table outer size, including the title band the renderer adds above the rows. */
+function tableSize(t: TableEntity): { w: number; h: number } {
+  const w = t.colWidths.reduce((a, b) => a + b, 0);
+  const h = t.rowHeights.reduce((a, b) => a + b, 0) + (t.title ? t.textHeight * 2.2 : 0);
+  return { w, h };
+}
+
+/** New top-left corner of a horizontal table whose centre is mapped by `map` and whose size is scaled by sx/sy. */
+function moveTableCentre(t: TableEntity, map: (p: Point2D) => Point2D, sx = 1, sy = 1, textScale = 1): Point2D {
+  const { w, h } = tableSize(t);
+  const c = map({ x: t.position.x + w / 2, y: t.position.y - h / 2 });
+  const nw = t.colWidths.reduce((a, b) => a + b * sx, 0);
+  const nh = t.rowHeights.reduce((a, b) => a + b * sy, 0) + (t.title ? t.textHeight * textScale * 2.2 : 0);
+  return { x: c.x - nw / 2, y: c.y + nh / 2 };
+}
+
 export function rotateEntity<T extends CadEntity>(
   entity: T,
   center: Point2D,
@@ -4761,7 +4791,9 @@ export function rotateEntity<T extends CadEntity>(
       e.points = e.points.map(rt);
       break;
     case 'table':
-      e.position = rt(e.position);
+      // gns-rediger-01 (G4): a table has no rotation and always stays horizontal and readable. Its centre follows the
+      // rotation, so it stays with the rotated drawing instead of swinging around its top-left corner.
+      e.position = moveTableCentre(e, rt);
       break;
     case 'image':
     case 'pdfunderlay':
@@ -5828,7 +5860,7 @@ function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDoc
           y: Math.max(...corners.map((c) => c.y)),
         };
       } else {
-        e.position = tx(e.position);
+        e.position = moveTableCentre(e, tx, sx, sy, avgScale);
       }
       e.colWidths = e.colWidths.map((w) => w * sx);
       e.rowHeights = e.rowHeights.map((h) => h * sy);
@@ -5891,7 +5923,8 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
         pointInAnyBox(entity.p1, boxes) ||
         pointInAnyBox(entity.p2, boxes) ||
         (entity.p3 ? pointInAnyBox(entity.p3, boxes) : false) ||
-        pointInAnyBox(entity.textPos, boxes)
+        pointInAnyBox(entity.textPos, boxes) ||
+        (entity.jogPoint ? pointInAnyBox(entity.jogPoint, boxes) : false)
       );
     case 'leader':
       if (entity.points.some((p) => pointInAnyBox(p, boxes))) return true;
@@ -5954,6 +5987,7 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p2);
       if (entity.p3) pushIf(entity.p3);
       pushIf(entity.textPos);
+      if (entity.jogPoint) pushIf(entity.jogPoint);
       break;
     case 'leader':
       for (const p of entity.points) {
@@ -6030,6 +6064,9 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p2 = mvIf(e.p2);
       if (e.p3) e.p3 = mvIf(e.p3);
       e.textPos = mvIf(e.textPos);
+      // gns-rediger-01 (G5): the jog vertex and the break marks inside the window move with the dimension.
+      if (e.jogPoint) e.jogPoint = mvIf(e.jogPoint);
+      if (e.breaks) e.breaks = e.breaks.map(mvIf);
       transformOrdinateFrame(e, mvIf);
       break;
     case 'leader':
@@ -7470,14 +7507,19 @@ export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
  * Uses BOTH closed single entities AND planar-graph minimal cycle tracing across intersecting
  * LINEs, ARCs, POLYLINEs, and CIRCLEs — just like real AutoCAD!
  */
-export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point2D[][] | null {
-  const candidates: Array<{ loop: Point2D[]; area: number; isSingleEntity: boolean }> = [];
+export function detectEnclosedLoops(
+  doc: CadDocument,
+  seedPoint: Point2D,
+  /** Filled with the closed entity each returned loop samples (null for a traced loop), for exact areas. */
+  sources?: (CadEntity | null)[],
+): Point2D[][] | null {
+  const candidates: Array<{ loop: Point2D[]; area: number; isSingleEntity: boolean; source: CadEntity | null }> = [];
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
     const loop = extractClosedLoop(e);
     if (!loop || loop.length < 3) continue;
     if (pointInPolygon(seedPoint, loop)) {
-      candidates.push({ loop, area: polygonArea(loop), isSingleEntity: true });
+      candidates.push({ loop, area: polygonArea(loop), isSingleEntity: true, source: e });
     }
   }
 
@@ -7507,7 +7549,7 @@ export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point
       );
     });
     if (!duplicatesSingle) {
-      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false });
+      candidates.push({ loop: traced, area: tracedArea, isSingleEntity: false, source: null });
     }
   }
 
@@ -7517,6 +7559,10 @@ export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point
 
   // Also detect interior islands (closed loops strictly inside outer and NOT containing seedPoint!)
   const islands: Point2D[][] = [];
+  if (sources) {
+    sources.length = 0;
+    sources.push(outer.source);
+  }
   const outerBB = bboxFromPoints(outer.loop);
   for (const e of doc.entities) {
     if (!isEntityVisible(e, doc)) continue;
@@ -7526,6 +7572,7 @@ export function detectEnclosedLoops(doc: CadDocument, seedPoint: Point2D): Point
     const lb = bboxFromPoints(loop);
     if (bboxContainsBBox(outerBB, lb) && pointInPolygon(loop[0], outer.loop)) {
       islands.push(loop);
+      sources?.push(e);
     }
   }
 
@@ -7545,6 +7592,218 @@ export interface EntityMetrics {
   deltaY?: number;
 }
 
+// ---------- EXACT AREA & LENGTH (area-polylinjebuer-01) ----------
+// One formula for every number the user sees: bulge arcs, circles and ellipses exactly, splines to
+// SPLINE_MEASURE_TOLERANCE. Sampled loops (fills, detected boundaries) are measured through the entity they sample.
+
+export interface ClosedMeasure {
+  /** Signed area (positive counter-clockwise). */
+  signedArea: number;
+  length: number;
+}
+
+const splineMeasureCache = new WeakMap<readonly Point2D[], { key: string; m: CurveMeasure }>();
+
+/** Length (and, closed, signed area) of a spline, refined until within SPLINE_MEASURE_TOLERANCE; cached. */
+export function splineMeasure(e: Pick<SplineEntity, 'points' | 'closed' | 'mode' | 'degree' | 'knots' | 'weights'>): CurveMeasure & { closed: boolean } {
+  let sx = 0;
+  for (let i = 0; i < e.points.length; i++) sx += e.points[i].x * (i + 1) + e.points[i].y * (i + 7);
+  const key = `${e.closed}|${e.mode}|${e.degree}|${e.knots?.join(',')}|${e.weights?.join(',')}|${e.points.length}|${sx}`;
+  const hit = splineMeasureCache.get(e.points);
+  const closed = splineIsClosed(e);
+  if (hit && hit.key === key) return { ...hit.m, closed };
+  const m = measureSampledCurve((k) => sampleSplineEntity(e, k), closed);
+  splineMeasureCache.set(e.points, { key, m });
+  return { ...m, closed };
+}
+
+/** A closed spline, or one whose ends meet (a clamped NURBS circle). */
+function splineIsClosed(e: Pick<SplineEntity, 'points' | 'closed' | 'mode' | 'degree' | 'knots' | 'weights'>): boolean {
+  if (e.closed) return true;
+  if (e.points.length < 3) return false;
+  const pts = sampleSplineEntity(e, 2);
+  const a = pts[0], b = pts[pts.length - 1];
+  const box = bboxFromPoints(e.points);
+  const size = Math.max(box.maxX - box.minX, box.maxY - box.minY);
+  return size > 0 && Math.hypot(a.x - b.x, a.y - b.y) <= size * 1e-9;
+}
+
+/** Exact signed area and length of a closed curve entity, or null when it encloses nothing. */
+export function closedEntityMeasure(entity: CadEntity): ClosedMeasure | null {
+  switch (entity.type) {
+    case 'polyline': {
+      const v = entity.vertices;
+      if (v.length < 2) return null;
+      const closed = entity.closed || (v.length >= 3 && eqPt(v[0], v[v.length - 1], 1e-3));
+      if (!closed) return null;
+      return { signedArea: polylineSignedArea(v, true), length: polylineLength(v, entity.closed) };
+    }
+    case 'circle':
+      return { signedArea: Math.PI * entity.radius * entity.radius, length: TWO_PI * entity.radius };
+    case 'ellipse':
+      if (entity.startAngle !== undefined && entity.endAngle !== undefined && !isFullEllipseSweep(entity.startAngle, entity.endAngle)) return null;
+      return { signedArea: ellipseArea(entity.rx, entity.ry), length: ellipsePerimeter(entity.rx, entity.ry) };
+    case 'spline': {
+      if (entity.points.length < 3) return null;
+      const m = splineMeasure(entity);
+      return m.closed ? { signedArea: m.signedArea, length: m.length } : null;
+    }
+    case 'wipeout':
+      if (entity.points.length < 3) return null;
+      return { signedArea: polygonSignedArea(entity.points), length: closedPathLength(entity.points) };
+    default:
+      return null;
+  }
+}
+
+function closedPathLength(loop: readonly Point2D[]): number {
+  let s = 0;
+  for (let i = 0; i < loop.length; i++) s += dist(loop[i], loop[(i + 1) % loop.length]);
+  return s;
+}
+
+/** The two loops are the same samples (same points in cyclic order, either direction). */
+function sameSampledLoop(a: readonly Point2D[], b: readonly Point2D[]): boolean {
+  const n = a.length;
+  if (n !== b.length || n < 3) return false;
+  const box = bboxFromPoints(a);
+  const mag = Math.max(Math.abs(box.minX), Math.abs(box.maxX), Math.abs(box.minY), Math.abs(box.maxY));
+  const tol = Math.max(1e-9 * Math.hypot(box.maxX - box.minX, box.maxY - box.minY), mag * 1e-13);
+  const near = (p: Point2D, q: Point2D) => Math.abs(p.x - q.x) <= tol && Math.abs(p.y - q.y) <= tol;
+  for (let j = 0; j < n; j++) {
+    if (!near(a[j], b[0])) continue;
+    let fwd = true, back = true;
+    for (let k = 1; k < n && (fwd || back); k++) {
+      if (fwd && !near(a[(j + k) % n], b[k])) fwd = false;
+      if (back && !near(a[(j - k + n) % n], b[k])) back = false;
+    }
+    if (fwd || back) return true;
+  }
+  return false;
+}
+
+/**
+ * Exact signed area (sign of the loop's own direction) and length of a sampled loop: through `source` when the loop
+ * is that entity's outline, else through the closed entity in `doc` whose outline it is, else the loop itself.
+ */
+export function exactLoopMeasure(
+  doc: CadDocument | null,
+  loop: readonly Point2D[],
+  source?: CadEntity | null,
+  /** The caller made `loop` with extractClosedLoop(source) (detectEnclosedLoops' sources): no need to compare. */
+  fromSource = false,
+): ClosedMeasure & { exact: boolean } {
+  const sampled = polygonSignedArea(loop);
+  const fromEntity = (e: CadEntity): (ClosedMeasure & { exact: boolean }) | null => {
+    const m = closedEntityMeasure(e);
+    if (!m) return null;
+    const sign = sampled < 0 ? -1 : 1;
+    return { signedArea: sign * Math.abs(m.signedArea), length: m.length, exact: true };
+  };
+  if (source) {
+    const own = fromSource ? loop : extractClosedLoop(source);
+    if (own && (own === loop || sameSampledLoop(own, loop))) {
+      const m = fromEntity(source);
+      if (m) return m;
+    }
+  }
+  if (doc && loop.length >= 3) {
+    const box = bboxFromPoints(loop as Point2D[]);
+    const tol = 1e-6 * Math.max(1e-9, Math.hypot(box.maxX - box.minX, box.maxY - box.minY));
+    for (const e of doc.entities) {
+      if (!closedCurveNear(e, box, tol)) continue;
+      const own = extractClosedLoop(e);
+      if (!own || !sameSampledLoop(own, loop)) continue;
+      const m = fromEntity(e);
+      if (m) return m;
+    }
+  }
+  return { signedArea: sampled, length: closedPathLength(loop), exact: false };
+}
+
+/** Cheap test: a closed curve entity whose extent can hold `box` (the chord samples lie inside the curve). */
+function closedCurveNear(e: CadEntity, box: BBox, tol: number): boolean {
+  switch (e.type) {
+    case 'circle':
+      return Math.abs(e.center.x - e.radius - box.minX) <= e.radius * 0.1 + tol && Math.abs(e.center.x + e.radius - box.maxX) <= e.radius * 0.1 + tol
+        && Math.abs(e.center.y - e.radius - box.minY) <= e.radius * 0.1 + tol && Math.abs(e.center.y + e.radius - box.maxY) <= e.radius * 0.1 + tol;
+    case 'ellipse':
+      return Math.abs(e.center.x - (box.minX + box.maxX) / 2) <= Math.max(e.rx, e.ry) * 0.1 + tol
+        && Math.abs(e.center.y - (box.minY + box.maxY) / 2) <= Math.max(e.rx, e.ry) * 0.1 + tol;
+    case 'polyline':
+    case 'spline':
+    case 'wipeout': {
+      const pts = e.type === 'polyline' ? e.vertices : e.points;
+      if (pts.length < 2) return false;
+      const p = pts[0];
+      // The first vertex is one of the samples (polyline, wipeout) or near the outline (spline).
+      const pad = (box.maxX - box.minX + box.maxY - box.minY) * (e.type === 'spline' ? 0.5 : 0) + tol;
+      return p.x >= box.minX - pad && p.x <= box.maxX + pad && p.y >= box.minY - pad && p.y <= box.maxY + pad;
+    }
+    default:
+      return false;
+  }
+}
+
+/** Net area of an outer loop minus its islands (ROOMTAG, quick measure), each loop measured exactly when it can be. */
+export function exactLoopsNetArea(
+  doc: CadDocument | null,
+  loops: readonly Point2D[][],
+  /** Sources from detectEnclosedLoops (each loop is that entity's outline). */
+  sources?: readonly (CadEntity | null)[],
+): number {
+  if (!loops.length) return 0;
+  // With sources, a loop without one was traced from loose lines and arcs: no entity to look up.
+  const one = (i: number) => Math.abs(exactLoopMeasure(sources ? null : doc, loops[i], sources?.[i], Boolean(sources?.[i])).signedArea);
+  let area = one(0);
+  for (let i = 1; i < loops.length; i++) area -= one(i);
+  return Math.max(0, area);
+}
+
+/** Exact-area tags for the loops of a new HATCH, GRADIENT or REGION (undefined when no loop samples a known curve). */
+export function exactFillLoopTags(
+  doc: CadDocument | null,
+  loops: readonly Point2D[][],
+  sources?: readonly (CadEntity | null | undefined)[],
+  /** Tags of fills the loops were copied from: a tag fits any loop of the same shape (up to an affine map). */
+  known?: readonly (ExactLoopArea | null | undefined)[],
+): (ExactLoopArea | null)[] | undefined {
+  if (!loops.length) return undefined;
+  const tags = loops.map((loop, i) => {
+    if (loop.length < 3) return null;
+    const m = exactLoopMeasure(doc, loop, sources?.[i] ?? null);
+    if (m.exact) return tagExactLoop(loop, m.signedArea, m.length);
+    return known?.find((t) => t && exactLoopTagFits(loop, t)) ?? null;
+  });
+  return compactExactLoops(tags);
+}
+
+/** Tag for a loop known to sample the whole outline of closed entity `e` (at any resolution). */
+export function exactTagFromEntity(loop: readonly Point2D[], e: CadEntity): ExactLoopArea | null {
+  const m = closedEntityMeasure(e);
+  if (!m || loop.length < 3) return null;
+  const sign = polygonSignedArea(loop) < 0 ? -1 : 1;
+  return tagExactLoop(loop, sign * Math.abs(m.signedArea), m.length);
+}
+
+/** The exact tags of every HATCH, GRADIENT and REGION among `entities`, to carry over to fills copied from them. */
+export function fillExactTags(entities: readonly CadEntity[]): ExactLoopArea[] {
+  const out: ExactLoopArea[] = [];
+  for (const e of entities) {
+    if ((e.type === 'hatch' || e.type === 'gradient' || e.type === 'region') && e.exactLoops) {
+      for (const t of e.exactLoops) if (t) out.push(t);
+    }
+  }
+  return out;
+}
+
+/** Perimeter of every loop of a fill (holes included), exact where the loop's tag vouches for it. */
+export function fillLoopsPerimeter(entity: HatchEntity | GradientEntity | RegionEntity): number {
+  let s = 0;
+  entity.loops.forEach((l, i) => (s += exactLoopLength(l, entity.exactLoops?.[i])));
+  return s;
+}
+
 export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMetrics {
   switch (entity.type) {
     case 'line': {
@@ -7558,7 +7817,6 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
     }
     case 'polyline': {
       const len = polylineLength(entity.vertices, entity.closed);
-      const pts = samplePolyline(entity.vertices, entity.closed);
       const isClosed =
         entity.closed ||
         (entity.vertices.length >= 3 &&
@@ -7566,7 +7824,8 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
       return {
         length: len,
         perimeter: isClosed ? len : undefined,
-        area: isClosed ? polygonArea(pts) : undefined,
+        // Exact bulge segments (area-polylinjebuer-01); a self-crossing outline keeps the signed sum of its lobes.
+        area: isClosed ? Math.abs(polylineSignedArea(entity.vertices, true)) : undefined,
       };
     }
     case 'circle':
@@ -7586,17 +7845,35 @@ export function getEntityMetrics(entity: CadEntity, doc: CadDocument): EntityMet
             ? arcSweepCCW(entity.endAngle, entity.startAngle)
             : arcSweepCCW(entity.startAngle, entity.endAngle)) * RAD2DEG,
       };
-    case 'ellipse':
+    case 'ellipse': {
+      const full = entity.startAngle === undefined || entity.endAngle === undefined || isFullEllipseSweep(entity.startAngle, entity.endAngle);
+      if (!full) {
+        // An elliptical arc has a length, not an area or perimeter.
+        const start = entity.startAngle!;
+        return {
+          length: ellipticalArcLength(entity.rx, entity.ry, start, start + ellipseArcSweep(start, entity.endAngle!)),
+          angleDeg: entity.rotation * RAD2DEG,
+        };
+      }
       return {
         perimeter: ellipsePerimeter(entity.rx, entity.ry),
-        area: Math.PI * entity.rx * entity.ry,
+        area: ellipseArea(entity.rx, entity.ry),
         angleDeg: entity.rotation * RAD2DEG,
       };
+    }
+    case 'spline': {
+      if (entity.points.length < 2) return {};
+      const m = splineMeasure(entity);
+      return m.closed
+        ? { length: m.length, perimeter: m.length, area: Math.abs(m.signedArea) }
+        : { length: m.length };
+    }
     case 'hatch':
     case 'gradient':
     case 'region':
-      // As drawn (even-odd): islands on any level, separate pieces, loops in any order (skravering-areal-01).
-      return entity.loops.length ? { area: fillLoopsArea(entity.loops) } : {};
+      // As drawn (even-odd): islands on any level, separate pieces, loops in any order (skravering-areal-01),
+      // each loop exact when it samples a known curve (area-polylinjebuer-01).
+      return entity.loops.length ? { area: fillLoopsArea(entity.loops, entity.exactLoops) } : {};
     case 'dimension': {
       const g = computeDimensionGeometry(entity, doc);
       return { length: g.value };

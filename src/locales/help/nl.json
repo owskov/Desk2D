@@ -421,7 +421,8 @@
         "Gebruik de laagschakelaars om lagen Aan/Uit te zetten (☀), te Bevriezen/Ontdooien (❄), te Vergrendelen/Ontgrendelen (🔒) of één laag te Isoleren (◎ / LAYISO). Herstel geïsoleerde lagen met LAYUNISO of Alles aan.",
         "Houd kleur, lijntype en lijndikte van objecten ingesteld op BYLAYER zodat een wijziging aan een laag alle objecten op die laag consequent bijwerkt.",
         "Schakel LWT op de Statusbalk in om echte millimeterlijndikten op het scherm weer te geven.",
-        "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen."
+        "Voer PURGE uit om ongebruikte lagen, blokken en stijlen uit zware geïmporteerde tekeningen op te schonen.",
+        "Invoegen › Hernoemen (RENAME) geeft een blok, laag, tekststijl of maatstijl een nieuwe naam, en alles wat hem gebruikt, gaat mee in één ongedaan-maken-stap. Namen houden de letters die je typt: Muren blijft Muren, en Muren en MUREN zijn dezelfde naam."
       ]
     },
     "blocks-xrefs": {

@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "9d373011b73f69b52a101698faeff8b2069de05a27dd92ea5d20d35e6d343f99",
-    "featureRegistry.ts": "9d3727261d1b2c2e724de5b3f1ab879b0b766173e7bc6b41fc691077600e50cd"
+    "commands.ts": "1ed2ef478f6b0a5eec778096ed9474ebf8dcf5b99c00093bcbd7f06e1dfac85f",
+    "featureRegistry.ts": "726660d71bc9dc01ce2a360c676f1662e6a49c63c2770a9c69b11d09adac34ff"
   },
   "cleanGroups": [
     {
@@ -163,17 +163,17 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-24T22:29:56.842Z",
+  "generatedAt": "2026-12-24T22:25:31.048Z",
   "totals": {
-    "declared": 302,
-    "v1Active": 299,
-    "v2Active": 302,
+    "declared": 303,
+    "v1Active": 300,
+    "v2Active": 303,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 46,
       "annotate": 36,
-      "blocks": 23,
+      "blocks": 24,
       "inquiry": 15,
       "view": 23,
       "settings": 31,
@@ -184,7 +184,7 @@
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 242,
+      "L1": 243,
       "L2": 33,
       "L3": 24
     }
@@ -7614,6 +7614,33 @@
         "RENANON"
       ],
       "label": "Name Anonymous Blocks",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "RENAME",
+      "aliases": [
+        "REN"
+      ],
+      "label": "Rename",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,
