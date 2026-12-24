@@ -1569,6 +1569,27 @@
         "auswahl aufheben"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Diesen Bereich schließen (QuickCalc, Layer, Eigenschaften); ein laufender Befehl läuft weiter",
+      "context": "Bereiche",
+      "keywords": [
+        "schließen",
+        "bereich",
+        "escape",
+        "quickcalc",
+        "layer",
+        "eigenschaften"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Eigenschaften ein-/ausblenden",
+      "context": "Bereiche",
+      "keywords": [
+        "eigenschaften",
+        "bereich",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Eingabe bestätigen oder letzten Befehl wiederholen",
       "context": "Befehlszeile",

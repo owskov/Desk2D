@@ -1523,6 +1523,27 @@
         "ryd"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Luk panelet (Regnemaskine, Lag, Egenskaber); en kørende kommando fortsætter",
+      "context": "Paneler",
+      "keywords": [
+        "luk",
+        "panel",
+        "escape",
+        "regnemaskine",
+        "lag",
+        "egenskaber"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Vis / skjul Egenskaber",
+      "context": "Paneler",
+      "keywords": [
+        "egenskaber",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Bekræft input eller gentag seneste kommando",
       "context": "Kommandolinje",

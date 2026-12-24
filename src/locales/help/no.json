@@ -1525,6 +1525,27 @@
         "tøm"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Lukk panelet (QuickCalc, Lag, Egenskaper); en kommando som kjører, fortsetter",
+      "context": "Paneler",
+      "keywords": [
+        "lukk",
+        "panel",
+        "escape",
+        "quickcalc",
+        "lag",
+        "egenskaper"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Vis / skjul Egenskaper",
+      "context": "Paneler",
+      "keywords": [
+        "egenskaper",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Bekreft inndata eller gjenta siste kommando",
       "context": "Kommandolinje",

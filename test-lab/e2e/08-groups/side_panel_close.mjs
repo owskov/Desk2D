@@ -66,6 +66,20 @@ export default {
             assert(sel[0] && sel[1] === 0 && sel[2] === sel[3], `Reopened QuickCalc must select its kept entry: ${JSON.stringify(sel)}`);
             await page.keyboard.type('7*6');
             assert((await expr.inputValue()) === '7*6', `Typing must replace the kept entry, got "${await expr.inputValue()}"`);
+            // User Test R2 S8: Enter selects the sum, so the next one replaces it.
+            await page.keyboard.press('Enter');
+            await page.keyboard.type('2+2');
+            assert((await expr.inputValue()) === '2+2', `After Enter, typing must replace the sum, got "${await expr.inputValue()}"`);
+            // User Test R2 S1: Esc in the drawing leaves QuickCalc open, like Layers and Properties.
+            const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+            await page.mouse.click(vp.x + vp.width * 0.3, vp.y + vp.height * 0.4);
+            await page.keyboard.press('Escape');
+            await page.keyboard.press('Escape');
+            await waitRaf(page);
+            assert((await calcPanel.count()) === 1, 'Esc in the drawing must leave QuickCalc open');
+            // User Test R2 S2: the QuickCalc ✕ looks like the Layers / Properties ✕.
+            const box = await closeBtn(calcPanel).boundingBox();
+            assert(box.width >= 23 && box.height >= 23 && (await closeBtn(calcPanel).innerText()).trim() === '✕', `QuickCalc ✕ must be the 24 px ✕, got ${JSON.stringify(box)}`);
           }
           await closeBtn(calcPanel).click();
           await waitRaf(page);
@@ -166,17 +180,28 @@ export default {
           assert(await pressed(dockToggle(id)), `View → ${label} must look pressed while open`);
           await dockToggle(id).click();
           await closedLook('the Ribbon button');
-          // With a command running, Esc cancels the command first (as in the drawing)
+          // With a command running, Esc in the panel closes the panel and the command keeps going, as in QuickCalc
+          // (User Test R2 S1); the next Esc (now on the command line) cancels the command.
           await dockToggle(id).click();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           await ctx.submitCli(page, 'LINE');
           await panel.locator('.dock-title').click();
           await page.keyboard.press('Escape');
-          await waitRaf(page);
-          assert(!(await state()).activeCommand && (await panel.count()) === 1, 'With LINE running, Esc cancels LINE and keeps the panel');
+          await closedLook('Esc in the panel while LINE runs');
+          assert((await state()).activeCommand?.name === 'LINE', `Esc in ${label} must keep LINE running`);
           await page.keyboard.press('Escape');
-          await closedLook('the next Esc');
-          return `${label}: ✕, Esc in the panel and the Ribbon button give the same closed state; the selection stays`;
+          await waitRaf(page);
+          assert(!(await state()).activeCommand, 'The next Esc cancels LINE');
+          // Esc in the drawing never closes a side panel (it cancels the command and clears the selection).
+          await dockToggle(id).click();
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          const vp = await page.locator('[data-testid="cad-viewport"]').boundingBox();
+          await page.mouse.click(vp.x + vp.width * 0.6, vp.y + vp.height * 0.7);
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          assert((await panel.count()) === 1, `Esc in the drawing must leave ${label} open`);
+          return `${label}: ✕, Esc in the panel and the Ribbon button give the same closed state, also while LINE runs; Esc in the drawing leaves it open`;
         });
       }
 

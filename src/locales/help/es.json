@@ -1490,6 +1490,27 @@
         "limpiar"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Cerrar ese panel (CalcRáp, Capas, Propiedades); un comando en curso continúa",
+      "context": "Paneles",
+      "keywords": [
+        "cerrar",
+        "panel",
+        "escape",
+        "calcráp",
+        "capas",
+        "propiedades"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Mostrar / ocultar Propiedades",
+      "context": "Paneles",
+      "keywords": [
+        "propiedades",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Confirmar entrada o repetir último comando",
       "context": "Línea de comandos",

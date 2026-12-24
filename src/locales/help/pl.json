@@ -1473,6 +1473,27 @@
         "wyczyść"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Zamknij ten panel (Kalkulator, Warstwy, Właściwości); trwające polecenie działa dalej",
+      "context": "Panele",
+      "keywords": [
+        "zamknij",
+        "panel",
+        "escape",
+        "kalkulator",
+        "warstwy",
+        "właściwości"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Pokaż / ukryj Właściwości",
+      "context": "Panele",
+      "keywords": [
+        "właściwości",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Zatwierdź dane lub powtórz ostatnie polecenie",
       "context": "Wiersz poleceń",

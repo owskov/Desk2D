@@ -1469,6 +1469,27 @@
         "清除"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "关闭所在面板（QuickCalc、图层、特性）；正在运行的命令继续",
+      "context": "面板",
+      "keywords": [
+        "关闭",
+        "面板",
+        "escape",
+        "quickcalc",
+        "图层",
+        "特性"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "显示 / 隐藏特性",
+      "context": "面板",
+      "keywords": [
+        "特性",
+        "面板",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "确认输入或重复上一个命令",
       "context": "命令行",

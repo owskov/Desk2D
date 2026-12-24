@@ -634,7 +634,15 @@ export const QuickCalcPanel = React.memo(function QuickCalcPanel({
       <div className="tool-dock-form">
         <label>
           {tr("Expression (e.g. 1250/4 + 32.5 or 3.75 in + 10 mm)")}
-          <input type="text" data-autofocus="true" placeholder="3.75 in + 10 mm" value={expr} onChange={(e) => setExpr(e.target.value)} />
+          <input
+            type="text"
+            data-autofocus="true"
+            placeholder={tr("3.75 in + 10 mm")}
+            value={expr}
+            onChange={(e) => setExpr(e.target.value)}
+            // The result is already shown; Enter selects the sum, so typing the next one replaces it.
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.select(); } }}
+          />
         </label>
         <div className="prop-kv" style={{ background: 'var(--bg-chrome)', padding: '8px 10px', borderRadius: 4, flexWrap: 'wrap', gap: '4px 8px' }}>
           <span>{tr("Result")}</span>

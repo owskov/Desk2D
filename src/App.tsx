@@ -7800,9 +7800,6 @@ export const App: React.FC = () => {
     } else if (academyDockOpenRef.current) {
       // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
       closeAcademyPanelRef.current();
-    } else if (toolPanel?.id === 'calc') {
-      // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
-      closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     } else {
@@ -9497,10 +9494,10 @@ export const App: React.FC = () => {
           closeToolPanel();
           return;
         }
-        // Layers and Properties close with Esc in the panel like the tool panels, the same way as their ✕ and
-        // Ribbon button. The selection stays, and the keyboard goes back to the command line.
+        // Layers and Properties close with Esc in the panel like QuickCalc, the same way as their ✕ and Ribbon
+        // button. A running command and the selection stay, and the keyboard goes back to the command line.
         const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
-        if (!activeCommand && (sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput) {
+        if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput) {
           e.preventDefault();
           if (sidePanelId === 'layers') closeLayersPanel();
           else closePropsPanelByUser();

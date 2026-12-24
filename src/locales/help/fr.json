@@ -1582,6 +1582,27 @@
         "désélectionner"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Fermer ce panneau (Calcul rapide, Calques, Propriétés) ; une commande en cours continue",
+      "context": "Panneaux",
+      "keywords": [
+        "fermer",
+        "panneau",
+        "échap",
+        "calcul rapide",
+        "calques",
+        "propriétés"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Afficher / masquer Propriétés",
+      "context": "Panneaux",
+      "keywords": [
+        "propriétés",
+        "panneau",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Valider la saisie ou répéter la dernière commande",
       "context": "Ligne de commande",

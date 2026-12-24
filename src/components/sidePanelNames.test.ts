@@ -65,6 +65,23 @@ describe('every side panel ✕ says the same', () => {
   });
 });
 
+// User Test R2 S2 / S7: the tool panel ✕ is the same ✕ as on Layers and Properties, and F1 → Shortcuts names
+// Esc in a side panel and Ctrl+1 in all 13 languages.
+describe('one ✕ and one Esc rule', () => {
+  const HELP = Object.fromEntries(
+    Object.entries(import.meta.glob<{ shortcuts: Record<string, { action: string }> }>('../locales/help/*.json', { eager: true, import: 'default' }))
+      .map(([file, dict]) => [file.replace(/^.*\/(\w+)\.json$/, '$1'), dict]),
+  );
+  it('uses the dock-close ✕ in the tool panels', () => {
+    expect(toolDockSrc).toMatch(/className="dock-close tool-dock-close"/);
+  });
+  it('lists Esc in a side panel and Ctrl+1 in the Shortcuts', () => {
+    for (const lang of LANGS) for (const keys of ['Esc (in a side panel)', 'Ctrl+1']) {
+      expect(HELP[lang].shortcuts[keys]?.action, `${lang}: ${keys}`).toBeTruthy();
+    }
+  });
+});
+
 // User Test R1 bug 5 and suggestion 2: no English tooltips left in the Layers rows, one description for QuickCalc.
 describe('side panel texts are translated', () => {
   const keys = ['Model objects on this layer · each insert counts once', 'Hide Layer (On)', 'Show Layer (Off)', 'Freeze Layer',

@@ -100,12 +100,12 @@ export const ToolDock: React.FC<ToolDockProps> = ({
         </div>
         <button
           type="button"
-          className="dock-close-btn tool-dock-close"
+          className="dock-close tool-dock-close"
           onClick={onClose}
           title={dockCloseTitle(title, lang)}
           aria-label={trFmt("Close {v0}", { v0: title }, uiLang)}
         >
-          ×
+          ✕
         </button>
       </div>
       <div className="tool-dock-body">{children}</div>

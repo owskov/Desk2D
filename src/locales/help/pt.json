@@ -1512,6 +1512,27 @@
         "limpar"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Fechar esse painel (QuickCalc, Camadas, Propriedades); um comando em andamento continua",
+      "context": "Painéis",
+      "keywords": [
+        "fechar",
+        "painel",
+        "escape",
+        "quickcalc",
+        "camadas",
+        "propriedades"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Mostrar / ocultar Propriedades",
+      "context": "Painéis",
+      "keywords": [
+        "propriedades",
+        "painel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Confirmar entrada ou repetir último comando",
       "context": "Linha de comando",

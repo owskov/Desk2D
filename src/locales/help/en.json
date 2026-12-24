@@ -1471,6 +1471,27 @@
         "clear"
       ]
     },
+    "Esc (in a side panel)": {
+      "action": "Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going",
+      "context": "Panels",
+      "keywords": [
+        "close",
+        "panel",
+        "escape",
+        "quickcalc",
+        "layers",
+        "properties"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Show / Hide Properties",
+      "context": "Panels",
+      "keywords": [
+        "properties",
+        "panel",
+        "inspector"
+      ]
+    },
     "Enter / Space": {
       "action": "Confirm Input or Repeat Last Command",
       "context": "Command Line",
