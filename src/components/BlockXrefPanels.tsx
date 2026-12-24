@@ -104,8 +104,8 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     <div className="attr-values-editor" data-testid="attr-values-editor">
       {rows.map((r, idx) => (
         <div className="prop-row" key={r.tag}>
-          <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.tag}>
-            {r.tag}
+          <label htmlFor={`attv-${insert.id}-${idx}`} title={r.prompt || r.name}>
+            {r.name}
             {r.invisible ? ' (hidden)' : ''}
             {r.extra ? tr(" (no field in block)") : ''}
             {r.constant ? tr(" (constant)") : ''}

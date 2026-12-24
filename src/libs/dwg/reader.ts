@@ -67,7 +67,7 @@ import {
   LayoutConfig,
   LinetypeName,
   PaperViewport,
-  repeatedAttributeKey,
+  attributeKey,
   TextStyle,
   translateEntity,
 } from '@core/index';
@@ -930,9 +930,9 @@ function convertDwgEntity(
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
           if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
-          // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
-          let key = tag;
-          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+          // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+          let key = attributeKey(tag, 1);
+          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
           if (key !== tag) (attrTags ??= {})[key] = tag;
           attrs[key] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
