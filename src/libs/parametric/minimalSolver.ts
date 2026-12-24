@@ -29,6 +29,11 @@ export interface MinimalChangeAnchors {
   entityIds?: Iterable<string>;
   /** Single points that should stay put (e.g. the reference end of a length dimension). */
   points?: Iterable<{ entityId: string; index: number }>;
+  /**
+   * Straight edges whose length may change without that being held (a line id, or `<polyline id>:<segment start>`),
+   * e.g. the edges next to an arc whose radius changes.
+   */
+  freeLengths?: Iterable<string>;
 }
 
 export interface MinimalChangeResult {
@@ -433,7 +438,8 @@ export function solveMinimalChange(
     return f2 <= 1e-18 ? { vars, iter } : null;
   };
 
-  const keepRows = n <= MAX_KEEP_VARS ? lengthKeepingRows(rows, layout, participating, entityMap, colsOf, jacobianOf) : [];
+  const freeLengths = new Set(anchors?.freeLengths ?? []);
+  const keepRows = n <= MAX_KEEP_VARS ? lengthKeepingRows(rows, layout, participating, entityMap, colsOf, jacobianOf, freeLengths) : [];
   const useKeep = keepRows.length > 0 && rows.length + keepRows.length <= MAX_ROWS;
   const hasAnchors = Boolean(anchors?.entityIds || anchors?.points);
   let solvedVars: { vars: number[]; iter: number } | null = null;
@@ -465,6 +471,7 @@ function lengthKeepingRows(
   entityMap: Map<string, CadEntity>,
   colsOf: (r: Row) => number[],
   jacobianOf: (r: Row, cols: readonly number[], x: number[], base: readonly number[]) => Float64Array[] | null,
+  freeLengths: ReadonlySet<string> = new Set(),
 ): Row[] {
   const n = layout.values.length;
   const x = layout.values.slice();
@@ -512,10 +519,30 @@ function lengthKeepingRows(
   for (const id of participating) {
     const slot = layout.entityOffsets.get(id);
     const e = slot?.entity;
-    if (e && e.type === 'line') {
+    if (e && e.type === 'line' && !freeLengths.has(id)) {
       const o = slot!.start;
       const len = Math.hypot(x[o + 2] - x[o], x[o + 3] - x[o + 1]);
       if (len > 1e-9) candidates.push({ c: { id: `keep_l_${id}`, kind: 'distance', category: 'dimensional', entityIds: [id] } as ParametricConstraint, target: len });
+    }
+  }
+  // Straight polyline edges too, so an angle or radius on one edge does not stretch the edges next to it.
+  for (const id of participating) {
+    const slot = layout.entityOffsets.get(id);
+    const e = slot?.entity;
+    if (!e || e.type !== 'polyline') continue;
+    const o = slot!.start;
+    const count = e.vertices.length;
+    const segments = e.closed ? count : count - 1;
+    for (let k = 0; k < segments; k++) {
+      if (Math.abs(e.vertices[k].bulge ?? 0) > 1e-9 || freeLengths.has(`${id}:${k}`)) continue;
+      const m = (k + 1) % count;
+      const len = Math.hypot(x[o + 2 * m] - x[o + 2 * k], x[o + 2 * m + 1] - x[o + 2 * k + 1]);
+      if (len > 1e-9) {
+        candidates.push({
+          c: { id: `keep_l_${id}_${k}`, kind: 'distance', category: 'dimensional', entityIds: [id], pointIndices: [k, m] } as ParametricConstraint,
+          target: len,
+        });
+      }
     }
   }
   const out: Row[] = [];

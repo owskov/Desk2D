@@ -8303,6 +8303,20 @@ export const App: React.FC = () => {
           appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
           return tried.conflict ? { message: msg, blockers: tried.removableIds } : msg;
         }
+        if (tried) {
+          // The same solve as placing it, so ends that meet keep meeting (skitsemaal-hjoerne-01). One Undo step.
+          commitDocChange(
+            (d) => {
+              const res = d === doc ? tried : trySketchDimensionValue(d, dimId, expr, uiLang);
+              return res.status === 'failed' ? d : res.doc;
+            },
+            true,
+            { skipConstraintSolve: true },
+          );
+          appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`]);
+          setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+          return true;
+        }
         const num = Number(expr);
         const res = handleUpdateConstraint(link.id, {
           expression: expr,
