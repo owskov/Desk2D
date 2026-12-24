@@ -9013,13 +9013,13 @@
   "Preview feature: turn on Preview features in Settings to get its button.": "Voorvertoningsfunctie: zet voorvertoningsfuncties aan in Instellingen om de knop te krijgen.",
   "Only with Preview features: {name}. {where}": "Alleen met voorvertoningsfuncties: {name}. {where}",
   "On the {tab} tab, which you have hidden": "Op het tabblad {tab}, dat je hebt verborgen",
-  "When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Esc in the drawing folds it away (with Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off; View → Academy turns it on again.": "Wanneer u een opdracht start vanuit het lint of de opdrachtregel, toont een smalle kolom naast de tekening de korte video ervan (bijvoorbeeld de LINE-video bij LINE). Alleen de poster wordt getoond; YouTube opent in uw browser wanneer u op Afspelen klikt. Esc in de tekening klapt de kolom in (bij Altijd blijft hij open). ✕, of Esc in de kolom, sluit hem en zet Academy-modus uit; Beeld → Academy zet hem weer aan.",
+  "When you start a command from the Ribbon or the command line, a slim column beside the drawing shows its short guide video (for example the LINE video for LINE). Only the poster is shown; YouTube opens in your browser when you click Play. Esc in the drawing folds it away (with Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off; View → Academy turns it on again.": "Wanneer je een opdracht start vanuit het lint of de opdrachtregel, toont een smalle kolom naast de tekening de korte video ervan (bijvoorbeeld de LINE-video bij LINE). Alleen de poster wordt getoond; YouTube opent in je browser wanneer je op Afspelen klikt. Esc in de tekening klapt de kolom in (bij Altijd blijft hij open). ✕, of Esc in de kolom, sluit hem en zet Academy-modus uit; Beeld → Academy zet hem weer aan.",
   "Pop out by itself": "Vanzelf uitklappen",
   "Standard. Opens by itself when a command has a film, and folds to a slim strip when it has none.": "Standaard. Opent vanzelf als een opdracht een video heeft, en klapt in tot een smalle strook als die er geen heeft.",
   "Always": "Altijd",
   "The panel stays open.": "Het paneel blijft open.",
   "Manually": "Handmatig",
-  "The panel stays folded until you click the strip.": "Het paneel blijft ingeklapt tot u op de strook klikt.",
+  "The panel stays folded until you click the strip.": "Het paneel blijft ingeklapt tot je op de strook klikt.",
   "Show the panel:": "Paneel tonen:",
   "Panel width": "Paneelbreedte",
   "Drag to change the width. With the keyboard: ← wider, → narrower.": "Sleep om de breedte te wijzigen. Met het toetsenbord: ← breder, → smaller.",
@@ -9027,5 +9027,5 @@
   "Narrower panel": "Smaller paneel",
   "Wider panel": "Breder paneel",
   "Fold the panel (it opens again at the next command with a film)": "Paneel inklappen (het opent weer bij de volgende opdracht met een video)",
-  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Uw browser opende geen apart venster. Als er ook geen nieuw tabblad openging, staat de video op {v0}"
+  "Your browser did not open a separate window. If no new tab opened either, the film is at {v0}": "Je browser opende geen apart venster. Als er ook geen nieuw tabblad openging, staat de video op {v0}"
 }
