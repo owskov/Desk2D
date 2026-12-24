@@ -823,7 +823,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         // FINGERBOX: labels, summary, preview text, the red error and the amber warning must all reach 4.5:1.
-        await submitCli(page, 'FINGERBOX');
+        await submitCliAllowPreview(page, 'FINGERBOX');
         await page.waitForSelector('.modal-card .fbox-preview svg', { timeout: 4000 });
         await page.getByLabel(/^Finger width/).fill('2');
         await page.waitForSelector('.modal-card .fbox-warning', { timeout: 3000 });
