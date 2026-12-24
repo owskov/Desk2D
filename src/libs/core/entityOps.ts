@@ -1974,7 +1974,10 @@ export function computeDimensionGeometry(dim: DimensionEntity, doc: CadDocument,
 
   if (dim.dimType === 'radius' || dim.dimType === 'diameter' || dim.dimType === 'jogged') {
     const r = dist(dim.p1, dim.p2);
-    const ang = angleBetweenPoints(dim.p1, dim.textPos);
+    // Text at the center (as in many DXF diameters) gives no direction: use the stored rim point. Otherwise the
+    // round-off of a save decides the side, and the dimension flips to the opposite rim on the next save.
+    const centered = dist(dim.p1, dim.textPos) <= Math.max(r, 1) * 1e-6;
+    const ang = angleBetweenPoints(dim.p1, centered ? dim.p2 : dim.textPos);
     const rim1 = dim.dimType === 'jogged' ? dim.p2 : polarPoint(dim.p1, r, ang);
     const rim2 = polarPoint(dim.p1, r, ang + Math.PI);
     const val = dim.dimType === 'diameter' ? r * 2 : r;

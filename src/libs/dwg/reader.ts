@@ -2466,6 +2466,7 @@ export function dwgDatabaseToCadDocument(
     if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
+    const attDefHandles: number[] = [];
     const preconvertedAnon = upper.startsWith('*T') ? anonTableBlocks.get(upper) : undefined;
     const childEntities: CadEntity[] = preconvertedAnon ? [...preconvertedAnon] : [];
     for (const ce of blk.entities ?? []) {
@@ -2512,6 +2513,7 @@ export function dwgDatabaseToCadDocument(
           const attObl = Number(txtObj.obliqueAngle ?? ae.obliqueAngle);
           const attLayer = decodeDxfSymbolName(String(ae.layer ?? '').trim()) || undefined;
           const attColor = mapColor(ae.colorIndex, ae.color);
+          attDefHandles.push(parseInt(handleKey, 16));
           attDefs.push({
             tag,
             prompt: prompt || tag,
@@ -2533,6 +2535,13 @@ export function dwgDatabaseToCadDocument(
       if (!preconvertedAnon) {
         pushAll(childEntities, convertAndTrack(ce));
       }
+    }
+    // R13–R2000 blocks: LibreDWG's walk of the block's entity chain skips every ATTDEF but the last, so the others
+    // arrive afterwards and the order of the attribute definitions (the order of the prompts) changes on every DWG
+    // save. Put them back in the file's object order. R2004+ keeps an explicit owned-entity list that is already right.
+    if (attDefs.length > 1 && /^AC101[2-5]$/.test(verStr) && attDefHandles.every(Number.isFinite)) {
+      const order = attDefs.map((ad, i) => ({ ad, h: attDefHandles[i] })).sort((x, y) => x.h - y.h);
+      order.forEach(({ ad }, i) => { attDefs[i] = ad; });
     }
     if (childEntities.length === 0 && attDefs.length === 0 && upper.startsWith('*')) continue;
     if (decodedBlkName === '__proto__' || decodedBlkName === 'constructor' || decodedBlkName === 'prototype') continue;

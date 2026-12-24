@@ -466,10 +466,14 @@ function toUnicodeEscapes(s: string): string {
   });
 }
 
-/** Encode a single-line TEXT/ATTRIB/ATTDEF value (same escaping rules as the AC1004 writer). */
-function encodeText(s: string, preserveArcSymbol = false): string {
+/**
+ * Encode a single-line TEXT/ATTRIB/ATTDEF value (same escaping rules as the AC1004 writer). The arc symbol ⌒ is
+ * kept (as \U+2312) like every other character: replacing it with "ARC " changed the user's text, and the label of an
+ * exploded arc-length dimension, on the next DWG save without a word.
+ */
+function encodeText(s: string): string {
   return toUnicodeEscapes(
-    (preserveArcSymbol ? s : s.replace(/⌒/g, 'ARC '))
+    s
       .replace(/\\(?=[uUmM]\+[0-9A-Fa-f]{4})/g, '\\U+005C')
       .replace(/%(?=%)/g, '\\U+0025')
       .replace(/\^([IJM])/g, '\\U+005E$1'),
@@ -1376,9 +1380,8 @@ class R2000Builder {
     styleName?: string,
     widthFactor?: number,
     obliqueDeg?: number,
-    options?: { preserveArcSymbol: boolean },
   ): void {
-    const text = encodeText(raw ?? '', options?.preserveArcSymbol);
+    const text = encodeText(raw ?? '');
     if (!text.trim()) return;
     const st = this.styleDef(styleName);
     out.push({
@@ -1469,7 +1472,7 @@ class R2000Builder {
     for (const part of clip ? clipEntitiesToPolygon(parts, clip, this.doc) : parts) {
       if (part.type === 'text') {
         this.pushText(out, this.styOf(part), part.position, height, evaluateFieldText(part.text, this.doc, part),
-          part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg, { preserveArcSymbol: true });
+          part.rotation, part.align, part.styleName, part.widthFactor, part.obliqueDeg);
       } else if (part.type === 'hatch' && part.pattern === 'SOLID') {
         // Generated arrowheads and dots belong to the dimension. Only source
         // hatches should contribute a separate simplification notice.
