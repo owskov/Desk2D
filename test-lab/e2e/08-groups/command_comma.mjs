@@ -52,11 +52,11 @@ export default {
       await submitCli(page, 'CIRCLE');
       await submitCli(page, '100;100');
     };
-    // The drawing has unsaved changes, so the page asks before it unloads; accept that question for this reload only.
+    // The drawing has unsaved changes, so the page asks before it unloads; accept that question for this reload only
+    // (the harness answers native dialogs, as in app_updates).
     const reloadPage = async () => {
-      const leave = (d) => { if (d.type() === 'beforeunload') d.accept().catch(() => {}); };
-      page.on('dialog', leave);
-      try { await page.reload({ waitUntil: 'load' }); } finally { page.off('dialog', leave); }
+      guards.setNextNativeDialogDecision('accept');
+      try { await page.reload({ waitUntil: 'load' }); } finally { guards.setNextNativeDialogDecision(null); }
     };
     const openSettings = async () => {
       await page.locator('[data-testid="ribbon-settings"]').click();
