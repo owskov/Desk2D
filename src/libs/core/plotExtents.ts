@@ -141,6 +141,14 @@ export function nothingToPrintLine(cmd: 'PLOT' | 'PUBLISH' | 'EXPORTALLPDF' | 'E
   return historyLine('{cmd}: {guidance}', { cmd, guidance: historyPart(NOTHING_TO_PRINT) });
 }
 
+/** Export All as PDF picks drawings, not one sheet: the same reason and next step, worded for the selected drawings. */
+export function nothingToPrintInDrawingsText(lang: AppLanguage): string {
+  return trUi(
+    'Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.',
+    lang,
+  );
+}
+
 /** The button that leads to the fix. */
 export function openLayersLabel(lang: AppLanguage): string {
   return trUi('Open Layers', lang);

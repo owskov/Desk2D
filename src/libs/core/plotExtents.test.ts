@@ -228,7 +228,7 @@ describe('the new texts are shown in every UI language', () => {
   it('message, button, notices and the history line of PLOT, PUBLISH, EXPORTALLPDF and ETRANSMIT', async () => {
     const { SUPPORTED_APP_LANGUAGES, loadAppLanguage } = await import('@core/i18n');
     const { commandHistoryLine } = await import('@core/commandDisplay');
-    const { nothingToPrintLine, nothingToPrintText, openLayersLabel, sheetLeftOutText, noPackagePdfText } = await import('./plotExtents');
+    const { nothingToPrintLine, nothingToPrintInDrawingsText, nothingToPrintText, openLayersLabel, sheetLeftOutText, noPackagePdfText } = await import('./plotExtents');
     await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
     expect(SUPPORTED_APP_LANGUAGES).toHaveLength(13);
     for (const cmd of ['PLOT', 'PUBLISH', 'EXPORTALLPDF', 'ETRANSMIT'] as const) expect(nothingToPrintLine(cmd)).toBe(`${cmd}: ${nothingToPrintText('en')}`);
@@ -242,6 +242,10 @@ describe('the new texts are shown in every UI language', () => {
       expect(openLayersLabel(lang), lang).not.toBe(openLayersLabel('en'));
       expect(noPackagePdfText(lang), lang).not.toBe(noPackagePdfText('en'));
       expect(sheetLeftOutText('Part', lang), lang).toMatch(/^Part ?[:：]/);
+      // Export All as PDF names the selected drawings, not one sheet (User Test R2 F5).
+      expect(nothingToPrintInDrawingsText(lang), lang).not.toBe(nothingToPrintText(lang));
+      expect(nothingToPrintInDrawingsText(lang), lang).toContain('DEFPOINTS');
     }
+    expect(nothingToPrintInDrawingsText('en')).toMatch(/^Nothing in the selected drawings prints: /);
   });
 });

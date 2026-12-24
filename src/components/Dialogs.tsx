@@ -93,6 +93,7 @@ import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoContr
 import type { InteractiveConstraintPickSpec } from '@parametric/index';
 import { checkSheetFit, computeTiledPdfGrid, modelPlotExtents } from '@export/index';
 import { inspectNestExport, nestSheetsOnlyDoc } from '@cam/index';
+import { NestExportChoice } from './NestExportChoice';
 import { renderPlotPreview, type UxCanvasOverlay } from '@renderer/index';
 import { V3DialogName, V3Dialogs } from './V3Dialogs';
 import type { CompareSession } from './CompareResultsPanel';
@@ -206,7 +207,8 @@ interface DialogsProps {
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
-  onExportPdf: (layout: LayoutConfig) => void;
+  /** `nestChoice`: the Sheets only / Whole drawing answer given in the PDF dialog after 2D Nesting. */
+  onExportPdf: (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
   onSaveLayout: (layout: LayoutConfig) => void;
   onApplyRectArray: (rows: number, cols: number, rowSp: number, colSp: number) => void;
   onApplyPolarArray: (center: Point2D, count: number, fillDeg: number, rotateItems: boolean) => void;
@@ -947,7 +949,7 @@ const PlotModal: React.FC<{
   initialDraft?: PlotDraft;
   onClose: () => void;
   onSaveLayout: (l: LayoutConfig) => void;
-  onExportPdf: (l: LayoutConfig) => void;
+  onExportPdf: (l: LayoutConfig, nestChoice?: 'sheets' | 'whole') => void;
   onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
   /** Open Publish PDF (all sheets in one PDF). */
   onOpenPublish?: () => void;
@@ -1011,9 +1013,13 @@ const PlotModal: React.FC<{
   const [scaleText, setScaleText] = useState(() => initialDraft?.scaleText ?? String(cfg.scale));
   // Would a fixed scale push part of the drawing off the sheet or under the title block? Same extents and
   // model window as the PDF writer. The extents are scanned once per drawing, not per keystroke.
-  // After 2D Nesting the download writes the sheets only (the recommended and remembered answer), so the warning,
-  // the preview and the empty-sheet check measure those, not the originals beside them (User Test R1 F1).
-  const plotDoc = useMemo(() => (inspectNestExport(doc).ask ? nestSheetsOnlyDoc(doc) : doc), [doc]);
+  // After 2D Nesting the dialog shows the Sheets only / Whole drawing choice (Sheets only first, as in Publish PDF and
+  // Send as ZIP), and the warning, the preview and the empty-sheet check measure what that choice writes, not the
+  // originals beside the sheets (User Test R1 F1, R2 N1). Download writes it without asking again.
+  const nestInfo = useMemo(() => inspectNestExport(doc), [doc]);
+  const [nestSheetsOnly, setNestSheetsOnly] = useState(true);
+  const plotSheetsOnly = nestInfo.ask && nestSheetsOnly;
+  const plotDoc = useMemo(() => (plotSheetsOnly ? nestSheetsOnlyDoc(doc) : doc), [doc, plotSheetsOnly]);
   const plotExtents = useMemo(() => modelPlotExtents(plotDoc), [plotDoc]);
   const sheetFit = useMemo(
     () => checkSheetFit(plotDoc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
@@ -1090,6 +1096,11 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
+          {nestInfo.ask && (
+            <div className="span-2">
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="plot-nest" />
+            </div>
+          )}
           {printsNothing && (
             <div className="plot-precheck-chip plot-nothing-to-print span-2 has-issues" data-testid="plot-nothing-to-print" role="alert">
               <span>{'⚠ ' + nothingToPrintText(uiLang)}</span>
@@ -1419,7 +1430,7 @@ const PlotModal: React.FC<{
         </button>
         <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
           if (doc.layouts.length) onSaveLayout(cfg);
-          onExportPdf(cfg);
+          onExportPdf(cfg, nestInfo.ask ? (nestSheetsOnly ? 'sheets' : 'whole') : undefined);
           onClose();
         }}>
           {cfg.tiledPrint ? tr('Download Tiled PDF') : tr('Download Vector PDF')}

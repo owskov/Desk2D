@@ -4996,10 +4996,11 @@ export const App: React.FC = () => {
    * Export from the Ribbon, File menu, Plot, WBLOCK of the whole drawing and the typed DXFOUT/DWGOUT/SVGOUT. When the
    * drawing holds both the nested originals and their packed copies, ask: Sheets only (recommended) writes a separate
    * file of the packed parts; the drawing is unchanged. `run` returns false when nothing was written, or the file name.
-   * `cmd` names a typed command: without a question it still warns as before.
+   * `cmd` names a typed command: without a question it still warns as before. `preset` is the answer the user already
+   * gave in a dialog that shows the choice itself (Plot PDF): then nothing is asked.
    */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string, preset?: 'sheets' | 'whole') => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
@@ -5007,8 +5008,10 @@ export const App: React.FC = () => {
         await run();
         return;
       }
-      const choice = await chooseNestExport(tab.tabId, info);
+      const choice = preset ?? (await chooseNestExport(tab.tabId, info));
       if (choice === 'cancel') return;
+      // An answer given in the dialog counts like one given to the question (Batch then keeps Sheets only as well).
+      if (preset === 'sheets') nestExportAnswers.current.set(tab.tabId, { key: info.key, choice: preset });
       // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
       if (!live || live.doc.entities !== tab.doc.entities || live.beditSession) {
@@ -5075,7 +5078,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig) => void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets)),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -13015,6 +13019,14 @@ export const App: React.FC = () => {
         tabs={batchTabs}
         uiLang={uiLang}
         onClose={() => setDialog(null)}
+        onOpenLayers={(tabId) => {
+          const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+          if (idx >= 0) {
+            activeTabIdRef.current = tabId;
+            setActiveTabIdx(idx);
+          }
+          openLayersPanel();
+        }}
         onExport={handleBatchExport}
       />
       <CloseAllConfirmDialog

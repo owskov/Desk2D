@@ -29,7 +29,7 @@ function modelInk(text) {
 export default {
   id: 'plot_non_plotting_layers',
   title: 'PDF: objects on DEFPOINTS or Plot-off layers no longer push or shrink the drawing; a sheet where nothing prints says why and leads to Layers',
-  commands: ['PLOT', 'PUBLISH', 'LAYER'],
+  commands: ['PLOT', 'PUBLISH', 'LAYER', 'EXPORTALLPDF'],
   async run(ctx) {
     const { recordStep, getActiveDoc, clickRibbonTab, waitRaf } = ctx;
     const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
@@ -158,22 +158,55 @@ export default {
         shift(part('frame', 'DEFPOINTS', 300, 200), 4380, { id: 'frame', nestCopy: { run: 'n1', role: 'sheet' } }),
       ]);
 
-      await recordStep('After nesting, 1:1 on A3 measures the sheets that are printed, not the originals', 'Output › Plot PDF › A3, 1:1 › Download Vector PDF › Sheets only', 'Dialog → question → file', async () => {
+      await recordStep('After nesting, the PDF dialog shows the choice, and the warning and preview follow it; Download writes it', 'Output › Plot PDF › A3, 1:1 › Whole drawing / Sheets only › Download Vector PDF', 'Dialog → file', async () => {
         await clickCmd('PLOT');
         await scaleBox().fill('1:1');
         await waitRaf(page);
+        assert.equal(await page.getByTestId('plot-nest-sheets').isChecked(), true, 'The PDF dialog does not start on Sheets only');
         assert.equal(await page.getByTestId('plot-sheet-fit').count(), 0,
           `The nested originals still trigger the sheet warning: ${await page.getByTestId('plot-sheet-fit').innerText().catch(() => '')}`);
-        const pdf = await download(async () => {
-          await pdfButton().click();
-          await page.getByTestId('confirm-dialog-confirm').click();
-        });
+        // R2 N1: Whole drawing holds the original 4.4 m away: the warning must say so before the click.
+        await page.getByTestId('plot-nest-whole').check();
+        await waitRaf(page);
+        const fit = page.getByTestId('plot-sheet-fit');
+        await fit.waitFor({ state: 'visible', timeout: 3000 });
+        assert.match(await fit.innerText(), /needs 4,520 × 60 mm/, 'The warning does not measure the whole drawing');
+        await page.getByTestId('plot-nest-sheets').check();
+        await waitRaf(page);
+        assert.equal(await fit.count(), 0, 'The warning stays after going back to Sheets only');
+        const pdf = await download(() => pdfButton().click());
+        assert.equal(await page.getByTestId('confirm-dialog').count(), 0, 'The dialog already holds the answer, but it is asked again');
         const ink = modelInk(pdf.text);
+        assert.ok(/_sheets_/.test(pdf.name), `Sheets only file name: ${pdf.name}`);
         assert.ok(Math.abs(ink.width / PT_PER_MM - 120) < 0.5 && Math.abs(ink.height / PT_PER_MM - 60) < 0.5,
           `${pdf.name}: the packed part is ${(ink.width / PT_PER_MM).toFixed(1)} × ${(ink.height / PT_PER_MM).toFixed(1)} mm, not 120 × 60 mm at 1:1`);
         assert.ok(ink.minX >= ink.window.x && ink.maxX <= ink.window.x + ink.window.w, `${pdf.name}: the packed part is off the sheet`);
+        return `${pdf.name}: Sheets only first, no warning; Whole drawing warns 4,520 × 60 mm; Download writes the chosen sheets without a question`;
+      });
+
+      await recordStep('Export All as PDF: nothing prints in the selected drawing; the alert names the drawings and leads to its Layers', 'Output › All to PDF › only Frames only › Open Layers', 'Dialog → panel', async () => {
+        await page.locator('.doc-tab', { hasText: 'Frames only' }).first().click();
+        await waitRaf(page);
+        await clickCmd('EXPORTALLPDF');
+        const dlg = page.locator('.modal-card').filter({ has: page.getByTestId('batch-export-confirm-btn') });
+        await dlg.waitFor({ state: 'visible', timeout: 4000 });
+        for (const row of await dlg.locator('.batch-tab-row').all()) {
+          const box = row.locator('input[type="checkbox"]');
+          if (/Frames only/.test(await row.innerText())) await box.check();
+          else await box.uncheck();
+        }
+        const alert = page.getByTestId('batch-export-nothing-to-print');
+        await alert.waitFor({ state: 'visible', timeout: 3000 });
+        assert.match(await alert.innerText(), /^Nothing in the selected drawings prints: .*In Layers, turn on Plot/s, 'The alert names a sheet or lacks the next step');
+        assert.equal(await page.getByTestId('batch-export-confirm-btn').isDisabled(), true, 'An empty PDF can still be exported');
+        await page.getByTestId('batch-export-open-layers').click();
+        await page.getByTestId('layer-manager').waitFor({ state: 'visible', timeout: 4000 });
+        assert.equal(await dlg.count(), 0, 'Export All as PDF stays open over Layers');
+        assert.equal((await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeTabName)), 'Frames only', 'Layers opened for another drawing');
+        assert.ok(await page.getByTestId('layer-manager').locator('.layer-card', { hasText: 'PARTS' }).count() > 0, 'The PARTS layer is not in the Layers panel');
         assert.deepEqual(guards.telemetry.pageErrors, []);
-        return `${pdf.name}: no sheet warning; the packed part prints 120 × 60 mm inside the window`;
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return 'Alert names the selected drawings, Export disabled; Open Layers → the drawing\'s Layers with PARTS';
       });
     } finally {
       await context.close();

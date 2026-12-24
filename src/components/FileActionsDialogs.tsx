@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
   DefaultDrawingFormat,
-  nothingToPrintText,
+  nothingToPrintInDrawingsText,
+  openLayersLabel,
   PAPER_SIZES_MM,
   PaperSizeName,
 } from '@core/index';
@@ -740,6 +741,8 @@ export interface BatchExportDialogProps {
   tabs: ReadonlyArray<FileTabSummary & { source: BatchSource }>;
   uiLang?: AppLanguage;
   onClose: () => void;
+  /** Nothing in the selected drawings prints: go to that drawing and open Layers, where Plot is turned on. */
+  onOpenLayers?: (tabId: string) => void;
   onExport: (
     sources: BatchSource[],
     format: BatchExportFormat,
@@ -785,6 +788,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   tabs,
   uiLang = 'en',
   onClose,
+  onOpenLayers,
   onExport,
 }) => {
   const { tr } = useUiI18n();
@@ -1003,7 +1007,13 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
 
             {pdfPrintsNothing && (
               <div role="alert" className="file-action-notice warning" data-testid="batch-export-nothing-to-print">
-                {nothingToPrintText(uiLang)}
+                <div>{nothingToPrintInDrawingsText(uiLang)}</div>
+                {onOpenLayers && selectedTabs[0] && (
+                  <button type="button" className="mini-btn accent" data-testid="batch-export-open-layers" style={{ marginTop: 6 }}
+                    onClick={() => { onClose(); onOpenLayers(selectedTabs[0].tabId); }}>
+                    {openLayersLabel(uiLang)}
+                  </button>
+                )}
               </div>
             )}
             {(missing || failed) && (
