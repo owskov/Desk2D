@@ -35,6 +35,7 @@ import {
 import { FileMenuDropdown } from './FileActionsDialogs';
 import { useUiI18n } from './UiLanguageContext';
 import { requestSymbolLibraryCategory } from './SymbolLibraryPanel';
+import { getRibbonReveal, isRibbonInventoryMode, isRibbonInventoryNarrow, useRibbonReveal } from './ribbonReveal';
 
 export type RibbonTab = RibbonTabId;
 
@@ -247,7 +248,7 @@ const ToolBtn: React.FC<{
 /** True below 1400 px wide: the full Annotate tab no longer fits, so Wiring collapses to a slide-out. */
 function useNarrowRibbon(): boolean {
   const query = '(max-width: 1399px)';
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(query).matches);
+  const [narrow, setNarrow] = useState(() => isRibbonInventoryNarrow() ?? (typeof window !== 'undefined' && !!window.matchMedia?.(query).matches));
   const restoreFocus = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const mq = window.matchMedia?.(query);
@@ -279,6 +280,11 @@ const RibbonSlideOut: React.FC<{
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  // F1 Help »Show on the Ribbon« opens the slide-out that holds the button.
+  const reveal = useRibbonReveal();
+  useEffect(() => {
+    if (reveal?.slideout === testId && btnRef.current) setAnchor(btnRef.current.getBoundingClientRect());
+  }, [reveal?.seq, reveal?.slideout, testId]);
   useEffect(() => {
     if (!anchor) return;
     const onDown = (e: PointerEvent) => {
@@ -301,6 +307,13 @@ const RibbonSlideOut: React.FC<{
       window.removeEventListener('keydown', onKey, true);
     };
   }, [anchor]);
+  if (isRibbonInventoryMode()) {
+    return (
+      <div data-inventory-slideout={testId} data-inventory-title={title}>
+        {children}
+      </div>
+    );
+  }
   return (
     <>
       <button
@@ -423,7 +436,7 @@ const COMPILE_ENABLE_MCP = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK
 export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const { tr, localeRev } = useUiI18n();
   const da = props.uiLang === 'da';
-  const [tab, setTab] = useState<RibbonTab>('home');
+  const [tab, setTab] = useState<RibbonTab>(() => getRibbonReveal()?.tab ?? 'home');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [fileMenuAnchor, setFileMenuAnchor] = useState<DOMRect | null>(null);
   const fileMenuBtnRef = useRef<HTMLButtonElement>(null);
@@ -443,6 +456,16 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
   const visibleTabSet = useMemo(() => new Set<RibbonTab>(visibleTabs), [visibleTabs]);
   const hiddenAvailableCount = availableTabs.length - visibleTabs.length;
   const activeTab: RibbonTab = visibleTabs.includes(tab) ? tab : (visibleTabs[0] ?? 'home');
+  const reveal = useRibbonReveal();
+  useEffect(() => {
+    if (!reveal) return;
+    if (reveal.place === 'ribbon' && reveal.tab && visibleTabs.includes(reveal.tab)) setTab(reveal.tab);
+    if (reveal.place === 'file' && fileMenuBtnRef.current) {
+      setFileMenuAnchor(fileMenuBtnRef.current.getBoundingClientRect());
+      setFileMenuOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal?.seq]);
   useEffect(() => {
     if (!visibleTabs.includes(tab)) {
       setTab(visibleTabs[0] ?? 'home');
@@ -716,7 +739,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
           </RibbonHintButton>
           <button
             type="button"
-            data-testid="ribbon-open"
+            data-testid="ribbon-open" data-help-cmd="OPEN"
             className="qat-btn"
             onClick={(e) => {
               props.onOpenFile();

@@ -9,7 +9,7 @@ interface IconProps {
  * Custom crisp technical vector CAD icons (100% original, MIT-licensed, zero external icon deps).
  */
 export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
-  const s = { width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  const s = { 'data-icon': name, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   const accent = '#38bdf8';
   const hi = '#4ade80';
   const warn = '#fbbf24';

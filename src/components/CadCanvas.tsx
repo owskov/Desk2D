@@ -3310,33 +3310,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           style={{ left: Math.min(contextMenu.x, size.width - 190), top: Math.min(contextMenu.y, size.height - 240) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button type="button" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
+          <button type="button" data-help-cmd="REPEAT" onClick={() => { setContextMenu(null); onFinishOrRepeat(); }}>
             {__tr("Repeat Last Command")} <span>Enter</span>
           </button>
-          <button type="button" onClick={() => { setContextMenu(null); onZoomExtents(); }}>
+          <button type="button" data-help-cmd="ZE" onClick={() => { setContextMenu(null); onZoomExtents(); }}>
             {__tr("Zoom Extents")} <span>ZE</span>
           </button>
           <div className="ctx-sep" />
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('MOVE'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="MOVE" onClick={() => { setContextMenu(null); onRunCommand('MOVE'); }}>
             {__tr("Move")} <span>M</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('COPY'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="COPY" onClick={() => { setContextMenu(null); onRunCommand('COPY'); }}>
             {__tr("Copy")} <span>CO</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('ROTATE'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="ROTATE" onClick={() => { setContextMenu(null); onRunCommand('ROTATE'); }}>
             {__tr("Rotate")} <span>RO</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="MIRROR" onClick={() => { setContextMenu(null); onRunCommand('MIRROR'); }}>
             {__tr("Mirror")} <span>MI</span>
           </button>
           <div className="ctx-sep" />
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onCopyClip(); }}>
+          <button type="button" disabled={selectedIds.size === 0} data-help-cmd="COPYCLIP" onClick={() => { setContextMenu(null); onCopyClip(); }}>
             {__tr("Copy to Clipboard")} <span>Ctrl+C</span>
           </button>
-          <button type="button" onClick={() => { setContextMenu(null); onPasteClip(); }}>
+          <button type="button" data-help-cmd="PASTECLIP" onClick={() => { setContextMenu(null); onPasteClip(); }}>
             {__tr("Paste")} <span>Ctrl+V</span>
           </button>
-          <button type="button" className="danger" disabled={selectedIds.size === 0} onClick={() => { setContextMenu(null); onEraseSelected(); }}>
+          <button type="button" className="danger" disabled={selectedIds.size === 0} data-help-cmd="ERASE" onClick={() => { setContextMenu(null); onEraseSelected(); }}>
             {__tr("Erase Selected")} <span>Del</span>
           </button>
         </div>
