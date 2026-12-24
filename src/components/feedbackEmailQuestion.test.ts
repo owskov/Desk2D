@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import src from './FeedbackDialog.tsx?raw';
 import resultPromptSrc from './ResultFeedbackPrompt.tsx?raw';
 import { FEEDBACK_NO_EMAIL_KEYS, needsContactEmailQuestion } from './feedbackEmailQuestion';
-import { SUPPORTED_APP_LANGUAGES, tUi } from '../libs/core/i18n';
+import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '../libs/core/i18n';
 
 describe('Feedback dialog asks "Add your email?" before sending without one', () => {
+  beforeAll(async () => {
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map((lang) => loadAppLanguage(lang)));
+  });
+
   it('asks only when the contact field is empty', () => {
     expect(needsContactEmailQuestion('')).toBe(true);
     expect(needsContactEmailQuestion('   ')).toBe(true);

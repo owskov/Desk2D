@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Feedback: Send Bug Report or Send Feature Request with an empty email field now asks "Add your email?" first. Add email puts the cursor in the email field, and Send without email sends the report anonymously as before. Esc goes back to the form, and nothing you typed or attached is lost. An email that does not look valid is handled as before.
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
