@@ -108,7 +108,7 @@ describe('a new table goes on the current layer (gns-maal-tekst-02 a)', () => {
 
   it('on layer 0, or a current layer that is locked, frozen or off, it goes where the drawing keeps its text', () => {
     expect(tableLayerFor(layered('0'))).toBe('TEXT');
-    for (const patch of [{ locked: true }, { frozen: true }, { visible: false }]) {
+    for (const patch of [{ locked: true }, { frozen: true }, { visible: false }] as Record<string, boolean>[]) {
       expect(tableLayerFor(layered('L1', patch))).toBe('TEXT');
     }
   });
