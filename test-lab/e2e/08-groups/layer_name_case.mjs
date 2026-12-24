@@ -42,7 +42,8 @@ export default {
       await waitRaf(page);
     };
     const propsLayer = async () => {
-      const select = page.getByTestId('props-layer');
+      // The row label also finds the field in builds from before data-testid="props-layer" (red run before the fix).
+      const select = page.getByTestId('props-layer').or(page.locator('.prop-row:has(> label:text-is("Layer")) select')).first();
       if (!(await select.isVisible().catch(() => false))) {
         const rail = page.locator('[data-testid="props-edge-rail"] button');
         if (await rail.isVisible().catch(() => false)) await rail.click();

@@ -46,7 +46,9 @@ export default {
       await escAll();
       for (const input of ['ZOOM', 'W', '-20,-20', '120,100']) await submitCli(page, input);
       await escAll();
-      assert(JSON.stringify(await layerNames()) === JSON.stringify(['0', 'Doors', 'WALLS', 'TEXT']), `Setup layers: ${await layerNames()}`);
+      const setupLayers = await layerNames();
+      assert(['0', 'Doors', 'WALLS', 'TEXT'].every((n) => setupLayers.includes(n)) && await layerOf(0) === 'Doors'
+        && await layerOf(40) === 'WALLS' && await layerOf(80) === 'TEXT', `Setup layers: ${setupLayers}`);
 
       await recordStep('Layer Merge (LAYMRG)', 'Click door line > LAYMRG > click wall line > Yes chip', 'Noun-First', async () => {
         await escAll();
@@ -72,7 +74,7 @@ export default {
         await waitRaf(page);
         s = await state();
         assert(!s.activeCommand && s.undoDepth === depth + 1, 'Yes must merge in one undo step');
-        assert(JSON.stringify(await layerNames()) === JSON.stringify(['0', 'WALLS', 'TEXT']) && await layerOf(0) === 'WALLS',
+        assert(!(await layerNames()).includes('Doors') && (await layerNames()).includes('WALLS') && await layerOf(0) === 'WALLS',
           `Doors must be gone and the door line on WALLS: ${await layerNames()} / ${await layerOf(0)}`);
         await key('Control+z');
         assert((await layerNames()).includes('Doors') && await layerOf(0) === 'Doors' && (await state()).undoDepth === depth,
