@@ -5667,5 +5667,20 @@
   "option::Opening width…": "Szerokość otworu…",
   "option::Use outline area": "Użyj pola obrysu",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ten punkt leży w ścianie lub słupie (za wąski lub za mały na pomieszczenie) — kliknij wewnątrz pomieszczenia.",
-  "roomname::Room": "Pomieszczenie"
+  "roomname::Room": "Pomieszczenie",
+  "Export the sheets only?": "Eksportować tylko arkusze?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Rysunek zawiera zarówno oryginalne części, jak i ich rozmieszczone kopie na arkuszach. Z plikiem całego rysunku laser wytnie każdą część dwa razy.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Tylko arkusze zapisuje rozmieszczone części ({count}) bez oryginałów i ramek arkuszy. Rysunek nie zostanie zmieniony.",
+  "Sheets only (recommended)": "Tylko arkusze (zalecane)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Ostrzeżenie: plik zawiera zarówno oryginalne części, jak i ich rozmieszczone kopie, więc laser wytnie każdą część dwa razy. Aby uzyskać tylko arkusze, kliknij Eksportuj na wstążce i wybierz Tylko arkusze.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Zapisano cały rysunek z oryginałami i ich rozmieszczonymi kopiami. Do lasera wyeksportuj tylko arkusze.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting zakończony. Oryginały nadal są w rysunku. Do lasera wyeksportuj tylko arkusze.",
+  "Export sheets only (DXF)": "Eksportuj tylko arkusze (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Tylko arkusze: „{file}” zawiera rozmieszczone części ({count}) bez oryginałów i ramek arkuszy.",
+  "Sheets only (packed parts)": "Tylko arkusze (rozmieszczone części)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Rysunek zawiera oryginalne części i ich rozmieszczone kopie: „Wszystkie części” wytnie każdą część dwa razy.",
+  "Cut the sheets only": "Wytnij tylko arkusze",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oprócz rozmieszczonych części rysunek zawiera ramki i etykiety arkuszy. Z plikiem całego rysunku laser wytnie także je.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting zakończony. Do lasera wyeksportuj tylko arkusze, bez ramek i etykiet arkuszy.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze."
 }

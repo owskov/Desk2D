@@ -1132,7 +1132,7 @@ export function analyzeNestCandidates(
   for (const e of doc.entities) {
     if (!idSet.has(e.id)) continue;
     if (e.layer.toUpperCase() === 'DEFPOINTS') continue;
-    if (excludeNested && e.type === 'polyline' && e.nestedOutput) continue;
+    if (excludeNested && ((e.type === 'polyline' && e.nestedOutput) || e.nestCopy)) continue;
     if (!isEntityVisible(e, doc) || isEntityLocked(e, doc)) {
       skippedLockedOrHidden++;
       continue;

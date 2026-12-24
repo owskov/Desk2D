@@ -28,6 +28,7 @@ import {
   explodeEntity,
   isEntityVisible,
   makeBaseProps,
+  NestCopyTag,
   PolylineEntity,
   rotateEntity,
   sampleSplineEntity,
@@ -5057,6 +5058,9 @@ export function nestParts2D(
 
   // Emit exact CAD entities, sheet frames, optional labels, and structured summaries
   const base = makeBaseProps(doc);
+  // One tag per run: an export can tell the packed copies (and their originals) from the rest of the drawing.
+  const nestRun = createId();
+  const sheetTag: NestCopyTag = { run: nestRun, role: 'sheet' };
   const placements: NestedPartPlacement[] = [];
   const placedEntities: CadEntity[] = [];
   const frames: CadEntity[] = [];
@@ -5088,6 +5092,7 @@ export function nestParts2D(
       frames.push({
         ...base,
         id: createId(),
+        nestCopy: sheetTag,
         layer: 'DEFPOINTS',
         color: '#64748b',
         linetype: 'DASHED',
@@ -5107,6 +5112,7 @@ export function nestParts2D(
       const labelEnt: TextEntity = {
         ...base,
         id: createId(),
+        nestCopy: sheetTag,
         layer: 'DEFPOINTS',
         color: '#94a3b8',
         type: 'text',
@@ -5125,6 +5131,12 @@ export function nestParts2D(
       const shiftX = item.variant.normShiftX + item.x + ox;
       const shiftY = item.variant.normShiftY + item.y + oy;
       const emittedIds: string[] = [];
+      const partTag: NestCopyTag = {
+        run: nestRun,
+        role: 'part',
+        sourceIds: item.prepared.part.sourceEntityIds,
+        place: placements.length,
+      };
 
       for (const ent of item.prepared.part.outerEntities) {
         const transformed = transformEntityForPlacement(
@@ -5135,7 +5147,9 @@ export function nestParts2D(
           shiftY,
           options.outputLayer,
         );
-        const tagged = transformed.type === 'polyline' ? { ...transformed, nestedOutput: true } : transformed;
+        const tagged: CadEntity = transformed.type === 'polyline'
+          ? { ...transformed, nestedOutput: true, nestCopy: partTag }
+          : { ...transformed, nestCopy: partTag };
         placedEntities.push(tagged);
         emittedIds.push(tagged.id);
       }
@@ -5144,6 +5158,7 @@ export function nestParts2D(
       for (const ent of item.prepared.part.markingEntities ?? []) {
         const transformed = transformEntityForPlacement(ent, item.variant.rotCenter, item.variant.rad, shiftX, shiftY);
         if (transformed.type === 'polyline') transformed.nestedOutput = true;
+        transformed.nestCopy = partTag;
         placedEntities.push(transformed);
         emittedIds.push(transformed.id);
       }
@@ -5158,7 +5173,9 @@ export function nestParts2D(
             shiftY,
             options.outputLayer,
           );
-          const tagged = transformed.type === 'polyline' ? { ...transformed, nestedOutput: true } : transformed;
+          const tagged: CadEntity = transformed.type === 'polyline'
+            ? { ...transformed, nestedOutput: true, nestCopy: partTag }
+            : { ...transformed, nestCopy: partTag };
           placedEntities.push(tagged);
           emittedIds.push(tagged.id);
         }
