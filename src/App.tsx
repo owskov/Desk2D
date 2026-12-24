@@ -11632,7 +11632,8 @@ export const App: React.FC = () => {
               setUnsupportedOpens([]);
               setDrawingFailures([]);
               // The note that an earlier card was closed has done its job once this card is closed too (User Test R1).
-              setFileNotice(cur => (cur && cur === closedCardNotice.current ? null : cur));
+              const closedNote = closedCardNotice.current;
+              setFileNotice(cur => (cur && cur === closedNote ? null : cur));
               if (fromCard) cliInputRef.current?.focus({ preventScroll: true });
             }}
             openAnother={() => fileInputRef.current?.click()}
