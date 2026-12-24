@@ -3598,10 +3598,23 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
 // CJK text check before export: which texts would not be embedded?
 // ============================================================================
 
-/** Characters of `text` that textOp paints from a CJK CIDFont (same routing order as textOp). */
+/** CJK ideographs outside the Basic Multilingual Plane (Extension B and later, compatibility supplement). The PDF writer cannot paint them. */
+function isSupplementaryCjkIdeograph(ch: string): boolean {
+  const cp = ch.codePointAt(0) ?? 0;
+  return cp >= 0x20000 && cp <= 0x3ffff;
+}
+
+/**
+ * Characters of `text` that textOp paints from a CJK CIDFont (same routing order as textOp), plus supplementary-plane
+ * CJK ideographs, which no PDF font path can paint and therefore always count as missing.
+ */
 export function pdfCjkCharsOf(text: string): string[] {
   const out: string[] = [];
   for (const ch of text) {
+    if (ch.length === 2 && isSupplementaryCjkIdeograph(ch)) {
+      out.push(ch);
+      continue;
+    }
     if (ch.length !== 1 || winAnsiCodeOf(ch) !== null || LIGATURE_EXPANSIONS[ch] || PDF_SYMBOL_MAP[ch]) continue;
     if (decomposeAccentedGreek(ch) || getVectorStrokeGlyph(ch) || INDIC_SPLIT_VOWELS[ch.charCodeAt(0)]) continue;
     if (classifyCjkPdfFont(ch, '') !== null) out.push(ch);
@@ -3666,7 +3679,7 @@ export async function checkPdfCjkText(docs: readonly CadDocument[]): Promise<Pdf
     return { ok: false, fontUnavailable: true, texts: texts.map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text))) })) };
   }
   const affected = texts
-    .map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text).filter((ch) => font.glyphFor(ch.charCodeAt(0)) === 0))) }))
+    .map((text) => ({ text, missing: Array.from(new Set(pdfCjkCharsOf(text).filter((ch) => ch.length !== 1 || font.glyphFor(ch.charCodeAt(0)) === 0))) }))
     .filter((t) => t.missing.length > 0);
   return { ok: affected.length === 0, fontUnavailable: false, texts: affected };
 }

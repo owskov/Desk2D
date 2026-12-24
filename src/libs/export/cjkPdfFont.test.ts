@@ -206,6 +206,14 @@ describe('Embedded CJK font in Vector PDF (pdf-asiatisk-skrift-01)', () => {
     expect(embeddedText(pdf)).toBe('图面图面');
   });
 
+  it('reports CJK ideographs outside the Basic Multilingual Plane as missing', async () => {
+    const extB = '\u{2000B}'; // CJK Extension B: no PDF font path can paint it
+    const doc = textDoc([`Room ${extB} 1`, 'Room 图 2', 'Plain']);
+    const check = await checkPdfCjkText([doc]);
+    expect(check).toEqual({ ok: false, fontUnavailable: false, texts: [{ text: `Room ${extB} 1`, missing: [extB] }] });
+    expect(collectPdfCjkTexts([textDoc([`only ${extB}`])])).toEqual([`only ${extB}`]);
+  });
+
   it('finds CJK text in blocks, sheet titles and the drawing name, but not in layer names', () => {
     const doc = textDoc(['plain'], '图纸');
     doc.layers[0] = { ...doc.layers[0], name: '图层' };
