@@ -5261,54 +5261,156 @@ export function nestParts2D(
       // The row pass keeps each part's rotation and packs it in tidy rows, which is what fills a sheet with identical
       // rectangles or squares. The search pass interlocks irregular parts. Each quality runs every pass of the level
       // below plus its own, and the fullest result is kept, so High never places fewer parts than Balanced or Fast.
-      const rowPlacer =
-        (grav: NestGravity): FillPlacer =>
-        (cand, sheet) =>
-          tryPlaceFastFallback(cand, sheet, sheetW, sheetH, effSpacing, effMargin, grav);
-      const searchPlacer =
-        (grav: NestGravity, startQuality: NestQuality): FillPlacer =>
-        (cand, sheet, placedSoFar) =>
-          tryPlaceOnSheet(
-            cand,
-            sheet,
-            sheetW,
-            sheetH,
-            effSpacing,
-            effMargin,
-            grav,
-            allowPartInHole,
-            placedSoFar >= 24 ? 'fast' : startQuality,
-            fillDeadlineMs,
-            FILL_SEED_WINDOW,
+      const passesFor = (w: number, h: number): Array<{ grav: NestGravity; place: FillPlacer }> => {
+        const rowPlacer =
+          (grav: NestGravity): FillPlacer =>
+          (cand, sheet) =>
+            tryPlaceFastFallback(cand, sheet, w, h, effSpacing, effMargin, grav);
+        const searchPlacer =
+          (grav: NestGravity, startQuality: NestQuality): FillPlacer =>
+          (cand, sheet, placedSoFar) =>
+            tryPlaceOnSheet(
+              cand,
+              sheet,
+              w,
+              h,
+              effSpacing,
+              effMargin,
+              grav,
+              allowPartInHole,
+              placedSoFar >= 24 ? 'fast' : startQuality,
+              fillDeadlineMs,
+              FILL_SEED_WINDOW,
+            );
+        const altGravity: NestGravity = gravity === 'bottom-left' ? 'left-bottom' : 'bottom-left';
+        const passes: Array<{ grav: NestGravity; place: FillPlacer }> = [
+          { grav: gravity, place: rowPlacer(gravity) },
+          { grav: gravity, place: searchPlacer(gravity, 'fast') },
+        ];
+        if (quality !== 'fast') passes.push({ grav: gravity, place: searchPlacer(gravity, 'balanced') });
+        if (quality === 'high') {
+          passes.push(
+            { grav: altGravity, place: rowPlacer(altGravity) },
+            { grav: altGravity, place: searchPlacer(altGravity, 'balanced') },
           );
-      const altGravity: NestGravity = gravity === 'bottom-left' ? 'left-bottom' : 'bottom-left';
-      const fillPasses: Array<{ grav: NestGravity; place: FillPlacer }> = [
-        { grav: gravity, place: rowPlacer(gravity) },
-        { grav: gravity, place: searchPlacer(gravity, 'fast') },
-      ];
-      if (quality !== 'fast') fillPasses.push({ grav: gravity, place: searchPlacer(gravity, 'balanced') });
-      if (quality === 'high') {
-        fillPasses.push(
-          { grav: altGravity, place: rowPlacer(altGravity) },
-          { grav: altGravity, place: searchPlacer(altGravity, 'balanced') },
+        }
+        return passes;
+      };
+
+      // The same steel sheet gives the same count whether it is entered as 2500 × 1250 or 1250 × 2500: the passes
+      // also run on the sheet turned a quarter (parts already on it turned with it), and the result is turned back.
+      // Turning keeps every gap and margin. It needs a quarter-turned variant of every part, so a sheet with a part
+      // locked to 0° or 180° is only filled as entered.
+      const quarterTurn = (q: Point2D, dir: 1 | -1) => (dir === 1 ? pt(-q.y, q.x) : pt(q.y, -q.x));
+      const pointKey = (pts: readonly Point2D[], tol: number) =>
+        pts
+          .map((q) => `${Math.round(q.x / tol)},${Math.round(q.y / tol)}`)
+          .sort()
+          .join(';');
+      const turnedCache: Record<1 | -1, Map<RotVariant, RotVariant | null>> = { 1: new Map(), [-1]: new Map() };
+      // The part's own variant that equals `v` turned a quarter (outline and holes, normalised like every variant).
+      const turnedVariant = (prepared: PreparedPart, v: RotVariant, dir: 1 | -1): RotVariant | null => {
+        const cache = turnedCache[dir];
+        const hit = cache.get(v);
+        if (hit !== undefined) return hit;
+        let found: RotVariant | null = null;
+        if (v.localCircle && v.holeMetas.length === 0) {
+          found = v;
+        } else {
+          const tol = Math.max(1e-4, Math.max(v.w, v.h) * 1e-5);
+          const outer = v.outerMeta.pts.map((q) => quarterTurn(q, dir));
+          const box = bboxFromPoints(outer);
+          const norm = (pts: readonly Point2D[]) => pts.map((q) => pt(q.x - box.minX, q.y - box.minY));
+          const wantOuter = pointKey(norm(outer), tol);
+          const holesKey = (holes: readonly (readonly Point2D[])[]) => holes.map((h) => pointKey(h, tol)).sort().join('|');
+          const wantHoles = holesKey(v.holeMetas.map((hm) => norm(hm.pts.map((q) => quarterTurn(q, dir)))));
+          found =
+            prepared.variants.find(
+              (cand) =>
+                Math.abs(cand.w - v.h) <= tol &&
+                Math.abs(cand.h - v.w) <= tol &&
+                cand.holeMetas.length === v.holeMetas.length &&
+                pointKey(cand.outerMeta.pts, tol) === wantOuter &&
+                holesKey(cand.holeMetas.map((hm) => hm.pts)) === wantHoles,
+            ) ?? null;
+        }
+        cache.set(v, found);
+        return found;
+      };
+      // dir 1 maps a sheet of width w and height h onto one of width h and height w; dir -1 maps it back.
+      const turnSheet = (sheet: SheetPlan, w: number, h: number, dir: 1 | -1): SheetPlan | null => {
+        const items: PlacedItem[] = [];
+        let maxUsedX = effMargin;
+        let maxUsedY = effMargin;
+        for (const it of sheet.items) {
+          const v = turnedVariant(it.prepared, it.variant, dir);
+          if (!v) return null;
+          const x = dir === 1 ? h - it.y - it.variant.h : it.y;
+          const y = dir === 1 ? it.x : w - it.x - it.variant.w;
+          const placed = finalizePlacedItem(it.prepared, v, x, y, it.nestedInHole, it.hostItemIndex);
+          items.push(placed);
+          maxUsedX = Math.max(maxUsedX, x + v.w + v.edgePad);
+          maxUsedY = Math.max(maxUsedY, y + v.h + v.edgePad);
+        }
+        return { items, usedArea: sheet.usedArea, maxUsedX, maxUsedY, shape: sheet.shape };
+      };
+      const canTurnCandidates = () =>
+        fillCandidates.every((c) => c.variants.every((v) => turnedVariant(c, v, 1) && turnedVariant(c, v, -1)));
+      // A one-sheet job is laid out afresh on the turned sheet with the strategy that won, so the turned fill solves
+      // exactly the problem the same sheet entered the other way round would solve. Other sheets turn rigidly.
+      const freshTurnedStart = (): SheetPlan | null => {
+        if (finalPlan.sheets.length !== 1 || sheetShape) return null;
+        if (finalPlan.sheets[0].items.length === 0) {
+          return { items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin, shape: undefined };
+        }
+        const strat = strategies.find((st) => st.name === finalPlan.strategyName);
+        if (!strat) return null;
+        const res = runSingleOrderingStrategy(
+          strat.name,
+          strat.order,
+          sheetH,
+          sheetW,
+          effSpacing,
+          effMargin,
+          strat.grav,
+          allowPartInHole,
+          quality,
+          fillDeadlineMs,
         );
-      }
+        return res.sheets.length === 1 && res.unplaced.length === finalPlan.unplaced.length ? res.sheets[0] : null;
+      };
 
       // Fill every active sheet with remaining space (Sheet 1 on single-sheet jobs, plus any leftover space on later sheets)
       for (let si = 0; si < finalPlan.sheets.length && added < maxFillCopies; si++) {
         const original = finalPlan.sheets[si];
         const limit = maxFillCopies - added;
         let best: { sheet: SheetPlan; added: number; timedOut: boolean } | null = null;
-        // The fullest earlier pass per gravity, as sorted fill depths, for dropping a pass that falls far behind.
-        const rivals = new Map<NestGravity, { added: number; depths: number[] }>();
-        for (const { grav, place } of fillPasses) {
-          const trial = cloneSheet(original);
-          const rival = rivals.get(grav);
-          const pass = runFillPass(trial, limit, place, grav, rival?.depths);
-          if (!best || pass.added > best.added) best = { sheet: trial, added: pass.added, timedOut: pass.timedOut };
-          if (!rival || pass.added > rival.added) rivals.set(grav, { added: pass.added, depths: sortedDepths(trial, grav) });
-          // Nothing can beat a pass that used up the whole copy limit, and no later pass has time left.
-          if (pass.timedOut || best.added >= limit) break;
+        const turned =
+          !sheetShape && canTurnCandidates()
+            ? (si === 0 ? freshTurnedStart() : null) ?? turnSheet(original, sheetW, sheetH, 1)
+            : null;
+        const layouts: Array<{ start: SheetPlan; w: number; h: number; turned: boolean }> = [
+          { start: original, w: sheetW, h: sheetH, turned: false },
+        ];
+        if (turned) layouts.push({ start: turned, w: sheetH, h: sheetW, turned: true });
+        let outOfTime = false;
+        for (const layout of layouts) {
+          // The fullest earlier pass per gravity, as sorted fill depths, for dropping a pass that falls far behind.
+          const rivals = new Map<NestGravity, { added: number; depths: number[] }>();
+          for (const { grav, place } of passesFor(layout.w, layout.h)) {
+            const trial = cloneSheet(layout.start);
+            const rival = rivals.get(grav);
+            const pass = runFillPass(trial, limit, place, grav, rival?.depths);
+            if (!rival || pass.added > rival.added) rivals.set(grav, { added: pass.added, depths: sortedDepths(trial, grav) });
+            if (!best || pass.added > best.added) {
+              const back = layout.turned ? turnSheet(trial, layout.w, layout.h, -1) : trial;
+              if (back) best = { sheet: back, added: pass.added, timedOut: pass.timedOut };
+            }
+            // Nothing can beat a pass that used up the whole copy limit, and no later pass has time left.
+            if (pass.timedOut) outOfTime = true;
+            if (outOfTime || (best && best.added >= limit)) break;
+          }
+          if (outOfTime || (best && best.added >= limit)) break;
         }
         if (best) {
           finalPlan.totalUsedArea += best.sheet.usedArea - original.usedArea;

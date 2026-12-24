@@ -200,6 +200,26 @@ describe('Fill Sheet fills the whole sheet', () => {
     SLOW_TEST_MS,
   );
 
+  it.each([
+    ['50 × 30 tags', (d: CadDocument) => rect(d, 50, 30), 1607],
+    ['L-bracket 60 × 60 × 20', (d: CadDocument) => poly(d, [
+      { x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 60 }, { x: 0, y: 60 },
+    ]), 890],
+    ['triangle 50', (d: CadDocument) => poly(d, [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 0, y: 50 }]), 1250],
+  ])(
+    'puts the same number of %s on a sheet entered as 2500 × 1250 or as 1250 × 2500',
+    (_name, shape, atLeast) => {
+      const wide = nestOne(shape, studioFill('fast', 2500, 1250)).res;
+      const tall = nestOne(shape, studioFill('fast', 1250, 2500)).res;
+      // The same plate typed the other way round used to give 1575 instead of 1607 tags.
+      expect(wide.placedCount).toBe(tall.placedCount);
+      expect(wide.placedCount).toBeGreaterThanOrEqual(atLeast);
+      expect(auditSheet(wide, 2500, 1250, 5, 5)).toMatchObject({ parts: wide.placedCount, outside: 0, overlaps: 0, tooClose: 0 });
+      expect(auditSheet(tall, 1250, 2500, 5, 5)).toMatchObject({ parts: tall.placedCount, outside: 0, overlaps: 0, tooClose: 0 });
+    },
+    SLOW_TEST_MS,
+  );
+
   it('packs 10 × 10 squares in full rows instead of leaving gaps', () => {
     const { res } = nestOne((d) => rect(d, 10, 10), studioFill('balanced', 600, 400));
     // 39 × 26 squares at 15 mm pitch fit inside the 5 mm margin.
