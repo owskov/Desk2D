@@ -660,7 +660,7 @@
       "steps": [
         "Schakel op de Statusbalk onderaan over van Model naar een Lay-out-tabblad (bijv. Layout1 / Layout2) om je blad met kader en onderhoek te bekijken.",
         "Gebruik LAYOUT en MVIEW om papierformaat (A4–A0, ANSI/Arch), afdrukstand, schaal (1:1, 1:50, 1:100, Passend), monochrome plotstijl en meerdere geschaalde viewports in te stellen.",
-        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren.",
+        "Druk op Ctrl+P of voer PLOT uit om rechtstreeks vanuit de browser of desktop-app een haarscherpe, doorzoekbare vector-PDF te exporteren. Bij een vaste schaal waarschuwt het venster als de tekening buiten het blad of onder het titelblok zou vallen, en lost het met één klik op: blad draaien, groter blad of kleinere schaal. Elk genoemd punt van de controle vóór export opent de controle bij dat punt; ‹ Terug naar het PDF-venster keert terug met je keuzes bewaard.",
         "Gebruik PUBLISH om meerdere lay-outs samen te exporteren, of ETRANSMIT om DWG, DXF, F2D, rasteronderleggers en een manifest in één ZIP-archief te bundelen."
       ]
     },
@@ -764,7 +764,7 @@
         "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster schat op basis van de namen welke tekening ouder is (pas dit zo nodig aan). Rood = verwijderd, groen = toegevoegd, blauw = verplaatst, geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over).",
         "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt.",
         "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps.",
-        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan).",
+        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan). Geopend vanuit het PDF-venster noemt de controle het punt om na te kijken en biedt ‹ Terug naar het PDF-venster met je keuzes bewaard.",
         "Beeld › Revisielaag: een rode opmerkingenlaag boven op de tekening; de tekening zelf verandert nooit. Extra › Delen voor controle slaat een offline HTML-pagina op voor je klant; het door hen opgeslagen .json-bestand komt via Opmerkingen importeren terug als een nieuwe (inactieve) beoordelingslaag."
       ]
     },
@@ -1799,7 +1799,7 @@
     "dims": {
       "categoryLabel": "Lagen, blokken & annotatie",
       "title": "Een tekening van maatvoering voorzien",
-      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, koppel ze strak door met DIMCONTINUE en bemeten afgeronde hoeken met DIMRADIUS.",
+      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, keten ze netjes aan elkaar met DIMCONTINUE en geef afgeronde hoeken een maat met DIMRADIUS.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "maatvoering",
@@ -1920,7 +1920,7 @@
     "export": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Een tekening verzenden als DWG, DXF of SVG",
-      "summary": "Exporteer je voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
+      "summary": "Exporteer uw voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "exporteren",
@@ -2085,7 +2085,7 @@
     },
     "select": {
       "categoryLabel": "Tekenen & bewerken",
-      "title": "Vind en isoleer precies wat je nodig hebt",
+      "title": "Vind en isoleer precies wat u nodig hebt",
       "summary": "Kies alleen de gewenste objecten met QSELECT, verberg al het overige met ISOLATEOBJECTS en herstel de volledige tekening met UNISOLATEOBJECTS.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
@@ -2225,7 +2225,7 @@
     },
     "engrave": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "Onderdeelnummers uit bestandsnamen in batch graveren op DXF-onderdelen",
+      "title": "Onderdeelnamen uit bestandsnamen in batch graveren op DXF-onderdelen",
       "summary": "Verwijder order- en jaarvoorvoegsels uit DXF-bestandsnamen met trimregels, controleer de automatisch passend gemaakte enkellijnstekst met de voor/na-schuif op volledig scherm, pas de hoogte per onderdeel aan en exporteer elke DXF met een ENGRAVE-laag via ENGRAVETEXT.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
@@ -2323,7 +2323,7 @@
     "regions": {
       "categoryLabel": "Precisie & tekenen",
       "title": "2D-Booleans, SuperHatch & Overgang",
-      "summary": "Combineer vormen en snijd uitsparingen met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
+      "summary": "Combineer vormen en trek ze van elkaar af met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "regio's",
@@ -2343,7 +2343,7 @@
     "ailaser": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
-      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak lasergerede CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "ai",
@@ -2385,7 +2385,7 @@
     },
     "cam": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "CNC-hoekuitsparingen, kerf-offset, zaaglijst en G-code",
+      "title": "CNC-dogbones, kerf-offset, zaaglijst en G-code",
       "summary": "Voeg binnenhoek-uitsparingen toe met DOGBONE, geef contouren een kerf-offset met KERFCOMP, genereer een paneel-CUTLIST en exporteer 2D GRBL G-code met houdbruggen via GCODEOUT.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
@@ -2429,7 +2429,7 @@
     },
     "laserclean": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
+      "title": "DXF-bestanden van klanten opschonen voor lasersnijden (batch)",
       "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [

@@ -76,15 +76,15 @@ describe('bank-f-047 S5: the close button says close', () => {
 describe('bank-f-047 S1/S2/N3: closing the card on a new open is said, not silent', () => {
   it('names the single file and points to the command history', () => {
     expect(closedOpenNoticeText(['Plate-copy.f2d'], 'en'))
-      .toBe('Closed the notice about “Plate-copy.f2d”. It is still listed in the command history.');
+      .toBe('You opened more files, so the notice about “Plate-copy.f2d” was closed. It is still listed in the command history.');
     expect(closedOpenNoticeText(['a.step', 'b.plt', 'c.f2d'], 'en'))
-      .toBe('Closed the notice about 3 files that did not open. They are still listed in the command history.');
+      .toBe('You opened more files, so the notice about 3 files that did not open was closed. They are still listed in the command history.');
   });
 
   it.each(OTHER_LANGS)('is translated in %s', lang => {
     for (const names of [['Plate-copy.f2d'], ['a.step', 'b.plt']]) {
       const said = closedOpenNoticeText(names, lang);
-      expect(said, lang).not.toMatch(/Closed the notice|command history/);
+      expect(said, lang).not.toMatch(/Closed the notice|You opened more files|command history/);
       expect(said).toContain(names.length === 1 ? 'Plate-copy.f2d' : '2');
     }
   });
