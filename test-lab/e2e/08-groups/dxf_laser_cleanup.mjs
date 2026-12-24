@@ -529,6 +529,38 @@ export default {
         assert(/100 files/.test(s) && /6 to check/.test(s), `summary: ${s}`);
         assert(await page.getByRole('columnheader', { name: /Note/ }).isVisible(), 'free-text column is visible');
         await verifyList();
+        // The default list fits its pane at every width: no sideways scroll, and file, status and the
+        // row's ✕ stay in view. Category columns that do not fit are hidden behind a visible toggle.
+        const fit = await studio.evaluate((root) => {
+          const list = root.querySelector('.bfs-table-wrap');
+          const left = list.getBoundingClientRect().left;
+          const row = list.querySelector('tbody tr');
+          const inView = (el) => {
+            const r = el?.getBoundingClientRect();
+            return !!r && r.width > 0 && r.left >= left - 1 && r.right <= left + list.clientWidth + 1;
+          };
+          const toggle = root.querySelector('.laser-category-columns');
+          return {
+            scrollWidth: list.scrollWidth,
+            clientWidth: list.clientWidth,
+            file: inView(row.querySelector('.bfs-file')),
+            status: inView(row.querySelector('.bfs-status')),
+            remove: inView(row.querySelector('td:last-child .bfs-remove')),
+            categoriesHidden: getComputedStyle(root.querySelector('th[data-col="other"]')).display === 'none',
+            toggleVisible: !!toggle && toggle.getBoundingClientRect().width > 0,
+          };
+        });
+        assert(fit.scrollWidth <= fit.clientWidth + 1 && fit.file && fit.status && fit.remove,
+          `list fits its pane at ${width} px: ${JSON.stringify(fit)}`);
+        assert(!fit.categoriesHidden || fit.toggleVisible, `hidden category columns need the toggle: ${JSON.stringify(fit)}`);
+        await capture('batch100-default');
+        if (fit.categoriesHidden) {
+          const extraColumns = studio.getByRole('checkbox', { name: 'Show category columns' });
+          await extraColumns.check();
+          assert(await studio.locator('th[data-col="other"]').isVisible(), 'the toggle reveals the category columns');
+          await capture('batch100-categories');
+          await extraColumns.uncheck();
+        }
         if (width === 1280) {
           await studio.getByTestId('laser-batch-layers').locator('summary').click();
           const layout = await studio.evaluate((root) => {
