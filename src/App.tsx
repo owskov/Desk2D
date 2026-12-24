@@ -127,7 +127,6 @@ import {
   getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
-  findAndReplaceText,
   formatDrawingFileName,
   freezeNonDefaultTableHandles,
   getOrCreateInstanceId,
@@ -1733,6 +1732,7 @@ export const App: React.FC = () => {
     p2?: Point2D;
     onlyIfClipped?: boolean;
     onFrame?: (camera: CameraState) => void;
+    sheetMm?: boolean;
   } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
@@ -3472,7 +3472,7 @@ export const App: React.FC = () => {
   const handleZoomWindow = useCallback((
     p1: Point2D,
     p2: Point2D,
-    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void },
+    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void; sheetMm?: boolean },
   ) => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
@@ -7151,6 +7151,20 @@ export const App: React.FC = () => {
     'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
     uiLang,
   );
+  /** The Model/layout tabs and Find & Replace (a match on another sheet) switch space the same way. */
+  const switchSpace = (space: string) => {
+    if (currentTab.beditSession && space !== 'model') {
+      appendLogs([finishBlockBeforeLayout]);
+      return;
+    }
+    if (activeCommand?.name === 'MVIEW') {
+      appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
+    }
+    clearAllCommands();
+    // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
+    if (space !== doc.activeSpace) setSelectedIds(new Set());
+    commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+  };
   // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
   // Preview on and then start the command. History and notice stay in English and are translated when shown.
   const showPreviewGateNotice = useCallback(
@@ -7390,6 +7404,8 @@ export const App: React.FC = () => {
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+        // Find & Replace searches Model and every layout, and never changes a locked layer.
+        'FIND',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
         // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
@@ -9812,10 +9828,12 @@ export const App: React.FC = () => {
       const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
       // QuickCalc keeps its entries while closed, so one Esc in any of its fields closes it, as its ✕ promises.
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
+      // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
+      const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -9902,7 +9920,7 @@ export const App: React.FC = () => {
           cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
-        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
+        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock || inFindDock)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -11506,8 +11524,11 @@ export const App: React.FC = () => {
               setActiveCommand(st);
               appendLogs([st.prompt]);
             }}
+            onSwitchSpace={switchSpace}
+            blockEditor={Boolean(currentTab.beditSession)}
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
+              if (action === 'layers') openLayersPanel();
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
@@ -11832,19 +11853,7 @@ export const App: React.FC = () => {
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
-        onSwitchSpace={(space) => {
-          if (currentTab.beditSession && space !== 'model') {
-            appendLogs([finishBlockBeforeLayout]);
-            return;
-          }
-          if (activeCommand?.name === 'MVIEW') {
-            appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
-          }
-          clearAllCommands();
-          // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
-          if (space !== doc.activeSpace) setSelectedIds(new Set());
-          commitDocChange((d) => ({ ...d, activeSpace: space }), false);
-        }}
+        onSwitchSpace={switchSpace}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
@@ -12543,23 +12552,6 @@ export const App: React.FC = () => {
             noun: `table (${ent.rows}×${ent.cols})`,
             returnTo: { dialog: 'table', draftKey: 'TABLE' },
           });
-        }}
-        onFindReplace={(query, replacement, caseSensitive) => {
-          if (doc.activeTraceId) {
-            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to run Find & Replace.']);
-            return;
-          }
-          const { doc: nextDoc, matchCount } = findAndReplaceText(doc, query, replacement, caseSensitive);
-          if (matchCount > 0) {
-            commitDocChange(() => nextDoc, true, {
-              onOutcome: (applied, rejected) => {
-                if (applied && !rejected) recordUsageWorkflowDone('find');
-              },
-            });
-            appendLogs([`FIND: Replaced ${matchCount} ${matchCount === 1 ? 'occurrence' : 'occurrences'} of "${query}" with "${replacement}".`]);
-          } else {
-            appendLogs([`FIND: No matches found for "${query}".`]);
-          }
         }}
         onSaveView={(name) => {
           const nv: NamedView = {

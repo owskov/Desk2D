@@ -2448,53 +2448,6 @@ export function createCenterLineBetweenLines(
   };
 }
 
-/** AutoCAD FIND & REPLACE across TEXT, MTEXT, LEADER, DIMENSION overrides, and TABLE cells */
-export function findAndReplaceText(
-  doc: CadDocument,
-  query: string,
-  replacement: string,
-  caseSensitive = false,
-): { doc: CadDocument; matchCount: number } {
-  if (!query) return { doc, matchCount: 0 };
-  const esc = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const re = new RegExp(esc, caseSensitive ? 'g' : 'gi');
-  let matchCount = 0;
-
-  const replaceStr = (s: string): string => {
-    const matches = s.match(re);
-    if (!matches) return s;
-    matchCount += matches.length;
-    return s.replace(re, replacement);
-  };
-
-  const nextEntities = doc.entities.map((e) => {
-    if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader') {
-      const next = replaceStr(e.text);
-      return next === e.text ? e : { ...e, text: next };
-    }
-    if (e.type === 'dimension' && e.textOverride) {
-      const next = replaceStr(e.textOverride);
-      return next === e.textOverride ? e : { ...e, textOverride: next };
-    }
-    if (e.type === 'table') {
-      let changed = false;
-      const title = e.title ? replaceStr(e.title) : e.title;
-      if (title !== e.title) changed = true;
-      const cells = e.cells.map((row) =>
-        row.map((cell) => {
-          const nc = replaceStr(cell);
-          if (nc !== cell) changed = true;
-          return nc;
-        }),
-      );
-      return changed ? { ...e, title, cells } : e;
-    }
-    return e;
-  });
-
-  return { doc: { ...doc, entities: nextEntities }, matchCount };
-}
-
 export interface PowerTrimOptions {
   /** When true (e.g. Shift held during TRIM drag), extends crossed entities instead of trimming. */
   extendMode?: boolean;
