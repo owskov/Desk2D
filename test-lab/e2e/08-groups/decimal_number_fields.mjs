@@ -210,8 +210,10 @@ export default {
         });
         await recordStep('Block field', `Text height in ${lang}`, 'Comma and point typed (ATTDEF)', async () => {
           await submitCli(page, 'ATTDEF');
-          const height = page.locator('.modal-card input[placeholder="Auto (picked block)"]');
-          await height.waitFor({ state: 'visible', timeout: 3000 });
+          // The text height is the dialog's only number field (native before the fix, NumberInput after).
+          const height = page.locator('.modal-card').locator('input[type="number"], input[data-number-input]');
+          await height.first().waitFor({ state: 'visible', timeout: 3000 });
+          assert((await height.count()) === 1, `ATTDEF shows ${await height.count()} number fields`);
           for (const text of ['12.5', '12,5']) {
             await height.click();
             await page.keyboard.press('Control+a');
