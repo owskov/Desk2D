@@ -1059,7 +1059,7 @@
         "plan"
       ],
       "steps": [
-        "Laser-Heal is een Preview-functie: zet Settings → Show Preview / Experimental Features aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → AI → Laser, of typ LASERHEAL. Het actieplan verschijnt in AI → Laser Studio onder de bestandslijst.",
+        "Laser-Heal is een Preview-functie: zet Instellingen → Voorvertoning / Experimentele functies tonen aan. Open daarna Uitvoer → Laser-Heal (onder ‘DXF exporteren’) of Extra → AI → Laser, of typ LASERHEAL. Het actieplan verschijnt in AI → Laser Studio onder de bestandslijst.",
         "Lees het Laser-Heal-actieplan onder de bestandslijst. Stel de snedebreedte in (kerf, meestal 0,1–0,3 mm): elke regel krijgt daaruit een aanbevolen waarde. Elke regel toont hoeveel plekken hij vond, de aanbeveling en Uw waarde — vink een regel uit om hem over te slaan of typ uw eigen waarde. De tekening verandert nog niet.",
         "De voorinstelling zet ook de bijbehorende Laser-Heal-vinkjes; opening-, kromme- en brugwaarden bewerkt u in het plan.",
         "Klik op Plan op tekening toepassen om het actieve canvas in één ongedaan-makenstap (Ctrl+Z) te vervangen door schone CUT/SCORE/ENGRAVE-lagen — de weergave zoomt naar het resultaat. Een toegevoegd bestand wordt naast de bestaande tekening geplaatst; bij meerdere bestanden gaat de studio opzij zodat u het resultaat kunt controleren, en Terug haalt de batch terug. Of klik op Opslaan om lasergerede DXF R12, DXF R2000 of 1:1 mm SVG te exporteren (één bestand of batch-ZIP + CSV/JSON-rapport)."

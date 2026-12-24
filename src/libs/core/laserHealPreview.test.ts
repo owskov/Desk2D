@@ -7,6 +7,7 @@ import appSource from '../../App.tsx?raw';
 import dialogSource from '../../components/AiToLaserDialog.tsx?raw';
 import settingsSource from '../../components/Dialogs.tsx?raw';
 import { startCommand } from '../../engine/commandRunner';
+import { loadAppLanguage, type AppLanguage } from './i18n';
 import {
   COMMAND_CATALOG,
   createBlankDocument,
@@ -14,6 +15,7 @@ import {
   getFeatureSpec,
   getVisibleHelpArticles,
   hasVisibleRibbonLocation,
+  localizeCommandMeta,
   isCommandInPreview,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -114,5 +116,23 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
     expect(searchHelpContent('laser-heal', COMMAND_CATALOG, false).articles.some((a) => a.id === 'laser-heal')).toBe(false);
     expect(searchHelpContent('laser-heal', COMMAND_CATALOG, true).articles.some((a) => a.id === 'laser-heal')).toBe(true);
     expect(searchHelpContent('LASERHEAL', COMMAND_CATALOG, false).commands.some((c) => c.name === 'LASERHEAL')).toBe(false);
+  });
+  it('help names LASERHEAL and the Preview setting in the reader\'s language (bank-f-002-04, user test R1 B1/S1)', async () => {
+    const ui = import.meta.glob<Record<string, string>>('../../locales/ui/*.json', { eager: true, import: 'default' });
+    const help = import.meta.glob<unknown>('../../locales/help/*.json', { eager: true, import: 'default' });
+    const heal = COMMAND_CATALOG.find((c) => c.name === 'LASERHEAL')!;
+    const langs = Object.keys(ui).map((f) => f.replace(/^.*\/(\w+)\.json$/, '$1')).filter((l) => l !== 'en');
+    expect(langs.length).toBe(12);
+    for (const lang of langs) {
+      const cat = ui[`../../locales/ui/${lang}.json`];
+      await loadAppLanguage(lang as AppLanguage);
+      // The command description in F1 Help › Commands (LASERCLEAN next to it is translated too).
+      expect(localizeCommandMeta(heal, lang as AppLanguage).description, lang).not.toBe(heal.description);
+      // The Laser-Heal guide tells the reader to turn on Preview with the names the Settings dialog shows.
+      const text = JSON.stringify(help[`../../locales/help/${lang}.json`]);
+      const step = text.match(/"[^"]*LASERHEAL[^"]*"/g)?.find((t) => t.includes('Preview')) ?? '';
+      expect(step, lang).toContain(`${cat['Settings']} → ${cat['Show Preview / Experimental Features']}`);
+      expect(step, lang).not.toContain('Settings → Show Preview / Experimental Features');
+    }
   });
 });
