@@ -27,6 +27,7 @@ import {
   isDrillableDiameter,
   planKerfToolpaths,
   simulateGcodeToolpath,
+  inspectNestExport,
 } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 import {
@@ -69,7 +70,7 @@ export interface CamStudioDialogProps {
 const UNIT_TO_MM: Record<CadDocument['settings']['units'], number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 
 type CutterChoice = 'tool' | 'laser' | 'plasma' | 'custom';
-type ScopeMode = 'selection' | 'all';
+type ScopeMode = 'selection' | 'all' | 'sheets';
 
 interface StudioSettings {
   toolId: string;
@@ -308,22 +309,40 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
     }
     // A selected part always brings its holes along
     const withHoles = new Set(expandPartsWithHoles(doc, [...selParts]));
-    return { allParts, allOpen, kerfInfo, selParts: allParts.filter((id) => withHoles.has(id)), selOpen, addedHoles: withHoles.size - selParts.size };
+    // bank-f-054: after NEST the packed copies lie next to their originals; "All parts" would cut every part twice.
+    const nest = inspectNestExport(doc);
+    const packed = new Set(doc.entities.filter((e) => e.nestCopy?.role === 'part').map((e) => e.id));
+    return {
+      allParts,
+      allOpen,
+      kerfInfo,
+      selParts: allParts.filter((id) => withHoles.has(id)),
+      selOpen,
+      addedHoles: withHoles.size - selParts.size,
+      nest,
+      sheetParts: allParts.filter((id) => packed.has(id)),
+      sheetOpen: allOpen.filter((id) => packed.has(id)),
+    };
   }, [doc, selectedIds]);
 
-  // An explicit selection is the scope until the user deliberately switches to "All parts"
+  // An explicit selection is the scope until the user deliberately switches to "All parts". A drawing with both the
+  // nested originals and their packed copies starts on "Sheets only" (the copies), so nothing is cut twice.
   const hasSelection = selectedIds.size > 0;
-  const [scopeMode, setScopeMode] = useState<ScopeMode>(hasSelection ? 'selection' : 'all');
-  const effectiveMode: ScopeMode = scopeMode === 'selection' && hasSelection ? 'selection' : 'all';
-  const partIds = effectiveMode === 'selection' ? scopeData.selParts : scopeData.allParts;
-  const openIds = effectiveMode === 'selection' ? scopeData.selOpen : scopeData.allOpen;
+  const hasSheets = scopeData.nest.packedParts > 0;
+  const [scopeMode, setScopeMode] = useState<ScopeMode>(hasSelection ? 'selection' : scopeData.nest.doubled ? 'sheets' : 'all');
+  const effectiveMode: ScopeMode =
+    scopeMode === 'selection' && hasSelection ? 'selection' : scopeMode === 'sheets' && hasSheets ? 'sheets' : 'all';
+  const partIds =
+    effectiveMode === 'selection' ? scopeData.selParts : effectiveMode === 'sheets' ? scopeData.sheetParts : scopeData.allParts;
+  const openIds =
+    effectiveMode === 'selection' ? scopeData.selOpen : effectiveMode === 'sheets' ? scopeData.sheetOpen : scopeData.allOpen;
   // Selected open paths are cut on purpose; in "All parts" open paths need the explicit opt-in
   const cutOpen = effectiveMode === 'selection' || includeOpen;
   const depths = getContourDepths(doc);
   const holeCount = partIds.filter((id) => (depths.get(id) ?? 0) % 2 === 1).length;
   // A drawn sheet / stock border makes every part inside it a "hole" (cut smaller, no tabs): say so, 1-click fix
   const borders = useMemo(
-    () => findLikelySheetBorders(doc, effectiveMode === 'selection' ? partIds : undefined),
+    () => findLikelySheetBorders(doc, effectiveMode === 'all' ? undefined : partIds),
     [doc, effectiveMode, partIds],
   );
   const borderInfo = borders.map((id) => {
@@ -419,7 +438,8 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
       camDrill === 'none'
         ? []
         : doc.entities
-            .filter((e) => e.type === 'point' && isCamPartCandidate(doc, e) && (effectiveMode === 'all' || selectedIds.has(e.id)))
+            .filter((e) => e.type === 'point' && isCamPartCandidate(doc, e) &&
+              (effectiveMode === 'all' || (effectiveMode === 'sheets' ? e.nestCopy?.role === 'part' : selectedIds.has(e.id))))
             .map((e) => e.id),
     [doc, camDrill, effectiveMode, selectedIds],
   );
@@ -490,7 +510,9 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
           : [...new Set([...selectedIds, ...partIds])]
         : cmd === 'DOGBONE'
           ? [...partIds]
-          : [],
+          : effectiveMode === 'sheets'
+            ? [...partIds, ...openIds]
+            : [],
     );
   };
 
@@ -778,7 +800,23 @@ export const CamStudioDialog: React.FC<CamStudioDialogProps> = ({
                 <input type="radio" name="cam-scope" data-testid="cam-scope-all" checked={effectiveMode === 'all'} onChange={() => setScopeMode('all')} />
                 {tr('All parts in the drawing', 'Alle emner i tegningen')} ({scopeData.allParts.length})
               </label>
+              {hasSheets && (
+                <label className="check-inline" style={{ display: 'inline-flex', flexDirection: 'row', gap: 4, fontSize: 12, color: 'var(--text-main)' }}>
+                  <input type="radio" name="cam-scope" data-testid="cam-scope-sheets" checked={effectiveMode === 'sheets'} onChange={() => setScopeMode('sheets')} />
+                  {tr('Sheets only (packed parts)', 'Kun plader (pakkede dele)')} ({scopeData.sheetParts.length})
+                </label>
+              )}
             </div>
+            {effectiveMode === 'all' && scopeData.nest.doubled && (
+              <div data-testid="cam-nest-double-warning" style={{ color: 'var(--amber)' }}>
+                <strong>
+                  ⚠ {tr('The drawing holds both the original parts and their packed copies: "All parts" cuts every part twice.', 'Tegningen indeholder både de oprindelige dele og deres pakkede kopier: »Alle emner« skærer hver del to gange.')}
+                </strong>{' '}
+                <button type="button" className="mini-btn" data-testid="cam-nest-sheets-only" onClick={() => setScopeMode('sheets')}>
+                  {tr('Cut the sheets only', 'Skær kun pladerne')}
+                </button>
+              </div>
+            )}
             <div>
               {effectiveMode === 'selection' && partIds.length === 0 && openIds.length === 0 && pointIds.length === 0 && (
                 <>

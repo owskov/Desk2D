@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ScriptConsolePanel } from './ScriptConsolePanel';
 import { UiLanguageProvider } from './UiLanguageContext';
-import { createBlankDocument, type CadDocument, type Entity } from '@core/types';
+import { createBlankDocument, type CadDocument, type CadEntity } from '@core/types';
 import { SUPPORTED_APP_LANGUAGES, UI_TRANSLATIONS, loadAppLanguage, type AppLanguage } from '@core/i18n';
 
 // Academy Mode and AI script help texts with a value use trFmt() with {v0} placeholders, which trBiCatalog.test
@@ -57,7 +57,7 @@ describe('Script Console selection line', () => {
   function render(ui: AppLanguage, selected: number): string {
     const doc: CadDocument = createBlankDocument();
     const ids = ['a', 'b', 'c'].slice(0, selected);
-    const withEntities = { ...doc, entities: ids.map((id) => ({ id, type: 'point', layer: '0', x: 0, y: 0 }) as unknown as Entity) };
+    const withEntities = { ...doc, entities: ids.map((id) => ({ id, type: 'point', layer: '0', x: 0, y: 0 }) as unknown as CadEntity) };
     const panel = createElement(ScriptConsolePanel, {
       lang: 'scr',
       onLangChange: noop,
