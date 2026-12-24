@@ -62,6 +62,7 @@ import {
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
+import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -730,7 +731,15 @@ function decodeMifEscape(codepageNum: string, hex4: string): string {
   return Number.isFinite(n) ? String.fromCharCode(n) : '';
 }
 
-function parseLinetype(raw?: string): LinetypeName {
+/** The Desk2D linetype for a DXF name; a name it does not have is counted in `replaced` (dxf-besked-erstattet-01). */
+function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = false): LinetypeName {
+  const mapped = mapDxfLinetype(raw);
+  if (replaced && raw) noteLinetype(replaced, raw, mapped, onLayer);
+  return mapped;
+}
+
+/** The Desk2D linetype a DXF or DWG linetype name is read as (the DWG reader uses the same rule). */
+export function mapDxfLinetype(raw?: string): LinetypeName {
   if (!raw) return 'BYLAYER';
   const u = raw.toUpperCase();
   if (u === 'BYLAYER') return 'BYLAYER';
@@ -1233,6 +1242,8 @@ interface ParseEntityCtx {
   dimStyles?: Map<string, DimStyle>;
   defaultDimStyle?: Partial<DimStyle>;
   budget?: DxfExpansionBudget;
+  /** What reading replaced (linetypes, hatch patterns, solid fills), for the note on opening. */
+  replaced?: OpenReplacements;
 }
 
 function parseDxfXdataDstyle(pairs: DxfPair[]): { dimTxt?: number; dimScale?: number } {
@@ -1352,7 +1363,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       : absAci !== undefined && absAci >= 1 && absAci <= 255
         ? { colorAci: absAci }
         : {}),
-    linetype: parseLinetype(linetypeRaw),
+    linetype: parseLinetype(linetypeRaw, ctx?.replaced),
     lineweight,
     ltscale,
     visible,
@@ -1706,6 +1717,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'TRACE':
     case '3DFACE': {
       const fx = type === '3DFACE' ? (v: number) => v : ocsX;
+      noteSolidFill(ctx?.replaced, type);
       const p1 = { x: fx(num(10)), y: num(20) };
       const p2 = { x: fx(num(11)), y: num(21) };
       const p3 = { x: fx(num(12)), y: num(22) };
@@ -1799,6 +1811,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const patRaw = str(2, 'ANSI31').toUpperCase();
       const known = ['SOLID', 'ANSI31', 'ANSI32', 'ANSI37', 'CROSS', 'NET', 'DASH', 'DOTS', 'AR-BRICK', 'AR-CONC', 'HEX', 'ZIGZAG', 'GRASS'];
       const pattern = (known.includes(patRaw) ? patRaw : num(70, 0) === 1 ? 'SOLID' : 'ANSI31') as any;
+      noteHatchPattern(ctx?.replaced, patRaw, pattern);
       const scale = Math.max(1e-4, num(41, 1));
       const angle = num(52, 0);
 
@@ -2380,6 +2393,8 @@ interface EntitySeqOptions {
   entityCtx?: ParseEntityCtx;
   /** Shared document-wide expansion budget for MINSERT arrays and tables. */
   budget?: DxfExpansionBudget;
+  /** What reading replaced, for the note on opening (dxf-besked-erstattet-01). */
+  replaced?: OpenReplacements;
 }
 
 const IGNORED_AUX_ENTITY_TYPES = new Set([
@@ -2406,6 +2421,10 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
   const entities: CadEntity[] = [];
   const { paperOut, viewportsOut, skipped } = opts;
   const recordAuxiliaryHandle = (pair: DxfPair) => addAuxiliaryHandle(opts.auxiliaryHandles, pair);
+  // The same for every record of the sequence: built once, not per entity.
+  const effectiveCtx: ParseEntityCtx | undefined = opts.budget || opts.replaced
+    ? { ...(opts.entityCtx ?? {}), ...(opts.budget ? { budget: opts.budget } : {}), ...(opts.replaced ? { replaced: opts.replaced } : {}) }
+    : opts.entityCtx;
   let i = 0;
 
   while (i < pairs.length) {
@@ -2469,6 +2488,8 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
         }
       }
       if (vertices.length >= 2) {
+        // A polyface (70 & 64) or polygon mesh (70 & 16) is read as one polyline through its vertices.
+        if ((flags & 80) !== 0 && opts.replaced) opts.replaced.meshes++;
         const layer = decodeDxfSymbolName(polyPairs.find((p) => p.code === 8)?.value || '0') || '0';
         const aciStr = polyPairs.find((p) => p.code === 62)?.value;
         const aci = aciStr ? parseInt(aciStr, 10) : undefined;
@@ -2486,7 +2507,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           type: 'polyline',
           layer,
           color: parseColor(aci),
-          linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value),
+          linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
           lineweight: -1,
           ltscale: 1,
           visible: visFlag !== 1,
@@ -2578,9 +2599,6 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
     const isPaper = body.some((p) => p.code === 67 && parseInt(p.value, 10) === 1);
     if (isPaper) body.forEach(recordAuxiliaryHandle);
     const targetList = isPaper && paperOut ? paperOut : entities;
-    const effectiveCtx: ParseEntityCtx | undefined = opts.budget
-      ? { ...(opts.entityCtx ?? {}), budget: opts.budget }
-      : opts.entityCtx;
     const ent = parseEntityRecord({ type, pairs: body }, false, effectiveCtx);
     if (!ent) {
       if (!isPaper) body.forEach(recordAuxiliaryHandle);
@@ -2778,6 +2796,8 @@ export interface DxfParseStats {
   sourceLayerCount: number;
   skippedCount: number;
   skippedTypes: string[];
+  /** What reading replaced with something Desk2D has (linetypes, hatch patterns, solid fills, meshes). */
+  replaced: OpenReplacements;
   hasExplicitUnits: boolean;
   /** Raw `$INSUNITS` code (null = not present). */
   insunitsCode: number | null;
@@ -3018,6 +3038,7 @@ function* parseDxfCore(
   const blockRecordHandleToName = new Map<string, string>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
+  const replaced = emptyOpenReplacements();
   const docBudget = createDxfExpansionBudget();
 
   /** BLOCK being read; its body may arrive in several chunks when a very large block spans section parts. */
@@ -3054,7 +3075,7 @@ function* parseDxfCore(
       // Additional layouts store their paper entities in BLOCKS, including child records.
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const blkVps: RawDxfViewport[] = [];
-      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget });
+      const pEnts = parseEntitySequence(blkSlice, { viewportsOut: blkVps, budget: docBudget, replaced });
       if (pEnts.length > 0) {
         const prev = paperByBlockName.get(b.upper) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3069,7 +3090,7 @@ function* parseDxfCore(
       for (const pair of blkSlice) addAuxiliaryHandle(auxiliaryHandles, pair);
       const m = /^\*P(\d+)$/.exec(b.upper);
       const lIdx = m ? parseInt(m[1], 10) : 0;
-      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget });
+      const pEnts = parseEntitySequence(blkSlice, { budget: docBudget, replaced });
       if (pEnts.length > 0) {
         const prev = ac1004PaperByIdx.get(lIdx) ?? [];
         for (let k = 0; k < pEnts.length; k++) prev.push(pEnts[k]);
@@ -3079,7 +3100,7 @@ function* parseDxfCore(
       // Extract ATTDEF records inside the block definition into `attDefs`
       collectDxfBlockAttDefs(blkSlice, b.bx, b.by, b.attDefs);
       // Count unsupported objects inside blocks too: a re-written file would silently lose them.
-      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped });
+      const blkEntities = parseEntitySequence(blkSlice, { budget: docBudget, skipped, replaced });
       for (let k = 0; k < blkEntities.length; k++) b.entities.push(blkEntities[k]);
     }
   };
@@ -3311,7 +3332,7 @@ function* parseDxfCore(
               else if (p.code === 70) flags = parseInt(p.value, 10) || 0;
               else if (p.code === 290) plotFlag = parseInt(p.value, 10);
               else if (p.code === 6) {
-                const parsed = parseLinetype(p.value);
+                const parsed = parseLinetype(p.value, replaced, true);
                 lt = parsed === 'BYLAYER' ? 'CONTINUOUS' : parsed;
               } else if (p.code === 370) {
                 const w = parseInt(p.value, 10);
@@ -3526,6 +3547,7 @@ function* parseDxfCore(
           auxiliaryHandles,
           entityCtx,
           budget: docBudget,
+          replaced,
         });
         for (let k = 0; k < partEntities.length; k++) entities.push(partEntities[k]);
       } else if (secName === 'OBJECTS') {
@@ -3902,6 +3924,7 @@ function* parseDxfCore(
     sourceLayerCount: sourceLayerNames.size,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
+    replaced,
     hasExplicitUnits,
     insunitsCode: rawInsunits,
     unitsInferred,
