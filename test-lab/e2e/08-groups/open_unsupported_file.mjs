@@ -144,6 +144,8 @@ export default {
         await inOrder();
         await pick(page.getByTestId('ribbon-open'), [file('housing.step', STEP)]);
         await notice.getByRole('alert').filter({ hasText: 'housing.step' }).waitFor({ timeout: 5000 });
+        // User Test R2 N-02: the card of the new open takes the focus again, like the first one did.
+        assert(await notice.evaluate((el) => el === document.activeElement), 'The card that replaces an earlier one must take the focus');
         const second = await lines();
         assert(second.startsWith('Could not open “housing.step”') && !second.includes('Plate-copy.f2d'),
           `The second open must not be merged into the first card: ${second}`);
@@ -251,8 +253,13 @@ export default {
         await pick(page.getByTestId('ribbon-open'), [file('Rib.dxf', DXF, 'application/dxf')]);
         await page.locator('.doc-tab', { hasText: 'Rib.dxf' }).first().waitFor({ timeout: 8000 });
         await waitRaf(page); await waitRaf(page);
-        await pick(page.getByTestId('ribbon-open'), [file('housing.step', STEP)]);
-        await notice.waitFor({ timeout: 5000 });
+        // R2 N-01: six files fold the list; Show all makes the card taller and the canvas smaller once more.
+        await pick(page.getByTestId('ribbon-open'), [
+          file('housing.step', STEP), file('plan.ifc', STEP), file('plot.plt', PLT), file('notes.txt', 'bracket 120 x 60'),
+          file('Batch Export.zip', ZIP, 'application/zip'), file('Plate-copy.f2d', DAMAGED_F2D, 'application/json'),
+        ]);
+        await page.getByRole('alert').filter({ hasText: 'Plate-copy.f2d' }).first().waitFor({ timeout: 5000 });
+        await notice.getByTestId('file-open-show-all').click();
         await waitRaf(page); await waitRaf(page); await waitRaf(page);
         const again = await page.evaluate(() => {
           const t = window.__DESK2D_TEST__;
@@ -265,6 +272,31 @@ export default {
         const out2 = again.points.filter(([x, y]) => x < l2 - 1 || x > r2 + 1 || y < t2 - 1 || y > b2 + 1);
         assert(out2.length === 0, `A drawing shown whole must stay whole when a later open fails: ${JSON.stringify(again)}`);
         return `All 5 extreme points of Gusset.dxf and then Rib.dxf inside the canvas (${Math.round(b - top)} px, then ${Math.round(b2 - t2)} px) with the card shown`;
+      });
+
+      // R2 N-01 was seen at 1920x1080 in every language: the one-file card there must not crop a drawing either.
+      await recordStep('Open a drawing, then a failing file, at 1920x1080', 'Ribbon > Open (Web.dxf), then notes.txt', 'The whole drawing stays visible', async () => {
+        await notice.getByRole('button', { name: ORDER.de[2], exact: true }).click();
+        await notice.waitFor({ state: 'detached', timeout: 3000 });
+        await page.setViewportSize({ width: 1920, height: 1080 });
+        await waitRaf(page); await waitRaf(page);
+        await pick(page.getByTestId('ribbon-open'), [file('Web.dxf', DXF, 'application/dxf')]);
+        await page.locator('.doc-tab', { hasText: 'Web.dxf' }).first().waitFor({ timeout: 8000 });
+        await waitRaf(page); await waitRaf(page);
+        await pick(page.getByTestId('ribbon-open'), [file('notes.txt', 'bracket 120 x 60')]);
+        await notice.waitFor({ timeout: 5000 });
+        await waitRaf(page); await waitRaf(page); await waitRaf(page);
+        const wide = await page.evaluate(() => {
+          const t = window.__DESK2D_TEST__;
+          const r = document.querySelector('[data-testid="cad-scene-canvas"]').getBoundingClientRect();
+          const vp = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const at = (x, y) => { const p = t.worldToScreen(x, y, 0); return [vp.x + p.x, vp.y + p.y]; };
+          return { canvas: [r.left, r.top, r.right, r.bottom], points: [at(0, 0), at(100, 0), at(50, 60), at(30, 40), at(70, 40)] };
+        });
+        const [l3, t3, r3, b3] = wide.canvas;
+        const out3 = wide.points.filter(([x, y]) => x < l3 - 1 || x > r3 + 1 || y < t3 - 1 || y > b3 + 1);
+        assert(out3.length === 0, `At 1920x1080 a drawing shown whole must stay whole when a later open fails: ${JSON.stringify(wide)}`);
+        return `All 5 extreme points of Web.dxf inside the ${Math.round(b3 - t3)} px canvas at 1920x1080 with the card shown`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

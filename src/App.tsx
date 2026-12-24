@@ -1235,9 +1235,7 @@ export const App: React.FC = () => {
   const openProblemsRef = useRef<string[]>([]);
   openProblemsRef.current = [...drawingFailures, ...unsupportedOpens].map(f => f.name);
   const startNewOpenRef = useRef<() => void>(() => {});
-  // Tabs whose view is kept when the file card appears: those open before the latest open began, except the drawing
-  // that was shown whole then. A drawing not in the set is fitted again if the card would hide part of it.
-  const openBatchTabs = useRef<Set<string> | null>(null);
+  const [openBatch, setOpenBatch] = useState(0);
   const fileCardShown = drawingFailures.length + unsupportedOpens.length > 0;
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
@@ -3359,26 +3357,6 @@ export const App: React.FC = () => {
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
-  const drawingFullyVisible = (d: CadDocument) => {
-    const bb = documentBBox(d), visible = getVisibleWorldBBox(d);
-    return !isBBoxValid(bb) || !visible ||
-      (bb.minX >= visible.minX && bb.maxX <= visible.maxX && bb.minY >= visible.minY && bb.maxY <= visible.maxY);
-  };
-  // The file card takes room under the drawing. A drawing shown whole (just opened, or whole before this open) would
-  // lose its lower part behind it (User Test bank-f-047-01 R1 F-02), so it is fitted again to the smaller canvas, once
-  // and only when it no longer fits. A view the user had zoomed into is kept.
-  useEffect(() => {
-    if (!fileCardShown) return;
-    const tabId = currentTab.tabId;
-    const frame = requestAnimationFrame(() => {
-      const tab = tabsRef.current.find(t => t.tabId === tabId);
-      if (!tab || !openBatchTabs.current || openBatchTabs.current.has(tabId) || tab.doc.activeSpace !== 'model') return;
-      openBatchTabs.current.add(tabId); // once per drawing, so a view the user changes later is kept
-      if (isBBoxValid(documentBBox(tab.doc)) && !drawingFullyVisible(tab.doc)) handleZoomExtents();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [fileCardShown, currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- when the card appears or the new tab becomes active
-
   const handleZoomWindow = useCallback((
     p1: Point2D,
     p2: Point2D,
@@ -5388,13 +5366,10 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
-    // Views to keep when the card appears: every open tab, except the active drawing if it was shown whole.
-    openBatchTabs.current = new Set(tabsRef.current.map(t => t.tabId));
-    const active = tabsRef.current.find(t => t.tabId === currentTab.tabId);
-    if (active && drawingFullyVisible(active.doc)) openBatchTabs.current.delete(active.tabId);
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
+    setOpenBatch(n => n + 1); // a new card, not the old one rewritten (it takes the focus again, R2 N-02)
     setUnsupportedOpens([]);
     setDrawingFailures([]);
     const said = closedOpenNoticeText(names, uiLang);
@@ -10516,6 +10491,7 @@ export const App: React.FC = () => {
           activeCommand={activeCommand}
           theme={theme}
           modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState)}
+          keepDrawingWhole={fileCardShown}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
@@ -11219,7 +11195,7 @@ export const App: React.FC = () => {
           };
           // One card for every file that did not open (F-040, bank-f-047). Behind a dialog it is only hidden, so it
           // comes back as the user left it (N4). Open another file… leaves the card until files are chosen.
-          return <FileOpenNotice refused={unsupportedOpens} failures={drawingFailures} lang={uiLang} hidden={!!dialog}
+          return <FileOpenNotice key={openBatch} refused={unsupportedOpens} failures={drawingFailures} lang={uiLang} hidden={!!dialog}
             close={() => {
               // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
               const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
