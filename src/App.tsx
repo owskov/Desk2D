@@ -462,7 +462,7 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft, type PlotDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -1366,6 +1366,8 @@ export const App: React.FC = () => {
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
+  const [plotReturnDraft, setPlotReturnDraft] = useState<PlotDraft | null>(null);
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -11183,6 +11185,10 @@ export const App: React.FC = () => {
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
               if (action === 'dxf') handleExportDxf();
+              if (action === 'plot') {
+                closeToolPanel();
+                openModal('plot', 'return');
+              }
             }}
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
@@ -11995,7 +12001,11 @@ export const App: React.FC = () => {
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
-        onOpenPreExportCheck={() => openToolPanel('preflight')}
+        plotDraft={plotReturnDraft}
+        onOpenPreExportCheck={(focusKey, draft) => {
+          setPlotReturnDraft(draft ?? null);
+          openToolPanel('preflight', draft ? `plot:${focusKey ?? ''}` : undefined);
+        }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
         onOpenCreateBlock={() => runCommandByName('BLOCK')}

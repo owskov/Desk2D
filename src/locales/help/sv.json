@@ -635,7 +635,7 @@
       "steps": [
         "Växla från Modell till en layoutflik (t.ex. Layout1 / Layout2) i statusfältet längst ned för att förhandsgranska bladet med ramar och ritningshuvud.",
         "Använd LAYOUT och MVIEW för att ställa in pappersformat (A4–A0, ANSI/Arch), orientering, skala (1:1, 1:50, 1:100, Anpassa), monokrom plottstil och flera skalade vyfönster.",
-        "Tryck på Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF direkt från webbläsaren eller skrivbordsappen.",
+        "Tryck på Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF direkt från webbläsaren eller skrivbordsappen. Vid fast skala varnar dialogen när ritningen skulle hamna utanför arket eller under namnrutan och rättar det med ett klick: vänd arket, större ark eller mindre skala. Varje punkt från kontroll före export som den nämner öppnar kontrollen på just den punkten; ‹ Tillbaka till PDF-dialogen går tillbaka med dina val kvar.",
         "Använd PUBLISH för att exportera flera layouter samtidigt, eller ETRANSMIT för att paketera DWG, DXF, F2D, rasterunderlag och innehållsförteckning i ett ZIP-arkiv."
       ]
     },
@@ -735,7 +735,7 @@
         "Verktyg › DWG-jämförelse: öppna båda revisionerna och klicka på Jämför; dialogen gissar utifrån filnamnen vilken ritning som är äldre (ändra vid behov). Röd = borttagen, grön = tillagd, blå = flyttad, räknat från den äldre till den nyare ritningen. Resultatkortet ligger kvar bredvid ritningen med filter, Exportera CSV och ”Kopiera tillagda objekt” (hoppar över dubbletter och nolllängdslinjer).",
         "Verktyg › Räkna: räknar hela ritningen eller din markering, varnar för block staplade ovanpå varandra (”Markera de extra kopiorna” och tryck sedan Delete) och placerar en räknetabell där du klickar.",
         "Verktyg › Stycklista (BOM): en rad per block med Antal och en kolumn per attribut (t.ex. artikelnummer). Välj rader, blocktyper och kolumner, ladda sedan ned CSV (använd ”;” för svensk/europeisk Excel) eller placera tabellen på ritytan med spökförhandsvisning och objektfångst.",
-        "Verktyg › Kontroll före export → Rensa och förbered förhandsgranskar reparationer, överlappande linjer och valfri sammanfogning på samma lager (0,001 mm). Verkställ en gång, ångra med Ctrl+Z. Granska kvarstående avvikelser före DXF-export. Kontrollen listar ritningsfel, nolllängdsobjekt, höjdvärden (Z), lösa linjeändar, överlappande måttsättningar och staplade kopior — varje punkt har ”Markera och zooma” samt en åtgärd. Granska och laga frågar alltid innan något raderas (Ctrl+Z ångrar).",
+        "Verktyg › Kontroll före export → Rensa och förbered förhandsgranskar reparationer, överlappande linjer och valfri sammanfogning på samma lager (0,001 mm). Verkställ en gång, ångra med Ctrl+Z. Granska kvarstående avvikelser före DXF-export. Kontrollen listar ritningsfel, nolllängdsobjekt, höjdvärden (Z), lösa linjeändar, överlappande måttsättningar och staplade kopior — varje punkt har ”Markera och zooma” samt en åtgärd. Granska och laga frågar alltid innan något raderas (Ctrl+Z ångrar). Öppnad från PDF-dialogen nämner kontrollen punkten som ska ses över och erbjuder ‹ Tillbaka till PDF-dialogen med dina val kvar.",
         "Visa › Granskningsspår: ett rött kommentarslager ovanpå ritningen; själva ritningen ändras aldrig. Verktyg › Dela för granskning sparar en fristående HTML-sida åt din kund; deras sparade .json tas tillbaka med Importera markeringar som ett nytt (inaktivt) granskningslager."
       ]
     },

@@ -10339,6 +10339,8 @@ body {
 .preflight-list li { border: 1px solid var(--border); border-radius: 4px; padding: 6px 8px; }
 .preflight-confirm-list { max-height: 160px; overflow-y: auto; margin: 2px 0 6px; padding-left: 18px; }
 .preflight-list li.has-issue { border-color: #f59e0b; }
+.preflight-list li.is-focused { outline: 2px solid var(--accent); outline-offset: -1px; }
+.preflight-from-plot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
 .preflight-head { display: flex; align-items: center; gap: 8px; }
 .preflight-badge { min-width: 22px; text-align: center; border-radius: 10px; padding: 1px 6px; font-weight: 600; background: var(--bg-panel-alt); }
 .preflight-list li.has-issue .preflight-badge { background: #f59e0b; color: #1b1f24; }
@@ -11258,6 +11260,26 @@ div.ribbon-smart-wide {
 
 .plot-precheck-chip.plot-dim-legibility > button {
   flex: 0 0 auto;
+}
+
+/* The chip names every item and the sheet warning offers its fixes: wrap rather than squeeze. */
+.plot-precheck-chip:has(.plot-precheck-items),
+.plot-precheck-chip.plot-sheet-fit {
+  flex-wrap: wrap;
+}
+
+.plot-precheck-items,
+.plot-sheet-fit-fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plot-precheck-chip.plot-sheet-fit > span:first-child {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .plot-dim-fixed {

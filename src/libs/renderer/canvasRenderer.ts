@@ -28,7 +28,10 @@ import {
   CompiledInsert,
   computeDimensionArrowheads,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionJogLine,
   dimensionStrokeSegments,
+  openJogGap,
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
@@ -2637,11 +2640,13 @@ function drawEntity(
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc, true);
+      // One geometry for the screen, the plot preview, PDF and SVG (dimensionDisplay.ts).
+      const g = dimensionDisplayGeometry(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       const arr = ds.arrowSize * sc;
       const hasBreaks = !!entity.breaks?.length;
+      const jogLine = dimensionJogLine(entity, g, doc);
 
       if (!dc.selected) ctx.setLineDash([]);
       ctx.lineWidth = Math.max(1, strokeWidth * 0.9);
@@ -2718,7 +2723,7 @@ function drawEntity(
         // Draw only surviving stroke pieces. Background overpainting would also erase
         // the geometry crossing the dimension and make exports disagree with canvas.
         ctx.beginPath();
-        for (const [start, end] of dimensionStrokeSegments(entity, g, doc)) {
+        for (const [start, end] of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) {
           const a = toScreen(start);
           const b = toScreen(end);
           ctx.moveTo(a.x, a.y);
@@ -2735,11 +2740,13 @@ function drawEntity(
         if (labelArc) ctx.restore();
         drawResolvedTicks();
       } else if (!(entity.dimType === 'jogged' && entity.jogPoint)) {
-        const a = toScreen(g.dimLineStart);
-        const b = toScreen(g.dimLineEnd);
         ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
+        for (const [start, end] of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) {
+          const a = toScreen(start);
+          const b = toScreen(end);
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+        }
         ctx.stroke();
         drawResolvedTicks();
       }

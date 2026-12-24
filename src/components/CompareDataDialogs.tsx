@@ -802,8 +802,17 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     });
   };
   const cats = useMemo(() => getPreExportCheck(doc), [doc]);
+  // Opened from the PDF dialog (tab `plot:<item>`): name the item, show it first and offer the way back.
+  const fromPlot = initialTab?.startsWith('plot:') ? initialTab.slice(5) : null;
+  const plotItem = fromPlot ? cats.find((c) => c.key === fromPlot) : undefined;
+  const plotItemRef = useRef<HTMLLIElement | null>(null);
   const [confirmAudit, setConfirmAudit] = useState(initialTab === 'audit');
-  const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : null);
+  const [activeCatKey, setActiveCatKey] = useState<string | null>(initialTab === 'audit' ? 'audit' : fromPlot || null);
+  useEffect(() => {
+    if (!fromPlot) return;
+    setActiveCatKey(fromPlot);
+    plotItemRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [fromPlot]);
   const [stepIdx, setStepIdx] = useState(0);
   const traceActive = Boolean(doc.activeTraceId);
   // One plan for both the confirmation text and the repair: exactly the listed objects are deleted.
@@ -931,6 +940,24 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
         </div>
       )}
       <div className={modeless ? 'tool-dock-inner preflight-body' : 'modal-body preflight-body'}>
+        {fromPlot !== null && onRunHostAction && (
+          <div className="preflight-from-plot warning-box" data-testid="preflight-from-plot" role="status">
+            <span>
+              {plotItem
+                ? trFmt('From the PDF dialog: {item} ({count})', { item: tr(plotItem.title), count: plotItem.count }, uiLang)
+                : tr('From the PDF dialog')}
+            </span>
+            <button
+              type="button"
+              className="mini-btn accent"
+              data-testid="preflight-back-to-plot"
+              title={tr('Your paper, scale and title block choices are kept.')}
+              onClick={() => onRunHostAction('plot')}
+            >
+              {tr('‹ Back to PDF dialog')}
+            </button>
+          </div>
+        )}
         <p className="prop-hint" data-testid="preflight-summary">
           {problems.length === 0
             ? (proposal?.changed
@@ -974,10 +1001,16 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
             return (
-              <li key={c.key} className={isPreExportIssue(c) ? 'has-issue' : ''} data-testid={`preflight-${c.key}`}>
+              <li
+                key={c.key}
+                ref={c.key === fromPlot ? plotItemRef : undefined}
+                className={`${isPreExportIssue(c) ? 'has-issue' : ''}${c.key === fromPlot ? ' is-focused' : ''}`}
+                data-testid={`preflight-${c.key}`}
+                aria-current={c.key === fromPlot ? 'true' : undefined}
+              >
                 <div className="preflight-head">
                   <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
-                  <strong>{c.title}</strong>
+                  <strong>{tr(c.title)}</strong>
                 </div>
                 <div className="preflight-text">{c.explanation}</div>
                 {c.count > 0 && (
