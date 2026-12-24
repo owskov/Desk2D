@@ -1744,7 +1744,9 @@ export function startCommand(
       const res = overkillDocument(doc, 1e-3, scopeIds);
       const changed = res.removedCount > 0 || res.mergedCount > 0;
       const scopeText = overkillScope(hasSel ? selEntities.length : null);
-      const summary = overkillSummary(res.removedCount, res.mergedCount, hasSel ? selEntities.length : doc.entities.length);
+      // Hidden objects are not checked: count them separately so "checked" plus "skipped" adds up to the scope.
+      const scopeCount = hasSel ? selEntities.length : doc.entities.length;
+      const summary = overkillSummary(res.removedCount, res.mergedCount, scopeCount - res.hiddenSkipped, 'en', res.hiddenSkipped);
       return {
         nextState: null,
         executed: true,

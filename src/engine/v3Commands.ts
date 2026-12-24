@@ -13,8 +13,8 @@ import {
   Point2D,
   PolylineVertex,
   polygonBooleanArea,
-  reversePoints,
   reversePolylineVertices,
+  reverseSpline,
   sampleArc,
   polygonSignedArea,
   samplePolyline,
@@ -2282,7 +2282,7 @@ export function tryStartV3Command(
           }
           if (e.type === 'spline') {
             reversedBefore.push(e);
-            return { ...e, points: reversePoints(e.points) };
+            return reverseSpline(e);
           }
           return e;
         });
@@ -3560,22 +3560,7 @@ export function tryHandleV3CommandInput(
             if (!target || target.type !== 'spline') return d;
             const reversedDoc: CadDocument = {
               ...d,
-              entities: d.entities.map((e) => {
-                if (e.id !== id || e.type !== 'spline') return e;
-                const revPoints = reversePoints(e.points);
-                const revWeights = e.weights ? reversePoints(e.weights) : undefined;
-                let revKnots: number[] | undefined;
-                if (e.knots && e.knots.length >= 2) {
-                  const kSum = e.knots[0] + e.knots[e.knots.length - 1];
-                  revKnots = reversePoints(e.knots).map((k) => kSum - k);
-                }
-                return {
-                  ...e,
-                  points: revPoints,
-                  ...(revWeights ? { weights: revWeights } : {}),
-                  ...(revKnots ? { knots: revKnots } : {}),
-                };
-              }),
+              entities: d.entities.map((e) => (e.id === id && e.type === 'spline' ? reverseSpline(e) : e)),
             };
             return remapConstraintsAfterReverse(reversedDoc, [target]);
           },

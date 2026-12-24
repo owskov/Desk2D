@@ -16,6 +16,7 @@ import {
   makeBaseProps,
   parseCadInput,
   pickBestEntity,
+  getInsertAttributeRows,
   planAttributeSync,
   resolveInsertEntities,
   syncBlockAttributes,
@@ -315,7 +316,7 @@ export function tryStartBlockXrefCommand(
         return { nextState: null, openDialog: 'attributes', dialogTab: 'values', logs: ['ATTEDIT: Edit the values of the selected block (Enter saves).'] };
       }
       const anyWithFields = spaceEntities(doc).some(
-        (e) => e.type === 'insert' && (doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0,
+        (e) => e.type === 'insert' && ((doc.blocks[e.blockName]?.attDefs?.length ?? 0) > 0 || getInsertAttributeRows(e, doc).length > 0),
       );
       if (!anyWithFields) {
         return { nextState: null, openDialog: 'attributes', logs: ['ATTEDIT: No block in this drawing has fields yet — add one with "Place Field on Canvas".'] };

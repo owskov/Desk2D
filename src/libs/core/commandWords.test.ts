@@ -133,6 +133,35 @@ describe('command words CAD users type', () => {
     expect(cur.settings.isoplane).toBe('left');
   });
 
+  it('leaves the commands that changed in udvikling alone (gns-kommandoord-02)', () => {
+    const words = new Set([...LATER_ALIASES, ...UNAVAILABLE_COMMAND_WORDS]);
+    for (const [word, cmd] of Object.entries({
+      REVERSE: 'REVERSE', REV: 'REVERSE', FIND: 'FIND', REPLACE: 'FIND', FINDBLOCKS: 'FINDBLOCKS', OVERKILL: 'OVERKILL',
+      OV: 'OVERKILL', NEST: 'NEST', NESTING: 'NEST', NESTREMNANT: 'NESTREMNANT', NESTREM: 'NESTREMNANT', REMNANT: 'NESTREMNANT',
+      POLYGON: 'POLYGON', RECTANG: 'RECTANG', PLINE: 'PLINE', RENAMEANONBLOCKS: 'RENAMEANONBLOCKS', RENANON: 'RENAMEANONBLOCKS',
+    })) {
+      expect(resolveCommandName(word), word).toBe(cmd);
+      expect(words.has(word), word).toBe(false);
+      expect(unavailableCommandHint(word), word).toBeNull();
+    }
+    // Every alias of the catalog points at one command only.
+    const owners = new Map<string, string>();
+    for (const c of COMMAND_CATALOG) for (const a of [c.name, ...c.aliases]) {
+      const k = a.toUpperCase();
+      if (owners.has(k)) expect(owners.get(k), `${k} used by ${owners.get(k)} and ${c.name}`).toBe(c.name);
+      owners.set(k, c.name);
+    }
+  });
+
+  it('names the tool that does give unnamed blocks a name (gns-kommandoord-02)', () => {
+    expect(UNAVAILABLE_TEXT.rename).toMatch(/RENAMEANONBLOCKS/);
+    expect(resolveCommandName('RENAMEANONBLOCKS')).toBe('RENAMEANONBLOCKS');
+    expect(isCommandVisibleInUi('RENAMEANONBLOCKS', true)).toBe(true);
+    // Name Blocks is in the default Core Insert tab, so the hint does not send the user to Preview.
+    expect(isCommandVisibleInUi('RENAMEANONBLOCKS', false)).toBe(true);
+    expect(UNAVAILABLE_TEXT.rename).not.toMatch(/Preview/);
+  });
+
   it('describes what the app really does (user test round 1)', () => {
     // The textPos grip moves the dimension line with its text; there is no grip that moves the text alone.
     expect(UNAVAILABLE_TEXT.dimTextEdit).not.toMatch(/grip at its text/);
