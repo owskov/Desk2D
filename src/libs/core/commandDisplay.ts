@@ -446,6 +446,9 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.',
   // PURGE typed on the command line: its outcome bar shows the same catalog text as the Purge panel.
   'No unused layers or blocks found.',
+  'FILLET: The corner is already sharp — nothing changed.',
+  'FILLET: The lines are parallel — there is no corner to make sharp.',
+  'FILLET: The line and arc already meet — nothing changed.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -527,6 +530,9 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^([A-Z][A-Z0-9_]*): Rotation (\d+)°\.$/, '{cmd}: Rotation {angle}°.', ['cmd', 'angle']],
   [/^([A-Z][A-Z0-9_]*): Click on the canvas or type x,y\. Esc cancels\.$/, '{cmd}: Click on the canvas or type x,y. Esc cancels.', ['cmd']],
   [/^([A-Z][A-Z0-9_]*): Done — copies placed: (\d+)\.$/, '{cmd}: Done — copies placed: {count}.', ['cmd', 'count']],
+  [/^FILLET: The corner already has radius (\S+) — nothing changed\.$/, 'FILLET: The corner already has radius {radius} — nothing changed.', ['radius']],
+  [/^FILLET \(Polyline\): The corners already have radius (\S+) — polyline unchanged\.$/,
+    'FILLET (Polyline): The corners already have radius {radius} — polyline unchanged.', ['radius']],
 ];
 
 /** Catalog key of the PURGE result: 1 has its own wording for both the layer and the block count. */

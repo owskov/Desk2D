@@ -27,6 +27,7 @@ import {
   dist,
   distPointToSegment,
   generateRevCloudVertices,
+  intersectInfiniteLines,
   intersectSegments,
   isBBoxValid,
   normalizeAngle,
@@ -84,7 +85,8 @@ import {
   extractClosedLoop,
   getEntityMetrics,
   filletLineAndArc,
-  filletPolylineEntity,
+  sharpenPolylineEntity,
+  refilletPolylineEntity,
   filletTwoLines,
   formatEntityListReport,
   fromOffsetPoint,
@@ -116,6 +118,8 @@ import {
   scaleEntity,
   smartChamferTwoLines,
   smartFilletTwoLines,
+  findCornerFilletArcs,
+  findFilletArcOtherLine,
   SnapResult,
   findStretchAffectedIds,
   stretchEntity,
@@ -1203,6 +1207,35 @@ function filletFirstPick(state: ActiveCommandState, radius: number): ActiveComma
 }
 
 const FILLET_RADIUS_HINT = 'FILLET: Enter a radius of 0 or more, e.g. 25.';
+
+/** FILLET leaves the geometry as it was (within 1e-7), so it must not add an undo step. */
+const FILLET_SAME_TOL = 1e-7;
+const sameFilletPoint = (a: Point2D, b: Point2D) => Math.abs(a.x - b.x) <= FILLET_SAME_TOL && Math.abs(a.y - b.y) <= FILLET_SAME_TOL;
+function sameRoundedVertices(a: readonly PolylineVertex[], b: readonly PolylineVertex[]): boolean {
+  return a.length === b.length &&
+    a.every((v, i) => sameFilletPoint(v, b[i]) && Math.abs((v.bulge ?? 0) - (b[i].bulge ?? 0)) <= FILLET_SAME_TOL);
+}
+const sameFilletLine = (a: LineEntity, b: LineEntity) => sameFilletPoint(a.p1, b.p1) && sameFilletPoint(a.p2, b.p2);
+/** True for an arc that sweeps (almost) a full circle or nothing at all. */
+function degenerateFilletSweep(a: Extract<CadEntity, { type: 'arc' }>): boolean {
+  const raw = a.clockwise ? a.startAngle - a.endAngle : a.endAngle - a.startAngle;
+  if (Math.abs(raw) >= 2 * Math.PI - 1e-6) return true;
+  const sweep = ((raw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  return sweep < 1e-9 || sweep > 2 * Math.PI - 1e-6;
+}
+
+/** Start and end point of an arc in counter-clockwise order. */
+function filletArcEnds(x: Extract<CadEntity, { type: 'arc' }>): [Point2D, Point2D] {
+  const s = { x: x.center.x + x.radius * Math.cos(x.startAngle), y: x.center.y + x.radius * Math.sin(x.startAngle) };
+  const e = { x: x.center.x + x.radius * Math.cos(x.endAngle), y: x.center.y + x.radius * Math.sin(x.endAngle) };
+  return x.clockwise ? [e, s] : [s, e];
+}
+function sameFilletArc(a: Extract<CadEntity, { type: 'arc' }>, b: Extract<CadEntity, { type: 'arc' }>): boolean {
+  const [as, ae] = filletArcEnds(a);
+  const [bs, be] = filletArcEnds(b);
+  return sameFilletPoint(a.center, b.center) && Math.abs(a.radius - b.radius) <= FILLET_SAME_TOL &&
+    sameFilletPoint(as, bs) && sameFilletPoint(ae, be);
+}
 
 /**
  * A typed FILLET radius of 0 or more, or null. A decimal comma counts (25,5 = 25.5) unless the text
@@ -4454,11 +4487,25 @@ export function handleCommandPoint(
             logs: ['FILLET (Polyline): Parametric FIX constraint prevents filleting anchored polyline.'],
           };
         }
-        const rounded = filletPolylineEntity(hit, radius);
-        if (JSON.stringify(rounded.vertices) === JSON.stringify(hit.vertices)) {
+        // R=0 (AutoCAD): make every tangent corner fillet sharp again instead of rounding with a zero radius.
+        const sharpZero = radius === 0 ? sharpenPolylineEntity(hit) : null;
+        if (sharpZero && sharpZero.sharpened === 0) {
           return {
             nextState: null,
-            logs: [`FILLET (Polyline): Radius ${radius} is too large for polyline segments — no corners modified.`],
+            logs: ['FILLET (Polyline): No rounded corners to make sharp — polyline unchanged.'],
+          };
+        }
+        // R>0 (AutoCAD): an old corner fillet is rounded again with the new radius instead of blocking that corner.
+        const refillet = sharpZero ? null : refilletPolylineEntity(hit, radius);
+        const rounded = sharpZero ? sharpZero.polyline : refillet!.polyline;
+        if (refillet && sameRoundedVertices(rounded.vertices, hit.vertices)) {
+          return {
+            nextState: null,
+            logs: [
+              refillet.replaced > 0
+                ? `FILLET (Polyline): The corners already have radius ${radius} — polyline unchanged.`
+                : `FILLET (Polyline): Radius ${radius} is too large for polyline segments — no corners modified.`,
+            ],
           };
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
@@ -4484,9 +4531,12 @@ export function handleCommandPoint(
           docPatch: applyFilletPoly,
           pushUndo: true,
           logs: [
-            removedCons > 0
-              ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
-              : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
+            sharpZero
+              ? `FILLET (Polyline): Made ${sharpZero.sharpened} rounded corner(s) sharp` +
+                (removedCons > 0 ? ` (removed ${removedCons} invalidated constraint(s)).` : '.')
+              : removedCons > 0
+                ? `FILLET (Polyline): Rounded polyline corners with radius ${radius} (removed ${removedCons} invalidated constraint(s)).`
+                : `FILLET (Polyline): Rounded polyline corners with radius ${radius}.`,
           ],
         };
       }
@@ -4509,25 +4559,55 @@ export function handleCommandPoint(
       }
       const first = doc.entities.find((e) => e.id === state.entityIds![0]);
       if (!first || (first.type !== 'line' && first.type !== 'arc')) return { nextState: null };
-      if (first.type === 'line' && hit.type === 'line') {
-        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
+      // Two lines: round their corner, or make it sharp with R=0. Also used for R=0 on a fillet arc and one of its lines.
+      const filletLinePair = (l1: LineEntity, l2: LineEntity, click1: Point2D, click2: Point2D): CommandActionResult => {
+        if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(l1.id) || c.entityIds.includes(l2.id)))) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Parametric FIX constraint prevents filleting anchored line.'],
           };
         }
-        const res = smartFilletTwoLines(first, hit, radius, state.clickPoints![0], worldPt, doc);
+        const res = smartFilletTwoLines(l1, l2, radius, click1, click2, doc);
         if (!res) {
           return {
             nextState: filletFirstPick(state, radius),
-            logs: [`FILLET: Cannot apply radius ${radius} (radius too large for segments or lines are parallel).`],
+            logs: [
+              radius === 0 && !intersectInfiniteLines(l1.p1, l1.p2, l2.p1, l2.p2)
+                ? 'FILLET: The lines are parallel — there is no corner to make sharp.'
+                : `FILLET: Cannot apply radius ${radius} (radius too large for segments or lines are parallel).`,
+            ],
           };
         }
         const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
           resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
+        // A corner that is already rounded (AutoCAD): its old fillet arc(s) go, both for a sharp corner (R=0)
+        // and for a new rounding, which replaces the old one.
+        const oldFilletArcs = findCornerFilletArcs(
+          doc,
+          l1,
+          l2,
+          (arc) =>
+            !isEntityLocked(arc, doc) &&
+            !(doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(arc.id)),
+        );
+        const unchanged =
+          sameFilletLine(res.line1, l1) &&
+          sameFilletLine(res.line2, l2) &&
+          (res.arc ? oldFilletArcs.length === 1 && sameFilletArc(oldFilletArcs[0], res.arc) : oldFilletArcs.length === 0);
+        if (unchanged) {
+          return {
+            nextState: filletFirstPick(state, radius),
+            logs: [
+              res.arc
+                ? `FILLET: The corner already has radius ${radius} — nothing changed.`
+                : 'FILLET: The corner is already sharp — nothing changed.',
+            ],
+          };
+        }
+        const oldFilletArcIds = new Set(oldFilletArcs.map((arc) => arc.id));
         const applyFilletBase = (d: CadDocument): CadDocument => {
-          const beforeFirst = d.entities.find((e): e is LineEntity => e.id === first.id && e.type === 'line');
-          const beforeSecond = d.entities.find((e): e is LineEntity => e.id === hit.id && e.type === 'line');
+          const beforeFirst = d.entities.find((e): e is LineEntity => e.id === l1.id && e.type === 'line');
+          const beforeSecond = d.entities.find((e): e is LineEntity => e.id === l2.id && e.type === 'line');
           let prunedDoc = d;
           if (beforeFirst) {
             prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeFirst, res.line1, resolvePairFast);
@@ -4535,17 +4615,25 @@ export function handleCommandPoint(
           if (beforeSecond) {
             prunedDoc = pruneInvalidatedCurveEndpointConstraints(prunedDoc, beforeSecond, res.line2, resolvePairFast);
           }
+          if (oldFilletArcIds.size > 0 && prunedDoc.constraints) {
+            prunedDoc = {
+              ...prunedDoc,
+              constraints: prunedDoc.constraints.filter((c) => !c.entityIds.some((id) => oldFilletArcIds.has(id))),
+            };
+          }
           return {
             ...prunedDoc,
             entities: [
-              ...prunedDoc.entities.map((e) => (e.id === first.id ? res.line1 : e.id === hit.id ? res.line2 : e)),
+              ...prunedDoc.entities
+                .filter((e) => !oldFilletArcIds.has(e.id))
+                .map((e) => (e.id === l1.id ? res.line1 : e.id === l2.id ? res.line2 : e)),
               ...(res.arc ? [res.arc] : []),
             ],
             settings: { ...prunedDoc.settings, filletRadius: radius },
           };
         };
         const previewFilletBase = applyFilletBase(doc);
-        if (curveEditPreflightFails(doc, previewFilletBase, [first.id, hit.id])) {
+        if (curveEditPreflightFails(doc, previewFilletBase, [l1.id, l2.id])) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: ['FILLET: Rejected because retained parametric constraints could not be satisfied.'],
@@ -4566,6 +4654,9 @@ export function handleCommandPoint(
               (res.arc?.filletMemory ? ' Use RESTORECORNER to restore the sharp corner.' : ''),
           ],
         };
+      };
+      if (first.type === 'line' && hit.type === 'line') {
+        return filletLinePair(first, hit, state.clickPoints![0], worldPt);
       }
       if ((first.type === 'line' && hit.type === 'arc') || (first.type === 'arc' && hit.type === 'line')) {
         if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && (c.entityIds.includes(first.id) || c.entityIds.includes(hit.id)))) {
@@ -4578,8 +4669,36 @@ export function handleCommandPoint(
         const arcEnt = first.type === 'arc' ? first : hit;
         const clickLine = first.type === 'line' ? state.clickPoints![0] : worldPt;
         const clickArc = first.type === 'arc' ? state.clickPoints![0] : worldPt;
-        const res = filletLineAndArc(lineEnt as LineEntity, arcEnt as Extract<CadEntity, { type: 'arc' }>, radius, clickLine, clickArc);
-        if (!res) {
+        const lineOnly = lineEnt as LineEntity;
+        const arcOnly = arcEnt as Extract<CadEntity, { type: 'arc' }>;
+        // A fillet arc and one of its lines (either pick order) stand for that corner between two lines: R=0 makes
+        // it sharp and another radius replaces the old rounding, exactly as when both lines are picked.
+        const otherLine = findFilletArcOtherLine(doc, lineOnly, arcOnly);
+        if (otherLine) {
+          if (isEntityLocked(otherLine, doc)) {
+            return { nextState: filletFirstPick(state, radius), logs: ['FILLET: Object is on a locked layer.'] };
+          }
+          const mid = (l: LineEntity): Point2D => ({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 });
+          return filletLinePair(lineOnly, otherLine, mid(lineOnly), mid(otherLine));
+        }
+        const res = filletLineAndArc(lineOnly, arcOnly, radius, clickLine, clickArc);
+        if (radius === 0) {
+          // A line and an arc that already meet at an end point have no corner to make sharp (never a 360° arc).
+          const [arcStart, arcEnd] = filletArcEnds(arcOnly);
+          const shared = [lineOnly.p1, lineOnly.p2].find((p) => sameFilletPoint(p, arcStart) || sameFilletPoint(p, arcEnd));
+          const meet = res
+            ? [res.updatedLine.p1, res.updatedLine.p2].find((p) => filletArcEnds(res.updatedArc).some((q) => sameFilletPoint(p, q)))
+            : undefined;
+          const noChange = res && sameFilletLine(res.updatedLine, lineOnly) && sameFilletArc(res.updatedArc, arcOnly);
+          if (noChange || (shared && (!res || (meet && sameFilletPoint(meet, shared))))) {
+            return {
+              nextState: filletFirstPick(state, radius),
+              logs: ['FILLET: The line and arc already meet — nothing changed.'],
+            };
+          }
+        }
+        // A line ending on the arc can yield a full-circle (or empty) arc: never commit that to the cut path.
+        if (!res || [res.updatedArc, res.filletArc].some((a) => a && degenerateFilletSweep(a))) {
           return {
             nextState: filletFirstPick(state, radius),
             logs: [`FILLET: Cannot apply radius ${radius} between selected line and arc.`],

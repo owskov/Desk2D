@@ -238,6 +238,9 @@ describe('JOIN and edit command results in the history and the outcome bar (#290
     'FILLET: Applied radius 2': ['FILLET: Applied radius 2.', 'FILLET: Applied radius 2 (removed 1 invalidated constraint(s)).',
       'FILLET: Applied radius 2. Use RESTORECORNER to restore the sharp corner.'],
     'FILLET: Sharp corner created': ['FILLET: Sharp corner created.', 'FILLET: Sharp corner created (removed 3 invalidated constraint(s)).'],
+    // FILLET Polyline with R=0 (fillet-radius-nul-01, fillet-restfejl-01).
+    'FILLET (Polyline): Made 2 rounded corner(s) sharp': ['FILLET (Polyline): Made 1 rounded corner(s) sharp.',
+      'FILLET (Polyline): Made 4 rounded corner(s) sharp.', 'FILLET (Polyline): Made 4 rounded corner(s) sharp (removed 2 invalidated constraint(s)).'],
     '-LAYER: Applied 2 to 2.': ['-LAYER: Applied FREEZE to Walls.', '-LAYER: Applied LOCK to "0".'],
     // PURGE result built by purgeRemovedText (#298); integration beta.37 (oversaet-cam-s-rest-01 RAPPORT §5).
     'PURGE: 2': ['PURGE: Removed 1 unused layer and 1 unused block.', 'PURGE: Removed 1 unused layer and 3 unused blocks.',

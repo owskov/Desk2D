@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
 - The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.
+- FILLET with radius 0 on a corner that is already rounded removes the old fillet arc (also arcs left behind by an earlier re-round of that corner) and extends both lines to the sharp corner, in one undo step. FILLET Polyline with radius 0 makes every rounded (tangent fillet) corner of the polyline sharp again instead of reporting that radius 0 is too large; slot ends and other arcs stay.
+- FILLET with a new radius on a corner that is already rounded replaces the old fillet arc in one undo step, both between two lines and with the Polyline option, instead of leaving the old arc behind or reporting that the radius is too large. A corner whose new radius does not fit keeps its rounding.
+- FILLET on a line and its fillet arc, picked in either order, works on that corner as if both lines were picked: radius 0 makes it sharp and another radius replaces the old rounding, instead of doing nothing, leaving the old arc or turning an arc into a full circle. A line and arc fillet never commits a full-circle arc.
+- FILLET adds no undo step when nothing changes (a corner that is already sharp or already has the radius) and says so, and radius 0 on parallel lines says that the lines are parallel instead of that the radius is too large. The new messages are in all 13 languages.
 
 ## [1.0.0-beta.37] - 2026-12-24
 
