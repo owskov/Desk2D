@@ -1142,6 +1142,18 @@ body {
 .drafting-prompt > button {
   pointer-events: auto;
 }
+/* FILLET / CHAMFER: a refusal or a removed-constraint note on its own line under the instruction. */
+.canvas-command-banner.has-notice {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.canvas-command-banner > .cmd-notice {
+  order: 10;
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--amber);
+  font-weight: 600;
+}
 /* Keep the selection count and cancel button together, above picks near the top edge. */
 .drafting-prompt.array-prompt {
   padding: 2px 8px;

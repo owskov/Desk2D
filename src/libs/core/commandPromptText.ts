@@ -105,6 +105,9 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.fillet.second', '(R={v0}) Select second line or arc:'],
   ['prompt.fillet.radius', 'Enter fillet radius ({v0} or more) <{v1}>:'],
   ['prompt.fillet.polyline', '(Polyline R={v0}) Select polyline to round all corners:'],
+  // FILLET / CHAMFER after a polyline edge as first pick (bank-f-049). "D1"/"D2" hold numbers, so they are {v0}/{v2}.
+  ['prompt.fillet.secondEdge', '(R={v0}) Select second edge of the same polyline:'],
+  ['prompt.chamfer.secondEdge', '(D{v0}={v1}, D{v2}={v3}) Select second edge of the same polyline:'],
   // ERASE
   ['prompt.erase.pick', 'Click objects to erase or type ALL (Esc to finish):'],
   // DIM*

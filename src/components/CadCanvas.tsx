@@ -1,7 +1,7 @@
 import { fitDockedCamera } from '../libs/ui/fitAroundPanels';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
-import { commandPrompt } from '@core/commandDisplay';
+import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   bumpTestOverlayPaintRevision,
@@ -11,12 +11,13 @@ import {
   registerTestHookProviders,
   TEST_HOOKS_ENABLED,
 } from '@core/testHooks';
-import { BBox, bboxCenter, bboxFromRect, bboxSize, dist, isBBoxValid, Point2D } from '@geom/index';
+import { BBox, bboxCenter, bboxFromRect, bboxSize, dist, isBBoxValid, nearestPolylineSegment, Point2D } from '@geom/index';
 import {
   applyDynamicGripAction,
   applyEntityGripMove,
   BlockAttributeDef,
   CadDocument,
+  type CadEntity,
   CameraState,
   collectStretchPointsInBoxes,
   computeQuickMeasure,
@@ -213,7 +214,7 @@ const angleHud = { width: 104, height: 34, gap: 48, margin: 8 };
 
 function stripLeadingCommandName(cmdName: string, prompt: string): string {
   const esc = cmdName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return prompt.replace(new RegExp(`^${esc}\\s*:?\\s*`, 'i'), '');
+  return prompt.replace(new RegExp(`^${esc}\\s*[:：]?\\s*`, 'i'), '');
 }
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
@@ -293,6 +294,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [snap, setSnap] = useState<SnapResult | null>(null);
   const bannerStackRef = useRef<HTMLDivElement>(null);
   const [filletSlot, setFilletSlot] = useState<BannerSlot>('top');
+  // FILLET and CHAMFER share the corner pick: its marking and the two places of the instruction (bank-f-049).
+  const cornerTool = activeCommand?.name === 'FILLET' || activeCommand?.name === 'CHAMFER';
+  const cornerFirstId = cornerTool ? activeCommand?.entityIds?.[0] : undefined;
+  const cornerFirstClick = cornerTool ? activeCommand?.clickPoints?.[0] : undefined;
+  /** The picked edge of a polyline (a Rect side) as a line, so only that edge is marked and kept clear. */
+  const cornerPickEdge = useMemo((): CadEntity | null => {
+    const first = cornerFirstId ? doc.entities.find((e) => e.id === cornerFirstId) : undefined;
+    if (first?.type !== 'polyline' || !cornerFirstClick) return null;
+    const k = nearestPolylineSegment(first.vertices, first.closed, cornerFirstClick);
+    if (k < 0) return null;
+    const a = first.vertices[k];
+    const b = first.vertices[(k + 1) % first.vertices.length];
+    const { vertices: _vertices, closed: _closed, ...style } = first;
+    return { ...style, id: `${first.id}#edge`, type: 'line', p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } } as CadEntity;
+  }, [cornerFirstId, cornerFirstClick, doc.entities]);
   const [osnapMenu, setOsnapMenu] = useState<{ x: number; y: number } | null>(null);
   // FR-017: True one-shot OSNAP override armed via Shift+Right-Click and consumed on next pick
   const [oneShotOsnap, setOneShotOsnap] = useState<{
@@ -882,6 +898,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const academyDockWidth = () =>
       el.closest('.cad-workspace')?.querySelector<HTMLElement>(':scope > .academy-dock')?.offsetWidth ?? 0;
     let academyWidth = academyDockWidth();
+    // Screen x of the canvas's left edge: a side panel on the left moves it when it opens or closes.
+    let left = el.getBoundingClientRect().left;
     const update = (rect: DOMRect) => {
       const next = { width: Math.max(100, Math.floor(rect.width)), height: Math.max(100, Math.floor(rect.height)) };
       const prev = prevSizeRef.current;
@@ -910,13 +928,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (prev && !windowResized && next.width !== prev.width) {
         const cur = camRef.current;
         const placing = el.closest('.cad-workspace')?.querySelector(':scope > .symbol-palette');
-        if (academyResized) {
-          // Opening, folding or closing the Academy column keeps every point of the drawing where it was on
-          // screen (the column only covers or reveals the canvas's right edge), instead of re-centring it.
+        if (academyResized || (!placing && !paletteFit)) {
+          // Opening, folding or closing a side panel (Layers, Properties, the Academy column …) keeps every point
+          // of the drawing where it was on screen: the panel only covers or reveals an edge of the canvas, and
+          // the view is not re-centred (bank-f-049 #4). A panel on the left also moves the canvas's left edge.
           // The main camera drives pane 0, which is half the width in the side-by-side layouts (computeTiledViewportRects).
           const half = tiledVportsRef.current === '2v' || tiledVportsRef.current === '4';
           const paneDelta = half ? Math.floor(next.width / 2) - Math.floor(prev.width / 2) : next.width - prev.width;
-          const anchored = { ...cur, x: cur.x + paneDelta / (2 * cur.zoom) };
+          const anchored = { ...cur, x: cur.x + (paneDelta / 2 + rect.left - left) / cur.zoom };
           camRef.current = anchored;
           onCamChangeRef.current(anchored);
         } else if (placing && !paletteFit && next.width < prev.width) {
@@ -935,6 +954,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       windowWidth = window.innerWidth;
       windowHeight = window.innerHeight;
+      left = rect.left;
       // ResizeObserver also reports the initial measurement and fractional CSS changes.
       if (prev?.width === next.width && prev.height === next.height) return;
       prevSizeRef.current = next;
@@ -1272,9 +1292,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }
     }
-    // FILLET: show the first picked line as selected while the user aims for the second.
-    if (!stretchOverlay && activeCommand?.name === 'FILLET' && activeCommand.entityIds?.length) {
-      stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
+    // FILLET / CHAMFER: show the first picked line (or only the picked edge of a polyline) as selected while the user
+    // aims for the second.
+    if (!stretchOverlay && cornerTool && activeCommand?.entityIds?.length) {
+      stretchOverlay = cornerPickEdge
+        ? { extraEntities: [cornerPickEdge] }
+        : { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
@@ -2766,15 +2789,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const splitView = doc.activeSpace === 'model' && doc.tiledVports && doc.tiledVports !== 'single';
-  // FILLET: the instruction has two fixed places, top (default) and bottom. It moves only when the
-  // picked line, the view or the text changes, never with the pointer (commandBannerSlot.ts).
-  const filletPicked = activeCommand?.name === 'FILLET' && !splitView && doc.activeSpace === 'model'
-    ? activeCommand.entityIds : undefined;
-  const filletPickKey = filletPicked?.join(',') ?? '';
+  // FILLET / CHAMFER: the instruction has two fixed places, top (default) and bottom. It moves only when the
+  // picked line, a constraint badge, the view or the text changes, never with the pointer (commandBannerSlot.ts).
+  const filletPicked = cornerTool && !splitView && doc.activeSpace === 'model' ? (activeCommand?.entityIds ?? []) : undefined;
+  const filletPickKey = filletPicked ? `${activeCommand?.name}:${filletPicked.join(',')}` : '';
   useLayoutEffect(() => {
     const stack = bannerStackRef.current;
     const pane = containerRef.current;
-    if (!filletPickKey || !stack || !pane) {
+    if (!filletPicked || !stack || !pane) {
       setFilletSlot('top');
       return;
     }
@@ -2784,12 +2806,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const y = s.top - p.top - 8;
     const h = s.height + 16;
     const top = { x: s.left - p.left, y: filletSlot === 'bottom' ? size.height - y - h : y, w: s.width, h };
-    setFilletSlot(filletBannerSlot(doc, filletPickKey.split(','), top, size.height,
-      (pt) => screenToWorld(pt, doc.camera, size.width, size.height)));
+    // A picked polyline counts only with its picked edge; the rest of a Rect may well run under the instruction.
+    const pickDoc = cornerPickEdge ? { ...doc, entities: [cornerPickEdge] } : doc;
+    const pickIds = cornerPickEdge ? [cornerPickEdge.id] : filletPicked;
+    // Constraint badges, drawn with the same measured layout as on the canvas (bank-f-049 #6).
+    let badges: { x: number; y: number; w: number; h: number }[] = [];
+    if (doc.settings.showConstraints !== false && (doc.constraints?.length ?? 0) > 0) {
+      const ctx = overlayCanvasRef.current?.getContext('2d');
+      if (ctx) {
+        ctx.save();
+        ctx.font = BADGE_FONT_SANS;
+      }
+      badges = getCachedConstraintBadges(doc, doc.camera, size.width, size.height,
+        (pt) => worldToScreen(pt, doc.camera, size.width, size.height),
+        ctx ? (t: string) => ctx.measureText(t).width : undefined);
+      if (ctx) ctx.restore();
+    }
+    setFilletSlot(filletBannerSlot(pickDoc, pickIds, top, size.height,
+      (pt) => screenToWorld(pt, doc.camera, size.width, size.height), badges));
     // filletSlot is read only to mirror the measurement; it must not re-trigger the placement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filletPickKey, doc.entities, doc.camera, size, activeCommand?.prompt, uiLang]);
-  const filletDocked = !!filletPickKey && filletSlot === 'bottom';
+  }, [filletPickKey, cornerPickEdge, doc.entities, doc.constraints, doc.settings.showConstraints, doc.camera, size,
+    activeCommand?.prompt, activeCommand?.notice, uiLang]);
+  const filletDocked = !!filletPicked && filletSlot === 'bottom';
   // Leave room for the snap glyph and its label as the crosshair approaches the prompt.
   // Keep the controls stationary so a user aiming for a button never chases it.
   const nearPrompt = cursorScreen && (splitView || filletDocked ? size.height - cursorScreen.y : cursorScreen.y) < 90
@@ -3122,7 +3161,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onDoubleClick={(e) => e.stopPropagation()}
         ref={bannerStackRef}
         data-testid="canvas-banner-stack"
-        data-fillet-slot={filletPickKey ? filletSlot : undefined}
+        data-fillet-slot={filletPicked && (filletPicked.length || filletSlot !== 'top') ? filletSlot : undefined}
         className={`canvas-banner-stack${splitView ? ' split-vports' : ''}${filletDocked ? ' dock-bottom' : ''}`}
       >
         {showWire && wireNumbers.length > 1 && (
@@ -3199,7 +3238,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
         {activeCommand && doc.activeSpace === 'model' && (
           <div
-            className={`canvas-command-banner drafting-prompt${activeCommand.name === 'FILLET' && !splitView ? ' fillet-prompt' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPickKey && filletSlot === 'see-through') ? ' clear-target' : ''}`}
+            className={`canvas-command-banner drafting-prompt${cornerTool && !splitView ? ' fillet-prompt' : ''}${activeCommand.notice ? ' has-notice' : ''}${arrayPrompt ? ' array-prompt' : (nearPrompt && activeCommand.name !== 'ROTATE') || (filletPicked && filletSlot === 'see-through') ? ' clear-target' : ''}`}
             data-fillet-radius={activeCommand.name === 'FILLET' && !splitView && activeCommand.mode === 'R' && !activeCommand.pointModifier ? 'true' : undefined}
           >
             {!isObjectPickStep(activeCommand) && activeCommand.name !== 'ZOOM' && (
@@ -3220,6 +3259,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             )}
             <span className="cmd-badge">{promptName}</span>
             <span className="cmd-prompt">{stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            {activeCommand.notice && (
+              // A refusal or a removed-constraint note, where the user is looking (bank-f-049 #3). Also in the history.
+              <span className="cmd-notice" role="status" data-testid="command-notice">
+                {stripLeadingCommandName(activeCommand.name, commandHistoryLine(activeCommand.notice, uiLang))}
+              </span>
+            )}
             {referenceDirection && dynamicEditor}
             {doc.settings.inferConstraints &&
               ['LINE', 'PLINE', 'RECTANG', 'CIRCLE', 'ARC'].includes(activeCommand.name) && (

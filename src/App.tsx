@@ -392,6 +392,7 @@ import {
   DRAFTING_TOGGLE_COMMANDS,
   handleCommandInput,
   handleCommandPoint,
+  escapeFirstPick,
   handleCommandStroke,
   startCommand,
   switchPlaceBlockSymbol,
@@ -8095,6 +8096,22 @@ export const App: React.FC = () => {
     }
   }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
 
+  // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
+  // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
+  const handleEscapeKey = useCallback(() => {
+    const dialogFirst = closeConfirmState || (dialog && !((dialog === 'parameters' || dialog === 'constraints') && activeCommand));
+    const back = !dialogFirst && suspendedStack.length === 0 ? escapeFirstPick(activeCommand, doc) : null;
+    if (!back) {
+      handleCancel();
+      return;
+    }
+    setCancelToken((n) => n + 1);
+    clearCliHint();
+    clearRibbonHighlight();
+    setActiveCommand(back);
+    if (back.notice) appendLogs([back.notice]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack.length, doc, handleCancel, appendLogs]);
+
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;
     if (doc.activeSpace !== 'model') {
@@ -9790,7 +9807,7 @@ export const App: React.FC = () => {
         }
         e.preventDefault();
         if (!isTextInput && cliInputRef.current?.value) cliActions.current?.clear();
-        handleCancel();
+        handleEscapeKey();
         return;
       }
 
@@ -9952,6 +9969,7 @@ export const App: React.FC = () => {
     beginExternalPaste,
     clipboard,
     handleCancel,
+    handleEscapeKey,
     handleEraseSelected,
     handleCliSubmit,
     togglePropsPanel,
@@ -11670,7 +11688,7 @@ export const App: React.FC = () => {
         onSubmit={handleTypedCliSubmit}
         commaMode={commandComma}
         onOptionClick={(kw) => handleCliSubmit(kw)}
-        onCancel={handleCancel}
+        onCancel={handleEscapeKey}
       />
 
       {/* Status Bar */}
