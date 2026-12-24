@@ -1,4 +1,5 @@
 import { type AppLanguage, trUi } from './i18n';
+import { isCommandVisibleInUi } from './featureRegistry';
 
 /**
  * Complete AutoCAD-compatible 2D Command Registry & Aliases
@@ -373,13 +374,29 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'GEAR', aliases: ['SPURGEAR'], label: 'Involute Spur Gear', category: 'blocks', description: 'Insert parametric DIN 867 involute spur gear with bore & keyway (GAP-14)' },
 ];
 
-const ALIAS_MAP = new Map<string, string>();
-for (const cmd of COMMAND_CATALOG) {
-  ALIAS_MAP.set(cmd.name.toUpperCase(), cmd.name);
-  for (const a of cmd.aliases) {
-    ALIAS_MAP.set(a.toUpperCase(), cmd.name);
+/**
+ * Name/alias → command. When a Core command and a Preview command share a name or alias, Core wins, in any catalog
+ * order, so turning Preview on or off never changes what a Core shortcut opens.
+ */
+export function buildCommandAliasMap(
+  catalog: readonly Pick<CommandMeta, 'name' | 'aliases'>[],
+  isCore: (name: string) => boolean,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  const put = (token: string, name: string) => {
+    const key = token.toUpperCase();
+    const prev = map.get(key);
+    if (prev && prev !== name && isCore(prev) && !isCore(name)) return;
+    map.set(key, name);
+  };
+  for (const cmd of catalog) {
+    put(cmd.name, cmd.name);
+    for (const a of cmd.aliases) put(a, cmd.name);
   }
+  return map;
 }
+
+const ALIAS_MAP = buildCommandAliasMap(COMMAND_CATALOG, (name) => isCommandVisibleInUi(name, false));
 
 export function resolveCommandName(input: string, customAliases?: Record<string, string>): string | null {
   const raw = input.trim().toUpperCase();
