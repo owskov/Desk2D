@@ -3838,6 +3838,20 @@ export const App: React.FC = () => {
       return { cmd, film };
     });
   };
+  /**
+   * Academy for buttons that act without the command line (Ribbon and File menu export, the status-bar OSNAP
+   * button, F3): the same film as the typed command. A toggle inside a running command keeps that command's film,
+   * as a transparent 'OSNAP does.
+   */
+  const showAcademyFilmForButtonRef = useRef<(cmd: string) => void>(() => {});
+  showAcademyFilmForButtonRef.current = (cmd: string) => {
+    if (TRANSPARENT_COMMANDS.has(cmd) && activeCommandRef.current) return;
+    showAcademyFilmRef.current(cmd);
+  };
+  const handleRibbonToolButton = useCallback(
+    (cmd: string) => showAcademyFilmForButtonRef.current(resolveCommandName(cmd) ?? cmd),
+    [],
+  );
   const toggleAcademyCollapsed = useCallback(() => {
     setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
   }, []);
@@ -9115,7 +9129,7 @@ export const App: React.FC = () => {
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
       if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
-      if (e.key === 'F3') { e.preventDefault(); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
       if (e.key === 'F5') {
         e.preventDefault();
         runCommandByName('ISOPLANE', false, undefined, 'shortcut');
@@ -9921,6 +9935,7 @@ export const App: React.FC = () => {
           }
         }} />}
       <Ribbon
+        onToolButton={handleRibbonToolButton}
         welcomeConfirmed={defaults.welcomeConfirmed}
         onOpenWelcome={() => {
           const firstField = document.querySelector<HTMLSelectElement>('#quick-setup select');
@@ -9980,8 +9995,14 @@ export const App: React.FC = () => {
         dirtyTabCount={dirtyTabCount}
         closableSavedTabCount={closableSavedTabCount}
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
-        onExportDwg={() => handleExportDwg()}
-        onExportDxf={() => handleExportDxf()}
+        onExportDwg={() => {
+          showAcademyFilmForButtonRef.current('DWGOUT');
+          handleExportDwg();
+        }}
+        onExportDxf={() => {
+          showAcademyFilmForButtonRef.current('DXFOUT');
+          handleExportDxf();
+        }}
         onExportSvg={() => handleExportSvg()}
         onExportPng={handleExportPng}
         onAttachImage={() => imageInputRef.current?.click()}
@@ -11023,7 +11044,10 @@ export const App: React.FC = () => {
         subscribeCursorWorld={subscribeCursorWorld}
         selectedCount={selectedIds.size}
         activeZoom={activePaneZoom}
-        onUpdateSettings={updateSettings}
+        onUpdateSettings={(patch) => {
+          if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
+          updateSettings(patch);
+        }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
         onSwitchSpace={(space) => {

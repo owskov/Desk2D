@@ -17,13 +17,14 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(REPO, rel), 'utf8'));
 
-/** Ribbon tab and button for each command film; the rest are started the way their users start them. */
+/** Ribbon tab and button for each command film; OSNAP is started with its status-bar button. */
 const RIBBON = {
   LINE: ['Home', /^Line$/], RECTANG: ['Home', /^Rect$/], ELLIPSE: ['Home', /^Ellipse$/], HATCH: ['Home', /^Hatch$/],
   MOVE: ['Home', /^Move$/], COPY: ['Home', /^Copy$/], MIRROR: ['Home', /^Mirror$/], SCALE: ['Home', /^Scale$/],
   EXTEND: ['Home', /^Extend$/], OFFSET: ['Home', /^Offset$/], CHAMFER: ['Home', /^Chamfer$/], ARRAY: ['Home', /^Array$/],
   TEXT: ['Home', /^Text$/], DIMLINEAR: ['Home', /^Dim$/], QSELECT: ['Home', /^QSelect$/],
   REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], CENTERMARK: ['Annotate', /^CtrMark$/],
+  DWGOUT: ['Output', /^Export DWG$/], DXFOUT: ['Output', /^Export DXF$/],
 };
 
 function secondsOf(duration) {
@@ -143,12 +144,15 @@ export default {
             await clickRibbonTab(page, via[0]);
             await clickRibbonTool(page, via[1]);
           } else {
-            await ctx.submitCli(page, cmd); // OSNAP, DWGOUT, DXFOUT: typed, as their users do
+            assert(cmd === 'OSNAP', `No way to start ${cmd} in this section`);
+            await page.locator('.st-btn').filter({ hasText: /^OSNAP$/ }).click(); // status bar, as F3
           }
           await waitRaf(page);
-          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          const how = via ? `Ribbon ${via[0]} › ${via[1].source}` : 'status bar OSNAP';
+          const opened = await panel.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false);
+          assert(opened, `${cmd} (${how}) showed no Academy film; typing ${cmd} shows ${slug}`);
           const shown = await panel.getAttribute('data-academy-slug');
-          assert(shown === slug, `${cmd} (${via ? `Ribbon ${via[0]} › ${via[1].source}` : 'typed'}) showed "${shown}", expected ${slug}`);
+          assert(shown === slug, `${cmd} (${how}) showed "${shown}", expected ${slug}`);
           const title = await page.getByTestId('academy-film-title').innerText();
           assert(title.toUpperCase().includes(cmd) || (cmd === 'SMARTDIM' && /Smart Dimension/i.test(title)) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
             `${cmd}: panel title "${title}" does not name the command`);
@@ -164,6 +168,37 @@ export default {
           if (await close.isVisible().catch(() => false)) await close.click();
         }
         return checked.join(', ');
+      });
+
+      await ctx.recordStep('Film links', 'Ribbon > Copy, then Output > Export DXF; F3', 'A button never leaves the previous film', async () => {
+        const panel = page.locator('[data-testid="academy-panel"]');
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Copy$/);
+        await page.keyboard.press('Escape'); // cancels COPY; the panel stays open with the COPY film
+        await waitRaf(page);
+        assert((await panel.getAttribute('data-academy-slug')) === 'cmd-copy', 'COPY did not show its film');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Export DXF$/);
+        await waitRaf(page);
+        const afterExport = await panel.getAttribute('data-academy-slug').catch(() => null);
+        assert(afterExport === 'cmd-dxfout', `Export DXF after COPY left "${afterExport}" in the Academy panel`);
+        const close = page.locator('.modal-header button[aria-label]').first();
+        if (await close.isVisible().catch(() => false)) await close.click();
+        // A dialog button (MText has no film of its own) shows the "no film yet" note, not the DXF film.
+        await clickRibbonTab(page, 'Annotate');
+        await clickRibbonTool(page, /^MText$/);
+        await waitRaf(page);
+        const afterMtext = await panel.getAttribute('data-academy-slug').catch(() => null);
+        assert(afterMtext === '' && (await page.getByTestId('academy-empty').isVisible()),
+          `MText (Ribbon Annotate) left "${afterMtext}" in the Academy panel instead of its "no film yet" note`);
+        await page.keyboard.press('Escape');
+        if (await close.isVisible().catch(() => false)) await close.click();
+        await page.keyboard.press('F3');
+        await waitRaf(page);
+        const afterF3 = await panel.getAttribute('data-academy-slug').catch(() => null);
+        await page.keyboard.press('F3'); // object snaps back as they were
+        assert(afterF3 === 'cmd-osnap', `F3 left "${afterF3}" in the Academy panel, expected cmd-osnap`);
+        return 'Export DXF replaced the COPY film with the DXF film; MText showed its "no film yet" note; F3 showed the OSNAP film';
       });
 
       await ctx.recordStep('Film links', 'Ribbon > Help > Videos > Watch on YouTube', 'Every F1 Help film', async () => {
