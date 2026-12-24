@@ -102,7 +102,10 @@ export default {
         assert(byId(doc, 'model').text === 'US$$ $&', `Model text: "${byId(doc, 'model').text}"`);
         assert(byId(doc, 'locked').text === 'Rev A', 'Text on the locked layer must not change');
         assert(byId(doc, 'mt').text === '{\\fArial|b1;US$$ $&}\\PNote P', `MText codes must stay: "${byId(doc, 'mt').text}"`);
-        assert(byId(doc, 'twin').attributes.POS === 'Rev B' && byId(doc, 'twin').attributes['POS (2)'] === 'US$$ $&', `Only the second POS: ${JSON.stringify(byId(doc, 'twin').attributes)}`);
+        // The file stores the second POS under the old `POS (2)` key; Desk2D keys it its own way when it opens the file.
+        const twin = byId(doc, 'twin').attributes;
+        const second = Object.keys(twin).find((k) => k !== 'POS');
+        assert(twin.POS === 'Rev B' && second && twin[second] === 'US$$ $&', `Only the second POS: ${JSON.stringify(twin)}`);
         assert(byId(doc, 'tb').attributes.REV === 'US$$ $&', `Layout title block attribute: ${JSON.stringify(byId(doc, 'tb').attributes)}`);
         assert(byId(doc, 'sheet').text === 'US$$ $&', `Layout text: "${byId(doc, 'sheet').text}"`);
         const text = await outcome();

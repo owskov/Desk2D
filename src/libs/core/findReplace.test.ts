@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CadDocument, CadEntity, InsertEntity } from './index';
 import { commandHistoryLine } from './commandDisplay';
 import { loadAppLanguage } from './i18n';
-import { createBlankDocument, findAndReplaceText, findReplaceHistoryLines, makeBaseProps, mtextVisibleSegments, searchText } from './index';
+import { attributeKey, createBlankDocument, findAndReplaceText, findReplaceHistoryLines, makeBaseProps, mtextVisibleSegments, searchText } from './index';
 import { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch } from '../../components/Wave1ToolPanels';
 
 /**
@@ -12,6 +12,9 @@ import { findTextMatches, replaceAllTextMatches, replaceSingleTextMatch } from '
  *    the layout, a TEXT in the layout and the second POS attribute of a block with the same tag twice.
  *  - The locked one is never changed, so Replace All changes 5 and skips 1.
  */
+
+// The key of the second field named POS in one block (see attributeKey).
+const POS2 = attributeKey('POS', 2);
 
 const T = (doc: CadDocument, id: string, text: string, layer = '0'): CadEntity => ({
   ...makeBaseProps(doc), id, layer, type: 'text', position: { x: 0, y: 0 }, text, height: 2.5, rotation: 0, align: 'left',
@@ -41,7 +44,7 @@ function drawing(): CadDocument {
     T(doc, 'model', 'Rev A'),
     T(doc, 'locked', 'Rev A', 'LOCKED'),
     { ...makeBaseProps(doc), id: 'mt', type: 'mtext', position: { x: 0, y: 10 }, text: '{\\fArial|b1;Rev A}\\PNote P', height: 2.5, width: 50, rotation: 0, lineSpacing: 1.35 },
-    ins('twin', 'TWIN', { POS: 'Rev B', 'POS (2)': 'Rev A' }),
+    ins('twin', 'TWIN', { POS: 'Rev B', [POS2]: 'Rev A' }),
   ];
   doc.layouts = doc.layouts.map((l, i) => (i === 0
     ? { ...l, paperEntities: [ins('tb', 'TB', { REV: 'Rev A' }), T(doc, 'sheet', 'Rev A')] }
@@ -66,12 +69,12 @@ describe('Find & Replace covers attributes and layouts, keeps locked layers and 
     expect(attrOf(all, 'tb', 'REV')).toBe('Rev B');
     expect(textOf(all, 'sheet')).toBe('Rev B');
     expect(attrOf(all, 'twin', 'POS')).toBe('Rev B');
-    expect(attrOf(all, 'twin', 'POS (2)')).toBe('Rev B');
+    expect(attrOf(all, 'twin', POS2)).toBe('Rev B');
 
     const second = findTextMatches(doc, 'Rev A', true).find((m) => m.entityId === 'twin')!;
     const one = replaceSingleTextMatch(doc, second, 'Rev C').doc;
     expect(attrOf(one, 'twin', 'POS')).toBe('Rev B');
-    expect(attrOf(one, 'twin', 'POS (2)')).toBe('Rev C');
+    expect(attrOf(one, 'twin', POS2)).toBe('Rev C');
   });
 
   it('2. never changes text on a locked layer', () => {
