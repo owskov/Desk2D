@@ -3,7 +3,6 @@
   "locale": "da_DK",
   "otherLang": "en",
   "otherLocale": "en_US",
-  "otherLabel": "English",
   "ogImage": "/media/og-card-da.png",
   "ogImageAlt": "Desk2D 2D CAD delingskort med en plantegning på mørk baggrund og teksten Rigtig 2D CAD. Lokalt.",
   "skip": "Spring til indhold",
@@ -46,9 +45,7 @@
     "cookies": "Cookiepolitik",
     "tryOnline": "Start app",
     "download": "Download",
-    "preReleaseCta": "Lanceringsstatus",
-    "langSelf": "Dansk",
-    "moreLanguages": "Flere sprog"
+    "preReleaseCta": "Lanceringsstatus"
   },
   "meta": {
     "homeTitle": "Desk2D — Gratis 2D CAD i browser & på Windows (DWG & DXF)",

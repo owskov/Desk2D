@@ -3,7 +3,6 @@
   "locale": "en_US",
   "otherLang": "da",
   "otherLocale": "da_DK",
-  "otherLabel": "Dansk",
   "ogImage": "/media/og-card.png",
   "ogImageAlt": "Desk2D 2D CAD preview card showing a floor plan drawing on a dark canvas with the text Real 2D CAD. Local.",
   "skip": "Skip to content",
@@ -46,9 +45,7 @@
     "cookies": "Cookie Policy",
     "tryOnline": "Launch App",
     "download": "Download",
-    "preReleaseCta": "Release status",
-    "langSelf": "English",
-    "moreLanguages": "More languages"
+    "preReleaseCta": "Release status"
   },
   "meta": {
     "homeTitle": "Desk2D — Free 2D CAD in Browser & Desktop (DWG & DXF)",

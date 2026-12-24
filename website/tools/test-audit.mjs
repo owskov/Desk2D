@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { INTRO_LANGUAGES } from './intro-languages.mjs';
+import { INTRO_LANGUAGES, SITE_LANGUAGES, languageLinks } from './intro-languages.mjs';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const orig = fs.readFileSync(path.join(SITE, '_headers'), 'utf8');
@@ -675,10 +675,11 @@ try {
           }
           need(['minute-draw', 'minute-measure', 'minute-pdf'].every((id) => html.includes(`data-track-event="youtube_click" data-track-label="${id}"`)), 'three lesson videos');
           need(['/', '/da/'].every((r) => html.includes(`href="${r}" lang=`)), 'links to EN and DA');
-          need(INTRO_LANGUAGES.every((o) => (o === intro
-            ? html.includes(`<span class="${o.chipClass}" aria-current="page" lang="${o.htmlLang}">${o.code}</span>`)
-            : html.includes(`<a class="${o.chipClass}" href="/${o.path}/" lang="${o.htmlLang}" hreflang="${o.hreflang}"`))), 'language bar with the current language marked');
-          need(['/', '/da/'].every((r) => routeHtml.get(r).includes(`href="/${intro.path}/" hreflang="${intro.hreflang}"`)), 'EN/DA pages link to it');
+          // Top bar: the globe menu shows the current language code; the old row of language chips is gone.
+          need(html.includes(`<summary class="${intro.chipClass} lang-menu__btn">`) && html.includes(`<span class="sr-only">${intro.langNav}: </span><span class="lang-menu__code">${intro.code}</span></summary>`)
+            && html.includes(`<nav class="lang-menu__panel" aria-label="${intro.langNav}">`), 'language menu in the top bar names the current language');
+          need(!/<header[\s\S]*?<\/header>/.exec(html)[0].includes('<a class="topbar__lang'), 'no language chips left in the top bar');
+          need(['/', '/da/'].every((r) => routeHtml.get(r).includes(`href="/${intro.path}/" lang="${intro.htmlLang}" hreflang="${intro.hreflang}"`)), 'EN/DA pages link to it');
           const alternate = `hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"`;
           need(![...routeHtml].some(([r, h]) => h.includes(alternate) !== ['/', '/da/', ...introRoutes].includes(r)), 'hreflang alternates on exactly the home pages');
           need(sitemap.includes(`<xhtml:link rel="alternate" hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"/>`), 'sitemap alternate');
@@ -701,17 +702,70 @@ try {
           ok = false;
           introOk = false;
         }
-        // EN/DA: one globe link in the top bar to the footer list, which names the current language and all others.
-        for (const [route, self, other] of [['/', 'English', '/da/'], ['/da/', 'Dansk', '/']]) {
-          const html = routeHtml.get(route);
-          const list = (html.match(/<nav class="site-footer__col" id="languages"[\s\S]*?<\/nav>/) || [''])[0];
-          if (!html.includes('class="topbar__lang topbar__lang--more" href="#languages"') ||
-              !list.includes(`aria-current="page" lang="${route === '/' ? 'en' : 'da'}">${self}</span>`) ||
-              !list.includes(`href="${other}"`) ||
-              !INTRO_LANGUAGES.every((l) => list.includes(`href="/${l.path}/" hreflang="${l.hreflang}" lang="${l.htmlLang}"`))) {
-            console.log(`✖ ${route}: language link or footer language list is incomplete`);
+        // Language menu (globe) in the top bar of every page: all 7 languages in one order, the current one marked with
+        // aria-current="page" and linking to the page itself, every link to a page that was built, and the same links
+        // as the footer list, so top and bottom cannot differ. Subpages without a translation link to that language's home.
+        {
+          const langProblems = [];
+          const linksOf = (block) => Array.from(block.matchAll(/<a href="([^"]+)"([^>]*)>([^<]+)/g), (m) => ({ href: m[1], attrs: m[2], name: m[3] }));
+          for (const [route, html] of routeHtml.entries()) {
+            const intro = INTRO_LANGUAGES.find((l) => route === `/${l.path}/`);
+            const currentPath = intro ? intro.path : (route.startsWith('/da/') ? 'da' : '');
+            const slug = intro ? '' : route.replace(/^\/(da\/)?/, '').replace(/\/$/, '');
+            const expected = languageLinks(currentPath, slug);
+            const menus = html.match(/<details class="lang-menu">[\s\S]*?<\/details>/g) || [];
+            if (menus.length !== 1) { langProblems.push(`${route}: ${menus.length} language menus (expected 1)`); continue; }
+            const menu = menus[0];
+            const header = (html.match(/<header[\s\S]*?<\/header>/) || [''])[0];
+            if (!header.includes(menu)) langProblems.push(`${route}: language menu is not in the top bar`);
+            if (!/<summary class="[^"]*\blang-menu__btn"(?: aria-label="[^"]+")?>/.test(menu)) langProblems.push(`${route}: summary without lang-menu__btn or name`);
+            if (!intro && !menu.includes(`aria-label="${route.startsWith('/da/') ? 'Sprog' : 'Languages'}"`)) langProblems.push(`${route}: menu has no accessible name`);
+            const got = linksOf(menu);
+            if (JSON.stringify(got.map((a) => a.href)) !== JSON.stringify(expected.map((l) => l.href)) ||
+                JSON.stringify(got.map((a) => a.name)) !== JSON.stringify(expected.map((l) => l.nativeName))) {
+              langProblems.push(`${route}: menu links ${JSON.stringify(got.map((a) => a.href))}`);
+            }
+            const current = got.filter((a) => a.attrs.includes('aria-current="page"'));
+            const self = expected.find((l) => l.current);
+            if (current.length !== 1 || current[0].href !== route || current[0].name !== self.nativeName || current[0].attrs.includes('data-track-event')) {
+              langProblems.push(`${route}: current language not marked once with aria-current="page"`);
+            }
+            for (const a of got) {
+              if (!routeHtml.has(a.href)) langProblems.push(`${route}: menu links to a page that does not exist: ${a.href}`);
+              const l = expected.find((x) => x.href === a.href);
+              if (l && (!a.attrs.includes(`lang="${l.htmlLang}"`) || !a.attrs.includes(`hreflang="${l.hreflang}"`))) langProblems.push(`${route}: ${a.href} without lang/hreflang`);
+              if (l && !l.current && !a.attrs.includes(`data-track-event="lang_switch" data-track-label="${l.track}"`)) langProblems.push(`${route}: ${a.href} lost its existing lang_switch label`);
+            }
+            if (/\sstyle=|<script/.test(menu)) langProblems.push(`${route}: inline style or script in the language menu`);
+            // Footer list: the same languages and targets; the current one is named, not linked.
+            const footerList = (intro
+              ? (html.match(/<div class="tr-langs" id="languages"[\s\S]*?<\/div>/) || [''])[0]
+              : (html.match(/<nav class="site-footer__col" id="languages"[\s\S]*?<\/nav>/) || [''])[0]).replace(/<li><a href="#top">[\s\S]*?<\/li>/, '');
+            const footerLinks = linksOf(footerList);
+            const otherLinks = expected.filter((l) => !l.current);
+            if (JSON.stringify(footerLinks.map((a) => a.href)) !== JSON.stringify(otherLinks.map((l) => l.href)) ||
+                !footerList.includes(`aria-current="page" lang="${self.htmlLang}">${self.nativeName}</span>`)) {
+              langProblems.push(`${route}: footer language list differs from the top menu`);
+            }
+            // The old globe link to the footer and the language links in the section menu are gone.
+            if (html.includes('href="#languages"')) langProblems.push(`${route}: globe still links to #languages`);
+            const sectionMenu = (html.match(/<nav class="topbar__menu-panel"[\s\S]*?<\/nav>/) || [''])[0];
+            if (sectionMenu.includes('lang_switch')) langProblems.push(`${route}: section menu still lists languages`);
+          }
+          if (SITE_LANGUAGES.map((l) => l.nativeName).join('|') !== 'English|Dansk|Deutsch|Español|Português (Brasil)|Türkçe|简体中文') {
+            langProblems.push(`language order: ${SITE_LANGUAGES.map((l) => l.nativeName).join(', ')}`);
+          }
+          // No new statistics and no cookie for the language choice: the only tracking is the existing lang_switch event.
+          const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
+          if (/localStorage|sessionStorage|document\.cookie|cookieStore/.test(mainSrc)) langProblems.push('main.js stores something');
+          const cssSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'styles.css'), 'utf8');
+          if (!/\.lang-menu__panel a \{[^}]*min-height: 40px/.test(cssSrc)) langProblems.push('language links lost their 40px target height');
+          if (langProblems.length) {
+            console.log(`✖ language menu: ${langProblems.join('; ')}`);
             ok = false;
             introOk = false;
+          } else {
+            console.log(`✔ verified the language menu on all ${routeHtml.size} pages: ${SITE_LANGUAGES.length} languages, current marked, existing targets, same as the footer`);
           }
         }
         if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
@@ -742,7 +796,7 @@ try {
   // Behavioral unit tests for main.js (continuation safety guards + multi-word catalog search)
   {
     const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
-    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0, bandRect = null } = {}) => {
+    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0, bandRect = null, withMenus = false } = {}) => {
       let now = 1000;
       let nextTimerId = 1;
       const timers = new Map();
@@ -863,16 +917,42 @@ try {
         querySelector: (sel) => {
           if (sel === '[data-continue-home]') return continueBand;
           if (sel === 'dialog[open]') return dialogOpen ? makeEl('DIALOG', { open: '' }) : null;
-          if (sel === '.topbar__menu[open]') return menuOpen ? makeEl('DETAILS', { open: '' }) : null;
+          if (sel === '.topbar__menu[open], .lang-menu[open]') return menuOpen ? makeEl('DETAILS', { open: '' }) : null;
           if (sel === '[data-yt-filter]') return ytFilter;
           if (sel === '[data-yt-grid]') return ytGrid;
           if (sel === '[data-yt-status]') return statusEl;
           if (sel === '[data-yt-reset]') return resetBtn;
           return null;
         },
-        querySelectorAll: () => [],
-        addEventListener: () => {},
+        querySelectorAll: (sel) => (sel === '.topbar__menu, .lang-menu' ? menus : []),
+        addEventListener: (type, fn) => {
+          if (!docListeners.has(type)) docListeners.set(type, []);
+          docListeners.get(type).push(fn);
+        },
       };
+      // Two <details> menus (section menu and language menu), each with a summary and one link.
+      const docListeners = new Map();
+      const menus = [];
+      let focused = null;
+      if (withMenus) {
+        for (const name of ['section', 'lang']) {
+          const menu = makeEl('DETAILS');
+          menu.name = name;
+          let isOpen = false;
+          Object.defineProperty(menu, 'open', {
+            get: () => isOpen,
+            set: (v) => { const was = isOpen; isOpen = Boolean(v); if (was !== isOpen) menu.dispatch('toggle', {}); },
+          });
+          const summary = menu.appendChild(makeEl('SUMMARY'));
+          summary.focus = () => { focused = summary; };
+          const link = menu.appendChild(makeEl('A', { href: '/de/' }));
+          link.closest = (sel) => (sel === 'a' ? link : null);
+          menu.querySelector = (sel) => (sel === 'summary' ? summary : null);
+          menu.summary = summary;
+          menu.link = link;
+          menus.push(menu);
+        }
+      }
 
       const win = {
         document: doc,
@@ -923,6 +1003,11 @@ try {
         card2,
         setDialogOpen: (v) => { dialogOpen = v; },
         setMenuOpen: (v) => { menuOpen = v; },
+        menus,
+        focused: () => focused,
+        emitDoc: (type, ev = {}) => {
+          for (const fn of docListeners.get(type) || []) fn(ev);
+        },
         makeEl,
         advance,
         emitWin: (type, ev = {}) => {
@@ -934,6 +1019,35 @@ try {
     const behAssert = (cond, msg) => {
       if (!cond) { console.log(`✖ main.js behavioral test: ${msg}`); ok = false; }
     };
+
+    // 0) Section menu and language menu: one open at a time; Escape closes and returns focus to the globe; a click
+    //    outside, a chosen link or focus leaving the menu closes it.
+    {
+      const h = runMainHarness({ withMenus: true });
+      const [section, langMenu] = h.menus;
+      const outside = h.makeEl('MAIN');
+      langMenu.open = true;
+      behAssert(langMenu.open && !section.open, 'language menu should open');
+      section.open = true;
+      behAssert(section.open && !langMenu.open, 'opening the section menu should close the language menu');
+      langMenu.open = true;
+      behAssert(langMenu.open && !section.open, 'opening the language menu should close the section menu');
+      h.emitDoc('keydown', { key: 'Escape' });
+      behAssert(!langMenu.open && h.focused() === langMenu.summary, 'Escape should close the language menu and focus its summary');
+      langMenu.open = true;
+      h.emitDoc('click', { target: langMenu.link });
+      behAssert(langMenu.open, 'a click inside the language menu should not count as outside');
+      h.emitDoc('click', { target: outside });
+      behAssert(!langMenu.open, 'a click outside should close the language menu');
+      langMenu.open = true;
+      langMenu.dispatch('click', { target: langMenu.link });
+      behAssert(!langMenu.open, 'choosing a language should close the menu');
+      langMenu.open = true;
+      langMenu.dispatch('focusout', { relatedTarget: langMenu.link });
+      behAssert(langMenu.open, 'focus moving inside the menu should keep it open');
+      langMenu.dispatch('focusout', { relatedTarget: outside });
+      behAssert(!langMenu.open, 'focus leaving the menu should close it');
+    }
 
     // 1) Momentum scroll hitting bottom must NOT navigate until user pauses >= 450ms; settled second gesture DOES navigate
     {
