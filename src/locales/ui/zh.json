@@ -7277,6 +7277,7 @@
   "cmd.history::LASSO: Need at least 3 points.": "LASSO：至少需要 3 个点。",
   "cmd.history::FENCE: Need at least 2 points.": "FENCE：至少需要 2 个点。",
   "cmd.history::TXTEXP: Kept blank text because it has no strokes to draw.": "TXTEXP：空白文字已保留，因为它没有可绘制的笔画。",
+  "cmd.history::TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.": "TXTEXP：已保留含堆叠分数的 MTEXT。请将分数写在一行中（例如 1/2），然后重试。",
   "cmd.history::MIDLINE: Pick center midpoint, then one endpoint (line extends symmetrically both ways).": "MIDLINE：请选择中心中点，然后选择一个端点（直线向两侧对称延伸）。",
   "cmd.history::SLOTEQUAL: Select one or more SLOT polylines first.": "SLOTEQUAL：请先选择一个或多个 SLOT 多段线。",
   "cmd.history::RESTORECORNER: Parametric FIX constraint prevents restoring anchored corner.": "RESTORECORNER：参数化 FIX 约束阻止恢复已固定的角。",

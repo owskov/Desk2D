@@ -7277,6 +7277,7 @@
   "cmd.history::LASSO: Need at least 3 points.": "LASSO: En az 3 nokta gerekli.",
   "cmd.history::FENCE: Need at least 2 points.": "FENCE: En az 2 nokta gerekli.",
   "cmd.history::TXTEXP: Kept blank text because it has no strokes to draw.": "TXTEXP: Boş metin korundu, çünkü çizilecek çizgisi yok.",
+  "cmd.history::TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.": "TXTEXP: Yığılmış kesir içeren MTEXT korundu. Kesri tek satırda yazın, örneğin 1/2, ve yeniden deneyin.",
   "cmd.history::MIDLINE: Pick center midpoint, then one endpoint (line extends symmetrically both ways).": "MIDLINE: Orta noktayı, ardından bir uç noktayı seçin (çizgi iki yöne simetrik uzar).",
   "cmd.history::SLOTEQUAL: Select one or more SLOT polylines first.": "SLOTEQUAL: Önce bir veya daha fazla SLOT çoklu çizgisi seçin.",
   "cmd.history::RESTORECORNER: Parametric FIX constraint prevents restoring anchored corner.": "RESTORECORNER: Parametrik Sabitle (FIX) kısıtlaması sabitlenmiş köşenin geri getirilmesini engelliyor.",
