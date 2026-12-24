@@ -5118,6 +5118,101 @@ body {
   margin-left: auto;
 }
 
+/* Check before cutting (nesting-rodet-fil-01): doubles, outlines that do not close, title blocks */
+.nest-prep-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-topbar);
+  flex-shrink: 0;
+  font-size: 11.5px;
+  max-height: 42%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  /* Scroll shadows: a dark edge shows that more is above or below. */
+  background:
+    linear-gradient(var(--bg-topbar) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--bg-topbar) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.55), transparent) top / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.55), transparent) bottom / 100% 10px no-repeat scroll,
+    var(--bg-topbar);
+}
+.nest-prep-title {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-main);
+}
+.nest-prep-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+.nest-prep-item > span {
+  flex: 1 1 220px;
+}
+.nest-prep-item.warn {
+  color: var(--amber);
+}
+.nest-prep-item.ok {
+  color: var(--green, var(--text-main));
+}
+.nest-prep-outline {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+.nest-prep-thumb {
+  flex: 0 0 72px;
+  width: 72px;
+  height: 56px;
+  color: var(--amber);
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.nest-prep-thumb .nest-prep-mark {
+  stroke: var(--red);
+}
+.nest-prep-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.nest-prep-what {
+  font-weight: 600;
+}
+.nest-prep-why,
+.nest-prep-discs,
+.nest-prep-manual,
+.nest-prep-hint {
+  color: var(--text-main);
+}
+.nest-prep-failed {
+  color: var(--red);
+  font-weight: 600;
+}
+.nest-prep-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.nest-prep-chip {
+  color: var(--amber);
+  font-size: 11px;
+  align-self: center;
+  white-space: nowrap;
+}
+.nest-tag.warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 /* Import Diagnostic Banner */
 .nest-import-banner {
   display: flex;
@@ -9324,6 +9419,7 @@ body {
 .laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
 .laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.laser-bend-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 8px; border: 1px solid #f59e0b; border-radius: 4px; }
 .laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
 .laser-thumb svg { width: 100%; height: 100%; display: block; }
 .laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }
@@ -12521,6 +12617,7 @@ div.ribbon-smart-wide {
   order: 4;
 }
 .academy-panel {
+  position: relative;
   flex-shrink: 0;
   width: 232px;
   min-height: 0;
@@ -12535,6 +12632,102 @@ div.ribbon-smart-wide {
 .academy-panel.is-collapsed {
   width: 32px;
   overflow: hidden;
+}
+/* F-061: the open panel can be made wider or narrower; only its middle part scrolls, so the width grip on the
+   left edge and the view choice at the bottom stay in place. The limits match academyMode.ts (200-560 px, 40 %). */
+.academy-panel:not(.is-collapsed) {
+  overflow: hidden;
+  max-width: 40vw;
+}
+.academy-panel:not(.is-collapsed) > .academy-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.academy-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 8px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+.academy-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.12s ease;
+}
+.academy-resize:hover::after,
+.academy-resize:active::after {
+  background: var(--accent);
+}
+.academy-resize:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.academy-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.academy-view,
+.academy-width {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.academy-view-label {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-right: 2px;
+}
+.academy-view-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.academy-view-btn {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.academy-view-btn:hover {
+  background: var(--bg-hover);
+}
+.academy-view-btn.is-on {
+  background: var(--bg-active);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.academy-view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.academy-width-btn {
+  padding: 2px 6px;
+  font-size: 13px;
+}
+.academy-tab-film {
+  font-size: 10px;
+  color: var(--accent);
 }
 .academy-header {
   display: flex;

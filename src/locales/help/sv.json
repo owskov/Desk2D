@@ -1028,6 +1028,36 @@
         "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan."
       ]
     },
+    "academy-mode": {
+      "title": "Academy-läge — den korta videon till kommandot du startar (ACADEMY)",
+      "summary": "Ett inlärningsstöd i förhandsversion: medan det är på visar varje kommando du startar från menyfliksområdet eller kommandoraden sin korta video i en smal kolumn bredvid ritningen, till exempel LINE-videon när du startar LINE.",
+      "keywords": [
+        "academy",
+        "academy-läge",
+        "lär",
+        "lära",
+        "inlärning",
+        "kurs",
+        "utbildning",
+        "video",
+        "film",
+        "guide",
+        "youtube"
+      ],
+      "steps": [
+        "Slå på Inställningar → Visa förhands- / experimentella funktioner, kryssa för Academy-läge under den och klicka på Spara. Du kan också klicka på Visa → Academy, eller skriva ACADEMY, för att slå på och av det.",
+        "Starta ett kommando som vanligt, med en knapp i menyfliksområdet eller genom att skriva det (till exempel L för LINE). Kommandot körs som vanligt; en smal kolumn bredvid ritningen (aldrig ovanpå den) visar affischbilden och titeln på dess korta video.",
+        "Klicka på affischbilden för att se videon. Den öppnas på YouTube i ett separat webbläsarfönster; om webbläsaren inte tillåter det öppnas den i en ny flik som förut. Inget hämtas från YouTube innan du klickar.",
+        "Välj längst ned i kolumnen hur den visas. Fäll ut av sig själv (standard): den väntar som en smal remsa vid kanten, öppnas av sig själv när du startar ett kommando med video och fälls ihop igen vid ett kommando utan video. Den öppnas aldrig under muspekaren eller medan du håller ned en musknapp; den väntar tills du flyttar musen. Alltid: den förblir öppen. Manuellt: den förblir en remsa tills du klickar på den.",
+        "Dra i den öppna kolumnens vänstra kant för att göra den bredare eller smalare, eller använd − och + längst ned. Med tangentbordet: Tabba till kanten och använd ← och →. Ritningen stannar där den är, och bredden sparas.",
+        "Klicka på › för att fälla ihop kolumnen till den smala remsan; klicka på remsan för att fälla ut den. Esc avbryter först ett kommando som körs eller rensar markeringen; nästa Esc i ritningen fäller ihop den öppna kolumnen (med Alltid förblir den öppen). ✕ eller Esc inne i kolumnen stänger den och stänger av Academy-läge, så att Visa → Academy inte längre ser intryckt ut; klicka på Visa → Academy för att öppna den igen.",
+        "Kommandon utan en egen kort video visar ett neutralt meddelande i stället för en video. Stäng av Academy-läge igen med Visa → Academy eller i Inställningar."
+      ],
+      "tips": [
+        "Panelen tar aldrig tangentbordet: Esc i ritningen avbryter först kommandot som körs, och objekt du markerade först förblir markerade.",
+        "Videorna är desamma som i F1-hjälpen under Videor, så en sökning där hittar också varje kommandovideo."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "DXF-laserrensning — en ritning eller en batch (LASERCLEAN)",
       "summary": "Ta bort ritningshuvud, texter, måttsättningar, bockningslinjer, försänknings- och gängsymboler, centrumlinjer och skrafferingar så att bara skärgeometrin återstår — för den öppna ritningen eller 100+ DXF-/DWG-filer med lista, anteckningar och före/efter-granskning innan du sparar.",
@@ -1063,7 +1093,8 @@
         "Osäkra fall markerar filen som ”Kontrollera”: försänkningsringar eller gängbågar utan CSK/M8-text vid hålet, en enkel linje över ett hål, slutna former i streckad/centrumlinjetyp eller på ett fryst lager. Profilen Försiktig stänger av all geometrigissning och använder enbart lager-/blocknamn, objekttyper och linjetyper.",
         "Behållen skärgeometri flyttas eller skalas aldrig; lösa segment sammanfogas endast när ändpunkterna ligger närmare än sammanfogningstoleransen (standard 0,001 mm).",
         "Om en fil slutar med ”Ingen skärgeometri kvar”, lägg till dess detaljlager under Behåll lager eller slå av den matchande regeln för den filen.",
-        "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning."
+        "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning.",
+        "Vill du behålla bockningslinjer som markering avmarkerar du Bockningslinjer under Ta bort eller lägger till bockningslagret under Behåll lager. De skärs aldrig: de stannar på sitt eget lager (BEND eller lagrets eget namn) i Efter, efter Tillämpa på ritning och i den sparade DXF-filen, så att skärprogrammet kan hoppa över lagret. Är ett objekt på ett bockningslager inte en rak linje frågar Laser Clean om det är en bockningslinje eller ett skär innan du sparar."
       ]
     },
     "finger-joint-box": {

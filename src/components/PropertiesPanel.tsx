@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DEG2RAD, HatchPatternName, RAD2DEG } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -116,6 +116,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
   showCutListMeta = false,
 }) => {
   const { tr } = useUiI18n();
+  // A click on the word next to a checkbox (Closed, Bold, End Caps …) works like a click on the box.
+  const checkUid = useId();
   const da = uiLang === 'da';
   const [newPropKey, setNewPropKey] = useState('');
   const [newPropVal, setNewPropVal] = useState('');
@@ -553,8 +555,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
               {single && numField('Transp %', Math.round((single.transparency ?? 0) * 100), (v) => updateSingle((c) => { c.transparency = Math.max(0, Math.min(0.9, v / 100)); }), 5)}
               {single && (
                 <div className="prop-row">
-                  <label>{tr("Annotative")}</label>
+                  <label htmlFor={`${checkUid}-1`}>{tr("Annotative")}</label>
                   <input
+                    id={`${checkUid}-1`}
                     type="checkbox"
                     disabled={singleLocked}
                     checked={!!single.annotative}
@@ -570,8 +573,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       const isY = param.axis === 'y';
                       return (
                         <div className="prop-row" key={param.id}>
-                          <label>{tr(param.name, 'dynamicParam')}</label>
+                          <label htmlFor={`${checkUid}-2-${param.id}`}>{tr(param.name, 'dynamicParam')}</label>
                           <input
+                            id={`${checkUid}-2-${param.id}`}
                             type="checkbox"
                             checked={isY ? !!single.dynamicValues?.flipY : !!single.dynamicValues?.flipX}
                             onChange={(e) =>
@@ -866,8 +870,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                   <>
                     <div className="prop-kv"><span>{tr("Vertices")}</span><strong>{single.vertices.length}</strong></div>
                     <div className="prop-row">
-                      <label>{tr("Closed")}</label>
+                      <label htmlFor={`${checkUid}-3`}>{tr("Closed")}</label>
                       <input
+                        id={`${checkUid}-3`}
                         type="checkbox"
                         checked={single.closed}
                         onChange={(e) => updateSingle((c) => { if (c.type === 'polyline') c.closed = e.target.checked; })}
@@ -900,8 +905,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>{tr("Bold")}</label>
-                      <input type="checkbox" checked={!!single.bold} onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.bold = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-4`}>{tr("Bold")}</label>
+                      <input id={`${checkUid}-4`} type="checkbox" checked={!!single.bold} onChange={(e) => updateSingle((c) => { if (c.type === 'text' || c.type === 'mtext') c.bold = e.target.checked; })} />
                     </div>
                   </>
                 )}
@@ -984,20 +989,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>{tr("Closed")}</label>
-                      <input type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.closed = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-5`}>{tr("Closed")}</label>
+                      <input id={`${checkUid}-5`} type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.closed = e.target.checked; })} />
                     </div>
                     <div className="prop-row">
-                      <label>{tr("End Caps")}</label>
-                      <input type="checkbox" checked={single.caps} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.caps = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-6`}>{tr("End Caps")}</label>
+                      <input id={`${checkUid}-6`} type="checkbox" checked={single.caps} onChange={(e) => updateSingle((c) => { if (c.type === 'mline') c.caps = e.target.checked; })} />
                     </div>
                   </>
                 )}
 
                 {single.type === 'wipeout' && (
                   <div className="prop-row">
-                    <label>{tr("Show Frame")}</label>
-                    <input type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'wipeout') c.showFrame = e.target.checked; })} />
+                    <label htmlFor={`${checkUid}-7`}>{tr("Show Frame")}</label>
+                    <input id={`${checkUid}-7`} type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'wipeout') c.showFrame = e.target.checked; })} />
                   </div>
                 )}
 
@@ -1072,8 +1077,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                       </select>
                     </div>
                     <div className="prop-row">
-                      <label>{tr("Closed")}</label>
-                      <input type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'spline') c.closed = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-8`}>{tr("Closed")}</label>
+                      <input id={`${checkUid}-8`} type="checkbox" checked={single.closed} onChange={(e) => updateSingle((c) => { if (c.type === 'spline') c.closed = e.target.checked; })} />
                     </div>
                   </>
                 )}
@@ -1168,8 +1173,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                         <input type="text" value={single.toleranceValue} onChange={(e) => patchTol((c) => { c.toleranceValue = e.target.value; }, 'tolerance')} />
                       </div>
                       <div className="prop-row">
-                        <label>{tr("Diameter Ø")}</label>
-                        <input type="checkbox" checked={single.diameterSymbol} onChange={(e) => patchTol((c) => { c.diameterSymbol = e.target.checked; }, 'tolerance')} />
+                        <label htmlFor={`${checkUid}-9`}>{tr("Diameter Ø")}</label>
+                        <input id={`${checkUid}-9`} type="checkbox" checked={single.diameterSymbol} onChange={(e) => patchTol((c) => { c.diameterSymbol = e.target.checked; }, 'tolerance')} />
                       </div>
                       <div className="prop-row">
                         <label>{tr("Datum 1")}</label>
@@ -1211,8 +1216,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <div className="prop-kv"><span>{tr("Xref")}</span><strong>{single.name}</strong></div>
                     <div className="prop-kv"><span>{tr("File")}</span><strong>{single.fileName}</strong></div>
                     <div className="prop-row">
-                      <label>{tr("Loaded")}</label>
-                      <input type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-10`}>{tr("Loaded")}</label>
+                      <input id={`${checkUid}-10`} type="checkbox" checked={single.loaded} onChange={(e) => updateSingle((c) => { if (c.type === 'xref') c.loaded = e.target.checked; })} />
                     </div>
                     {numField('Opacity', single.opacity ?? 0.5, (v) => updateSingle((c) => { if (c.type === 'xref') c.opacity = Math.max(0.1, Math.min(1, v)); }), 0.1)}
                     <div className="prop-kv"><span>{tr("Clipped")}</span><strong>{single.clipPolygon?.length ? 'Yes' : 'No'}</strong></div>
@@ -1307,12 +1312,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     {numField('Rotation °', single.rotation * RAD2DEG, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.rotation = v * DEG2RAD; }))}
                     {numField('Opacity', single.opacity, (v) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.opacity = Math.max(0.05, Math.min(1, v)); }), 0.1)}
                     <div className="prop-row">
-                      <label>{tr("Show Frame")}</label>
-                      <input type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.showFrame = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-11`}>{tr("Show Frame")}</label>
+                      <input id={`${checkUid}-11`} type="checkbox" checked={single.showFrame} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.showFrame = e.target.checked; })} />
                     </div>
                     <div className="prop-row">
-                      <label>{tr("OSNAP Enabled")}</label>
-                      <input type="checkbox" checked={single.snapEnabled} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.snapEnabled = e.target.checked; })} />
+                      <label htmlFor={`${checkUid}-12`}>{tr("OSNAP Enabled")}</label>
+                      <input id={`${checkUid}-12`} type="checkbox" checked={single.snapEnabled} onChange={(e) => updateSingle((c) => { if (c.type === 'pdfunderlay') c.snapEnabled = e.target.checked; })} />
                     </div>
                   </>
                 )}
