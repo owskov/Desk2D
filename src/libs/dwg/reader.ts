@@ -53,6 +53,7 @@ import {
   CadUnit,
   cloneEntity,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   createId,
@@ -2299,9 +2300,11 @@ export function dwgDatabaseToCadDocument(
   const layerMap = new Map<string, Layer>();
   const layerHandleToName = new Map<string, string>();
   for (const l of doc.layers) layerMap.set(l.name.toUpperCase(), l);
+  const sourceLayers = new Set<string>();
   for (const entry of db.tables?.LAYER?.entries ?? []) {
     if (!entry.name) continue;
     const layerName = decodeDxfSymbolName(entry.name);
+    sourceLayers.add(layerName.toUpperCase());
     const lHandle = String((entry as any).handle ?? '').toUpperCase();
     if (lHandle) layerHandleToName.set(lHandle, layerName);
     const lt = mapLinetype(entry.lineType);
@@ -2703,6 +2706,7 @@ export function dwgDatabaseToCadDocument(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   restoreDesk2dDynamicInserts(doc);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);
