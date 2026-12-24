@@ -60,7 +60,7 @@ import {
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
-  insertAttributeDefs,
+  insertAttributeSlots,
   hasMultilineAttributeValue,
   resolveBlockAttributeTexts,
   resolveDimStyle,
@@ -1341,11 +1341,12 @@ function* writeEntity(
         break;
       }
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
-      // Every attribute the copy carries, also one whose field is not (or no longer) in the block.
-      const attDefs = blk ? insertAttributeDefs(e, blk) : [];
-      const attTexts = blk ? resolveBlockAttributeTexts(e, blk, undefined, { includeExtraAttributes: true }) : [];
+      // Every attribute the copy carries, also one whose field is not (or no longer) in the block. A constant field
+      // has no ATTRIB, and a field an opened copy had no value for gets none.
+      const slots = blk ? insertAttributeSlots(e, blk).filter(s => !s.constant) : [];
+      const attTexts = slots.length > 0 ? resolveBlockAttributeTexts(e, blk!, undefined, { includeExtraAttributes: true }) : [];
       const attById = new Map(attTexts.map(t => [t.id, t]));
-      const hasAttribs = attTexts.length > 0;
+      const hasAttribs = slots.some(s => attById.has(`${e.id}_att_${s.key}`));
       b.pair(0, 'INSERT');
       const insHandle = writeCommonProps(b, e, ownerHandle, inPaperSpace);
       b.pair(100, 'AcDbBlockReference');
@@ -1359,15 +1360,15 @@ function* writeEntity(
       b.pair(43, 1);
       b.pair(50, e.rotation * RAD2DEG);
       if (hasAttribs) {
-        for (const def of attDefs) {
+        for (const { key, tag, def } of slots) {
           // By id: a multi-line value draws several texts, so the n-th text is not the n-th field.
-          const txt = attById.get(`${e.id}_att_${def.tag}`);
+          const txt = attById.get(`${e.id}_att_${key}`);
           if (!txt) continue;
           // An ATTRIB holds one line: the other lines of a multi-line value follow on the same line (as in DWG).
           const lines = [txt.text];
           for (let li = 1; attById.has(`${txt.id}_L${li}`); li++) lines.push(attById.get(`${txt.id}_L${li}`)!.text);
           const value = lines.join(' ');
-          const ov = e.attributeOverrides?.[def.tag];
+          const ov = e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, key) ? e.attributeOverrides[key] : undefined;
           const isInvisible = ov?.invisible ?? def.invisible ?? false;
           const hAlign = txt.align === 'center' ? 1 : txt.align === 'right' ? 2 : 0;
           const attStyle = resolveExportedDxfStyle(styleTable, doc, txt.styleName);
@@ -1404,7 +1405,7 @@ function* writeEntity(
             b.pair(31, 0);
           }
           b.pair(100, 'AcDbAttribute');
-          b.pair(2, encodeDxfSymbolName(def.tag));
+          b.pair(2, encodeDxfSymbolName(tag));
           b.pair(70, isInvisible ? 1 : 0);
         }
         b.pair(0, 'SEQEND');
@@ -2183,7 +2184,7 @@ function* buildDxfSteps(
         userBlocksBuilder.pair(100, 'AcDbAttributeDefinition');
         userBlocksBuilder.pair(3, encodeDxfSpecialChars(att.prompt || att.tag));
         userBlocksBuilder.pair(2, encodeDxfSymbolName(att.tag));
-        userBlocksBuilder.pair(70, att.invisible ? 1 : 0);
+        userBlocksBuilder.pair(70, (att.invisible ? 1 : 0) | (att.constant ? 2 : 0) | ((att.otherFlags ?? 0) & ~3));
       }
     }
     userBlocksBuilder.pair(0, 'ENDBLK');

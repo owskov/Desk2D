@@ -18,6 +18,7 @@ import {
   createRectangularArray,
   entityBBox,
   friendlyEntityTypeName,
+  getInsertAttributeRows,
   loadCustomSpellDictionary,
   purgeDocument,
   removeCustomSpellWord,
@@ -130,11 +131,11 @@ export function findTextMatches(
           scanString(e, 'tableCell', e.cells[r][c], { rowIdx: r, colIdx: c });
         }
       }
-    } else if (e.type === 'insert' && e.attributes) {
-      for (const [tag, val] of Object.entries(e.attributes)) {
-        if (typeof val === 'string') {
-          scanString(e, 'attribute', val, { attrTag: tag });
-        }
+    } else if (e.type === 'insert') {
+      // The values the drawing shows (also a block default and an attribute without a field). A constant field is
+      // edited in the block.
+      for (const row of getInsertAttributeRows(e, doc)) {
+        if (!row.constant) scanString(e, 'attribute', row.value, { attrTag: row.tag });
       }
     }
     if (matches.length >= 2000) break;
@@ -180,14 +181,9 @@ export function replaceSingleTextMatch(
       );
       return { ...e, cells };
     }
-    if (item.field === 'attribute' && e.type === 'insert' && item.attrTag && e.attributes?.[item.attrTag] !== undefined) {
-      return {
-        ...e,
-        attributes: {
-          ...e.attributes,
-          [item.attrTag]: splice(e.attributes[item.attrTag]),
-        },
-      };
+    if (item.field === 'attribute' && e.type === 'insert' && item.attrTag) {
+      const row = getInsertAttributeRows(e, doc).find((r) => r.tag === item.attrTag && !r.constant);
+      if (row) return { ...e, attributes: { ...(e.attributes ?? {}), [row.tag]: splice(row.value) } };
     }
     return e;
   });
@@ -242,16 +238,15 @@ export function replaceAllTextMatches(
       if (nextTitle === e.title && !cellChanged) return e;
       return { ...e, title: nextTitle, cells: nextCells };
     }
-    if (e.type === 'insert' && e.attributes) {
+    if (e.type === 'insert') {
       let attrChanged = false;
-      const nextAttrs: Record<string, string> = { ...e.attributes };
-      for (const [tag, val] of Object.entries(e.attributes)) {
-        if (typeof val === 'string') {
-          const nv = replaceIn(val, e.id);
-          if (nv !== val) {
-            nextAttrs[tag] = nv;
-            attrChanged = true;
-          }
+      const nextAttrs: Record<string, string> = { ...(e.attributes ?? {}) };
+      for (const row of getInsertAttributeRows(e, doc)) {
+        if (row.constant) continue;
+        const nv = replaceIn(row.value, e.id);
+        if (nv !== row.value) {
+          nextAttrs[row.tag] = nv;
+          attrChanged = true;
         }
       }
       return attrChanged ? { ...e, attributes: nextAttrs } : e;

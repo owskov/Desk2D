@@ -3,6 +3,7 @@
 
 import type { CadDocument, CadEntity } from '@core/index';
 import { trFmt, trUi, type AppLanguage } from '@core/i18n';
+import { historyLine, historyPart } from '@core/historyMessage';
 
 export interface NestExportInfo {
   /** Packed parts (placements) in the drawing. */
@@ -104,11 +105,18 @@ export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) 
 }
 
 /** Command line, scripts and CLI never stop on a question: they keep writing the whole drawing and say this. */
+const NEST_EXPORT_WARNING =
+  'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.';
+
 export function nestExportWarning(lang: AppLanguage): string {
-  return trUi(
-    'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.',
-    lang,
-  );
+  return trUi(NEST_EXPORT_WARNING, lang);
+}
+
+const NEST_WARNING_COMMANDS = { publish: 'PUBLISH', etransmit: 'ETRANSMIT' } as const;
+
+/** The warning as a history line of a dialog ("PUBLISH: Warning: …"), shown in the UI language also after a switch. */
+export function nestExportWarningLine(dialog: keyof typeof NEST_WARNING_COMMANDS): string {
+  return historyLine('{cmd}: {guidance}', { cmd: NEST_WARNING_COMMANDS[dialog], guidance: historyPart(NEST_EXPORT_WARNING) });
 }
 
 /** Shown after Save as DXF/DWG: the drawing file always keeps the whole drawing. */
@@ -126,11 +134,6 @@ export function nestAppliedNotice(lang: AppLanguage, doubled = true): string {
     : trUi('Nesting done. For the laser, export the sheets only, without the sheet frames and labels.', lang);
 }
 
-/** An export that used the answer "Whole drawing" given earlier for this nest: never silent. */
-export function nestRememberedWholeNotice(lang: AppLanguage): string {
-  return trUi('Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.', lang);
-}
-
 export function nestExportSheetsLabel(lang: AppLanguage): string {
   return trUi('Export sheets only (DXF)', lang);
 }
@@ -146,3 +149,59 @@ export function nestSheetsExportedLog(fileName: string, info: NestExportInfo, la
 /** CLI and AI agents (English, never a question): the file is written as before, with this warning. */
 export const NEST_EXPORT_AGENT_WARNING =
   'Warning: the drawing holds both the original parts and their packed nesting copies, so a laser cuts every part twice. Delete the originals first, or export from the Desk2D app and choose Sheets only.';
+
+/** A remembered or given answer for one drawing of a batch export. */
+export interface NestBatchAnswer<T> {
+  source: T;
+  info: NestExportInfo;
+  choice: Exclude<NestExportChoice, 'cancel'>;
+}
+
+/**
+ * Batch export of several open drawings (DXF, DWG, SVG or PDF): every drawing that a laser would cut twice gets the
+ * same question as Export DXF, one drawing at a time. "Sheets only" puts the cutting file of that drawing in its place
+ * (named `<name>_sheets`); the drawings themselves are not changed. Returns null when the user cancels, and nothing
+ * is written then. Drawings without a nest are passed through unchanged and never asked about.
+ */
+export async function resolveNestBatchSources<T extends { doc: CadDocument }>(
+  sources: readonly T[],
+  choose: (source: T, info: NestExportInfo) => Promise<NestExportChoice>,
+): Promise<{ sources: T[]; answers: NestBatchAnswer<T>[] } | null> {
+  const out: T[] = [];
+  const answers: NestBatchAnswer<T>[] = [];
+  for (const source of sources) {
+    const info = inspectNestExport(source.doc);
+    if (!info.ask) {
+      out.push(source);
+      continue;
+    }
+    const choice = await choose(source, info);
+    if (choice === 'cancel') return null;
+    answers.push({ source, info, choice });
+    out.push(choice === 'sheets' ? { ...source, doc: nestSheetsOnlyDoc(source.doc) } : source);
+  }
+  return { sources: out, answers };
+}
+
+/**
+ * Split Parts on the whole drawing after NEST: split the parts on the sheets, as many as were ordered, and leave out
+ * the originals they were packed from and the sheet frames and labels, so every ordered part is cut once (User Test
+ * R1 B5). Other drawing content stays in. Without a nest the scope is the whole drawing as before (undefined). A
+ * selection is the user's own choice and is never changed.
+ */
+export function nestSplitPartsScope(doc: Pick<CadDocument, 'entities'>): string[] | undefined {
+  if (!doc.entities.some((e) => e.nestCopy)) return undefined;
+  const packedFrom = new Set<string>();
+  for (const e of doc.entities) if (e.nestCopy?.role === 'part') for (const id of e.nestCopy.sourceIds ?? []) packedFrom.add(id);
+  return doc.entities
+    .filter((e) => (e.nestCopy ? e.nestCopy.role === 'part' : !packedFrom.has(e.id)))
+    .map((e) => e.id);
+}
+
+/** Shown in Split Parts when the whole drawing holds a nest. */
+export function nestSplitPartsNotice(lang: AppLanguage): string {
+  return trUi(
+    'After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.',
+    lang,
+  );
+}

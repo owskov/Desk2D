@@ -72,6 +72,8 @@ import {
 } from './splitPartsSaveText';
 import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
+import { commandHistoryLine } from '@core/commandDisplay';
+import { nestSplitPartsNotice, nestSplitPartsScope } from '@cam/nestExport';
 import { noteFileWrite } from '@core/savedDrawing';
 
 export interface SplitPartsDialogProps {
@@ -428,13 +430,17 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     [activeSourceId, externalDocs],
   );
   const workingDoc = activeExtDoc ? activeExtDoc.doc : doc;
+  // bank-f-054 rest: after NEST the whole drawing holds every part twice (originals + packed copies) and the sheet
+  // frames: leave those out, so each part becomes one file and is cut once. Without a nest nothing changes.
+  const nestScope = useMemo(() => (activeExtDoc ? undefined : nestSplitPartsScope(doc)), [activeExtDoc, doc]);
+  const nestScoped = Boolean(nestScope) && !(activeSourceId === 'active-selection' && selectedIds.size > 0);
   const scopedEntityIds = useMemo(() => {
     if (activeExtDoc) return undefined;
     if (activeSourceId === 'active-selection' && selectedIds.size > 0) {
       return [...selectedIds, ...gapLines.filter((g) => g.continues.some((id) => selectedIds.has(id))).map((g) => g.id)];
     }
-    return undefined;
-  }, [activeExtDoc, activeSourceId, gapLines, selectedIds]);
+    return nestScope;
+  }, [activeExtDoc, activeSourceId, gapLines, selectedIds, nestScope]);
 
   const allProfiles = useMemo(
     () => [...BUILTIN_SPLIT_PROFILES, ...customProfiles],
@@ -1151,6 +1157,8 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
     if (files.length === 0) return;
     const loaded: Array<{ id: string; fileName: string; doc: CadDocument }> = [];
     const errors: string[] = [];
+    // dxf-besked-erstattet-01: what reading changed (replaced linetypes, unread objects…), as Open and Nesting say it.
+    const warnings: string[] = [];
     for (const file of files) {
       try {
         const res = await parseExternalCadFileForNesting(file, doc.settings.units);
@@ -1158,6 +1166,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
           errors.push(`${file.name}: ${res.error}`);
           continue;
         }
+        for (const w of res.warnings) warnings.push(`${file.name}: ${commandHistoryLine(w, uiLang)}`);
         loaded.push({
           id: `ext-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           fileName: file.name,
@@ -1171,13 +1180,13 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
       setExternalDocs((prev) => [...prev, ...loaded]);
       switchSource(loaded[0].id);
       setStatusNotice({
-        level: errors.length > 0 ? 'warn' : 'info',
-        text: splitLoadedNotice(loaded.length, errors.length, uiLang),
+        level: errors.length > 0 || warnings.length > 0 ? 'warn' : 'info',
+        text: [splitLoadedNotice(loaded.length, errors.length, uiLang), ...warnings].join('\n'),
       });
     } else if (errors.length > 0) {
       setStatusNotice({ level: 'error', text: errors[0] });
     }
-  }, [da, doc.settings.units, switchSource]);
+  }, [da, doc.settings.units, switchSource, uiLang]);
 
   const updateProfile = useCallback((patch: Partial<SplitCustomerProfile>) => {
     setProfile((prev) => ({ ...prev, ...patch }));
@@ -2204,7 +2213,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
         )}
 
         {/* Source Selector & Notice Strip */}
-        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
+        {(externalDocs.length > 0 || selectedIds.size > 0 || statusNotice || nestScoped || openOutlineParts.length > 0 || gapUndoPlan || analysis.regexWarnings.length > 0 || analysis.skippedLooseGeoCount > 0 || cleanupPreview.blockedByPropertyLimit) && (
           <div className="split-subbar">
             <div className="split-source-chips">
               <button
@@ -2247,6 +2256,11 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
                 </span>
               ))}
             </div>
+            {nestScoped && (
+              <div className="split-notice" role="note" data-testid="split-nest-scope">
+                <span>{nestSplitPartsNotice(uiLang)}</span>
+              </div>
+            )}
             {analysis.skippedLooseGeoCount > 0 && (
               <div className="split-notice warn">
                 <span>
@@ -2334,7 +2348,7 @@ export const SplitPartsDialog: React.FC<SplitPartsDialogProps> = ({
             )}
             {statusNotice && (
               <div className={`split-notice ${statusNotice.level}`} role="status">
-                <span>{statusNotice.text}</span>
+                <span style={{ whiteSpace: 'pre-line' }}>{statusNotice.text}</span>
                 <button type="button" onClick={() => setStatusNotice(null)} aria-label={tr("Dismiss")}>×</button>
               </div>
             )}

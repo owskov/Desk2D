@@ -569,6 +569,9 @@ export default {
       await recordStep('Scripts & Macros', 'F1 Help', 'Syntax, examples and the JSRUN API are discoverable', async () => {
         await page.keyboard.press('F1');
         await page.locator('.help-search').fill('JSRUN');
+        // Help answers with the JSRUN button first; the guides that match are folded underneath.
+        const guides = page.locator('details.help-fold').filter({ has: page.locator('summary', { hasText: /^Guides \(/ }) });
+        if (!(await guides.evaluate((d) => d.open))) await guides.locator('summary').click();
         await page.getByText('JavaScript macros (JSRUN): the cad API', { exact: true }).click();
         const help = await page.locator('.modal-card').innerText();
         assert(help.includes('cad.getSelection()') && help.includes('Example – number the selected holes'), 'F1 Help must show the JavaScript API and a usable example');
