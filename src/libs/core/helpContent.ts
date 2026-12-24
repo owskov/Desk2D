@@ -267,7 +267,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
     ],
-    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'OTRACK', 'ISOPLANE'],
+    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'SNAP', 'OTRACK', 'ISOPLANE'],
   },
   {
     id: 'drawing-geometry',
@@ -281,7 +281,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
-      'HATCH (H) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
+      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],
@@ -309,7 +309,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
-      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
+      'Aliases: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
     ],
     relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'SPIRAL'],
     requiresFeatures: ['regions_boolean_curves'],
@@ -523,8 +523,8 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     keywords: ['compare', 'dwgcompare', 'revision', 'moved', 'count', 'bom', 'parts list', 'stykliste', 'dataextraction', 'csv', 'attributes', 'trace', 'review', 'redline', 'markup', 'shareviewer', 'importredlines', 'preexportaudit', 'preflight', 'audit'],
     steps: [
       'Tools › DWG Compare: open both revisions and click Compare; the dialog guesses which drawing is older from the names (change it if needed). Red = removed, green = added, blue = moved, counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and "Copy added objects" (skips duplicates and zero-length lines).',
-      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click.',
-      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps.',
+      'Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other ("Select the extra copies" then Delete), and places a count table where you click. Blocks inside other blocks are counted too: a row shows e.g. "STOOL 4 (1 in the drawing, 3 inside other blocks)", and Select picks the loose copies and the blocks that hold the others.',
+      'Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use ";" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps. "Count blocks inside other blocks" is on by default: a block that holds others (e.g. a kitchen island) keeps its own row, and each block inside it is counted once in its own row, so nothing is counted twice. Turn it off to list only the blocks placed directly in the drawing. Count, the parts list, its table and the CSV give the same numbers. Objects on hidden or frozen layers are not counted, also inside blocks, unless you tick "Include objects on hidden layers".',
       'Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with "Select & zoom" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept.',
       'View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer.',
     ],
@@ -1570,6 +1570,8 @@ export const HELP_SHORTCUTS: readonly HelpShortcut[] = [
   { keys: 'Ctrl+A', action: 'Select All Visible Unlocked Entities', context: 'Selection', keywords: ['select', 'all'] },
   { keys: 'Delete', action: 'Erase Selected Entities', context: 'Edit', keywords: ['delete', 'erase', 'remove'] },
   { keys: 'Esc', action: 'Cancel Active Command / Clear Selection', context: 'Global', keywords: ['cancel', 'escape', 'stop', 'clear'] },
+  { keys: 'Esc (in a side panel)', action: 'Close That Panel (QuickCalc, Layers, Properties); a Running Command Keeps Going', context: 'Panels', keywords: ['close', 'panel', 'escape', 'quickcalc', 'layers', 'properties'] },
+  { keys: 'Ctrl+1', action: 'Show / Hide Properties', context: 'Panels', keywords: ['properties', 'panel', 'inspector'] },
   { keys: 'Enter / Space', action: 'Confirm Input or Repeat Last Command', context: 'Command Line', keywords: ['confirm', 'repeat', 'enter', 'space'] },
   { keys: 'Scroll Wheel', action: 'Zoom In / Out Around Cursor', context: 'Mouse', keywords: ['zoom', 'wheel', 'mouse'] },
   { keys: 'Middle Mouse Drag', action: 'Pan Viewport Smoothly', context: 'Mouse', keywords: ['pan', 'move', 'middle', 'mouse'] },
@@ -1757,6 +1759,7 @@ function localizeHelpShortcut(sc: HelpShortcut, lang: AppLanguage): HelpShortcut
   if (!tr) return sc;
   return {
     ...sc,
+    keys: tr.keys ?? sc.keys,
     action: tr.action ?? sc.action,
     context: tr.context ?? sc.context,
     keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...sc.keywords] : sc.keywords,

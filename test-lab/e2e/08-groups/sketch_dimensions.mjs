@@ -611,6 +611,105 @@ export default {
         return 'Ø30 → Ø36 and 120° → 100° in the dimension; Undo one step';
       });
 
+      // skitsemaal-hjoerne-01: ends that meet keep meeting (finde-fejl-20261224-1445 K1).
+      await recordStep('Sketch Dim', 'Corners stay together', 'Angle on LINE 0,0 → 50,0 → 50,40 → 90,40, radius on its fillet arc and a length on the corner, one Ctrl+Z each', async () => {
+        await key('Escape');
+        for (const input of ['ZOOM', 'W', '-30,-290', '110,-130']) await submitCli(page, input);
+        for (const input of ['LINE', '0,-200', '50,-200', '50,-160', '90,-160']) await submitCli(page, input);
+        await key('Escape');
+        for (const input of ['LINE', '0,-280', '40,-280']) await submitCli(page, input);
+        await key('Escape');
+        for (const input of ['LINE', '50,-270', '50,-240']) await submitCli(page, input);
+        await key('Escape');
+        const s45 = 10 * Math.SQRT1_2;
+        for (const input of ['ARC', '40,-280', `${40 + s45},${-270 - s45}`, '50,-270']) await submitCli(page, input);
+        await key('Escape');
+        const doc0 = await getActiveDoc(page);
+        const ls = doc0.entities.filter((e) => e.type === 'line');
+        const [ca, cb, cc, fa, fb] = ls.slice(-5).map((e) => e.id);
+        const arc = doc0.entities.filter((e) => e.type === 'arc').at(-1);
+        const meets = (p, q) => near(p.x, q.x, 1e-5) && near(p.y, q.y, 1e-5);
+        const arcEnd = (a, t) => ({ x: a.center.x + a.radius * Math.cos(t), y: a.center.y + a.radius * Math.sin(t) });
+        const depth = (await state()).undoDepth;
+
+        // Angle 60° on the corner: the second line turns about the corner (it used to turn about its middle).
+        await startTool();
+        await click(25, -200);
+        await expectStep('PLACE', 'Pick the first corner line');
+        await click(50, -180);
+        await expectStep('PLACE', 'Pick the second corner line');
+        await moveTo(45, -195);
+        await click(45, -195);
+        await expectStep('VALUE', 'Place the corner angle');
+        await page.getByTestId('sketch-dim-place-box-input').fill('60');
+        await key('Enter');
+        await expectStep('PICK', 'After the corner angle');
+        let doc = await getActiveDoc(page);
+        const a1 = entity(doc, ca);
+        const b1 = entity(doc, cb);
+        assert(meets(a1.p2, b1.p1), `The corner must stay closed, got ${JSON.stringify([a1.p2, b1.p1])}`);
+        assert(meets(a1.p1, { x: 0, y: -200 }) && meets(a1.p2, { x: 50, y: -200 }), 'The first line must stay where it was');
+        assert(near(lineLen(b1), 40, 1e-5), 'The second line must keep its length 40, got ' + lineLen(b1));
+        assert(near(Math.abs(lineDeg(b1) - lineDeg(a1)), 120, 1e-4), 'The corner must be 60°');
+        // The edge after the corner moves along, level and 40 long (User Test R3: it used to tilt by 7,67°).
+        const c1 = entity(doc, cc);
+        assert(meets(b1.p2, c1.p1) && near(c1.p1.y, c1.p2.y, 1e-5) && near(lineLen(c1), 40, 1e-5), 'The next edge must stay level and 40 long, got ' + JSON.stringify([c1.p1, c1.p2]));
+        assert((await state()).undoDepth === depth + 1, 'One angle = one Undo step');
+        await capture('18-corner-angle-60');
+
+        // Radius 20 on the R10 fillet arc: it stays on both lines like a new fillet (it used to let go by 10).
+        await click(40 + s45, -270 - s45);
+        await expectStep('PLACE', 'Pick the fillet arc');
+        await click(60, -290);
+        await expectStep('VALUE', 'Place the fillet radius');
+        await page.getByTestId('sketch-dim-place-box-input').fill('20');
+        await key('Enter');
+        await expectStep('PICK', 'After the fillet radius');
+        doc = await getActiveDoc(page);
+        const f2 = entity(doc, arc.id);
+        const la = entity(doc, fa);
+        const lb = entity(doc, fb);
+        assert(near(f2.radius, 20, 1e-6), 'The arc must get radius 20');
+        assert(meets(arcEnd(f2, f2.startAngle), la.p2) && meets(arcEnd(f2, f2.endAngle), lb.p1), 'The arc must stay on both lines');
+        assert(meets(la.p1, { x: 0, y: -280 }) && meets(lb.p2, { x: 50, y: -240 }), 'The far ends of the lines must stay');
+        assert(meets(la.p2, { x: 30, y: -280 }) && meets(lb.p1, { x: 50, y: -260 }), 'The lines must be trimmed to the new fillet');
+        assert((await state()).undoDepth === depth + 2, 'One radius = one Undo step');
+        await capture('19-fillet-r20');
+
+        // Length 70 on the first corner line: it grows without turning and the turned second line moves along without
+        // turning or changing length (User Test R2 B1: it used to tilt both).
+        const b2 = entity(doc, cb);
+        await click(25, -200);
+        await expectStep('PLACE', 'Pick the first corner line for a length');
+        await click(25, -215);
+        await expectStep('VALUE', 'Place the corner length');
+        await page.getByTestId('sketch-dim-place-box-input').fill('70');
+        await key('Enter');
+        await expectStep('PICK', 'After the corner length');
+        doc = await getActiveDoc(page);
+        const a3 = entity(doc, ca);
+        const b3 = entity(doc, cb);
+        assert(meets(a3.p1, { x: 0, y: -200 }) && meets(a3.p2, { x: 70, y: -200 }), `The first line must grow to 70 without turning, got ${JSON.stringify([a3.p1, a3.p2])}`);
+        assert(meets(a3.p2, b3.p1), 'The corner must stay closed after the length');
+        assert(near(lineLen(b3), 40, 1e-5) && near(lineDeg(b3), lineDeg(b2), 1e-4), 'The second line must move along without turning or stretching');
+        assert((await state()).undoDepth === depth + 3, 'One length = one Undo step');
+        await capture('19b-corner-length-70');
+        await key('Escape');
+
+        // One Ctrl+Z each takes the whole change back.
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(meets(entity(doc, ca).p2, { x: 50, y: -200 }) && meets(entity(doc, cb).p2, b2.p2), 'Ctrl+Z must restore the corner before the length');
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(near(entity(doc, arc.id).radius, 10, 1e-9) && meets(entity(doc, fa).p2, { x: 40, y: -280 }), 'Ctrl+Z must restore the R10 fillet and its lines');
+        await key('Control+z');
+        doc = await getActiveDoc(page);
+        assert(meets(entity(doc, cb).p2, { x: 50, y: -160 }) && !(doc.constraints ?? []).some((c) => c.entityIds.includes(ca)), 'Ctrl+Z must restore the corner and remove its rules');
+        assert((await state()).undoDepth === depth, 'Three Ctrl+Z, back to the start');
+        return 'corner closed at 60° with the second line still 40 long; fillet R10 → R20 trimmed both lines; length 70 moved the corner without turning; one Ctrl+Z each';
+      });
+
       await recordStep('Sketch Dim', 'Command line in all 13 languages at 1280 px', 'Every step fits on one row (User Test R1 bug 1)', async () => {
         const langs = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
         const lp = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 } });

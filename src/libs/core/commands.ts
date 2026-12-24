@@ -40,12 +40,12 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'RAY', aliases: ['RAY'], label: 'Ray', category: 'draw', description: 'Draw semi-infinite construction ray' },
   { name: 'POINT', aliases: ['PO'], label: 'Point', category: 'draw', description: 'Place drafting point marker' },
   { name: 'DONUT', aliases: ['DO'], label: 'Donut', category: 'draw', description: 'Draw filled ring with inner & outer diameter' },
-  { name: 'HATCH', aliases: ['H', 'BHATCH'], label: 'Hatch', category: 'draw', description: 'Fill any closed boundary (or intersecting lines) with CAD hatch pattern or solid fill' },
+  { name: 'HATCH', aliases: ['H', 'BHATCH', 'BH'], label: 'Hatch', category: 'draw', description: 'Fill any closed boundary (or intersecting lines) with CAD hatch pattern or solid fill' },
   { name: 'BOUNDARY', aliases: ['BO', 'BPOLY'], label: 'Boundary', category: 'draw', description: 'Trace enclosed region from intersecting lines/arcs into a closed Polyline' },
   { name: 'MLINE', aliases: ['ML'], label: 'MultiLine', category: 'draw', description: 'Draw parallel double-line architectural walls with mitered corners' },
   { name: 'WIPEOUT', aliases: ['WI'], label: 'Wipeout', category: 'draw', description: 'Create opaque background masking polygon' },
   { name: 'TABLE', aliases: ['TB'], label: 'Table', category: 'draw', description: 'Insert parametric CAD schedule / BOM data table' },
-  { name: 'IMAGEATTACH', aliases: ['IM', 'IMAGE'], label: 'Image Underlay', category: 'draw', description: 'Attach raster blueprint image underlay for 2D tracing' },
+  { name: 'IMAGEATTACH', aliases: ['IM', 'IMAGE', 'IAT'], label: 'Image Underlay', category: 'draw', description: 'Attach raster blueprint image underlay for 2D tracing' },
   { name: 'REVCLOUD', aliases: ['RC'], label: 'RevCloud', category: 'draw', description: 'Draw puffy revision cloud polygon' },
 
   // MODIFY
@@ -69,7 +69,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'JOIN', aliases: ['J'], label: 'Join', category: 'modify', description: 'Join connected lines, arcs & open polylines into a single polyline' },
   { name: 'EXPLODE', aliases: ['X'], label: 'Explode', category: 'modify', description: 'Explode polylines, blocks, dimensions, hatches & donuts' },
   { name: 'ERASE', aliases: ['E', 'DEL', 'DELETE'], label: 'Erase', category: 'modify', description: 'Delete selected objects', shortcut: 'Del' },
-  { name: 'MATCHPROP', aliases: ['MA'], label: 'Match Prop', category: 'modify', description: 'Copy layer, color, linetype & lineweight from source to targets' },
+  { name: 'MATCHPROP', aliases: ['MA', 'PAINTER'], label: 'Match Prop', category: 'modify', description: 'Copy layer, color, linetype & lineweight from source to targets' },
   { name: 'ALIGN', aliases: ['AL'], label: 'Align', category: 'modify', description: 'Align selected objects using 2 source/destination point pairs' },
   { name: 'DIVIDE', aliases: ['DIV'], label: 'Divide', category: 'modify', description: 'Place points dividing an object into N equal segments' },
   { name: 'MEASURE', aliases: ['ME'], label: 'Measure', category: 'modify', description: 'Place points at fixed intervals along an object' },
@@ -88,10 +88,10 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DIMORDINATE', aliases: ['DOR'], label: 'Ordinate Dim', category: 'annotate', description: 'Create X/Y datum ordinate dimension' },
   { name: 'DIMCONTINUE', aliases: ['DCO'], label: 'Continue Dim', category: 'annotate', description: 'Chain continuous linear dimension from last dimension' },
   { name: 'DIMBASELINE', aliases: ['DBA'], label: 'Baseline Dim', category: 'annotate', description: 'Chain stacked baseline dimension from last dimension' },
-  { name: 'CENTERMARK', aliases: ['CM'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
+  { name: 'CENTERMARK', aliases: ['CM', 'DIMCENTER', 'DCE'], label: 'Center Mark', category: 'annotate', description: 'Add crosshair center mark to circle or arc' },
   { name: 'CENTERLINE', aliases: ['CL'], label: 'Centerline', category: 'annotate', description: 'Add bisector centerline between two lines' },
   { name: 'BOLTHOLES', aliases: [], label: 'Bolt Holes', category: 'annotate', description: 'Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step' },
-  { name: 'LEADER', aliases: ['LE', 'MLEADER'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
+  { name: 'LEADER', aliases: ['LE', 'MLEADER', 'QLEADER', 'MLD'], label: 'Leader', category: 'annotate', description: 'Create arrowed callout leader with text note' },
   { name: 'FIND', aliases: ['REPLACE'], label: 'Find & Replace', category: 'annotate', description: 'Search and replace text across annotations, tables, and dimensions' },
 
   // BLOCKS
@@ -118,7 +118,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'ISOLATEOBJECTS', aliases: ['ISOLATE'], label: 'Isolate Objects', category: 'view', description: 'Temporarily hide all objects except selected' },
   { name: 'HIDEOBJECTS', aliases: ['HIDEOBJ'], label: 'Hide Objects', category: 'view', description: 'Temporarily hide selected objects' },
   { name: 'UNISOLATEOBJECTS', aliases: ['UNISOLATE'], label: 'Unisolate Objects', category: 'view', description: 'Restore all hidden/isolated objects' },
-  { name: 'REGEN', aliases: ['RE'], label: 'Regen', category: 'view', description: 'Regenerate viewport and display caches' },
+  { name: 'REGEN', aliases: ['RE', 'REGENALL', 'REA', 'REDRAW', 'REDRAWALL'], label: 'Regen', category: 'view', description: 'Regenerate viewport and display caches' },
 
   // SELECTION / LAYERS / SETTINGS / FILE
   { name: 'UNDO', aliases: ['U'], label: 'Undo', category: 'settings', description: 'Undo last operation', shortcut: 'Ctrl+Z' },
@@ -135,11 +135,11 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYON', aliases: ['LON'], label: 'All Layers On', category: 'layers', description: 'Turn on and thaw all layers' },
   { name: 'LAYLCK', aliases: ['LLK'], label: 'Layer Lock', category: 'layers', description: 'Lock layer of selected object' },
   { name: 'LAYULK', aliases: ['LUK'], label: 'Layer Unlock', category: 'layers', description: 'Unlock layer of selected object' },
-  { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
-  { name: 'UNITS', aliases: ['UN'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
+  { name: 'PROPERTIES', aliases: ['PR', 'MO', 'CH', 'CHPROP', 'PROPS'], label: 'Properties', category: 'settings', description: 'Toggle Properties Inspector panel', shortcut: 'Ctrl+1' },
+  { name: 'UNITS', aliases: ['UN', 'DDPTYPE', 'PTYPE'], label: 'Units & Styles', category: 'settings', description: 'Configure default drawing format, units, precision, grid & DimStyle' },
   { name: 'OPTIONS', aliases: ['OP', 'SETTINGS', 'PREFERENCES'], label: 'Settings / Options', category: 'settings', description: 'Configure default new drawing format (DWG/DXF/F2D), file associations, units, grid & DimStyle' },
   { name: 'DEFAULTAPPS', aliases: ['FILEASSOC', 'ASSOCIATE'], label: 'Default App & File Types', category: 'settings', description: 'Register Desk2D as default Windows app for .dwg, .dxf, .f2d, and .dwt files' },
-  { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'Calculator', category: 'settings', description: 'Open built-in CAD engineering & unit calculator' },
+  { name: 'CAL', aliases: ['QC', 'QUICKCALC'], label: 'QuickCalc', category: 'inquiry', description: 'Open QuickCalc: sums with units and a unit converter' },
   { name: 'PURGE', aliases: ['PU'], label: 'Purge', category: 'layers', description: 'Remove unused layers and block definitions' },
   { name: 'NEW', aliases: ['QNEW'], label: 'New Drawing', category: 'file', description: 'Open a new blank DWG, DXF, or F2D drawing tab using Settings default format', shortcut: 'Ctrl+N' },
   { name: 'PLOT', aliases: ['PRINT', 'PDF'], label: 'Plot / PDF', category: 'file', description: 'Export scale vector PDF or print drawing', shortcut: 'Ctrl+P' },
@@ -168,8 +168,8 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'GRADIENT', aliases: ['GD'], label: 'Gradient Fill', category: 'draw', description: 'Click inside an area to fill it with a 2-colour gradient (same area detection as HATCH; associative)' },
   { name: 'REGION', aliases: ['REG'], label: 'Region', category: 'draw', description: 'Turn closed shapes into regions: filled closed areas (with holes) you can combine with UNION/SUBTRACT/INTERSECT and measure with AREA' },
   { name: 'UNION', aliases: ['UNI'], label: 'Boolean Union', category: 'modify', description: 'Unite two or more 2D Regions or closed shapes' },
-  { name: 'SUBTRACT', aliases: ['SUB'], label: 'Boolean Subtract', category: 'modify', description: 'Cut holes: pick the shape to cut FROM first, then the shape(s) to remove' },
-  { name: 'INTERSECT', aliases: ['ISECT'], label: 'Boolean Intersect', category: 'modify', description: 'Intersect two 2D Regions or closed shapes' },
+  { name: 'SUBTRACT', aliases: ['SUB', 'SU'], label: 'Boolean Subtract', category: 'modify', description: 'Cut holes: pick the shape to cut FROM first, then the shape(s) to remove' },
+  { name: 'INTERSECT', aliases: ['ISECT', 'IN'], label: 'Boolean Intersect', category: 'modify', description: 'Intersect two 2D Regions or closed shapes' },
   { name: 'SPIRAL', aliases: ['HELIX'], label: 'Spiral (2D)', category: 'draw', description: 'Draw a flat 2D spiral: centre, inner and outer radius, with selectable turns and direction' },
   { name: 'SKETCH', aliases: ['FREEHAND'], label: 'Freehand Sketch', category: 'draw', description: 'Hold the mouse button and drag to draw freehand; strokes are smoothed into polylines (or splines)' },
   { name: 'ELLIPSEARC', aliases: ['ELA'], label: 'Elliptical Arc', category: 'draw', description: 'Draw partial elliptical arc' },
@@ -184,9 +184,9 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // ANNOTATE v3
   { name: 'STYLE', aliases: ['ST'], label: 'Text Styles', category: 'annotate', description: 'Manage named CAD Text Styles (font, width factor, oblique)' },
-  { name: 'DIMSTYLE', aliases: ['D', 'DDIM'], label: 'Dimension Styles', category: 'annotate', description: 'Manage named Dimension Styles, tolerances & alt units' },
+  { name: 'DIMSTYLE', aliases: ['D', 'DDIM', 'DST', 'DIMSTY'], label: 'Dimension Styles', category: 'annotate', description: 'Manage named Dimension Styles, tolerances & alt units' },
   { name: 'SPELL', aliases: ['SP'], label: 'Spell Check', category: 'annotate', description: 'Check spelling across drawing texts, mtexts, leaders & tables' },
-  { name: 'DIMJOGGED', aliases: ['DJO'], label: 'Jogged Radius Dim', category: 'annotate', description: 'Create jogged radius dimension on circle or arc' },
+  { name: 'DIMJOGGED', aliases: ['DJO', 'JOG'], label: 'Jogged Radius Dim', category: 'annotate', description: 'Create jogged radius dimension on circle or arc' },
   { name: 'DIMSPACE', aliases: ['DSP'], label: 'Dim Space', category: 'annotate', description: 'Evenly space selected parallel linear dimensions' },
   { name: 'DIMBREAK', aliases: ['DBR'], label: 'Dim Break', category: 'annotate', description: 'Add visual break gap on selected dimension' },
   { name: 'DIMINSPECT', aliases: ['DIN'], label: 'Dim Inspect', category: 'annotate', description: 'Add inspection tolerance capsule to selected dimension' },
@@ -225,7 +225,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DELCONSTRAINT', aliases: ['DELCON'], label: 'Delete Constraints', category: 'parametric', description: 'Remove parametric constraints from selected objects (or all)' },
 
   // PRECISION & SELECTION
-  { name: 'ISOPLANE', aliases: ['ISO'], label: 'Isometric Snap', category: 'settings', description: 'Toggle Isometric grid & cycle Isoplane (Left / Top / Right)' },
+  { name: 'ISOPLANE', aliases: ['ISO', 'ISODRAFT', 'ISOMETRIC'], label: 'Isometric Snap', category: 'settings', description: 'Toggle Isometric grid & cycle Isoplane (Left / Top / Right)' },
   { name: 'SELECTSIMILAR', aliases: ['SSIM'], label: 'Select Similar', category: 'settings', description: 'Select all objects of the same type as a picked example; refine by same size, color or layer' },
   { name: 'LASSO', aliases: ['LASO'], label: 'Lasso Select', category: 'settings', description: 'Freehand polygon lasso selection mode' },
   { name: 'FENCE', aliases: ['FS'], label: 'Fence Select', category: 'settings', description: 'Select all objects crossed by a picked fence polyline' },
@@ -279,7 +279,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
 
   // AUTOMATION, AI & POWER TOOLS v3
   { name: 'SCRIPT', aliases: ['SCR'], label: 'Run .scr Script', category: 'express', description: 'Run CAD batch command script (.scr)' },
-  { name: 'APPLOAD', aliases: ['LISP', 'VLIDE'], label: 'CAD LISP Console', category: 'express', description: 'Load and execute open-source CAD LISP (.lsp) scripts & macros' },
+  { name: 'APPLOAD', aliases: ['LISP', 'VLIDE', 'AP'], label: 'CAD LISP Console', category: 'express', description: 'Load and execute open-source CAD LISP (.lsp) scripts & macros' },
   ...(((typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true) || (typeof __DESK2D_ENABLE_MCP__ !== 'undefined' && __DESK2D_ENABLE_MCP__))
     ? [{ name: 'AICHAT', aliases: ['AI', 'VOICE', 'ASSISTANT'], label: 'AI Chat', category: 'express' as const, description: 'Open the AI assistant panel. On desktop use installed AI clients with the current drawing.' }]
     : []),
@@ -302,6 +302,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   // DRAFTING TOGGLE COMMANDS (transparently callable mid-command with leading ')
   { name: 'ORTHO', aliases: ['ORTHOMODE'], label: 'Toggle Ortho', category: 'settings', description: 'Toggle Ortho 90° constraint (F8)', shortcut: 'F8' },
   { name: 'GRID', aliases: ['GRIDMODE'], label: 'Toggle Grid', category: 'settings', description: 'Toggle background grid display (F7)', shortcut: 'F7' },
+  { name: 'SNAP', aliases: ['SN', 'SNAPMODE'], label: 'Toggle Grid Snap', category: 'settings', description: 'Toggle snap to grid (F9)', shortcut: 'F9' },
   { name: 'POLAR', aliases: ['POLARTRACKING'], label: 'Toggle Polar', category: 'settings', description: 'Toggle Polar angle tracking (F10)', shortcut: 'F10' },
   { name: 'OSNAP', aliases: ['OS'], label: 'Toggle OSNAP', category: 'settings', description: 'Toggle Object Snap (F3)', shortcut: 'F3' },
   { name: 'OTRACK', aliases: ['AUTOSNAP'], label: 'Toggle OTrack', category: 'settings', description: 'Toggle Object Snap Tracking (F11)', shortcut: 'F11' },
@@ -435,6 +436,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
         first &&
         (first === 'ORTHO' ||
           first === 'GRID' ||
+          first === 'SNAP' ||
           first === 'POLAR' ||
           first === 'OSNAP' ||
           first === 'OTRACK' ||

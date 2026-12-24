@@ -1,0 +1,12 @@
+export type DxfEntitySpec = Record<string, unknown>;
+export function titleBlockOfLines(opts?: { name?: string; attributes?: boolean }): string;
+export function nestedFrameAndTitleBlock(): string;
+export function plateInsideFrame(): string;
+export function partsInOrdinaryBlocks(): string;
+export function titleBlockAndPartInOneBlock(): string;
+export function plateWith(extra?: DxfEntitySpec[]): string;
+export const SLOT_POLY: DxfEntitySpec;
+export const SLOT_LINES: DxfEntitySpec[];
+export function slotWith(slot: DxfEntitySpec | DxfEntitySpec[], extra?: DxfEntitySpec[]): string;
+export function bendLayerLoops(): string;
+export function manyPartsDrawing(opts?: { plates?: number; titleBlocks?: number }): string;

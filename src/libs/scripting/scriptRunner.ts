@@ -9,6 +9,7 @@ import {
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import { isPdfClipInput } from '@core/pdfClipText';
+import { unavailableCommandHint } from '@core/commandWords';
 import {
   ActiveCommandState,
   applyDraftingToggle,
@@ -280,14 +281,14 @@ const PAPER_SPACE_SAFE_SCRIPT_COMMANDS = new Set([
   'PLOT', 'PUBLISH', 'TILEDPLOT', 'SHEETSET', 'LANGUAGE', 'LAYOUT', 'MVIEW', 'PSPACE', 'MSPACE', 'PAGESETUP',
   'DWGOUT', 'DXFOUT', 'SVGOUT', 'SAVE', 'HELP', 'TEXTSCR', 'GRAPHSCR', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
   'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
   'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
   'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX',
 ]);
 
 const TRANSPARENT_SCRIPT_COMMANDS = new Set([
-  'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
+  'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT',
   'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'LAYER', '-LAYER', 'CAL', 'TEXTSCR', 'GRAPHSCR',
 ]);
 
@@ -324,6 +325,9 @@ function formatScriptLispFeed(raw: unknown): string | null {
 }
 
 function unknownCommandMessage(token: string, lispNames: Iterable<string>): string {
+  // A word for something Desk2D does not have names the closest thing that does the same, never a look-alike.
+  const hint = unavailableCommandHint(token);
+  if (hint) return `Unknown command "${token}". ${hint}`;
   const sugg = suggestCommands(token, lispNames);
   return `Unknown command "${token}".${sugg.length ? ` Did you mean ${sugg.join(' or ')}?` : ''}`;
 }

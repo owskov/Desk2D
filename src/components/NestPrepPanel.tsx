@@ -138,7 +138,11 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
       {suspects.map(({ suspect: s, state, label }) => {
         const w = fmt(s.width, dimPrec);
         const h = fmt(s.height, dimPrec);
-        const looks = s.kind === 'frame'
+        const looks = s.kind === 'marking'
+          ? state === 'left-out'
+            ? __trFmt('Left out: {label} ({w} × {h} {units}) lies on a bend or marking layer outside every part, so it is not cut.', { label, w, h, units: u }, 'nestPrep')
+            : __trFmt('{label} ({w} × {h} {units}) lies on a bend or marking layer outside every part. Nested now, it is cut as a part.', { label, w, h, units: u }, 'nestPrep')
+          : s.kind === 'frame'
           ? state === 'left-out'
             ? __trFmt('Left out: {label} ({w} × {h} {units}) looks like a drawing frame.', { label, w, h, units: u }, 'nestPrep')
             : __trFmt('{label} ({w} × {h} {units}) may be a drawing frame.', { label, w, h, units: u }, 'nestPrep')

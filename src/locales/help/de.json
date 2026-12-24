@@ -277,7 +277,7 @@
         "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
-        "HATCH (H) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
+        "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
         "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
       ]
@@ -327,7 +327,7 @@
       "tips": [
         "Wenn Layer 0 aktuell ist, nutzen Füllungen den Layer HATCH. Freihand, CV-Spline, Ellipsenbogen und Spirale nutzen den aktuellen sichtbaren, entsperrten Layer oder weichen auf CURVES aus. Ist CURVES nicht verfügbar, verwenden sie einen nummerierten CURVES-Layer. Blend übernimmt den Layer der ersten Kurve.",
         "Eine SuperHatch-Füllung ist eine Gruppe: Klicken Sie ein Element an, um die gesamte Füllung auszuwählen. Beim DXF-Export bleiben ganze Elemente Blockreferenzen, während geschnittene Elemente beschnitten exportiert werden.",
-        "Aliase: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Aliase: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -753,8 +753,8 @@
       ],
       "steps": [
         "Extras › DWG-Vergleich: Öffnen Sie beide Revisionen und klicken Sie auf „Vergleichen“; der Dialog erkennt anhand der Dateinamen automatisch die ältere Zeichnung (bei Bedarf umstellbar). Rot = entfernt, Grün = hinzugefügt, Blau = verschoben, jeweils von der älteren zur neueren Zeichnung gezählt. Die Ergebniskarte bleibt neben der Zeichnung geöffnet — mit Filtern, CSV-Export und „Hinzugefügte Objekte kopieren“ (überspringt Duplikate und Linien der Länge Null).",
-        "Extras › Zählen (COUNT): Zählt die gesamte Zeichnung oder Ihre Auswahl, warnt vor übereinanderliegenden Blöcken („Zusätzliche Kopien auswählen“, dann Delete) und platziert eine Zähltabelle an der angeklickten Stelle.",
-        "Extras › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche.",
+        "Extras › Zählen (COUNT): Zählt die gesamte Zeichnung oder Ihre Auswahl, warnt vor übereinanderliegenden Blöcken („Zusätzliche Kopien auswählen“, dann Delete) und platziert eine Zähltabelle an der angeklickten Stelle. Blöcke in anderen Blöcken werden mitgezählt: Eine Zeile zeigt z. B. „HOCKER 4 (1 in der Zeichnung, 3 in anderen Blöcken)“, und Auswählen markiert die einzelnen Kopien und die Blöcke, die die übrigen enthalten.",
+        "Extras › Stückliste (BOM): Eine Zeile pro Block mit Stückzahl und je eine Spalte pro Attribut (z. B. Positionsnummer). Wählen Sie Zeilen, Blocktypen und Spalten aus, laden Sie danach eine CSV herunter (verwenden Sie „;“ für deutsches/europäisches Excel) oder platzieren Sie die Tabelle mit Geistervorschau und Objektfang auf der Zeichenfläche. „Blöcke in anderen Blöcken mitzählen“ ist standardmäßig aktiviert: Ein Block, der andere enthält (z. B. eine Kücheninsel), behält seine eigene Zeile, und jeder Block darin wird einmal in seiner eigenen Zeile gezählt, sodass nichts doppelt gezählt wird. Deaktivieren Sie die Option, um nur die direkt in der Zeichnung platzierten Blöcke aufzulisten. Zählen, Stückliste, deren Tabelle und die CSV liefern dieselben Zahlen. Objekte auf ausgeblendeten oder gefrorenen Layern werden nicht gezählt, auch nicht in Blöcken, außer Sie aktivieren „Objekte auf ausgeblendeten Layern einschließen“.",
         "Extras › Prüfung vor Export → Bereinigen & vorbereiten zeigt eine Vorschau von Reparaturen, überlappenden Linien und optionalem Verbinden auf demselben Layer (0,001 mm). Einmal anwenden, mit Ctrl+Z rückgängig machen. Prüfen Sie verbleibende Hinweise vor dem DXF-Export. Die Prüfung listet Zeichnungsfehler, Objekte der Länge Null, Z-Höhenwerte, lose Linienenden, überlappende Bemaßungen und gestapelte Kopien auf — jeweils mit „Auswählen & zoomen“ und direkter Korrektur. „Prüfen & Reparieren“ fragt vor jedem Löschvorgang nach (Ctrl+Z macht rückgängig). Aus dem PDF-Dialog geöffnet, nennt die Prüfung den zu prüfenden Punkt und bietet ‹ Zurück zum PDF-Dialog mit Ihrer Auswahl an.",
         "Ansicht › Prüf-Band (Trace): Eine rote Kommentarebene über der Zeichnung; die Zeichnung selbst bleibt unverändert. Extras › Zur Prüfung teilen speichert eine offline nutzbare HTML-Seite für Ihren Kunden; dessen gespeicherte .json-Datei kommt über „Markierungen importieren“ als neuer (inaktiver) Prüflayer zurück."
       ]
@@ -1677,6 +1677,28 @@
         "esc",
         "stopp",
         "auswahl aufheben"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in einem Seitenbereich)",
+      "action": "Diesen Bereich schließen (QuickCalc, Layer, Eigenschaften); ein laufender Befehl läuft weiter",
+      "context": "Bereiche",
+      "keywords": [
+        "schließen",
+        "bereich",
+        "escape",
+        "quickcalc",
+        "layer",
+        "eigenschaften"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Eigenschaften ein-/ausblenden",
+      "context": "Bereiche",
+      "keywords": [
+        "eigenschaften",
+        "bereich",
+        "properties"
       ]
     },
     "Enter / Space": {

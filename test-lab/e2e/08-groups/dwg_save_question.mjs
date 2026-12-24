@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { paperPoint } from './mview_position.mjs';
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
-const FOREIGN = /Some AutoCAD data is not included, such as groups, named views and styles\./;
+const FOREIGN = /Some DWG-specific data is not included, such as named views and styles\./;
 const ORIGINAL_KEPT = /Your original file is not changed\./;
 
 // Saving as DWG never loses editable content without the user knowing. A Desk2D drawing with linear dimensions and

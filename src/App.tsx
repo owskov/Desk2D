@@ -11,6 +11,7 @@ import { classifyOpenFile, withOpenProblem } from './libs/core/openFileType';
 import { decodeDrawingText, looksLikeBinaryDwg, looksLikeDxf, utf16ToUtf8 } from './libs/core/drawingSniff';
 import { readDxfFile, type DesktopDxf } from '@core/dxfFileRead';
 import { DXF_CONFIRM_BYTES } from '@core/dxfPreflight';
+import { isEarlierBuiltinWord, isOwnCommandWord, unavailableCommandLines } from '@core/commandWords';
 import { useDxfOpenDialog } from './components/DxfOpenDialog';
 import { readStartupPreferences, saveStartupPreferences, type StartupPreferences } from '@core/startupPreferences';
 import { placeOpenedTab } from '@core/startDrawingTab';
@@ -126,7 +127,6 @@ import {
   getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
-  findAndReplaceText,
   formatDrawingFileName,
   freezeNonDefaultTableHandles,
   getOrCreateInstanceId,
@@ -261,6 +261,10 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
+  nothingToPrintLine,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import {
   ACADEMY_PANEL_WIDTH_STORAGE_KEY,
@@ -283,6 +287,7 @@ import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { releasedWireConnections } from './libs/core/wireNetExchange';
 import { parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import {
   DxfImportCancelledError,
@@ -778,6 +783,7 @@ function pushUndoToStack(
 const TRANSPARENT_COMMANDS = new Set([
   'ISOPLANE',
   'GRID',
+  'SNAP',
   'ORTHO',
   'POLAR',
   'OSNAP',
@@ -1425,6 +1431,12 @@ export const App: React.FC = () => {
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  /** Read by the window-width handler: does a tool panel / the Symbol Library hold the right column? */
+  const toolPanelOpenRef = useRef(false);
+  toolPanelOpenRef.current = toolPanel !== null;
+  const symbolPaletteOpenRef = useRef(false);
+  const showLayersPanelRef = useRef(showLayersPanel);
+  showLayersPanelRef.current = showLayersPanel;
   // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
   // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
   const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
@@ -1478,6 +1490,23 @@ export const App: React.FC = () => {
   }, []);
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
+  // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
+  // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
+  // Without this, Properties closed at 1280 px came back by itself when the window got wider.
+  const propsOpenedAtLaptopRef = useRef(false);
+  const rememberPropsOpen = useCallback((open: boolean) => {
+    if (typeof window === 'undefined') return;
+    // Properties the user opened on a laptop-size window stays open when the window gets wider and back again.
+    propsOpenedAtLaptopRef.current = open && window.innerWidth < WORKSPACE_WIDE_MIN_PX;
+    if (window.innerWidth <= 720) return;
+    const stored = readSidePanelLayout();
+    if (stored.props.open !== open) writeSidePanelLayout({ ...stored, props: { ...stored.props, open } });
+  }, []);
+  /** ✕, Esc in the panel and the Ribbon button close Properties the same way. */
+  const closePropsPanelByUser = useCallback(() => {
+    rememberPropsOpen(false);
+    setShowPropsPanel(false);
+  }, [rememberPropsOpen]);
   // Phone drawers always overlay the canvas and stay until closed, so auto-hide only applies on wider screens.
   useSidePanelAutoHide(
     'props',
@@ -1536,12 +1565,13 @@ export const App: React.FC = () => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
   const openPropsPanel = useCallback(() => {
+    rememberPropsOpen(true);
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
       setShowLayersPanel(false);
       setShowAiPanel(false);
     }
-  }, []);
+  }, [rememberPropsOpen]);
   /** An explicit Layers open supersedes every temporary parking of the Layers dock. */
   const clearLayersParking = useCallback(() => {
     layersHiddenForAiRef.current = false;
@@ -1567,13 +1597,14 @@ export const App: React.FC = () => {
   const togglePropsPanel = useCallback(() => {
     setShowPropsPanel((v) => {
       const next = !v;
+      rememberPropsOpen(next);
       if (next && typeof window !== 'undefined' && window.innerWidth <= 720) {
         setShowLayersPanel(false);
         setShowAiPanel(false);
       }
       return next;
     });
-  }, []);
+  }, [rememberPropsOpen]);
   const toggleLayersPanel = useCallback(() => {
     clearLayersParking();
     const takesDock = layersTakesRightDock();
@@ -1624,6 +1655,7 @@ export const App: React.FC = () => {
   }, [showAiPanel]);
   const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
   const wasWideRef = useRef(typeof window !== 'undefined' ? window.innerWidth >= WORKSPACE_WIDE_MIN_PX : true);
+  const wasUpTo1600Ref = useRef(typeof window !== 'undefined' ? window.innerWidth <= 1600 : false);
   useEffect(() => {
     const onResize = () => {
       const narrow = window.innerWidth <= 720;
@@ -1641,10 +1673,28 @@ export const App: React.FC = () => {
       const wide = window.innerWidth >= WORKSPACE_WIDE_MIN_PX;
       if (!narrow && !wasNarrowRef.current && wide !== wasWideRef.current) {
         // Crossing the laptop/desktop line with Properties on its screen-size default: docked & open on
-        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay.
+        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay. Properties the
+        // user opened on the laptop-size window stays open there.
         const saved = readSidePanelLayout();
-        if (saved.props.pinned === null) setShowPropsPanel(wide ? saved.props.open : false);
+        if (saved.props.pinned === null) {
+          setShowPropsPanel(saved.props.open && (wide || propsOpenedAtLaptopRef.current));
+        }
       }
+      // Narrowing to 1600 px or less with a tool panel (QuickCalc ...) or the Symbol Library open applies
+      // the same rule as opening it there: they share the one right column, and Layers waits until they close.
+      const upTo1600 = window.innerWidth <= 1600;
+      if (!narrow && upTo1600 && !wasUpTo1600Ref.current && layersTakesRightDock()) {
+        // Layers state is not changed earlier in this call: the narrow → desktop branch above never
+        // crosses 1600 px from above.
+        if (toolPanelOpenRef.current) {
+          if (showLayersPanelRef.current) rightDockBeforeToolRef.current.layers = true;
+          setShowLayersPanel(false);
+        } else if (symbolPaletteOpenRef.current) {
+          if (showLayersPanelRef.current) layersHiddenForSymbolsRef.current = true;
+          setShowLayersPanel(false);
+        }
+      }
+      wasUpTo1600Ref.current = upTo1600;
       wasWideRef.current = wide;
       wasNarrowRef.current = narrow;
       setIsNarrowViewport(narrow);
@@ -1654,7 +1704,8 @@ export const App: React.FC = () => {
     // before CadCanvas measures the viewport for this mouse event.
     const syncDockLayout = () => {
       if ((window.innerWidth <= 720) !== wasNarrowRef.current ||
-          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current) {
+          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current ||
+          (window.innerWidth <= 1600) !== wasUpTo1600Ref.current) {
         flushSync(onResize);
       }
     };
@@ -1674,6 +1725,7 @@ export const App: React.FC = () => {
   dialogRef.current = dialog;
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
+  symbolPaletteOpenRef.current = symbolPaletteOpen;
   useEffect(() => {
     // However the Symbol Library closes (x, Esc, ...), a Layers dock it parked comes back if pinned.
     if (symbolPaletteOpen || !layersHiddenForSymbolsRef.current) return;
@@ -1730,6 +1782,7 @@ export const App: React.FC = () => {
     p2?: Point2D;
     onlyIfClipped?: boolean;
     onFrame?: (camera: CameraState) => void;
+    sheetMm?: boolean;
   } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
@@ -2749,6 +2802,11 @@ export const App: React.FC = () => {
   }, [openModal]);
 
   const commitSeqRef = useRef(0);
+  // Edit warnings that are also shown on screen (wires removed with their symbol), in the current UI language.
+  const screenWarningsRef = useRef(new Set<string>());
+  const editLangRef = useRef(uiLang);
+  editLangRef.current = uiLang;
+  const [editNotice, setEditNotice] = useState<string | null>(null);
   const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
   const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
@@ -2773,6 +2831,8 @@ export const App: React.FC = () => {
       }
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
+    const onScreen = allWarnings.filter((w) => screenWarningsRef.current.has(w));
+    if (onScreen.length) setEditNotice(onScreen[onScreen.length - 1]);
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -3053,7 +3113,10 @@ export const App: React.FC = () => {
                 const rerouted = rerouteConnectedWires(nextDoc);
                 nextDoc = rerouted.doc;
                 if (rerouted.removedWithComponentCount > 0) {
-                  warningSet.add(`${rerouted.removedWithComponentCount} wire(s) removed with the deleted component (Undo restores them).`);
+                  const n = rerouted.removedWithComponentCount;
+                  const text = formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
+                  screenWarningsRef.current.add(text);
+                  warningSet.add(text);
                 }
               }
             }
@@ -3459,7 +3522,7 @@ export const App: React.FC = () => {
   const handleZoomWindow = useCallback((
     p1: Point2D,
     p2: Point2D,
-    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void },
+    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void; sheetMm?: boolean },
   ) => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
@@ -4520,6 +4583,8 @@ export const App: React.FC = () => {
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
+  const nothingToPrintNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
@@ -4817,7 +4882,8 @@ export const App: React.FC = () => {
   saveProjectRef.current = handleSaveProject;
 
   const handleExportDwg = useCallback(
-    (overrideDoc?: CadDocument) => {
+    // interactive: the DWG button asks first when the copy loses content, as Save does; DWGOUT and scripts only log.
+    (overrideDoc?: CadDocument, interactive = false) => {
       const snapshotTab = currentTab;
       const hasOverride = isCadDoc(overrideDoc);
       const targetDoc = snapshotTab.beditSession
@@ -4829,6 +4895,16 @@ export const App: React.FC = () => {
         try {
           const { bytes: dwgBytes, notices: simplifications, info } = serializeDrawingDwg(docToWrite);
           const name = `${docToWrite.name}.dwg`;
+          let alsoF2d = false;
+          if (interactive) {
+            const choice = await askDwgLoss(snapshotTab.tabId, simplifications);
+            if (choice === 'cancel') {
+              setFileNotice(null);
+              appendLogs([`Save cancelled ("${name}").`]);
+              return;
+            }
+            alsoF2d = choice === 'both';
+          }
           const result = await downloadBlobWithUsage(
             new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
             name, 'dwg',
@@ -4849,6 +4925,7 @@ export const App: React.FC = () => {
           appendLogs([status, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           if (warning) editableCopy.current = { notice: warning, tabId: snapshotTab.tabId, formats: editableCopyFormats(docToWrite, simplifications) };
           setFileNotice(warning || null);
+          if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
           setFileNotice(message);
@@ -4857,7 +4934,7 @@ export const App: React.FC = () => {
       };
       void performExport(targetDoc);
     },
-    [exportableDoc, currentTab, appendLogs, downloadBlobWithUsage, uiLang],
+    [exportableDoc, currentTab, appendLogs, downloadBlobWithUsage, uiLang, askDwgLoss, saveF2dAfter],
   );
 
   const handleExportDxf = useCallback(
@@ -4975,10 +5052,11 @@ export const App: React.FC = () => {
    * Export from the Ribbon, File menu, Plot, WBLOCK of the whole drawing and the typed DXFOUT/DWGOUT/SVGOUT. When the
    * drawing holds both the nested originals and their packed copies, ask: Sheets only (recommended) writes a separate
    * file of the packed parts; the drawing is unchanged. `run` returns false when nothing was written, or the file name.
-   * `cmd` names a typed command: without a question it still warns as before.
+   * `cmd` names a typed command: without a question it still warns as before. `preset` is the answer the user already
+   * gave in a dialog that shows the choice itself (Plot PDF): then nothing is asked.
    */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string, preset?: 'sheets' | 'whole') => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
@@ -4986,8 +5064,10 @@ export const App: React.FC = () => {
         await run();
         return;
       }
-      const choice = await chooseNestExport(tab.tabId, info);
+      const choice = preset ?? (await chooseNestExport(tab.tabId, info));
       if (choice === 'cancel') return;
+      // An answer given in the dialog counts like one given to the question (Batch then keeps Sheets only as well).
+      if (preset === 'sheets') nestExportAnswers.current.set(tab.tabId, { key: info.key, choice: preset });
       // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
       if (!live || live.doc.entities !== tab.doc.entities || live.beditSession) {
@@ -5021,6 +5101,14 @@ export const App: React.FC = () => {
     (layout: LayoutConfig, overrideDoc?: CadDocument) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
+      // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
+      if (sheetPrintsNothing(targetDoc, layout)) {
+        const notice = nothingToPrintText(uiLang);
+        nothingToPrintNotice.current = notice;
+        setFileNotice(notice);
+        appendLogs([nothingToPrintLine('PLOT')]);
+        return false;
+      }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
         pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
@@ -5046,7 +5134,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig) => void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets)),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -5566,6 +5655,11 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editNotice) return;
+    setFileNotice(editNotice);
+    setEditNotice(null);
+  }, [editNotice]);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
   // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
   // so the button never does nothing (nest-eksport-rest User Test R1 B6).
@@ -5686,7 +5780,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
-      fileNotice !== nestSheetsNotice.current?.notice) {
+      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -7121,6 +7215,20 @@ export const App: React.FC = () => {
     'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
     uiLang,
   );
+  /** The Model/layout tabs and Find & Replace (a match on another sheet) switch space the same way. */
+  const switchSpace = (space: string) => {
+    if (currentTab.beditSession && space !== 'model') {
+      appendLogs([finishBlockBeforeLayout]);
+      return;
+    }
+    if (activeCommand?.name === 'MVIEW') {
+      appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
+    }
+    clearAllCommands();
+    // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
+    if (space !== doc.activeSpace) setSelectedIds(new Set());
+    commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+  };
   // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
   // Preview on and then start the command. History and notice stay in English and are translated when shown.
   const showPreviewGateNotice = useCallback(
@@ -7176,10 +7284,11 @@ export const App: React.FC = () => {
       const lookupLisp = (k: string) => currentTab.lispCommands[k] ?? currentTab.lispCommands[`C:${k}`];
       // A user alias may point at a LISP command (e.g. NR -> NUMMERER).
       // A shortcut runs LISP only when saved as C:NAME or when its target is not a built-in command
-      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded).
+      // (so HUL → CIRCLE keeps drawing a normal circle even after a c:CIRCLE is loaded). A word that became a
+      // built-in alias later (NR → SU with c:SU loaded) keeps running the user's LISP command.
       const rawAliasTarget = fromCli ? effectiveAliases?.[lispCmdKey]?.toUpperCase() : undefined;
       const aliasTarget =
-        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !resolveCommandName(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
+        rawAliasTarget && (rawAliasTarget.startsWith('C:') || !isEarlierBuiltinWord(rawAliasTarget)) ? rawAliasTarget.replace(/^C:/, '') : undefined;
       const registeredLisp = fromCli ? (lookupLisp(lispCmdKey) ?? (aliasTarget ? lookupLisp(aliasTarget) : undefined)) : undefined;
       if (registeredLisp) {
         recordUsageCommand('LISP_RUN', effectiveSource, { isCustomLisp: true });
@@ -7242,11 +7351,15 @@ export const App: React.FC = () => {
         clearRibbonHighlight();
         // A shortcut that points at a LISP command which is not loaded (e.g. NR → NUMMERER in a new session).
         const shortcutTarget = fromCli ? effectiveAliases?.[rawCmd.trim().toUpperCase()] : undefined;
+        // A word for something Desk2D does not have: say so and name the closest thing that does the same.
+        // Never for the user's own word followed by more text ("DIMOBLIQUE 30" with a shortcut or c:DIMOBLIQUE).
+        const ownWord = fromCli && isOwnCommandWord(rawCmd, effectiveAliases, (k) => !!lookupLisp(k));
+        const unavailable = shortcutTarget || ownWord ? null : unavailableCommandLines(rawCmd);
         appendLogs([
           `> ${upper}`,
-          shortcutTarget
-            ? `${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`
-            : `Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`,
+          ...(shortcutTarget
+            ? [`${rawCmd.trim().toUpperCase()} runs ${shortcutTarget.toUpperCase().replace(/^C:/, '')}, a LISP command that is not loaded in this drawing. Load it in Tools → LISP (or tick "Load in every drawing" there).`]
+            : unavailable ?? [`Unknown command "${rawCmd.trim()}". Type HELP for all 155+ commands.`]),
         ]);
         return;
       }
@@ -7287,7 +7400,7 @@ export const App: React.FC = () => {
         recordUsageFriction('command_rejected');
         clearCliHint();
         clearRibbonHighlight();
-        appendLogs(['> PURGE', 'TRACE mode active: exit Trace before running PURGE on the base drawing.']);
+        appendLogs(['> PURGE', 'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.']);
         return;
       }
       if (resolved === 'PURGE' && currentTab.beditSession) {
@@ -7349,12 +7462,14 @@ export const App: React.FC = () => {
         'DUPLICATETAB', 'CLOSE', 'CLOSEOTHERS', 'CLOSEALL',
         'HELP', 'TEXTSCR', 'GRAPHSCR', 'FEEDBACK', 'CHECKUPDATE', 'UNITS', 'LAYER', '-LAYER', 'PROPERTIES', 'CAL',
         'UNDO', 'REDO', 'ZE', 'ZA', 'ZW', 'ZOOM', 'PAN', 'ISOPLANE',
-        'ORTHO', 'GRID', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
+        'ORTHO', 'GRID', 'SNAP', 'POLAR', 'OSNAP', 'OTRACK', 'DYNMODE', 'LWT', 'CONSTRAINTINFER',
         'LIST', 'COUNT', 'DIST', 'ID', 'AREA', 'VIEW', 'REGEN', 'REDRAW',
         'DIMSTYLE', 'STYLE', 'LAYERSTATE', 'PLOTSTYLE', 'CTB', 'ALIASEDIT', 'CUI',
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+        // Find & Replace searches Model and every layout, and never changes a locked layer.
+        'FIND',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
         // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
@@ -7855,7 +7970,7 @@ export const App: React.FC = () => {
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
       const saved = chosen ?? commandComma;
-      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand) || /^['(]/.test(typed)) {
+      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand, typed) || /^['(]/.test(typed)) {
         handleCliSubmit(rawInput, inputMeta);
         return;
       }
@@ -7904,7 +8019,7 @@ export const App: React.FC = () => {
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
-      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!) && promptExpectsNumber(activeCommand!.prompt);
+      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && promptExpectsNumber(activeCommand!.prompt);
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
@@ -8131,9 +8246,6 @@ export const App: React.FC = () => {
       // Mode off from the drawing, so a stray Esc cannot make it disappear (User Test F-061 R1-2); ✕, or Esc inside
       // the panel, closes it. In "Always" the panel stays open.
       toggleAcademyCollapsed();
-    } else if (toolPanel?.id === 'calc') {
-      // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
-      closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
@@ -8300,6 +8412,20 @@ export const App: React.FC = () => {
           appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
           return tried.conflict ? { message: msg, blockers: tried.removableIds } : msg;
         }
+        if (tried) {
+          // The same solve as placing it, so ends that meet keep meeting (skitsemaal-hjoerne-01). One Undo step.
+          commitDocChange(
+            (d) => {
+              const res = d === doc ? tried : trySketchDimensionValue(d, dimId, expr, uiLang);
+              return res.status === 'failed' ? d : res.doc;
+            },
+            true,
+            { skipConstraintSolve: true },
+          );
+          appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`, ...(tried.message ? [tried.message] : [])]);
+          setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+          return true;
+        }
         const num = Number(expr);
         const res = handleUpdateConstraint(link.id, {
           expression: expr,
@@ -8329,6 +8455,7 @@ export const App: React.FC = () => {
       const made = sketchDimensionConstraint(trial.doc, dimId);
       appendLogs([
         paramMsg('sdMadeDriving', { what: made ? constraintKindName(made.kind, uiLang) : '', v: expr }, uiLang),
+        ...(trial.message ? [trial.message] : []),
       ]);
       return true;
     },
@@ -8780,11 +8907,18 @@ export const App: React.FC = () => {
         setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
+        // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
+        const releasedWires = releasedWireConnections(opened);
+        const releasedNote = releasedWires
+          ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
+          : '';
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
+          ...(releasedNote ? [releasedNote] : []),
         ], true);
+        if (releasedNote) setFileNotice(releasedNote);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -9650,6 +9784,23 @@ export const App: React.FC = () => {
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
   const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
 
+  /** The Layers/Properties control the mouse pressed last: Esc on it cancels in the drawing, as in the Ribbon. */
+  const sidePanelPointerControlRef = useRef<Element | null>(null);
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      sidePanelPointerControlRef.current = t?.closest('[data-side-panel] :is(button, a, [role="button"], input)') ?? null;
+    };
+    // Moving on with Tab hands the control to the keyboard again.
+    const onTab = (e: KeyboardEvent) => { if (e.key === 'Tab') sidePanelPointerControlRef.current = null; };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onTab, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onTab, true);
+    };
+  }, []);
+
   // Global CAD Keyboard Shortcuts & Seamless CLI Capture!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -9770,13 +9921,16 @@ export const App: React.FC = () => {
       const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
       // QuickCalc keeps its entries while closed, so one Esc in any of its fields closes it, as its ✕ promises.
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
+      // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
+      const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
-          const toolDockHost = target.closest<HTMLElement>('.tool-dock');
+          // Leave the field but stay in the panel, so the next Esc closes the panel like its ✕ (Esc) says.
+          const toolDockHost = target.closest<HTMLElement>('.tool-dock, [data-side-panel="layers"], [data-side-panel="props"]');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
           } else {
@@ -9827,7 +9981,10 @@ export const App: React.FC = () => {
         if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
         if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
         if (k === 'f' && !blockedByInput) { e.preventDefault(); openModal('find'); return; }
-        if (k === '1' && !blockedByInput) { e.preventDefault(); togglePropsPanel(); return; }
+        // QuickCalc puts the keyboard in its own field when it opens and keeps what is typed there, so Ctrl+1 works
+        // from its fields too (User Test R3 B-1). Fields the user types in (Layers, Properties ...) keep the
+        // DEFECT-09 guard: Ctrl+F/1/8 never take over while typing there.
+        if (k === '1' && (!blockedByInput || inQuickCalcDock)) { e.preventDefault(); togglePropsPanel(); return; }
         if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
         if (k === 'a' && !blockedByInput) {
           e.preventDefault();
@@ -9860,9 +10017,22 @@ export const App: React.FC = () => {
           cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
-        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
+        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock || inFindDock)) {
           e.preventDefault();
           closeToolPanel();
+          return;
+        }
+        // Layers and Properties close with Esc in the panel like QuickCalc, the same way as their ✕ and Ribbon
+        // button. A running command and the selection stay, and the keyboard goes back to the command line.
+        // A button the mouse just clicked (a layer's lock, a dock button) does not own Esc, as in the Ribbon:
+        // Esc then cancels in the drawing and the panel stays open.
+        const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
+        const pointerFocusedControl = onInteractiveControl && target === sidePanelPointerControlRef.current;
+        if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput && !pointerFocusedControl) {
+          e.preventDefault();
+          if (sidePanelId === 'layers') closeLayersPanel();
+          else closePropsPanelByUser();
+          cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
         e.preventDefault();
@@ -9880,9 +10050,9 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
-        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
-        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '')) {
           cliInputRef.current?.focus();
           return;
         }
@@ -10033,6 +10203,8 @@ export const App: React.FC = () => {
     handleEraseSelected,
     handleCliSubmit,
     togglePropsPanel,
+    closeLayersPanel,
+    closePropsPanelByUser,
     safeIdx,
     activeCommand,
   ]);
@@ -10693,7 +10865,7 @@ export const App: React.FC = () => {
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => {
           showAcademyFilmForButtonRef.current('DWGOUT');
-          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets));
+          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets, true));
         }}
         onExportDxf={() => {
           showAcademyFilmForButtonRef.current('DXFOUT');
@@ -10895,7 +11067,7 @@ export const App: React.FC = () => {
               )
             }
             onSelectIds={setSelectedIds}
-            onClose={closePropsPanel}
+            onClose={closePropsPanelByUser}
             dockSide={sidePanelLayout.props.side}
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}
@@ -11464,8 +11636,11 @@ export const App: React.FC = () => {
               setActiveCommand(st);
               appendLogs([st.prompt]);
             }}
+            onSwitchSpace={switchSpace}
+            blockEditor={Boolean(currentTab.beditSession)}
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
+              if (action === 'layers') openLayersPanel();
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
@@ -11720,6 +11895,13 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === nothingToPrintNotice.current && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
+                        onClick={() => {
+                          setFileNotice(null);
+                          openLayersPanel();
+                        }}>{openLayersLabel(uiLang)}</button>
+                    )}
                     {fileNotice === pasteOpenNoticeRef.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"
                         onClick={() => {
@@ -11790,19 +11972,7 @@ export const App: React.FC = () => {
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
-        onSwitchSpace={(space) => {
-          if (currentTab.beditSession && space !== 'model') {
-            appendLogs([finishBlockBeforeLayout]);
-            return;
-          }
-          if (activeCommand?.name === 'MVIEW') {
-            appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
-          }
-          clearAllCommands();
-          // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
-          if (space !== doc.activeSpace) setSelectedIds(new Set());
-          commitDocChange((d) => ({ ...d, activeSpace: space }), false);
-        }}
+        onSwitchSpace={switchSpace}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
@@ -12502,23 +12672,6 @@ export const App: React.FC = () => {
             returnTo: { dialog: 'table', draftKey: 'TABLE' },
           });
         }}
-        onFindReplace={(query, replacement, caseSensitive) => {
-          if (doc.activeTraceId) {
-            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to run Find & Replace.']);
-            return;
-          }
-          const { doc: nextDoc, matchCount } = findAndReplaceText(doc, query, replacement, caseSensitive);
-          if (matchCount > 0) {
-            commitDocChange(() => nextDoc, true, {
-              onOutcome: (applied, rejected) => {
-                if (applied && !rejected) recordUsageWorkflowDone('find');
-              },
-            });
-            appendLogs([`FIND: Replaced ${matchCount} ${matchCount === 1 ? 'occurrence' : 'occurrences'} of "${query}" with "${replacement}".`]);
-          } else {
-            appendLogs([`FIND: No matches found for "${query}".`]);
-          }
-        }}
         onSaveView={(name) => {
           const nv: NamedView = {
             id: createId(),
@@ -12940,6 +13093,14 @@ export const App: React.FC = () => {
         tabs={batchTabs}
         uiLang={uiLang}
         onClose={() => setDialog(null)}
+        onOpenLayers={(tabId) => {
+          const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+          if (idx >= 0) {
+            activeTabIdRef.current = tabId;
+            setActiveTabIdx(idx);
+          }
+          openLayersPanel();
+        }}
         onExport={handleBatchExport}
       />
       <CloseAllConfirmDialog
