@@ -4800,7 +4800,8 @@ body {
   width: 100px;
 }
 .nest-grid-table .col-status {
-  width: 68px;
+  /* Room for the column title in every language (e.g. French "IMBRIQUER"). */
+  width: 84px;
   text-align: center;
 }
 .nest-grid-table .col-rm {

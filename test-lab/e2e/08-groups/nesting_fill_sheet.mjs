@@ -235,6 +235,12 @@ export default {
         const text = await notice.innerText();
         assert(/Udfyld plade stoppede/.test(text) && text.includes(String(first)) && /grænsen/.test(text), `Danish notice must give the count and the reason: "${text}"`);
         assert(!/Auto-fill|cap reached/i.test(text + (await page.getByTestId('nest-status').innerText())), 'no English stop text in a Danish studio');
+        // The result a Danish user reads (status line, tiles, sheet label, parts table, Apply button) is Danish too.
+        const studioText = await page.locator('.nest-studio-modal').innerText();
+        const english = ['Preview only', 'Scrap / Waste', 'Total Utilization', 'Part / File', 'Add Files', '(Fill)', 'parts ·', 'Part(s) to Drawing', 'Yield'];
+        const leftovers = english.filter((t) => studioText.includes(t));
+        assert(leftovers.length === 0, `English text left in the Danish studio: ${leftovers.join(', ')}`);
+        assert(/Kun forhåndsvisning/.test(await page.getByTestId('nest-status').innerText()), 'Danish status line expected');
         const more = page.getByTestId('nest-fill-continue');
         assert((await more.count()) === 1 && /Fortsæt udfyldning/.test(await more.innerText()), 'one Danish "Continue filling" button expected');
         await more.click();
@@ -248,7 +254,8 @@ export default {
         // Stop: re-run the fill and cancel it at once.
         await page.locator('.nest-view-controls button', { hasText: /Gen-nest|Re-Nest/ }).first().click();
         await page.locator('.nest-view-controls button', { hasText: /^Stop$/ }).first().click();
-        await page.waitForFunction(() => /cancel/i.test(document.querySelector('[data-testid="nest-status"]')?.textContent || ''), null, { timeout: 5000 });
+        // The Danish studio says the run was cancelled in Danish.
+        await page.waitForFunction(() => /afbrudt/i.test(document.querySelector('[data-testid="nest-status"]')?.textContent || ''), null, { timeout: 5000 });
         assert(await page.getByTestId('nest-apply-btn').isDisabled(), 'a cancelled fill must not offer a stale Apply');
         await closeStudio();
         return `limit notice "${text}"; Continue: ${first} → ${second}, sheet full; frame ${Math.round(frameMs)} ms while filling; Stop cancels`;

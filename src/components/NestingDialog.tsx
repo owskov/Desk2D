@@ -1091,7 +1091,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setStatusMsg(
       nestOptions.fillSheet
         ? __tr('Filling the sheet… Click Stop to cancel.')
-        : 'Computing 2D true-shape nesting in background worker...',
+        : __tr('Computing 2D true-shape nesting in background worker...'),
     );
 
     void dispatchWorkerOrFallback(
@@ -1140,8 +1140,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
         // A Fill Sheet that stopped early says so in its own notice with a Continue button (see `fillStopNotice`).
         const fillNote = '';
-        const budgetNote = relabeledResult.timedOut && !relabeledResult.fillCapped ? ' · Fast-completed within budget' : '';
-        const overallLabel = relabeledResult.sheetsUsed > 1 ? 'overall yield' : 'utilization';
+        const budgetNote =
+          relabeledResult.timedOut && !relabeledResult.fillCapped
+            ? ` · ${__tr('Time limit reached: the last parts were placed with quick placement')}`
+            : '';
 
         if (snapRemnant) {
           const missed = relabeledResult.unplacedIds.length;
@@ -1155,19 +1157,32 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         }
         setStatusMsg(
           relabeledResult.placedCount > 0
-            ? `Preview only — click Apply to Drawing to place ${relabeledResult.placedCount} part(s) across ${relabeledResult.sheetsUsed} sheet(s) · ${relabeledResult.utilizationPct.toFixed(1)}% ${overallLabel} (${relabeledResult.durationMs} ms${usedWorker ? ' · Worker' : ''})${fillNote}${budgetNote}.`
-            : `0 parts placed — check sheet size vs part dimensions (${relabeledResult.unplacedIds.length} oversized).`,
+            ? `${__trFmt(
+                relabeledResult.sheetsUsed > 1
+                  ? 'Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% overall yield ({ms} ms{engine})'
+                  : 'Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% utilization ({ms} ms{engine})',
+                {
+                  count: relabeledResult.placedCount,
+                  sheets: relabeledResult.sheetsUsed,
+                  pct: relabeledResult.utilizationPct.toFixed(1),
+                  ms: relabeledResult.durationMs,
+                  engine: usedWorker ? ' · Worker' : '',
+                },
+              )}${fillNote}${budgetNote}.`
+            : __trFmt('0 parts placed — check sheet size vs part dimensions ({count} oversized).', {
+                count: relabeledResult.unplacedIds.length,
+              }),
         );
       })
       .catch((err: unknown) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
         if (err instanceof WorkerAbortError && err.reason === 'cancelled') {
           setPreviewInvalidReason('cancelled');
-          setStatusMsg('Nesting preview cancelled — click Re-Nest to refresh.');
+          setStatusMsg(__tr('Nesting preview cancelled — click Re-Nest to refresh.'));
           return;
         }
         setPreviewInvalidReason('error');
-        setStatusMsg(`Nesting error: ${err instanceof Error ? err.message : String(err)}`);
+        setStatusMsg(__trFmt('Nesting error: {message}', { message: err instanceof Error ? err.message : String(err) }));
       })
       .finally(() => {
         if (mountedRef.current && jobIdRef.current === jobId) setBusy(false);
@@ -1545,7 +1560,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   // Commit strictly FRESH previewed nest to CAD document with clean sanitized layers & zero mutated layer flags!
   const handleApplyToDrawing = () => {
     if (!isPreviewFresh || !previewSnapshot || previewSnapshot.result.placedCount === 0) {
-      setStatusMsg('Wait for preview to finish updating before applying.');
+      setStatusMsg(__tr('Wait for preview to finish updating before applying.'));
       return;
     }
 
@@ -1642,7 +1657,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         if (applied) {
           onCloseRef.current();
         } else {
-          setStatusMsg('Could not apply: drawing changed while previewing or active TRACE protection blocked edits.');
+          setStatusMsg(__tr('Could not apply: drawing changed while previewing or active TRACE protection blocked edits.'));
         }
       },
       zoomOnApply,
@@ -1723,15 +1738,15 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const activeTabDomId = activeSheetIdx === 'all' ? 'nest-tab-all' : `nest-tab-${activeSheetIdx}`;
   const focusedVisibleIdx = focusedCell ? visibleParts.findIndex((p) => p.id === focusedCell.partId) : -1;
   const canFillDown = focusedVisibleIdx >= 0 && focusedVisibleIdx < visibleParts.length - 1;
-  const fillBtnLabel = focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill';
+  const fillBtnLabel = __tr(focusedCell?.col === 'rot' ? '↓ Fill Rot' : focusedCell?.col === 'qty' ? '↓ Fill Qty' : '↓ Fill');
   const importingFiles = importProgress !== null;
   const importBtnLabel = importProgress
     ? importProgress.total > 1
-      ? `Loading ${importProgress.done}/${importProgress.total}…`
-      : 'Loading…'
+      ? __trFmt('Loading {done}/{total}…', { done: importProgress.done, total: importProgress.total })
+      : __tr('Loading…')
     : composite.parts.length === 0 && externalSources.length === 0
-      ? '+ Add Part Files…'
-      : '+ Add Files…';
+      ? __tr('+ Add Part Files…')
+      : __tr('+ Add Files…');
   const placedCount = previewResult?.placedCount ?? 0;
   const applyDisabled = !isPreviewFresh || !previewResult || placedCount === 0;
   // Fill Sheet never stops early in silence: say how many parts it placed, why it stopped, and offer to go on.
@@ -1739,11 +1754,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const fillStopNotice = !fillStopped || !previewResult
     ? null
     : previewResult.fillStopReason === 'max-copies'
-      ? __trFmt('Fill Sheet stopped at its limit of {limit} extra copies. Parts placed: {count}. There is room for more.', {
-          limit: previewResult.fillLimit ?? NEST_FILL_DEFAULT_LIMIT,
+      ? __trFmt('Fill Sheet stopped at its copy limit with {count} parts placed. There is room for more.', {
           count: placedCount,
         })
-      : __trFmt('Fill Sheet stopped after {seconds} s. Parts placed: {count}. There may be room for more.', {
+      : __trFmt('Fill Sheet stopped after {seconds} s with {count} parts placed. There may be room for more.', {
           seconds: Math.max(1, Math.round((previewResult.fillTimeBudgetMs ?? NEST_FILL_BASE_BUDGET_MS) / 1000)),
           count: placedCount,
         });
@@ -1837,7 +1851,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <span className="nest-header-meta">
               {doc.settings.units} · {composite.parts.length} {__tr("part(s) detected")}
               {externalSources.length > 0 ? ` (${externalSources.length} added file/tab)` : ''} ·{' '}
-              {hw.workerSupported ? `Web Worker (${hw.hardwareConcurrency} cores)` : 'Main Thread'}
+              {hw.workerSupported ? __trFmt('Web Worker ({n} cores)', { n: hw.hardwareConcurrency }) : __tr('Main Thread')}
             </span>
           </div>
           <div className="nest-header-controls">
@@ -2000,7 +2014,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             ) : (
             <div className="nest-top-group">
               <label className="nest-inline-field nest-preset-field">
-                <span>{__tr("Sheet")}</span>
+                <span>{__tr("Sheet", 'nest')}</span>
                 <select
                   aria-label={__tr("Sheet Preset")}
                   value={presetId}
@@ -2125,7 +2139,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 >
                   {(Object.keys(NEST_ROTATION_PRESETS) as NestRotationPresetId[]).map((id) => (
                     <option key={id} value={id}>
-                      {NEST_ROTATION_PRESETS[id].label}
+                      {__tr(NEST_ROTATION_PRESETS[id].label)}
                     </option>
                   ))}
                 </select>
@@ -2141,7 +2155,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       className={`nest-seg-btn ${quality === q ? 'active' : ''}`}
                       onClick={() => setQuality(q)}
                     >
-                      {q === 'fast' ? 'Fast' : q === 'balanced' ? 'Bal' : 'High'}
+                      {__tr(q === 'fast' ? 'Fast' : q === 'balanced' ? 'Bal' : 'High', 'nestQuality')}
                     </button>
                   ))}
                 </div>
@@ -2409,7 +2423,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <div className="nest-sheet-toolbar-left">
                   <strong className="nest-parts-count">
                     {__tr("Parts (")}{isFiltered ? `${visibleParts.length}/${composite.parts.length}` : composite.parts.length}) ·{' '}
-                    {fillSheetMode ? __tr('Fill Sheet') : `${totalRequestedCopies} pcs`}
+                    {fillSheetMode ? __tr('Fill Sheet') : __trFmt('{count} pcs', { count: totalRequestedCopies })}
                   </strong>
                   {qtyNotice && (
                     <span className="nest-qty-notice" data-testid="nest-qty-notice" role="status">
@@ -2429,7 +2443,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   )}
                 </div>
                 <div className="nest-sheet-toolbar-right">
-                  <span className="nest-tb-label">{isFiltered ? 'Visible Qty:' : 'Qty:'}</span>
+                  <span className="nest-tb-label">{__tr(isFiltered ? 'Visible Qty:' : 'Qty:')}</span>
                   {[1, 2, 5, 10].map((q) => (
                     <button
                       key={q}
@@ -2474,10 +2488,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       );
                     }}
                   >
-                    <option value="">{isFiltered ? 'Visible Rot…' : 'All Rot…'}</option>
+                    <option value="">{__tr(isFiltered ? 'Visible Rot…' : 'All Rot…')}</option>
                     {NEST_PART_ROTATION_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>
-                        {isFiltered ? `Visible: ${opt.label}` : `All: ${opt.label}`}
+                        {__trFmt(isFiltered ? 'Visible: {label}' : 'All: {label}', { label: __tr(opt.label) })}
                       </option>
                     ))}
                   </select>
@@ -2527,7 +2541,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                             }}
                           />
                         </th>
-                        <th className="col-part">Part / File</th>
+                        <th className="col-part">{__tr('Part / File')}</th>
                         <th className="col-qty" title={__trFmt("Whole number 0–{max} (0 excludes part). ↑↓/Enter move rows; Ctrl+V pastes from Excel.", { max: NEST_MAX_PART_QTY })}>
                           {__tr("Qty")}
                         </th>
@@ -2758,7 +2772,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                               >
                                 {NEST_PART_ROTATION_OPTIONS.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
-                                    {opt.label}
+                                    {__tr(opt.label)}
                                   </option>
                                 ))}
                               </select>
@@ -2831,8 +2845,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             <div className="nest-grid-footer">
               <span className="nest-grid-tip">
                 {composite.parts.length > 0
-                  ? '↑↓/Enter rows · Space Rot · Ctrl+V Excel · Ctrl+D fill · Alt+Del remove'
-                  : 'Tip: Drop multiple files at once, or click + Add Part Files…'}
+                  ? __tr('↑↓/Enter rows · Space Rot · Ctrl+V Excel · Ctrl+D fill · Alt+Del remove')
+                  : __tr('Tip: Drop multiple files at once, or click + Add Part Files…')}
               </span>
               {composite.skipped.length > 0 && (
                 <button
@@ -2882,7 +2896,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   }`}
                 >
                   {previewResult?.placedCount ?? 0}
-                  {fillSheetMode ? ' (Fill)' : ` / ${totalRequestedCopies}`}
+                  {fillSheetMode ? ` ${__tr('(Fill)')}` : ` / ${totalRequestedCopies}`}
                 </strong>
               </div>
               <div className="nest-kpi nest-kpi-util">
@@ -2890,7 +2904,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   <span className="nest-kpi-label">
                     {previewResult?.remnant
                       ? __tr('Remnant used')
-                      : activeSheetSummary ? `Sheet ${activeSheetSummary.sheetIndex + 1} Yield` : 'Total Utilization'}
+                      : activeSheetSummary
+                        ? __trFmt('Sheet {n} Yield', { n: activeSheetSummary.sheetIndex + 1 })
+                        : __tr('Total Utilization')}
                   </span>
                   <strong className="nest-kpi-val accent">{kpiUtil.toFixed(1)}%</strong>
                 </div>
@@ -2899,20 +2915,20 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               </div>
               <div className="nest-kpi">
-                <span className="nest-kpi-label">Scrap / Waste</span>
+                <span className="nest-kpi-label">{__tr('Scrap / Waste')}</span>
                 <strong className="nest-kpi-val">{kpiWaste.toFixed(1)}%</strong>
               </div>
               <div className="nest-kpi">
                 <span className="nest-kpi-label">{__tr("Solver")}</span>
                 <strong className="nest-kpi-val mono">
                   {busy
-                    ? 'Running…'
+                    ? __tr('Running…')
                     : previewInvalidReason === 'error'
-                      ? 'Failed'
+                      ? __tr('Failed')
                       : previewInvalidReason === 'cancelled'
-                        ? 'Cancelled'
+                        ? __tr('Cancelled')
                         : !isPreviewFresh && previewResult
-                          ? 'Updating…'
+                          ? __tr('Updating…')
                           : previewResult
                             ? `${previewResult.durationMs} ms`
                             : '—'}
@@ -2936,7 +2952,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     onClick={() => setActiveSheetIdx(sh.sheetIndex)}
                     onKeyDown={(e) => handleSheetTabKeyDown(e, tabIdx)}
                   >
-                    {previewResult?.remnant ? __tr("Remnant") : `${__tr("Sheet")} ${sh.sheetIndex + 1}`} <span>({sh.utilizationPct.toFixed(0)}%)</span>
+                    {previewResult?.remnant ? __tr("Remnant") : `${__tr("Sheet", 'nest')} ${sh.sheetIndex + 1}`} <span>({sh.utilizationPct.toFixed(0)}%)</span>
                   </button>
                 ))}
                 {(previewResult?.sheets.length ?? 0) > 1 && (
@@ -3006,7 +3022,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                       jobIdRef.current++;
                       setBusy(false);
                       setPreviewInvalidReason('cancelled');
-                      setStatusMsg('Nesting cancelled — click Re-Nest to compute fresh preview.');
+                      setStatusMsg(__tr('Nesting cancelled — click Re-Nest to compute fresh preview.'));
                     }}
                   >
                     {__tr("Stop")}
@@ -3029,12 +3045,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
               {(busy || previewInvalidReason !== null || (previewResult && !isPreviewFresh)) && (
                 <div className="nest-busy-pill" role="status">
                   {busy
-                    ? 'Packing parts in Web Worker…'
+                    ? __tr('Packing parts in Web Worker…')
                     : previewInvalidReason === 'error'
-                      ? 'Nesting failed — click Re-Nest to retry'
+                      ? __tr('Nesting failed — click Re-Nest to retry')
                       : previewInvalidReason === 'cancelled'
-                        ? 'Preview stopped — click Re-Nest to refresh'
-                        : 'Preview out of date — updating…'}
+                        ? __tr('Preview stopped — click Re-Nest to refresh')
+                        : __tr('Preview out of date — updating…')}
                 </div>
               )}
 
@@ -3057,11 +3073,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   <div className="nest-empty-icon">▦</div>
                   <div>
                     {busy
-                      ? 'Calculating optimal true-shape layout…'
+                      ? __tr('Calculating optimal true-shape layout…')
                       : previewInvalidReason === 'cancelled'
-                        ? 'Nesting preview cancelled — click Re-Nest to run again.'
+                        ? __tr('Nesting preview cancelled — click Re-Nest to run again.')
                         : previewInvalidReason === 'error'
-                          ? 'Nesting failed — check settings or click Re-Nest to retry.'
+                          ? __tr('Nesting failed — check settings or click Re-Nest to retry.')
                           : remnantMode && !remnantOk
                             ? remnant && !remnant.ok
                               ? remnantProblemText(remnant, __tr, doc.settings.units, dimPrec)
@@ -3167,7 +3183,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           <text x={0} y={-labelFontSize * 0.65} fontSize={labelFontSize} className="nest-svg-sheet-title">
                             {rem
                               ? `${__tr('REMNANT')} · ${sh.placedCount} ${__tr('parts')} · ${sh.utilizationPct.toFixed(1)}% ${__tr('of the remnant used')}`
-                              : `SHEET ${sh.sheetIndex + 1} · ${sh.placedCount} parts · ${sh.utilizationPct.toFixed(1)}% used`}
+                              : __trFmt('SHEET {n} · {count} parts · {pct}% used', {
+                                  n: sh.sheetIndex + 1,
+                                  count: sh.placedCount,
+                                  pct: sh.utilizationPct.toFixed(1),
+                                })}
                           </text>
                           <text
                             x={shW * 0.5}
@@ -3296,7 +3316,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             >
               {lang === 'da'
                 ? placedCount > 0 ? `Overfør ${placedCount} ${placedCount === 1 ? 'emne' : 'emner'} til tegning` : 'Overfør til tegning'
-                : placedCount > 0 ? `Apply ${placedCount} Part(s) to Drawing` : 'Apply to Drawing'}
+                : placedCount > 0 ? __trFmt('Apply {count} Part(s) to Drawing', { count: placedCount }) : __tr('Apply to Drawing')}
             </button>
           </div>
         </div>
