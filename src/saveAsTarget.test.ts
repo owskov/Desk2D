@@ -2,11 +2,18 @@
 // Before the fix, SAVEAS / SA on the command line opened the dialog through openModal('saveAs') without a tab,
 // so it saved the tab Save As was last opened for, or nothing ("The drawing was closed").
 // These checks keep every way in on the single function that takes the tab (Suite 08 saveas_active_tab drives it).
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
-const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
-const dialogs = readFileSync(new URL('./components/Dialogs.tsx', import.meta.url), 'utf8');
+let app = '';
+let dialogs = '';
+beforeAll(async () => {
+  const fsModule = 'node:fs'; // node-only module, kept out of the browser type set
+  const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
+    readFileSync: (file: URL, encoding: 'utf8') => string;
+  };
+  app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+  dialogs = readFileSync(new URL('./components/Dialogs.tsx', import.meta.url), 'utf8');
+});
 
 /** Body of `const name = useCallback(` up to the matching closing parenthesis. */
 function callbackBody(name: string): string {
