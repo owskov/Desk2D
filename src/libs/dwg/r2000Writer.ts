@@ -43,6 +43,7 @@ import {
   CadEntity,
   clipEntitiesToPolygon,
   computeDimensionGeometry,
+  ordinateMeasurement,
   computeDimensionTicks,
   DimensionEntity,
   DimStyle,
@@ -605,6 +606,8 @@ type PrimBody =
       /** User text (DXF 1); empty for the measured value. */
       userText: string;
       measurement: number;
+      /** Horizontal direction (DXF 51) in radians; for ordinates minus the UCS X axis angle. Missing = 0. */
+      horizDir?: number;
       /** The type-specific fields after the common dimension data, in file order. */
       tail: ReadonlyArray<{ p: Point2D } | { bd: number } | { rc: number }>;
       dimstyle: number;
@@ -1744,6 +1747,7 @@ class R2000Builder {
     let type: number;
     let tail: Array<{ p: Point2D } | { bd: number } | { rc: number }>;
     let measurement = Number.isFinite(g.value) ? g.value : 0;
+    let horizDir = 0;
     switch (e.dimType) {
       case 'linear':
         type = T.DIMENSION_LINEAR;
@@ -1772,11 +1776,11 @@ class R2000Builder {
         break;
       case 'ordinate': {
         type = T.DIMENSION_ORDINATE;
-        const isY = e.ordinateAxis === 'y' ? true : e.ordinateAxis === 'x' ? false
-          : Math.abs(e.textPos.x - e.p1.x) > Math.abs(e.textPos.y - e.p1.y);
-        // 10-pt: the ordinate origin. Desk2D measures ordinates from 0,0 today; an origin field on the dimension goes here.
-        const origin: Point2D = { x: 0, y: 0 };
-        tail = [p(origin), p(e.p1), p(e.textPos), { rc: isY ? 0 : 1 }];
+        // 10-pt (def_pt) = the ordinate origin, horiz_dir = minus the UCS X axis angle; value and axis as Desk2D shows.
+        const { isY, value } = ordinateMeasurement(e);
+        measurement = value;
+        horizDir = -(e.ordinateRotation ?? 0);
+        tail = [p(e.ordinateOrigin ?? { x: 0, y: 0 }), p(e.p1), p(e.textPos), { rc: isY ? 0 : 1 }];
         break;
       }
       default:
@@ -1800,6 +1804,7 @@ class R2000Builder {
       textMid: g.textPoint,
       userText: e.textOverride ? encodeMText(e.textOverride) : '',
       measurement,
+      ...(horizDir ? { horizDir } : {}),
       tail,
       dimstyle: this.dimstyleHandle(e.styleName),
       block: block.header,
@@ -2742,7 +2747,7 @@ class R2000Builder {
         w.RC(3); // flags 1: text at its default place (DXF 70 without 128) | block used by this dimension only (32)
         w.TV(prim.userText);
         w.BD(0); // text rotation (0 = along the dimension line)
-        w.BD(0); // horizontal direction
+        w.BD(prim.horizDir ?? 0); // horizontal direction
         w.BD(1); // insertion scale x, y, z of the *D block
         w.BD(1);
         w.BD(1);

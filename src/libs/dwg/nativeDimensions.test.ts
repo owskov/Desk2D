@@ -66,6 +66,26 @@ describe('DWG R2000 native dimensions', () => {
     expect(Object.keys(back.blocks).some(name => name.toUpperCase().startsWith('*D'))).toBe(false);
   });
 
+  it('keeps the origin and turned axes of an ordinate (def_pt, horiz_dir)', async () => {
+    const doc = createBlankDocument('Ordinate');
+    const D = { ...makeBaseProps(doc), layer: 'DIMENSIONS', type: 'dimension', dimType: 'ordinate' } as const;
+    const frame = { ordinateOrigin: { x: 50, y: 20 }, ordinateRotation: Math.PI / 6 };
+    doc.entities = [
+      { ...D, id: 'ox', ...frame, ordinateAxis: 'x', p1: { x: 100, y: 60 }, p2: { x: 90, y: 20 }, textPos: { x: 90, y: 20 } },
+      { ...D, id: 'oy', ...frame, ordinateAxis: 'y', p1: { x: 100, y: 60 }, p2: { x: 140, y: 80 }, textPos: { x: 140, y: 80 } },
+      { ...D, id: 'oo', ordinateOrigin: { x: -10, y: 5 }, ordinateAxis: 'x', p1: { x: 30, y: 0 }, p2: { x: 30, y: -30 }, textPos: { x: 30, y: -30 } },
+    ] as CadEntity[];
+    const report = writeDwgR2000WithReport(doc);
+    expect(report.simplified).toEqual({});
+    const back = (await parseDwg(report.bytes, 'Ordinate.dwg')).doc;
+    expect(facit(back)).toEqual(facit(doc));
+    expect(facit(doc).map(f => f.label)).toEqual(['X=63.30', 'Y=9.64', 'X=40.00']);
+    const dims = back.entities as DimensionEntity[];
+    expect(dims.map(d => [d.ordinateAxis, pt(d.ordinateOrigin), R(d.ordinateRotation ?? 0)])).toEqual([
+      ['x', '50,20', R(Math.PI / 6)], ['y', '50,20', R(Math.PI / 6)], ['x', '-10,5', 0],
+    ]);
+  });
+
   it('keeps dimensions inside a block and on a layout', async () => {
     const doc = createBlankDocument('Blocks');
     const b = makeBaseProps(doc);
