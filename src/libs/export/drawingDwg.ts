@@ -3,9 +3,9 @@ import { inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { tUi, type AppLanguage } from '@core/i18n';
+import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
-import { hiddenDwgObjects, prepareVisibleOnlyDwgDoc } from './hiddenDwgSave';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -29,19 +29,17 @@ function hasMultilineAttributes(doc: CadDocument): boolean {
  * `notices` are losses the user is told about. `info` lines only go in the command history and do not make the save lossy.
  */
 export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; notices: string[]; info: string[] } {
-  const hiddenCount = hiddenDwgObjects(doc);
-  const safeDoc = hiddenCount > 0 ? prepareVisibleOnlyDwgDoc(doc) : doc;
-  const report = writeDwgR2000WithReport(safeDoc);
+  // Hidden objects are written hidden (DXF 60), so nothing is left out.
+  const report = writeDwgR2000WithReport(doc);
   const notices: string[] = [];
-  if (hiddenCount > 0) {
-    notices.push(`Omitted ${hiddenCount} hidden object${hiddenCount === 1 ? '' : 's'} (hidden-only block definitions removed)`);
-  }
   if (report.skipped) notices.push('Objects omitted (' + Object.keys(report.skippedByType).join(', ') + ')');
   if (Object.keys(report.simplified).length) notices.push(loweredNote(report.simplified));
   for (const note of [describeLayoutViewportReport(report.layoutViewports), describeBlockMetaDropped(report.blockMetaDropped)]) {
     if (note) notices.push(note);
   }
-  if (hasMultilineAttributes(safeDoc)) notices.push('Multi-line attribute values saved on one line');
+  if (hasMultilineAttributes(doc)) notices.push('Multi-line attribute values saved on one line');
+  // Title-block fields other programs will not show as the user sees them, named per sheet and field.
+  for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   // Groups are real DWG groups. Saved layer states are not written to DWG: they are named, so the user knows which.

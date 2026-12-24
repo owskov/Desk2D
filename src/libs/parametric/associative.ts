@@ -8,6 +8,25 @@ import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from '
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
 type Anchor = { ref: Ref; point: Point2D };
 
+/** A ref to a curved polyline segment (radius / diameter / arc length): the segment starts at `vertexIndex`. */
+const isSegmentArcRef = (ref: Ref | undefined): boolean => ref?.vertexIndex !== undefined &&
+  (ref.pointRole === 'center' || ref.pointRole === 'rim' || ref.pointRole === 'start' || ref.pointRole === 'end');
+
+const ARC_LOST_TEXT: Partial<Record<DimensionEntity['dimType'], string>> = { radius: 'R?', diameter: 'Ø?', arcLength: '⌒?' };
+
+/**
+ * The polyline arc a dimension measured is gone (made sharp or straight): the dimension stays where it was, no longer
+ * associative, and shows "R?" / "Ø?" / "⌒?" instead of a value that no longer belongs to anything. A text of the
+ * user's own without the measured value (`<>`) is kept.
+ */
+function withoutArc(dim: DimensionEntity): DimensionEntity {
+  const { assocRef1: _r1, assocRef2: _r2, assocRef3: _r3, ...rest } = dim;
+  const lost = ARC_LOST_TEXT[dim.dimType];
+  const own = dim.textOverride?.trim();
+  if (!lost || (own && own !== '<>' && !own.includes('<>'))) return rest as DimensionEntity;
+  return { ...rest, textOverride: own && own !== '<>' ? own.replace(/<>/g, lost) : lost } as DimensionEntity;
+}
+
 function* anchors(entity: CadEntity): Generator<Anchor> {
   const anchor = (pointRole: Ref['pointRole'], point: Point2D, vertexIndex?: number): Anchor => ({
     point, ref: vertexIndex === undefined ? { entityId: entity.id, pointRole } : { entityId: entity.id, pointRole, vertexIndex },
@@ -282,6 +301,7 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
     let anyUpdated = false;
     const nextScope = scope.map((ent) => {
       if (ent.type !== 'dimension') return ent;
+      let lostArc = false;
       const fixRef = (ref: Ref | undefined, currentPt: Point2D | undefined): Ref | undefined => {
         if (!ref) return ref;
         if (swappedLines.has(ref.entityId)) {
@@ -304,13 +324,14 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
             return { ...ref, pointRole: 'start' };
           }
         }
-        if (ref.vertexIndex !== undefined && (ref.pointRole === 'edge' || ref.pointRole === 'center' || ref.pointRole === 'rim') &&
-          topoChanged.has(ref.entityId)) {
-          // A ref to a polyline segment (SKETCHDIM radius / angle): follow the segment with the same end points.
+        if (ref.vertexIndex !== undefined && ref.pointRole !== 'vertex' && topoChanged.has(ref.entityId)) {
+          // A ref to a polyline segment (radius / diameter / arc length / SKETCHDIM angle): follow the segment with
+          // the same end points.
           nextById ??= new Map(nextDoc.entities.map((e) => [e.id, e]));
           const remapped = remapSegmentStart(prevById.get(ref.entityId), nextById.get(ref.entityId), ref.vertexIndex);
           if (remapped === ref.vertexIndex) return ref;
           anyUpdated = true;
+          if (remapped === undefined && isSegmentArcRef(ref)) lostArc = true;
           return remapped === undefined ? undefined : { ...ref, vertexIndex: remapped };
         }
         if (ref.pointRole !== 'vertex' || !currentPt) return ref;
@@ -338,6 +359,7 @@ export function repairDimensionVertexRefs(prevDoc: CadDocument, nextDocIn: CadDo
       const r1 = fixRef(ent.assocRef1, ent.p1);
       const r2 = fixRef(ent.assocRef2, ent.p2);
       const r3 = fixRef(ent.assocRef3, ent.p3);
+      if (lostArc) return withoutArc(ent);
       if (r1 !== ent.assocRef1 || r2 !== ent.assocRef2 || r3 !== ent.assocRef3) {
         return { ...ent, assocRef1: r1, assocRef2: r2, assocRef3: r3 };
       }
@@ -433,14 +455,23 @@ function syncEntities(
   return entities === doc.entities && blocks === doc.blocks && layouts === doc.layouts ? doc : { ...doc, entities, blocks, layouts };
 }
 
-/** The arc of the curved polyline segment that starts at vertex `start` (center / rim refs with a vertexIndex). */
-export function polylineSegmentArc(source: CadEntity, start: number | undefined): { center: Point2D; radius: number } | null {
+/**
+ * The arc of the curved polyline segment that starts at vertex `start` (center / rim / start / end refs with a
+ * vertexIndex). `start` / `end` are the arc's ends in counter-clockwise order, as an arc length dimension reads them.
+ */
+export function polylineSegmentArc(
+  source: CadEntity, start: number | undefined,
+): { center: Point2D; radius: number; start: Point2D; end: Point2D } | null {
   if (source.type !== 'polyline' || start === undefined) return null;
   const s = polylineSegmentStart(source, start);
   const bulge = polylineSegmentBulge(source, s);
   if (s < 0 || !bulge) return null;
-  const arc = bulgeToArc(source.vertices[s], source.vertices[polylineSegmentEnd(source, s)], bulge);
-  return arc ? { center: arc.center, radius: arc.radius } : null;
+  const p = source.vertices[s];
+  const q = source.vertices[polylineSegmentEnd(source, s)];
+  const arc = bulgeToArc(p, q, bulge);
+  if (!arc) return null;
+  const [a, b] = bulge > 0 ? [p, q] : [q, p];
+  return { center: arc.center, radius: arc.radius, start: { x: a.x, y: a.y }, end: { x: b.x, y: b.y } };
 }
 
 /** The straight edge an `edge` ref names: a line, or the polyline segment starting at `vertexIndex`. */
@@ -516,6 +547,12 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
     if (isEntityLocked(entity, doc)) return entity;
     if (isSketchAngleDimension(entity)) return syncSketchAngleDimension(entity as DimensionEntity, get, doc.constraints);
     const dim = entity;
+    // The curved polyline segment it measures is now straight: never show a radius or length that is gone.
+    const segRefs = [dim.assocRef1, dim.assocRef2, dim.assocRef3].filter(isSegmentArcRef);
+    if (segRefs.some((ref) => {
+      const source = get(ref!.entityId);
+      return source?.type === 'polyline' && !polylineSegmentArc(source, ref!.vertexIndex);
+    })) return withoutArc(dim);
     function follow(ref?: Ref, fallbackPoint?: Point2D): Point2D | undefined {
       const source = ref && get(ref.entityId);
       if (!source || !ref) return;
@@ -523,11 +560,14 @@ export function syncAssociativeDimensions(doc: CadDocument): CadDocument {
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(source.center, source.radius, ang);
       }
-      if ((ref.pointRole === 'center' || ref.pointRole === 'rim') && source.type === 'polyline' && ref.vertexIndex !== undefined) {
-        // A radius / diameter on a curved polyline segment (SKETCHDIM).
+      if ((ref.pointRole === 'center' || ref.pointRole === 'rim' || ref.pointRole === 'start' || ref.pointRole === 'end') &&
+        source.type === 'polyline' && ref.vertexIndex !== undefined) {
+        // A radius, diameter or arc length on a curved polyline segment (DIMRADIUS, DIMDIAMETER, DIMARC, SKETCHDIM).
         const arc = polylineSegmentArc(source, ref.vertexIndex);
         if (!arc) return;
         if (ref.pointRole === 'center') return arc.center;
+        if (ref.pointRole === 'start') return arc.start;
+        if (ref.pointRole === 'end') return arc.end;
         const ang = ref.angle ?? (fallbackPoint ? angleBetweenPoints(dim.p1, fallbackPoint) : 0);
         return polarPoint(arc.center, arc.radius, ang);
       }

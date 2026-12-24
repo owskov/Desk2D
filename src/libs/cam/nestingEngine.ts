@@ -17,6 +17,7 @@ import {
   sampleEllipticalArc,
   samplePolyline,
 } from '@geom/index';
+import { removePolylineSpikes } from './nestPrep';
 import {
   ArcEntity,
   CadDocument,
@@ -3171,6 +3172,12 @@ export function extractNestableParts(
       return;
     }
 
+    // A closed polyline that runs straight back over itself (an old JOIN over an overlap, then Closed in
+    // Properties) is cut along its real outline, once.
+    if (ent.type === 'polyline' && ent.closed) {
+      const clean = removePolylineSpikes(ent.vertices, true, Math.max(1e-9, chainTol * 1e-4));
+      if (clean) ent = { ...ent, vertices: clean };
+    }
     const closedRes = directClosedEntityToPoints(ent, chainTol);
     if (closedRes) {
       if (

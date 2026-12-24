@@ -5118,6 +5118,101 @@ body {
   margin-left: auto;
 }
 
+/* Check before cutting (nesting-rodet-fil-01): doubles, outlines that do not close, title blocks */
+.nest-prep-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-topbar);
+  flex-shrink: 0;
+  font-size: 11.5px;
+  max-height: 42%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  /* Scroll shadows: a dark edge shows that more is above or below. */
+  background:
+    linear-gradient(var(--bg-topbar) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--bg-topbar) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(0, 0, 0, 0.55), transparent) top / 100% 10px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.55), transparent) bottom / 100% 10px no-repeat scroll,
+    var(--bg-topbar);
+}
+.nest-prep-title {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-main);
+}
+.nest-prep-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+.nest-prep-item > span {
+  flex: 1 1 220px;
+}
+.nest-prep-item.warn {
+  color: var(--amber);
+}
+.nest-prep-item.ok {
+  color: var(--green, var(--text-main));
+}
+.nest-prep-outline {
+  align-items: flex-start;
+  flex-wrap: nowrap;
+}
+.nest-prep-thumb {
+  flex: 0 0 72px;
+  width: 72px;
+  height: 56px;
+  color: var(--amber);
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.nest-prep-thumb .nest-prep-mark {
+  stroke: var(--red);
+}
+.nest-prep-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.nest-prep-what {
+  font-weight: 600;
+}
+.nest-prep-why,
+.nest-prep-discs,
+.nest-prep-manual,
+.nest-prep-hint {
+  color: var(--text-main);
+}
+.nest-prep-failed {
+  color: var(--red);
+  font-weight: 600;
+}
+.nest-prep-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+.nest-prep-chip {
+  color: var(--amber);
+  font-size: 11px;
+  align-self: center;
+  white-space: nowrap;
+}
+.nest-tag.warn {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
 /* Import Diagnostic Banner */
 .nest-import-banner {
   display: flex;
@@ -9324,6 +9419,7 @@ body {
 .laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
 .laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.laser-bend-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 8px; border: 1px solid #f59e0b; border-radius: 4px; }
 .laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
 .laser-thumb svg { width: 100%; height: 100%; display: block; }
 .laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }

@@ -2791,6 +2791,10 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByTestId('settings-preview-features-toggle').check();
         await page.locator('.modal-footer .btn-primary').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // A blank drawing: the start drawing is a 9 m floor plan drawn in millimetres, where the 70 × 40 window
+        // below is smaller than the pick aperture at the opening view, so ZOOM W refuses it and the pick hits a wall.
+        await page.locator('[data-testid="ribbon-new"]').click();
+        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? -1) === 0, null, { timeout: 8000 });
         const raf = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         const entities = async () => JSON.stringify(JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document.entities);

@@ -1,4 +1,5 @@
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
+import { translateTitleFieldNote } from '@core/titleBlockFile';
 
 /** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
 const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
@@ -272,6 +273,8 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
   const states = layerStatesParts(note);
   if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
+  const titleNote = translateTitleFieldNote(note, lang);
+  if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
   if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
   m = /^Objects omitted \((.*)\)$/s.exec(note);
@@ -464,6 +467,11 @@ export function batchNotice(notice: string, lang: AppLanguage): string {
   const m = /^([^:]+): (.+)$/s.exec(notice);
   if (!m || lang === 'en') return notice;
   return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
+}
+
+/** The DXF export simplifications of one save, joined with "; ", each known one in the UI language. */
+export function dxfExportNotes(notes: readonly string[], lang: AppLanguage): string {
+  return notes.map((note) => (lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ');
 }
 
 /** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
