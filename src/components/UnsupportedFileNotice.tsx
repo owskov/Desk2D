@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { trFmt, trUi, type AppLanguage } from '../libs/core/i18n';
 import { OPENABLE_FILE_TYPES_LABEL, refusedFileKind } from '../libs/core/openFileType';
 import { failureReason, technicalDetail, type Failure } from './DrawingOpenNotice';
@@ -44,6 +44,10 @@ export function closedOpenNoticeText(names: readonly string[], lang: AppLanguage
  * keep one order: Open another file… · Report this problem… (only with a damaged drawing, since a file type Desk2D
  * does not read is not a malfunction) · Close. The card stays until it is closed or the next open replaces it.
  * While a dialog is open it is only hidden, so Show all is still on when the user comes back.
+ * When it appears after an open from the toolbar, a drop or an OS launch (focus on the page or the Ribbon), the card
+ * itself takes the focus (User Test bank-f-047-01 R1 F-01): Tab reaches its actions at once and Esc closes it. The
+ * card is not a control, so typed commands still go to the command line and Enter still repeats the last command.
+ * It never takes the focus from the command line or another field.
  */
 export function FileOpenNotice({ refused, failures, lang, close, openAnother, report, hidden = false }: {
   refused: UnsupportedOpen[];
@@ -55,6 +59,11 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
   hidden?: boolean;
 }) {
   const [showAll, setShowAll] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!hidden && (!at || at === document.body || at.closest('.cad-header, .cad-ribbon'))) card.current?.focus({ preventScroll: true });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- only when the card appears
   const total = refused.length + failures.length;
   // Files with the same next step share one line, so six files never need six long lines (User Test bank-f-040-02).
   const groups: { hint: string; zip: boolean; names: string[] }[] = [];
@@ -84,8 +93,8 @@ export function FileOpenNotice({ refused, failures, lang, close, openAnother, re
     : trFmt('Could not open {v0} files', { v0: total }, lang);
   const detail = (d: string) => d && <> <span className="file-open-notice__detail">({d})</span></>;
   return (
-    <div className="drawing-open-notice file-open-notice sw-update-banner" data-testid="file-open-notice"
-      hidden={hidden} style={hidden ? { display: 'none' } : undefined}
+    <div ref={card} className="drawing-open-notice file-open-notice sw-update-banner" data-testid="file-open-notice"
+      role="region" aria-label={title} tabIndex={-1} hidden={hidden} style={hidden ? { display: 'none' } : undefined}
       onKeyDown={e => {
         if (e.key === 'Escape') {
           e.stopPropagation();

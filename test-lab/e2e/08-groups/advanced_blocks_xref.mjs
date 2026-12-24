@@ -714,7 +714,9 @@ export default {
         await escAll(); // Clear the WBLOCK selection before checking idle Escape.
         await openInvalidDrawing();
         await errorNotice.waitFor({ timeout: 3000 });
-        // bank-f-047 N2: an idle Esc meant for the drawing no longer closes the card unannounced; Close does.
+        // bank-f-047 N2: an idle Esc meant for the drawing (focus on the command line, not on the card) no longer
+        // closes the card unannounced; Close does.
+        await page.getByTestId('cli-input').focus();
         await page.keyboard.press('Escape');
         assert(await errorNotice.isVisible(), 'Esc on the drawing must not close the file card');
         await errorNotice.getByRole('button', { name: 'Close', exact: true }).click();

@@ -65,6 +65,32 @@ export default {
         return `1 card, ${Math.round(card.height)} px high; actions ${got.join(' · ')}; canvas ${Math.round(left)}/${Math.round(fullCanvas)} px`;
       });
 
+      // User Test R1 F-01: after an open from the toolbar the card has the keyboard focus, so Tab reaches its actions
+      // at once; typed commands still go to the command line, and closing hands the focus to the command line.
+      await recordStep('Use the card from the keyboard right after the open', 'Tab · type L · Esc', 'Card has the focus, typing still works', async () => {
+        assert(await notice.evaluate((el) => el === document.activeElement), 'The card must take the focus after an open from the toolbar');
+        await page.keyboard.press('Tab');
+        const first = await page.evaluate(() => document.activeElement?.textContent?.trim());
+        assert(await notice.evaluate((el) => el.contains(document.activeElement)), `One Tab must stay in the card (got ${first})`);
+        await notice.focus();
+        await page.keyboard.type('L');
+        const cli = page.getByTestId('cli-input');
+        assert(await cli.evaluate((el) => el === document.activeElement) && /L/i.test(await cli.inputValue()),
+          'A command typed while the card has the focus must go to the command line');
+        await cli.fill('');
+        await notice.focus();
+        await page.keyboard.press('Escape');
+        await notice.waitFor({ state: 'detached', timeout: 3000 });
+        assert(await cli.evaluate((el) => el === document.activeElement), 'Closing the card from the keyboard must hand the focus to the command line');
+        await pick(page.getByTestId('ribbon-open'), [
+          file('housing.step', STEP), file('plot.plt', PLT), file('Plate-copy.f2d', DAMAGED_F2D, 'application/json'),
+        ]);
+        await page.getByRole('alert').filter({ hasText: 'Plate-copy.f2d' }).first().waitFor({ timeout: 5000 });
+        const said = ((await fileNotice.count()) ? await fileNotice.innerText() : '').replace(/\s+/g, ' ');
+        assert(!said.includes('Closed the notice'), `A card the user closed is not announced again: ${said}`);
+        return `First Tab: ${first}; L went to the command line; Esc closed the card and focused the command line`;
+      });
+
       // N2: Esc on the drawing cancels drawing work; it must not silently close a card the user may not have read.
       await recordStep('Press Esc on the drawing', 'Canvas > Esc', 'The card stays', async () => {
         await page.getByTestId('cad-scene-canvas').click({ position: { x: 200, y: 150 } });
@@ -201,6 +227,25 @@ export default {
         assert(await page.locator('.drawing-open-notice').count() === 0, 'Esc on the card must close the whole card');
         assert(Math.abs(await canvasHeight() - fullCanvas) < 2, 'The canvas must get its full height back');
         return 'Card closed from the keyboard, canvas back to full height';
+      });
+
+      // User Test R1 F-02: a drawing opened together with failing files must not lose its lower part behind the card.
+      await recordStep('Open a drawing together with a failing file', 'Ribbon > Open (Gusset.dxf, notes.txt)', 'The whole drawing stays visible', async () => {
+        await pick(page.getByTestId('ribbon-open'), [file('Gusset.dxf', DXF, 'application/dxf'), file('notes.txt', 'bracket 120 x 60')]);
+        await page.locator('.doc-tab', { hasText: 'Gusset.dxf' }).first().waitFor({ timeout: 8000 });
+        await notice.waitFor({ timeout: 5000 });
+        await waitRaf(page); await waitRaf(page); await waitRaf(page);
+        const view = await page.evaluate(() => {
+          const t = window.__DESK2D_TEST__;
+          const r = document.querySelector('[data-testid="cad-scene-canvas"]').getBoundingClientRect();
+          const vp = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const at = (x, y) => { const p = t.worldToScreen(x, y, 0); return [vp.x + p.x, vp.y + p.y]; };
+          return { canvas: [r.left, r.top, r.right, r.bottom], points: [at(0, 0), at(100, 0), at(50, 60), at(30, 40), at(70, 40)] };
+        });
+        const [l, top, r, b] = view.canvas;
+        const out = view.points.filter(([x, y]) => x < l - 1 || x > r + 1 || y < top - 1 || y > b + 1);
+        assert(out.length === 0, `The opened drawing must fit the canvas above the card: ${JSON.stringify(view)}`);
+        return `All 5 extreme points of Gusset.dxf inside the canvas (${Math.round(b - top)} px high) with the card shown`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

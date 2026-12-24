@@ -1235,6 +1235,9 @@ export const App: React.FC = () => {
   const openProblemsRef = useRef<string[]>([]);
   openProblemsRef.current = [...drawingFailures, ...unsupportedOpens].map(f => f.name);
   const startNewOpenRef = useRef<() => void>(() => {});
+  // The tabs that were open before the latest open began: a drawing that is not among them came from that open.
+  const openBatchTabs = useRef<Set<string> | null>(null);
+  const fileCardShown = drawingFailures.length + unsupportedOpens.length > 0;
   const [activeTabIdx, setActiveTabIdx] = useState(0);
   const [activeCommand, setActiveCommand] = useState<ActiveCommandState | null>(null);
   const activeCommandRef = useRef<ActiveCommandState | null>(null);
@@ -3355,6 +3358,23 @@ export const App: React.FC = () => {
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
+  // The file card takes room under the drawing. A drawing that the same open just fitted to the window would lose
+  // its lower part behind it (User Test bank-f-047-01 R1 F-02), so it is fitted again to the smaller canvas.
+  // Only when it no longer fits; a drawing the user had open before keeps the view the user chose.
+  useEffect(() => {
+    if (!fileCardShown) return;
+    const tabId = currentTab.tabId;
+    const frame = requestAnimationFrame(() => {
+      const tab = tabsRef.current.find(t => t.tabId === tabId);
+      if (!tab || !openBatchTabs.current || openBatchTabs.current.has(tabId) || tab.doc.activeSpace !== 'model') return;
+      openBatchTabs.current.add(tabId); // once per drawing, so a view the user changes later is kept
+      const bb = documentBBox(tab.doc), visible = getVisibleWorldBBox(tab.doc);
+      if (isBBoxValid(bb) && visible && (bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY)) {
+        handleZoomExtents();
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [fileCardShown, currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- when the card appears or the new tab becomes active
 
   const handleZoomWindow = useCallback((
     p1: Point2D,
@@ -5365,6 +5385,7 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
+    openBatchTabs.current = new Set(tabsRef.current.map(t => t.tabId));
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
@@ -11193,7 +11214,13 @@ export const App: React.FC = () => {
           // One card for every file that did not open (F-040, bank-f-047). Behind a dialog it is only hidden, so it
           // comes back as the user left it (N4). Open another file… leaves the card until files are chosen.
           return <FileOpenNotice refused={unsupportedOpens} failures={drawingFailures} lang={uiLang} hidden={!!dialog}
-            close={() => { setUnsupportedOpens([]); setDrawingFailures([]); }}
+            close={() => {
+              // Closing from the keyboard hands the focus to the command line, not to the page (User Test R1 F-01).
+              const fromCard = !!document.activeElement?.closest('[data-testid="file-open-notice"]');
+              setUnsupportedOpens([]);
+              setDrawingFailures([]);
+              if (fromCard) cliInputRef.current?.focus({ preventScroll: true });
+            }}
             openAnother={() => fileInputRef.current?.click()}
             report={reportFailures} />;
         })()}
