@@ -13,6 +13,12 @@ export const exactPaletteNotice = 'TrueColor kept for Desk2D, indexed colors for
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
 
+/** e.g. `Wire connections not kept (2)`: connections a DWG save cannot bring back on open (wireNetExchange.ts). */
+export function wireLossNote(count: number): string {
+  return 'Wire connections not kept (' + count + ')';
+}
+const wireLossCount = (note: string) => Number(/^Wire connections not kept \((\d+)\)$/.exec(note)?.[1] ?? 0);
+
 /** DWG R2000 writes these objects as loose lines, fills and text, so they can no longer be edited as such. */
 export const loweredNotice = 'Converted to plain geometry';
 
@@ -254,6 +260,8 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
 function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
+  const wires = wireLossCount(note);
+  if (wires) return say(wires === 1 ? 'wireExchange.log.one' : 'wireExchange.log.many', lang, { n: wires });
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
   if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
   m = /^Objects omitted \((.*)\)$/s.exec(note);
@@ -363,8 +371,9 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
 } | null {
   const lowered = notices.map(loweredParts).find(Boolean) ?? null;
   const viewports = notices.map(viewportParts).find(Boolean) ?? null;
-  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
-  if (!lowered && !viewports && !other) return null;
+  const wires = notices.map(wireLossCount).find(Boolean) ?? 0;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n) && !wireLossCount(n));
+  if (!lowered && !viewports && !wires && !other) return null;
   const sentences: string[] = [];
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
@@ -375,6 +384,8 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
   }
+  // Wire and pipe connections are named with their count (ledning-dwg-forbindelse-01): .f2d keeps them.
+  if (wires) sentences.push(say(wires === 1 ? 'wireExchange.dwgAsk.one' : 'wireExchange.dwgAsk.many', lang, { n: wires }));
   if (other) sentences.push(say('dwgAsk.other', lang));
   return {
     title: say('dwgAsk.title', lang),

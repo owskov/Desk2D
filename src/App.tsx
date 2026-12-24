@@ -267,6 +267,7 @@ import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { releasedWireConnections } from './libs/core/wireNetExchange';
 import {
   firstHiddenDwg,
   hiddenDwgExportActions,
@@ -8780,10 +8781,17 @@ export const App: React.FC = () => {
         setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
+        // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
+        const releasedWires = releasedWireConnections(opened);
+        const releasedNote = releasedWires
+          ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
+          : '';
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, sourceLayerCount ?? opened.layers.length)})${extraMsg}.`,
+          ...(releasedNote ? [releasedNote] : []),
         ], true);
+        if (releasedNote) setFileNotice(releasedNote);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);

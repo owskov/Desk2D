@@ -72,6 +72,7 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
+import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -595,8 +596,8 @@ type PrimBody =
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
   | { k: 'point'; p: Point2D; ang: number }
-  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number }
-  | { k: 'text'; t: TextSpec }
+  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
+  | { k: 'text'; t: TextSpec; eed?: EedBlock[] }
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
@@ -1254,7 +1255,20 @@ class R2000Builder {
 
   private lowerAllSpaces(): void {
     const doc = this.doc;
-    for (const e of doc.entities) this.lowerSafe(this.modelSpace.prims, e, 0, null);
+    const roles = wireNetRoles(doc);
+    for (const e of doc.entities) {
+      const start = this.modelSpace.prims.length;
+      this.lowerSafe(this.modelSpace.prims, e, 0, null);
+      // A wire or pipe connection (FR-044) is kept on the wire and its number, so Desk2D can restore it on open.
+      const net = roles.wires.get(e.id), label = roles.labels.get(e.id);
+      const prim = this.modelSpace.prims.length === start + 1 ? this.modelSpace.prims[start] : undefined;
+      if (net && prim?.k === 'lwpoly') {
+        const chunks = wireNetXdataStrings(net, prim.v);
+        if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
+      } else if (label && prim?.k === 'text') {
+        prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
+      }
+    }
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
@@ -2604,7 +2618,7 @@ class R2000Builder {
         return;
       }
       case 'lwpoly': {
-        const ctx = this.beginEntity(T.LWPOLYLINE, handle, sty, entmode);
+        const ctx = this.beginEntity(T.LWPOLYLINE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         const v = prim.v;
         const hasBulge = v.some((p) => p.bulge !== undefined && Math.abs(p.bulge) > 1e-12);
@@ -2625,7 +2639,7 @@ class R2000Builder {
         return;
       }
       case 'text': {
-        const ctx = this.beginEntity(T.TEXT, handle, sty, entmode);
+        const ctx = this.beginEntity(T.TEXT, handle, sty, entmode, prim.eed);
         this.writeTextBody(ctx.w, prim.t);
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
         ctx.w.H(5, prim.t.style);
