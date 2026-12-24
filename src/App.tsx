@@ -3904,7 +3904,7 @@ export const App: React.FC = () => {
       appendLogs([
         trBi(
           'ACADEMY: Academy Mode is a Preview feature. Turn on Settings → Show Preview / Experimental Features first.',
-          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Settings → Show Preview / Experimental Features til.',
+          'ACADEMY: Academy Mode er en Preview-funktion. Slå først Indstillinger → Vis Preview / Eksperimentelle funktioner til.',
           uiLang,
         ),
       ]);

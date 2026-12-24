@@ -481,11 +481,7 @@ export const ScriptConsolePanel: React.FC<ScriptConsolePanelProps> = (props) => 
     const names = [...new Set(actions.map((a) => a.action.replace(/^command:/, '').toUpperCase()))].join(', ');
     lines.push({
       kind: 'info',
-      text: trBi(
-        `Skipped for an AI script: ${names}. Run it yourself if you need it.`,
-        `Sprunget over for et AI-script: ${names}. Kør det selv, hvis du har brug for det.`,
-        uiLang,
-      ),
+      text: trFmt('Skipped for an AI script: {v0}. Run it yourself if you need it.', { v0: names }),
     });
   };
 
