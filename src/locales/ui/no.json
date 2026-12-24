@@ -656,7 +656,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE: Plassert \"{text}\" på laget {layer} (penn {pen}) ved {at}, rotasjon {deg}° (forminsket for å holde margen). Ctrl+Z angrer.",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}: Klikk på kanten for pilspissen, eller skriv x,y:",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}: Klikk der det skal plasseres: {noun} (Esc avbryter):",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "Steder der et omriss ikke er lukket (åpning større enn 0,001 mm). Greit for vegger og døråpninger; for laser-/CNC-deler må alle omriss være lukket.",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "Steder der en linje slutter uten å møte en annen (åpning større enn 0,001 mm). Det har bare betydning for laser-/CNC-skjæring og for skravering av et område, der alle omriss må være lukket. I skjemaer og planer er det normalt. Velg og zoom viser hvor endene er.",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}: Plasser {noun} — klikk (OSNAP på), eller skriv x,y. Esc avbryter:",
   "tableHeader::ITEM": "POS.",
   "tableHeader::DESCRIPTION": "BESKRIVELSE",

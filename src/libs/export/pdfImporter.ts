@@ -22,6 +22,7 @@ import {
   Layer,
   LinetypeName,
 } from '@core/index';
+import { PDF_SYMBOL_MAP } from './pdfUnicodeAndImages';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -842,6 +843,11 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     }
   }
   const family = /courier|mono/i.test(baseName) ? 'mono' : /times|(?<!sans-?)serif/i.test(baseName) ? 'serif' : 'sans';
+  // A composite font in a predefined Unicode CMap (UniGB-UTF16-H, UniJIS-UCS2-H …) carries UTF-16 code units.
+  const encodingName = file.nameOf(dict.get('Encoding')) ?? '';
+  const unicodeCodes = composite && /^Uni[A-Za-z]+-(?:UTF16|UCS2)-[HV]$/.test(encodingName);
+  // The standard Symbol font without ToUnicode: Desk2D writes Greek and maths signs in it.
+  const symbolFont = !composite && /^(?:[A-Z]{6}\+)?Symbol$/.test(baseName);
 
   let widths: Map<number, number>;
   let defaultWidth = family === 'mono' ? 600 : 500;
@@ -916,8 +922,10 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     decode: (code) => {
       const mapped = toUnicode?.get(code);
       if (mapped !== undefined) return mapped;
+      if (unicodeCodes) return String.fromCharCode(code);
       // Composite glyph IDs are meaningless without a ToUnicode map
       if (composite) return '';
+      if (symbolFont) return symbolCodeToUnicode().get(code) ?? String.fromCharCode(code);
       return WIN_ANSI_HIGH[code] ?? String.fromCharCode(code);
     },
     width: (code) => widths.get(code) ?? defaultWidth,
@@ -925,6 +933,16 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
     italic: /italic|oblique/i.test(baseName),
     family,
   };
+}
+
+let symbolCodes: Map<number, string> | null = null;
+/** Character for each code of the standard Symbol font (the first Unicode character that Desk2D's PDF maps to it). */
+function symbolCodeToUnicode(): Map<number, string> {
+  if (!symbolCodes) {
+    symbolCodes = new Map();
+    for (const [char, { code }] of Object.entries(PDF_SYMBOL_MAP)) if (!symbolCodes.has(code)) symbolCodes.set(code, char);
+  }
+  return symbolCodes;
 }
 
 // ---------- TEXT & LAYER UTILITIES ----------
@@ -2805,6 +2823,13 @@ class ContentInterpreter {
     let gs: GraphicsState = { ...initial };
     const stack: GraphicsState[] = [];
     const mcStack: Array<string | null> = [];
+    // Marked content with /ActualText (one entry per BMC/BDC). Desk2D's PDF writes scripts without a PDF font
+    // (Cyrillic, Arabic, Hebrew, Indic, Thai) as invisible text in such a span and draws the letters as strokes.
+    const spanStack: Array<{ text: string; emitted: boolean } | null> = [];
+    const actualSpan = () => {
+      for (let i = spanStack.length - 1; i >= 0; i--) if (spanStack[i]) return spanStack[i];
+      return null;
+    };
     const lexer = new PdfLexer(content);
     let operands: PdfValue[] = [];
 
@@ -2863,6 +2888,12 @@ class ContentInterpreter {
       }
     };
     const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
+      // The drawn letters and accents of a span whose text was imported from its /ActualText are not geometry.
+      if (actualSpan()?.emitted && pendingClip === null) {
+        paths = [];
+        current = null;
+        return;
+      }
       if (stroke || fill) this.paint(paths, gs, stroke, fill, close, activeLayer(), fillRule);
       if (pendingClip !== null && paths.length > 0) {
         const nextLoops: Point2D[][] = [];
@@ -2915,6 +2946,7 @@ class ContentInterpreter {
     const showText = (items: PdfValue[]) => {
       let text = '';
       let origin: Matrix2D | null = null;
+      const span = actualSpan();
       for (const item of items) {
         if (typeof item === 'number') {
           advance((-item / 1000) * gs.fontSize * gs.horizScale);
@@ -2938,12 +2970,21 @@ class ContentInterpreter {
         }
       }
 
+      let fromSpan = false;
+      if (span) {
+        // The span's /ActualText is the text, once, at the first run inside it.
+        if (span.emitted) return;
+        span.emitted = true;
+        this.file.chargeTextChars(span.text.length);
+        text = span.text;
+        fromSpan = true;
+      }
       const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
       if (clean.trim() && this.rawTexts.length < 4096) {
         this.rawTexts.push(clean.trim());
       }
       // Render mode 3 is invisible text (e.g. OCR layers)
-      if (!origin || !clean.trim() || gs.renderMode === 3) return;
+      if (!origin || !clean.trim() || (gs.renderMode === 3 && !fromSpan)) return;
       const textAlpha = gs.renderMode === 1 ? gs.strokeAlpha : gs.fillAlpha;
       if (textAlpha <= 1e-3) return;
 
@@ -2953,10 +2994,11 @@ class ContentInterpreter {
       const size = Math.abs(gs.fontSize) * yScale;
       if (size < 1e-9) return;
       const position = matApply(origin, { x: 0, y: gs.rise });
-      const widthFactor = (xScale * gs.horizScale) / Math.max(1e-9, yScale);
+      // A span's invisible run is stretched to the drawn letters; the text itself is not.
+      const widthFactor = (xScale * (fromSpan ? 1 : gs.horizScale)) / Math.max(1e-9, yScale);
 
       const textLayer = activeLayer() ?? this.defaultTextLayer;
-      const textColor = gs.renderMode === 1 ? gs.strokeColor : gs.fillColor;
+      const textColor = gs.renderMode === 1 || (fromSpan && gs.renderMode === 3) ? gs.strokeColor : gs.fillColor;
       if (activeLayer()) this.recordLayerColor(textLayer, textColor);
 
       this.pushEntity({
@@ -3023,6 +3065,7 @@ class ContentInterpreter {
         // Marked content / Optional Content Groups (Illustrator & CAD PDF layers)
         case 'BMC':
           mcStack.push(null);
+          spanStack.push(null);
           break;
         case 'BDC': {
           const tag = operands[0];
@@ -3042,10 +3085,14 @@ class ContentInterpreter {
             }
           }
           mcStack.push(pushedLayer);
+          const propDict = prop instanceof PdfName ? this.file.dictOf(this.file.dictOf(resources?.get('Properties'))?.get(prop.name)) : this.file.dictOf(prop);
+          const actual = propDict?.get('ActualText');
+          spanStack.push(actual instanceof PdfString ? { text: decodePdfTextString(actual.value), emitted: false } : null);
           break;
         }
         case 'EMC':
           if (mcStack.length > 0) mcStack.pop();
+          if (spanStack.length > 0) spanStack.pop();
           break;
 
         // Clipping path operators — applied at path termination (`n`, `S`, `f`, etc.); never emit cut lines on `n`

@@ -131,3 +131,44 @@ describe('pdfImporter — laser-grade curve fidelity, OCG layers & clean geometr
     }
   });
 });
+
+describe('pdfImporter — a PDF written by Desk2D comes back with its text in every script (gns-pdf-plot-01)', () => {
+  const plotted = async (text: string) => {
+    const { createBlankDocument } = await import('@core/index');
+    const { exportDocumentToPdf } = await import('./pdfExporter');
+    const doc = createBlankDocument('Scripts', 'mm');
+    doc.entities = [
+      { id: 'bar', type: 'line', layer: '0', color: '#ffffff', linetype: 'BYLAYER', lineweight: 0.5, ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { id: 't', type: 'text', layer: '0', color: '#ffffff', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, position: { x: 0, y: 10 }, text, height: 5, rotation: 0, align: 'left' },
+    ] as typeof doc.entities;
+    const layout = { ...doc.layouts[1], viewports: [], showTitleBlock: false, paperSize: 'A4' as const, orientation: 'landscape' as const, scale: 1 };
+    return (await importPdfToCadDocument(exportDocumentToPdf(doc, layout), 'scripts.pdf')).doc;
+  };
+
+  it.each([
+    ['Cyrillic', 'Привет мир'],
+    ['Arabic', 'مرحبا'],
+    ['Hebrew', 'שלום'],
+    ['Devanagari', 'नमस्ते'],
+    ['Thai', 'สวัสดี'],
+  ])('%s drawn as strokes returns as one text, without the strokes as loose lines', async (_name, value) => {
+    const doc = await plotted(value);
+    const texts = doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text);
+    expect(texts).toEqual([value]);
+    const lines = doc.entities.filter((e) => e.type === 'line') as Array<{ p1: { x: number; y: number }; p2: { x: number; y: number } }>;
+    expect(lines.map((l) => Math.round(Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y) * 1000) / 1000)).toEqual([100]);
+    const text = doc.entities.find((e) => e.type === 'text') as { height: number; widthFactor?: number };
+    expect(text.height).toBeCloseTo(5, 2);
+    expect(text.widthFactor).toBeUndefined();
+  });
+
+  it('Greek in the Symbol font returns as Greek, not as Latin letters', async () => {
+    const doc = await plotted('Ωμέγα');
+    expect(doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text).join('')).toBe('Ωμέγα');
+  });
+
+  it('Chinese in a predefined Unicode CMap (the PDF written without the embedded font) returns as Chinese', async () => {
+    const doc = await plotted('中文测试');
+    expect(doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text)).toEqual(['中文测试']);
+  });
+});

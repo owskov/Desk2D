@@ -656,7 +656,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE: Posizionato \"{text}\" sul layer {layer} (penna {pen}) in {at}, rotazione {deg}° (ridotto per mantenere il margine). Ctrl+Z annulla.",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}: Fai clic sul bordo per la punta della freccia o digita x,y:",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}: Fai clic dove vuoi mettere {noun} (Esc annulla):",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "Punti in cui un contorno non è chiuso (apertura maggiore di 0,001 mm). Va bene per muri e vani porta; per i pezzi laser/CNC ogni contorno deve essere chiuso.",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "Punti in cui una linea finisce senza incontrarne un'altra (apertura maggiore di 0,001 mm). Conta solo per il taglio laser/CNC e per tratteggiare un'area, dove ogni contorno deve essere chiuso. Negli schemi e nelle piante è normale. Seleziona e ingrandisci mostra dove si trovano le estremità.",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}: Fai clic per posizionare {noun} (OSNAP attivo) o digita x,y. Esc annulla:",
   "tableHeader::ITEM": "POS.",
   "tableHeader::DESCRIPTION": "DESCRIZIONE",

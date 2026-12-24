@@ -28,6 +28,7 @@ import {
   pickDefaultCompareTarget,
   resolveDynamicInsertEntities,
   runPreExportCheck,
+  isPreExportIssue,
 } from '@core/index';
 import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
 import { parseDxf, writeDxf } from '@dxf/index';
@@ -2311,5 +2312,38 @@ describe('Post round 10 fixes', () => {
     const res = importCompareEntitiesSafe(target, source, [pl]);
     expect(res.imported).toBe(0);
     expect(res.skippedEmpty).toBe(1);
+  });
+});
+
+describe('Loose line ends only ask for a check in laser work (K3, finde-ux-20261224-1626)', () => {
+  const wiring = () => {
+    const d = createBlankDocument('Wiring', 'mm');
+    d.entities = [line(d, 'w1', 0, 0, 120, 0), line(d, 'w2', 0, 20, 120, 20), line(d, 'drop', 60, 0, 60, 40)];
+    return d;
+  };
+  const ends = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'openEnds')!;
+
+  it('a wiring diagram lists its open ends with places, but they are not an item to check before export', () => {
+    const c = ends(wiring());
+    expect(c.count).toBeGreaterThan(0);
+    expect(c.points.length).toBe(c.count);
+    expect(c.informational).toBe(true);
+    expect(isPreExportIssue(c)).toBe(false);
+    expect(c.explanation).toMatch(/laser\/CNC cutting and for hatching/);
+    expect(c.explanation).toMatch(/Select & zoom shows where the ends are/);
+  });
+
+  it('on a cut layer or after nesting they are an item to check', () => {
+    const cut = wiring();
+    cut.layers = [...cut.layers, { ...cut.layers[0], name: 'LASER_CUT' }];
+    cut.entities = cut.entities.map((e) => ({ ...e, layer: 'LASER_CUT' }));
+    expect(isPreExportIssue(ends(cut))).toBe(true);
+    const nested = wiring();
+    nested.entities = nested.entities.map((e) => ({ ...e, nestCopy: { role: 'part', run: 'r1' } }) as CadEntity);
+    expect(isPreExportIssue(ends(nested))).toBe(true);
+  });
+
+  it('the explanation is in the UI language', () => {
+    expect(getPreExportCheck(wiring(), 'da').find((c) => c.key === 'openEnds')!.explanation).toMatch(/kun betydning for laser/);
   });
 });

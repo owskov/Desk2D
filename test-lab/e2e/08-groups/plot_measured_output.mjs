@@ -1,0 +1,239 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// gns-pdf-plot-01: the plotted file must match the drawing. Every check measures the downloaded file, not the code.
+// Facit (1 mm = 72/25.4 pt): a 100 mm line at 1:1, a 5000 mm line at 1:50 and a 4 in line at 1:1 are 100, 100 and
+// 101.6 mm on paper; 0.5 mm lineweight is 1.417 pt at any scale; layers that are off or frozen do not print; the
+// sheet has the chosen paper size; Cyrillic and Chinese text keep their characters; importing the PDF again gives
+// the same 100 mm and the same text. Loose line ends in a wiring diagram are not a reason to check the drawing
+// before a PDF (K3, finde-ux-20261224-1626); on a laser sheet they are, and the check shows where they are.
+
+const PT_PER_MM = 72 / 25.4;
+const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
+
+/** Straight strokes (pt) of the model window with their line width: `x1 y1 m x2 y2 l S` after `<w> w`. */
+function strokes(text) {
+  const out = [];
+  let width = 1;
+  for (const m of text.matchAll(/([\d.]+) w\b|(-?[\d.]+) (-?[\d.]+) m (-?[\d.]+) (-?[\d.]+) l S/g)) {
+    if (m[1]) { width = Number(m[1]); continue; }
+    const [x1, y1, x2, y2] = m.slice(2, 6).map(Number);
+    out.push({ len: Math.hypot(x2 - x1, y2 - y1), y: y1, width });
+  }
+  return out;
+}
+const longest = (text) => strokes(text).sort((a, b) => b.len - a.len)[0];
+const mediaMm = (text) => {
+  const box = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(text);
+  assert.ok(box, 'The PDF has no MediaBox');
+  return [Number(box[1]) / PT_PER_MM, Number(box[2]) / PT_PER_MM];
+};
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+
+export default {
+  id: 'plot_measured_output',
+  title: 'PDF, SVG and PDF import measure true: scale, paper, inches, lineweight, layers and all scripts; loose line ends only warn for laser work',
+  commands: ['PLOT', 'PDFIMPORT', 'SVGOUT', 'PNG', 'PREEXPORTAUDIT', 'MVIEW'],
+  async run(ctx) {
+    const { recordStep, clickRibbonTab, waitRaf } = ctx;
+    const { page, guards } = await ctx.openWorkflowPage({ enablePreview: false });
+    page.setDefaultTimeout(7500);
+    const clickCmd = async (cmd, tab = 'Output') => {
+      await clickRibbonTab(page, tab);
+      const btn = page.locator(`.cad-ribbon-strip [data-ribbon-cmd="${cmd}"]`).first();
+      await btn.waitFor({ state: 'visible', timeout: 4000 });
+      await btn.click();
+      await waitRaf(page);
+    };
+    const download = async (action) => {
+      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), action()]);
+      const bytes = fs.readFileSync(await dl.path());
+      return { name: dl.suggestedFilename(), bytes, text: bytes.toString('latin1') };
+    };
+    const paper = () => page.getByRole('combobox', { name: /Paper Size/ });
+    const orientation = () => page.getByRole('combobox', { name: /Orientation/ });
+    const scaleBox = () => page.getByRole('textbox', { name: /Plot Scale/ });
+    const pdfButton = () => page.getByRole('button', { name: /Download Vector PDF/ });
+    const openDrawing = async (name, { units = 'mm', layers = [], entities, viewports }) => {
+      const fixture = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()));
+      fixture.document.name = name;
+      fixture.document.activeSpace = viewports ? 'layout-1' : 'model';
+      fixture.document.settings.units = units;
+      fixture.document.layers = [...fixture.document.layers.filter((l) => !layers.some((n) => n.name === l.name)), ...layers];
+      fixture.document.layouts = [{ id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: false,
+        showTitleBlock: false, title: name.toUpperCase(), author: '', drawingNumber: '', revision: '', ...(viewports ? { viewports } : {}) }];
+      fixture.document.entities = entities;
+      await page.getByTestId('file-open-input').setInputFiles({
+        name: `${name}.f2d`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
+      });
+      await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeTabName === n, name);
+    };
+    const plot = async ({ size, orient, scale }) => {
+      await clickCmd('PLOT');
+      if (size) await paper().selectOption(size);
+      if (orient) await orientation().selectOption(orient);
+      if (scale !== undefined) await scaleBox().fill(scale);
+      await waitRaf(page);
+      return download(() => pdfButton().click());
+    };
+    const layer = (name, patch) => ({ name, color: '#e6edf3', linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true, ...patch });
+    const line = (id, x1, y1, x2, y2, extra = {}) => ({ ...base, id, type: 'line', layer: '0', p1: { x: x1, y: y1 }, p2: { x: x2, y: y2 }, ...extra });
+    const text = (id, x, y, value, height) => ({ ...base, id, type: 'text', layer: '0', position: { x, y }, text: value, height, rotation: 0, align: 'left' });
+    let roundTripPdf = null;
+    try {
+      await ctx.startBlankViaRibbon(page);
+
+      await openDrawing('Scale bar', {
+        layers: [layer('OFF', { visible: false }), layer('FROZEN', { frozen: true })],
+        entities: [
+          line('bar', 0, 0, 100, 0, { lineweight: 0.5 }),
+          line('off', 0, 20, 100, 20, { layer: 'OFF' }),
+          line('frozen', 0, 40, 100, 40, { layer: 'FROZEN' }),
+          text('ru', 0, 10, 'Привет мир', 2.5),
+          text('zh', 0, 15, '中文测试', 2.5),
+        ],
+      });
+
+      await recordStep('1:1 on A4 landscape: the 100 mm line is 100 mm, 0.5 mm stays 0.5 mm and the sheet is 297 × 210 mm', 'Output › Plot PDF › A4, Landscape, 1:1 › Download Vector PDF', 'Dialog → file', async () => {
+        const pdf = await plot({ size: 'A4', orient: 'landscape', scale: '1:1' });
+        roundTripPdf = pdf;
+        const [w, h] = mediaMm(pdf.text);
+        assert.ok(near(w, 297, 0.05) && near(h, 210, 0.05), `${pdf.name}: sheet is ${w.toFixed(2)} × ${h.toFixed(2)} mm`);
+        const bar = longest(pdf.text);
+        assert.ok(near(bar.len / PT_PER_MM, 100, 0.1), `${pdf.name}: the 100 mm line is ${(bar.len / PT_PER_MM).toFixed(2)} mm on paper`);
+        assert.ok(near(bar.width / PT_PER_MM, 0.5, 0.01), `${pdf.name}: 0.5 mm lineweight is ${(bar.width / PT_PER_MM).toFixed(3)} mm`);
+        const full = strokes(pdf.text).filter((s) => near(s.len / PT_PER_MM, 100, 0.1));
+        assert.equal(full.length, 1, `${pdf.name}: ${full.length} lines of 100 mm printed; the lines on the layers that are off or frozen must not print`);
+        assert.match(pdf.text, /\/ActualText <FEFF041F04400438043204350442/i, `${pdf.name}: the Cyrillic text cannot be searched or copied`);
+        assert.match(pdf.text, /<4E2D65876D4B8BD5>|CIDToGIDMap|\/FontFile/, `${pdf.name}: the Chinese text is missing`);
+        return `${pdf.name}: 297 × 210 mm, line ${(bar.len / PT_PER_MM).toFixed(2)} mm, ${(bar.width / PT_PER_MM).toFixed(3)} mm wide, 1 of 3 lines printed, Cyrillic and Chinese text present`;
+      });
+
+      await recordStep('Import the PDF again: the line is still 100 mm and the Cyrillic and Chinese text come back as text', 'Insert › PDF Import › the plotted PDF', 'File → drawing', async () => {
+        assert.ok(roundTripPdf, 'No PDF from the step before');
+        await page.getByTestId('pdf-import-input').setInputFiles({ name: 'scale-bar-roundtrip.pdf', mimeType: 'application/pdf', buffer: roundTripPdf.bytes });
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeTabName.startsWith('scale-bar-roundtrip'));
+        const doc = await page.evaluate(() => JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document);
+        const lines = doc.entities.filter((e) => e.type === 'line').map((e) => Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y));
+        assert.ok(lines.some((v) => near(v, 100, 0.1)), `Imported lines: ${lines.map((v) => v.toFixed(2)).slice(0, 8).join(', ')} mm, no 100 mm line`);
+        const texts = doc.entities.filter((e) => e.type === 'text' || e.type === 'mtext').map((e) => e.text);
+        assert.ok(texts.some((t) => t.includes('Привет')), `The Cyrillic text did not come back as text: ${JSON.stringify(texts)}`);
+        assert.ok(texts.some((t) => t.includes('中文测试')), `The Chinese text did not come back as text: ${JSON.stringify(texts)}`);
+        const shortLines = lines.filter((v) => v < 3).length;
+        assert.ok(shortLines === 0, `${shortLines} short lines came back: the Cyrillic letters were imported as loose strokes as well`);
+        return `Line ${lines.find((v) => near(v, 100, 0.1)).toFixed(2)} mm; texts ${JSON.stringify(texts)}`;
+      });
+
+      await openDrawing('Site plan', { entities: [line('wall', 0, 0, 5000, 0, { lineweight: 0.5 })] });
+      await recordStep('1:50 on A3 portrait: the 5000 mm wall is 100 mm, lineweight unchanged, sheet 297 × 420 mm', 'Output › Plot PDF › A3, Portrait, 1:50', 'Dialog → file', async () => {
+        const pdf = await plot({ size: 'A3', orient: 'portrait', scale: '1:50' });
+        const [w, h] = mediaMm(pdf.text);
+        assert.ok(near(w, 297, 0.05) && near(h, 420, 0.05), `${pdf.name}: sheet is ${w.toFixed(2)} × ${h.toFixed(2)} mm`);
+        const bar = longest(pdf.text);
+        assert.ok(near(bar.len / PT_PER_MM, 100, 0.1), `${pdf.name}: 5000 mm at 1:50 is ${(bar.len / PT_PER_MM).toFixed(2)} mm`);
+        assert.ok(near(bar.width / PT_PER_MM, 0.5, 0.01), `${pdf.name}: lineweight ${(bar.width / PT_PER_MM).toFixed(3)} mm at 1:50`);
+        return `${pdf.name}: ${w.toFixed(1)} × ${h.toFixed(1)} mm, wall ${(bar.len / PT_PER_MM).toFixed(2)} mm`;
+      });
+
+      await recordStep('A0 landscape and ANSI D: the sheet has the paper size chosen', 'Output › Plot PDF › A0 / ANSI D', 'Dialog → file', async () => {
+        const a0 = await plot({ size: 'A0', orient: 'landscape', scale: '1:50' });
+        const [w0, h0] = mediaMm(a0.text);
+        assert.ok(near(w0, 1189, 0.05) && near(h0, 841, 0.05), `${a0.name}: A0 is ${w0.toFixed(2)} × ${h0.toFixed(2)} mm`);
+        const d = await plot({ size: 'ANSI D', orient: 'portrait', scale: '1:50' });
+        const [wd, hd] = mediaMm(d.text);
+        assert.ok(near(wd, 558.8, 0.05) && near(hd, 863.6, 0.05), `${d.name}: ANSI D is ${wd.toFixed(2)} × ${hd.toFixed(2)} mm`);
+        return `A0 ${w0.toFixed(1)} × ${h0.toFixed(1)} mm; ANSI D ${wd.toFixed(1)} × ${hd.toFixed(1)} mm`;
+      });
+
+      const vp = (id, x, scale) => ({ id, x, y: 40, width: 180, height: 120, camera: { x: 2500, y: 0, zoom: 1 }, scale, locked: false, frozenLayers: [] });
+      await openDrawing('Two views', { entities: [line('wall', 0, 0, 5000, 0, { lineweight: 0.5 })], viewports: [vp('v50', 15, 50), vp('v100', 215, 100)] });
+      await recordStep('Sheet with two viewports at 1:50 and 1:100: the 5000 mm wall is 100 mm and 50 mm', 'Layout 1 › Output › Plot PDF', 'Dialog → file', async () => {
+        const pdf = await plot({});
+        const walls = strokes(pdf.text).filter((s) => near(s.width / PT_PER_MM, 0.5, 0.01)).map((s) => s.len / PT_PER_MM).sort((a, b) => b - a);
+        assert.ok(walls.length === 2 && near(walls[0], 100, 0.1) && near(walls[1], 50, 0.1), `${pdf.name}: walls ${walls.map((v) => v.toFixed(2)).join(', ')} mm, expected 100 and 50 mm`);
+        return `${pdf.name}: ${walls.map((v) => v.toFixed(2)).join(' mm and ')} mm`;
+      });
+
+      await openDrawing('Bracket inch', { units: 'in', entities: [line('edge', 0, 0, 4, 0, { lineweight: 0.5 })] });
+      await recordStep('Drawing in inches at 1:1 on Letter: the 4 in edge is 101.6 mm and the sheet is 8.5 × 11 in', 'Output › Plot PDF › Letter, Portrait, 1:1', 'Dialog → file', async () => {
+        const pdf = await plot({ size: 'Letter', orient: 'portrait', scale: '1:1' });
+        const [w, h] = mediaMm(pdf.text);
+        assert.ok(near(w, 215.9, 0.05) && near(h, 279.4, 0.05), `${pdf.name}: Letter is ${w.toFixed(2)} × ${h.toFixed(2)} mm`);
+        const edge = longest(pdf.text);
+        assert.ok(near(edge.len / PT_PER_MM, 101.6, 0.1), `${pdf.name}: 4 in is ${(edge.len / PT_PER_MM).toFixed(2)} mm on paper`);
+        return `${pdf.name}: 4 in = ${(edge.len / PT_PER_MM).toFixed(2)} mm`;
+      });
+
+      await recordStep('SVG of the inch drawing keeps inches: width in in and the 4 in edge 4 units long', 'Output › Export SVG', 'Ribbon → file', async () => {
+        const svg = await download(() => clickCmd('SVGOUT'));
+        const head = /<svg[^>]*>/.exec(svg.text)?.[0] ?? '';
+        assert.match(head, /width="4\.4in"/, `${svg.name}: ${head}`);
+        assert.match(svg.text, /M ?0[ ,]-?0 ?L ?4[ ,]-?0|d="M0 0L4 0"|x2="4"/, `${svg.name}: no 4 in edge found`);
+        return `${svg.name}: ${head.slice(0, 120)}`;
+      });
+
+      await recordStep('Export PNG writes a picture of the view on screen (no paper size or scale)', 'Output › Export PNG', 'Ribbon → file', async () => {
+        await clickRibbonTab(page, 'Output');
+        const pngBtn = page.locator('.cad-ribbon-strip button', { hasText: /^Export PNG$/ }).first();
+        const png = await download(() => pngBtn.click());
+        assert.equal(png.bytes.subarray(1, 4).toString('latin1'), 'PNG', `${png.name} is not a PNG`);
+        const w = png.bytes.readUInt32BE(16);
+        const h = png.bytes.readUInt32BE(20);
+        assert.ok(w > 100 && h > 100, `${png.name}: ${w} × ${h} px`);
+        return `${png.name}: ${w} × ${h} px, pHYs ${png.bytes.includes(Buffer.from('pHYs')) ? 'yes' : 'no'}`;
+      });
+
+      const wiring = Array.from({ length: 6 }, (_, i) => line(`w${i}`, 0, i * 20, 120, i * 20));
+      await openDrawing('Wiring W1', { entities: [...wiring, line('drop', 60, 0, 60, 100)] });
+      await recordStep('Wiring diagram with open wires: the PDF dialog does not ask to check loose line ends', 'Output › Plot PDF', 'Dialog', async () => {
+        await clickCmd('PLOT');
+        await scaleBox().waitFor({ state: 'visible' });
+        assert.equal(await page.getByTestId('plot-precheck-item-openEnds').count(), 0,
+          `The PDF dialog still asks to check loose line ends in a wiring diagram: ${await page.getByTestId('plot-precheck-chip').innerText().catch(() => '')}`);
+        const chip = await page.getByTestId('plot-precheck-chip').innerText();
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        return `Chip: ${chip.trim()}`;
+      });
+
+      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are listed, said to matter only for laser and hatching, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
+        await ctx.submitCli(page, 'PREEXPORTAUDIT');
+        await waitRaf(page);
+        const item = page.getByTestId('preflight-openEnds');
+        await item.waitFor({ state: 'visible', timeout: 4000 });
+        const words = await item.innerText();
+        assert.match(words, /laser/i, `The explanation does not say it is about laser cutting: ${words}`);
+        assert.match(words, /hatch/i, `The explanation does not say it is about hatching: ${words}`);
+        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), false, 'Loose line ends in a wiring diagram are still counted as an issue');
+        await item.getByRole('button', { name: /Select & zoom/ }).click();
+        await waitRaf(page);
+        const sel = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds;
+        assert.ok(sel.length > 0, 'Select & zoom did not show where the ends are');
+        return `${words.replace(/\s+/g, ' ').slice(0, 160)} · ${sel.length} objects selected`;
+      });
+
+      await openDrawing('Laser plate', {
+        layers: [layer('CUT')],
+        entities: [{ ...base, id: 'open', type: 'polyline', layer: 'CUT', closed: false, vertices: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 50 }, { x: 0, y: 50 }, { x: 0, y: 2 }] }],
+      });
+      await recordStep('Laser plate with an open cut contour: the PDF dialog names loose line ends and leads to them', 'Output › Plot PDF › Loose line ends (2)', 'Dialog → check', async () => {
+        await clickCmd('PLOT');
+        const btn = page.getByTestId('plot-precheck-item-openEnds');
+        await btn.waitFor({ state: 'visible', timeout: 3000 });
+        const label = await btn.innerText();
+        await btn.click();
+        await waitRaf(page);
+        const item = page.getByTestId('preflight-openEnds');
+        await item.waitFor({ state: 'visible', timeout: 4000 });
+        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'On a laser plate loose line ends are not flagged');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return `Chip item: ${label}`;
+      });
+    } finally {
+      await page.close().catch(() => {});
+    }
+  },
+};

@@ -656,7 +656,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE: \"{text}\" geplaatst op laag {layer} (pen {pen}) op {at}, rotatie {deg}° (verkleind om de marge te behouden). Ctrl+Z maakt ongedaan.",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}: Klik op de rand voor de pijlpunt of typ x,y:",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}: Klik waar het moet komen: {noun} (Esc annuleert):",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "Plaatsen waar een contour niet gesloten is (opening groter dan 0,001 mm). Prima voor muren en deuropeningen; voor laser-/CNC-onderdelen moet elke contour gesloten zijn.",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "Plaatsen waar een lijn eindigt zonder een andere te raken (opening groter dan 0,001 mm). Dit is alleen van belang voor laser-/CNC-snijden en voor het arceren van een gebied, waar elke contour gesloten moet zijn. In schema's en plattegronden is het normaal. Selecteren & zoomen laat zien waar de uiteinden zijn.",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}: Plaats {noun} — klik (OSNAP aan) of typ x,y. Esc annuleert:",
   "tableHeader::ITEM": "POS.",
   "tableHeader::DESCRIPTION": "OMSCHRIJVING",
