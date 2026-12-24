@@ -82,6 +82,7 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
+  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
@@ -2159,6 +2160,9 @@ export function tryStartV3Command(
       const ent = doc.entities.find((e) => selectedIds.has(e.id));
       if (!ent) return { nextState: null };
       if (cmd === 'LAYFRZ') {
+        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
+          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
+        }
         return {
           nextState: null,
           docPatch: (d) => layerFreezeByEntity(d, ent.layer),

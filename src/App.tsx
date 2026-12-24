@@ -151,6 +151,9 @@ import {
   Layer,
   LAYER_HANDLE_PREFIX,
   layerMerge,
+  layerMakeCurrent,
+  FREEZE_CURRENT_REFUSED,
+  hiddenCurrentLayerNote,
   layersStructurallyEqual,
   LayoutConfig,
   LEGACY_AUTOSAVE_KEY,
@@ -474,6 +477,7 @@ import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceL
 import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
+import { historyLine } from '@core/historyMessage';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -2807,6 +2811,8 @@ export const App: React.FC = () => {
   const commitSeqRef = useRef(0);
   // Edit warnings that are also shown on screen (wires removed with their symbol), in the current UI language.
   const screenWarningsRef = useRef(new Set<string>());
+  // Tab + layer pairs already told that new objects land on a hidden current layer (hiddenCurrentLayerNote).
+  const hiddenLayerWarnedRef = useRef(new Set<string>());
   const editLangRef = useRef(uiLang);
   editLangRef.current = uiLang;
   const [editNotice, setEditNotice] = useState<string | null>(null);
@@ -3131,6 +3137,13 @@ export const App: React.FC = () => {
               }
             }
             nextDoc = syncDocumentTableFormulas(nextDoc);
+          }
+          // Drawing on a current layer that is off or frozen: say so on screen once per layer (gns-lag-blokke-01).
+          const hiddenNote = hiddenCurrentLayerNote(tab.doc, nextDoc, tab.tabId, hiddenLayerWarnedRef.current);
+          if (hiddenNote) {
+            const text = commandHistoryLine(hiddenNote, editLangRef.current);
+            screenWarningsRef.current.add(text);
+            warningSet.add(text);
           }
           // Manual edits inherit cumulative AI commit IDs but clear single-step AI meta so unrelated Undo never reverts UNITS!
           nextDoc = {
@@ -10915,7 +10928,7 @@ export const App: React.FC = () => {
         onOpenDialog={(dlg, tab) => openDialog(dlg, tab)}
         onUpdateSettings={updateSettings}
         onSetCurrentLayer={(layerName) => {
-          commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);
+          commitDocChange((d) => layerMakeCurrent(d, layerName), false);
           appendLogs([`Current layer set to "${layerName}".`]);
         }}
         onToggleTheme={() => saveDefaults({...defaults, theme: theme === 'dark' ? 'light' : 'dark'})}
@@ -11431,7 +11444,7 @@ export const App: React.FC = () => {
               );
               appendLogs([`LAYERSTATE: Deleted snapshot "${target?.name ?? id}".`]);
             }}
-            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onSetCurrentLayer={(name) => commitDocChange((d) => layerMakeCurrent(d, name), false)}
             onAddLayer={(layer: Layer) => {
               if (doc.activeTraceId) {
                 appendLogs(['TRACE mode active: exit Trace before adding layers to the base drawing.']);
@@ -11450,6 +11463,13 @@ export const App: React.FC = () => {
               appendLogs([`Created layer "${layer.name}".`]);
             }}
             onUpdateLayer={(name, patch) => {
+              // The current layer is never frozen: new objects on it would be invisible (gns-lag-blokke-01).
+              if (patch.frozen === true && name.toLowerCase() === doc.currentLayer.toLowerCase()) {
+                const refused = historyLine(FREEZE_CURRENT_REFUSED, { cmd: 'LAYER', layer: doc.currentLayer });
+                appendLogs([refused]);
+                setFileNotice(commandHistoryLine(refused, uiLang));
+                return;
+              }
               const isViewOnly = Object.keys(patch).every((k) => k === 'visible' || k === 'frozen');
               if (doc.activeTraceId && !isViewOnly) {
                 appendLogs(['TRACE mode active: exit Trace before modifying base layer properties (lock/color/linetype).']);
@@ -11721,7 +11741,7 @@ export const App: React.FC = () => {
             }}
             onRunHostAction={handleRunHostAction}
             onRunCommand={runCommandByName}
-            onSetCurrentLayer={(name) => commitDocChange((d) => ({ ...d, currentLayer: name }), false)}
+            onSetCurrentLayer={(name) => commitDocChange((d) => layerMakeCurrent(d, name), false)}
             onRevealEntities={handleRevealEntities}
             onOpenHelp={(articleId) => openModal('help', articleId)}
             onClose={closeScriptConsole}

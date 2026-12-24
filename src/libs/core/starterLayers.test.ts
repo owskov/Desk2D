@@ -7,7 +7,7 @@ import { writeDxf } from '@dxf/writer';
 
 /**
  * An opened DXF or DWG keeps the layers it came with. Desk2D's starter layers (DIMENSIONS, CENTER, HIDDEN, HATCH,
- * TEXT) are only added when the file had them or something uses them. Layer 0 and DEFPOINTS stay. New drawings keep all.
+ * TEXT, DEFPOINTS) are only added when the file had them or something uses them. Layer 0 stays. New drawings keep all.
  */
 const base = { layer: '0', color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, visible: true } as const;
 const names = (d: CadDocument) => d.layers.map(l => l.name).sort();
@@ -25,7 +25,7 @@ const asDwg = async (d: CadDocument) => (await parseDwg(serializeDrawingDwg(d).b
 
 describe('layers of an opened drawing', () => {
   it('gets no starter layers it did not have, also after saving and opening twice in DXF and DWG', async () => {
-    const expected = ['0', 'DEFPOINTS', 'WALLS'];
+    const expected = ['0', 'WALLS'];
     let dxf = foreign();
     let dwg = foreign();
     for (let pass = 1; pass <= 2; pass++) {
@@ -47,7 +47,7 @@ describe('layers of an opened drawing', () => {
       doc.layers.push({ ...doc.layers[0], name: 'HATCH' });
       doc.entities.push({ ...base, id: 'i', type: 'insert', blockName: 'B', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
     });
-    const expected = ['0', 'DEFPOINTS', 'HATCH', 'TEXT', 'WALLS'];
+    const expected = ['0', 'HATCH', 'TEXT', 'WALLS'];
     expect(names(asDxf(d))).toEqual(expected);
     expect(names(await asDwg(d))).toEqual(expected);
   });

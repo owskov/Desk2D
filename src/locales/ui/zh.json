@@ -9341,5 +9341,8 @@
   "No PDF was added to the package.": "未向压缩包添加 PDF。",
   "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "此图纸上没有可打印的内容：所有对象都位于关闭了打印的图层（例如 DEFPOINTS）、隐藏或冻结的图层上，或者对象本身已隐藏。请在图层中为包含图形的图层开启打印并显示该图层。全部显示可恢复隐藏的对象。",
   "Nothing in the selected drawings prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "所选图形中没有可打印的内容：所有对象都位于关闭了打印的图层（例如 DEFPOINTS）、隐藏或冻结的图层上，或者对象本身已隐藏。请在图层中为包含图形的图层开启打印并显示该图层。全部显示可恢复隐藏的对象。",
-  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "按 {scale} 出图时图形需要 {need} mm，但图纸上只有 {free} mm 的空间。按此比例，图形没有任何部分落在图纸上，页面将是空白的。"
+  "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "按 {scale} 出图时图形需要 {need} mm，但图纸上只有 {free} mm 的空间。按此比例，图形没有任何部分落在图纸上，页面将是空白的。",
+  "cmd.history::{cmd}: The current layer \"{layer}\" cannot be frozen: new objects on it would not be shown. Make another layer current first.": "{cmd}：无法冻结当前图层“{layer}”：其上的新对象将不会显示。请先将其他图层设为当前图层。",
+  "cmd.history::The current layer \"{layer}\" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.": "当前图层“{layer}”已关闭或冻结：其上的新对象会被绘制，但不会显示。请在图层面板中打开或解冻该图层。",
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}：已放置在图层“{layer}”上，即此图纸存放标注的图层（当前图层：“{current}”）。"
 }
