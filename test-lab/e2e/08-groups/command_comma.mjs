@@ -244,10 +244,10 @@ export default {
         assert(near((await circles())[2]?.radius, 12.5), '12.5 is always the number');
         // ROTATE's only field at the cursor is the angle: 12,5 there is the point (12,5) too, as on the command line.
         await fresh();
-        for (const t of ['LINE', '0;0', '10;0', '']) await submitCli(page, t);
-        await cli.click();
-        await page.keyboard.press('Control+a');
-        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length >= 1, null, { timeout: 3000 });
+        for (const t of ['LINE', '0;0', '100;0', '']) await submitCli(page, t);
+        const mid = await worldToPagePoint(page, 50, 0);
+        await page.mouse.click(mid.x, mid.y);
+        await waitRaf(page);
         await submitCli(page, 'ROTATE');
         const o = await worldToPagePoint(page, 0, 0);
         await page.mouse.click(o.x, o.y);
@@ -259,7 +259,7 @@ export default {
         await waitRaf(page);
         const rl = (await lines())[0];
         const want = Math.atan2(5, 12);
-        assert(rl && near(rl.p2.x, 10 * Math.cos(want), 1e-3) && near(rl.p2.y, 10 * Math.sin(want), 1e-3), `ROTATE 12,5 at the cursor with x,y must turn towards (12,5), got ${JSON.stringify(rl?.p2)}`);
+        assert(rl && near(rl.p2.x, 100 * Math.cos(want), 1e-3) && near(rl.p2.y, 100 * Math.sin(want), 1e-3), `ROTATE 12,5 at the cursor with x,y must turn towards (12,5), got ${JSON.stringify(rl?.p2)}`);
         assert(await logsHave(/12,5 was read as the point \(12, 5\)/), 'History must say ROTATE 12,5 at the cursor was read as a point');
         return 'Settings switched to x,y; 12,5 gave the point with a history note on the command line, in DYN and in the ROTATE angle field; 12.5 gave 12.5';
       });
