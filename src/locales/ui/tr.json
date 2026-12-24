@@ -7819,6 +7819,8 @@
   "Removed 1 duplicate and merged {merged} overlapping lines.": "1 yinelenen nesne kaldırıldı ve çakışan {merged} çizgi birleştirildi.",
   "Removed {removed} duplicates and merged 1 overlapping line.": "{removed} yinelenen nesne kaldırıldı ve çakışan 1 çizgi birleştirildi.",
   "Removed {removed} duplicates and merged {merged} overlapping lines.": "{removed} yinelenen nesne kaldırıldı ve çakışan {merged} çizgi birleştirildi.",
+  "1 hidden object was skipped.": "1 gizli nesne atlandı.",
+  "{count} hidden objects were skipped.": "{count} gizli nesne atlandı.",
   "OVERKILL (whole drawing): {summary}": "OVERKILL (tüm çizim): {summary}",
   "OVERKILL (selection, 1 object): {summary}": "OVERKILL (seçim, 1 nesne): {summary}",
   "OVERKILL (selection, {count} objects): {summary}": "OVERKILL (seçim, {count} nesne): {summary}",

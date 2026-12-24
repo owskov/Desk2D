@@ -7830,6 +7830,8 @@
   "Removed 1 duplicate and merged {merged} overlapping lines.": "Usunięto 1 duplikat. Scalone nakładające się linie: {merged}.",
   "Removed {removed} duplicates and merged 1 overlapping line.": "Usunięte duplikaty: {removed}. Scalono 1 nakładającą się linię.",
   "Removed {removed} duplicates and merged {merged} overlapping lines.": "Usunięte duplikaty: {removed}. Scalone nakładające się linie: {merged}.",
+  "1 hidden object was skipped.": "Pominięto 1 ukryty obiekt.",
+  "{count} hidden objects were skipped.": "Pominięto ukryte obiekty: {count}.",
   "OVERKILL (whole drawing): {summary}": "OVERKILL (cały rysunek): {summary}",
   "OVERKILL (selection, 1 object): {summary}": "OVERKILL (zaznaczenie, 1 obiekt): {summary}",
   "OVERKILL (selection, {count} objects): {summary}": "OVERKILL (zaznaczenie, obiekty: {count}): {summary}",

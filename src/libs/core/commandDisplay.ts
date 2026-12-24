@@ -998,19 +998,26 @@ export function drawingCounts(entities: number, layers: number): string {
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** The sentence OVERKILL adds when it left hidden objects alone, e.g. "2 hidden objects were skipped." */
+export function overkillHiddenText(hidden: number, lang: AppLanguage = 'en'): string {
+  if (lang === 'da') return hidden === 1 ? '1 skjult objekt blev sprunget over.' : `${hidden} skjulte objekter blev sprunget over.`;
+  return hidden === 1 ? '1 hidden object was skipped.' : `${hidden} hidden objects were skipped.`;
+}
+
 /** Plain-language OVERKILL result with correct singular/plural in English and Danish. */
-export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en'): string {
+export function overkillSummary(removed: number, merged: number, checked: number, lang: AppLanguage = 'en', hidden = 0): string {
   const da = lang === 'da';
+  const skipped = hidden > 0 ? ` ${overkillHiddenText(hidden, lang)}` : '';
   if (removed === 0 && merged === 0) {
-    return da
+    return (da
       ? `Ingen dubletter eller overlap fundet (${count(checked, 'objekt', 'objekter')} kontrolleret).`
-      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`;
+      : `No duplicates or overlaps found (${count(checked, 'object', 'objects')} checked).`) + skipped;
   }
   const parts: string[] = [];
   if (removed > 0) parts.push(da ? `fjernede ${count(removed, 'dublet', 'dubletter')}` : `removed ${count(removed, 'duplicate', 'duplicates')}`);
   if (merged > 0) parts.push(da ? `samlede ${count(merged, 'overlappende linje', 'overlappende linjer')}` : `merged ${count(merged, 'overlapping line', 'overlapping lines')}`);
   const text = parts.join(da ? ' og ' : ' and ');
-  return text.charAt(0).toUpperCase() + text.slice(1) + '.';
+  return text.charAt(0).toUpperCase() + text.slice(1) + '.' + skipped;
 }
 
 /** Scope shown in the OVERKILL log line, e.g. "selection, 3 objects" or "whole drawing". */
@@ -1021,6 +1028,11 @@ export function overkillScope(selected: number | null, lang: AppLanguage = 'en')
 
 /** Translate an English overkillSummary() sentence. Returns null for any other text. */
 function danishOverkillSummary(text: string): string | null {
+  const hidden = / (\d+) hidden objects? (?:was|were) skipped\.$/.exec(text);
+  if (hidden) {
+    const head = danishOverkillSummary(text.slice(0, hidden.index));
+    return head === null ? null : `${head} ${overkillHiddenText(Number(hidden[1]), 'da')}`;
+  }
   const none = /^No duplicates or overlaps found \((\d+) objects? checked\)\.$/.exec(text);
   if (none) return overkillSummary(0, 0, Number(none[1]), 'da');
   const done = /^(?:Removed (\d+) duplicates?)?(?: and )?(?:[Mm]erged (\d+) overlapping lines?)?\.$/.exec(text);

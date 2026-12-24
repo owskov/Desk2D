@@ -7830,6 +7830,8 @@
   "Removed 1 duplicate and merged {merged} overlapping lines.": "1 doublon supprimé et {merged} lignes superposées fusionnées.",
   "Removed {removed} duplicates and merged 1 overlapping line.": "{removed} doublons supprimés et 1 ligne superposée fusionnée.",
   "Removed {removed} duplicates and merged {merged} overlapping lines.": "{removed} doublons supprimés et {merged} lignes superposées fusionnées.",
+  "1 hidden object was skipped.": "1 objet masqué a été ignoré.",
+  "{count} hidden objects were skipped.": "{count} objets masqués ont été ignorés.",
   "OVERKILL (whole drawing): {summary}": "OVERKILL (tout le dessin) : {summary}",
   "OVERKILL (selection, 1 object): {summary}": "OVERKILL (sélection, 1 objet) : {summary}",
   "OVERKILL (selection, {count} objects): {summary}": "OVERKILL (sélection, {count} objets) : {summary}",
