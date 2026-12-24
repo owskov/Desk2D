@@ -612,7 +612,7 @@
       "steps": [
         "Brug fanen Parametrisk til at anvende live 2D-bindinger (Sammenfaldende, Parallel, Vinkelret, Vandret, Lodret, Ens, Koncentrisk, Tangent, Fastlås) og administrere variabler i PARAMETERS.",
         "Slå Hurtigmåling (MEASUREGEOM) til på fanen Visning for at se live frigange og vinkler blot ved at holde markøren inde i rum eller mellemrum.",
-        "Kør DIST (DI) for punkt-til-punkt-afstand og vinkel, AREA (AA) for omkreds og areal, ID for punktkoordinater og CAL for den indbyggede regnemaskine.",
+        "Kør DIST (DI) for punkt-til-punkt-afstand og vinkel, AREA (AA) for omkreds og areal, ID for punktkoordinater og CAL for Regnemaskine til regnestykker med enheder og omregning af enheder.",
         "Brug COUNT til at optælle blokke og geometri på tværs af tegningen, eller DATAEXTRACTION (DX) til at eksportere en struktureret CSV-/BOM-tabel."
       ]
     },
@@ -745,8 +745,8 @@
       ],
       "steps": [
         "Værktøjer › DWG-sammenlign: åbn begge revisioner og klik Sammenlign; dialogen gætter ud fra navnene hvilken tegning der er ældst (ret det om nødvendigt). Rød = fjernet, grøn = tilføjet, blå = flyttet, regnet fra den ældre til den nyere tegning. Resultatkortet bliver liggende ved siden af tegningen med filtre, Eksportér CSV og \"Kopiér tilføjede objekter\" (springer dubletter og nullængde-linjer over).",
-        "Værktøjer › Antal: optæller hele tegningen eller din markering, advarer om blokke der ligger oven på hinanden (\"Markér de ekstra kopier\" og tryk Delete), og placerer en optællingstabel der hvor du klikker.",
-        "Værktøjer › Stykliste (BOM): én række pr. blok med Antal og én kolonne pr. attribut (fx varenummer). Vælg rækker, bloktyper og kolonner, og klik derefter Hent CSV (brug \";\" til dansk/europæisk Excel) eller placér tabellen på tegningen med live-forhåndsvisning og objektsnap.",
+        "Værktøjer › Antal: optæller hele tegningen eller din markering, advarer om blokke der ligger oven på hinanden (\"Markér de ekstra kopier\" og tryk Delete), og placerer en optællingstabel der hvor du klikker. Blokke inde i andre blokke tælles også: en række viser fx \"TABURET 4 (1 i tegningen, 3 i andre blokke)\", og Vælg markerer de løse kopier og de blokke, der indeholder resten.",
+        "Værktøjer › Stykliste (BOM): én række pr. blok med Antal og én kolonne pr. attribut (fx varenummer). Vælg rækker, bloktyper og kolonner, og klik derefter Hent CSV (brug \";\" til dansk/europæisk Excel) eller placér tabellen på tegningen med live-forhåndsvisning og objektsnap. \"Tæl blokke inde i andre blokke\" er slået til fra start: en blok, der indeholder andre (fx en køkkenø), har sin egen række, og hver blok inde i den tælles én gang i sin egen række, så intet tælles to gange. Slå det fra for kun at vise de blokke, der ligger direkte i tegningen. Antal, styklisten, dens tabel og CSV-filen giver de samme tal. Objekter på skjulte eller frosne lag tælles ikke, heller ikke inde i blokke, medmindre du sætter flueben ved \"Medtag objekter på skjulte lag\".",
         "Værktøjer › Tjek før eksport → Rens & klargør forhåndsviser reparationer, overlappende linjer og valgfri Saml på samme lag (0,001 mm). Anvend én gang, fortryd med Ctrl+Z. Gennemgå eventuelle resterende fund før DXF-eksport. Tjekket viser tegningsfejl, nullængde-objekter, Z-højder, løse linjeender, overlappende målsætninger og ovenpåliggende kopier — hvert med \"Markér & zoom\" og en løsning. Kontrollér & ret spørger altid før noget slettes (Ctrl+Z fortryder). Åbnet fra PDF-dialogen nævner tjekket det punkt, der skal ses på, og tilbyder ‹ Tilbage til PDF-dialogen med dine valg bevaret.",
         "Visning › Gennemgangsspor (Trace): et rødt kommentarlag oven på tegningen; selve tegningen ændres aldrig. Værktøjer › Del til gennemgang gemmer en offline HTML-side til din kunde; deres gemte .json hentes tilbage med Importér noter som et nyt (inaktivt) gennemgangslag."
       ]
@@ -1633,6 +1633,28 @@
         "escape",
         "stop",
         "ryd"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (i et sidepanel)",
+      "action": "Luk panelet (Regnemaskine, Lag, Egenskaber); en kørende kommando fortsætter",
+      "context": "Paneler",
+      "keywords": [
+        "luk",
+        "panel",
+        "escape",
+        "regnemaskine",
+        "lag",
+        "egenskaber"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Vis / skjul Egenskaber",
+      "context": "Paneler",
+      "keywords": [
+        "egenskaber",
+        "panel",
+        "properties"
       ]
     },
     "Enter / Space": {

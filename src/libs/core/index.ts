@@ -9,6 +9,7 @@ export * from './findReplace';
 export * from './commands';
 export * from './samples';
 export * from './analysisOps';
+export * from './blockTally';
 export * from './compareDataQa';
 export * from './expressTools';
 export * from './blockOps';

@@ -578,7 +578,7 @@
       "steps": [
         "Usa la pestaña Paramétrico para aplicar restricciones 2D en vivo (Coincidente, Paralelo, Perpendicular, Horizontal, Vertical, Igual, Concéntrico, Tangente, Fijo) y gestionar variables en PARAMETERS.",
         "Activa Medición rápida (MEASUREGEOM) en la pestaña Vista para inspeccionar holguras y ángulos en vivo simplemente pasando el cursor dentro de estancias o huecos.",
-        "Ejecuta DIST (DI) para distancia y ángulo entre puntos, AREA (AA) para perímetro y área, ID para coordenadas de un punto y CAL para la calculadora de expresiones QuickCalc integrada.",
+        "Ejecuta DIST (DI) para distancia y ángulo entre puntos, AREA (AA) para perímetro y área, ID para coordenadas de un punto y CAL para CalcRáp, la calculadora de expresiones integrada.",
         "Usa COUNT para contar bloques y geometría en todo el dibujo, o DATAEXTRACTION (DX) para exportar una tabla CSV / BOM estructurada."
       ]
     },
@@ -709,8 +709,8 @@
       ],
       "steps": [
         "Herramientas › Comparar DWG: abre ambas revisiones y haz clic en Comparar; el diálogo deduce qué dibujo es el anterior a partir de los nombres (cámbialo si hace falta). Rojo = eliminado, verde = añadido, azul = desplazado, contado del dibujo antiguo al nuevo. La tarjeta de resultados permanece junto al dibujo con filtros, Exportar CSV y «Copiar objetos añadidos» (omite duplicados y líneas de longitud cero).",
-        "Herramientas › Contar: cuenta todo el dibujo o tu selección, avisa sobre bloques apilados unos encima de otros («Seleccionar copias sobrantes» y luego Suprimir) y coloca una tabla de recuento donde hagas clic.",
-        "Herramientas › Lista de piezas (BOM): una fila por bloque con Cantidad y una columna por atributo (p. ej., código de artículo). Elige filas, tipos de bloque y columnas, y luego Descargar CSV (usa «;» para Excel europeo) o coloca la tabla en el lienzo con vista previa fantasma y referencias a objetos.",
+        "Herramientas › Contar: cuenta todo el dibujo o tu selección, avisa sobre bloques apilados unos encima de otros («Seleccionar copias sobrantes» y luego Suprimir) y coloca una tabla de recuento donde hagas clic. También se cuentan los bloques dentro de otros bloques: una fila muestra p. ej. «TABURETE 4 (1 en el dibujo, 3 dentro de otros bloques)», y Seleccionar elige las copias sueltas y los bloques que contienen las demás.",
+        "Herramientas › Lista de piezas (BOM): una fila por bloque con Cantidad y una columna por atributo (p. ej., código de artículo). Elige filas, tipos de bloque y columnas, y luego Descargar CSV (usa «;» para Excel europeo) o coloca la tabla en el lienzo con vista previa fantasma y referencias a objetos. «Contar bloques dentro de otros bloques» está activado de forma predeterminada: un bloque que contiene otros (p. ej., una isla de cocina) conserva su propia fila, y cada bloque que contiene se cuenta una vez en su propia fila, así que nada se cuenta dos veces. Desactívelo para listar solo los bloques colocados directamente en el dibujo. Contar, la lista de piezas, su tabla y el CSV dan las mismas cifras. Los objetos en capas ocultas o inutilizadas no se cuentan, tampoco dentro de bloques, salvo que marque «Incluir objetos en capas ocultas».",
         "Herramientas › Revisión pre-exportación → Limpiar y preparar previsualiza reparaciones, líneas solapadas y la unión opcional en la misma capa (0.001 mm). Aplica en un paso y deshaz con Ctrl+Z. Revisa los problemas restantes antes de exportar DXF. La comprobación enumera errores de dibujo, objetos de longitud cero, valores de cota Z, extremos sueltos, cotas solapadas y copias apiladas — cada uno con «Seleccionar y enfocar» y una corrección. Revisar y reparar pregunta antes de borrar nada (Ctrl+Z deshace). Abierta desde el cuadro PDF, nombra el punto que revisar y ofrece ‹ Volver al cuadro PDF con tus opciones intactas.",
         "Vista › Trazo de revisión: una capa roja de comentarios sobre el dibujo; el dibujo en sí nunca cambia. Herramientas › Compartir para revisión guarda una página HTML sin conexión para tu cliente; su archivo .json guardado vuelve mediante Importar marcas como una nueva capa de revisión (inactiva)."
       ]
@@ -1596,6 +1596,28 @@
         "escape",
         "detener",
         "limpiar"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (en un panel lateral)",
+      "action": "Cerrar ese panel (CalcRáp, Capas, Propiedades); un comando en curso continúa",
+      "context": "Paneles",
+      "keywords": [
+        "cerrar",
+        "panel",
+        "escape",
+        "calcráp",
+        "capas",
+        "propiedades"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Mostrar / ocultar Propiedades",
+      "context": "Paneles",
+      "keywords": [
+        "propiedades",
+        "panel",
+        "properties"
       ]
     },
     "Enter / Space": {

@@ -1431,6 +1431,12 @@ export const App: React.FC = () => {
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  /** Read by the window-width handler: does a tool panel / the Symbol Library hold the right column? */
+  const toolPanelOpenRef = useRef(false);
+  toolPanelOpenRef.current = toolPanel !== null;
+  const symbolPaletteOpenRef = useRef(false);
+  const showLayersPanelRef = useRef(showLayersPanel);
+  showLayersPanelRef.current = showLayersPanel;
   // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
   // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
   const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
@@ -1484,6 +1490,23 @@ export const App: React.FC = () => {
   }, []);
   const closePropsPanel = useCallback(() => setShowPropsPanel(false), []);
   const closeLayersPanel = useCallback(() => setShowLayersPanel(false), []);
+  // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
+  // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
+  // Without this, Properties closed at 1280 px came back by itself when the window got wider.
+  const propsOpenedAtLaptopRef = useRef(false);
+  const rememberPropsOpen = useCallback((open: boolean) => {
+    if (typeof window === 'undefined') return;
+    // Properties the user opened on a laptop-size window stays open when the window gets wider and back again.
+    propsOpenedAtLaptopRef.current = open && window.innerWidth < WORKSPACE_WIDE_MIN_PX;
+    if (window.innerWidth <= 720) return;
+    const stored = readSidePanelLayout();
+    if (stored.props.open !== open) writeSidePanelLayout({ ...stored, props: { ...stored.props, open } });
+  }, []);
+  /** ✕, Esc in the panel and the Ribbon button close Properties the same way. */
+  const closePropsPanelByUser = useCallback(() => {
+    rememberPropsOpen(false);
+    setShowPropsPanel(false);
+  }, [rememberPropsOpen]);
   // Phone drawers always overlay the canvas and stay until closed, so auto-hide only applies on wider screens.
   useSidePanelAutoHide(
     'props',
@@ -1542,12 +1565,13 @@ export const App: React.FC = () => {
     setUserAliasesState(writeUserAliases(next));
   }, []);
   const openPropsPanel = useCallback(() => {
+    rememberPropsOpen(true);
     setShowPropsPanel(true);
     if (typeof window !== 'undefined' && window.innerWidth <= 720) {
       setShowLayersPanel(false);
       setShowAiPanel(false);
     }
-  }, []);
+  }, [rememberPropsOpen]);
   /** An explicit Layers open supersedes every temporary parking of the Layers dock. */
   const clearLayersParking = useCallback(() => {
     layersHiddenForAiRef.current = false;
@@ -1573,13 +1597,14 @@ export const App: React.FC = () => {
   const togglePropsPanel = useCallback(() => {
     setShowPropsPanel((v) => {
       const next = !v;
+      rememberPropsOpen(next);
       if (next && typeof window !== 'undefined' && window.innerWidth <= 720) {
         setShowLayersPanel(false);
         setShowAiPanel(false);
       }
       return next;
     });
-  }, []);
+  }, [rememberPropsOpen]);
   const toggleLayersPanel = useCallback(() => {
     clearLayersParking();
     const takesDock = layersTakesRightDock();
@@ -1630,6 +1655,7 @@ export const App: React.FC = () => {
   }, [showAiPanel]);
   const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
   const wasWideRef = useRef(typeof window !== 'undefined' ? window.innerWidth >= WORKSPACE_WIDE_MIN_PX : true);
+  const wasUpTo1600Ref = useRef(typeof window !== 'undefined' ? window.innerWidth <= 1600 : false);
   useEffect(() => {
     const onResize = () => {
       const narrow = window.innerWidth <= 720;
@@ -1647,10 +1673,28 @@ export const App: React.FC = () => {
       const wide = window.innerWidth >= WORKSPACE_WIDE_MIN_PX;
       if (!narrow && !wasNarrowRef.current && wide !== wasWideRef.current) {
         // Crossing the laptop/desktop line with Properties on its screen-size default: docked & open on
-        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay.
+        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay. Properties the
+        // user opened on the laptop-size window stays open there.
         const saved = readSidePanelLayout();
-        if (saved.props.pinned === null) setShowPropsPanel(wide ? saved.props.open : false);
+        if (saved.props.pinned === null) {
+          setShowPropsPanel(saved.props.open && (wide || propsOpenedAtLaptopRef.current));
+        }
       }
+      // Narrowing to 1600 px or less with a tool panel (QuickCalc ...) or the Symbol Library open applies
+      // the same rule as opening it there: they share the one right column, and Layers waits until they close.
+      const upTo1600 = window.innerWidth <= 1600;
+      if (!narrow && upTo1600 && !wasUpTo1600Ref.current && layersTakesRightDock()) {
+        // Layers state is not changed earlier in this call: the narrow → desktop branch above never
+        // crosses 1600 px from above.
+        if (toolPanelOpenRef.current) {
+          if (showLayersPanelRef.current) rightDockBeforeToolRef.current.layers = true;
+          setShowLayersPanel(false);
+        } else if (symbolPaletteOpenRef.current) {
+          if (showLayersPanelRef.current) layersHiddenForSymbolsRef.current = true;
+          setShowLayersPanel(false);
+        }
+      }
+      wasUpTo1600Ref.current = upTo1600;
       wasWideRef.current = wide;
       wasNarrowRef.current = narrow;
       setIsNarrowViewport(narrow);
@@ -1660,7 +1704,8 @@ export const App: React.FC = () => {
     // before CadCanvas measures the viewport for this mouse event.
     const syncDockLayout = () => {
       if ((window.innerWidth <= 720) !== wasNarrowRef.current ||
-          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current) {
+          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current ||
+          (window.innerWidth <= 1600) !== wasUpTo1600Ref.current) {
         flushSync(onResize);
       }
     };
@@ -1680,6 +1725,7 @@ export const App: React.FC = () => {
   dialogRef.current = dialog;
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
+  symbolPaletteOpenRef.current = symbolPaletteOpen;
   useEffect(() => {
     // However the Symbol Library closes (x, Esc, ...), a Layers dock it parked comes back if pinned.
     if (symbolPaletteOpen || !layersHiddenForSymbolsRef.current) return;
@@ -7948,7 +7994,7 @@ export const App: React.FC = () => {
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
       const saved = chosen ?? commandComma;
-      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand) || /^['(]/.test(typed)) {
+      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand, typed) || /^['(]/.test(typed)) {
         handleCliSubmit(rawInput, inputMeta);
         return;
       }
@@ -7997,7 +8043,7 @@ export const App: React.FC = () => {
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
-      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!) && promptExpectsNumber(activeCommand!.prompt);
+      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && promptExpectsNumber(activeCommand!.prompt);
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
@@ -8224,9 +8270,6 @@ export const App: React.FC = () => {
       // Mode off from the drawing, so a stray Esc cannot make it disappear (User Test F-061 R1-2); ✕, or Esc inside
       // the panel, closes it. In "Always" the panel stays open.
       toggleAcademyCollapsed();
-    } else if (toolPanel?.id === 'calc') {
-      // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
-      closeToolPanel();
     } else if (cliHistoryExpanded) {
       setCliHistoryExpanded(false);
     }
@@ -8393,6 +8436,20 @@ export const App: React.FC = () => {
           appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
           return tried.conflict ? { message: msg, blockers: tried.removableIds } : msg;
         }
+        if (tried) {
+          // The same solve as placing it, so ends that meet keep meeting (skitsemaal-hjoerne-01). One Undo step.
+          commitDocChange(
+            (d) => {
+              const res = d === doc ? tried : trySketchDimensionValue(d, dimId, expr, uiLang);
+              return res.status === 'failed' ? d : res.doc;
+            },
+            true,
+            { skipConstraintSolve: true },
+          );
+          appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`, ...(tried.message ? [tried.message] : [])]);
+          setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+          return true;
+        }
         const num = Number(expr);
         const res = handleUpdateConstraint(link.id, {
           expression: expr,
@@ -8422,6 +8479,7 @@ export const App: React.FC = () => {
       const made = sketchDimensionConstraint(trial.doc, dimId);
       appendLogs([
         paramMsg('sdMadeDriving', { what: made ? constraintKindName(made.kind, uiLang) : '', v: expr }, uiLang),
+        ...(trial.message ? [trial.message] : []),
       ]);
       return true;
     },
@@ -9750,6 +9808,23 @@ export const App: React.FC = () => {
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
   const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
 
+  /** The Layers/Properties control the mouse pressed last: Esc on it cancels in the drawing, as in the Ribbon. */
+  const sidePanelPointerControlRef = useRef<Element | null>(null);
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      sidePanelPointerControlRef.current = t?.closest('[data-side-panel] :is(button, a, [role="button"], input)') ?? null;
+    };
+    // Moving on with Tab hands the control to the keyboard again.
+    const onTab = (e: KeyboardEvent) => { if (e.key === 'Tab') sidePanelPointerControlRef.current = null; };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    window.addEventListener('keydown', onTab, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      window.removeEventListener('keydown', onTab, true);
+    };
+  }, []);
+
   // Global CAD Keyboard Shortcuts & Seamless CLI Capture!
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -9878,7 +9953,8 @@ export const App: React.FC = () => {
       if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
-          const toolDockHost = target.closest<HTMLElement>('.tool-dock');
+          // Leave the field but stay in the panel, so the next Esc closes the panel like its ✕ (Esc) says.
+          const toolDockHost = target.closest<HTMLElement>('.tool-dock, [data-side-panel="layers"], [data-side-panel="props"]');
           if (toolDockHost) {
             toolDockHost.focus({ preventScroll: true });
           } else {
@@ -9929,7 +10005,10 @@ export const App: React.FC = () => {
         if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
         if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
         if (k === 'f' && !blockedByInput) { e.preventDefault(); openModal('find'); return; }
-        if (k === '1' && !blockedByInput) { e.preventDefault(); togglePropsPanel(); return; }
+        // QuickCalc puts the keyboard in its own field when it opens and keeps what is typed there, so Ctrl+1 works
+        // from its fields too (User Test R3 B-1). Fields the user types in (Layers, Properties ...) keep the
+        // DEFECT-09 guard: Ctrl+F/1/8 never take over while typing there.
+        if (k === '1' && (!blockedByInput || inQuickCalcDock)) { e.preventDefault(); togglePropsPanel(); return; }
         if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
         if (k === 'a' && !blockedByInput) {
           e.preventDefault();
@@ -9967,6 +10046,19 @@ export const App: React.FC = () => {
           closeToolPanel();
           return;
         }
+        // Layers and Properties close with Esc in the panel like QuickCalc, the same way as their ✕ and Ribbon
+        // button. A running command and the selection stay, and the keyboard goes back to the command line.
+        // A button the mouse just clicked (a layer's lock, a dock button) does not own Esc, as in the Ribbon:
+        // Esc then cancels in the drawing and the panel stays open.
+        const sidePanelId = target?.closest<HTMLElement>('[data-side-panel]')?.dataset.sidePanel;
+        const pointerFocusedControl = onInteractiveControl && target === sidePanelPointerControlRef.current;
+        if ((sidePanelId === 'layers' || sidePanelId === 'props') && !isTextInput && !isSelectInput && !pointerFocusedControl) {
+          e.preventDefault();
+          if (sidePanelId === 'layers') closeLayersPanel();
+          else closePropsPanelByUser();
+          cliInputRef.current?.focus({ preventScroll: true });
+          return;
+        }
         e.preventDefault();
         if (!isTextInput && cliInputRef.current?.value) cliActions.current?.clear();
         handleEscapeKey();
@@ -9982,9 +10074,9 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
-        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
-        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '')) {
           cliInputRef.current?.focus();
           return;
         }
@@ -10135,6 +10227,8 @@ export const App: React.FC = () => {
     handleEraseSelected,
     handleCliSubmit,
     togglePropsPanel,
+    closeLayersPanel,
+    closePropsPanelByUser,
     safeIdx,
     activeCommand,
   ]);
@@ -10997,7 +11091,7 @@ export const App: React.FC = () => {
               )
             }
             onSelectIds={setSelectedIds}
-            onClose={closePropsPanel}
+            onClose={closePropsPanelByUser}
             dockSide={sidePanelLayout.props.side}
             dockFlyout={!panelPinned.props && !isNarrowViewport}
             dockControls={propsDockControls}

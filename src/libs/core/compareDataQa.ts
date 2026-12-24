@@ -7,7 +7,8 @@ import { mmPerUnit } from './v4SymbolLibrary';
  * compared objects, and picking the most likely revision to compare against.
  */
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity, TableEntity } from './types';
+import type { CadDocument, CadEntity, InsertEntity, TableEntity } from './types';
+import { createBlockTally, type NestedBlockCopy } from './blockTally';
 import { auditAndRecoverDocument, countDrawingObjects, entitiesEquivalent, friendlyEntityTypeName, hideBlockPartsOnLayers } from './analysisOps';
 import { attributeDefKeys, createId, entityBBox, getEntityMetrics } from './entityOps';
 import { getInsertAttributeRows } from './blockOps';
@@ -508,6 +509,12 @@ export interface BomOptions {
   /** Limit to these block names. */
   blockNames?: ReadonlySet<string>;
   groupBy?: BomGroupBy;
+  /**
+   * Also count the blocks inside other blocks (default true): a block that holds others keeps its own row, and every
+   * copy inside it is counted once in its own row (column "Inside other blocks"). False lists only the blocks placed
+   * directly in the drawing.
+   */
+  nested?: boolean;
 }
 
 export interface BomColumn {
@@ -534,6 +541,8 @@ export interface BomResult {
   hasBlocks: boolean;
   /** Extra copies stacked exactly on top of another listed block (they are counted in Qty). */
   stackedCopyIds: string[];
+  /** Block copies inside other blocks that are counted in Qty. */
+  nestedQty: number;
 }
 
 const ATTR_PREFIX = 'attr:';
@@ -553,60 +562,107 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   const hasBlocks = blockNameSet.size > 0;
   const blocksOnly = opts.blocksOnly ?? hasBlocks;
   const groupBy = opts.groupBy ?? 'blockAndAttributes';
+  const withNested = opts.nested ?? true;
 
   const kept: CadEntity[] = [];
+  // Visible block copies in scope, whatever the filters: the blocks inside them are listed by their own name.
+  const hosts: InsertEntity[] = [];
   for (const e of scope) {
     if (!opts.includeHidden && !isEntityVisible(e, doc)) { skipped.hidden++; continue; }
+    if (e.type === 'insert') hosts.push(e);
     if (isEmptyGeometry(e)) { skipped.empty++; continue; }
     if (blocksOnly && e.type !== 'insert') { skipped.notBlock++; continue; }
     if (opts.blockNames && e.type === 'insert' && !opts.blockNames.has(e.blockName)) { skipped.otherBlock++; continue; }
     kept.push(e);
   }
 
+  // Blocks inside other blocks (count-blokke-i-blokke-01): the same shared count as COUNT. Copies of one block on one
+  // layer share a single lookup; with one row per object each copy in the drawing gets its own rows.
+  interface NestedEntry { copy: NestedBlockCopy; hosts: InsertEntity[] }
+  const nestedEntries: NestedEntry[] = [];
+  if (withNested && hosts.length > 0) {
+    const tally = createBlockTally(doc, { includeHidden: opts.includeHidden });
+    const byKind = new Map<string, InsertEntity[]>();
+    for (const h of hosts) {
+      const key = groupBy === 'none' ? h.id : `${h.blockName}\u0000${h.layer}\u0000${h.dynamicValues?.visibilityState ?? ''}`;
+      const list = byKind.get(key);
+      if (list) list.push(h); else byKind.set(key, [h]);
+    }
+    for (const list of byKind.values()) {
+      for (const copy of tally.contentsOf(list[0])) {
+        blockNameSet.add(copy.insert.blockName);
+        if (opts.blockNames && !opts.blockNames.has(copy.insert.blockName)) continue;
+        nestedEntries.push({ copy, hosts: list });
+      }
+    }
+  }
+
   // One column per attribute key; its heading is the field name (a repeated tag has its own key, the same name).
   const attrTags: string[] = [];
   const tagNames = new Map<string, string>();
   const addTag = (t: string, name: string) => { if (!tagNames.has(t)) { tagNames.set(t, name); attrTags.push(t); } };
-  for (const e of kept) {
-    if (e.type !== 'insert') continue;
+  const attrRows = new Map<InsertEntity, ReturnType<typeof getInsertAttributeRows>>();
+  const rowsOf = (e: InsertEntity) => {
+    let r = attrRows.get(e);
+    if (!r) { r = getInsertAttributeRows(e, doc); attrRows.set(e, r); }
+    return r;
+  };
+  const tagsOf = (e: InsertEntity) => {
     for (const { key, def } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) addTag(key, def.tag);
-    for (const row of getInsertAttributeRows(e, doc)) addTag(row.tag, row.name);
-  }
+    for (const row of rowsOf(e)) addTag(row.tag, row.name);
+  };
+  for (const e of kept) if (e.type === 'insert') tagsOf(e);
+  const tagged = new Set<InsertEntity>();
+  for (const { copy } of nestedEntries) if (!tagged.has(copy.insert)) { tagged.add(copy.insert); tagsOf(copy.insert); }
 
-  interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; isBlock: boolean }
+  interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; hostIds: Set<string>; qty: number; nested: number; isBlock: boolean }
   const groups = new Map<string, Group>();
-  for (const e of kept) {
+  const copyIndex = new Map<InsertEntity, number>();
+  const groupFor = (e: CadEntity, layer: string, rowKey?: string): Group => {
     const isBlock = e.type === 'insert';
     const name = isBlock ? e.blockName : friendlyEntityTypeName(e.type);
     // Effective values: the values the drawing shows. A tag left at the block's default counts as that default (same
     // item → same row); a deliberately blank value stays blank (blank ≠ "use the default").
     const attrs: Record<string, string> = {};
     if (isBlock) {
-      for (const row of getInsertAttributeRows(e, doc)) if (row.value !== '') attrs[row.tag] = row.value;
+      for (const row of rowsOf(e)) if (row.value !== '') attrs[row.tag] = row.value;
     }
     const text = 'text' in e && typeof e.text === 'string' ? e.text : '';
     let key: string;
-    if (groupBy === 'none') key = e.id;
+    if (groupBy === 'none') key = rowKey ?? e.id;
     else if (isBlock) key = groupBy === 'block' ? `B|${name}` : `B|${name}|${JSON.stringify(Object.keys(attrs).sort().map((k) => [k, attrs[k]]))}`;
     else key = `O|${e.type}|${e.layer}|${text}`;
-    const m = getEntityMetrics(e, doc);
     let g = groups.get(key);
     if (!g) {
-      g = { name, attrs: groupBy === 'block' ? {} : attrs, attrValues: new Map(), layers: new Set(), length: 0, area: 0, text, ids: [], isBlock };
+      g = { name, attrs: groupBy === 'block' ? {} : attrs, attrValues: new Map(), layers: new Set(), length: 0, area: 0, text, ids: [], hostIds: new Set(), qty: 0, nested: 0, isBlock };
       groups.set(key, g);
     }
     if (groupBy === 'block') {
-      if (e.type === 'insert') for (const { key } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) if (!(key in attrs)) attrs[key] = '';
+      if (e.type === 'insert') for (const { key: k } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) if (!(k in attrs)) attrs[k] = '';
       for (const [k, v] of Object.entries(attrs)) {
         const set = g.attrValues.get(k) ?? new Set<string>();
         set.add(v);
         g.attrValues.set(k, set);
       }
     }
-    g.layers.add(e.layer);
+    g.layers.add(layer);
+    return g;
+  };
+  for (const e of kept) {
+    const g = groupFor(e, e.layer);
+    const m = getEntityMetrics(e, doc);
     g.length += m.length ?? m.perimeter ?? 0;
     g.area += m.area ?? 0;
     g.ids.push(e.id);
+    g.qty++;
+  }
+  for (const { copy, hosts: list } of nestedEntries) {
+    let index = copyIndex.get(copy.insert);
+    if (index === undefined) { index = copyIndex.size; copyIndex.set(copy.insert, index); }
+    const g = groupFor(copy.insert, copy.layer, `N|${list[0].id}|${index}|${copy.layer}`);
+    g.qty += copy.count * list.length;
+    g.nested += copy.count * list.length;
+    for (const h of list) g.hostIds.add(h.id);
   }
 
   // One row per block name: show the shared value, or the different values when the instances differ.
@@ -625,10 +681,12 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
   const unit = doc.settings.units ?? 'mm';
   const anyNonBlock = sorted.some((g) => !g.isBlock);
   const anyText = sorted.some((g) => g.text);
+  const anyNested = sorted.some((g) => g.nested > 0);
   const columns: BomColumn[] = [
     { key: 'item', label: 'Item', kind: 'standard' },
     { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
     { key: 'qty', label: 'Qty', kind: 'standard' },
+    ...(withNested && hasBlocks ? [{ key: 'nested', label: 'Inside other blocks', kind: 'standard' as const }] : []),
     ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: tagNames.get(t) ?? t, kind: 'attribute' as const })),
     { key: 'layer', label: 'Layer', kind: 'standard' },
     { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
@@ -639,24 +697,28 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     const values: Record<string, string | number> = {
       item: i + 1,
       name: g.name,
-      qty: g.ids.length,
+      qty: g.qty,
+      ...(withNested && hasBlocks ? { nested: g.isBlock ? g.nested : '' } : {}),
       layer: [...g.layers].join(', '),
       length: g.length > 0 ? round2(g.length) : '',
       area: g.area > 0 ? round2(g.area) : '',
       text: g.text,
     };
     for (const t of attrTags) values[ATTR_PREFIX + t] = g.attrs[t] ?? '';
-    return { values, entityIds: g.ids };
+    // A click selects the copies in the drawing and the blocks that hold the others.
+    const entityIds = g.hostIds.size > 0 ? [...new Set([...g.ids, ...g.hostIds])] : g.ids;
+    return { values, entityIds };
   });
   const defaultColumnKeys = [
     'item', 'name', 'qty',
+    ...(anyNested ? ['nested'] : []),
     ...attrTags.map((t) => ATTR_PREFIX + t),
     ...(anyNonBlock ? ['length', 'area'] : []),
     ...(anyText ? ['text'] : []),
   ];
   const keptIds = new Set(kept.map((e) => e.id));
   const stackedCopyIds = countDrawingObjects(doc, { ids: keptIds }).duplicates.flatMap((d) => d.extraIds);
-  return { columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks, stackedCopyIds };
+  return { columns, defaultColumnKeys, rows, scopeCount: scope.length, skipped, blockNames: [...blockNameSet].sort(), hasBlocks, stackedCopyIds, nestedQty: nestedEntries.reduce((n, x) => n + x.copy.count * x.hosts.length, 0) };
 }
 
 function bomCell(v: string | number | undefined): string {

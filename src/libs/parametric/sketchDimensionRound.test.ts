@@ -100,7 +100,7 @@ describe('SKETCHDIM radius and diameter', () => {
     expect(arc.endAngle).toBeCloseTo(Math.PI / 2, 9);
   });
 
-  it('drives the radius of a curved polyline segment: the bend stays, the first end point stays, the chord scales', () => {
+  it('drives the radius of a curved polyline segment: the bend stays, the joined edge stays, the free end moves', () => {
     // A semicircle (bulge 1) from (0,0) to (20,0), then a straight edge up.
     const doc = docWith(P('pl', [[0, 0, 1], [20, 0], [20, 30]]));
     // The semicircle bulges to one side of its chord: a click on its far point picks the curved segment.
@@ -111,7 +111,11 @@ describe('SKETCHDIM radius and diameter', () => {
     expect(res.status).toBe('driving');
     const pl = get<'polyline'>(res.doc, 'pl');
     expect(pl.vertices[0].bulge).toBe(1);
-    expect(pl.vertices[0].x).toBeCloseTo(0, 6);
+    // The straight edge after the bend is not dimensioned: it keeps its place and length (skitsemaal-hjoerne-01).
+    expect(pl.vertices[1].x).toBeCloseTo(20, 6);
+    expect(pl.vertices[1].y).toBeCloseTo(0, 6);
+    expect(pl.vertices[2]).toMatchObject({ x: 20, y: 30 });
+    expect(pl.vertices[0].x).toBeCloseTo(-10, 6);
     expect(pl.vertices[0].y).toBeCloseTo(0, 6);
     expect(Math.hypot(pl.vertices[1].x - pl.vertices[0].x, pl.vertices[1].y - pl.vertices[0].y)).toBeCloseTo(30, 6);
     expect(bulgeToArc(pl.vertices[0], pl.vertices[1], 1)!.radius).toBeCloseTo(15, 6);
@@ -410,7 +414,8 @@ describe('SKETCHDIM numbers and files', () => {
     const a = edgeOf(doc, 'a', { x: 25, y: 100 });
     const b = edgeOf(doc, 'b', { x: 15, y: 120 });
     doc = applySketchTarget(doc, { type: 'angle', a, b, signs: [1, 1] }, { x: 20, y: 110 }, '40', { dimId: 'd3' }).doc;
-    expect(doc.constraints).toHaveLength(3);
+    // Three driving rules, and the two lines that meet at (0, 100) are joined there (skitsemaal-hjoerne-01).
+    expect(doc.constraints?.map((c) => c.kind).sort()).toEqual(['angle', 'coincident', 'diameter', 'radius']);
     return doc;
   };
   const geometry = (doc: CadDocument) =>
@@ -426,7 +431,7 @@ describe('SKETCHDIM numbers and files', () => {
     const doc = dimensioned();
     const reopened = deserializeProject(serializeProject(doc));
     sameGeometry(geometry(doc), geometry(reopened), 9);
-    expect(reopened.constraints?.map((c) => c.kind).sort()).toEqual(['angle', 'diameter', 'radius']);
+    expect(reopened.constraints?.map((c) => c.kind).sort()).toEqual(['angle', 'coincident', 'diameter', 'radius']);
     expect(dims(reopened).map((d) => d.dimType).sort()).toEqual(['angular', 'diameter', 'radius']);
     // Solving the reopened drawing again changes nothing (the values are already met).
     const solved = solveConstraintsSafe(reopened);
