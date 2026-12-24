@@ -1077,6 +1077,36 @@
         "Le badge affiche ✓ Prêt pour le laser uniquement lorsque rien ne requiert de vérification (avertissements d'import ou de nettoyage) ; sinon il indique ⚠ Prêt pour le laser — vérifier les avertissements, conformément à l'état Vérifier dans la liste de fichiers."
       ]
     },
+    "academy-mode": {
+      "title": "Mode Academy — la courte vidéo de la commande que vous lancez (ACADEMY)",
+      "summary": "Une aide à l’apprentissage en aperçu : tant qu’elle est activée, chaque commande lancée depuis le ruban ou la ligne de commande affiche sa courte vidéo dans une colonne étroite à côté du dessin, par exemple la vidéo LINE quand vous lancez LINE.",
+      "keywords": [
+        "academy",
+        "mode academy",
+        "apprendre",
+        "apprentissage",
+        "formation",
+        "cours",
+        "vidéo",
+        "video",
+        "tutoriel",
+        "guide",
+        "youtube"
+      ],
+      "steps": [
+        "Activez Paramètres → Afficher les fonctionnalités en aperçu / expérimentales, cochez Mode Academy en dessous et cliquez sur Enregistrer. Vous pouvez aussi cliquer sur Vue → Academy, ou taper ACADEMY, pour l’activer et le désactiver.",
+        "Lancez une commande comme d’habitude, depuis un bouton du ruban ou en la tapant (par exemple L pour LINE). La commande fonctionne normalement ; une colonne étroite à côté du dessin (jamais par-dessus) affiche l’affiche et le titre de sa courte vidéo.",
+        "Cliquez sur l’affiche pour regarder la vidéo. Elle s’ouvre sur YouTube dans une fenêtre de navigateur séparée ; si votre navigateur ne le permet pas, elle s’ouvre dans un nouvel onglet comme avant. Rien n’est chargé depuis YouTube avant votre clic.",
+        "Choisissez en bas de la colonne comment elle s’affiche. S’ouvrir tout seul (standard) : elle attend sous forme de bande étroite au bord, s’ouvre d’elle-même quand vous lancez une commande qui a une vidéo et se replie pour une commande sans vidéo. Elle ne s’ouvre jamais sous le pointeur de la souris ni pendant que vous maintenez un bouton de la souris ; elle attend que vous vous éloigniez. Toujours : elle reste ouverte. Manuel : elle reste une bande jusqu’à ce que vous cliquiez dessus.",
+        "Faites glisser le bord gauche de la colonne ouverte pour l’élargir ou la rétrécir, ou utilisez − et + en bas. Au clavier, allez au bord avec Tab et utilisez ← et →. Le dessin reste où il est et la largeur est mémorisée.",
+        "Cliquez sur › pour replier la colonne en bande étroite ; cliquez sur la bande pour la déplier. Esc annule d’abord une commande en cours ou efface la sélection ; l’Esc suivant dans le dessin replie la colonne ouverte (avec Toujours, elle reste ouverte). ✕, ou Esc dans la colonne, la ferme et désactive le mode Academy, si bien que Vue → Academy ne paraît plus enfoncé ; cliquez sur Vue → Academy pour la rouvrir.",
+        "Les commandes sans courte vidéo propre affichent une note neutre à la place d’une vidéo. Désactivez de nouveau le mode Academy avec Vue → Academy ou dans Paramètres."
+      ],
+      "tips": [
+        "Le panneau ne prend jamais le clavier : Esc dans le dessin annule d’abord la commande en cours, et les objets sélectionnés auparavant restent sélectionnés.",
+        "Les vidéos sont les mêmes que dans l’aide F1 sous Vidéos, donc une recherche là-bas trouve aussi chaque vidéo de commande."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "Nettoyage laser DXF — un dessin ou un lot (LASERCLEAN)",
       "summary": "Supprimez le cartouche, les textes, les cotes, les lignes de pliage, les symboles de fraisage et de taraudage, les traits d'axe et les hachures pour ne conserver que la géométrie de découpe — pour le dessin ouvert ou plus de 100 fichiers DXF/DWG avec liste, notes et revue avant/après avant enregistrement.",
