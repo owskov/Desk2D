@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Opening width…",
   "option::Use outline area": "Use outline area",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.",
-  "roomname::Room": "Room"
+  "roomname::Room": "Room",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.",
+  "Try again with a complete copy of the original.": "Try again with a complete copy of the original.",
+  "More files: {v0}": "More files: {v0}",
+  "Show less": "Show less"
 }

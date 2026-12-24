@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Larghezza apertura…",
   "option::Use outline area": "Usa area del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Questo punto è dentro un muro o un pilastro (troppo stretto o troppo piccolo per un locale) — fai clic all’interno del locale.",
-  "roomname::Room": "Locale"
+  "roomname::Room": "Locale",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Questo è un modello 3D. Esporta un disegno 2D in DXF o DWG dal programma che lo ha creato, poi apri quel file.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Questo è un file di plottaggio. Esporta il disegno in DXF, DWG o PDF dal programma che lo ha creato, poi apri quel file.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Se è un disegno, esportalo in DXF, DWG, PDF o SVG dal programma che lo ha creato, poi apri quel file.",
+  "Try again with a complete copy of the original.": "Riprova con una copia completa dell'originale.",
+  "More files: {v0}": "Altri file: {v0}",
+  "Show less": "Mostra meno"
 }

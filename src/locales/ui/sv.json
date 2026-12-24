@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Öppningsbredd…",
   "option::Use outline area": "Använd konturens area",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punkten ligger i en vägg eller pelare (för smal eller för liten för ett rum) — klicka inuti rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Det här är en 3D-modell. Exportera en 2D-ritning som DXF eller DWG från programmet som skapade den och öppna sedan den filen.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Det här är en plottfil. Exportera ritningen som DXF, DWG eller PDF från programmet som skapade den och öppna sedan den filen.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Om det här är en ritning, exportera den som DXF, DWG, PDF eller SVG från programmet som skapade den och öppna sedan den filen.",
+  "Try again with a complete copy of the original.": "Försök igen med en fullständig kopia av originalet.",
+  "More files: {v0}": "Fler filer: {v0}",
+  "Show less": "Visa färre"
 }

@@ -5704,5 +5704,11 @@
   "option::Opening width…": "Åbningsbredde…",
   "option::Use outline area": "Brug omridsets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en væg eller søjle (for smal eller for lille til et rum) — klik inde i rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Det er en 3D-model. Eksportér en 2D-tegning som DXF eller DWG fra det program, der lavede den, og åbn så den fil.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Det er en plotfil. Eksportér tegningen som DXF, DWG eller PDF fra det program, der lavede den, og åbn så den fil.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Hvis det er en tegning, så eksportér den som DXF, DWG, PDF eller SVG fra det program, der lavede den, og åbn så den fil.",
+  "Try again with a complete copy of the original.": "Prøv igen med en komplet kopi af originalen.",
+  "More files: {v0}": "Flere filer: {v0}",
+  "Show less": "Vis færre"
 }

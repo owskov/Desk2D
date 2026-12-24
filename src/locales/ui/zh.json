@@ -5713,5 +5713,11 @@
   "option::Opening width…": "洞口宽度…",
   "option::Use outline area": "使用轮廓面积",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "此点位于墙或柱内（作为房间太窄或太小）— 请在房间内单击。",
-  "roomname::Room": "房间"
+  "roomname::Room": "房间",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "这是 3D 模型。请在创建它的程序中将 2D 图纸导出为 DXF 或 DWG，然后打开该文件。",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "这是打印（绘图仪）文件。请在创建它的程序中将图纸导出为 DXF、DWG 或 PDF，然后打开该文件。",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "如果这是图纸，请在创建它的程序中将其导出为 DXF、DWG、PDF 或 SVG，然后打开该文件。",
+  "Try again with a complete copy of the original.": "请使用原文件的完整副本重试。",
+  "More files: {v0}": "更多文件：{v0}",
+  "Show less": "收起"
 }

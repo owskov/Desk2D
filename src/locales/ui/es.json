@@ -5667,5 +5667,11 @@
   "option::Opening width…": "Ancho de hueco…",
   "option::Use outline area": "Usar área del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este punto está dentro de un muro o un pilar (demasiado estrecho o pequeño para una estancia) — haga clic dentro de la estancia.",
-  "roomname::Room": "Estancia"
+  "roomname::Room": "Estancia",
+  "This is a 3D model. Export a 2D drawing as DXF or DWG from the program that made it, then open that file.": "Es un modelo 3D. Exporte un dibujo 2D como DXF o DWG desde el programa que lo creó y luego abra ese archivo.",
+  "This is a plot file. Export the drawing as DXF, DWG or PDF from the program that made it, then open that file.": "Es un archivo de trazado. Exporte el dibujo como DXF, DWG o PDF desde el programa que lo creó y luego abra ese archivo.",
+  "If this is a drawing, export it as DXF, DWG, PDF or SVG from the program that made it, then open that file.": "Si es un dibujo, expórtelo como DXF, DWG, PDF o SVG desde el programa que lo creó y luego abra ese archivo.",
+  "Try again with a complete copy of the original.": "Inténtelo de nuevo con una copia completa del original.",
+  "More files: {v0}": "Más archivos: {v0}",
+  "Show less": "Mostrar menos"
 }
