@@ -1,5 +1,6 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
@@ -66,6 +67,7 @@ import {
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
+import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
@@ -1296,6 +1298,48 @@ function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[];
     }
   }
   return { tag, reals, strings };
+}
+
+/** Wire and pipe connections (FR-044) found on model-space objects, restored once the whole file is read. */
+const dxfWireMeta = new WeakMap<CadEntity, WireNetXdata>();
+const dxfWireLabelMeta = new WeakMap<CadEntity, string>();
+
+function noteWireXdata(ent: CadEntity, pairs: readonly DxfPair[]): void {
+  const x = desk2dXdata(pairs);
+  if (x?.tag === WIRE_NET_XDATA_TAG && ent.type === 'polyline') {
+    const meta = parseWireNetXdata(x.strings);
+    if (meta) dxfWireMeta.set(ent, meta);
+  } else if (x?.tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && x.strings[0]) {
+    dxfWireLabelMeta.set(ent, x.strings[0]);
+  }
+}
+
+/** Connection pins in the Desk2D block data on a BLOCK_RECORD (written by Desk2D, or by AutoCAD from a Desk2D DWG). */
+function blockPinsXdata(pairs: readonly DxfPair[]): BlockDefinition['connectionPins'] | undefined {
+  const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
+  if (i < 0) return undefined;
+  const strings: string[] = [];
+  for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
+  return parseBlockPinsXdata(strings);
+}
+
+/** Restores the connections of a Desk2D DXF: pins onto their blocks, then the wires that still end on them. */
+function restoreDxfWireNets(doc: CadDocument, pinsByBlock: ReadonlyMap<string, NonNullable<BlockDefinition['connectionPins']>>): void {
+  if (pinsByBlock.size) {
+    for (const block of Object.values(doc.blocks)) {
+      const pins = pinsByBlock.get(block.name.toUpperCase());
+      if (pins && !block.connectionPins?.length) block.connectionPins = pins;
+    }
+  }
+  const wires = new Map<CadEntity, WireNetXdata>();
+  const labels = new Map<CadEntity, string>();
+  for (const e of doc.entities) {
+    const meta = dxfWireMeta.get(e);
+    if (meta) wires.set(e, meta);
+    const label = dxfWireLabelMeta.get(e);
+    if (label) labels.set(e, label);
+  }
+  restoreWireNets(doc, wires, labels);
 }
 
 const DXF_GRADIENT_STYLES: Record<string, 'linear' | 'radial' | 'cylindrical'> = {
@@ -2612,6 +2656,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
       }
       continue;
     }
+    if (ent.type === 'polyline' || ent.type === 'text') noteWireXdata(ent, body);
     if (ent.type === 'insert') {
       // The copy carries exactly the ATTRIBs that follow it (none, when nothing follows), as in AutoCAD.
       ent.exactAttributes = true;
@@ -2784,6 +2829,9 @@ interface NativeDxfLayoutRecord {
   plotW: number;
   plotH: number;
   plotPaperUnits?: number;
+  /** AcDbPlotSettings 142/143: plot scale (paper units = drawing units). */
+  plotScaleNum?: number;
+  plotScaleDen?: number;
   plotRot: number;
   limW: number;
   limH: number;
@@ -3050,6 +3098,7 @@ function* parseDxfCore(
   const viewportsByBlockName = new Map<string, RawDxfViewport[]>();
   const ac1004PaperByIdx = new Map<number, CadEntity[]>();
   const blockRecordHandleToName = new Map<string, string>();
+  const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
   const replaced = emptyOpenReplacements();
@@ -3508,6 +3557,7 @@ function* parseDxfCore(
             k++;
             let handle = '';
             let recName = '';
+            const recStart = k;
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5) handle = p.value.trim().toUpperCase();
@@ -3516,6 +3566,8 @@ function* parseDxfCore(
             if (handle && recName) {
               blockRecordHandleToName.set(handle, recName.toUpperCase());
             }
+            const pins = recName ? blockPinsXdata(secPairs.slice(recStart, k)) : undefined;
+            if (pins) blockPinsByName.set(recName.toUpperCase(), pins);
           } else {
             k++;
           }
@@ -3584,6 +3636,8 @@ function* parseDxfCore(
             let plotW = 0;
             let plotH = 0;
             let plotPaperUnits: number | undefined;
+            let plotScaleNum: number | undefined;
+            let plotScaleDen: number | undefined;
             let plotRot = 0;
             let minX = 0;
             let minY = 0;
@@ -3606,6 +3660,8 @@ function* parseDxfCore(
                 if (p.code === 44) plotW = parseFloat(p.value) || 0;
                 else if (p.code === 45) plotH = parseFloat(p.value) || 0;
                 else if (p.code === 72) plotPaperUnits = parseInt(p.value, 10);
+                else if (p.code === 142) plotScaleNum = parseFloat(p.value);
+                else if (p.code === 143) plotScaleDen = parseFloat(p.value);
                 else if (p.code === 73) plotRot = parseInt(p.value, 10) || 0;
               }
             }
@@ -3621,6 +3677,8 @@ function* parseDxfCore(
                 plotW,
                 plotH,
                 plotPaperUnits,
+                plotScaleNum,
+                plotScaleDen,
                 plotRot,
                 limW: Math.abs(maxX - minX),
                 limH: Math.abs(maxY - minY),
@@ -3669,9 +3727,8 @@ function* parseDxfCore(
   doc.camera.zoom =
     finalUnits === 'in' ? 40 : finalUnits === 'ft' ? 30 : finalUnits === 'm' ? 80 : finalUnits === 'cm' ? 15 : 2.0;
 
-  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, plotPaperUnits?: number): PaperViewport[] => {
+  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, paperScaleToMm = 1): PaperViewport[] => {
     if (!rawList || rawList.length === 0) return [];
-    const paperScaleToMm = plotPaperUnits === 0 ? 25.4 : 1;
     const out: PaperViewport[] = [];
     for (const rv of rawList) {
       // Skip Paper Space overall viewport (ID === 1) and turned-off or degenerate viewports
@@ -3729,6 +3786,7 @@ function* parseDxfCore(
     };
   };
 
+  const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
     doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
       ...l,
@@ -3798,10 +3856,15 @@ function* parseDxfCore(
       const sheet = makeDefaultSheet(idx, nl.name, w, h);
       const blkNameUpper = blockRecordHandleToName.get(nl.blockRecHandle) ?? '';
       const pEnts = blkNameUpper ? paperByBlockName.get(blkNameUpper) : undefined;
+      // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm).
+      const fromPlot = nl.plotW > 10 && nl.plotH > 10;
+      const sheetUnitMm = paperUnitMm({ plotPaperUnits: nl.plotPaperUnits, scaleNum: nl.plotScaleNum, scaleDen: nl.plotScaleDen, paperW: fromPlot ? w : 0, paperH: fromPlot ? h : 0, limW: nl.limW, limH: nl.limH });
       if (pEnts && pEnts.length > 0) {
         sheet.paperEntities = [...pEnts];
+        // Converted once the dimension styles are known (below).
+        paperToMm.set(sheet, sheetUnitMm);
       }
-      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), nl.plotPaperUnits) : [];
+      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), sheetUnitMm) : [];
       if (nativeVps.length > 0) {
         sheet.viewports = nativeVps;
       }
@@ -3887,6 +3950,7 @@ function* parseDxfCore(
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
   dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
+  for (const [sheet, f] of paperToMm) sheet.paperEntities = paperEntitiesToMm(sheet.paperEntities ?? [], f, doc);
   if (textStylesMap.size > 0) {
     doc.textStyles = Array.from(textStylesMap.values());
   }
@@ -3919,6 +3983,7 @@ function* parseDxfCore(
   doc.entities = entities;
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
+  restoreDxfWireNets(doc, blockPinsByName);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.
