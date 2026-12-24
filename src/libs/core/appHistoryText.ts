@@ -1,4 +1,4 @@
-import { trUi, UI_TRANSLATIONS, formatUi, type AppLanguage } from './i18n';
+import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -58,6 +58,11 @@ const LINES: ReadonlySet<string> = new Set([
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',
   'PASTE: A field from this clipboard is already in the block. Each field name can appear once.',
   'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
+  // kopi-enheder-01: objects from a drawing without declared units are pasted or attached unchanged.
+  'PASTE: Not scaled: the copied drawing does not declare its units.',
+  'PASTE: Not scaled: this drawing does not declare its units.',
+  'XATTACH: Not scaled: the attached drawing does not declare its units.',
+  'XATTACH: Not scaled: this drawing does not declare its units.',
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
   'Opened Desk2D Software Update dialog and checked for updates.',
@@ -404,6 +409,20 @@ function importSummary(line: string, lang: AppLanguage): string | null {
   return summary;
 }
 
+const UNIT_WORDS = '(millimeters|centimeters|meters|inches|feet)';
+const UNIT_SCALE_LINE = new RegExp(`^(PASTE|XATTACH): Scaled (1/)?(\\d+(?:\\.\\d+)?): ${UNIT_WORDS} to ${UNIT_WORDS}\\.$`);
+
+/** kopi-enheder-01: "PASTE: Scaled 1/25.4: millimeters to inches." with the unit names and decimal mark of the UI language. */
+function unitScaleLine(line: string, lang: AppLanguage): string | null {
+  const m = UNIT_SCALE_LINE.exec(line);
+  if (!m) return null;
+  const from = lookup(m[4], lang);
+  const to = lookup(m[5], lang);
+  if (from === null || to === null) return null;
+  const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
+  return lookup('{cmd}: Scaled {factor}: {from} to {to}.', lang, { cmd: m[1], factor: (m[2] ?? '') + m[3].replace('.', mark), from, to });
+}
+
 const NOTE_PATTERNS = NOTE_TEMPLATES.map(([pattern, template, names]) =>
   [new RegExp(`^(?:${pattern.source})(?= |$)`, pattern.flags), template, names] as const);
 
@@ -447,7 +466,7 @@ function smartDimLine(line: string, lang: AppLanguage): string | null {
 export function appHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (LINES.has(line)) return lookup(line, lang);
-  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? smartDimLine(line, lang);
+  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? unitScaleLine(line, lang) ?? smartDimLine(line, lang);
 }
 
 /** Every catalog key this file uses (without the prefix), for the catalog test. */

@@ -8340,5 +8340,15 @@
   "option::Opening width…": "洞口宽度…",
   "option::Use outline area": "使用轮廓面积",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "此点位于墙或柱内（作为房间太窄或太小）— 请在房间内单击。",
-  "roomname::Room": "房间"
+  "roomname::Room": "房间",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd}：已缩放 {factor}：{from} 转为 {to}。",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE：未缩放：复制的图形未声明单位。",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE：未缩放：此图形未声明单位。",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH：未缩放：附着的图形未声明单位。",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH：未缩放：此图形未声明单位。",
+  "app.history::millimeters": "毫米",
+  "app.history::centimeters": "厘米",
+  "app.history::meters": "米",
+  "app.history::inches": "英寸",
+  "app.history::feet": "英尺"
 }

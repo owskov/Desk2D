@@ -8291,5 +8291,15 @@
   "option::Opening width…": "Largeur d’ouverture…",
   "option::Use outline area": "Utiliser l’aire du contour",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Ce point se trouve dans un mur ou un poteau (trop étroit ou trop petit pour une pièce) — cliquez à l’intérieur de la pièce.",
-  "roomname::Room": "Pièce"
+  "roomname::Room": "Pièce",
+  "app.history::{cmd}: Scaled {factor}: {from} to {to}.": "{cmd} : mis à l’échelle {factor} : des {from} en {to}.",
+  "app.history::PASTE: Not scaled: the copied drawing does not declare its units.": "PASTE : pas de mise à l’échelle : le dessin copié ne déclare pas ses unités.",
+  "app.history::PASTE: Not scaled: this drawing does not declare its units.": "PASTE : pas de mise à l’échelle : ce dessin ne déclare pas ses unités.",
+  "app.history::XATTACH: Not scaled: the attached drawing does not declare its units.": "XATTACH : pas de mise à l’échelle : le dessin attaché ne déclare pas ses unités.",
+  "app.history::XATTACH: Not scaled: this drawing does not declare its units.": "XATTACH : pas de mise à l’échelle : ce dessin ne déclare pas ses unités.",
+  "app.history::millimeters": "millimètres",
+  "app.history::centimeters": "centimètres",
+  "app.history::meters": "mètres",
+  "app.history::inches": "pouces",
+  "app.history::feet": "pieds"
 }

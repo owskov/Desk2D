@@ -494,6 +494,7 @@ import {
   type ExternalPasteContent,
   type ExternalPasteText,
 } from '@core/externalPaste';
+import { clipboardUnitsOf, planPasteUnits, scalePayloadForUnits, type ClipboardUnits } from '@core/pasteUnits';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
 import { trBi } from '@core/i18n';
 
@@ -780,6 +781,8 @@ interface ClipboardPayload {
   textStyles: NonNullable<CadDocument['textStyles']>;
   dimStyles: NonNullable<CadDocument['dimStyles']>;
   cutFromBedit?: BeditTabSession['fields'];
+  /** Units of the drawing the objects came from (kopi-enheder-01): Paste converts them to the target's units. */
+  units?: ClipboardUnits;
   pasteCount: number;
 }
 
@@ -6097,12 +6100,17 @@ export const App: React.FC = () => {
           return;
         }
         // Mouse-first placement with ghost + OSNAP; Enter puts it at 0,0 so drawings sharing coordinates line up.
-        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 });
+        // A drawing in other units is attached at its real size (kopi-enheder-01), about 0,0 like the paste.
+        const unitPlan = planPasteUnits(clipboardUnitsOf(refDoc.settings), liveDoc.settings, undefined, 'XATTACH');
+        const xr = createXrefFromDocument(liveDoc, refDoc, file.name, { x: 0, y: 0 }, unitPlan.factor);
         const placeState = createXrefPlaceState(xr, file.name);
         setActiveCommand(placeState);
         // Move focus off the Ribbon/file picker so a plain Enter means "0,0" and never re-opens the picker.
         setTimeout(() => cliInputRef.current?.focus(), 0);
-        appendLogs([`XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`]);
+        appendLogs([
+          ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+          `XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`,
+        ]);
       } catch (err) {
         appendLogs([`XREF error: ${(err as Error).message}`]);
       }
@@ -6170,6 +6178,7 @@ export const App: React.FC = () => {
       textStyles: neededTextStyles,
       dimStyles: neededDimStyles,
       cutFromBedit: includesField ? fields : undefined,
+      units: clipboardUnitsOf(doc.settings, currentTab.tabId),
       pasteCount: 0,
     });
     if (!cutSelection) appendLogs([`Copied ${ents.length} object(s) to clipboard.`]);
@@ -6183,7 +6192,7 @@ export const App: React.FC = () => {
         () => { /* no clipboard access: keep the in-app behaviour */ },
       );
     } catch { /* no clipboard API */ }
-  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, currentTab.beditSession?.fields, selectedIds, appendLogs, uiLang]);
+  }, [doc.entities, doc.blocks, doc.layers, doc.textStyles, doc.dimStyles, doc.settings, currentTab.tabId, currentTab.beditSession?.fields, selectedIds, appendLogs, uiLang]);
 
   const handleCutClip = useCallback(() => {
     if (activeCommand || doc.activeSpace !== 'model') return;
@@ -6218,7 +6227,11 @@ export const App: React.FC = () => {
   }, [activeCommand, doc, selectedIds, handleCopyClip, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
   // External content (DXF/SVG text from the system clipboard) keeps its coordinates and never changes Desk2D's own clipboard.
-  const pasteClipboardPayload = useCallback((clipboard: ClipboardPayload, external = false): CadEntity[] | null => {
+  // Coordinates are converted to this drawing's units when both drawings declare theirs (kopi-enheder-01).
+  const pasteClipboardPayload = useCallback((copied: ClipboardPayload, external = false): CadEntity[] | null => {
+    // Objects from a drawing with other units keep their real size (kopi-enheder-01). Same units: untouched.
+    const unitPlan = planPasteUnits(copied.units, doc.settings, currentTab.tabId);
+    const clipboard = scalePayloadForUnits(copied, unitPlan.factor);
     let fieldIds: Set<string> | undefined;
     const cutFromBedit = clipboard.cutFromBedit;
     if (cutFromBedit) {
@@ -6297,11 +6310,12 @@ export const App: React.FC = () => {
         entities: [...d.entities, ...pasted],
       };
     }, true);
+    const unitLine = unitPlan.kind === 'same' ? [] : [unitPlan.line];
     if (!doc.activeTraceId) {
       setSelectedIds(new Set(pasted.map((e) => e.id)));
-      appendLogs([`Pasted ${pasted.length} object(s).`]);
+      appendLogs([`Pasted ${pasted.length} object(s).`, ...unitLine]);
     } else {
-      appendLogs([`Pasted ${pasted.length} object(s) into active Trace.`]);
+      appendLogs([`Pasted ${pasted.length} object(s) into active Trace.`, ...unitLine]);
     }
     // Desk2D's own objects keep their coordinates (plus the paste offset). In another drawing they can land outside
     // the view, which looks like nothing happened: then move the view to them. DXF/SVG text frames its own result.
@@ -6330,6 +6344,7 @@ export const App: React.FC = () => {
     return pasted;
   }, [
     currentTab.beditSession,
+    currentTab.tabId,
     doc,
     commitDocChange,
     setSelectedIds,
@@ -6358,7 +6373,7 @@ export const App: React.FC = () => {
     } catch {
       source = null;
     }
-    const payload = source ? payloadFromDocument(source) : null;
+    const payload = source ? { ...payloadFromDocument(source), units: clipboardUnitsOf(source.settings) } : null;
     if (!source || !payload || payload.entities.length === 0) {
       showPasteNotice(externalPasteFailedMessage(kind, uiLang), externalPasteFailedMessage(kind, 'en'), true);
       return;
@@ -6373,14 +6388,18 @@ export const App: React.FC = () => {
       return;
     }
     // A DXF without $INSUNITS reads as mm; only warn when the text states its units.
-    const unitsDiffer = kind === 'dxf' && /\$INSUNITS/.test(text.slice(0, 200_000)) && source.settings.units !== doc.settings.units;
+    // Declared units are converted (the history says so); only a DXF whose units are not known still needs a check.
+    const unitPlan = planPasteUnits(payload.units, doc.settings);
+    const unitsDiffer = kind === 'dxf' && /\$INSUNITS/.test(text.slice(0, 200_000)) && source.settings.units !== doc.settings.units
+      && unitPlan.kind !== 'scaled';
     showPasteNotice(
       externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer),
       null,
       false,
     );
     // The objects keep the other program's coordinates, so show where they landed.
-    const win = boundsOfEntities({ ...doc, blocks: { ...payload.blocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
+    const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor).blocks : payload.blocks;
+    const win = boundsOfEntities({ ...doc, blocks: { ...pastedBlocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
     if (win) {
       const fit = fitWindowInCurrentCanvas(boundsToPaddedWindow({ minX: win[0].x, minY: win[0].y, maxX: win[1].x, maxY: win[1].y }, 20));
       handleZoomWindow(fit[0], fit[1]);
