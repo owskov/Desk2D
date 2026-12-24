@@ -1671,8 +1671,8 @@ function textOp(
         );
       }
     } else {
-      // CJK: glyphs from the bundled font are embedded (/F7, Identity-H CIDs + ToUnicode). A character the font
-      // lacks, or every character when the font is not loaded, keeps the referenced Adobe CIDFont
+      // CJK: glyphs from the bundled font are embedded (/F7, Identity-H CIDs + ToUnicode); a character the font
+      // lacks is drawn as its embedded .notdef box. Only when the font is not loaded do the characters keep the referenced Adobe CIDFont
       // (/F4 MS-Gothic Japan1, /F5 STSong-Light GB1, /F6 MalgunGothic Korea1). Each character still advances 1 em.
       const cidFont = run.cjkFont ?? 'F5';
       const paintedCjk = run.visualOverride ?? run.raw;

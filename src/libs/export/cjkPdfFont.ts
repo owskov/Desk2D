@@ -310,6 +310,7 @@ export function buildCjkCffSubset(font: CjkPdfFont, gids: readonly number[], fon
 /** One PDF export's embedded CJK glyphs and the characters that could not be embedded. */
 export interface CjkPdfCollector {
   readonly font: CjkPdfFont | null;
+  /** Glyph id → CID; a character the font lacks is keyed by its negated code point (drawn as .notdef). */
   readonly cidByGid: Map<number, number>;
   readonly gids: number[];
   readonly unicodes: string[];
@@ -338,21 +339,25 @@ export function withCjkPdfCollector<T>(run: (collector: CjkPdfCollector) => T): 
 /** CID for one character in the current export, or null when it has to fall back. */
 export function cjkPdfCid(ch: string, text: string): number | null {
   const col = active;
-  const gid = col?.font ? col.font.glyphFor(ch.codePointAt(0) ?? 0) : 0;
-  if (!col || gid === 0) {
-    if (col) {
-      let set = col.fallback.get(text);
-      if (!set) col.fallback.set(text, (set = new Set()));
-      set.add(ch);
-    }
-    return null;
+  if (!col) return null;
+  const cp = ch.codePointAt(0) ?? 0;
+  const gid = col.font ? col.font.glyphFor(cp) : 0;
+  if (gid === 0) {
+    let set = col.fallback.get(text);
+    if (!set) col.fallback.set(text, (set = new Set()));
+    set.add(ch);
+    // Without the font, the referenced Adobe CIDFont is the only option. With it, a character the font lacks
+    // gets its own CID drawn as the embedded .notdef box: the PDF looks the same on every computer, and
+    // ToUnicode keeps the real character for search and copy.
+    if (!col.font) return null;
   }
-  let cid = col.cidByGid.get(gid);
+  const key = gid === 0 ? -cp : gid;
+  let cid = col.cidByGid.get(key);
   if (cid === undefined) {
     col.gids.push(gid);
     col.unicodes.push(ch);
     cid = col.gids.length;
-    col.cidByGid.set(gid, cid);
+    col.cidByGid.set(key, cid);
   }
   return cid;
 }

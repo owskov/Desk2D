@@ -194,16 +194,28 @@ describe('Embedded CJK font in Vector PDF (pdf-asiatisk-skrift-01)', () => {
     expect(growth).toBeLessThan(3000 + distinct * 400);
   });
 
-  it('falls back and reports characters the font lacks, before export', async () => {
+  it('reports characters the font lacks before export and draws them as an embedded box that keeps the text', async () => {
     const rare = '丂'; // U+4E02: not in GB2312, JIS X 0208 or Big5 level 1
-    expect(getLoadedCjkPdfFont()!.glyphFor(rare.charCodeAt(0))).toBe(0);
-    const doc = textDoc([`图${rare}面`, 'OK 图面']);
+    const font = getLoadedCjkPdfFont()!;
+    expect(font.glyphFor(rare.charCodeAt(0))).toBe(0);
+    const doc = textDoc([`图${rare}面`, 'OK 图面', `${rare}${rare}`]);
     const check = await checkPdfCjkText([doc]);
-    expect(check).toEqual({ ok: false, fontUnavailable: false, texts: [{ text: `图${rare}面`, missing: [rare] }] });
+    expect(check).toEqual({
+      ok: false,
+      fontUnavailable: false,
+      texts: [{ text: `图${rare}面`, missing: [rare] }, { text: `${rare}${rare}`, missing: [rare] }],
+    });
     const pdf = exportDocumentToPdf(doc, doc.layouts[0]);
     const cs = contentStreams(pdf).join('\n');
-    expect(cs).toMatch(/\/F5 [\d.]+ Tf[^<]*<4E02> Tj/); // the referenced font keeps the code
-    expect(embeddedText(pdf)).toBe('图面图面');
+    expect(cs).not.toMatch(/\/F[456] [\d.]+ Tf/); // nothing depends on the reader's own fonts
+    expect(cs).not.toContain('<4E02>');
+    expect(embeddedText(pdf)).toBe(`图${rare}面图面${rare}${rare}`); // search and copy keep the real character
+    // The missing character is one extra glyph: a copy of the font's .notdef box, shared by every occurrence.
+    const objs = pdfObjects(pdf);
+    const fontFile = Array.from(objs.values()).find((o) => o.dict.includes('/CIDFontType0C'))!;
+    const glyphs = cffCharStrings(fontFile.stream!);
+    expect(glyphs).toHaveLength(1 + 3); // .notdef + 图, box for 丂, 面 (in drawing order)
+    expect(Array.from(glyphs[2])).toEqual(Array.from(font.charString(0)));
   });
 
   it('reports CJK ideographs outside the Basic Multilingual Plane as missing', async () => {
