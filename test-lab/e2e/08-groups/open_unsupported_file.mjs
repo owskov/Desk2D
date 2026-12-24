@@ -245,7 +245,26 @@ export default {
         const [l, top, r, b] = view.canvas;
         const out = view.points.filter(([x, y]) => x < l - 1 || x > r + 1 || y < top - 1 || y > b + 1);
         assert(out.length === 0, `The opened drawing must fit the canvas above the card: ${JSON.stringify(view)}`);
-        return `All 5 extreme points of Gusset.dxf inside the canvas (${Math.round(b - top)} px high) with the card shown`;
+        // The same for a drawing that was shown whole on the full canvas before a later open failed.
+        await notice.getByRole('button', { name: ORDER.de[2], exact: true }).click();
+        await notice.waitFor({ state: 'detached', timeout: 3000 });
+        await pick(page.getByTestId('ribbon-open'), [file('Rib.dxf', DXF, 'application/dxf')]);
+        await page.locator('.doc-tab', { hasText: 'Rib.dxf' }).first().waitFor({ timeout: 8000 });
+        await waitRaf(page); await waitRaf(page);
+        await pick(page.getByTestId('ribbon-open'), [file('housing.step', STEP)]);
+        await notice.waitFor({ timeout: 5000 });
+        await waitRaf(page); await waitRaf(page); await waitRaf(page);
+        const again = await page.evaluate(() => {
+          const t = window.__DESK2D_TEST__;
+          const r = document.querySelector('[data-testid="cad-scene-canvas"]').getBoundingClientRect();
+          const vp = document.querySelector('[data-testid="cad-viewport"]').getBoundingClientRect();
+          const at = (x, y) => { const p = t.worldToScreen(x, y, 0); return [vp.x + p.x, vp.y + p.y]; };
+          return { canvas: [r.left, r.top, r.right, r.bottom], points: [at(0, 0), at(100, 0), at(50, 60), at(30, 40), at(70, 40)] };
+        });
+        const [l2, t2, r2, b2] = again.canvas;
+        const out2 = again.points.filter(([x, y]) => x < l2 - 1 || x > r2 + 1 || y < t2 - 1 || y > b2 + 1);
+        assert(out2.length === 0, `A drawing shown whole must stay whole when a later open fails: ${JSON.stringify(again)}`);
+        return `All 5 extreme points of Gusset.dxf and then Rib.dxf inside the canvas (${Math.round(b - top)} px, then ${Math.round(b2 - t2)} px) with the card shown`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

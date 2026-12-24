@@ -1235,7 +1235,8 @@ export const App: React.FC = () => {
   const openProblemsRef = useRef<string[]>([]);
   openProblemsRef.current = [...drawingFailures, ...unsupportedOpens].map(f => f.name);
   const startNewOpenRef = useRef<() => void>(() => {});
-  // The tabs that were open before the latest open began: a drawing that is not among them came from that open.
+  // Tabs whose view is kept when the file card appears: those open before the latest open began, except the drawing
+  // that was shown whole then. A drawing not in the set is fitted again if the card would hide part of it.
   const openBatchTabs = useRef<Set<string> | null>(null);
   const fileCardShown = drawingFailures.length + unsupportedOpens.length > 0;
   const [activeTabIdx, setActiveTabIdx] = useState(0);
@@ -3358,9 +3359,14 @@ export const App: React.FC = () => {
   const handleZoomExtents = useCallback(() => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'extents' }));
   }, []);
-  // The file card takes room under the drawing. A drawing that the same open just fitted to the window would lose
-  // its lower part behind it (User Test bank-f-047-01 R1 F-02), so it is fitted again to the smaller canvas.
-  // Only when it no longer fits; a drawing the user had open before keeps the view the user chose.
+  const drawingFullyVisible = (d: CadDocument) => {
+    const bb = documentBBox(d), visible = getVisibleWorldBBox(d);
+    return !isBBoxValid(bb) || !visible ||
+      (bb.minX >= visible.minX && bb.maxX <= visible.maxX && bb.minY >= visible.minY && bb.maxY <= visible.maxY);
+  };
+  // The file card takes room under the drawing. A drawing shown whole (just opened, or whole before this open) would
+  // lose its lower part behind it (User Test bank-f-047-01 R1 F-02), so it is fitted again to the smaller canvas, once
+  // and only when it no longer fits. A view the user had zoomed into is kept.
   useEffect(() => {
     if (!fileCardShown) return;
     const tabId = currentTab.tabId;
@@ -3368,10 +3374,7 @@ export const App: React.FC = () => {
       const tab = tabsRef.current.find(t => t.tabId === tabId);
       if (!tab || !openBatchTabs.current || openBatchTabs.current.has(tabId) || tab.doc.activeSpace !== 'model') return;
       openBatchTabs.current.add(tabId); // once per drawing, so a view the user changes later is kept
-      const bb = documentBBox(tab.doc), visible = getVisibleWorldBBox(tab.doc);
-      if (isBBoxValid(bb) && visible && (bb.minX < visible.minX || bb.maxX > visible.maxX || bb.minY < visible.minY || bb.maxY > visible.maxY)) {
-        handleZoomExtents();
-      }
+      if (isBBoxValid(documentBBox(tab.doc)) && !drawingFullyVisible(tab.doc)) handleZoomExtents();
     });
     return () => cancelAnimationFrame(frame);
   }, [fileCardShown, currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- when the card appears or the new tab becomes active
@@ -5385,7 +5388,10 @@ export const App: React.FC = () => {
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
+    // Views to keep when the card appears: every open tab, except the active drawing if it was shown whole.
     openBatchTabs.current = new Set(tabsRef.current.map(t => t.tabId));
+    const active = tabsRef.current.find(t => t.tabId === currentTab.tabId);
+    if (active && drawingFullyVisible(active.doc)) openBatchTabs.current.delete(active.tabId);
     const names = openProblemsRef.current;
     if (names.length === 0) return;
     openProblemsRef.current = [];
