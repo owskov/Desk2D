@@ -4853,7 +4853,7 @@ export const App: React.FC = () => {
         'plot',
       );
       appendLogs([
-        `Plotted Vector PDF "${fileName}" (${layout.paperSize} ${layout.orientation}).`,
+        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
       return fileName;
