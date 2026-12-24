@@ -293,6 +293,38 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   return lines.join(' ');
 }
 
+/**
+ * The question asked the first time a drawing is saved as DWG and that loses editable content (objects written as
+ * loose lines, parametric data, other Desk2D data). Null when nothing is lost but DWG's fixed color palette: then
+ * nothing is asked.
+ */
+export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+  title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
+} | null {
+  const lowered = notices.map(loweredParts).find(Boolean) ?? null;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n));
+  if (!lowered && !other) return null;
+  const sentences: string[] = [];
+  if (lowered) {
+    const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
+    sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
+  }
+  if (other) sentences.push(say('dwgAsk.other', lang));
+  return {
+    title: say('dwgAsk.title', lang),
+    message: sentences.join(' '),
+    detail: say('dwgAsk.detail', lang),
+    saveDwg: say('dwgAsk.saveDwg', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
+}
+
+/** Said after a lossy save that the browser could only download: where the file went, and why. */
+export function browserDownloadNote(fileName: string, lang: AppLanguage): string {
+  return say('save.browserDownloads', lang, { file: fileName });
+}
+
 export function interruptedSave(lang: AppLanguage, browser: boolean) {
   const da = lang === 'da';
   const message = da ? 'Filvalget blev afbrudt. Der blev ikke gemt.' : 'File selection was interrupted. Nothing was saved.';

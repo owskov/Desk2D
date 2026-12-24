@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Saving as DWG keeps linear, aligned, angular, radius, diameter and ordinate dimensions as real dimensions. Desk2D, AutoCAD and other CAD programs open them as dimensions you can edit, instead of loose lines and text. Arc length and jogged dimensions, and dimensions with breaks or an inspection frame, still become loose lines in DWG, and the save notice now names them.
+- The first time you save a drawing as DWG with Ctrl+S, Save or Save As, and DWG would turn some of it into loose lines or leave out Desk2D data, Desk2D asks once for that drawing: Save as DWG, or also save a .f2d (recommended). The command line, scripts and automatic saves never stop for the question; they write the warning in the command history.
+- In a browser that can choose where to save, Ctrl+S on a DWG that loses content now opens the file picker and saves a new copy, as on the desktop, instead of downloading it. Where the browser can only download, the notice says that the file is in the browser's downloads folder.
 
 ### Fixed
 

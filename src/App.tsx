@@ -425,7 +425,7 @@ import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/Comma
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
+import { browserDownloadNote, copyWarning, dwgLossQuestion, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { drawingCounts, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -4310,9 +4310,39 @@ export const App: React.FC = () => {
     openModal('saveAs');
   }, [openModal]);
   const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
+  /** Tabs whose user already answered the DWG loss question: it is asked once per drawing. */
+  const askedDwgLoss = useRef(new Set<string>());
+  const saveProjectRef = useRef<((overrideDoc?: CadDocument, keepDirty?: boolean, forceFormat?: DefaultDrawingFormat,
+    target?: DocTabState) => Promise<boolean>) | null>(null);
+  /**
+   * The first interactive save of a drawing as DWG that would lose editable content asks first: save as DWG, also
+   * save a .f2d (recommended), or cancel. Never when only DWG's palette changes colors, and never for the command
+   * line, scripts or host actions (they log the warning instead).
+   */
+  const askDwgLoss = useCallback((tabId: string, notices: readonly string[]) => {
+    if (askedDwgLoss.current.has(tabId)) return Promise.resolve('dwg' as const);
+    const q = dwgLossQuestion(notices, uiLang);
+    if (!q) return Promise.resolve('dwg' as const);
+    return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
+      title: q.title, message: q.message, detail: q.detail,
+      confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
+      secondaryLabel: q.saveDwg, cancelLabel: q.cancel,
+      onConfirm: () => resolve('both'), onSecondary: () => resolve('dwg'), onCancel: () => resolve('cancel'),
+    })).then(choice => {
+      if (choice !== 'cancel') askedDwgLoss.current.add(tabId);
+      return choice;
+    });
+  }, [uiLang]);
+  /** After the DWG save the user asked for: the .f2d copy, once the DWG save has finished. */
+  const saveF2dAfter = useCallback((tabId: string) => {
+    setTimeout(() => {
+      const tab = tabsRef.current.find(t => t.tabId === tabId);
+      if (tab) void saveProjectRef.current?.(undefined, false, 'f2d', tab);
+    }, 0);
+  }, []);
   const handleSaveProject = useCallback(
     async (overrideDoc?: CadDocument, keepDirty = false, forceFormat?: DefaultDrawingFormat,
-      target = currentTab, closing = false): Promise<boolean> => runSave(async () => {
+      target = currentTab, closing = false, interactive = false): Promise<boolean> => runSave(async () => {
       const snapshotBedit = target.beditSession;
       if (closing && (target.beditSession?.dirty || !tabsRef.current.some(t => t.tabId === target.tabId && t.editRevision === target.editRevision))) {
         setFileNotice(trBi("The tab changed. Review it before closing.", "Fanen er ændret. Kontrollér tegningen inden lukning.", uiLang));
@@ -4392,8 +4422,21 @@ export const App: React.FC = () => {
         return false;
       }
 
+      let alsoF2d = false;
+      if (interactive && saveFormat === 'dwg') {
+        const choice = await askDwgLoss(target.tabId, notes);
+        if (choice === 'cancel') {
+          setFileNotice(null);
+          appendLogs([`Save cancelled ("${savedName}").`]);
+          return false;
+        }
+        alsoF2d = choice === 'both';
+      }
       const lossless = !keepDirty && !notes.length && !snapshotBedit?.dirty;
       const origin = { ...target.saveOrigin, copy: !lossless };
+      // A save that loses content is a copy. In a browser with a file picker the user chooses where it goes, as on
+      // the desktop, and the copy never replaces an existing drawing. Scripts and host actions keep the download.
+      if (!lossless && interactive && !getTauriInvoke()) Object.assign(origin, { choose: true, protectExisting: true });
       const direct = lossless && !forceFormat && !overrideDoc && !origin.protectExisting;
       if (direct && origin.destination?.key && origin.destination.name === savedName) {
         if (!await verifyDrawingSave(targetDoc, blobToSave, savedName)) {
@@ -4446,7 +4489,8 @@ export const App: React.FC = () => {
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
       if (warning) {
-        const notice = warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
+        const where = saveRes.via === 'browser' ? browserDownloadNote(confirmedName, uiLang) + ' ' : '';
+        const notice = where + warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
           "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang);
         editableCopy.current = { notice, tabId: target.tabId, formats: saveFormat === 'dwg' ? editableCopyFormats(targetDoc, notes) : [] };
         setFileNotice(notice);
@@ -4455,10 +4499,12 @@ export const App: React.FC = () => {
       else if (settled && direct && origin.destination?.key) {
         setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
       }
+      if (alsoF2d) saveF2dAfter(target.tabId);
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, askDwgLoss, saveF2dAfter],
   );
+  saveProjectRef.current = handleSaveProject;
 
   const askHiddenDwgExport = useCallback(
     (items: ReadonlyArray<HiddenDwgItem>, kind: 'dwg' | 'etransmit' = 'dwg') =>
@@ -4778,7 +4824,7 @@ export const App: React.FC = () => {
 
   const handleSaveTabByIndex = useCallback((index: number) => {
     const tab = tabsRef.current[index];
-    if (tab) void handleSaveProject(undefined, false, undefined, tab);
+    if (tab) void handleSaveProject(undefined, false, undefined, tab, false, true);
   }, [handleSaveProject]);
 
   const [saveAsBusy, setSaveAsBusy] = useState(false);
@@ -4872,6 +4918,13 @@ export const App: React.FC = () => {
         appendLogs([msg]);
         return;
       }
+      // Asked before the file is written. Cancel keeps this dialog open with the user's choices.
+      let alsoF2d = false;
+      if (format === 'dwg' && !copy2018) {
+        const choice = await askDwgLoss(savedTabId, serialized.notices);
+        if (choice === 'cancel') return;
+        alsoF2d = choice === 'both';
+      }
       // The desktop Save dialog (or the download) takes over: close this dialog so the user can keep working
       // while the file is written. A later failure shows as a notice.
       if (isOwnDialogOpen()) {
@@ -4950,11 +5003,12 @@ export const App: React.FC = () => {
           ...[...serialized.notices, ...(serialized.info ?? [])].map(n => saveDetail(n, uiLang)),
           ...(warning ? [copyWarning(copy, uiLang, { log: true })] : []),
         ]);
+        if (alsoF2d) saveF2dAfter(savedTabId);
       } catch (err) {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -9146,7 +9200,7 @@ export const App: React.FC = () => {
           } else if (e.shiftKey) {
             handleOpenSaveAs();
           } else {
-            handleSaveProject();
+            handleSaveProject(undefined, false, undefined, undefined, false, true);
           }
           return;
         }
@@ -9390,7 +9444,7 @@ export const App: React.FC = () => {
         cancelLabel: trBi("Cancel", "Annullér", uiLang),
         onSecondary: !targetTab?.beditSession
           ? () => {
-              void handleSaveProject(undefined, false, undefined, targetTab, true).then((saved) => {
+              void handleSaveProject(undefined, false, undefined, targetTab, true, true).then((saved) => {
                 const latest = tabsRef.current;
                 if (saved && canCloseSavedTabs(latest, [targetTab])) executeCloseTab(latest.findIndex(t => t.tabId === targetTab.tabId));
                 else appendLogs(['CLOSE cancelled (drawing was not saved).']);
@@ -9957,7 +10011,7 @@ export const App: React.FC = () => {
           addNewTab(which === 'floorplan' ? createFloorPlanSample() : createMechanicalFlangeSample());
         }}
         onOpenFile={() => fileInputRef.current?.click()}
-        onSaveProject={() => handleSaveProject()}
+        onSaveProject={() => handleSaveProject(undefined, false, undefined, undefined, false, true)}
         onOpenSaveAs={() => handleOpenSaveAs(safeIdx)}
         onSaveAll={() => {
           handleSaveAll();

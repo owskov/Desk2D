@@ -4,7 +4,7 @@ import { loadAppLanguage, SUPPORTED_APP_LANGUAGES } from '@core/i18n';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
-import { copyWarning, hasLoweredObjects, loweredNote, saveDetail } from './saveNotice';
+import { browserDownloadNote, copyWarning, dwgLossQuestion, hasLoweredObjects, loweredNote, paletteNote, saveDetail } from './saveNotice';
 import { editableCopyFormats, serializeDrawingDwg } from './drawingDwg';
 
 /**
@@ -156,5 +156,43 @@ describe('the way on after a lowered DWG save', () => {
     doc.entities = [{ ...makeBaseProps(doc), type: 'line', id: 'one', p1: { x: 0, y: 0 }, p2: { x: 25, y: 15 } }];
     const { notices } = serializeDrawingDwg(doc);
     expect(editableCopyFormats(doc, notices)).toEqual([]);
+  });
+
+  it('asks before a DWG save that loses editable content, naming what is lost, in every language', () => {
+    const doc = drawing(base => [
+      { ...base, id: 'brk', type: 'dimension', dimType: 'linear', linearDir: 'horizontal', p1: { x: 0, y: 0 }, p2: { x: 50, y: 0 },
+        textPos: { x: 25, y: -10 }, breaks: [{ x: 10, y: -10 }] },
+    ] as CadEntity[]);
+    const { notices } = serializeDrawingDwg(doc);
+    const en = dwgLossQuestion(notices, 'en')!;
+    expect(en.title).toBe('Save as DWG?');
+    expect(en.message).toBe('1 arc length dimension and 1 dimension with breaks become loose lines in the DWG file and can no longer be edited there.');
+    expect([en.saveDwg, en.alsoF2d, en.cancel]).toEqual(['Save as DWG', 'Also save a .f2d (recommended)', 'Cancel']);
+    const da = dwgLossQuestion(notices, 'da')!;
+    expect([da.saveDwg, da.alsoF2d]).toEqual(['Gem som DWG', 'Gem også en .f2d (anbefalet)']);
+    expect(da.message).toContain('1 buelængdemål og 1 mål med brud bliver til løse streger');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const q = dwgLossQuestion(notices, lang)!;
+      for (const text of Object.values(q)) expect(text, lang).not.toMatch(/dwgAsk\.|dwgLowered\.|\{/);
+      if (lang !== 'en') expect(q.alsoF2d, lang).not.toBe(en.alsoF2d);
+    }
+  });
+
+  it('asks about other Desk2D data too, and never when only colors change or nothing is lost', () => {
+    const doc = createBlankDocument();
+    doc.entities = [{ ...makeBaseProps(doc), type: 'line', id: 'one', p1: { x: 0, y: 0 }, p2: { x: 25, y: 15 } }];
+    expect(dwgLossQuestion(serializeDrawingDwg(doc).notices, 'en')).toBeNull();
+    expect(dwgLossQuestion([paletteNote([{ name: 'A', from: '#123457', to: 160 }], [])], 'en')).toBeNull();
+    expect(dwgLossQuestion(['Parametric data omitted'], 'en')?.message).toBe('Some Desk2D data, such as parameters, is not kept in the DWG file.');
+    // Ordinary dimensions stay dimensions: nothing to ask.
+    const dims = createBlankDocument();
+    dims.entities = [{ ...makeBaseProps(dims), type: 'dimension', id: 'lin', dimType: 'linear', linearDir: 'horizontal',
+      p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 }, textPos: { x: 50, y: -15 } }] as CadEntity[];
+    expect(dwgLossQuestion(serializeDrawingDwg(dims).notices, 'en')).toBeNull();
+  });
+
+  it('says where a browser download went, and why', () => {
+    expect(browserDownloadNote('Plate.dwg', 'en')).toBe('“Plate.dwg” is in your browser’s downloads folder. This browser cannot choose where to save a file.');
+    expect(browserDownloadNote('Plate.dwg', 'da')).toContain('“Plate.dwg” ligger i browserens mappe til overførsler.');
   });
 });
