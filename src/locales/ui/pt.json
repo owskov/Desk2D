@@ -5682,5 +5682,6 @@
   "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "Com o separador decimal, {v0} não é usado. Para um ponto, escreva {v1} com ponto e vírgula entre x e y. @ e < também funcionam, p. ex. @10,5<45.",
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ainda não escolhido. O Desk2D pergunta na primeira vez que você escreve um número como 12,5 onde se espera um só número.",
   "{v0} was read as the number {v1}.": "{v0} foi lido como o número {v1}.",
-  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} foi lido como o ponto {v1}. Escreva {v2} para o número."
+  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} foi lido como o ponto {v1}. Escreva {v2} para o número.",
+  "{v0} was read as the point {v1}.": "{v0} foi lido como o ponto {v1}."
 }

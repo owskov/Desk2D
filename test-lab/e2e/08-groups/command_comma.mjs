@@ -1,8 +1,9 @@
 // "Comma on the command line" (#252). The first time 12,5 is typed where Desk2D waits for one number, a dialog asks
 // whether it is the point x=12, y=5 or the number 12.5. Esc goes back to the line with the text kept, the choice is
 // remembered and can be changed in Settings. Where a point is expected (LINE next point) nothing is asked. With the
-// decimal mark 12,5 is a number, points are typed 10,5;20, @ and < keep working and 12,5,3 / @10,5 are refused with a
-// hint. Pasted text and LISP keep x,y. The field at the cursor (DYN) gives the same result as the command line.
+// decimal mark 12,5 is a number, points are typed 10,5;20 and @ and < keep working; 12,5,3 / 1.5,2.5 / @10,5 are the
+// point where a point is asked and refused with a hint where one number is asked. A single pasted value is read like
+// typed text; LISP keeps x,y. The field at the cursor (DYN) gives the same result as the command line.
 import fs from 'node:fs';
 import path from 'node:path';
 import { RUNS_DIR } from '../../harness/runner.mjs';
@@ -121,7 +122,7 @@ export default {
         return 'Radius 12.5, choice saved, history line shown';
       });
 
-      await recordStep('Decimal mark', 'LINE with 10,5;20, @10,5;-2, @10,5<90, 12,5,3 and @10,5', 'Points with ; and <; comma lists refused', async () => {
+      await recordStep('Decimal mark', 'LINE with 10,5;20, @10,5;-2, @10,5<90, 12,5,3, @10,5 and 1.5,2.5', 'Points with ; and <; coordinate-only values are points', async () => {
         await fresh();
         const ph = await (async () => { await submitCli(page, 'LINE'); return cli.getAttribute('placeholder'); })();
         assert(/10,5;20/.test(ph ?? ''), `Prompt must show the point notation 10,5;20, got "${ph}"`);
@@ -129,21 +130,20 @@ export default {
         await typeCli('10,5;20');
         await typeCli('@10,5;-2');
         await typeCli('@10,5<90');
-        for (const bad of ['12,5,3', '@10,5']) {
-          await typeCli(bad);
+        // Only a coordinate makes sense for these at a point step: they are that point, and the history says so.
+        for (const only of ['12,5,3', '@10,5', '1.5,2.5']) {
+          await typeCli(only);
           assert(!(await dialog.isVisible()), 'No dialog once a choice is made');
-          assert((await cli.inputValue()) === bad, `Refused ${bad} must stay on the line, got "${await cli.inputValue()}"`);
-          assert(await logsHave(new RegExp(`${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not used\\. For a point, type ${bad === '@10,5' ? '@10;5' : '10,5;20'} with a semicolon`)), `A hint must explain how to write a point after ${bad}`);
-          await cli.fill('');
+          assert(await logsHave(new RegExp(`^${only.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} was read as the point \\(`)), `History must say ${only} was read as a point`);
         }
         await submitCli(page, '');
         const ends = (await lines()).map((l) => [l.p2.x, l.p2.y]);
-        const want = [[10.5, 20], [21, 18], [21, 28.5]];
-        assert(ends.length === 3 && want.every((w, i) => near(ends[i][0], w[0]) && near(ends[i][1], w[1])), `Segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
-        return '10,5;20 / @10,5;-2 / @10,5<90 drawn; 12,5,3 and @10,5 refused with a hint and kept on the line';
+        const want = [[10.5, 20], [21, 18], [21, 28.5], [12, 5], [22, 10], [1.5, 2.5]];
+        assert(ends.length === want.length && want.every((w, i) => near(ends[i][0], w[0]) && near(ends[i][1], w[1])), `Segments must end at ${JSON.stringify(want)}, got ${JSON.stringify(ends)}`);
+        return '10,5;20 / @10,5;-2 / @10,5<90 drawn; 12,5,3, @10,5 and 1.5,2.5 drawn as points with a history line';
       });
 
-      await recordStep('Decimal mark', 'CIRCLE center 100,100, then radius 1,250 and ,5', 'Center kept with a hint; read as 1.25 and 0.5', async () => {
+      await recordStep('Decimal mark', 'CIRCLE center 100,100, radius 12,5,3 / @10,5, then 1,250 and ,5', 'Kept with a hint; read as 1.25 and 0.5', async () => {
         await fresh();
         await submitCli(page, 'CIRCLE');
         await typeCli('100,100');
@@ -152,6 +152,13 @@ export default {
         assert((await summary()).activeCommand?.name === 'CIRCLE', 'CIRCLE must still wait for the center');
         await cli.fill('');
         await typeCli('100;100');
+        for (const bad of ['12,5,3', '@10,5']) {
+          await typeCli(bad);
+          assert((await cli.inputValue()) === bad, `Refused ${bad} must stay on the line, got "${await cli.inputValue()}"`);
+          assert(await logsHave(new RegExp(`${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not used\\. For a point, type ${bad === '@10,5' ? '@10;5' : '10,5;20'} with a semicolon`)), `A hint must explain how to write a point after ${bad}`);
+          await cli.fill('');
+        }
+        assert((await circles()).length === 0, 'Nothing is drawn from a refused value');
         await typeCli('1,250');
         const c = (await circles())[0];
         assert(c && near(c.radius, 1.25), `1,250 must give radius 1.25, got ${c?.radius}`);
@@ -162,7 +169,7 @@ export default {
         return '1,250 → 1.25 (shown in history), ,5 → 0.5';
       });
 
-      await recordStep('Pasted text and LISP', 'Ctrl+V 12,5 at CIRCLE radius; (command "CIRCLE" "100,100" "12,5")', 'Always x,y, never a dialog', async () => {
+      await recordStep('Pasted text and LISP', 'Ctrl+V 12,5 at CIRCLE radius; (command "CIRCLE" "100,100" "12,5")', 'A pasted value uses the choice; LISP is always x,y', async () => {
         await fresh();
         await circleAt100();
         await page.evaluate(() => navigator.clipboard.writeText('12,5'));
@@ -170,10 +177,10 @@ export default {
         await page.keyboard.press('Control+v');
         await page.keyboard.press('Enter');
         await waitRaf(page);
-        assert(!(await dialog.isVisible()), 'Pasted text never asks');
-        assert(near((await circles())[0]?.radius, POINT_RADIUS), `Pasted 12,5 must be the point (12,5), got radius ${(await circles())[0]?.radius}`);
-        assert(await logsHave(/12,5 was read as the point \(12, 5\)\. Type 12\.5 for the number/), 'History must say the pasted 12,5 was read as a point');
-        // Emptied and typed again: it is the person's own text, read with the decimal mark.
+        assert(!(await dialog.isVisible()), 'No dialog once a choice is made');
+        assert(near((await circles())[0]?.radius, 12.5), `A pasted single 12,5 is read like typed text: 12.5, got radius ${(await circles())[0]?.radius}`);
+        assert(await logsHave(/12,5 was read as the number 12\.5/), 'History must say the pasted 12,5 was read as 12.5');
+        // Pasted, emptied and typed again: still the person's own text, read with the decimal mark.
         await circleAt100();
         await cli.click();
         await page.keyboard.press('Control+v');
@@ -186,7 +193,7 @@ export default {
         await typeCli('(command "CIRCLE" "100,100" "12,5")');
         const r = (await circles())[2]?.radius;
         assert(near(r, POINT_RADIUS), `LISP must read 12,5 as a point, got radius ${r}`);
-        return 'Paste and LISP gave the point reading with the decimal mark chosen';
+        return 'A pasted 12,5 gave 12.5 like typed text; LISP gave the point reading with the decimal mark chosen';
       });
 
       await recordStep('Field at the cursor', 'CIRCLE center click > type 12,5 in DYN', 'Same result as the command line', async () => {
@@ -238,11 +245,22 @@ export default {
         return 'Settings switched to x,y; 12,5 gave the point with a history note in both the command line and DYN; 12.5 gave 12.5';
       });
 
-      await recordStep('Settings, nothing chosen yet', 'Fresh profile > Settings > pick Separates x and y > Save', 'Not chosen yet is shown; picking saves', async () => {
+      await recordStep('Settings, nothing chosen yet', 'Fresh profile > paste 12,5 at a radius > Esc > Settings > pick Separates x and y > Save', 'A pasted value asks like typed; not chosen yet is shown; picking saves', async () => {
         await page.evaluate(() => localStorage.removeItem('desk2d_command_comma_v1'));
         await reloadPage();
         await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 30000 });
         await ctx.startBlankViaRibbon(page);
+        await circleAt100();
+        await page.evaluate(() => navigator.clipboard.writeText('12,5\n'));
+        await cli.click();
+        await page.keyboard.press('Control+v');
+        await page.keyboard.press('Enter');
+        await dialog.waitFor({ state: 'visible', timeout: 3000 });
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden', timeout: 3000 });
+        assert((await cli.inputValue()) === '12,5', `Esc after a pasted value must keep 12,5, got "${await cli.inputValue()}"`);
+        await cli.fill('');
+        await page.keyboard.press('Escape');
         await openSettings();
         assert(!(await page.getByTestId('settings-command-comma-separator').isChecked()) && !(await page.getByTestId('settings-command-comma-decimal').isChecked()), 'Nothing chosen: no option is shown as chosen');
         assert(await page.getByTestId('settings-command-comma-unset').isVisible(), 'Settings must say nothing is chosen yet');

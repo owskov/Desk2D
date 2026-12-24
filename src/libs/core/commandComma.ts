@@ -68,10 +68,11 @@ export function promptExpectsNumber(prompt: string | undefined | null): boolean 
 
 export type CommaDecision =
   /** Send the text to the command as usual. */
-  | { kind: 'submit'; mode: TypedCommaMode }
+  | { kind: 'submit'; mode: TypedCommaMode; asPoint?: true }
   /** Ask once: point or number? */
   | { kind: 'ask' }
-  /** Decimal comma choice, but the text could only be a point with commas (12,5,3 or @10,5): explain, do not guess. */
+  /** Decimal comma choice, the text could only be a point with commas (12,5,3 or @10,5) and one number is asked:
+   *  explain, do not guess. (Where a point is asked it is read as that point: `submit` with `asPoint`.) */
   | { kind: 'refuse' };
 
 /**
@@ -88,11 +89,24 @@ export function decideTypedComma(
   if (mode === 'decimal') {
     // A comma number the step cannot use (100,100 at "Specify center point") is most likely a point typed out of habit:
     // keep the text and show how to type a point instead of turning it into "Invalid input".
-    const refused = readings.some((r) => r.as === 'rejected') || (commandRefused && readings.some((r) => r.as === 'number'));
-    return refused ? { kind: 'refuse' } : { kind: 'submit', mode };
+    if (readings.some((r) => r.as === 'rejected')) {
+      // 12,5,0 / 1.5,2.5 / @10,5 can only be a coordinate: where a point is asked, it is that point (#172 svar).
+      return expectsNumber ? { kind: 'refuse' } : { kind: 'submit', mode: 'separator', asPoint: true };
+    }
+    return commandRefused && readings.some((r) => r.as === 'number') ? { kind: 'refuse' } : { kind: 'submit', mode };
   }
   if (saved === null && expectsNumber && readings.some((r) => r.as === 'point' && r.ambiguous)) return { kind: 'ask' };
   return { kind: 'submit', mode };
+}
+
+/**
+ * Pasted text that is one value (12,5 or @10,5<45, also with a line break at the end as from a spreadsheet cell) is
+ * read like typed text, with the person's choice. Pasted text with several values or lines is a command list and
+ * always reads a comma as x,y, without a question (#172 svar).
+ */
+export function isSinglePastedValue(text: string): boolean {
+  const t = text.trim();
+  return t.length > 0 && !/\s/.test(t);
 }
 
 /** Plain point text for the history: "(12, 5)". */

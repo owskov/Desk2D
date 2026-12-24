@@ -3,6 +3,7 @@ import { isAmbiguousCommaNumber, parseCadInput, withTypedCommaMode } from './coo
 import {
   COMMAND_COMMA_STORAGE_KEY,
   decideTypedComma,
+  isSinglePastedValue,
   promptExpectsNumber,
   readCommandCommaMode,
   writeCommandCommaMode,
@@ -115,12 +116,33 @@ describe('comma on the command line (#252)', () => {
     expect(decideTypedComma([{ raw: '12,5,3', as: 'point', point: { x: 12, y: 5 }, ambiguous: false }], null, true))
       .toEqual({ kind: 'submit', mode: 'separator' });
     expect(decideTypedComma([{ raw: '12,5', as: 'number', value: 12.5 }], 'decimal', true)).toEqual({ kind: 'submit', mode: 'decimal' });
-    expect(decideTypedComma([{ raw: '@10,5', as: 'rejected' }], 'decimal', false)).toEqual({ kind: 'refuse' });
+    // A value that can only be a coordinate (12,5,0 / 1.5,2.5 / @10,5) is the point where a point is asked (#172 svar),
+    // and refused with a hint where one number is asked.
+    for (const raw of ['@10,5', '12,5,0', '1.5,2.5']) {
+      expect(decideTypedComma([{ raw, as: 'rejected' }], 'decimal', false)).toEqual({ kind: 'submit', mode: 'separator', asPoint: true });
+      expect(decideTypedComma([{ raw, as: 'rejected' }], 'decimal', true)).toEqual({ kind: 'refuse' });
+    }
     // 100,100 at "Specify center point": the number 100.1 is refused by the step, so the text is kept with a hint.
     expect(decideTypedComma([{ raw: '100,100', as: 'number', value: 100.1 }], 'decimal', false, true)).toEqual({ kind: 'refuse' });
     expect(decideTypedComma([{ raw: '100,100', as: 'point', point: { x: 100, y: 100 }, ambiguous: true }], 'separator', false, true))
       .toEqual({ kind: 'submit', mode: 'separator' });
     expect(decideTypedComma([], null, true)).toEqual({ kind: 'submit', mode: 'separator' });
+  });
+
+  it('only coordinates are refused as numbers in decimal mode: 12,5,0 and 1.5,2.5 are never a number', () => {
+    for (const raw of ['12,5,0', '1.5,2.5', '@10,5', '12,5,3']) {
+      const { result, readings } = withTypedCommaMode('decimal', () => parseCadInput(raw, base));
+      expect([raw, result.kind, readings[0]?.as]).toEqual([raw, 'keyword', 'rejected']);
+    }
+    for (const raw of ['12,5,0', '1.5,2.5', '@10,5']) {
+      const { result } = withTypedCommaMode('separator', () => parseCadInput(raw, base));
+      expect([raw, result.kind]).toEqual([raw, 'point']);
+    }
+  });
+
+  it('a pasted single value is read like typed text; pasted lists keep x,y (#172 svar)', () => {
+    for (const t of ['12,5', '12,5\n', '12,5\r\n', ' \t12,5 ', '@10,5<45', '100,50\n']) expect([t, isSinglePastedValue(t)]).toEqual([t, true]);
+    for (const t of ['LINE 0,0 10,10', '0,0\n10,10', '12,5 3', '', '   \n']) expect([t, isSinglePastedValue(t)]).toEqual([t, false]);
   });
 
   it('remembers the choice on this device', () => {

@@ -5728,5 +5728,6 @@
   "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "使用小数点时，不会使用 {v0}。点请输入为 {v1}（x 和 y 之间用分号）。@ 和 < 同样可用，例如 @10,5<45。",
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "尚未选择。当您第一次在需要一个数字的位置输入 12,5 这样的数字时，Desk2D 会询问。",
   "{v0} was read as the number {v1}.": "{v0} 已读作数 {v1}。",
-  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。"
+  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。",
+  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。"
 }

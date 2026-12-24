@@ -169,6 +169,7 @@ import {
   COMMAND_COMMA_STORAGE_KEY,
   DECIMAL_POINT_EXAMPLE,
   decideTypedComma,
+  isSinglePastedValue,
   formatCommaPoint,
   promptExpectsNumber,
   readCommandCommaMode,
@@ -7381,18 +7382,18 @@ export const App: React.FC = () => {
       }
       const mode: TypedCommaMode = saved ?? 'separator';
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
-      let dry: CommaReading[] = [];
-      let dryRefused = false;
-      try {
-        const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-        const run = withTypedCommaMode(mode, () => handleCommandInput(
-          activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
-        ));
-        dry = run.readings;
-        dryRefused = (run.result.logs ?? []).some((l) => l.startsWith('Invalid input'));
-      } catch {
-        dry = [];
-      }
+      const dryRun = (m: TypedCommaMode) => {
+        try {
+          const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
+          const run = withTypedCommaMode(m, () => handleCommandInput(
+            activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
+          ));
+          return { readings: run.readings, refused: (run.result.logs ?? []).some((l) => l.startsWith('Invalid input')) };
+        } catch {
+          return { readings: [] as CommaReading[], refused: false };
+        }
+      };
+      const { readings: dry, refused: dryRefused } = dryRun(mode);
       const expectsNumber = promptExpectsNumber(activeCommand.prompt);
       const decision = decideTypedComma(dry, saved, expectsNumber, dryRefused);
       if (decision.kind === 'ask') {
@@ -7406,6 +7407,13 @@ export const App: React.FC = () => {
         cliActions.current?.restore(typed);
         return;
       }
+      if (decision.asPoint) {
+        // 12,5,0 / 1.5,2.5 / @10,5 where a point is asked: only a coordinate makes sense, so it is that point.
+        const points = dryRun('separator').readings.filter((r): r is Extract<CommaReading, { as: 'point' }> => r.as === 'point');
+        if (points.length) appendLogs(points.map((r) => trFmt('{v0} was read as the point {v1}.', { v0: r.raw, v1: formatCommaPoint(r.point) }, uiLang)));
+        withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
+        return;
+      }
       // Say how the comma was read before the command answers (the dry run read it the same way).
       noteCommaReadings(dry, expectsNumber || fromCursorField);
       withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
@@ -7414,8 +7422,9 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
-      if (!origin?.pasted) { submitTypedInput(rawInput, inputMeta, false); return; }
-      // Pasted text is always read as x,y, whatever the choice (#252), but the history says so where one number was asked.
+      // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
+      if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
+      // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
       const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!) && promptExpectsNumber(activeCommand!.prompt);
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
