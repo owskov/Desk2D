@@ -12,6 +12,7 @@ import {
   add,
   angleBetweenPoints,
   arcSweepCCW,
+  closestPointOnSegment,
   dist,
   dot,
   eqPt,
@@ -25,6 +26,8 @@ import {
 import {
   arcLength,
   arcToBulge,
+  bulgeToArc,
+  closestPointOnArc,
   pointInPolygon,
   polygonArea,
   polygonSignedArea,
@@ -341,6 +344,144 @@ export function refilletPolylineVertices(
     for (const [i] of misfits) corners.delete(i);
   }
   return { vertices: filletPolylineVertices(vertices, closed, radius), replaced: 0 };
+}
+
+// ---------- ONE POLYLINE CORNER (FILLET / CHAMFER by two picked edges) ----------
+
+const isArcVertex = (v: PolylineVertex | undefined) => Math.abs(v?.bulge ?? 0) > 1e-9;
+
+/** Index of the polyline segment nearest to `p` (segment k runs from vertex k to vertex k + 1), or -1. */
+export function nearestPolylineSegment(vertices: readonly PolylineVertex[], closed: boolean, p: Point2D): number {
+  const n = vertices.length;
+  const count = closed ? n : n - 1;
+  let best = -1;
+  let bestDist = Infinity;
+  for (let k = 0; k < count; k++) {
+    const a = vertices[k];
+    const b = vertices[(k + 1) % n];
+    const arc = isArcVertex(a) ? bulgeToArc(a, b, a.bulge!) : null;
+    const d = arc ? closestPointOnArc(p, arc).dist : closestPointOnSegment(p, a, b).dist;
+    if (d < bestDist) {
+      bestDist = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/** Why one corner of a polyline cannot be rounded or chamfered. */
+export type PolylineCornerRefusal = 'arc-edge' | 'not-corner' | 'too-large' | 'already-sharp';
+
+interface PolylineCorner {
+  /** The vertices with that corner sharp (an old fillet arc between the two edges made sharp again). */
+  sharp: PolylineVertex[];
+  /** Index of the corner vertex in `sharp`. */
+  corner: number;
+  /** The corner had a fillet arc. */
+  rounded: boolean;
+  /** Edge `a` (the first pick) runs into the corner; otherwise it leaves it. */
+  aIncoming: boolean;
+}
+
+/**
+ * The corner between two picked straight edges `a` and `b` of one polyline: they meet at a vertex, or one tangent
+ * corner fillet arc lies between them (an already rounded corner, see sharpenPolylineFilletVertices).
+ */
+function polylineCornerBetween(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  a: number,
+  b: number,
+): PolylineCorner | PolylineCornerRefusal {
+  const n = vertices.length;
+  const count = closed ? n : n - 1;
+  if (n < 3 || a < 0 || b < 0 || a >= count || b >= count) return 'not-corner';
+  if (isArcVertex(vertices[a]) || isArcVertex(vertices[b])) return 'arc-edge';
+  const after = (k: number, step: number) => (closed ? (k + step) % n : k + step);
+  if (a !== b && after(a, 1) === b) return { sharp: vertices.map((v) => ({ ...v })), corner: b, rounded: false, aIncoming: true };
+  if (a !== b && after(b, 1) === a) return { sharp: vertices.map((v) => ({ ...v })), corner: a, rounded: false, aIncoming: false };
+  const fillets = findPolylineFilletCorners(vertices, closed);
+  for (const [arc, aIncoming] of [[after(a, 1), true], [after(b, 1), false]] as const) {
+    const from = aIncoming ? a : b;
+    const to = aIncoming ? b : a;
+    const point = fillets.get(arc);
+    if (!point || after(from, 2) !== to) continue;
+    const res = sharpenPolylineCorners(vertices, new Map([[arc, point]]));
+    return { sharp: res.vertices, corner: res.cornerIndex.get(arc)!, rounded: true, aIncoming };
+  }
+  return 'not-corner';
+}
+
+/** The two neighbours of a corner vertex and the lengths of the straight edges to them. */
+function cornerSides(sharp: readonly PolylineVertex[], k: number) {
+  const m = sharp.length;
+  const prev = sharp[(k - 1 + m) % m];
+  const curr = sharp[k];
+  const next = sharp[(k + 1) % m];
+  const u = norm(sub(curr, prev));
+  const v = norm(sub(next, curr));
+  // The two edges continue in a straight line: there is no corner.
+  const straight = Math.abs(u.x * v.y - u.y * v.x) < 1e-9;
+  return { prev, curr, next, lenIn: dist(prev, curr), lenOut: dist(curr, next), straight };
+}
+
+/**
+ * FILLET by two picked edges of the same polyline: rounds only the corner between them with `radius`. An old
+ * rounding of that corner is replaced, and radius 0 makes it sharp again. Edge `a` is the first pick.
+ */
+export function filletPolylineCorner(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  a: number,
+  b: number,
+  radius: number,
+): { vertices: PolylineVertex[]; rounded: boolean } | PolylineCornerRefusal {
+  const found = polylineCornerBetween(vertices, closed, a, b);
+  if (typeof found === 'string') return found;
+  const { sharp, corner, rounded } = found;
+  if (radius <= 1e-9) return rounded ? { vertices: sharp, rounded } : 'already-sharp';
+  const { prev, curr, next, lenIn, lenOut, straight } = cornerSides(sharp, corner);
+  if (straight) return 'not-corner';
+  const res = computeFilletLines({ p1: prev, p2: curr }, { p1: curr, p2: next }, radius, prev, next);
+  if (!res?.arc) return 'too-large';
+  const t1 = res.seg1.p2;
+  const t2 = res.seg2.p2;
+  // One corner may use its whole sides, but must leave a straight piece on each (never past the next vertex).
+  if (dist(curr, t1) > lenIn - 1e-6 || dist(curr, t2) > lenOut - 1e-6) return 'too-large';
+  const a1 = normalizeAngle(angleBetweenPoints(res.arc.center, t1));
+  const a2 = normalizeAngle(angleBetweenPoints(res.arc.center, t2));
+  const bulge = arcToBulge(a1, a2, arcSweepCCW(a1, a2) > Math.PI);
+  const out = sharp.slice(0, corner);
+  out.push({ x: t1.x, y: t1.y, bulge }, { x: t2.x, y: t2.y, bulge: 0 }, ...sharp.slice(corner + 1));
+  return { vertices: out, rounded };
+}
+
+/**
+ * CHAMFER by two picked edges of the same polyline: cuts only the corner between them, `d1` along the first
+ * picked edge `a` and `d2` along `b`. An old rounding of that corner is replaced by the chamfer.
+ */
+export function chamferPolylineCorner(
+  vertices: readonly PolylineVertex[],
+  closed: boolean,
+  a: number,
+  b: number,
+  d1: number,
+  d2: number,
+): { vertices: PolylineVertex[] } | PolylineCornerRefusal {
+  const found = polylineCornerBetween(vertices, closed, a, b);
+  if (typeof found === 'string') return found;
+  const { sharp, corner, rounded, aIncoming } = found;
+  const dIn = aIncoming ? d1 : d2;
+  const dOut = aIncoming ? d2 : d1;
+  if (dIn <= 1e-9 && dOut <= 1e-9) return rounded ? { vertices: sharp } : 'already-sharp';
+  const { prev, curr, next, lenIn, lenOut, straight } = cornerSides(sharp, corner);
+  if (straight) return 'not-corner';
+  if (dIn <= 1e-9 || dOut <= 1e-9 || dIn > lenIn - 1e-6 || dOut > lenOut - 1e-6) return 'too-large';
+  const c1 = add(curr, scale(norm(sub(prev, curr)), dIn));
+  const c2 = add(curr, scale(norm(sub(next, curr)), dOut));
+  const out = sharp.slice(0, corner);
+  out.push({ x: c1.x, y: c1.y, bulge: 0 }, { x: c2.x, y: c2.y, bulge: 0 }, ...sharp.slice(corner + 1));
+  return { vertices: out };
 }
 
 // ---------- MULTILINE (MLINE) PARALLEL WALL GEOMETRY ----------

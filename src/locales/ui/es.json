@@ -8290,5 +8290,17 @@
   "option::Opening width…": "Ancho de hueco…",
   "option::Use outline area": "Usar área del contorno",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Este punto está dentro de un muro o un pilar (demasiado estrecho o pequeño para una estancia) — haga clic dentro de la estancia.",
-  "roomname::Room": "Estancia"
+  "roomname::Room": "Estancia",
+  "FILLET: Pick a straight edge of the polyline.": "FILLET: Elija un lado recto de la polilínea.",
+  "FILLET: Pick a second edge of the same polyline.": "FILLET: Elija un segundo lado de la misma polilínea.",
+  "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Elija un lado que se una al primero en una esquina.",
+  "FILLET: First pick cleared. Press Esc again to leave FILLET.": "FILLET: Primera selección anulada. Pulse Esc otra vez para salir de FILLET.",
+  "FILLET: Cannot apply radius {radius} — it is too large for these edges.": "FILLET: No se puede aplicar el radio {radius}: es demasiado grande para estos lados.",
+  "CHAMFER: Pick a straight edge of the polyline.": "CHAMFER: Elija un lado recto de la polilínea.",
+  "CHAMFER: Pick a second edge of the same polyline.": "CHAMFER: Elija un segundo lado de la misma polilínea.",
+  "CHAMFER: Pick an edge that meets the first one at a corner.": "CHAMFER: Elija un lado que se una al primero en una esquina.",
+  "CHAMFER: The corner is already sharp — nothing changed.": "CHAMFER: La esquina ya es viva — no se ha cambiado nada.",
+  "CHAMFER: First pick cleared. Press Esc again to leave CHAMFER.": "CHAMFER: Primera selección anulada. Pulse Esc otra vez para salir de CHAMFER.",
+  "prompt.fillet.secondEdge": "(R={v0}) Seleccione el segundo lado de la misma polilínea:",
+  "prompt.chamfer.secondEdge": "(D{v0}={v1}, D{v2}={v3}) Seleccione el segundo lado de la misma polilínea:"
 }

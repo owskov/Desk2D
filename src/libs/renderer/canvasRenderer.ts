@@ -166,6 +166,8 @@ export interface StretchCommandOverlay {
   liveEntityIds?: ReadonlySet<string>;
   /** World coordinates of stretchable vertices/anchors caught inside the stretch window(s). */
   vertices?: readonly Point2D[];
+  /** Shapes that are not in the drawing, drawn as selected: the picked edge of a polyline in FILLET / CHAMFER. */
+  extraEntities?: readonly CadEntity[];
 }
 
 export interface RenderOverlayState {
@@ -1584,6 +1586,17 @@ function renderModelPaneOverlay(
         });
         if (++drawn >= LIVE_CAP) break;
       }
+    }
+    for (const ent of so.extraEntities ?? []) {
+      drawEntity(ctx, ent, doc, {
+        toScreen,
+        zoom: camera.zoom,
+        theme: overlay.theme,
+        selected: true,
+        hovered: false,
+        ghost: false,
+        viewDiagWorld,
+      });
     }
     if (so.vertices && so.vertices.length > 0) {
       ctx.save();

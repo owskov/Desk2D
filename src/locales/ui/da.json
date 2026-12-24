@@ -8330,5 +8330,17 @@
   "option::Opening width…": "Åbningsbredde…",
   "option::Use outline area": "Brug omridsets areal",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punktet ligger i en væg eller søjle (for smal eller for lille til et rum) — klik inde i rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "FILLET: Pick a straight edge of the polyline.": "FILLET: Vælg en lige kant på polylinjen.",
+  "FILLET: Pick a second edge of the same polyline.": "FILLET: Vælg en kant mere på samme polylinje.",
+  "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Vælg en kant, der mødes med den første i et hjørne.",
+  "FILLET: First pick cleared. Press Esc again to leave FILLET.": "FILLET: Første valg er fortrudt. Tryk Esc igen for at forlade FILLET.",
+  "FILLET: Cannot apply radius {radius} — it is too large for these edges.": "FILLET: Radius {radius} kan ikke bruges. Den er for stor til disse kanter.",
+  "CHAMFER: Pick a straight edge of the polyline.": "CHAMFER: Vælg en lige kant på polylinjen.",
+  "CHAMFER: Pick a second edge of the same polyline.": "CHAMFER: Vælg en kant mere på samme polylinje.",
+  "CHAMFER: Pick an edge that meets the first one at a corner.": "CHAMFER: Vælg en kant, der mødes med den første i et hjørne.",
+  "CHAMFER: The corner is already sharp — nothing changed.": "CHAMFER: Hjørnet er allerede skarpt. Intet er ændret.",
+  "CHAMFER: First pick cleared. Press Esc again to leave CHAMFER.": "CHAMFER: Første valg er fortrudt. Tryk Esc igen for at forlade CHAMFER.",
+  "prompt.fillet.secondEdge": "(R={v0}) Vælg anden kant på samme polylinje:",
+  "prompt.chamfer.secondEdge": "(D{v0}={v1}, D{v2}={v3}) Vælg anden kant på samme polylinje:"
 }
