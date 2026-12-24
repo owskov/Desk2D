@@ -448,6 +448,38 @@
         "Infoga › Bifoga XREF (XATTACH) låter dig klicka där filen ska ligga eller trycka Enter för 0,0. Beskär XREF (XCLIP) och Bind XREF (XBIND) ber dig välja en referens när inget är markerat. I Bind Xref väljer du Infoga för att slå ihop dess lager med dina eller Bind för att hålla dess lager separata. Namnge block (RENAMEANONBLOCKS) låter dig namnge *U…-block från andra CAD-program."
       ]
     },
+    "find-blocks": {
+      "title": "Hitta block: gör upprepad geometri till block",
+      "summary": "Välj en kopia av geometri som upprepas, till exempel ett exploderat block i en importerad DXF eller DWG. Desk2D hittar varje exakt kopia och gör om alla till infogningar av ett nytt block.",
+      "keywords": [
+        "hitta block",
+        "findblocks",
+        "upprepad",
+        "identisk",
+        "kopior",
+        "dubblett",
+        "exploderad",
+        "explodera",
+        "konvertera",
+        "block",
+        "infoga",
+        "dxf",
+        "dwg",
+        "import",
+        "sök"
+      ],
+      "steps": [
+        "Infoga › Hitta block (FINDBLOCKS): välj först en kopia av den upprepade geometrin, eller starta Hitta block, klicka på objekten i en kopia eller dra ett fönster runt den, och tryck på Enter.",
+        "Desk2D hittar varje exakt kopia, även flyttade och roterade, och markerar dem. Kommandoraden visar hur många kopior som hittades.",
+        "Tryck på Enter eller klicka på Skapa block för att använda det föreslagna namnet, eller skriv ett namn och tryck på Enter. Markeringen och varje kopia blir infogningar av det nya blocket, och infogningarna förblir markerade. Ångra (Ctrl+Z) återställer den lösa geometrin i ett steg. Esc innan dess ändrar ingenting.",
+        "Tolerans (T) anger i ritningsenheter hur mycket punkter får avvika. Standard är en miljondel av markeringens storlek, minst 0,00001. Om inga kopior hittas föreslår Hitta block en tio gånger större tolerans."
+      ],
+      "tips": [
+        "Kopior måste stämma exakt: samma linjer, polylinjer, bågar, cirklar, ellipser och punkter med samma storlek, lager, färg och linjetyp. Speglade eller skalade kopior konverteras inte. Text, skrafferingar, måttsättningar och block kan ännu inte jämföras.",
+        "Dolda objekt, objekt på låsta lager och objekt som används av villkor, associativa måttsättningar, skrafferingar eller matriser ändras inte.",
+        "Liknar Smart Blocks: Search and Convert i AutoCAD, men utan AI: Desk2D jämför själva geometrin."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliotek, väggöppningar, rumsetiketter och elledningar",
       "summary": "Stämpla snabbt många dörrar, fönster, möbler och elsymboler från det dockade symbolbiblioteket, skär väggöppningar, märk rum och rita numrerade ledningar med ledningslista.",

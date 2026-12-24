@@ -424,6 +424,39 @@
         "Insertar › Enlazar XREF (XATTACH) permite hacer clic donde situar el archivo o pulsar Enter para 0,0. Delimitar XREF (XCLIP) y Unir XREF (XBIND) piden designar una referencia si no hay nada seleccionado. En Unir XREF, elige Insertar para fusionar sus capas con las tuyas o Unir para mantenerlas separadas. Nombrar bloques (RENAMEANONBLOCKS) permite dar nombre a bloques *U… procedentes de otros programas CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Buscar bloques: convertir geometría repetida en bloques",
+      "summary": "Seleccione una copia de geometría que se repite, por ejemplo un bloque descompuesto en un DXF o DWG importado. Desk2D encuentra cada copia exacta y las convierte todas en inserciones de un bloque nuevo.",
+      "keywords": [
+        "buscar bloques",
+        "findblocks",
+        "repetido",
+        "idéntico",
+        "copias",
+        "duplicado",
+        "descompuesto",
+        "descomponer",
+        "convertir",
+        "bloque",
+        "bloques",
+        "insertar",
+        "dxf",
+        "dwg",
+        "importar",
+        "buscar"
+      ],
+      "steps": [
+        "Insertar › Buscar bloques (FINDBLOCKS): seleccione primero una copia de la geometría repetida, o inicie Buscar bloques, haga clic en los objetos de una copia o arrastre una ventana a su alrededor, y pulse Enter.",
+        "Desk2D encuentra cada copia exacta, también las desplazadas y giradas, y las resalta. La línea de comandos muestra cuántas copias se encontraron.",
+        "Pulse Enter o haga clic en Crear bloque para usar el nombre propuesto, o escriba un nombre y pulse Enter. La selección y cada copia se convierten en inserciones del bloque nuevo, y las inserciones quedan seleccionadas. Deshacer (Ctrl+Z) restaura la geometría suelta en un solo paso. Esc antes de eso no cambia nada.",
+        "Tolerancia (T) define, en unidades de dibujo, cuánto pueden diferir los puntos. El valor predeterminado es una millonésima del tamaño de la selección, como mínimo 0.00001. Si no se encuentran copias, Buscar bloques propone una tolerancia diez veces mayor."
+      ],
+      "tips": [
+        "Las copias deben coincidir exactamente: las mismas líneas, polilíneas, arcos, círculos, elipses y puntos con el mismo tamaño, capa, color y tipo de línea. Las copias reflejadas o escaladas no se convierten. Los textos, sombreados, cotas y bloques aún no se pueden comparar.",
+        "Los objetos ocultos, los objetos en capas bloqueadas y los objetos usados por restricciones, cotas asociativas, sombreados o matrices no se modifican.",
+        "Similar a Smart Blocks: Search and Convert de AutoCAD, pero sin IA: Desk2D compara la propia geometría."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Biblioteca de símbolos, huecos en muros, etiquetas de estancia y cableado eléctrico",
       "summary": "Estampa rápidamente puertas, ventanas, mobiliario y símbolos eléctricos desde la Biblioteca de símbolos acoplada, abre huecos en muros, etiqueta estancias y traza cables numerados con lista de cables.",

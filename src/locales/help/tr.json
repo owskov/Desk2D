@@ -418,6 +418,39 @@
         "Ekle › Xref iliştir (XATTACH), dosyanın yerleşeceği yere tıklamanızı veya 0,0 için Enter'a basmanızı sağlar. Xref'i kırp (XCLIP) ve Xref'i bağla (XBIND), hiçbir şey seçili değilse bir referans seçmenizi ister. Xref bağla'da katmanlarını sizinkilerle birleştirmek için Ekle'yi, katmanlarını ayrı tutmak için Bağla'yı seçin. Blokları adlandır (RENAMEANONBLOCKS), diğer CAD programlarından gelen *U… bloklarını adlandırmanızı sağlar."
       ]
     },
+    "find-blocks": {
+      "title": "Blokları bul: tekrarlanan geometriyi bloklara dönüştürün",
+      "summary": "Tekrarlanan geometrinin bir kopyasını seçin; örneğin içe aktarılan bir DXF veya DWG dosyasındaki parçalanmış bir blok. Desk2D her tam kopyayı bulur ve hepsini tek bir yeni bloğun eklemelerine dönüştürür.",
+      "keywords": [
+        "blokları bul",
+        "findblocks",
+        "tekrarlanan",
+        "aynı",
+        "kopyalar",
+        "yinelenen",
+        "parçalanmış",
+        "parçala",
+        "dönüştür",
+        "blok",
+        "bloklar",
+        "ekle",
+        "dxf",
+        "dwg",
+        "içe aktar",
+        "ara"
+      ],
+      "steps": [
+        "Ekle › Blokları bul (FINDBLOCKS): önce tekrarlanan geometrinin bir kopyasını seçin ya da Blokları bul komutunu başlatın, bir kopyanın nesnelerine tıklayın veya çevresine bir pencere sürükleyin ve Enter tuşuna basın.",
+        "Desk2D taşınmış ve döndürülmüş olanlar dahil her tam kopyayı bulur ve vurgular. Komut satırı kaç kopya bulunduğunu gösterir.",
+        "Önerilen adı kullanmak için Enter tuşuna basın veya Blok oluştur düğmesine tıklayın ya da bir ad yazıp Enter tuşuna basın. Seçim ve her kopya yeni bloğun eklemelerine dönüşür ve eklemeler seçili kalır. Geri al (Ctrl+Z) dağınık geometriyi tek adımda geri getirir. Bundan önce Esc hiçbir şeyi değiştirmez.",
+        "Tolerans (T), noktaların çizim birimlerinde ne kadar farklı olabileceğini belirler. Varsayılan değer seçimin boyutunun milyonda biridir, en az 0.00001. Kopya bulunamazsa Blokları bul on kat daha büyük bir tolerans önerir."
+      ],
+      "tips": [
+        "Kopyalar tam olarak eşleşmelidir: aynı boyut, katman, renk ve çizgi tipine sahip aynı çizgiler, çoklu çizgiler, yaylar, daireler, elipsler ve noktalar. Aynalanmış veya ölçeklenmiş kopyalar dönüştürülmez. Metinler, taramalar, ölçüler ve bloklar henüz karşılaştırılamaz.",
+        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez.",
+        "AutoCAD'deki Smart Blocks: Search and Convert özelliğine benzer, ancak yapay zekâ kullanmaz: Desk2D geometrinin kendisini karşılaştırır."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Sembol kitaplığı, duvar boşlukları, oda etiketleri ve elektrik kabloları",
       "summary": "Yerleşik Sembol kitaplığından çok sayıda kapı, pencere, mobilya ve elektrik sembolünü hızla yerleştirin, duvar boşlukları açın, odaları etiketleyin ve kablo listesiyle numaralı kablolar çizin.",

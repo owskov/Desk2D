@@ -421,6 +421,39 @@
         "Wstaw › Dołącz XREF (XATTACH) pozwala kliknąć miejsce wstawienia pliku lub nacisnąć Enter dla 0,0. Przytnij XREF (XCLIP) i Wbuduj XREF (XBIND) proszą o wskazanie odnośnika, gdy nic nie jest zaznaczone. W Wiąż XREF wybierz Wstaw, aby scalić jego warstwy z Twoimi, lub Wiąż, aby zachować je osobno. Nazwij bloki (RENAMEANONBLOCKS) pozwala nazwać bloki *U… z innych programów CAD."
       ]
     },
+    "find-blocks": {
+      "title": "Znajdź bloki: zamiana powtarzającej się geometrii na bloki",
+      "summary": "Wybierz jedną kopię powtarzającej się geometrii, np. rozbity blok w zaimportowanym pliku DXF lub DWG. Desk2D znajduje każdą dokładną kopię i zamienia je wszystkie na wstawienia jednego nowego bloku.",
+      "keywords": [
+        "znajdź bloki",
+        "findblocks",
+        "powtarzający",
+        "identyczny",
+        "kopie",
+        "duplikat",
+        "rozbity",
+        "rozbij",
+        "konwertuj",
+        "blok",
+        "bloki",
+        "wstaw",
+        "dxf",
+        "dwg",
+        "import",
+        "szukaj"
+      ],
+      "steps": [
+        "Wstaw › Znajdź bloki (FINDBLOCKS): najpierw wybierz jedną kopię powtarzającej się geometrii albo uruchom Znajdź bloki, kliknij obiekty jednej kopii lub przeciągnij wokół niej okno i naciśnij Enter.",
+        "Desk2D znajduje każdą dokładną kopię, także przesunięte i obrócone, i je podświetla. Wiersz poleceń pokazuje, ile kopii znaleziono.",
+        "Naciśnij Enter lub kliknij Utwórz blok, aby użyć proponowanej nazwy, albo wpisz nazwę i naciśnij Enter. Zaznaczenie i każda kopia stają się wstawieniami nowego bloku, a wstawienia pozostają zaznaczone. Cofnij (Ctrl+Z) przywraca luźną geometrię w jednym kroku. Esc przed tym niczego nie zmienia.",
+        "Tolerancja (T) określa w jednostkach rysunku, o ile mogą różnić się punkty. Domyślnie jest to jedna milionowa rozmiaru zaznaczenia, co najmniej 0,00001. Gdy nie znaleziono kopii, Znajdź bloki proponuje dziesięć razy większą tolerancję."
+      ],
+      "tips": [
+        "Kopie muszą pasować dokładnie: te same linie, polilinie, łuki, okręgi, elipsy i punkty o tym samym rozmiarze, warstwie, kolorze i rodzaju linii. Kopie lustrzane lub przeskalowane nie są zamieniane. Teksty, kreskowania, wymiary i bloki nie mogą jeszcze być porównywane.",
+        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane.",
+        "Podobne do Smart Blocks: Search and Convert w AutoCAD, ale bez AI: Desk2D porównuje samą geometrię."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Biblioteka symboli, otwory w ścianach, etykiety pomieszczeń i przewody elektryczne",
       "summary": "Szybko wstawiaj drzwi, okna, meble i symbole elektryczne z zadokowanej Biblioteki symboli, wycinaj otwory w ścianach, opisuj pomieszczenia i prowadź numerowane przewody z listą połączeń.",

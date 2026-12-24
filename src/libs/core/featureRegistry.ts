@@ -50,7 +50,8 @@ export type FeatureGroupId =
   | 'dxf_laser_cleanup'
   | 'ai_laser_studio'
   | 'academy_mode'
-  | 'sketch_dimensions';
+  | 'sketch_dimensions'
+  | 'find_blocks';
 
 export type RibbonTabId = 'home' | 'insert' | 'annotate' | 'parametric' | 'view' | 'tools' | 'poweredit' | 'output';
 
@@ -441,6 +442,18 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
     commands: ['SKETCHDIM'],
     primaryCommands: ['SKETCHDIM'],
     ribbonTabs: ['parametric'],
+  },
+  {
+    id: 'find_blocks',
+    label: 'Find Blocks',
+    summary: 'Turn repeated loose geometry (for example exploded blocks in imported DXF/DWG) into inserts of one new block.',
+    tier: 'preview',
+    l3TestLabVerified: true,
+    ownerApproved: false,
+    flowDoc: 'test-lab/e2e/08-groups/find_blocks.mjs',
+    commands: ['FINDBLOCKS'],
+    primaryCommands: ['FINDBLOCKS'],
+    ribbonTabs: ['insert'],
   },
 ];
 

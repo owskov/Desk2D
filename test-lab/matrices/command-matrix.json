@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "548de58167dcbdb4e49cb159c06c4434fbe2b30fd3ef98196ec5a47798d63efd",
-    "featureRegistry.ts": "43fc733a422d2980987eafe6a0656cd86ede6250c7a7504e353aa1ae4109ef1b"
+    "commands.ts": "a0251f6c543036f8468a9d1c46e31f512f1c5a385abbbfc3ddc716b09626f3ad",
+    "featureRegistry.ts": "997726407dade10d53e627f96e1470ff04833ee4e0eec08b9eebe471bea80c7e"
   },
   "cleanGroups": [
     {
@@ -147,19 +147,26 @@
       "previewCommands": [
         "SKETCHDIM"
       ]
+    },
+    {
+      "id": "find_blocks",
+      "graduated": false,
+      "previewCommands": [
+        "FINDBLOCKS"
+      ]
     }
   ],
-  "generatedAt": "2026-12-23T06:09:18.285Z",
+  "generatedAt": "2026-12-24T07:46:23.749Z",
   "totals": {
-    "declared": 299,
-    "v1Active": 296,
-    "v2Active": 299,
+    "declared": 300,
+    "v1Active": 297,
+    "v2Active": 300,
     "families": 11,
     "byFamily": {
       "draw": 29,
       "modify": 46,
       "annotate": 36,
-      "blocks": 22,
+      "blocks": 23,
       "inquiry": 14,
       "view": 23,
       "settings": 31,
@@ -172,7 +179,7 @@
       "L0": 3,
       "L1": 241,
       "L2": 32,
-      "L3": 23
+      "L3": 24
     }
   },
   "commands": [
@@ -7568,6 +7575,31 @@
         "l1Engine": true,
         "l2UiChrome": false,
         "l3Workflow": false
+      }
+    },
+    {
+      "canonicalName": "FINDBLOCKS",
+      "aliases": [],
+      "label": "Find Blocks",
+      "category": "blocks",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "blocks",
+      "maturity": {
+        "level": "L3",
+        "l1Engine": true,
+        "l2UiChrome": true,
+        "l3Workflow": true
       }
     },
     {

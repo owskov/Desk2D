@@ -185,6 +185,7 @@ import {
 } from './sketchDimCommands';
 import { createVerbFirstPickState } from './annotatePlacement';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
+import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -929,6 +930,8 @@ export function isCommandTextStep(state: ActiveCommandState | null): boolean {
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
+  // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
+  if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
@@ -1368,6 +1371,8 @@ export function startCommand(
   const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
+  const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
+  if (findBlocksStart) return findBlocksStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
@@ -5550,6 +5555,8 @@ function handleCommandInputInner(
   }
   const bxIn = tryHandleBlockXrefInput(state, rawInput, doc);
   if (bxIn) return bxIn;
+  const findBlocksIn = tryHandleFindBlocksInput(state, rawInput, doc);
+  if (findBlocksIn) return findBlocksIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
@@ -5999,6 +6006,7 @@ function handleCommandInputInner(
         return { nextState: { ...state, prompt, promptDa }, logs: ['BOLTHOLES: Select at least one circle.'] };
       }
       if (state.name === BOLTHOLES_CMD) return boltHolesPicked(state, doc, chosen);
+      if (state.name === 'FINDBLOCKS' && chosen.size === 0) return findBlocksNothingPicked(state);
       if (state.name === 'GROUP' && chosen.size < 2) {
         const prompt = 'GROUP Select at least two objects, then press Enter:';
         return { nextState: { ...state, prompt }, logs: [prompt] };

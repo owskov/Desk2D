@@ -1151,6 +1151,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </div>
                   </>
                 )}
+                {feat('find_blocks') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                  </div>
+                )}
               </div>
               <div className="ribbon-group-title">
                 {feat('symbol_library') ? (da ? 'Blokke og symboler' : 'Blocks & Symbols') : (da ? 'Blokke' : 'Blocks')} ({Object.keys(doc.blocks).length})

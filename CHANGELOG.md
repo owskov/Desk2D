@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Insert › Find Blocks (FINDBLOCKS, Preview) turns repeated loose geometry into blocks, for example the exploded blocks in imported DXF and DWG files. Select one copy, and Desk2D finds every exact copy that is moved or rotated, but not mirrored or scaled. The copies are highlighted, and you confirm the block name before they become inserts of one new block. One Undo reverts the conversion. When no copies are found, Desk2D says why and offers a larger tolerance.
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
