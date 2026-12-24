@@ -6,6 +6,7 @@ import {
   buildSheetLocalExportDocument,
   NEST_FILL_BASE_BUDGET_MS,
   NEST_FILL_DEFAULT_LIMIT,
+  NEST_FILL_MAX_LIMIT,
   NEST_MAX_PART_QTY,
   nestParts2D,
   nestTimeBudgetMs,
@@ -262,9 +263,11 @@ describe('Fill Sheet time budget', () => {
   it(
     'a fill that runs out of time stops early, reports why and how many it placed',
     () => {
-      const { res } = nestOne((d) => rect(d, 10, 10), {
+      // Both budgets at their 200 ms floor: the fill may never run past the main nest's deadline either.
+      const { res } = nestOne((d) => rect(d, 5, 5), {
         ...studioFill('fast', 3000, 1500),
-        maxFillCopies: 30000,
+        timeBudgetMs: 200,
+        maxFillCopies: NEST_FILL_MAX_LIMIT,
         fillTimeBudgetMs: 200,
       });
       expect(res.fillStopReason).toBe('time-budget');
@@ -272,8 +275,8 @@ describe('Fill Sheet time budget', () => {
       expect(res.fillTimeBudgetMs).toBe(200);
       expect(res.fillAdded).toBeGreaterThan(0);
       expect(res.placedCount).toBe((res.fillAdded ?? 0) + 1);
-      // Far from full: 10 × 10 parts at 5 mm spacing fit 19701 times.
-      expect(res.placedCount).toBeLessThan(18000);
+      // Far from full: 5 × 5 parts at 5 mm spacing fit 299 × 149 = 44551 times.
+      expect(res.placedCount).toBeLessThan(40000);
     },
     SLOW_TEST_MS,
   );
