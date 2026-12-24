@@ -408,7 +408,7 @@ interface RibbonProps {
   onRibbonUpdateClick?: () => void;
 }
 
-/** Home may narrow its tool rows to this share of their width before it shows scroll buttons. */
+/** Home and Output may narrow their tool rows to this share of their width before they overflow (Home then shows scroll buttons). */
 const HOME_MIN_FIT = 0.8;
 
 const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
@@ -508,11 +508,13 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
 
   React.useLayoutEffect(() => {
     const strip = rowRef.current?.querySelector<HTMLElement>('.cad-ribbon-strip');
-    if (!strip || activeTab !== 'home') return;
+    // Output gets the same measured fit: its Preview tools are wider than the strip at 1280 px in
+    // some languages and with other systems' font metrics. Only Home has scroll buttons.
+    if (!strip || (activeTab !== 'home' && activeTab !== 'output')) return;
     const row = rowRef.current!;
     strip.scrollLeft = 0;
     let lastWidth = strip.clientWidth;
-    // Narrow the Home tool rows a little (CSS [data-home-fit]) before adding scroll buttons.
+    // Narrow the tool rows a little (CSS [data-home-fit]) before adding scroll buttons.
     // Font metrics differ between systems, so this is measured, not set per window width.
     let fitAt = -1;
     let failedAt = -1;
@@ -574,7 +576,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
       for (const group of strip.children) {
         const rect = group.getBoundingClientRect();
         const cut = rect.left < bounds.left - 0.5 || rect.right > bounds.right + 0.5;
-        group.toggleAttribute('data-home-clipped', overflow && cut && rect.width <= strip.clientWidth);
+        group.toggleAttribute('data-home-clipped', activeTab === 'home' && overflow && cut && rect.width <= strip.clientWidth);
       }
       setScrollEdges(prev => prev.left === left && prev.right === right ? prev : { left, right });
     };
