@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Opening a DWG no longer turns X ordinate dimensions into Y ordinates. Before, an X ordinate showed the wrong value, for example "Y=0" instead of "X=100", and saving kept the wrong axis. All earlier versions were affected. Open the original DWG again to get the correct dimensions.
+
 ## [1.0.0-beta.37] - 2026-12-23
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.
