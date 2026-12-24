@@ -1,6 +1,5 @@
 // dxf-besked-erstattet-01: reading a DXF or DWG says what it replaced (linetypes, hatch patterns, SOLID/TRACE/3DFACE,
 // meshes) in one history line, in every UI language, and says nothing when nothing was replaced.
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseDxfBytesWithStats, parseDxfWithStats, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
@@ -45,6 +44,8 @@ const CLEAN = pairs(
   0, 'ENDSEC', 0, 'EOF',
 );
 
+const fsModule = 'node:fs'; // node-only module, kept out of the browser type set
+const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as { readFileSync: (p: string) => Uint8Array };
 const corpus = (path: string) => new Uint8Array(readFileSync(`test-lab/corpus/public/${path}`));
 
 describe('what reading a DXF replaced (dxf-besked-erstattet-01)', () => {
