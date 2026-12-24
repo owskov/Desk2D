@@ -570,6 +570,8 @@ interface Sty {
   ltype: number;
   lw: number;
   ltscale: number;
+  /** The object is hidden (DXF 60): it stays in the file and can be shown again. */
+  invisible?: boolean;
 }
 
 interface TextSpec {
@@ -1288,13 +1290,13 @@ class R2000Builder {
 
   private lowerAllSpaces(): void {
     const doc = this.doc;
-    for (const e of doc.entities) this.lowerSafe(this.modelSpace.prims, e, 0, null);
+    for (const e of doc.entities) this.lowerSource(this.modelSpace.prims, e, null);
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSafe(this.paperSpace.prims, e, 0, null);
+    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSource(this.paperSpace.prims, e, null);
     for (const { out, layout } of this.extraPaper) {
-      for (const e of layout?.paperEntities ?? []) this.lowerSafe(out.prims, e, 0, null);
+      for (const e of layout?.paperEntities ?? []) this.lowerSource(out.prims, e, null);
     }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
@@ -1303,7 +1305,7 @@ class R2000Builder {
       const ranges: [number, number][] = [];
       for (const e of block.entities) {
         const start = out.prims.length;
-        this.lowerSafe(out.prims, e, 0, key);
+        this.lowerSource(out.prims, e, key);
         ranges.push([start, out.prims.length]);
       }
       for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
@@ -1311,6 +1313,21 @@ class R2000Builder {
       if (chunks === 'tooLarge') this.blockMetaDropped.push(key);
       else if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
     }
+  }
+
+  /**
+   * An object of the drawing itself (Model, a paper layout or a block definition). A hidden one is written
+   * like a visible one, with the entity invisibility flag (DXF 60) on everything it became, so it stays in
+   * the file, hidden, and can be shown again.
+   */
+  private lowerSource(out: Prim[], e: CadEntity, inBlock: string | null): void {
+    if (e?.visible !== false) {
+      this.lowerSafe(out, e, 0, inBlock);
+      return;
+    }
+    const mark = out.length;
+    this.lowerSafe(out, { ...e, visible: true }, 0, inBlock);
+    for (let i = mark; i < out.length; i++) out[i] = { ...out[i], sty: { ...out[i].sty, invisible: true } };
   }
 
   private lowerSafe(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
@@ -1328,6 +1345,18 @@ class R2000Builder {
     const type = String((e as { type?: unknown } | null | undefined)?.type ?? 'unknown');
     this.skipped++;
     this.skippedByType[type] = (this.skippedByType[type] ?? 0) + 1;
+  }
+
+  /**
+   * Half length of the finite line an XLINE or RAY becomes: at least 5000, and always long enough to cross the whole
+   * drawing from `origin`, so a construction line in a drawing drawn in large units does not shrink to a dot.
+   */
+  private infiniteSpan(origin: Point2D): number {
+    const bb = this.bbox;
+    if (!bb) return 5000;
+    const reach = Math.hypot(origin.x - (bb.minX + bb.maxX) / 2, origin.y - (bb.minY + bb.maxY) / 2)
+      + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
+    return Number.isFinite(reach) ? Math.max(5000, reach) : 5000;
   }
 
   /** Count a top-level object that is written as plain geometry rather than its own editable object. */
@@ -1603,19 +1632,23 @@ class R2000Builder {
         this.noteSimplified(e.type, depth);
         this.pushPolyline(out, sty, sampleSplineEntity(e, 24), e.closed);
         return;
-      case 'xline':
+      case 'xline': {
         this.noteSimplified(e.type, depth);
+        const span = this.infiniteSpan(e.origin);
         out.push({
           k: 'line',
           sty,
-          p1: { x: e.origin.x - e.dir.x * 5000, y: e.origin.y - e.dir.y * 5000 },
-          p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 },
+          p1: { x: e.origin.x - e.dir.x * span, y: e.origin.y - e.dir.y * span },
+          p2: { x: e.origin.x + e.dir.x * span, y: e.origin.y + e.dir.y * span },
         });
         return;
-      case 'ray':
+      }
+      case 'ray': {
         this.noteSimplified(e.type, depth);
-        out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 } });
+        const span = this.infiniteSpan(e.origin);
+        out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * span, y: e.origin.y + e.dir.y * span } });
         return;
+      }
       case 'text':
         this.pushText(
           out,
@@ -2541,7 +2574,7 @@ class R2000Builder {
     w.BD(sty.ltscale);
     w.BB(sty.ltFlag);
     w.BB(0); // plot style ByLayer
-    w.BS(0); // invisibility
+    w.BS(sty.invisible && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND ? 1 : 0); // invisibility (DXF 60)
     w.RC(sty.lw);
     return ctx;
   }

@@ -2966,7 +2966,7 @@ export async function executeAgentTool(
         }
 
         let applied = false;
-        if (args.apply !== false && (result.removedTotal > 0 || result.joinedCreated.length > 0)) {
+        if (args.apply !== false && (result.removedTotal > 0 || result.joinedCreated.length > 0 || result.bendLines.length > 0)) {
           sessionMgr.setSessionDocument(sessionId, applyLaserCleanupToDocument(session.doc, result), { recordUndo: true });
           applied = true;
         }
@@ -2983,6 +2983,7 @@ export async function executeAgentTool(
           mutated: applied,
           summary:
             `Laser cleanup: removed ${result.removedTotal} object(s) (${summarizeLaserCounts(result.counts)}); ${result.kept.length} cut object(s), ${contourNote}.` +
+            (result.bendLines.length > 0 ? ` ${result.bendLines.length} bend line(s) kept on their own layer — not cut.` : '') +
             (warnings.length > 0 ? ` ${warnings.length} warning(s).` : '') +
             (exported ? ` Wrote cutter-ready DXF (${exported.format}) to "${exported.path}".` : '') +
             (args.apply === false ? ' Drawing not changed (apply=false).' : ''),
@@ -2993,6 +2994,8 @@ export async function executeAgentTool(
             cutObjects: result.kept.length,
             closedContours: result.closedContours,
             openContours: result.openContours,
+            ...(result.bendLines.length > 0 ? { bendLines: result.bendLines.length } : {}),
+            ...(result.uncertainBends.length > 0 ? { uncertainBendObjects: result.uncertainBends.length } : {}),
             joinedSegments: result.joinedSegments,
             overlaps: result.overlaps,
             ...(warnings.length > 0 ? { warnings } : {}),
