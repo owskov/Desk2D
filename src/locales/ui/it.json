@@ -1112,7 +1112,7 @@
   "cmdLabel::Center Mark": "Segno di centro",
   "Bolt Holes": "Fori",
   "cmdLabel::Bolt Holes": "Fori per bulloni",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Aggiungi segni di centro e un cerchio dei fori a uno schema di fori in un solo passaggio",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Aggiungi in un solo passaggio un cerchio dei fori con assi radiali e principali, o semplici segni di centro, a uno schema di bulloni",
   "Both": "Entrambi",
   "Center marks": "Segni di centro",
   "Pitch circle": "Cerchio dei fori",

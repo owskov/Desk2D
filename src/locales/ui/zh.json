@@ -1069,7 +1069,7 @@
   "cmdLabel::Center Mark": "圆心标记",
   "Bolt Holes": "螺栓孔",
   "cmdLabel::Bolt Holes": "螺栓孔",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "一步为孔阵列添加圆心标记和分布圆",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "一步为螺栓孔阵列添加带径向中心线和主中心线的分布圆，或普通圆心标记",
   "Both": "两者",
   "Center marks": "圆心标记",
   "Pitch circle": "分布圆",

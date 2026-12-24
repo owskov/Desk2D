@@ -146,8 +146,9 @@ export default {
           await page.keyboard.press('Enter');
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 3000 });
           const p = await prompt();
-          assert(p.includes('9 holes') && p.includes('pitch circle Ø150 through 8 holes (8 × 45°)') &&
-            p.includes('the center bore is left out'), 'Preview prompt: ' + p);
+          // The count is the 8 holes of the pattern; the bore and outline in the middle get the main centerlines.
+          assert(p.includes('· 8 holes ·') && p.includes('pitch circle Ø150 through 8 holes (8 × 45°)') &&
+            p.includes('the circles in the middle get the main centerlines'), 'Preview prompt: ' + p);
           assert(await chip('Both').getAttribute('aria-pressed') === 'true', 'Both must be the default');
           assert((await pitchInk()) >= 7, 'Live preview must draw the pitch circle');
           assert((await radialInk()) >= 7, 'Live preview must draw a radial centerline through each hole: ' + await radialInk());
@@ -191,6 +192,8 @@ export default {
           await dragBox({ x: -115, y: 115 }, { x: 115, y: -115 });
           await openRibbonTool();
           assert((await prompt()).includes('Nothing to add: These centerlines and the pitch circle are already in the drawing.'), 'Second run: ' + await prompt());
+          // The pitch circle drawn by the first run is not taken for a hole (User Test r1 bank-f-060).
+          assert((await prompt()).includes('· 8 holes ·') && !(await prompt()).includes('same center'), 'Second run counts: ' + await prompt());
           await page.keyboard.press('Enter');
           await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
           s = await summary();

@@ -1112,7 +1112,7 @@
   "cmdLabel::Center Mark": "Centrummarkering",
   "Bolt Holes": "Bulthål",
   "cmdLabel::Bolt Holes": "Bulthål",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Lägg till centrummarkeringar och en delningscirkel för ett hålmönster i ett steg",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Lägg till en delningscirkel med radiella centrumlinjer och huvudcentrumlinjer, eller vanliga centrummarkeringar, för ett bultmönster i ett steg",
   "Both": "Båda",
   "Center marks": "Centrummarkeringar",
   "Pitch circle": "Delningscirkel",

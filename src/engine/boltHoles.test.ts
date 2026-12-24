@@ -93,12 +93,12 @@ describe('BOLTHOLES command', () => {
     const state = start.nextState!;
     expect(state.name).toBe('BOLTHOLES');
     expect(state.step).toBe(0);
-    expect(state.prompt).toContain('9 holes');
-    expect(state.prompt).toContain('9 holes · Radial centerlines + pitch circle Ø150 through 8 holes (8 × 45°)');
-    expect(state.prompt).toContain('the center bore is left out of the pitch circle');
+    // The count is the holes of the pattern; the bore and outline in the middle get the main centerlines (User Test r1 bank-f-060).
+    expect(state.prompt).toContain('BOLTHOLES Preview · 8 holes · Radial centerlines + pitch circle Ø150 through 8 holes (8 × 45°)');
+    expect(state.prompt).toContain('the circles in the middle get the main centerlines');
     expect(state.options.find((o) => o.keyword === 'BOTH')?.pressed).toBe(true);
-    expect(state.promptDa).toBe('BOLTHOLES Forhåndsvisning · 9 huller · Radiale centerlinjer + delecirkel Ø150 gennem 8 huller (8 × 45°) · ' +
-      'centerboringen er ikke med i delecirklen · 1 cirkel har samme centrum som et andet hul og får de samme centerlinjer · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
+    expect(state.promptDa).toBe('BOLTHOLES Forhåndsvisning · 8 huller · Radiale centerlinjer + delecirkel Ø150 gennem 8 huller (8 × 45°) · ' +
+      'cirklerne i midten får hovedcenterlinjerne · Klik på huller for at tage dem med eller ud. Enter anvender, Esc annullerer.');
     // Live preview: 8 radial centerlines, 2 main centerlines and the pitch circle, shown without a cursor.
     const preview = computeCommandPreview(state, null, doc);
     expect(preview.entities).toHaveLength(11);
@@ -349,12 +349,17 @@ describe('BOLTHOLES names the right hole and explains shared centers (User Test 
   it('says that the outline around the center bore is counted with it', () => {
     const doc = flange();
     const state = startCommand('BOLTHOLES', doc, new Set(doc.entities.map((e) => e.id))).nextState!;
-    expect(state.prompt).toContain('· 9 holes ·');
-    expect(state.prompt).toContain('1 circle shares its center with another hole and gets the same centerlines');
-    expect(state.promptDa).toContain('1 cirkel har samme centrum som et andet hul og får de samme centerlinjer');
+    expect(state.prompt).toContain('· 8 holes ·');
+    expect(state.prompt).not.toContain('same center');
+    // Center marks puts a cross on every centre, so the bore counts as a hole and the outline with it.
     const marks = handleCommandInput(state, 'MARKS', doc, null, 1).nextState!;
-    expect(marks.prompt).toContain('1 circle shares its center with another hole and gets the same center mark');
-    expect(marks.promptDa).toContain('1 cirkel har samme centrum som et andet hul og får samme centermærke');
+    expect(marks.prompt).toContain('· 9 holes · Center marks ·');
+    expect(marks.prompt).toContain('1 circle has the same center as another circle (for example a counterbore) and counts with that hole');
+    expect(marks.promptDa).toContain('1 cirkel har samme centrum som en anden cirkel (fx en forsænkning) og tæller med det hul');
+    // Pitch circle only: the circles in the middle are left out of it.
+    const only = handleCommandInput(state, 'CIRCLE', doc, null, 1).nextState!;
+    expect(only.prompt).toContain('· 8 holes · Pitch circle Ø150 through 8 holes (8 × 45°) · the circles in the middle are left out of the pitch circle');
+    expect(only.promptDa).toContain('cirklerne i midten er ikke med i delecirklen');
   });
 });
 
@@ -530,26 +535,41 @@ describe('BOLTHOLES radial centerlines on a bolt pattern (F-060)', () => {
     expectRadialLayout(out, bores, { x: 0, y: 0 }, 75);
   });
 
-  it('two patterns in one selection: plain center marks and the advice to select one pattern at a time', () => {
+  it('two patterns in one selection: each gets its own pitch circle, radial and main centerlines (User Test r1)', () => {
     const doc = createBlankDocument();
-    doc.entities = [...pattern(6, 0, { prefix: 'ha' }), circle('ca', 0, 0, 30), ...pattern(4, 45, { cx: 300, pr: 50, prefix: 'hb' })];
-    const state = startCommand('BOLTHOLES', doc, new Set(doc.entities.map((e) => e.id))).nextState!;
-    expect(state.options.find((o) => o.keyword === 'MARKS')?.pressed).toBe(true);
-    expect(state.prompt).toContain('No pitch circle: The holes form 2 bolt patterns. Select the holes of one pattern at a time.');
-    expect(state.promptDa).toContain('Ingen delecirkel: Hullerne danner 2 boltmønstre. Vælg hullerne i ét mønster ad gangen.');
-    const out = added(doc, apply(doc, handleCommandInput(state, '', doc, null, 1)));
-    expect(lines(out)).toHaveLength(22);
-    expect(out.some((e) => e.type === 'circle')).toBe(false);
-    // One pattern at a time gives each its radial centerlines.
-    const a = runBoth(doc, doc.entities.filter((e) => e.id.startsWith('ha') || e.id === 'ca').map((e) => e.id));
-    expectRadialLayout(a.out, doc.entities.filter((e): e is CircleEntity => e.id.startsWith('ha')), { x: 0, y: 0 }, 75, 30);
-    const b = runBoth(a.after, doc.entities.filter((e) => e.id.startsWith('hb')).map((e) => e.id));
-    expectRadialLayout(b.out, doc.entities.filter((e): e is CircleEntity => e.id.startsWith('hb')), { x: 300, y: 0 }, 50);
-    // Two concentric patterns are two patterns too.
+    doc.entities = [...pattern(6, 30, { prefix: 'ha' }), circle('ca', 0, 0, 100), ...pattern(4, 45, { cx: 300, pr: 50, prefix: 'hb' }), circle('cb', 300, 0, 70)];
+    const { state, out, preview, res } = runBoth(doc, doc.entities.map((e) => e.id));
+    expect(state.prompt).toContain('BOLTHOLES Preview · 10 holes · Radial centerlines + 2 pitch circles Ø150 through 6 holes (6 × 60°) + Ø100 through 4 holes (4 × 90°)');
+    expect(state.prompt).toContain('the circles in the middle get the main centerlines');
+    expect(state.promptDa).toContain('10 huller · Radiale centerlinjer + 2 delecirkler Ø150 gennem 6 huller (6 × 60°) + Ø100 gennem 4 huller (4 × 90°)');
+    expect(out.map(shape)).toEqual(preview.map(shape));
+    // No cross on either outline: each centre gets the main centerlines of its pattern.
+    expectRadialLayout(out.filter((e) => e.type === 'line' ? Math.max(e.p1.x, e.p2.x) < 150 : (e as CircleEntity).center.x < 150),
+      doc.entities.filter((e): e is CircleEntity => e.id.startsWith('ha')), { x: 0, y: 0 }, 75, 100);
+    expectRadialLayout(out.filter((e) => e.type === 'line' ? Math.min(e.p1.x, e.p2.x) > 150 : (e as CircleEntity).center.x > 150),
+      doc.entities.filter((e): e is CircleEntity => e.id.startsWith('hb')), { x: 300, y: 0 }, 50, 70);
+    expect(res.logs?.[0]).toBe('BOLTHOLES: Added radial centerlines on 10 holes, 4 main centerlines and 2 pitch circles Ø150 through 6 holes (6 × 60°) + Ø100 through 4 holes (4 × 90°) on the CENTER layer. Ctrl+Z undoes.');
+    expect(commandHistoryLine(res.logs![0], 'da')).toBe('BOLTHOLES: Tilføjede radiale centerlinjer på 10 huller, 4 hovedcenterlinjer og 2 delecirkler Ø150 gennem 6 huller (6 × 60°) + Ø100 gennem 4 huller (4 × 90°) på laget CENTER. Ctrl+Z fortryder.');
+    expect(findPitchCircle(holeCenters(doc.entities as CircleEntity[])).ok).toBe(false);
+    // Two concentric rings share one pair of main centerlines.
     const rings = createBlankDocument();
-    rings.entities = [...pattern(8, 0, { prefix: 'o' }), ...pattern(4, 45, { pr: 40, radii: [5], prefix: 'i' })];
-    const r = startCommand('BOLTHOLES', rings, new Set(rings.entities.map((e) => e.id))).nextState!;
-    expect(r.prompt).toContain('The holes form 2 bolt patterns.');
+    rings.entities = [...pattern(8, 22.5, { prefix: 'o' }), ...pattern(4, 45, { pr: 40, radii: [5], prefix: 'i' })];
+    const r = runBoth(rings, rings.entities.map((e) => e.id));
+    expect(r.state.prompt).toContain('2 pitch circles');
+    expect(lines(r.out)).toHaveLength(8 + 4 + 2);
+    noDoubleLines(r.out);
+    // Center marks still puts a plain cross on every centre, the middles included.
+    const marks = handleCommandInput(state, 'MARKS', doc, null, 1).nextState!;
+    expect(lines(computeCommandPreview(marks, null, doc).entities)).toHaveLength(24);
+  });
+
+  it('a pitch circle and centerlines drawn earlier are not taken for holes on a second run (User Test r1)', () => {
+    const doc = flange(8, 0);
+    const once = runBoth(doc, doc.entities.map((e) => e.id)).after;
+    const state = startCommand('BOLTHOLES', once, new Set(once.entities.map((e) => e.id))).nextState!;
+    expect(state.prompt).toContain('· 8 holes · Radial centerlines + pitch circle Ø150 through 8 holes');
+    expect(state.prompt).toContain('Nothing to add');
+    expect(state.prompt).not.toContain('same center');
   });
 
   it('without a valid pitch circle, and in Center marks, each hole keeps its plain center mark', () => {

@@ -1112,7 +1112,7 @@
   "cmdLabel::Center Mark": "Middelpuntmarkering",
   "Bolt Holes": "Boutgaten",
   "cmdLabel::Bolt Holes": "Boutgaten",
-  "cmdDesc::Add center marks and a pitch circle to a pattern of holes in one step": "Middelpuntmarkeringen en een steekcirkel aan een gatenpatroon toevoegen in één stap",
+  "cmdDesc::Add a pitch circle with radial and main centerlines, or plain center marks, to a bolt pattern in one step": "Een steekcirkel met radiale hartlijnen en hoofdhartlijnen, of gewone middelpuntmarkeringen, in één stap aan een boutpatroon toevoegen",
   "Both": "Beide",
   "Center marks": "Middelpuntmarkeringen",
   "Pitch circle": "Steekcirkel",

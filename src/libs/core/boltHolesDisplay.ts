@@ -30,11 +30,24 @@ const FIXED = new Map<string, string>([
   ['No holes left. Click the holes, then press Enter.', 'Der er ingen huller tilbage. Klik på hullerne, og tryk Enter.'],
 ]);
 
-/** "pitch circle Ø150 through 8 holes (8 × 45°)" in Danish, or null. */
-function danishCircleSummary(text: string): string | null {
-  const m = /^pitch circle Ø(-?[\d.]+) through (\d+) holes( \((\d+) × ([\d.]+)°\))?$/.exec(text);
+/** "Ø150 through 8 holes (8 × 45°)" in Danish ("Ø150 gennem 8 huller (8 × 45°)"), or null. */
+function danishCircle(text: string): string | null {
+  const m = /^Ø(-?[\d.]+) through (\d+) holes( \((\d+) × ([\d.]+)°\))?$/.exec(text);
   if (!m) return null;
-  return `delecirkel Ø${da(m[1])} gennem ${m[2]} huller${m[3] ? ` (${m[4]} × ${da(m[5])}°)` : ''}`;
+  return `Ø${da(m[1])} gennem ${m[2]} huller${m[3] ? ` (${m[4]} × ${da(m[5])}°)` : ''}`;
+}
+
+/** "pitch circle Ø150 through 8 holes (8 × 45°)", or "2 pitch circles Ø150 through 6 holes + Ø100 through 4 holes", in Danish, or null. */
+function danishCircleSummary(text: string): string | null {
+  let m = /^pitch circle (.+)$/.exec(text);
+  if (m) {
+    const one = danishCircle(m[1]);
+    return one && `delecirkel ${one}`;
+  }
+  m = /^(\d+) pitch circles (.+)$/.exec(text);
+  if (!m) return null;
+  const each = m[2].split(' + ').map(danishCircle);
+  return each.some((e) => e === null) ? null : `${m[1]} delecirkler ${each.join(' + ')}`;
 }
 
 /** Danish for one BOLTHOLES sentence (a pitch circle reason or a message without the "BOLTHOLES: " prefix), or null. */
