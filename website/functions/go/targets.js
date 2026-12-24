@@ -2,7 +2,8 @@
 // One slug per channel/video so Cloudflare's cookie-free per-path request counts show
 // which channel brings visitors. Destinations are same-origin paths only (no open redirect).
 // Add a slug here, then share https://desk2d.com/go/<slug>.
-export const CAMPAIGN_TARGETS = Object.freeze({
+// Chinese (/zh/) variants of the YouTube slugs are derived below, so they are not listed here.
+const LISTED_TARGETS = {
   // YouTube (English descriptions -> /, Danish descriptions -> /da/)
   'yt': '/',
   'yt-da': '/da/',
@@ -233,4 +234,28 @@ export const CAMPAIGN_TARGETS = Object.freeze({
   // Other channels
   'linkedin': '/',
   'github': '/',
-});
+  // Bilibili (Chinese): short, easy-to-type link for video descriptions
+  'bili': '/zh/',
+};
+
+// Every listed YouTube slug (yt, yt-*, including shorts and -pin) except the Danish (-da)
+// ones and the excluded test probe also exists as <slug>-zh -> /zh/ for the Chinese videos.
+// Only slugs derived from the list above exist; any other *-zh slug stays unknown.
+const ZH_TARGET = '/zh/';
+const isZhSource = (slug) =>
+  /^yt(?:-|$)/.test(slug) && !slug.endsWith('-da') && !slug.startsWith('yt-test-probe');
+
+function withChineseYouTubeSlugs(listed) {
+  const all = { ...listed };
+  for (const slug of Object.keys(listed)) {
+    if (!isZhSource(slug)) continue;
+    const zh = `${slug}-zh`;
+    if (Object.prototype.hasOwnProperty.call(listed, zh)) {
+      throw new Error(`go/targets: ${zh} is derived and must not be listed`);
+    }
+    all[zh] = ZH_TARGET;
+  }
+  return all;
+}
+
+export const CAMPAIGN_TARGETS = Object.freeze(withChineseYouTubeSlugs(LISTED_TARGETS));

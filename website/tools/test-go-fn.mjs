@@ -39,7 +39,52 @@ assert.equal(resolveCampaignTarget('x', { x: 'https://evil.example/' }), null);
 assert.equal(resolveCampaignTarget('x', { x: '//evil.example/' }), null);
 assert.equal(resolveCampaignTarget('x', { x: '/../etc' }), null);
 
-// 5) Other methods are refused
+// 5) Chinese videos: every listed YouTube slug (also shorts and -pin, not -da) has <slug>-zh -> /zh/
+{
+  const zhSlugs = Object.keys(CAMPAIGN_TARGETS).filter((slug) => slug.endsWith('-zh'));
+  const youtubeSources = Object.keys(CAMPAIGN_TARGETS).filter((slug) =>
+    /^yt(?:-|$)/.test(slug) && !slug.endsWith('-zh') && !slug.endsWith('-da') && !slug.startsWith('yt-test-probe'));
+  assert.ok(youtubeSources.length > 100, 'expected the full YouTube slug list');
+  for (const slug of youtubeSources) {
+    assert.equal(resolveCampaignTarget(`${slug}-zh`), '/zh/', `${slug}-zh must lead to /zh/`);
+  }
+  assert.equal(zhSlugs.length, youtubeSources.length, 'only listed YouTube slugs get a -zh variant');
+  for (const slug of ['yt-zh', 'yt-tour-zh', 'yt-shorts-zh', 'yt-gasket-pin-zh', 'yt-cardboardplasma-zh', 'yt-channel-zh']) {
+    const res = call(slug);
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('Location'), '/zh/', `${slug} must redirect to /zh/`);
+    assert.equal(res.headers.get('Set-Cookie'), null);
+  }
+  // Danish slugs, the excluded test probe, non-YouTube channels and unknown slugs get no -zh variant
+  for (const slug of ['yt-da-zh', 'yt-tour-da-zh', 'yt-test-probe-zh', 'fb-zh', 'ext-lightburn-zh', 'github-zh', 'yt-unknown-zh', 'yt-tour-zh-zh']) {
+    assert.equal(resolveCampaignTarget(slug), null, `expected no target for ${slug}`);
+    assert.equal(call(slug).headers.get('Location'), '/', `${slug} must behave like any unknown slug`);
+  }
+}
+
+// 6) Bilibili: one short link to the Chinese page
+{
+  const res = call('bili');
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('Location'), '/zh/');
+  assert.equal(res.headers.get('Set-Cookie'), null);
+  assert.equal(call('BILI').headers.get('Location'), '/zh/');
+}
+
+// 7) Existing English and Danish links keep their targets
+for (const [slug, dest] of Object.entries({
+  'yt': '/', 'yt-da': '/da/', 'yt-tour': '/', 'yt-tour-da': '/da/', 'yt-shorts': '/', 'yt-shorts-da': '/da/',
+  'yt-gasket-pin': '/', 'yt-pin': '/', 'yt-channel-da': '/da/', 'yt-app': '/app/', 'yt-app-da': '/app/',
+  'yt-test-probe': '/', 'fb-laser': '/da/', 'ext-reddit-cad-da': '/da/', 'linkedin': '/', 'github': '/',
+})) {
+  assert.equal(call(slug).headers.get('Location'), dest, `${slug} must still lead to ${dest}`);
+}
+for (const [slug, dest] of Object.entries(CAMPAIGN_TARGETS)) {
+  if (slug.endsWith('-zh') || slug === 'bili') continue;
+  assert.notEqual(dest, '/zh/', `${slug} is not a Chinese link`);
+}
+
+// 8) Other methods are refused
 {
   const res = call('yt', 'POST');
   assert.equal(res.status, 405);
