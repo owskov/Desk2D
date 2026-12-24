@@ -28,7 +28,7 @@ describe('Feedback dialog asks "Add your email?" before sending without one', ()
     expect(en).toEqual({
       'feedback.noEmail.title': 'Add your email?',
       'feedback.noEmail.text':
-        'Remember your email so we can contact you about this report. Without it, the report is sent anonymously and we cannot reply.',
+        'Include your email so we can contact you about this report. Without it, the report is sent anonymously and we cannot reply.',
       'feedback.noEmail.add': 'Add email',
       'feedback.noEmail.send': 'Send without email',
     });

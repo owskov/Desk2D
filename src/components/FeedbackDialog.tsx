@@ -170,6 +170,9 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const addEmailRef = useRef<HTMLButtonElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const submitRef = useRef<HTMLButtonElement>(null);
+  const descriptionRef = useRef<HTMLTextAreaElement>(null);
+  // The field a stopped send asks the user to fix (empty description, or an email the server rejected).
+  const [invalidField, setInvalidField] = useState<'description' | 'email' | null>(null);
   const hasTypedInput =
     !submittedResult &&
     (description.trim() !== initialDescription.trim() || contactEmail.trim() !== '' || extraFiles.length > 0);
@@ -737,9 +740,12 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
   const submitReport = async (withoutEmail: boolean) => {
     setErrorMsg(null);
     setFallbackState(null);
+    setInvalidField(null);
 
     if (!description.trim()) {
       setErrorMsg(tUi(kind === 'bug' ? 'feedback.error.bugEmpty' : 'feedback.error.featureEmpty', uiLang));
+      setInvalidField('description');
+      focusAfterSendStopped(descriptionRef.current);
       return;
     }
 
@@ -760,6 +766,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       return;
     }
 
+    // Send is disabled while sending and a question's button is about to go away: keep focus on the dialog card meanwhile
+    // so it never drops behind the dialog. Afterwards it moves to "Back to …", or to what needs fixing.
+    const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+    const active = document.activeElement;
+    if (card && (!active || active === document.body || active === submitRef.current || !card.contains(active) || active.closest('.feedback-discard-layer'))) {
+      card.focus();
+    }
+    let fixTarget: HTMLElement | null = null;
     setSubmitting(true);
     try {
       const res = await submitFeedbackMultipart({
@@ -796,27 +810,35 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
         });
       } else {
         setErrorMsg(res.error || 'Could not submit report.');
+        // The server rejected the contact email (as before): put the cursor in that field so it can be corrected.
+        if (res.status === 400 && meta.contactEmail && /email/i.test(res.error || '')) {
+          setInvalidField('email');
+          fixTarget = emailInputRef.current;
+        }
       }
     } finally {
       setSubmitting(false);
+      if (mountedRef.current) focusAfterSendStopped(fixTarget);
     }
+  };
+
+  /** After a send stopped: focus `target` (the field to fix), or Send if focus would otherwise be lost. */
+  const focusAfterSendStopped = (target: HTMLElement | null) => {
+    window.requestAnimationFrame(() => {
+      if (!mountedRef.current) return;
+      const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
+      const active = document.activeElement;
+      const lost = !active || active === document.body || active === card || !card?.contains(active);
+      const el = target ?? (lost ? submitRef.current : null);
+      if (el && !(el as HTMLButtonElement).disabled && document.contains(el)) el.focus();
+    });
   };
 
   const sendWithoutEmail = () => {
     dismissStateRef.current = { ...dismissStateRef.current, askEmail: false };
     setAskEmail(false);
     focusBeforeConfirmRef.current = null;
-    // The focused button is about to go away: keep focus on the dialog card while sending. A sent report moves it to
-    // "Back to …"; if it could not be sent, it goes back to Send.
-    const card = headerRef.current?.closest<HTMLElement>('.modal-card') ?? null;
-    card?.focus();
-    void submitReport(true).finally(() => {
-      window.requestAnimationFrame(() => {
-        const send = submitRef.current;
-        const active = document.activeElement;
-        if (mountedRef.current && send && !send.disabled && (!active || active === card || active === document.body)) send.focus();
-      });
-    });
+    void submitReport(true);
   };
 
   const recentErrCount = diagnostics.recentErrors.length;
@@ -932,10 +954,16 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
               </span>
               <textarea
                 data-testid="feedback-description"
+                ref={descriptionRef}
                 rows={4}
                 autoFocus
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                aria-invalid={invalidField === 'description' || undefined}
+                aria-describedby={invalidField === 'description' ? 'feedback-error' : undefined}
+                onChange={(e) => {
+                  setDescription(e.target.value);
+                  if (invalidField === 'description') setInvalidField(null);
+                }}
                 placeholder={
                   kind === 'bug'
                     ? __tr('Example: Opened a 2024 DWG floor plan and the hatch fills disappeared after ZOOM extents.')
@@ -1226,9 +1254,13 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                 inputMode="email"
                 ref={emailInputRef}
                 value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
+                onChange={(e) => {
+                  setContactEmail(e.target.value);
+                  if (invalidField === 'email') setInvalidField(null);
+                }}
                 placeholder={__tr("name@example.com (leave blank to stay anonymous)")}
-                aria-describedby={contactEmail.trim() ? undefined : 'feedback-email-reminder'}
+                aria-invalid={invalidField === 'email' || undefined}
+                aria-describedby={invalidField === 'email' ? 'feedback-error' : contactEmail.trim() ? undefined : 'feedback-email-reminder'}
               />
             </label>
             {/* Voluntary reminder while the contact field is empty: text + icon (not colour only), never blocks Send. */}
@@ -1240,8 +1272,6 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
 
             <p className="feedback-privacy-note">{t('feedback.privacyNote')}</p>
-
-            {errorMsg && <div className="feedback-error-banner" role="alert">{errorMsg}</div>}
 
             {fallbackState && (
               <div className="feedback-fallback-card" data-testid="feedback-fallback">
@@ -1277,6 +1307,12 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
             )}
           </div>
 
+          {/* Between the scrolling body and the buttons, so a stopped send is always visible at any window size. */}
+          {errorMsg && (
+            <div className="feedback-error-banner feedback-error-banner--pinned" id="feedback-error" role="alert" data-testid="feedback-error">
+              {errorMsg}
+            </div>
+          )}
           <div className="modal-footer feedback-footer">
             <button
               type="button"

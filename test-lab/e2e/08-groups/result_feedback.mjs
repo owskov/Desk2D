@@ -178,7 +178,8 @@ export default {
           await question.waitFor({ timeout: 2000 });
           await page.getByRole('button', { name: 'Add email', exact: true }).click();
           await question.waitFor({ state: 'detached', timeout: 2000 });
-          assert(await page.evaluate(() => document.activeElement?.matches?.('input[inputmode="email"]')), '"Add email" must put the cursor in the email field');
+          await page.waitForFunction(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, { timeout: 2000 })
+            .catch(() => { throw new Error('"Add email" must put the cursor in the email field'); });
           await page.keyboard.type('reply@example.com');
           assert((await reminder.count()) === 0, 'Reminder disappears once an email is typed');
           await send();
