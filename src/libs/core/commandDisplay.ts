@@ -10,6 +10,7 @@ import { engraveHistoryLine } from '../cam/engraveStudioText';
 import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
 import { historyRestLine, openedDetails } from './historyRestText';
 import { catalogPrompt } from './commandPromptText';
+import { appHistoryLine } from './appHistoryText';
 
 /** First line of every LIST report in the command history. */
 export const LIST_REPORT_HEADER = '--- LIST REPORT ---';
@@ -778,10 +779,13 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   }
   const undo = undoRedoHistoryLine(line, lang);
   if (undo) return undo;
+  // oversaet-rest-app-01: the app's own lines. Danish keeps the wording it already had (danishHistoryLine).
   if (lang === 'da') {
-    const da = danishHistoryLine(line);
-    return da !== line ? da : tekstfejlHistoryLine(line, lang) ?? line;
+    const danish = danishHistoryLine(line);
+    return danish !== line ? danish : appHistoryLine(line, lang) ?? tekstfejlHistoryLine(line, lang) ?? line;
   }
+  const app = appHistoryLine(line, lang);
+  if (app !== null) return app;
   // #252: the "Opened" line after a drawing opens; #308: with its bracketed import details (version, blocks …).
   const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
   if (opened) {
@@ -1037,7 +1041,7 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('Decoding binary DWG ')) return line.replace('Decoding binary DWG ', 'Indlæser binær DWG ');
   if (line.startsWith('Exported ')) {
     const da = line
-      .replace(/^Exported ASCII DXF (".*") \((\d+) entities, (\d+) layers\)\.$/,
+      .replace(/^Exported ASCII DXF (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/,
         (_, f, n, l) => `DXF eksporteret: ${f} (${n} ${n === '1' ? 'objekt' : 'objekter'}, ${l} lag).`)
       .replace(/^Exported Vector SVG (".*")\.$/, 'SVG eksporteret: $1.')
       .replace(/^Exported viewport snapshot (".*")\.$/, 'Billede af visningen eksporteret: $1.')

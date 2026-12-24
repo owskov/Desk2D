@@ -428,7 +428,7 @@ import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/Comma
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, copyWarning, saveAllError, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -465,7 +465,6 @@ import { createEngravePlaceState, ENGRAVE_PLACE_COMMAND } from './engine/engrave
 import { SplitPartsDialog } from './components/SplitPartsDialog';
 import { LaserCleanupDialog } from './components/LaserCleanupDialog';
 import { AiToLaserDialog } from './components/AiToLaserDialog';
-import { trBi } from '@core/i18n';
 import {
   externalPasteDoneMessage,
   externalPasteFailedMessage,
@@ -479,6 +478,11 @@ import {
   type ExternalPasteText,
 } from '@core/externalPaste';
 import { dxfTooLargeText, errorReportOfferText } from '@core/openErrorText';
+import { trBi } from '@core/i18n';
+
+/** The download check banner (F4), from the app.history catalog keys. */
+const downloadText = (english: string, name: string, lang: AppLanguage) =>
+  formatUi(tUi('app.history::' + english, lang, english), { name });
 
 /**
  * A plain browser download waiting for the user to confirm that the file arrived. Kept as plain data: a stored
@@ -4163,14 +4167,10 @@ export const App: React.FC = () => {
   const outdatedDownloadRef = useRef<{ notice: string; tabIds: string[] } | null>(null);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const checkDownload = useCallback((name: string, closing: boolean, rename = false, verify?: DownloadToVerify) => {
-    const da = uiLang === 'da';
-    const message = da
-      ? 'Kontrollér, at “' + name + '” er hentet og ligger i din mappe, før du lukker tegningen.'
-      : 'Check that “' + name + '” finished downloading and is in your folder before closing.';
+    const message = downloadText('Check that “{name}” finished downloading and is in your folder before closing.', name, uiLang);
     if (!closing && !rename) {
       const notice = verify?.notice ?? (verify
-        ? (da ? 'Er “' + name + '” hentet? Bekræft for at fjerne stjernen *.'
-          : 'Did “' + name + '” finish downloading? Confirm to clear the *.')
+        ? downloadText('Did “{name}” finish downloading? Confirm to clear the *.', name, uiLang)
         : message + (trBi(" Recovery is retained.", " Gendannelseskopien bevares.", uiLang)));
       pendingDownloadRef.current = verify ? {
         notice, saves: verify.saves.map(lightDrawingSave), docs: new Map(verify.docs), writeSeq: fileWriteSeq(), progress: verify.progress,
@@ -4614,7 +4614,7 @@ export const App: React.FC = () => {
         return;
       }
       appendLogs([
-        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} entities, ${targetDoc.layers.length} layers).`,
+        `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
         ...(simplifications.length > 0
           ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
           : []),
@@ -4856,7 +4856,7 @@ export const App: React.FC = () => {
       try {
         await freeMemoryBeforeLargeSave();
         if (copy2018 && format === 'dwg') {
-          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang === 'da');
+          const bytes = await dwg2018Copy(targetDoc, getTauriInvoke(), uiLang);
           const mimeType = 'application/octet-stream';
           serialized = { fileName: baseName + '.dwg', format, mimeType,
             blob: new Blob([bytes as BlobPart], { type: mimeType }), notices: summarizeDxfExportSimplifications(targetDoc, uiLang) };
@@ -5061,9 +5061,7 @@ export const App: React.FC = () => {
     } catch (err) {
       progressExport({saved:false,cancelled:(err as Error).name==='AbortError',via:''},'other',false);
       const message = (err as Error).name === 'AbortError' ? (trBi("SAVEALL cancelled.", "Gem alle annulleret.", uiLang))
-        : uiLang === 'da' && String(err).includes('already exists')
-          ? 'En fil med samme navn findes allerede. Vælg en tom mappe.'
-          : 'SAVEALL: ' + String(err);
+        : saveAllError(err, uiLang);
       setFileNotice(message);
       appendLogs([message]);
       return false;
@@ -5131,7 +5129,7 @@ export const App: React.FC = () => {
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
-          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${n.replace(/\.+$/, '')}.`),
+          ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
         ]);
         return true;
       } catch (err) {
@@ -9875,7 +9873,7 @@ export const App: React.FC = () => {
               }, true);
               recordUsageFileOpen('svg');
               appendLogs([
-                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} entities, ${res.layersCreated.length} layers).`,
+                `SVGIMPORT: Imported "${f.name}" (${res.entityCount} ${res.entityCount === 1 ? 'entity' : 'entities'}, ${res.layersCreated.length} ${res.layersCreated.length === 1 ? 'layer' : 'layers'}).`,
                 ...res.warnings.map((w) => `SVGIMPORT warning: ${w}`),
               ]);
             });

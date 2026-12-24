@@ -2,6 +2,7 @@ import { hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from
 import { inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hexToClosestAci, type CadDocument, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
+import { tUi, type AppLanguage } from '@core/i18n';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { hiddenDwgObjects, prepareVisibleOnlyDwgDoc } from './hiddenDwgSave';
@@ -77,7 +78,7 @@ export function editableCopyFormats(doc: CadDocument, notices: readonly string[]
 }
 
 /** Explicit copy only. Never hand off fallback R2000 bytes under a 2018 label. */
-export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null, da = false) {
+export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null, lang: AppLanguage = 'en') {
   try {
     const result = await exportDocumentToDwgModern(doc, {
       version: 'AC1032',
@@ -90,8 +91,7 @@ export async function dwg2018Copy(doc: CadDocument, invoke: TauriInvokeFn | null
     });
     return result.bytes;
   } catch {
-    throw new Error(da
-      ? 'Kan ikke oprette og kontrollere DWG 2018. Kontrollér den lokale CAD-konsol, eller vælg DWG R2000.'
-      : 'Cannot create and verify DWG 2018. Check the local CAD Core Console or select DWG R2000.');
+    const english = 'Cannot create and verify DWG 2018. Check the local CAD Core Console or select DWG R2000.';
+    throw new Error(tUi('app.history::' + english, lang, english));
   }
 }
