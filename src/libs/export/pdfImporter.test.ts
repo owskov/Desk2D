@@ -131,3 +131,88 @@ describe('pdfImporter — laser-grade curve fidelity, OCG layers & clean geometr
     }
   });
 });
+
+describe('pdfImporter — a PDF written by Desk2D comes back with its text in every script (gns-pdf-plot-01)', () => {
+  const plotted = async (text: string) => {
+    const { createBlankDocument } = await import('@core/index');
+    const { exportDocumentToPdf } = await import('./pdfExporter');
+    const doc = createBlankDocument('Scripts', 'mm');
+    doc.entities = [
+      { id: 'bar', type: 'line', layer: '0', color: '#ffffff', linetype: 'BYLAYER', lineweight: 0.5, ltscale: 1, p1: { x: 0, y: 0 }, p2: { x: 100, y: 0 } },
+      { id: 't', type: 'text', layer: '0', color: '#ffffff', linetype: 'BYLAYER', lineweight: -1, ltscale: 1, position: { x: 0, y: 10 }, text, height: 5, rotation: 0, align: 'left' },
+    ] as typeof doc.entities;
+    const layout = { ...doc.layouts[1], viewports: [], showTitleBlock: false, paperSize: 'A4' as const, orientation: 'landscape' as const, scale: 1 };
+    return (await importPdfToCadDocument(exportDocumentToPdf(doc, layout), 'scripts.pdf')).doc;
+  };
+
+  it.each([
+    ['Cyrillic', 'Привет мир'],
+    ['Arabic', 'مرحبا'],
+    ['Hebrew', 'שלום'],
+    ['Devanagari', 'नमस्ते'],
+    ['Thai', 'สวัสดี'],
+  ])('%s drawn as strokes returns as one text, without the strokes as loose lines', async (_name, value) => {
+    const doc = await plotted(value);
+    const texts = doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text);
+    expect(texts).toEqual([value]);
+    const lines = doc.entities.filter((e) => e.type === 'line') as Array<{ p1: { x: number; y: number }; p2: { x: number; y: number } }>;
+    expect(lines.map((l) => Math.round(Math.hypot(l.p2.x - l.p1.x, l.p2.y - l.p1.y) * 1000) / 1000)).toEqual([100]);
+    const text = doc.entities.find((e) => e.type === 'text') as { height: number; widthFactor?: number };
+    expect(text.height).toBeCloseTo(5, 2);
+    expect(text.widthFactor).toBeUndefined();
+  });
+
+  it('Greek in the Symbol font returns as Greek, not as Latin letters', async () => {
+    const doc = await plotted('Ωμέγα');
+    expect(doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text).join('')).toBe('Ωμέγα');
+    // The tonos Desk2D drew over the ε is part of the letter, not a loose line.
+    expect(doc.entities.filter((e) => e.type === 'line').length).toBe(1);
+  });
+
+  it('Chinese in a predefined Unicode CMap (the PDF written without the embedded font) returns as Chinese', async () => {
+    const doc = await plotted('中文测试');
+    expect(doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text)).toEqual(['中文测试']);
+  });
+});
+
+describe('pdfImporter — /ActualText never drops real geometry (gns-pdf-plot-02)', () => {
+  // A one-page PDF with Helvetica as /F1. `content` is the page's content stream.
+  const page = (content: string) =>
+    buildPdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 400 300] >>',
+      '<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+      { dict: '', stream: ascii(content) },
+      '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    ]);
+  const utf16 = (text: string) => '<FEFF' + Array.from(text, (c) => c.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase()).join('') + '>';
+  const imported = async (content: string) => (await importPdfToCadDocument(page(content), 'span.pdf')).doc;
+  const texts = (doc: Awaited<ReturnType<typeof imported>>) => doc.entities.filter((e) => e.type === 'text').map((e) => (e as { text: string }).text);
+  const shapes = (doc: Awaited<ReturnType<typeof imported>>) => doc.entities.filter((e) => e.type !== 'text');
+  const logo = `/Span << /ActualText ${utf16('Company logo')} >> BDC`;
+  const rect = '0 0 0 RG 1 w 50 50 100 50 re S';
+  const word = 'BT /F1 12 Tf 60 70 Td (ACME) Tj ET';
+
+  it.each([
+    ['after', `${logo} ${word} ${rect} EMC`],
+    ['before', `${logo} ${rect} ${word} EMC`],
+  ])('visible text with a rectangle drawn %s it in one span: the text keeps its own letters and the rectangle stays', async (_order, content) => {
+    const doc = await imported(content);
+    expect(texts(doc)).toEqual(['ACME']);
+    expect(shapes(doc).length).toBeGreaterThan(0);
+  });
+
+  it('a soft hyphen in /ActualText keeps the word\'s hyphen, for visible and for invisible text', async () => {
+    const hyphenated = `/Span << /ActualText ${utf16('Ord\u00AD')} >> BDC`;
+    expect(texts(await imported(`${hyphenated} BT /F1 12 Tf 60 70 Td (Ord-) Tj ET EMC`))).toEqual(['Ord-']);
+    expect(texts(await imported(`${hyphenated} BT /F1 12 Tf 3 Tr 60 70 Td (aaaa) Tj ET EMC`))).toEqual(['Ord-']);
+  });
+
+  it('letters drawn before the invisible text of their span are dropped; a line outside the span stays', async () => {
+    const doc = await imported(
+      `0 0 0 RG 1 w 10 10 m 110 10 l S /Span << /ActualText ${utf16('Привет')} >> BDC 60 70 m 64 80 l S 66 70 m 70 80 l S BT /F1 12 Tf 3 Tr 60 70 Td (aaaa) Tj ET EMC`,
+    );
+    expect(texts(doc)).toEqual(['Привет']);
+    expect(shapes(doc).length).toBe(1);
+  });
+});

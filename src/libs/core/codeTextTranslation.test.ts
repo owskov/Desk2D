@@ -53,7 +53,7 @@ const PREFLIGHT_TEXTS = [
   'Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.',
   'The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.',
   'Objects with a height (Z) value. Other programs may show them out of place.',
-  'Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.',
+  'Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.',
   'Dimension texts that lie on top of each other and are hard to read.',
   '{list} — copies on top of each other inflate counts and parts lists.',
   'No blocks lie exactly on top of each other.',
