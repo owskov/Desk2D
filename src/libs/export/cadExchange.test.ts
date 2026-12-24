@@ -33,13 +33,20 @@ it('binds visible XREF overrides in both formats without changing the source', a
   doc.entities = [ref, { ...ref, id: 'other', loaded: false }];
   expect(boundXrefChild(ref, { ...ref.entities[0], color: '#008800' })?.color).toBe('#008800');
   expect(summarizeDxfExportSimplifications(doc, 'da').join(' ')).toContain('1 XREF udeladt');
-  const dwg = serializeDrawingDwg(doc);
-  expect(dwg.notices.join(' ')).toContain('omitted');
-  for (const result of [parseDxf(writeDxf(doc)), (await parseDwg(dwg.bytes, 'bound.dwg')).doc]) {
+  for (const result of [parseDxf(writeDxf(doc))]) {
     expect(result.entities).toHaveLength(1);
     expect(result.entities[0]).toMatchObject({ type: 'line', p1: { x: 10, y: 0 }, lineweight: 0.5 });
     expect(result.entities[0].color).not.toBe('BYLAYER');
   }
+  // DWG keeps both as XREFs with their layer settings (dwg-xref-tab-01); the settings are on the XREF's own layers.
+  const dwg = serializeDrawingDwg(doc);
+  expect(dwg.notices).toContain('XREFs saved as blocks (2)');
+  const back = (await parseDwg(dwg.bytes, 'bound.dwg')).doc;
+  expect(back.entities).toMatchObject([
+    { type: 'xref', name: 'Link', loaded: true, layerOverrides: ref.layerOverrides, position: { x: 10, y: 0 } },
+    { type: 'xref', name: 'Link', loaded: false },
+  ]);
+  expect((back.entities[0] as XrefEntity).entities.map(e => [e.layer, e.color])).toEqual([['0', 'BYLAYER'], ['Private', 'BYLAYER']]);
   expect(ref.entities[0].color).toBe('BYLAYER');
 });
 

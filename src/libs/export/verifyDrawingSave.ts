@@ -1,5 +1,5 @@
 import type { Point2D } from '@geom/index';
-import type { CadDocument, CadEntity } from '@core/index';
+import { withLayerTableSpelling, type CadDocument, type CadEntity } from '@core/index';
 import { hasHeapRoomToApplyImport, isJsHeapNearLimit } from '@core/memoryGuard';
 import { parseDwg } from '@dwg/reader';
 import { parseDxfBytesAsync } from '@dxf/parser';
@@ -44,6 +44,8 @@ function matches(a: CadEntity, b: CadEntity) {
 
 // Conservative check for a silent overwrite. A different entity order is ambiguous too.
 export function consistentDrawing(source: CadDocument, saved: CadDocument): boolean {
+  // Reading a file spells layer references as their layer does ("Walls" → "WALLS"); compare the same way.
+  source = withLayerTableSpelling(source);
   const layers = new Set(saved.layers.map(l => l.name));
   const compare = (a: CadEntity[], b: CadEntity[]) => a.length === b.length &&
     a.every((e, i) => matches(e, b[i]) && layers.has(e.layer) &&

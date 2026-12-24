@@ -7250,7 +7250,8 @@ body {
   align-items: flex-start;
   gap: 6px;
   margin: 4px auto;
-  width: min(760px, 96%);
+  /* 960px keeps one line per file at 1280x800 with other systems' (wider) font metrics too. */
+  width: min(960px, 96%);
   max-width: 96%;
   max-height: 32vh;
   overflow: auto;
@@ -12276,7 +12277,7 @@ div.ribbon-smart-wide {
     }
   }
 }
-/* Fit Home (before adding scroll buttons) and Output. Ribbon.tsx sets data-home-fit and --home-width
+/* Fit Home (before adding scroll buttons), Output and Insert. Ribbon.tsx sets data-home-fit and --home-width
    (measured, never below HOME_MIN_FIT = 0.8) when the groups are slightly wider than the strip. */
 @supports (width: calc-size(max-content, size * .88)) {
   .ribbon-row[data-home-fit] {

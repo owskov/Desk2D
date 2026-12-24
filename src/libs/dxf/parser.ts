@@ -51,6 +51,7 @@ import {
   createDefaultSettings,
   entityBBox,
   isEntityVisible,
+  withLayerTableSpelling,
   createId,
   DimensionEntity,
   DimStyle,
@@ -73,6 +74,7 @@ import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -3127,6 +3129,8 @@ function* parseDxfCore(
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
+  // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
+  const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
@@ -3724,6 +3728,12 @@ function* parseDxfCore(
                 blockRecHandle,
               });
             }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {
+            k++;
+            const start = k;
+            while (k < secPairs.length && secPairs[k].code !== 0) k++;
+            const read = readDxfDimAssoc(secPairs.slice(start, k));
+            if (read) objectDimAssocs.push(read);
           } else if (secPairs[k].code === 0 && ['DICTIONARY', 'GROUP', 'XRECORD'].includes(secPairs[k].value.toUpperCase())) {
             const kind = secPairs[k++].value.toUpperCase();
             let handle = '';
@@ -4053,6 +4063,7 @@ function* parseDxfCore(
   doc.blocks = blocks;
   doc.entities = entities;
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
+  applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
@@ -4085,8 +4096,9 @@ function* parseDxfCore(
     doc.customProperties = headerCustomProperties;
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
   return {
-    doc,
+    doc: withLayerTableSpelling(doc),
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,
@@ -4098,6 +4110,58 @@ function* parseDxfCore(
 
 function normalizeObjectHandle(raw: string): string {
   return raw.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+}
+
+/** The drawing objects of model space and the sheets by the handle they had in the file. */
+function dxfObjectsByHandle(doc: CadDocument): Map<string, CadEntity[]> {
+  const byHandle = new Map<string, CadEntity[]>();
+  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
+    for (const e of list) {
+      if (!e.dxfHandle) continue;
+      const key = normalizeObjectHandle(e.dxfHandle);
+      const at = byHandle.get(key);
+      if (at) at.push(e);
+      else byHandle.set(key, [e]);
+    }
+  }
+  return byHandle;
+}
+
+/**
+ * maal-kobling-dxf-dwg-01: one DIMASSOC object (the pairs after its 0 record): its dimension and point refs. A ref that
+ * also names an intersecting object or an external reference is kept as unclear, so the dimension stays fixed.
+ */
+function readDxfDimAssoc(pairs: readonly DxfPair[]): { dimension: string; assoc: FileDimAssoc } | null {
+  let inGroup = false;
+  let sub = false;
+  let dimension = '';
+  let associativity = 0;
+  let transSpace = false;
+  const refs: Array<FileDimAssocRef & { mains: number }> = [];
+  let ref: (FileDimAssocRef & { mains: number }) | null = null;
+  const real = (v: string) => { const n = parseFloat(v); return Number.isFinite(n) ? n : 0; };
+  for (const p of pairs) {
+    if (p.code === 102) { inGroup = p.value.trim().startsWith('{'); continue; }
+    if (inGroup) continue;
+    if (p.code === 100) { sub = p.value.trim() === 'AcDbDimAssoc'; continue; }
+    if (!sub) continue;
+    if (p.code === 1) {
+      ref = { osnap: 0, geometry: '', gsMarker: 0, param: 0, point: { x: 0, y: 0 }, mains: 0 };
+      refs.push(ref);
+    } else if (!ref) {
+      if (p.code === 330 && !dimension) dimension = normalizeObjectHandle(p.value);
+      else if (p.code === 90) associativity = parseInt(p.value, 10) || 0;
+      else if (p.code === 70) transSpace = parseInt(p.value, 10) === 1;
+    } else if (p.code === 72) ref.osnap = parseInt(p.value, 10) || 0;
+    else if (p.code === 331) { ref.geometry = normalizeObjectHandle(p.value); if (++ref.mains > 1) ref.unclear = true; }
+    else if (p.code === 91) ref.gsMarker = parseInt(p.value, 10) || 0;
+    else if (p.code === 40) ref.param = real(p.value);
+    else if (p.code === 10) ref.point = { ...ref.point, x: real(p.value) };
+    else if (p.code === 20) ref.point = { ...ref.point, y: real(p.value) };
+    else if (p.code === 332 || p.code === 301 || p.code === 302) ref.unclear = true;
+  }
+  if (!dimension) return null;
+  return { dimension, assoc: { associativity, transSpace, refs: refs.map(({ mains: _m, ...r }) => r) } };
 }
 
 /**
@@ -4113,16 +4177,7 @@ function applyDxfGroupsAndLayerStates(
   ltypeHandleToName: ReadonlyMap<string, string>,
   replaced: OpenReplacements,
 ): void {
-  const byHandle = new Map<string, CadEntity[]>();
-  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
-    for (const e of list) {
-      if (!e.dxfHandle) continue;
-      const key = normalizeObjectHandle(e.dxfHandle);
-      const at = byHandle.get(key);
-      if (at) at.push(e);
-      else byHandle.set(key, [e]);
-    }
-  }
+  const byHandle = dxfObjectsByHandle(doc);
   const layerName = new Map([...layerHandleToName].map(([h, n]) => [normalizeObjectHandle(h), n]));
   applyFileObjects(doc, { dicts, groups, xrecords, byHandle, replaced,
     layerName: (h) => layerName.get(h),

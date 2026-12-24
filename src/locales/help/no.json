@@ -179,7 +179,9 @@
         "wcs",
         "origo",
         "dynamisk inntasting",
-        "f12"
+        "f12",
+        "brøk",
+        "tommer"
       ],
       "steps": [
         "Absolutte koordinater: skriv X,Y (for eksempel 100,50) for å plassere et punkt relativt til origo (0,0).",
@@ -187,6 +189,7 @@
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
         "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
         "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der Desk2D venter ett tall, spør Desk2D. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
+        "Brøker i tegninger i tommer og fot: 6-3/4 og 6 3/4 er 6,75, og 3/4 er 0,75, også i @6-3/4<0, @1-1/2,2-1/4 og i tallfeltene i Egenskaper og dialogbokser. I tegninger i millimeter er 100-3/4 lik 100 minus 3/4 (skriv 100+3/4 for 100,75). Kommandohistorikken viser hvilket tall som ble brukt. På kommandolinjen avslutter et mellomrom inntastingen som Enter, så skriv 6-3/4 uten mellomrom.",
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
       ],
       "tips": [
@@ -469,8 +472,7 @@
       ],
       "tips": [
         "Kopier må stemme nøyaktig: de samme linjene, polylinjene, buene, sirklene, ellipsene og punktene med samme størrelse, lag, farge og linjetype. Speilvendte eller skalerte kopier blir ikke konvertert. Tekst, skraveringer, målsettinger og blokker kan ennå ikke sammenlignes.",
-        "Skjulte objekter, objekter på låste lag og objekter som brukes av betingelser, assosiative målsettinger, skraveringer eller matriser, blir ikke endret.",
-        "Ligner på Smart Blocks: Search and Convert i AutoCAD, men uten AI: Desk2D sammenligner selve geometrien."
+        "Skjulte objekter, objekter på låste lag og objekter som brukes av betingelser, assosiative målsettinger, skraveringer eller matriser, blir ikke endret."
       ]
     },
     "symbol-library-domain-tools": {

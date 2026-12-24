@@ -69,6 +69,7 @@ import {
 } from './modifyOps';
 import { isEntityLocked, isEntityVisible } from './colors';
 import { flattenDocument2D } from './expressTools';
+import { withLostDimensionValue } from './dimensionLostValue';
 
 /**
  * FR-001: Symmetric two-sided offset of a line or polyline with optional closed end caps ('none' | 'line' | 'arc').
@@ -1337,11 +1338,18 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
 // FR-011: Associative Array Live Update, Block Divide/Measure & Advanced PEDIT
 // ============================================================================
 
+/** What ARRAYEDIT unlinked because the copies it pointed at are no longer in the array. */
+export interface ArrayEditDetached {
+  dimensions: number;
+  hatches: number;
+  constraints: number;
+}
+
 export function updateAssociativeArray(
   doc: CadDocument,
   arrayId: string,
   patch: Partial<AssociativeArrayMeta>,
-): { doc: CadDocument; itemCount: number; error?: string; warning?: string; movedCenter?: Point2D } {
+): { doc: CadDocument; itemCount: number; error?: string; detached?: ArrayEditDetached; movedCenter?: Point2D } {
   const members = doc.entities.filter((e) => e.arrayMeta?.arrayId === arrayId);
   if (members.length === 0) return { doc, itemCount: 0 };
   if (members.some((e) => isEntityLocked(e, doc))) {
@@ -1482,6 +1490,20 @@ export function updateAssociativeArray(
   const sources = ids.map((id) => byId.get(id)!).map(strip);
   const nSrc = sources.length;
   for (const s of sources) if (s.groupId) foreignGroups.add(s.groupId); // also for inferred (older) originals
+  /**
+   * The place of generated copy `g` in the array: its item and which original it copies. Copy k of the old array is
+   * copy k of the new one (rectangular: the same row and column), so whatever points at it follows it to its new
+   * place. The generators write each item's copies together, in the order of the originals.
+   */
+  const slotOf = (m: AssociativeArrayMeta, g: number): string => {
+    const item = Math.floor(g / nSrc) + 1;
+    const s = g % nSrc;
+    if (m.kind !== 'rect') return `${item},${s}`;
+    const cols = Math.max(1, Math.min(100, Math.round(Math.max(1, m.cols ?? 2))));
+    return `${Math.floor(item / cols)},${item % cols},${s}`;
+  };
+  /** Member index of each place of the current array, found while the stored layout is verified. */
+  let oldSlots = new Map<string, number>();
   // The stored layout must still regenerate EXACTLY the existing copies — an erased, added, moved or edited copy
   // (or a moved path) would otherwise be silently restored, deleted or overwritten by Update.
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
@@ -1495,11 +1517,14 @@ export function updateAssociativeArray(
       if (members.length > expected) return 'added';
       if (members.length < expected) return 'erased';
       const used = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
-      for (const g of regenerated) {
+      const slots = new Map<string, number>();
+      for (const [j, g] of regenerated.entries()) {
         const i = findMember(g, used);
         if (i < 0) return 'changed';
         used.add(i);
+        slots.set(slotOf(m, j), i);
       }
+      oldSlots = slots;
       return null;
     };
     let problem = verify(oldMeta);
@@ -1574,15 +1599,20 @@ export function updateAssociativeArray(
   }
   const fresh = generate(sources, meta);
   if (!fresh) return { doc, itemCount: members.length, error: 'This array cannot be rebuilt. Nothing was changed.' };
-  // Copies that stay where they are keep their ids (and group ids), so dimensions, hatches and links that point
-  // at them stay attached; only really new copies get new ids.
-  resetRefs(fresh);
+  // A copy whose place (item, or row and column) is still in the array keeps its id and group id, also when it
+  // moves, so dimensions, hatches and constraints on it follow it; only copies in new places get new ids
+  // (arrayedit-vinkelmaal-01: copy 1 of 8 holes is copy 1 of 6 holes, and the angle to it becomes 60°).
   const kept = new Set<number>(ids.map((id) => members.findIndex((e) => e.id === id)));
-  for (const g of fresh) {
-    const i = findMember(g, kept);
-    if (i >= 0) kept.add(i);
+  const keptIds = new Map<string, string>();
+  for (const [j, g] of fresh.entries()) {
+    const i = oldSlots.get(slotOf(meta, j));
+    const old = i === undefined ? undefined : members[i];
+    if (!old || old.type !== g.type || kept.has(i!)) continue;
+    kept.add(i!);
+    keptIds.set(g.id, old.id);
+    if (g.groupId && old.groupId && !keptIds.has(g.groupId)) keptIds.set(g.groupId, old.groupId);
   }
-  const rename = (s: string) => refMap.get(s) ?? s;
+  const rename = (s: string) => keptIds.get(s) ?? s;
   const copies = fresh.map((e): CadEntity => {
     const c = { ...e, id: rename(e.id), ...(e.groupId ? { groupId: rename(e.groupId) } : {}) } as CadEntity;
     if (c.type === 'dimension') {
@@ -1593,21 +1623,29 @@ export function updateAssociativeArray(
     return c;
   });
   const removed = new Set(members.filter((_, i) => !kept.has(i)).map((e) => e.id));
-  // Dimensions/hatches attached to removed copies keep their shape; their links to the removed copies are cleared.
-  let dependents = 0;
+  // Anything attached to a copy that no longer exists loses that link. A dimension shows `?` instead of its value,
+  // so the old value never looks like a measurement of the new array; hatches keep their shape. All are counted.
+  const detached: ArrayEditDetached = { dimensions: 0, hatches: 0, constraints: 0 };
   const unlink = (e: CadEntity): CadEntity => {
     if (e.type === 'dimension' && [e.assocRef1, e.assocRef2, e.assocRef3].some((r) => r && removed.has(r.entityId))) {
-      dependents++;
+      detached.dimensions++;
       const r = (ref: typeof e.assocRef1) => (ref && removed.has(ref.entityId) ? undefined : ref);
-      return { ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) };
+      return withLostDimensionValue({ ...e, assocRef1: r(e.assocRef1), assocRef2: r(e.assocRef2), assocRef3: r(e.assocRef3) });
     }
-    if (e.type === 'hatch' && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
-      dependents++;
+    if ((e.type === 'hatch' || e.type === 'gradient') && (e.associativeIds ?? []).some((id) => id && removed.has(id))) {
+      detached.hatches++;
       const ids2 = (e.associativeIds ?? []).map((id) => (id && removed.has(id) ? null : id));
       return { ...e, associativeIds: ids2.some(Boolean) ? ids2 : undefined };
     }
     return e;
   };
+  const constraints = removed.size && doc.constraints?.length
+    ? doc.constraints.filter((c) => {
+        const gone = c.entityIds.some((id) => removed.has(id));
+        if (gone) detached.constraints++;
+        return !gone;
+      })
+    : doc.constraints;
   const keptRemaining = removed.size ? remaining.map(unlink) : remaining;
   // Paper-space (layout) dimensions can point at model objects too — same rule there.
   const layouts = removed.size
@@ -1645,11 +1683,14 @@ export function updateAssociativeArray(
   });
 
   return {
-    doc: { ...doc, entities: ordered, ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}) },
+    doc: {
+      ...doc,
+      entities: ordered,
+      ...(layouts !== doc.layouts && layouts.some((l, i) => l !== doc.layouts[i]) ? { layouts } : {}),
+      ...(constraints !== doc.constraints && detached.constraints ? { constraints } : {}),
+    },
     itemCount: created.length,
-    ...(dependents
-      ? { warning: `${dependents} dimension(s) or hatch(es) were attached to copies that this update removes; they keep their shape, and their link to those copies was removed.` }
-      : {}),
+    ...(detached.dimensions || detached.hatches || detached.constraints ? { detached } : {}),
     ...(movedCenter ? { movedCenter } : {}),
   };
 

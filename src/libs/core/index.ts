@@ -1,6 +1,7 @@
 export * from './types';
 export * from './colors';
 export * from './coords';
+export * from './lengthFractions';
 export * from './commandComma';
 export * from './entityOps';
 export * from './snap';

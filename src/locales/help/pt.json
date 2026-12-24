@@ -178,7 +178,9 @@
         "wcs",
         "origem",
         "entrada dinâmica",
-        "f12"
+        "f12",
+        "fração",
+        "polegada"
       ],
       "steps": [
         "Coordenadas absolutas: digite X,Y (por exemplo, 100,50) para posicionar um ponto em relação à origem (0,0).",
@@ -186,6 +188,7 @@
         "Coordenadas polares: digite @distância<ângulo em graus no sentido anti-horário (por exemplo, @120<45).",
         "Entrada de distância direta: aponte o cursor ao longo de uma guia Orto ou Polar, digite um único número (por exemplo, 250) e pressione Enter.",
         "Vírgula na linha de comandos: por predefinição, a vírgula separa x e y, por isso 12,5 é o ponto x=12, y=5 (escreva 12.5 para um número). Em Definições pode escolher Separador decimal (12,5): então 12,5 é um número e um ponto escreve-se 10,5;20. Na primeira vez que escrever 12,5 onde se espera um número, o Desk2D pergunta. @ e < funcionam com ambas as opções; scripts, LISP e comandos de IA leem sempre a vírgula como x,y.",
+        "Frações em desenhos em polegadas e pés: 6-3/4 e 6 3/4 são 6,75 e 3/4 é 0,75, também em @6-3/4<0, @1-1/2,2-1/4 e nos campos numéricos de Propriedades e das caixas de diálogo. Em desenhos em milímetros, 100-3/4 é 100 menos 3/4 (digite 100+3/4 para 100,75). O histórico de comandos mostra qual número foi usado. Na linha de comando, um espaço encerra a entrada como Enter, então digite 6-3/4 sem espaço.",
         "Use UCS para mover ou rotacionar a origem de coordenadas de trabalho em alas inclinadas ou subconjuntos rotacionados; clique no botão UCS na Barra de status para redefinir para WCS."
       ],
       "tips": [
@@ -468,8 +471,7 @@
       ],
       "tips": [
         "As cópias devem corresponder exatamente: as mesmas linhas, polilinhas, arcos, círculos, elipses e pontos com o mesmo tamanho, camada, cor e tipo de linha. Cópias espelhadas ou em escala não são convertidas. Textos, hachuras, cotas e blocos ainda não podem ser comparados.",
-        "Objetos ocultos, objetos em camadas bloqueadas e objetos usados por restrições, cotas associativas, hachuras ou matrizes não são alterados.",
-        "Semelhante ao Smart Blocks: Search and Convert do AutoCAD, mas sem IA: o Desk2D compara a própria geometria."
+        "Objetos ocultos, objetos em camadas bloqueadas e objetos usados por restrições, cotas associativas, hachuras ou matrizes não são alterados."
       ]
     },
     "symbol-library-domain-tools": {
