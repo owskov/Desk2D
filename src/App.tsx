@@ -3955,8 +3955,8 @@ export const App: React.FC = () => {
     };
     const leave = (e: MouseEvent) => {
       if (e.relatedTarget) return;
-      // The pointer left the window: nothing in the app can be covered any more.
-      academyPointerRef.current = null;
+      // The pointer left the window. It may come back anywhere, so a waiting panel keeps waiting.
+      academyPointerRef.current = { x: e.clientX, y: e.clientY, buttons: 0, outside: true };
       if (academyPopOutPendingRef.current) tryAcademyPopOutRef.current();
     };
     const opts: AddEventListenerOptions = { capture: true, passive: true };
@@ -3986,7 +3986,10 @@ export const App: React.FC = () => {
     academyPopOutPendingRef.current = false;
     // The choice is made in the open panel; it stays open, and "manually" remembers that.
     if (saved === 'manual') writeAcademyPanelCollapsed(academyCollapsedRef.current);
-    if (saved === 'always') setAcademyCollapsed(false);
+    if (saved === 'always') {
+      academyCollapsedRef.current = false;
+      setAcademyCollapsed(false);
+    }
     recordUsageAcademy(saved);
   }, []);
   const resizeAcademyPanel = useCallback((width: number, commit: boolean) => {
@@ -7874,9 +7877,11 @@ export const App: React.FC = () => {
     } else if (symbolPaletteOpen) {
       // Next Esc after stamping (nothing selected) closes the Symbol Library palette
       setSymbolPaletteOpen(false);
-    } else if (academyDockOpenRef.current) {
-      // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
-      closeAcademyPanelRef.current();
+    } else if (academyDockOpenRef.current && !academyCollapsedRef.current && academyViewRef.current !== 'always') {
+      // Nothing left to cancel: the next Esc folds the open Academy panel to its strip (B3). It never turns Academy
+      // Mode off from the drawing, so a stray Esc cannot make it disappear (User Test F-061 R1-2); ✕, or Esc inside
+      // the panel, closes it. In "Always" the panel stays open.
+      toggleAcademyCollapsed();
     } else if (toolPanel?.id === 'calc') {
       // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
       closeToolPanel();
@@ -7885,7 +7890,7 @@ export const App: React.FC = () => {
     } else {
       setDrawingFailures(failures => failures.length ? [] : failures);
     }
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange, toggleAcademyCollapsed]);
 
   const handleEraseSelected = useCallback(() => {
     if (activeCommand || selectedIds.size === 0) return;

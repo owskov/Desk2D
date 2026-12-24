@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { openExternalHelpUrl, trBi, type AppLanguage, type HelpVideoTutorial } from '@core/index';
 import { openHelpVideoWindow, trFmt, type AcademyView, type HelpVideoOpenResult } from '@core/index';
-import { AcademyResizeHandle, AcademyViewPicker, AcademyWidthButtons } from './AcademyControls';
+import { AcademyResizeHandle, AcademyViewPicker, AcademyWidthButtons, keepFocus } from './AcademyControls';
 
 type PosterMap = Readonly<Record<string, { readonly src: string; readonly ratio: number }>>;
 
@@ -219,6 +219,8 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
                 `Play “${film.title}” (${film.duration}) on YouTube. Opens in your browser.`,
                 `Afspil “${film.title}” (${film.duration}) på YouTube. Åbner i din browser.`,
               )}
+              // User Test F-061 R1-3: a mouse click on Play must not move the keyboard away from the running command.
+              onMouseDown={keepFocus}
               onClick={() => void play(film.url)}
             >
               {poster && !posterFailed ? (
@@ -241,7 +243,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
               {L('Click to play on YouTube in your browser.', 'Klik for at afspille på YouTube i din browser.')}
             </p>
             <p className="academy-status" role="status" data-testid="academy-status">
-              {playStatus === 'opened'
+              {playStatus === 'opened' && !tabFallback
                 ? L('Opened in your browser.', 'Åbnet i din browser.')
                 : playStatus === 'failed'
                   ? L(
@@ -251,15 +253,23 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
                   : ''}
             </p>
 
-            {tabFallback && (
-              <p className="academy-note" data-testid="academy-fallback">
-                {trFmt(
-                  'Your browser did not open a separate window. If no new tab opened either, the film is at {v0}',
-                  { v0: film.url.replace(/^https:\/\//, '') },
-                  uiLang,
-                )}
-              </p>
-            )}
+            {tabFallback && (() => {
+              // User Test F-061 R1-5: one message only, and the address is a link the user can click.
+              const [before, after = ''] = trFmt(
+                'Your browser did not open a separate window. If no new tab opened either, the film is at {v0}',
+                { v0: '\u0000' },
+                uiLang,
+              ).split('\u0000');
+              return (
+                <p className="academy-note" data-testid="academy-fallback">
+                  {before}
+                  <a href={film.url} target="_blank" rel="noopener noreferrer" data-testid="academy-fallback-link">
+                    {film.url.replace(/^https:\/\//, '')}
+                  </a>
+                  {after}
+                </p>
+              );
+            })()}
           </>
         )}
       </div>

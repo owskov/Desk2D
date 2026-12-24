@@ -87,6 +87,13 @@ export default {
         await page.mouse.click(p.x, p.y);
         await waitRaf(page);
       };
+      // F-061 R1-1: after a Ribbon click a waiting panel pops out only once the mouse is in the drawing, clear of the
+      // place the open panel would take. The user moves there to draw: the left part of the canvas.
+      const toDrawing = async () => {
+        const c = await canvasBox();
+        await page.mouse.move(c.x + c.width * 0.2, c.y + c.height * 0.5, { steps: 3 });
+        await waitRaf(page);
+      };
       try {
         await ctx.startBlankViaRibbon(page);
         await ctx.recordStep('Academy Mode', 'Settings > Preview > Academy Mode', `Off by default (${viewport.width})`, async () => {
@@ -135,23 +142,26 @@ export default {
           await waitRaf(page);
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           assert(await pressed(), 'One click after ✕ must open the column and show the button pressed');
-          // Esc with nothing to cancel closes the column the same way.
+          // F-061 R1-2: Esc in the drawing with nothing to cancel only folds the column; Academy Mode stays on.
+          await page.locator('[data-testid="cli-input"]').focus();
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert((await panel.count()) === 0 && !(await pressed()), 'Esc must close the column and release the button');
-          await btn.click();
+          assert((await panel.getAttribute('class')).includes('is-collapsed') && (await pressed()),
+            'A stray Esc must fold the column, not turn Academy Mode off');
+          assert((await page.evaluate(() => window.localStorage.getItem('desk2d_academy_mode_v1'))) === '1', 'Esc must keep Academy Mode on');
+          await page.getByTestId('academy-expand').click();
           await waitRaf(page);
-          await panel.waitFor({ state: 'visible', timeout: 4000 });
-          assert(await pressed(), 'One click after Esc must open the column again');
+          assert(!(await panel.getAttribute('class')).includes('is-collapsed'), 'The strip opens the column again');
           await shot('reopened');
           await clickRibbonTab(page, 'Home');
-          return '✕ and Esc close the column and release View → Academy; one click opens it again';
+          return '✕ closes the column and releases View → Academy; one click opens it again; a stray Esc only folds it';
         });
 
         await ctx.recordStep('Academy Mode', 'Ribbon > Home > Line', `Verb-first LINE film (${viewport.width})`, async () => {
           await clickRibbonTab(page, 'Home');
           const before = (await getActiveDoc(page)).entities.length;
           await clickRibbonTool(page, /^Line$/i);
+          await toDrawing();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           assert((await panel.getAttribute('data-academy-cmd')) === 'LINE', 'Panel must belong to LINE');
           assert((await panel.getAttribute('data-academy-slug')) === 'cmd-line', 'LINE must show the LINE film');
@@ -195,13 +205,19 @@ export default {
           assert((await page.evaluate(() => window.__academyOpened.length)) === 0, 'A canvas click must never open a video');
           assert(await panel.isVisible(), 'The first Esc cancels the command, not the panel');
           await shot('line');
-          // B3: with nothing left to cancel, the next Esc closes the panel (its Close button says Esc).
+          // B3: with nothing left to cancel, the next Esc gets the panel out of the way. F-061 R1-2: it folds to the
+          // strip and Academy Mode stays on.
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert((await panel.count()) === 0, 'A second Esc with nothing to cancel must close the panel');
+          assert((await panel.getAttribute('class')).includes('is-collapsed'), 'A second Esc with nothing to cancel must fold the panel');
           const wider = await canvasBox();
-          assert(wider.width > canvas.width + 100, 'Closing the panel must give its width back to the canvas');
-          return 'LINE film with self-hosted poster beside the canvas; corner click draws; Esc, Esc closes';
+          assert(wider.width > canvas.width + 100, 'Folding the panel must give its width back to the canvas');
+          // Close it for the next step with View → Academy.
+          await clickRibbonTab(page, 'View');
+          await academyBtn.click();
+          await waitRaf(page);
+          assert((await panel.count()) === 0, 'View → Academy turns it off');
+          return 'LINE film with self-hosted poster beside the canvas; corner click draws; Esc cancels, the next Esc folds';
         });
 
         // User Test r2 F1: opening, folding or closing the column re-centred the canvas, so the drawing jumped
@@ -267,10 +283,16 @@ export default {
           const unfolded = await drift('Unfolding the column');
           await page.keyboard.press('Escape');
           await waitRaf(page);
-          assert((await panel.count()) === 0, 'Esc closes the column');
+          assert((await panel.getAttribute('class')).includes('is-collapsed'), 'Esc with nothing to cancel folds the column');
+          const escFold = await drift('Folding the column with Esc');
+          await page.getByTestId('academy-expand').click();
+          await waitRaf(page);
+          await page.getByTestId('academy-close').click();
+          await waitRaf(page);
+          assert((await panel.count()) === 0, '✕ closes the column');
           const closed = await drift('Closing the column');
           await clickRibbonTab(page, 'Home');
-          return `Max drift open ${opened.toFixed(1)} / fold ${folded.toFixed(1)} / unfold ${unfolded.toFixed(1)} / close ${closed.toFixed(1)} px; clicks land on the same world points`;
+          return `Max drift open ${opened.toFixed(1)} / fold ${folded.toFixed(1)} / unfold ${unfolded.toFixed(1)} / Esc fold ${escFold.toFixed(1)} / close ${closed.toFixed(1)} px; clicks land on the same world points`;
         });
 
         await ctx.recordStep('Academy Mode', 'Select line > Ribbon > Move', `Noun-first MOVE (${viewport.width})`, async () => {
@@ -300,7 +322,7 @@ export default {
         });
 
         await ctx.recordStep('Academy Mode', 'Command line', `Typed command and no-film command (${viewport.width})`, async () => {
-          // MOVE is done and nothing is selected, so no Esc here: with nothing to cancel it would close the column.
+          // MOVE is done and nothing is selected, so no Esc here: with nothing to cancel it would fold the column.
           const idle = await state();
           assert(!idle.activeCommand && idle.selectionIds.length === 0 && (await panel.isVisible()), 'Start idle with the column open');
           await ctx.submitCli(page, 'O');
@@ -323,6 +345,7 @@ export default {
 
         await ctx.recordStep('Academy Mode', 'Panel › and tab', `Fold and unfold (${viewport.width})`, async () => {
           await clickRibbonTool(page, /^Line$/i);
+          await toDrawing();
           await panel.waitFor({ state: 'visible', timeout: 4000 });
           await page.getByTestId('academy-collapse').click();
           await waitRaf(page);
@@ -387,7 +410,10 @@ export default {
           const probe = await drawingProbe();
           await clickRibbonTool(page, /^Line$/i);
           await waitRaf(page);
-          assert(!(await isFolded()), 'LINE has a film: the panel must pop out by itself');
+          // R1-1: the mouse is still on the Ribbon, from where it may go anywhere in the drawing: the panel waits.
+          assert(await isFolded(), 'With the mouse on the Ribbon the panel must wait as a strip');
+          await toDrawing();
+          assert(!(await isFolded()), 'LINE has a film: the panel must pop out once the mouse is in the drawing');
           assert((await panel.getAttribute('data-academy-slug')) === 'cmd-line', 'The popped-out panel shows the LINE film');
           assert((await state()).activeCommand?.name === 'LINE', 'Popping out must not interrupt LINE');
           assert(await focusOutsidePanel(), 'Popping out must not take focus');
@@ -399,7 +425,7 @@ export default {
           const back = await probe.check('Folding back');
           await page.keyboard.press('Escape');
           await clickRibbonTool(page, /^Move$/i);
-          await waitRaf(page);
+          await toDrawing();
           assert(!(await isFolded()) && (await panel.getAttribute('data-academy-slug')) === 'cmd-move', 'MOVE pops out with its film');
           await page.keyboard.press('Escape');
           await waitRaf(page);
@@ -577,8 +603,12 @@ export default {
               return win;
             };
           });
+          // R1-3: the keyboard stays with the command after a mouse click on Play.
+          await page.locator('[data-testid="cli-input"]').focus();
           await page.getByTestId('academy-play').click();
           await page.waitForFunction(() => window.__academyOpened.length === 1, null, { timeout: 3000 });
+          const afterPlay = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+          assert(afterPlay === 'cli-input', `Play must leave the keyboard on the command line (got ${afterPlay})`);
           const opened = await page.evaluate(() => {
             const o = window.__academyOpened[0];
             return { url: o.url, target: o.target, features: o.features, openerCut: o.win.opener === null };
@@ -606,6 +636,9 @@ export default {
           assert(fallback.url === filmUrl && fallback.features === 'noopener,noreferrer', `Fallback tab: ${JSON.stringify(fallback)}`);
           const note = await page.getByTestId('academy-fallback').innerText();
           assert(note.includes(filmUrl.replace('https://', '')), `The fallback note gives the address: ${note}`);
+          // R1-5: one message, not "Opened" next to "did not open", and the address is a link.
+          assert(!/Opened in your browser/.test(await page.getByTestId('academy-status').innerText()), 'No "Opened" next to the fallback note');
+          assert((await page.getByTestId('academy-fallback-link').getAttribute('href')) === filmUrl, 'The address in the note is a link');
           assert((await state()).activeCommand?.name === 'LINE', 'Play must not cancel LINE');
           return 'Play opens desk2d.com/v/<slug> in a separate 960×600 window; blocked → new tab as before, with the address';
         });

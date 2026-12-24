@@ -94,9 +94,13 @@ describe('Academy views (pop out by itself, always, manually)', () => {
     expect(academyPopOutWouldCover({ x: 1100, y: 400, buttons: 0 }, dock, 256)).toBe(true);
     expect(academyPopOutWouldCover({ x: 1250, y: 400, buttons: 0 }, dock, 256)).toBe(true);
     expect(academyPopOutWouldCover({ x: 900, y: 400, buttons: 0 }, dock, 256)).toBe(false);
-    // Above the workspace (Ribbon) or below it (command line) nothing is covered.
-    expect(academyPopOutWouldCover({ x: 1250, y: 60, buttons: 0 }, dock, 256)).toBe(false);
-    expect(academyPopOutWouldCover({ x: 1250, y: 790, buttons: 0 }, dock, 256)).toBe(false);
+    // User Test R1-1: a pointer over the Ribbon or the command line goes to the drawing next, maybe right where the
+    // panel would open, so the panel waits until the pointer is in the drawing clear of that place.
+    expect(academyPopOutWouldCover({ x: 1250, y: 60, buttons: 0 }, dock, 256)).toBe(true);
+    expect(academyPopOutWouldCover({ x: 300, y: 60, buttons: 0 }, dock, 256)).toBe(true);
+    expect(academyPopOutWouldCover({ x: 300, y: 790, buttons: 0 }, dock, 256)).toBe(true);
+    // A pointer that left the window may come back anywhere: wait. Never a pointer (keyboard only): pop out.
+    expect(academyPopOutWouldCover({ x: 0, y: 0, buttons: 0, outside: true }, dock, 256)).toBe(true);
     // A drag in progress anywhere waits for the button to be released.
     expect(academyPopOutWouldCover({ x: 300, y: 400, buttons: 1 }, dock, 256)).toBe(true);
     expect(academyPopOutWouldCover(null, dock, 256)).toBe(false);

@@ -217,6 +217,8 @@ export interface AcademyPointer {
   readonly y: number;
   /** MouseEvent.buttons: non-zero while a button is held (a click or drag in progress). */
   readonly buttons: number;
+  /** The pointer left the window; it may come back anywhere. */
+  readonly outside?: boolean;
 }
 export interface AcademyDockRect {
   readonly left: number;
@@ -226,8 +228,11 @@ export interface AcademyDockRect {
 }
 
 /**
- * True when popping the panel out now could cover the place the user is about to click: the pointer rests in the
- * area the open panel would take (plus a margin), or a mouse button is held. The panel then waits as a band.
+ * True when popping the panel out now could cover the place the user is about to click. The panel then waits as a
+ * strip. It pops out only while the pointer rests in the workspace clear of the area the open panel would take
+ * (plus a margin), with no mouse button held. A pointer over the Ribbon, the command line or outside the window
+ * waits too: the next click may land anywhere in the drawing (User Test R1-1). Without any pointer (keyboard
+ * only) nothing can be covered.
  * `canvasRight` is the drawing's right edge: a panel docked between the drawing and the strip (Layers, Properties)
  * slides left by the same amount when the strip opens, so the place under the pointer would change there too.
  */
@@ -238,13 +243,14 @@ export function academyPopOutWouldCover(
   canvasRight?: number | null,
 ): boolean {
   if (!pointer || !dock) return false;
-  if (pointer.buttons !== 0) return true;
+  if (pointer.outside || pointer.buttons !== 0) return true;
+  if (pointer.y < dock.top || pointer.y > dock.bottom) return true;
   const growth = Math.max(0, openWidth - Math.max(0, dock.right - dock.left));
   const shiftFrom = typeof canvasRight === 'number' && Number.isFinite(canvasRight)
     ? Math.min(canvasRight, dock.left)
     : dock.left;
   const left = shiftFrom - growth - ACADEMY_POP_OUT_MARGIN;
-  return pointer.x >= left && pointer.x <= dock.right && pointer.y >= dock.top && pointer.y <= dock.bottom;
+  return pointer.x >= left;
 }
 
 export function academyPanelMaxWidth(viewportWidth: number): number {

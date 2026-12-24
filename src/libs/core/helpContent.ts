@@ -691,7 +691,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Click the poster to watch the video. It opens on YouTube in a separate browser window; if your browser does not allow that, it opens in a new tab as before. Nothing is loaded from YouTube before you click.',
       'Choose how the column shows at the bottom of it. Pop out by itself (standard): it waits as a slim strip at the edge, opens by itself when you start a command with a video, and folds again for a command without one. It never opens under the mouse pointer or while you hold a mouse button; it waits until you move away. Always: it stays open. Manually: it stays a strip until you click it.',
       'Drag the left edge of the open column to make it wider or narrower, or use − and + at the bottom. With the keyboard, Tab to the edge and use ← and →. The drawing stays where it is, and the width is remembered.',
-      'Click › to fold the column to the slim strip; click the strip to unfold it. ✕ or Esc closes the column and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again. Esc first cancels a running command or clears the selection, and the next Esc closes the column.',
+      'Click › to fold the column to the slim strip; click the strip to unfold it. Esc first cancels a running command or clears the selection; the next Esc in the drawing folds the open column (in Always it stays open). ✕, or Esc inside the column, closes it and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again.',
       'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
     ],
     tips: [

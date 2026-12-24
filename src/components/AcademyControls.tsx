@@ -10,7 +10,8 @@ import {
 } from '@core/index';
 
 /** Mouse presses on these controls keep the keyboard where it was (the command line or the drawing). */
-const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+/** A mouse click on a panel control leaves the keyboard where it was (the command line or the drawing). */
+export const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
 export interface AcademyViewPickerProps {
   view: AcademyView;

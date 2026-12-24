@@ -2415,12 +2415,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             return out;
           }, { label, probes });
 
-          // The Esc above, with nothing to cancel, closed the panel and turned Academy Mode off (User Test R2-S2:
-          // ✕, Esc and View → Academy share one state). Typing ACADEMY turns it on again.
-          if ((await panel.count()) !== 0) failures.push(`${theme}: Esc with nothing to cancel did not close the panel`);
-          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '0') failures.push(`${theme}: closing did not turn Academy Mode off`);
-          await submitCli(page, 'ACADEMY');
-          await panel.waitFor({ state: 'visible', timeout: 5000 });
+          // F-061 User Test R1-2: the Esc above, with nothing to cancel, must not turn Academy Mode off; the panel waits
+          // as its strip (✕, or Esc inside the panel, still closes it, R2-S2). Click the strip to open it.
+          if ((await panel.count()) !== 1) failures.push(`${theme}: Esc with nothing to cancel removed the panel`);
+          if ((await page.evaluate(() => localStorage.getItem('desk2d_academy_mode_v1'))) !== '1') failures.push(`${theme}: a stray Esc turned Academy Mode off`);
+          await page.getByTestId('academy-expand').click();
+          await page.getByTestId('academy-view-manual').waitFor({ state: 'visible', timeout: 5000 });
           // A command without a guide of its own: in the view "Manually" the open panel stays open with its neutral
           // note and its fold button (the standard view folds it to the strip, F-061).
           await page.getByTestId('academy-view-manual').click();
