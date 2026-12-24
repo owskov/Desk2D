@@ -281,6 +281,11 @@ export function promptOptionList(list: string, options: readonly CommandChoice[]
 
 function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: AppLanguage): string {
   if (lang === 'en') return prompt;
+  // LAYMRG writes its prompts with historyLine, so they come from the cmd.history catalog (laymrg-retning-01).
+  if (prompt.startsWith('LAYMRG: ')) {
+    const merge = commandFileHistoryLine(prompt, lang);
+    if (merge !== null) return merge;
+  }
   const roomTag = roomTagText(prompt, lang);
   if (roomTag) return roomTag;
   const pdfClip = pdfClipText(prompt, lang);

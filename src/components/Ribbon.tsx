@@ -12,6 +12,7 @@ import {
   formatRibbonButtonTitle,
   formatPowerEditTooltip,
   getRibbonTabLabel,
+  getLayer,
   getRibbonTabSummary,
   getVisibleRibbonTabs,
   hasActionableAppUpdate,
@@ -1097,7 +1098,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                   <label className="mini-label">{tr("Current Layer")}</label>
                   <select
                     className="layer-dropdown"
-                    value={doc.currentLayer}
+                    value={getLayer(doc, doc.currentLayer).name}
                     onChange={(e) => props.onSetCurrentLayer(e.target.value)}
                   >
                     {doc.layers.map((l) => (

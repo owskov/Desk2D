@@ -226,6 +226,92 @@ export function getLayer(doc: CadDocument, name: string) {
   return doc.layers[0];
 }
 
+/**
+ * Spells every layer reference the way the layer table does: a line on "Walls" in a drawing whose table has "WALLS"
+ * gets "WALLS". DXF names an object's layer as text (group 8), and other programs often write it in another letter
+ * case than the LAYER table. Desk2D compares layer names without regard to case (`getLayer`), but a reference in a
+ * second spelling was still shown as the wrong layer in Properties and missed by exact comparisons. Run once when a
+ * drawing is read, so every later comparison sees one spelling. A reference whose exact spelling is a layer of its
+ * own, or that matches no layer, is kept. Returns `doc` itself when nothing needs to change.
+ */
+export function withLayerTableSpelling(doc: CadDocument): CadDocument {
+  const exact = new Set<string>();
+  for (const layer of doc.layers) exact.add(layer.name);
+  const byKey = getLayerMap(doc);
+  const spell = (name: string): string => (exact.has(name) ? name : byKey.get(name.toLowerCase())?.name ?? name);
+  const fixEntity = (entity: CadEntity): CadEntity => {
+    let next = entity;
+    const layer = spell(entity.layer);
+    if (layer !== entity.layer) next = { ...entity, layer } as CadEntity;
+    if (next.type === 'insert' && next.attributeOverrides) {
+      let changed = false;
+      const overrides: NonNullable<typeof next.attributeOverrides> = {};
+      for (const [tag, ov] of Object.entries(next.attributeOverrides)) {
+        const ovLayer = ov?.layer === undefined ? undefined : spell(ov.layer);
+        if (ov && ovLayer !== ov.layer) {
+          overrides[tag] = { ...ov, layer: ovLayer };
+          changed = true;
+        } else overrides[tag] = ov;
+      }
+      if (changed) next = { ...next, attributeOverrides: overrides };
+    } else if (next.type === 'xref') {
+      const children = fixList(next.entities);
+      if (children !== next.entities) next = { ...next, entities: children };
+    }
+    return next;
+  };
+  const fixList = (list: CadEntity[]): CadEntity[] => {
+    let out: CadEntity[] | null = null;
+    for (let i = 0; i < list.length; i++) {
+      const next = fixEntity(list[i]);
+      if (next !== list[i]) (out ??= list.slice())[i] = next;
+    }
+    return out ?? list;
+  };
+  const changedStrings = (names: string[]): string[] => {
+    const next = names.map(spell);
+    return next.some((n, i) => n !== names[i]) ? next : names;
+  };
+
+  let changed = false;
+  const entities = fixList(doc.entities);
+  if (entities !== doc.entities) changed = true;
+  let blocks = doc.blocks;
+  for (const [key, block] of Object.entries(doc.blocks)) {
+    const ents = fixList(block.entities);
+    const attDefs = block.attDefs?.some((a) => a.layer !== undefined && spell(a.layer) !== a.layer)
+      ? block.attDefs.map((a) => (a.layer === undefined ? a : { ...a, layer: spell(a.layer) }))
+      : block.attDefs;
+    if (ents === block.entities && attDefs === block.attDefs) continue;
+    if (blocks === doc.blocks) blocks = { ...doc.blocks };
+    blocks[key] = { ...block, entities: ents, ...(attDefs !== undefined ? { attDefs } : {}) };
+    changed = true;
+  }
+  const layouts = doc.layouts.map((layout) => {
+    const paperEntities = layout.paperEntities && fixList(layout.paperEntities);
+    let viewports = layout.viewports;
+    if (viewports?.some((vp) => changedStrings(vp.frozenLayers) !== vp.frozenLayers)) {
+      viewports = viewports.map((vp) => {
+        const frozenLayers = changedStrings(vp.frozenLayers);
+        return frozenLayers === vp.frozenLayers ? vp : { ...vp, frozenLayers };
+      });
+    }
+    if (paperEntities === layout.paperEntities && viewports === layout.viewports) return layout;
+    changed = true;
+    return { ...layout, paperEntities, viewports };
+  });
+  const traces = doc.traces?.map((trace) => {
+    const ents = fixList(trace.entities);
+    if (ents === trace.entities) return trace;
+    changed = true;
+    return { ...trace, entities: ents };
+  });
+  const currentLayer = doc.currentLayer === undefined ? doc.currentLayer : spell(doc.currentLayer);
+  if (currentLayer !== doc.currentLayer) changed = true;
+  if (!changed) return doc;
+  return { ...doc, entities, blocks, layouts, currentLayer, ...(traces !== undefined ? { traces } : {}) };
+}
+
 export function isEntityVisible(entity: CadEntity, doc: CadDocument): boolean {
   if (entity.visible === false) return false;
   const layer = getLayer(doc, entity.layer);

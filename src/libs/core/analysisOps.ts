@@ -789,7 +789,12 @@ export function auditAndRecoverDocument(doc: CadDocument, fixErrors = false, opt
   if (!result.layers.some(l=>l.name==='0')) issue('Missing default layer 0',()=>result.layers.push(createDefaultLayers()[0]));
   const kept:CadEntity[]=[];
   for (const e of result.entities) { if(ids.has(e.id)) issue(`Duplicate id ${e.id}`,()=>{e.id=createId();}); ids.add(e.id);
-    if(!result.layers.some(l=>l.name===e.layer)) issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
+    if(!result.layers.some(l=>l.name===e.layer)) {
+      // Another letter case of an existing layer ("Walls" for WALLS) is that layer: correct the spelling, never move it to 0.
+      const same=getLayerMap(result).get(e.layer.toLowerCase());
+      if(same) issue(`${e.id}: layer ${e.layer} is spelled ${same.name}`,()=>{e.layer=same.name;});
+      else issue(`${e.id}: missing layer ${e.layer}`,()=>{e.layer='0';});
+    }
     const clean=(obj:unknown,path:string):void=>{ if(!obj || typeof obj!=='object') return; for(const [k,v] of Object.entries(obj)) { if(typeof v==='number'&&!Number.isFinite(v)) issue(`${e.id}: non-finite ${path}${k}`,()=>{(obj as Record<string,unknown>)[k]=0;}); else if(typeof v==='object') clean(v,`${path}${k}.`); } }; clean(e,'');
     if ((e.type==='circle'||e.type==='arc'||e.type==='arctext') && !(e.radius>0)) issue(`${e.id}: invalid radius`,()=>{e.radius=Math.max(Math.abs(e.radius),1e-6);});
     let remove=false; const drop=()=>{ if(opts.keepDegenerate) fixed--; else remove=true; }; if(e.type==='insert'&&!result.blocks[e.blockName]) issue(`${e.id}: missing block ${e.blockName}`,drop);

@@ -235,7 +235,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'LAYFRZ', aliases: ['LFRZ'], label: 'Layer Freeze', category: 'layers', description: 'Freeze layer of selected object' },
   { name: 'LAYTHW', aliases: ['LTHW'], label: 'Layer Thaw All', category: 'layers', description: 'Thaw all frozen layers' },
   { name: 'LAYMCUR', aliases: ['LMC'], label: 'Make Layer Current', category: 'layers', description: 'Set current layer from selected object' },
-  { name: 'LAYMRG', aliases: ['LMRG'], label: 'Layer Merge', category: 'layers', description: 'Merge selected layer into current layer' },
+  { name: 'LAYMRG', aliases: ['LMRG'], label: 'Layer Merge', category: 'layers', description: 'Merge layers into a layer you choose' },
   { name: 'LAYDEL', aliases: ['LDEL'], label: 'Layer Delete Force', category: 'layers', description: 'Delete layer and all entities on it' },
   { name: 'LAYERSTATE', aliases: ['LAS'], label: 'Layer States', category: 'layers', description: 'Save and restore named Layer State snapshots' },
   { name: 'CETRANSPARENCY', aliases: ['TRANSP'], label: 'Transparency', category: 'layers', description: 'Set default object transparency (0-90%)' },
