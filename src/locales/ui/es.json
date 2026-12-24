@@ -8919,8 +8919,8 @@
   "app.history::inches": "pulgadas",
   "app.history::feet": "pies",
   "Report this problem…": "Informar de este problema…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "Se cerró el aviso sobre «{v0}». Sigue en el historial de comandos.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Se cerró el aviso sobre {v0} archivos que no se pudieron abrir. Siguen en el historial de comandos.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "Abrió más archivos, así que se cerró el aviso sobre «{v0}». Sigue en el historial de comandos.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "Abrió más archivos, así que se cerró el aviso sobre {v0} archivos que no se pudieron abrir. Siguen en el historial de comandos.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: Elija un lado recto de la polilínea.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: Elija un segundo lado de la misma polilínea.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Elija un lado que se una al primero en una esquina.",
@@ -8948,5 +8948,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Aún no elegido. Desk2D pregunta la primera vez que escribe un número como 12,5 donde se espera un solo número.",
   "{v0} was read as the number {v1}.": "{v0} se leyó como el número {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} se leyó como el punto {v1}. Escriba {v2} para el número.",
-  "{v0} was read as the point {v1}.": "{v0} se leyó como el punto {v1}."
+  "{v0} was read as the point {v1}.": "{v0} se leyó como el punto {v1}.",
+  "The file is empty.": "El archivo está vacío.",
+  "Empty file": "Archivo vacío",
+  "Damaged or incomplete file": "Archivo dañado o incompleto"
 }

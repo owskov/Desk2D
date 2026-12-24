@@ -8919,8 +8919,8 @@
   "app.history::inches": "inches",
   "app.history::feet": "feet",
   "Report this problem…": "Report this problem…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "Closed the notice about “{v0}”. It is still listed in the command history.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Closed the notice about {v0} files that did not open. They are still listed in the command history.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: Pick a straight edge of the polyline.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: Pick a second edge of the same polyline.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Pick an edge that meets the first one at a corner.",
@@ -8948,5 +8948,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.",
   "{v0} was read as the number {v1}.": "{v0} was read as the number {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} was read as the point {v1}. Type {v2} for the number.",
-  "{v0} was read as the point {v1}.": "{v0} was read as the point {v1}."
+  "{v0} was read as the point {v1}.": "{v0} was read as the point {v1}.",
+  "The file is empty.": "The file is empty.",
+  "Empty file": "Empty file",
+  "Damaged or incomplete file": "Damaged or incomplete file"
 }

@@ -8919,8 +8919,8 @@
   "app.history::inches": "pouces",
   "app.history::feet": "pieds",
   "Report this problem…": "Signaler ce problème…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "Le message sur « {v0} » a été fermé. Le fichier figure toujours dans l'historique des commandes.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Le message sur {v0} fichiers qui n'ont pas pu être ouverts a été fermé. Ils figurent toujours dans l'historique des commandes.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "Vous avez ouvert d'autres fichiers, le message sur « {v0} » a donc été fermé. Le fichier figure toujours dans l'historique des commandes.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "Vous avez ouvert d'autres fichiers, le message sur {v0} fichiers qui n'ont pas pu être ouverts a donc été fermé. Ils figurent toujours dans l'historique des commandes.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET : choisissez un côté droit de la polyligne.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET : choisissez un deuxième côté de la même polyligne.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET : choisissez un côté qui rejoint le premier en un angle.",
@@ -8948,5 +8948,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Pas encore choisi. Desk2D demande la première fois que vous tapez un nombre comme 12,5 là où un seul nombre est attendu.",
   "{v0} was read as the number {v1}.": "{v0} a été lu comme le nombre {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} a été lu comme le point {v1}. Tapez {v2} pour le nombre.",
-  "{v0} was read as the point {v1}.": "{v0} a été lu comme le point {v1}."
+  "{v0} was read as the point {v1}.": "{v0} a été lu comme le point {v1}.",
+  "The file is empty.": "Le fichier est vide.",
+  "Empty file": "Fichier vide",
+  "Damaged or incomplete file": "Fichier endommagé ou incomplet"
 }

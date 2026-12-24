@@ -8968,8 +8968,8 @@
   "app.history::inches": "英寸",
   "app.history::feet": "英尺",
   "Report this problem…": "报告此问题…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "已关闭关于“{v0}”的提示。它仍列在命令历史记录中。",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "已关闭关于 {v0} 个无法打开的文件的提示。它们仍列在命令历史记录中。",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "您打开了更多文件，因此关于“{v0}”的提示已关闭。它仍列在命令历史记录中。",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "您打开了更多文件，因此关于 {v0} 个无法打开的文件的提示已关闭。它们仍列在命令历史记录中。",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: 请选择多段线的一条直边。",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: 请选择同一多段线的第二条边。",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: 请选择与第一条边在角点相交的边。",
@@ -8997,5 +8997,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "尚未选择。当您第一次在需要一个数字的位置输入 12,5 这样的数字时，Desk2D 会询问。",
   "{v0} was read as the number {v1}.": "{v0} 已读作数 {v1}。",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。",
-  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。"
+  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。",
+  "The file is empty.": "文件为空。",
+  "Empty file": "空文件",
+  "Damaged or incomplete file": "文件已损坏或不完整"
 }

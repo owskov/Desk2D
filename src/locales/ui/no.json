@@ -8919,8 +8919,8 @@
   "app.history::inches": "tommer",
   "app.history::feet": "fot",
   "Report this problem…": "Rapporter problemet…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "Meldingen om «{v0}» er lukket. Filen står fortsatt i kommandohistorikken.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Meldingen om {v0} filer som ikke kunne åpnes, er lukket. De står fortsatt i kommandohistorikken.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "Du åpnet flere filer, så meldingen om «{v0}» er lukket. Filen står fortsatt i kommandohistorikken.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "Du åpnet flere filer, så meldingen om {v0} filer som ikke kunne åpnes, er lukket. De står fortsatt i kommandohistorikken.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: Velg en rett kant på polylinjen.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: Velg en kant til på samme polylinje.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Velg en kant som møter den første i et hjørne.",
@@ -8948,5 +8948,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ikke valgt ennå. Desk2D spør første gang du skriver et tall som 12,5 der det ventes ett tall.",
   "{v0} was read as the number {v1}.": "{v0} ble lest som tallet {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} ble lest som punktet {v1}. Skriv {v2} for tallet.",
-  "{v0} was read as the point {v1}.": "{v0} ble lest som punktet {v1}."
+  "{v0} was read as the point {v1}.": "{v0} ble lest som punktet {v1}.",
+  "The file is empty.": "Filen er tom.",
+  "Empty file": "Tom fil",
+  "Damaged or incomplete file": "Skadet eller ufullstendig fil"
 }

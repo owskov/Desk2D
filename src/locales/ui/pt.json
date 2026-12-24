@@ -8919,8 +8919,8 @@
   "app.history::inches": "polegadas",
   "app.history::feet": "pés",
   "Report this problem…": "Relatar este problema…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "O aviso sobre \"{v0}\" foi fechado. O arquivo continua no histórico de comandos.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "O aviso sobre {v0} arquivos que não puderam ser abertos foi fechado. Eles continuam no histórico de comandos.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "Você abriu mais arquivos, então o aviso sobre \"{v0}\" foi fechado. O arquivo continua no histórico de comandos.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "Você abriu mais arquivos, então o aviso sobre {v0} arquivos que não puderam ser abertos foi fechado. Eles continuam no histórico de comandos.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: Escolha um lado reto da polilinha.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: Escolha um segundo lado da mesma polilinha.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Escolha um lado que encontre o primeiro em um canto.",
@@ -8948,5 +8948,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ainda não escolhido. O Desk2D pergunta na primeira vez que você digita um número como 12,5 onde se espera um só número.",
   "{v0} was read as the number {v1}.": "{v0} foi lido como o número {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} foi lido como o ponto {v1}. Digite {v2} para o número.",
-  "{v0} was read as the point {v1}.": "{v0} foi lido como o ponto {v1}."
+  "{v0} was read as the point {v1}.": "{v0} foi lido como o ponto {v1}.",
+  "The file is empty.": "O arquivo está vazio.",
+  "Empty file": "Arquivo vazio",
+  "Damaged or incomplete file": "Arquivo danificado ou incompleto"
 }

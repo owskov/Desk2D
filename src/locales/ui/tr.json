@@ -8967,8 +8967,8 @@
   "app.history::inches": "inç",
   "app.history::feet": "fit",
   "Report this problem…": "Bu sorunu bildir…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "“{v0}” ile ilgili bildirim kapatıldı. Dosya komut geçmişinde duruyor.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Açılamayan {v0} dosyayla ilgili bildirim kapatıldı. Dosyalar komut geçmişinde duruyor.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "Başka dosyalar açtığınız için “{v0}” ile ilgili bildirim kapatıldı. Dosya komut geçmişinde duruyor.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "Başka dosyalar açtığınız için açılamayan {v0} dosyayla ilgili bildirim kapatıldı. Dosyalar komut geçmişinde duruyor.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: Çoklu çizginin düz bir kenarını seçin.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: Aynı çoklu çizginin ikinci bir kenarını seçin.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: İlk kenarla bir köşede birleşen bir kenar seçin.",
@@ -8996,5 +8996,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Henüz seçilmedi. Desk2D, tek bir sayı beklenen yerde 12,5 gibi bir sayıyı ilk yazdığınızda sorar.",
   "{v0} was read as the number {v1}.": "{v0}, {v1} sayısı olarak okundu.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0}, {v1} noktası olarak okundu. Sayı için {v2} yazın.",
-  "{v0} was read as the point {v1}.": "{v0}, {v1} noktası olarak okundu."
+  "{v0} was read as the point {v1}.": "{v0}, {v1} noktası olarak okundu.",
+  "The file is empty.": "Dosya boş.",
+  "Empty file": "Boş dosya",
+  "Damaged or incomplete file": "Hasarlı veya eksik dosya"
 }

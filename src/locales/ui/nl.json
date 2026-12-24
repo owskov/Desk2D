@@ -8919,8 +8919,8 @@
   "app.history::inches": "inch",
   "app.history::feet": "voet",
   "Report this problem…": "Dit probleem melden…",
-  "Closed the notice about “{v0}”. It is still listed in the command history.": "De melding over \"{v0}\" is gesloten. Het bestand staat nog in de opdrachtgeschiedenis.",
-  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "De melding over {v0} bestanden die niet konden worden geopend is gesloten. Ze staan nog in de opdrachtgeschiedenis.",
+  "You opened more files, so the notice about “{v0}” was closed. It is still listed in the command history.": "Je hebt meer bestanden geopend, dus de melding over \"{v0}\" is gesloten. Het bestand staat nog in de opdrachtgeschiedenis.",
+  "You opened more files, so the notice about {v0} files that did not open was closed. They are still listed in the command history.": "Je hebt meer bestanden geopend, dus de melding over {v0} bestanden die niet konden worden geopend is gesloten. Ze staan nog in de opdrachtgeschiedenis.",
   "FILLET: Pick a straight edge of the polyline.": "FILLET: Kies een rechte zijde van de polylijn.",
   "FILLET: Pick a second edge of the same polyline.": "FILLET: Kies een tweede zijde van dezelfde polylijn.",
   "FILLET: Pick an edge that meets the first one at a corner.": "FILLET: Kies een zijde die de eerste in een hoek raakt.",
@@ -8948,5 +8948,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Nog niet gekozen. Desk2D vraagt het de eerste keer dat je een getal als 12,5 typt waar één getal wordt verwacht.",
   "{v0} was read as the number {v1}.": "{v0} is gelezen als het getal {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} is gelezen als het punt {v1}. Typ {v2} voor het getal.",
-  "{v0} was read as the point {v1}.": "{v0} is gelezen als het punt {v1}."
+  "{v0} was read as the point {v1}.": "{v0} is gelezen als het punt {v1}.",
+  "The file is empty.": "Het bestand is leeg.",
+  "Empty file": "Leeg bestand",
+  "Damaged or incomplete file": "Beschadigd of onvolledig bestand"
 }
