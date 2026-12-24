@@ -85,6 +85,14 @@ export default {
         const before = await page.locator('.doc-tab').count();
         const was = await page.locator('.doc-tab.active').getAttribute('title').catch(() => '');
         await page.setInputFiles('[data-testid="file-open-input"]', file);
+        // The same unchanged file opened again switches to its open tab; these steps want another tab,
+        // so they click "Open a second copy" as a user would.
+        const copy = page.getByTestId('file-notice-open-copy');
+        await page.waitForFunction(([n, name, was]) => document.querySelectorAll('.doc-tab').length !== n
+          || !!document.querySelector('[data-testid="file-notice-open-copy"]')
+          || ((document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes(name) && !(was ?? '').includes(name)),
+        [before, path.basename(file), was], { timeout: 15000 }).catch(() => {});
+        if (await copy.isVisible().catch(() => false)) await copy.click();
         // A new tab, or (in a fresh window) the empty start tab replaced by the drawing.
         await page.waitForFunction(([n, name, was]) => {
           const t = document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '';
