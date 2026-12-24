@@ -8295,7 +8295,7 @@
   "Status bar": "Barre d'état",
   "Right-click on the drawing": "Clic droit sur le dessin",
   "Where:": "Où :",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Le bouton se trouve dans l'onglet {tab}, que vous avez masqué. Affichez de nouveau l'onglet avec le bouton ☰ à droite des onglets du ruban.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Le bouton se trouve dans l'onglet {tab}, que vous avez masqué. Affichez de nouveau l'onglet avec le bouton « {button} » à droite des onglets du ruban.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Uniquement en commande : tapez {cmd} dans la ligne de commande et appuyez sur Entrée.",
   "This function has no button of its own.": "Cette fonction n'a pas de bouton dédié.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Fonctionnalité en aperçu : elle s'affiche car les fonctionnalités en aperçu sont activées dans Paramètres, et elle peut encore changer.",

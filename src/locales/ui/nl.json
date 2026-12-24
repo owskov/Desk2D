@@ -8295,7 +8295,7 @@
   "Status bar": "Statusbalk",
   "Right-click on the drawing": "Rechtsklik op de tekening",
   "Where:": "Waar:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "De knop staat op het tabblad {tab}, dat u hebt verborgen. Toon het tabblad weer met de knop ☰ rechts van de linttabbladen.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "De knop staat op het tabblad {tab}, dat u hebt verborgen. Toon het tabblad weer met de knop ‘{button}’ rechts van de linttabbladen.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Alleen als opdracht: typ {cmd} in de opdrachtregel en druk op Enter.",
   "This function has no button of its own.": "Deze functie heeft geen eigen knop.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Voorvertoningsfunctie: deze wordt getoond omdat voorvertoningsfuncties in Instellingen aan staan, en kan nog veranderen.",

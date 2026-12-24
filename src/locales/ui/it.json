@@ -8295,7 +8295,7 @@
   "Status bar": "Barra di stato",
   "Right-click on the drawing": "Clic destro sul disegno",
   "Where:": "Dove:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Il pulsante è nella scheda {tab}, che hai nascosto. Mostra di nuovo la scheda con il pulsante ☰ a destra delle schede della barra multifunzione.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Il pulsante è nella scheda {tab}, che hai nascosto. Mostra di nuovo la scheda con il pulsante «{button}» a destra delle schede della barra multifunzione.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Solo come comando: digita {cmd} nella riga di comando e premi Invio.",
   "This function has no button of its own.": "Questa funzione non ha un proprio pulsante.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Funzione in anteprima: è visibile perché le funzioni in anteprima sono attive in Impostazioni e può ancora cambiare.",

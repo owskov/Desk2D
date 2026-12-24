@@ -8295,7 +8295,7 @@
   "Status bar": "Barra de status",
   "Right-click on the drawing": "Clique direito no desenho",
   "Where:": "Onde:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "O botão está na guia {tab}, que você ocultou. Mostre a guia novamente com o botão ☰ à direita das guias da faixa de opções.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "O botão está na guia {tab}, que você ocultou. Mostre a guia novamente com o botão “{button}” à direita das guias da faixa de opções.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Somente como comando: digite {cmd} na linha de comando e pressione Enter.",
   "This function has no button of its own.": "Esta função não tem botão próprio.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Recurso de prévia: aparece porque os recursos de prévia estão ativados em Configurações e ainda pode mudar.",

@@ -8295,7 +8295,7 @@
   "Status bar": "Statusfältet",
   "Right-click on the drawing": "Högerklicka på ritningen",
   "Where:": "Var:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Knappen finns på fliken {tab}, som du har dolt. Visa fliken igen med ☰-knappen till höger om flikarna i menyfliksområdet.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Knappen finns på fliken {tab}, som du har dolt. Visa fliken igen med knappen ”{button}” till höger om flikarna i menyfliksområdet.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Endast som kommando: skriv {cmd} på kommandoraden och tryck Enter.",
   "This function has no button of its own.": "Funktionen har ingen egen knapp.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Förhandsfunktion: den visas eftersom förhandsfunktioner är på i Inställningar, och den kan fortfarande ändras.",

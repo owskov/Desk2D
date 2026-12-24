@@ -8295,7 +8295,7 @@
   "Status bar": "Statuslinjen",
   "Right-click on the drawing": "Høyreklikk på tegningen",
   "Where:": "Hvor:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Knappen ligger på fanen {tab}, som du har skjult. Vis fanen igjen med ☰-knappen til høyre for fanene på båndet.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Knappen ligger på fanen {tab}, som du har skjult. Vis fanen igjen med knappen «{button}» til høyre for fanene på båndet.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Bare som kommando: skriv {cmd} i kommandolinjen og trykk Enter.",
   "This function has no button of its own.": "Funksjonen har ingen egen knapp.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Forhåndsvisningsfunksjon: den vises fordi forhåndsvisningsfunksjoner er slått på i Innstillinger, og den kan fortsatt endres.",

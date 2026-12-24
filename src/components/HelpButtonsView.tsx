@@ -6,6 +6,7 @@ import {
   type HelpVideoTutorial,
   trFmt,
   trUi,
+  tUi,
 } from '@core/index';
 import {
   type HelpFunction,
@@ -163,7 +164,10 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
         </div>
       ) : avail?.kind === 'hidden-tab' ? (
         <p className="help-card-note" role="note">
-          {trFmt('The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.', { tab: getRibbonTabLabel(avail.tab, lang) }, lang)}
+          {trFmt('The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.', {
+            tab: getRibbonTabLabel(avail.tab, lang),
+            button: tUi('ribbon.customize.buttonTitle', lang),
+          }, lang)}
         </p>
       ) : (
         <p className="help-card-note" role="note">

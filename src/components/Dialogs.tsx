@@ -583,7 +583,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
         className={`modal-card${dialog === 'help' ? ' modal-help' : ''}${dialog === 'plot' ? ' modal-plot' : ''}${dialog === 'feedback' ? ' modal-feedback' : ''}${dialog === 'palettes' ? ' modal-palettes' : ''}${dialog === 'superhatch' ? ' modal-superhatch' : ''}${dialog === 'update' ? ' modal-update' : ''}${dialog === 'fingerBox' ? ' modal-fingerbox' : ''}${docked ? ' modal-docked' : ''}`}
         role="dialog"
         aria-modal={docked ? 'false' : 'true'}
-        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : undefined}
+        aria-labelledby={dialog === 'workingDrawing' ? 'sheet-heading' : dialog === 'update' ? 'desk2d-modal-title' : dialog === 'help' ? 'help-modal-title' : undefined}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -3526,6 +3526,16 @@ const HelpModal: React.FC<{
     return s.at === 'ribbon' && `tab:${s.tab}` === fnFilter;
   }), [sections, fnFilter]);
 
+  // On close, hand focus back to where it was (the Help button, the command line), unless something took it.
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    return () => {
+      if (!before) return;
+      requestAnimationFrame(() => {
+        if (before.isConnected && (document.activeElement === document.body || document.activeElement === null)) before.focus();
+      });
+    };
+  }, []);
   // Open fast: draw the first Ribbon sections at once and the remaining ~300 functions one frame later.
   const [fullList, setFullList] = useState(false);
   useEffect(() => {
@@ -3777,7 +3787,7 @@ const HelpModal: React.FC<{
   return (
     <>
       <div className="modal-header">
-        <h3>{__tr("Desk2D Help: every function, its button and where it sits")}</h3>
+        <h3 id="help-modal-title">{__tr("Desk2D Help: every function, its button and where it sits")}</h3>
         <button type="button" onClick={onClose} aria-label={__tr("Close Help")} title={__tr("Close (Esc)")}>✕</button>
       </div>
 

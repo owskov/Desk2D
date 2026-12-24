@@ -8295,7 +8295,7 @@
   "Status bar": "Pasek stanu",
   "Right-click on the drawing": "Prawy klik na rysunku",
   "Where:": "Gdzie:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Przycisk jest na karcie {tab}, którą ukryto. Pokaż kartę ponownie przyciskiem ☰ po prawej stronie kart wstążki.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Przycisk jest na karcie {tab}, którą ukryto. Pokaż kartę ponownie przyciskiem „{button}” po prawej stronie kart wstążki.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Tylko jako polecenie: wpisz {cmd} w wierszu poleceń i naciśnij Enter.",
   "This function has no button of its own.": "Ta funkcja nie ma własnego przycisku.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Funkcja podglądu: jest widoczna, bo funkcje podglądu są włączone w Ustawieniach, i może się jeszcze zmienić.",

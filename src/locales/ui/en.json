@@ -8295,7 +8295,7 @@
   "Status bar": "Status bar",
   "Right-click on the drawing": "Right-click on the drawing",
   "Where:": "Where:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Only as a command: type {cmd} on the command line and press Enter.",
   "This function has no button of its own.": "This function has no button of its own.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Preview feature: it is shown because Preview features are on in Settings, and it may still change.",

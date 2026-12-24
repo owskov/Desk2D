@@ -8344,7 +8344,7 @@
   "Status bar": "状态栏",
   "Right-click on the drawing": "在图纸上右键单击",
   "Where:": "位置：",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "该按钮位于您已隐藏的 {tab} 选项卡上。请用功能区选项卡右侧的 ☰ 按钮重新显示该选项卡。",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "该按钮位于您已隐藏的 {tab} 选项卡上。请用功能区选项卡右侧的“{button}”按钮重新显示该选项卡。",
   "Only as a command: type {cmd} on the command line and press Enter.": "仅作为命令：在命令行中输入 {cmd} 并按 Enter。",
   "This function has no button of its own.": "此功能没有自己的按钮。",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "预览功能：因设置中已开启预览功能而显示，之后仍可能变化。",

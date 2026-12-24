@@ -8295,7 +8295,7 @@
   "Status bar": "Statusleiste",
   "Right-click on the drawing": "Rechtsklick auf die Zeichnung",
   "Where:": "Wo:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Die Schaltfläche liegt auf dem Tab {tab}, den Sie ausgeblendet haben. Blenden Sie den Tab mit der ☰-Schaltfläche rechts neben den Multifunktionsleisten-Tabs wieder ein.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Die Schaltfläche liegt auf dem Tab {tab}, den Sie ausgeblendet haben. Blenden Sie den Tab mit der Schaltfläche »{button}« rechts neben den Multifunktionsleisten-Tabs wieder ein.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Nur als Befehl: Geben Sie {cmd} in die Befehlszeile ein und drücken Sie die Eingabetaste.",
   "This function has no button of its own.": "Diese Funktion hat keine eigene Schaltfläche.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Vorschau-Funktion: Sie wird angezeigt, weil Vorschau-Funktionen in den Einstellungen eingeschaltet sind, und kann sich noch ändern.",

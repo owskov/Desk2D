@@ -114,6 +114,17 @@ export default {
         return 'File menu closed, Help on top';
       });
 
+      await ctx.recordStep('F1 Help', 'Ribbon > Help, then Esc', 'Help has a name, and Esc hands focus back to the Help button', async () => {
+        await page.keyboard.press('Escape');
+        await openHelp();
+        const name = await help.evaluate((d) => document.getElementById(d.getAttribute('aria-labelledby') || '')?.textContent ?? '');
+        assert(/^Desk2D Help/.test(name), `The Help dialog must be named by its title, got »${name}«`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'ribbon-help', null, { timeout: 2000 })
+          .catch(() => { throw new Error('Esc must hand focus back to the Help button'); });
+        return `»${name}«, focus back on Help`;
+      });
+
       await ctx.recordStep('F1 Help', 'Ribbon > Help > Status bar filter', 'A status-bar toggle', async () => {
         await page.keyboard.press('Escape');
         await openHelp();
@@ -208,6 +219,9 @@ export default {
         await search('GCHORIZONTAL');
         const text = await card.innerText();
         assert(/which you have hidden/.test(text), `Hidden tab must be explained: ${text.slice(0, 200)}`);
+        // It names the real button that shows tabs again, by the name it has on screen (User Test R3).
+        const customize = await page.getByTestId('ribbon-tabs-customize-btn').getAttribute('aria-label');
+        assert(customize && text.includes(`»${customize}«`), `The hint must name the »${customize}« button: ${text.slice(0, 300)}`);
         assert(await card.getByTestId('help-show-on-ribbon').count() === 0, 'No dead »Show on the Ribbon« for a hidden tab');
         // The list row says the same as the card, not »Only as a command« (User Test R2).
         const row = await help.locator('.help-fn-row[data-cmd="GCHORIZONTAL"]').first().innerText();

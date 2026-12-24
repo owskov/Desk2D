@@ -8343,7 +8343,7 @@
   "Status bar": "Durum çubuğu",
   "Right-click on the drawing": "Çizime sağ tıklayın",
   "Where:": "Nerede:",
-  "The button is on the {tab} tab, which you have hidden. Show the tab again with the ☰ button to the right of the Ribbon tabs.": "Düğme, gizlediğiniz {tab} sekmesinde. Sekmeyi şerit sekmelerinin sağındaki ☰ düğmesiyle yeniden gösterin.",
+  "The button is on the {tab} tab, which you have hidden. Show the tab again with the »{button}« button to the right of the Ribbon tabs.": "Düğme, gizlediğiniz {tab} sekmesinde. Sekmeyi şerit sekmelerinin sağındaki “{button}” düğmesiyle yeniden gösterin.",
   "Only as a command: type {cmd} on the command line and press Enter.": "Yalnızca komut olarak: komut satırına {cmd} yazıp Enter'a basın.",
   "This function has no button of its own.": "Bu işlevin kendi düğmesi yok.",
   "Preview feature: it is shown because Preview features are on in Settings, and it may still change.": "Önizleme özelliği: Ayarlar'da önizleme özellikleri açık olduğu için gösterilir ve hâlâ değişebilir.",
