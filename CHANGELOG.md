@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Attribute text in a block from a DXF or DWG file, for example a room number or a title block field, now stays on its block when you move, copy, rotate, scale, mirror, array, align or stretch the block, drag its grip or change its X, Y, angle or scale in Properties. Before, the text stayed in the old place, also in the saved .f2d, DXF and DWG file. Mirrored text stays readable, as with other text. Blocks made in Desk2D are unchanged. A drawing already saved with the text in the wrong place is not changed when you open it: open the original DXF or DWG file again and make the change there, or insert the block again and type its value. Scaling arc text now also scales its distance from the arc.
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
 - The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.
