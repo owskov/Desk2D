@@ -2184,8 +2184,11 @@ export function dwgDatabaseToCadDocument(
     // R13–R2000 LAYER colors are ACI-only (CMC = BS index); LibreDWG-web still reports `color: 0xFFFFFF`
     // for them, which would turn every layer white. Only trust the true color from R2004 (AC1018) on.
     const layerHasTrueColor = !/^AC10(0[2-9]|1[0-5])$/.test(verStr) && !/^MC0\./.test(verStr);
+    // From R2004 on, an indexed layer has its index (1–255) and LibreDWG-web reports its color as 0xFFFFFF too;
+    // only a true-color layer has index 256. So an index always wins, in every version.
+    const indexed = Math.abs(entry.colorIndex ?? 0) >= 1 && Math.abs(entry.colorIndex ?? 0) <= 255;
     const col =
-      layerHasTrueColor && entry.color && entry.color > 0
+      layerHasTrueColor && !indexed && entry.color && entry.color > 0
         ? dxfTrueColorToHex(entry.color)
         : aciToHex(Math.abs(entry.colorIndex || 7));
     layerMap.set(layerName.toUpperCase(), {
