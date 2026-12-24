@@ -9108,5 +9108,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} Konturen schließen wegen kleiner Lücken nicht.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Kontur {w} × {h} {units} ist nicht geschlossen (1 Objekt).",
   "nestPrep::It is not cut until it closes.": "Sie wird erst geschnitten, wenn sie geschlossen ist.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 Kontur schließt wegen einer kleinen Lücke nicht."
+  "nestPrep::1 outline does not close because of a small gap.": "1 Kontur schließt wegen einer kleinen Lücke nicht.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "1 doppelt gezeichnetes Objekt ist mit einer Bemaßung, Schraffur oder Gruppe verknüpft: Duplikate löschen behält es, daher wird es zweimal geschnitten. Korrigieren Sie es in der Zeichnung.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "{count} doppelt gezeichnete Objekte sind mit einer Bemaßung, Schraffur oder Gruppe verknüpft: Duplikate löschen behält sie, daher werden sie zweimal geschnitten. Korrigieren Sie sie in der Zeichnung.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 Kopie ist mit einer Bemaßung, Schraffur oder Gruppe verknüpft, daher behält Duplikate löschen sie.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} Kopien sind mit einer Bemaßung, Schraffur oder Gruppe verknüpft, daher behält Duplikate löschen sie."
 }

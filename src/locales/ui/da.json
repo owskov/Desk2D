@@ -9148,5 +9148,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} konturer lukker ikke på grund af små gab.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Konturen {w} × {h} {units} lukker ikke (1 objekt).",
   "nestPrep::It is not cut until it closes.": "Den skæres ikke, før den lukker.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 kontur lukker ikke på grund af et lille gab."
+  "nestPrep::1 outline does not close because of a small gap.": "1 kontur lukker ikke på grund af et lille gab.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "1 dobbelt tegnet objekt er koblet til et mål, en skravering eller en gruppe: Fjern dubletter beholder det, så det skæres to gange. Ret det på tegningen.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "{count} dobbelt tegnede objekter er koblet til et mål, en skravering eller en gruppe: Fjern dubletter beholder dem, så de skæres to gange. Ret dem på tegningen.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 kopi er koblet til et mål, en skravering eller en gruppe, så Fjern dubletter beholder den.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} kopier er koblet til et mål, en skravering eller en gruppe, så Fjern dubletter beholder dem."
 }

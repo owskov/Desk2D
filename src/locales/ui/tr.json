@@ -9156,5 +9156,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} kontur küçük boşluklar nedeniyle kapanmıyor.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "{w} × {h} {units} kontur kapanmıyor (1 nesne).",
   "nestPrep::It is not cut until it closes.": "Kapanana kadar kesilmez.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 kontur küçük bir boşluk nedeniyle kapanmıyor."
+  "nestPrep::1 outline does not close because of a small gap.": "1 kontur küçük bir boşluk nedeniyle kapanmıyor.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "İki kez çizilmiş 1 nesne bir ölçüye, taramaya veya gruba bağlı: Yinelenenleri sil onu tutar, bu yüzden iki kez kesilir. Çizimde düzeltin.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "İki kez çizilmiş {count} nesne bir ölçüye, taramaya veya gruba bağlı: Yinelenenleri sil onları tutar, bu yüzden iki kez kesilirler. Çizimde düzeltin.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 kopya bir ölçüye, taramaya veya gruba bağlı, bu yüzden Yinelenenleri sil onu tutar.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} kopya bir ölçüye, taramaya veya gruba bağlı, bu yüzden Yinelenenleri sil onları tutar."
 }

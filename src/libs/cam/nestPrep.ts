@@ -34,10 +34,15 @@ export interface NestDuplicateCount {
   circles: number;
   other: number;
   total: number;
+  /**
+   * Objects drawn twice that Remove duplicates keeps, because a dimension, hatch, constraint or group is linked to
+   * them (as OVERKILL does). They are still cut twice: the Studio warns and does not offer to remove them.
+   */
+  linked: number;
 }
 
-const countRemoved = (removed: readonly CadEntity[]): NestDuplicateCount => {
-  const c: NestDuplicateCount = { lines: 0, arcs: 0, circles: 0, other: 0, total: removed.length };
+const countRemoved = (removed: readonly CadEntity[], linked = 0): NestDuplicateCount => {
+  const c: NestDuplicateCount = { lines: 0, arcs: 0, circles: 0, other: 0, total: removed.length, linked };
   for (const e of removed) {
     if (e.type === 'line' || e.type === 'polyline') c.lines++;
     else if (e.type === 'arc') c.arcs++;
@@ -53,15 +58,21 @@ const countRemoved = (removed: readonly CadEntity[]): NestDuplicateCount => {
  */
 export function removeNestDuplicates(doc: CadDocument, scopeIds: readonly string[]): { doc: CadDocument; count: NestDuplicateCount } {
   const scope = new Set(scopeIds);
-  // Overkill compares every pair, so it runs on the parts' geometry only, never on the whole drawing.
-  const sub: CadDocument = { ...doc, entities: doc.entities.filter((e) => scope.has(e.id)) };
-  if (sub.entities.length < 2 || sub.entities.length > NEST_DUP_MAX_OBJECTS) return { doc, count: countRemoved([]) };
-  const res = overkillDocument(sub, DUP_TOL, undefined, true);
-  if (res.removedEntities.length === 0) return { doc, count: countRemoved([]) };
-  const removed = new Set(res.removedEntities.map((e) => e.id));
-  const kept = new Map(res.doc.entities.map((e) => [e.id, e]));
-  const entities = doc.entities.filter((e) => !removed.has(e.id)).map((e) => kept.get(e.id) ?? e);
-  return { doc: { ...doc, entities }, count: countRemoved(res.removedEntities) };
+  const inScope = doc.entities.filter((e) => scope.has(e.id));
+  // An empty scope means "everything" to Overkill: never pass one.
+  if (inScope.length < 2 || inScope.length > NEST_DUP_MAX_OBJECTS) return { doc, count: countRemoved([]) };
+  // The whole drawing, limited to the parts: Overkill sees the dimensions, hatches and constraints outside the parts
+  // that are linked to an object and keeps it. It compares only objects in scope.
+  const res = overkillDocument(doc, DUP_TOL, scope, true);
+  const linked = Math.max(0, unlinkedDuplicateCount(doc, inScope) - res.removedEntities.length);
+  if (res.removedEntities.length === 0) return { doc, count: countRemoved([], linked) };
+  return { doc: res.doc, count: countRemoved(res.removedEntities, linked) };
+}
+
+/** How many of these objects Overkill would remove if nothing were linked to them (for the warning only). */
+function unlinkedDuplicateCount(doc: CadDocument, entities: readonly CadEntity[]): number {
+  const loose = entities.map((e) => (e.groupId || e.url ? { ...e, groupId: undefined, url: undefined } : e));
+  return overkillDocument({ ...doc, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
 }
 
 /** Above this many objects in the parts the duplicate check is skipped (it compares every pair). */
@@ -93,6 +104,8 @@ export interface NestOpenOutline {
   identical: number;
   /** Objects that Overkill would remove from this outline (identical or overlapping). */
   duplicates: number;
+  /** Copies Overkill keeps because a dimension, hatch, constraint or group is linked to them. */
+  linkedDuplicates: number;
   /** Largest distance between two open ends that belong together, after the duplicates are gone. */
   gap: { distance: number; at: Point2D } | null;
   /** Points where three or more objects meet (after the duplicates are gone). */
@@ -256,6 +269,10 @@ export function diagnoseOpenOutlines(
   });
 
   const discs = parts.filter((p) => (p.sourceKind === 'circle' || p.sourceKind === 'ellipse') && p.holes.length === 0);
+  // One Overkill over the whole drawing, limited to these objects (never an empty scope): dimensions, hatches and
+  // constraints linked to a copy keep it, as Remove duplicates will. Copies always share a group (same ends or overlap).
+  const res = overkillDocument(doc, DUP_TOL, new Set(ents.map((e) => e.id)), true);
+  const cleaned = { removed: new Set(res.removedEntities.map((e) => e.id)), kept: new Map(res.doc.entities.map((e) => [e.id, e])) };
   const out: NestOpenOutline[] = [];
   for (const idx of groups.values()) {
     // One object alone is an outline only as a polyline or spline (for example loose lines joined with JOIN that
@@ -287,9 +304,8 @@ export function diagnoseOpenOutlines(
         }
       }
     }
-    // What is left after Overkill decides whether the outline closes, has a gap or branches.
-    const cleaned = overkillDocument({ ...doc, entities: group }, DUP_TOL, new Set(ids), true);
-    const after = cleaned.doc.entities;
+    // What is left after Overkill (on the whole drawing, so linked copies stay) decides whether the outline closes.
+    const after = group.filter((e) => !cleaned.removed.has(e.id)).map((e) => cleaned.kept.get(e.id) ?? e);
     const nodes = endNodes(after.flatMap((e) => openEnds(e) ?? []), chainTol);
     const open = nodes.filter((n) => n.degree % 2 === 1);
     const branchPoints = nodes.filter((n) => n.degree >= 3).length;
@@ -314,10 +330,12 @@ export function diagnoseOpenOutlines(
       free.splice(best.i, 1);
     }
 
-    const duplicates = cleaned.removedEntities.length;
+    const duplicates = ids.filter((id) => cleaned.removed.has(id)).length;
+    const linkedDuplicates = identical > 0 || overlap > 0 ? Math.max(0, unlinkedDuplicateCount(doc, group) - duplicates) : 0;
     let fix: NestOpenOutlineFix = 'none';
     let bridgeTolerance: number | undefined;
-    if (duplicates > 0) fix = 'remove-duplicates';
+    // Remove duplicates is offered only when it removes every copy; a linked copy must be fixed by hand.
+    if (duplicates > 0 && linkedDuplicates === 0) fix = 'remove-duplicates';
     else if (gap && gap.distance <= maxBridge && branchPoints === 0) {
       fix = 'bridge-gap';
       // Just above the gap, rounded up to 0.01 mm, never below the default.
@@ -345,6 +363,7 @@ export function diagnoseOpenOutlines(
       overlapAt,
       identical,
       duplicates,
+      linkedDuplicates,
       gap,
       branchPoints,
       fix,
@@ -360,8 +379,14 @@ export function diagnoseOpenOutlines(
 // Title blocks and drawing frames
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Words for a title block in the 13 UI languages and common CAD names (TITLEBLOCK, CARTOUCHE, SCHRIFTFELD …). */
-const TITLE_WORDS = /(title|titel|tittel|cartouche|cartiglio|schriftfeld|r[oó]tulo|cajet[ií]n|tytu[lł]|antet|ba[sş]l[iı]k|stempel|标题|图签)/i;
+/** Names that only mean a title block (TITLEBLOCK, CARTOUCHE, SCHRIFTFELD …): enough on their own. */
+const TITLE_WORDS = /(title[\s_-]*block|titel[\s_-]*(blok|block|feld|felt|f[aä]lt)|tittel[\s_-]*(blokk|felt)|namnruta|cartouche|cartiglio|schriftfeld|标题栏|图签)/i;
+/**
+ * Words that also name real parts: a sign (rótulo, tabliczka), a stamp or punch (stempel, carimbo), a box
+ * (cajetín), a cap (başlık), a heading (title, titel, antet, 标题). They need text or parts inside to count as
+ * sure; alone they only tag the part "title block?" and it is nested.
+ */
+const TITLE_MAYBE_WORDS = /(title|titel|tittel|r[oó]tulo|cajet[ií]n|tytu[lł]|tabliczka|antet|ba[sş]l[iı]k|stempel|carimbo|标题)/i;
 /** Words for a frame or border. On their own they are not enough: woodworkers draw face frames as parts. */
 const FRAME_WORDS = /(frame|border|bordure|rahmen|ramme|cadre|cornice|marco|kader|ramka|[cç]er[cç]eve|moldura|quadro|图框)/i;
 
@@ -400,9 +425,10 @@ function textAnchors(doc: CadDocument): Point2D[] {
 
 /**
  * Parts that look like a title block or a drawing frame rather than a part:
- *  - certain: the layer or block name says title block (TITLEBLOCK, CARTOUCHE …), or it says frame/border and the
- *    outline holds other parts or text;
- *  - uncertain: the outline holds other parts in its opening (a frame), or it has no holes and two or more texts.
+ *  - certain: the layer or block name says title block (TITLEBLOCK, CARTOUCHE …), or a word that may also name a
+ *    part (TITLE, STEMPEL, RÓTULO …) or frame/border, and the outline holds other parts or text;
+ *  - uncertain: such a word alone, the outline holds other parts in its opening (a frame), or it has no holes and
+ *    two or more texts.
  */
 export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedNestPart[]): NestNonPartSuspect[] {
   if (parts.length === 0) return [];
@@ -418,14 +444,16 @@ export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedN
     const insert = p.sourceKind === 'block' ? byId.get(p.sourceEntityIds[0]) : undefined;
     const names = [p.layer, ...(insert?.type === 'insert' ? [insert.blockName, insert.layer] : [])];
     const title = names.find((n) => TITLE_WORDS.test(n));
+    const maybeTitle = title ? undefined : names.find((n) => TITLE_MAYBE_WORDS.test(n));
     const frame = names.find((n) => FRAME_WORDS.test(n));
     let enclosed = 0;
     parts.forEach((q, j) => {
       if (j !== i && q.grossArea < p.grossArea && p.holes.some((h) => pointInPolygon(centres[j], h.polygon))) enclosed++;
     });
     const texts = anchors.filter((a) => pointInPolygon(a, p.outerPolygon)).length;
-    const certain = Boolean(title) || (Boolean(frame) && (enclosed > 0 || texts > 0));
-    const suspect = certain || enclosed > 0 || (p.holes.length === 0 && texts >= 2);
+    const inside = enclosed > 0 || texts > 0;
+    const certain = Boolean(title) || ((Boolean(maybeTitle) || Boolean(frame)) && inside);
+    const suspect = certain || Boolean(maybeTitle) || enclosed > 0 || (p.holes.length === 0 && texts >= 2);
     if (!suspect) return;
     const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
     const outerIds = insert ? [insert.id] : p.sourceEntityIds.filter((id) => !holeIds.has(id));
@@ -434,7 +462,7 @@ export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedN
       partId: p.id,
       kind: enclosed > 0 ? 'frame' : 'title-block',
       certain,
-      name: title ?? (certain ? frame : undefined),
+      name: title ?? maybeTitle ?? (certain ? frame : undefined),
       enclosedParts: enclosed,
       texts,
       outerIds,

@@ -102,18 +102,28 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
   // Several small gaps: one click closes them all, so no button hides below the fold.
   const bridgeable = outlines.filter((o) => o.fix === 'bridge-gap' && o.bridgeTolerance !== undefined);
   const bridgeAllTol = bridgeable.length >= 1 && outlines.length >= 2 ? Math.max(...bridgeable.map((o) => o.bridgeTolerance!)) : null;
-  if (duplicates.total === 0 && outlines.length === 0 && suspects.length === 0 && bridgeTolerance === null && !notice) return null;
+  if (duplicates.total === 0 && duplicates.linked === 0 && outlines.length === 0 && suspects.length === 0 && bridgeTolerance === null && !notice) return null;
 
   return (
     <div className="nest-prep-panel" data-testid="nest-prep-panel" role="region" aria-label={__tr('Check before cutting', 'nestPrep')}>
       <strong className="nest-prep-title">{__tr('Check before cutting', 'nestPrep')}</strong>
 
-      {duplicates.total > 0 && (
+      {(duplicates.total > 0 || duplicates.linked > 0) && (
         <div className="nest-prep-item warn" data-testid="nest-prep-duplicates" role="alert">
           <span>
-            {__trFmt('Drawn twice: {list}. Each copy would be cut again.', { list: dupParts.join(', ') }, 'nestPrep')}
+            {duplicates.total > 0 && __trFmt('Drawn twice: {list}. Each copy would be cut again.', { list: dupParts.join(', ') }, 'nestPrep')}
+            {duplicates.total > 0 && duplicates.linked > 0 && ' '}
+            {duplicates.linked > 0 && (
+              <span data-testid="nest-prep-duplicates-linked">
+                {n(
+                  duplicates.linked,
+                  '1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.',
+                  '{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.',
+                )}
+              </span>
+            )}
           </span>
-          <button
+          {duplicates.total > 0 && <button
             type="button"
             className="mini-btn accent"
             data-testid="nest-prep-remove-duplicates"
@@ -121,7 +131,7 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
             title={__tr('Overkill on the parts: removes objects drawn twice and joins lines that overlap (Ctrl+Z undoes)', 'nestPrep')}
           >
             {__tr('Remove duplicates', 'nestPrep')}
-          </button>
+          </button>}
         </div>
       )}
 
@@ -183,6 +193,9 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         const why: string[] = [];
         if (o.overlap > 0) why.push(__trFmt('2 lines overlap by {length} {units}.', { length: fmt(o.overlap, dimPrec), units: u }, 'nestPrep'));
         if (o.identical > 0) why.push(n(o.identical, '1 line is drawn twice.', '{count} lines are drawn twice.'));
+        if (o.linkedDuplicates > 0) {
+          why.push(n(o.linkedDuplicates, '1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.', '{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.'));
+        }
         if (o.gap) {
           why.push(__trFmt('2 ends are {gap} {units} apart.', { gap: fmt(o.gap.distance, 3), units: u }, 'nestPrep'));
           why.push(__trFmt('Auto-chain closes gaps up to {tol} {units}.', { tol: fmt(bridgeTolerance ?? defaultTolerance, 3), units: u }, 'nestPrep'));

@@ -9108,5 +9108,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} outlines do not close because of small gaps.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Outline {w} × {h} {units} does not close (1 object).",
   "nestPrep::It is not cut until it closes.": "It is not cut until it closes.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 outline does not close because of a small gap."
+  "nestPrep::1 outline does not close because of a small gap.": "1 outline does not close because of a small gap.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them."
 }

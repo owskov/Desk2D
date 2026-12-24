@@ -3526,9 +3526,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             {statusMsg || (composite.parts.length > 0 && totalRequestedCopies > 0 && !previewResult && previewInvalidReason === null ? __tr('Preparing sheet preview…') : __tr('Ready.', 'nest'))}
           </div>
           <div className="nest-footer-actions">
-            {duplicateCount.total > 0 && (
+            {duplicateCount.total + duplicateCount.linked > 0 && (
               <span className="nest-prep-chip" data-testid="nest-prep-chip" role="status">
-                ⚠ {prepCount(duplicateCount.total, '1 duplicate is cut twice', '{count} duplicates are cut twice')}
+                ⚠ {prepCount(duplicateCount.total + duplicateCount.linked, '1 duplicate is cut twice', '{count} duplicates are cut twice')}
               </span>
             )}
             <button

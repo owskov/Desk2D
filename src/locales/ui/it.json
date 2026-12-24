@@ -9108,5 +9108,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} contorni non si chiudono per piccole aperture.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Il contorno {w} × {h} {units} non si chiude (1 oggetto).",
   "nestPrep::It is not cut until it closes.": "Non viene tagliato finché non si chiude.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 contorno non si chiude per una piccola apertura."
+  "nestPrep::1 outline does not close because of a small gap.": "1 contorno non si chiude per una piccola apertura.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "1 oggetto disegnato due volte è collegato a una quota, un tratteggio o un gruppo: Elimina duplicati lo mantiene, quindi viene tagliato due volte. Correggilo nel disegno.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "{count} oggetti disegnati due volte sono collegati a una quota, un tratteggio o un gruppo: Elimina duplicati li mantiene, quindi vengono tagliati due volte. Correggili nel disegno.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 copia è collegata a una quota, un tratteggio o un gruppo, quindi Elimina duplicati la mantiene.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} copie sono collegate a una quota, un tratteggio o un gruppo, quindi Elimina duplicati le mantiene."
 }

@@ -9108,5 +9108,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} konturer stängs inte på grund av små glapp.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Konturen {w} × {h} {units} stängs inte (1 objekt).",
   "nestPrep::It is not cut until it closes.": "Den skärs inte förrän den är stängd.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 kontur stängs inte på grund av ett litet glapp."
+  "nestPrep::1 outline does not close because of a small gap.": "1 kontur stängs inte på grund av ett litet glapp.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "1 dubbelritat objekt är kopplat till ett mått, en skraffering eller en grupp: Ta bort dubbletter behåller det, så det skärs två gånger. Rätta det på ritningen.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "{count} dubbelritade objekt är kopplade till ett mått, en skraffering eller en grupp: Ta bort dubbletter behåller dem, så de skärs två gånger. Rätta dem på ritningen.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 kopia är kopplad till ett mått, en skraffering eller en grupp, så Ta bort dubbletter behåller den.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} kopior är kopplade till ett mått, en skraffering eller en grupp, så Ta bort dubbletter behåller dem."
 }

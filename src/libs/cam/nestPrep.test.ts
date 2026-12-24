@@ -69,6 +69,64 @@ describe('messy bracket: doubles, an overlapping edge and a title block (K1, K2)
     const total = parts.reduce((s, p) => s + cutLength(p), 0);
     expect(Math.abs(total - facit.afterRemove.cutLengthPerSetMm)).toBeLessThan(0.5);
   });
+
+  it('keeps a duplicate line that a dimension is linked to, and the count, reason and button agree', () => {
+    // The second top edge (0,120)-(200,120) is the copy Overkill would remove; an associative dimension measures it.
+    const top2 = doc.entities.find((e) => e.type === 'line' && e.p1.x === 0 && e.p1.y === 120 && e.p2.x === 200)!;
+    const dim = {
+      ...(top2 as unknown as Record<string, unknown>), id: 'dim-top', type: 'dimension', dimType: 'aligned',
+      p1: { x: 0, y: 120 }, p2: { x: 200, y: 120 }, textPos: { x: 100, y: 135 },
+      assocRef1: { entityId: top2.id, pointRole: 'p1' }, assocRef2: { entityId: top2.id, pointRole: 'p2' },
+    } as unknown as CadDocument['entities'][number];
+    const linkedDoc: CadDocument = { ...doc, entities: [...doc.entities, dim] };
+    const c = countNestDuplicates(linkedDoc, cutIds);
+    expect({ lines: c.lines, arcs: c.arcs, circles: c.circles, linked: c.linked }).toEqual({ lines: 1, arcs: 1, circles: 1, linked: 1 });
+    const { doc: fixed, count } = removeNestDuplicates(linkedDoc, cutIds);
+    expect(count.total).toBe(3);
+    expect(fixed.entities.some((e) => e.id === top2.id)).toBe(true);
+    const kept = fixed.entities.find((e) => e.id === 'dim-top') as unknown as { assocRef1: { entityId: string } };
+    expect(fixed.entities.some((e) => e.id === kept.assocRef1.entityId)).toBe(true);
+    // Before: the open outline counts the linked copy apart, and does not promise that Remove duplicates closes it.
+    const ex0 = extract(linkedDoc, cutIds);
+    const plate = diagnoseOpenOutlines(linkedDoc, ex0.skipped, ex0.parts, { scopeIds: cutIds }).find((o) => o.objects === 6)!;
+    expect({ duplicates: plate.duplicates, linked: plate.linkedDuplicates, identical: plate.identical }).toEqual({ duplicates: 1, linked: 1, identical: 1 });
+    expect(plate.fix).not.toBe('remove-duplicates');
+    // After: the plate is a part with its 5 holes, and the linked copy is still reported.
+    const ex = extract(fixed, cutIds.filter((id) => fixed.entities.some((e) => e.id === id)));
+    expect(ex.parts.some((p) => Math.round(p.width) === 200 && Math.round(p.height) === 120 && p.holes.length === 5)).toBe(true);
+    expect(countNestDuplicates(fixed, cutIds)).toMatchObject({ total: 0, linked: 1 });
+  });
+
+  it('never treats an empty scope as the whole drawing', () => {
+    expect(countNestDuplicates(doc, [])).toMatchObject({ total: 0, linked: 0 });
+    expect(removeNestDuplicates(doc, []).doc).toBe(doc);
+  });
+});
+
+describe('title block words that are also part names', () => {
+  const plate = (layer: string) => {
+    const d = parseDxf(messyBracketDrawing().dxf, 'p.dxf');
+    const base = d.entities.find((e) => e.type === 'line')!;
+    const rect: PolylineEntity = { ...(base as unknown as PolylineEntity), id: `pl-${layer}`, type: 'polyline', layer, closed: true,
+      vertices: [{ x: 0, y: 0 }, { x: 120, y: 0 }, { x: 120, y: 50 }, { x: 0, y: 50 }] };
+    return { ...d, layers: [...d.layers, { ...d.layers[0], name: layer }], entities: [rect] } as CadDocument;
+  };
+  for (const layer of ['ROTULO', 'STEMPEL', 'CAJETIN', 'BASLIK', 'TITEL']) {
+    it(`nests a sign on layer ${layer}: not left out on the name alone`, () => {
+      const d = plate(layer);
+      const ex = extract(d);
+      expect(ex.parts).toHaveLength(1);
+      const sus = findNonPartSuspects(d, ex.parts);
+      expect(sus.filter((s) => s.certain)).toHaveLength(0);
+    });
+  }
+  for (const layer of ['CARTOUCHE', 'TITLE_BLOCK', 'SCHRIFTFELD', 'TITELBLOK']) {
+    it(`still leaves a plain outline on layer ${layer} out`, () => {
+      const d = plate(layer);
+      const sus = findNonPartSuspects(d, extract(d).parts);
+      expect(sus.map((s) => [s.kind, s.certain])).toEqual([['title-block', true]]);
+    });
+  }
 });
 
 describe('plates in an A3 frame block, with small gaps and a short arc', () => {

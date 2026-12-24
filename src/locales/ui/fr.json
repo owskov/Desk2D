@@ -9108,5 +9108,9 @@
   "nestPrep::{count} outlines do not close because of small gaps.": "{count} contours ne se ferment pas à cause de petits écarts.",
   "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Le contour {w} × {h} {units} ne se ferme pas (1 objet).",
   "nestPrep::It is not cut until it closes.": "Il n'est pas découpé tant qu'il n'est pas fermé.",
-  "nestPrep::1 outline does not close because of a small gap.": "1 contour ne se ferme pas à cause d'un petit écart."
+  "nestPrep::1 outline does not close because of a small gap.": "1 contour ne se ferme pas à cause d'un petit écart.",
+  "nestPrep::1 object drawn twice is linked to a dimension, hatch or group: Remove duplicates keeps it, so it is cut twice. Fix it on the drawing.": "1 objet dessiné deux fois est lié à une cote, une hachure ou un groupe : Supprimer les doublons le garde, il est donc découpé deux fois. Corrigez-le sur le dessin.",
+  "nestPrep::{count} objects drawn twice are linked to a dimension, hatch or group: Remove duplicates keeps them, so they are cut twice. Fix them on the drawing.": "{count} objets dessinés deux fois sont liés à une cote, une hachure ou un groupe : Supprimer les doublons les garde, ils sont donc découpés deux fois. Corrigez-les sur le dessin.",
+  "nestPrep::1 copy is linked to a dimension, hatch or group, so Remove duplicates keeps it.": "1 copie est liée à une cote, une hachure ou un groupe, donc Supprimer les doublons la garde.",
+  "nestPrep::{count} copies are linked to a dimension, hatch or group, so Remove duplicates keeps them.": "{count} copies sont liées à une cote, une hachure ou un groupe, donc Supprimer les doublons les garde."
 }
