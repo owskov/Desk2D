@@ -5679,7 +5679,8 @@
   "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "Voor wat u typt op de opdrachtregel en in het veld bij de cursor. Met het decimaalteken typt u een punt als 10,5;20. @ en < werken met beide. Scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
   "Point as 10,5;20 · number as 12,5 · or an option...": "Punt als 10,5;20 · getal als 12,5 · of een optie...",
   "Settings: Comma on the command line — {v0}.": "Instellingen: Komma op de opdrachtregel — {v0}.",
-  "With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).": "Met het decimaalteken wordt {v0} niet gebruikt. Typ een punt als 10,5;20 (puntkomma tussen x en y).",
+  "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "Met het decimaalteken wordt {v0} niet gebruikt. Typ een punt als {v1}, met een puntkomma tussen x en y. @ en < werken ook, bijv. @10,5<45.",
+  "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Nog niet gekozen. Desk2D vraagt het de eerste keer dat u een getal als 12,5 typt waar één getal wordt verwacht.",
   "{v0} was read as the number {v1}.": "{v0} is gelezen als het getal {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} is gelezen als het punt {v1}. Typ {v2} voor het getal."
 }

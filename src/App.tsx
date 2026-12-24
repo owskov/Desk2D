@@ -167,6 +167,7 @@ import {
   COMMAND_LEARNING_HINTS_STORAGE_KEY,
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
+  DECIMAL_POINT_EXAMPLE,
   decideTypedComma,
   formatCommaPoint,
   promptExpectsNumber,
@@ -7399,12 +7400,15 @@ export const App: React.FC = () => {
         return;
       }
       if (decision.kind === 'refuse') {
-        appendLogs([trFmt('With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).', { v0: typed }, uiLang)]);
+        // 100,100 or @10,5 → show it with the semicolon; a longer comma list gets the plain example.
+        const asPoint = /^@?[-+]?\d*\.?\d+,[-+]?\d*\.?\d+$/.test(typed) ? typed.replace(',', ';') : DECIMAL_POINT_EXAMPLE;
+        appendLogs([trFmt('With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.', { v0: typed, v1: asPoint }, uiLang)]);
         cliActions.current?.restore(typed);
         return;
       }
-      const { readings } = withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
-      noteCommaReadings(readings, expectsNumber || fromCursorField);
+      // Say how the comma was read before the command answers (the dry run read it the same way).
+      noteCommaReadings(dry, expectsNumber || fromCursorField);
+      withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
     },
     [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings],
   );

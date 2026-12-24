@@ -5725,7 +5725,8 @@
   "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "适用于在命令行和光标旁输入框中键入的内容。使用小数点时，点请输入为 10,5;20。@ 和 < 在两种选择下都可用。脚本、LISP 和 AI 命令始终将逗号读作 x,y。",
   "Point as 10,5;20 · number as 12,5 · or an option...": "点：10,5;20 · 数：12,5 · 或选项...",
   "Settings: Comma on the command line — {v0}.": "设置：命令行中的逗号 — {v0}。",
-  "With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).": "使用小数点时，不会使用 {v0}。点请输入为 10,5;20（x 和 y 之间用分号）。",
+  "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "使用小数点时，不会使用 {v0}。点请输入为 {v1}（x 和 y 之间用分号）。@ 和 < 同样可用，例如 @10,5<45。",
+  "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "尚未选择。当您第一次在需要一个数字的位置输入 12,5 这样的数字时，Desk2D 会询问。",
   "{v0} was read as the number {v1}.": "{v0} 已读作数 {v1}。",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。"
 }

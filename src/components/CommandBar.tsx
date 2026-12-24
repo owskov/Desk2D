@@ -712,6 +712,11 @@ export const CommandBar: React.FC<CommandBarProps> = ({
           }}
           onKeyDown={handleKeyDown}
           onPaste={() => { pastedRef.current = true; }}
+          onInput={(e) => {
+            // Typing or deleting after a paste makes it the person's own text again (#252).
+            const kind = (e.nativeEvent as InputEvent).inputType ?? '';
+            if (!kind.startsWith('insertFromPaste') && !kind.startsWith('insertFromDrop')) pastedRef.current = false;
+          }}
           placeholder={
             activeCommand
               ? isObjectPickStep(activeCommand) || activeCommand.name === 'SMARTDIM' ||

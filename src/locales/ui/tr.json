@@ -5724,7 +5724,8 @@
   "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "Komut satırına ve imlecin yanındaki alana yazdıklarınız için geçerlidir. Ondalık işaretiyle bir noktayı 10,5;20 şeklinde yazın. @ ve < her iki seçimle de çalışır. Betikler, LISP ve yapay zekâ komutları virgülü her zaman x,y olarak okur.",
   "Point as 10,5;20 · number as 12,5 · or an option...": "Nokta: 10,5;20 · sayı: 12,5 · veya bir seçenek...",
   "Settings: Comma on the command line — {v0}.": "Ayarlar: Komut satırında virgül — {v0}.",
-  "With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).": "Ondalık işaretiyle {v0} kullanılmaz. Bir noktayı 10,5;20 şeklinde yazın (x ile y arasında noktalı virgül).",
+  "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "Ondalık işaretiyle {v0} kullanılmaz. Bir nokta için x ile y arasına noktalı virgül koyarak {v1} yazın. @ ve < de çalışır, ör. @10,5<45.",
+  "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Henüz seçilmedi. Desk2D, tek bir sayı beklenen yerde 12,5 gibi bir sayıyı ilk yazdığınızda sorar.",
   "{v0} was read as the number {v1}.": "{v0}, {v1} sayısı olarak okundu.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0}, {v1} noktası olarak okundu. Sayı için {v2} yazın."
 }

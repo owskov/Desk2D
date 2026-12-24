@@ -5679,7 +5679,8 @@
   "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "Para lo que escribe en la línea de comandos y en el campo junto al cursor. Con separador decimal, escriba un punto como 10,5;20. @ y < funcionan con ambas opciones. Los scripts, LISP y los comandos de IA siempre leen la coma como x,y.",
   "Point as 10,5;20 · number as 12,5 · or an option...": "Punto como 10,5;20 · número como 12,5 · o una opción...",
   "Settings: Comma on the command line — {v0}.": "Configuración: Coma en la línea de comandos — {v0}.",
-  "With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).": "Con separador decimal, {v0} no se usa. Escriba un punto como 10,5;20 (punto y coma entre x e y).",
+  "With the decimal mark, {v0} is not used. For a point, type {v1} with a semicolon between x and y. @ and < work too, e.g. @10,5<45.": "Con separador decimal, {v0} no se usa. Para un punto, escriba {v1} con punto y coma entre x e y. @ y < también funcionan, p. ej. @10,5<45.",
+  "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Aún no elegido. Desk2D pregunta la primera vez que escribe un número como 12,5 donde se espera un solo número.",
   "{v0} was read as the number {v1}.": "{v0} se leyó como el número {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} se leyó como el punto {v1}. Escriba {v2} para el número."
 }

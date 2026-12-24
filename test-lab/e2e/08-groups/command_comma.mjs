@@ -51,6 +51,12 @@ export default {
       await submitCli(page, 'CIRCLE');
       await submitCli(page, '100;100');
     };
+    // The drawing has unsaved changes, so the page asks before it unloads; accept that question for this reload only.
+    const reloadPage = async () => {
+      const leave = (d) => { if (d.type() === 'beforeunload') d.accept().catch(() => {}); };
+      page.on('dialog', leave);
+      try { await page.reload({ waitUntil: 'load' }); } finally { page.off('dialog', leave); }
+    };
     const openSettings = async () => {
       await page.locator('[data-testid="ribbon-settings"]').click();
       const box = page.getByTestId('settings-command-comma');
@@ -127,7 +133,7 @@ export default {
           await typeCli(bad);
           assert(!(await dialog.isVisible()), 'No dialog once a choice is made');
           assert((await cli.inputValue()) === bad, `Refused ${bad} must stay on the line, got "${await cli.inputValue()}"`);
-          assert(await logsHave(/Type a point as 10,5;20/), `A hint must explain how to write a point after ${bad}`);
+          assert(await logsHave(new RegExp(`${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not used\\. For a point, type ${bad === '@10,5' ? '@10;5' : '10,5;20'} with a semicolon`)), `A hint must explain how to write a point after ${bad}`);
           await cli.fill('');
         }
         await submitCli(page, '');
@@ -142,7 +148,7 @@ export default {
         await submitCli(page, 'CIRCLE');
         await typeCli('100,100');
         assert((await cli.inputValue()) === '100,100', `100,100 at the center step must stay on the line, got "${await cli.inputValue()}"`);
-        assert(await logsHave(/With the decimal mark, 100,100 is not used\. Type a point as 10,5;20/), 'A hint must show how to type the center point');
+        assert(await logsHave(/With the decimal mark, 100,100 is not used\. For a point, type 100;100 with a semicolon/), 'A hint must show how to type the center point');
         assert((await summary()).activeCommand?.name === 'CIRCLE', 'CIRCLE must still wait for the center');
         await cli.fill('');
         await typeCli('100;100');
@@ -167,8 +173,18 @@ export default {
         assert(!(await dialog.isVisible()), 'Pasted text never asks');
         assert(near((await circles())[0]?.radius, POINT_RADIUS), `Pasted 12,5 must be the point (12,5), got radius ${(await circles())[0]?.radius}`);
         assert(await logsHave(/12,5 was read as the point \(12, 5\)\. Type 12\.5 for the number/), 'History must say the pasted 12,5 was read as a point');
+        // Emptied and typed again: it is the person's own text, read with the decimal mark.
+        await circleAt100();
+        await cli.click();
+        await page.keyboard.press('Control+v');
+        await page.keyboard.press('Control+a');
+        await page.keyboard.press('Backspace');
+        await page.keyboard.type('12,5');
+        await page.keyboard.press('Enter');
+        await waitRaf(page);
+        assert(near((await circles())[1]?.radius, 12.5), `Pasted, emptied and typed 12,5 must be 12.5, got ${(await circles())[1]?.radius}`);
         await typeCli('(command "CIRCLE" "100,100" "12,5")');
-        const r = (await circles())[1]?.radius;
+        const r = (await circles())[2]?.radius;
         assert(near(r, POINT_RADIUS), `LISP must read 12,5 as a point, got radius ${r}`);
         return 'Paste and LISP gave the point reading with the decimal mark chosen';
       });
@@ -222,13 +238,14 @@ export default {
         return 'Settings switched to x,y; 12,5 gave the point with a history note in both the command line and DYN; 12.5 gave 12.5';
       });
 
-      await recordStep('Settings, nothing chosen yet', 'Fresh profile > Settings > pick Separates x and y > Save', 'Picking the shown default is a choice', async () => {
+      await recordStep('Settings, nothing chosen yet', 'Fresh profile > Settings > pick Separates x and y > Save', 'Not chosen yet is shown; picking saves', async () => {
         await page.evaluate(() => localStorage.removeItem('desk2d_command_comma_v1'));
-        await page.reload({ waitUntil: 'load' });
+        await reloadPage();
         await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 30000 });
         await ctx.startBlankViaRibbon(page);
         await openSettings();
-        assert(await page.getByTestId('settings-command-comma-separator').isChecked(), 'Nothing chosen shows the x,y default');
+        assert(!(await page.getByTestId('settings-command-comma-separator').isChecked()) && !(await page.getByTestId('settings-command-comma-decimal').isChecked()), 'Nothing chosen: no option is shown as chosen');
+        assert(await page.getByTestId('settings-command-comma-unset').isVisible(), 'Settings must say nothing is chosen yet');
         await page.getByTestId('settings-command-comma-separator').click();
         await saveSettings();
         assert((await stored()) === 'separator', `Picking the shown default must save it, got ${await stored()}`);
@@ -249,7 +266,7 @@ export default {
             if (current !== theme) await themeToggle.click();
             await page.waitForFunction((t) => document.querySelector('[data-theme]')?.getAttribute('data-theme') === t, theme, { timeout: 3000 });
             await page.evaluate(() => localStorage.removeItem('desk2d_command_comma_v1'));
-            await page.reload({ waitUntil: 'load' });
+            await reloadPage();
             await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 30000 });
             await ctx.startBlankViaRibbon(page);
             await circleAt100();

@@ -2501,10 +2501,9 @@ const UnitsModal: React.FC<{
   const [previewEnabled, setPreviewEnabled] = useState<boolean>(showPreviewFeatures);
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
-  const [commaDraft, setCommaDraft] = useState<TypedCommaMode>(commandComma ?? 'separator');
-  // Nothing chosen yet shows the x,y default; picking it here (even unchanged) is a choice and stops the one-time question.
-  const [commaPicked, setCommaPicked] = useState(false);
-  const pickComma = (mode: TypedCommaMode) => { setCommaDraft(mode); setCommaPicked(true); };
+  // null = not chosen yet: no radio is checked, and Desk2D still asks the first time (#252).
+  const [commaDraft, setCommaDraft] = useState<TypedCommaMode | null>(commandComma ?? null);
+  const pickComma = (mode: TypedCommaMode) => setCommaDraft(mode);
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
@@ -2623,7 +2622,7 @@ const UnitsModal: React.FC<{
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
     }
-    if (commaDraft !== (commandComma ?? 'separator') || (commaPicked && commandComma == null)) {
+    if (commaDraft !== null && commaDraft !== (commandComma ?? null)) {
       onSaveCommandComma?.(commaDraft);
     }
     // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
@@ -2701,7 +2700,6 @@ const UnitsModal: React.FC<{
                 data-testid="settings-command-comma-separator"
                 checked={commaDraft === 'separator'}
                 onChange={() => pickComma('separator')}
-                onClick={() => pickComma('separator')}
               />
               <span>{__tr("Separates x and y (as in most CAD programs)")}</span>
             </label>
@@ -2716,6 +2714,11 @@ const UnitsModal: React.FC<{
               />
               <span>{__tr("Decimal mark (12,5)")}</span>
             </label>
+            {commaDraft === null && (
+              <p className="prop-hint" data-testid="settings-command-comma-unset" style={{ margin: '2px 0 0' }}>
+                {__tr("Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.")}
+              </p>
+            )}
             <p className="prop-hint" style={{ margin: '2px 0 0' }}>
               {__tr("For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.")}
             </p>
