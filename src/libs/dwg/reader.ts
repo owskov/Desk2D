@@ -72,7 +72,8 @@ import {
   TextStyle,
   translateEntity,
 } from '@core/index';
-import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID } from './r2000Writer';
+import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
+import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
@@ -407,6 +408,14 @@ function parseDesk2dDynamicInsertXdata(xdata: unknown): Desk2dDynamicInsertMeta 
     }
   }
   return undefined;
+}
+
+/** INSERTs of XREFs saved by Desk2D (dwg-xref-tab-01), turned back into XREFs by `restoreXrefsFromBlocks`. */
+const desk2dXrefMeta = new WeakMap<InsertEntity, XrefFileMeta>();
+
+function parseDesk2dXrefXdata(xdata: unknown): XrefFileMeta | undefined {
+  const strings = desk2dXdataStrings(xdata);
+  return strings?.length && strings[0].startsWith('{') ? parseXrefFileMeta(strings.join('')) : undefined;
 }
 
 /**
@@ -1055,6 +1064,8 @@ function convertDwgEntity(
         }
       }
       if (dynMeta && out.length === 1) desk2dDynamicInsertMeta.set(out[0] as InsertEntity, dynMeta);
+      const xrefMeta = rows === 1 && cols === 1 ? parseDesk2dXrefXdata((e as { xdata?: unknown }).xdata) : undefined;
+      if (xrefMeta && out.length === 1) desk2dXrefMeta.set(out[0] as InsertEntity, xrefMeta);
       return out;
     }
 
@@ -2817,6 +2828,8 @@ function convertDwgDatabase(
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   restoreDesk2dDynamicInserts(doc);
   applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
+  // After the groups: an XREF keeps the group of the INSERT it was written as.
+  restoreXrefsFromBlocks(doc, (ins) => desk2dXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);
   return { doc, droppedCount, droppedTypes, tablesLowered };

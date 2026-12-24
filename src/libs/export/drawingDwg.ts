@@ -1,4 +1,4 @@
-import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, standardPaletteNote, wireLossNote } from './saveNotice';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, parametricLossNote, standardPaletteNote, wireLossNote, xrefBlocksNote } from './saveNotice';
 import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
@@ -41,7 +41,10 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (hasMultilineAttributes(doc)) notices.push('Multi-line attribute values saved on one line');
   // Title-block fields other programs will not show as the user sees them, named per sheet and field.
   for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
-  if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
+  // XREFs are blocks on FILE$0$LAYER layers: Desk2D opens them again as XREFs, other programs show blocks.
+  if (report.xrefs) notices.push(xrefBlocksNote(report.xrefs));
+  // Constraints and variables are named with their count (dwg-xref-tab-01): the DWG has only the solved geometry.
+  if (doc.constraints?.length || doc.parameters?.length) notices.push(parametricLossNote(doc.constraints?.length ?? 0, doc.parameters?.length ?? 0));
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   // Groups are real DWG groups. Saved layer states are not written to DWG: they are named, so the user knows which.
   if (doc.traces?.length) notices.push('Drawing metadata omitted');
