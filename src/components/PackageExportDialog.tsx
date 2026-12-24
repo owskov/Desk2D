@@ -180,7 +180,10 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           const layouts = paperLayoutsForPublishing(namedDoc);
           const ids = defaultPublishLayouts(layouts).map((l) => l.id);
           const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
-          if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
+          // After NEST "_sheets" means the packed parts only (nest-eksport-rest-01 R3 S3): the PDF of a nested drawing is
+          // named like the package, so a whole-drawing PDF is never called "…_sheets.pdf". Other drawings keep the name.
+          const pdfName = nestInfo.ask ? `${pkgBase}.pdf` : `${base}_sheets.pdf`;
+          if (ids.length > 0) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles, hiddenDwgMode });
         const zipName = `${pkgBase}_eTransmit.zip`;

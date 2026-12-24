@@ -362,6 +362,7 @@ export default {
         await page.waitForSelector('[data-testid="package-export-dialog"]', { timeout: 4000 });
         await page.getByTestId('package-nest-choice').waitFor({ state: 'visible', timeout: 4000 });
         assert(await page.getByTestId('package-nest-sheets').isChecked(), 'Send as ZIP starts on Sheets only (R1 B3)');
+        await page.getByLabel('Include a PDF of the sheets').check();
         await shot('send-zip-choice');
         const [zip] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('package-run').click()]);
         assert(/_sheets_eTransmit\.zip$/.test(zip.suggestedFilename()), `file name: ${zip.suggestedFilename()}`);
@@ -371,9 +372,24 @@ export default {
         const counts = countDxfParts(entries.get(dxfName).toString('utf8'));
         expectCounts(counts, QTY, 'Send as ZIP › Sheets only');
         onlyParts(counts, 'Send as ZIP › Sheets only');
+        const sheetsPdf = [...entries.keys()].filter((n) => /\.pdf$/i.test(n));
+        assert(sheetsPdf.length === 1 && /_sheets\.pdf$/.test(sheetsPdf[0]), `the sheets-only PDF in the ZIP: ${sheetsPdf.join(', ')}`);
         await page.keyboard.press('Escape');
         await modalGone();
-        return `${zip.suggestedFilename()}: ${dxfName} held exactly ${QTY} of each part`;
+
+        // Whole drawing (R3 S3): no file in the package may be called "…_sheets…", because it cuts every part twice.
+        await clickRibbonTool(page, /^Send as ZIP$/i);
+        await page.getByTestId('package-nest-choice').waitFor({ state: 'visible', timeout: 4000 });
+        await page.getByTestId('package-nest-whole').check();
+        await page.getByLabel('Include a PDF of the sheets').check();
+        const [whole] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('package-run').click()]);
+        assert(!/_sheets/.test(whole.suggestedFilename()), `whole-drawing ZIP name: ${whole.suggestedFilename()}`);
+        const wholeNames = [...unzipStored(await bytesOf(whole)).keys()];
+        assert(wholeNames.some((n) => /\.pdf$/i.test(n)) && !wholeNames.some((n) => /_sheets/.test(n)),
+          `no "_sheets" file in the whole-drawing ZIP: ${wholeNames.join(', ')}`);
+        await page.keyboard.press('Escape');
+        await modalGone();
+        return `${zip.suggestedFilename()}: ${dxfName} held exactly ${QTY} of each part, PDF ${sheetsPdf[0]}; whole: ${wholeNames.join(', ')}`;
       });
 
       await recordStep('Save As DXF', 'Ctrl+Shift+S › DXF › Save', 'Saving keeps the whole drawing', async () => {
