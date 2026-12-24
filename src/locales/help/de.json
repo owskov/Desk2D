@@ -495,8 +495,7 @@
       ],
       "tips": [
         "Kopien müssen exakt übereinstimmen: dieselben Linien, Polylinien, Bögen, Kreise, Ellipsen und Punkte mit derselben Größe, demselben Layer, derselben Farbe und demselben Linientyp. Gespiegelte oder skalierte Kopien werden nicht umgewandelt. Text, Schraffuren, Bemaßungen und Blöcke können noch nicht verglichen werden.",
-        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert.",
-        "Ähnlich wie Smart Blocks: Search and Convert in AutoCAD, aber ohne KI: Desk2D vergleicht die Geometrie selbst."
+        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert."
       ]
     },
     "symbol-library-domain-tools": {

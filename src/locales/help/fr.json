@@ -503,8 +503,7 @@
       ],
       "tips": [
         "Les copies doivent correspondre exactement : les mêmes lignes, polylignes, arcs, cercles, ellipses et points avec la même taille, le même calque, la même couleur et le même type de ligne. Les copies en miroir ou mises à l’échelle ne sont pas converties. Les textes, hachures, cotes et blocs ne peuvent pas encore être comparés.",
-        "Les objets masqués, les objets sur des calques verrouillés et les objets utilisés par des contraintes, des cotes associatives, des hachures ou des réseaux ne sont pas modifiés.",
-        "Semblable à Smart Blocks: Search and Convert dans AutoCAD, mais sans IA : Desk2D compare la géométrie elle-même."
+        "Les objets masqués, les objets sur des calques verrouillés et les objets utilisés par des contraintes, des cotes associatives, des hachures ou des réseaux ne sont pas modifiés."
       ]
     },
     "symbol-library-domain-tools": {

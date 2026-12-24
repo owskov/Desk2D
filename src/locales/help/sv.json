@@ -481,8 +481,7 @@
       ],
       "tips": [
         "Kopior måste stämma exakt: samma linjer, polylinjer, bågar, cirklar, ellipser och punkter med samma storlek, lager, färg och linjetyp. Speglade eller skalade kopior konverteras inte. Text, skrafferingar, måttsättningar och block kan ännu inte jämföras.",
-        "Dolda objekt, objekt på låsta lager och objekt som används av villkor, associativa måttsättningar, skrafferingar eller matriser ändras inte.",
-        "Liknar Smart Blocks: Search and Convert i AutoCAD, men utan AI: Desk2D jämför själva geometrin."
+        "Dolda objekt, objekt på låsta lager och objekt som används av villkor, associativa måttsättningar, skrafferingar eller matriser ändras inte."
       ]
     },
     "symbol-library-domain-tools": {
