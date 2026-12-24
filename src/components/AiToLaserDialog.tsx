@@ -1265,6 +1265,9 @@ export function AiToLaserDialog(props: AiToLaserDialogProps): React.ReactElement
       else if (busy) {
         statusKind = 'busy';
         status = tr("Analysing…");
+      } else if (item.status === 'error' && item.error === tr("Stopped by you — nothing was changed.")) {
+        // Abort is the user's choice, not a failure of the file (user test R1 S6, bank-f-002-04).
+        status = trFmt("Stopped by you before the analysis finished — nothing was changed. Click “{v0}” to analyse the file again.", { v0: tr("Retry failed files") }, uiLang);
       } else if (item.status === 'error' || !findings) {
         statusKind = 'err';
         status = tr("This file could not be analysed — see the error in the list.");

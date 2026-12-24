@@ -135,4 +135,10 @@ describe('Laser-Heal Preview placement (bank-f-002-03)', () => {
       expect(step, lang).not.toContain('Settings → Show Preview / Experimental Features');
     }
   });
+  it('the plan calls a user Abort "stopped", not "could not be analysed" (bank-f-002-04, user test R1 S6)', () => {
+    const stopped = dialogSource.indexOf('item.error === tr("Stopped by you — nothing was changed.")');
+    const failed = dialogSource.indexOf('tr("This file could not be analysed — see the error in the list.")');
+    expect(stopped).toBeGreaterThan(0);
+    expect(stopped).toBeLessThan(failed);
+  });
 });
