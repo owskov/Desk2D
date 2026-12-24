@@ -347,8 +347,9 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.',
       'Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.',
       'Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.',
+      'Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name.',
     ],
-    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE'],
+    relatedCommands: ['LAYER', 'LAYISO', 'LAYUNISO', 'PROPERTIES', 'PURGE', 'LAYERSTATE', 'RENAME'],
   },
   {
     id: 'blocks-xrefs',
@@ -366,7 +367,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.',
       'Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.',
     ],
-    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
+    relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'RENAME', 'NCOPY', 'BURST'],
   },
   {
     id: 'find-blocks',

@@ -201,6 +201,7 @@ import {
 import { createVerbFirstPickState } from './annotatePlacement';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
+import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -960,6 +961,8 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
   // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
   if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
+  // RENAME names may hold spaces ("Dør 90").
+  if (isRenameTextStep(state)) return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
@@ -1588,6 +1591,8 @@ export function startCommand(
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
   if (findBlocksStart) return findBlocksStart;
+  const renameStart = tryStartRenameCommand(name, doc, selectedIds);
+  if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
@@ -5989,6 +5994,8 @@ function handleCommandInputInner(
   if (bxIn) return bxIn;
   const findBlocksIn = tryHandleFindBlocksInput(state, rawInput, doc);
   if (findBlocksIn) return findBlocksIn;
+  const renameIn = tryHandleRenameInput(state, rawInput, doc);
+  if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);

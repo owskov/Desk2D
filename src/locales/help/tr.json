@@ -379,7 +379,8 @@
         "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidini açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman anahtarlarını kullanın. Yalıtılmış katmanları LAYUNISO veya Tümünü aç ile geri yükleyin.",
         "Bir katmanı değiştirdiğinizde üzerindeki tüm nesnelerin tutarlı biçimde güncellenmesi için nesne rengini, çizgi tipini ve çizgi kalınlığını BYLAYER olarak bırakın.",
         "Gerçek milimetre çizgi kalınlıklarını ekranda önizlemek için Durum çubuğunda LWT'yi açın.",
-        "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın."
+        "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın.",
+        "Ekle › Yeniden adlandır (RENAME) bir bloğa, katmana, metin stiline veya ölçü stiline yeni bir ad verir ve onu kullanan her şey tek bir geri alma adımında güncellenir. Adlar yazdığınız harfleri korur: Duvarlar, Duvarlar olarak kalır; Duvarlar ve DUVARLAR aynı ad sayılır."
       ]
     },
     "blocks-xrefs": {

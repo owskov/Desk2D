@@ -28,6 +28,7 @@ const NEW_ALIASES: Record<string, string> = {
   PAINTER: 'MATCHPROP', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK', JOG: 'DIMJOGGED', DST: 'DIMSTYLE', DIMSTY: 'DIMSTYLE',
   AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
   DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
+  RENAME: 'RENAME', REN: 'RENAME',
 };
 
 describe('command words CAD users type', () => {
@@ -153,13 +154,14 @@ describe('command words CAD users type', () => {
     }
   });
 
-  it('names the tool that does give unnamed blocks a name (gns-kommandoord-02)', () => {
-    expect(UNAVAILABLE_TEXT.rename).toMatch(/RENAMEANONBLOCKS/);
+  it('RENAME and REN start Rename in Core, no longer an "is not available" hint (blok-navn-store-bogstaver-01)', () => {
+    for (const word of ['RENAME', 'REN', '_rename', '-RENAME']) {
+      expect(resolveCommandName(word), word).toBe('RENAME');
+      expect(unavailableCommandHint(word), word).toBeNull();
+    }
+    expect(isCommandVisibleInUi('RENAME', false)).toBe(true);
+    expect(Object.keys(UNAVAILABLE_TEXT)).not.toContain('rename');
     expect(resolveCommandName('RENAMEANONBLOCKS')).toBe('RENAMEANONBLOCKS');
-    expect(isCommandVisibleInUi('RENAMEANONBLOCKS', true)).toBe(true);
-    // Name Blocks is in the default Core Insert tab, so the hint does not send the user to Preview.
-    expect(isCommandVisibleInUi('RENAMEANONBLOCKS', false)).toBe(true);
-    expect(UNAVAILABLE_TEXT.rename).not.toMatch(/Preview/);
   });
 
   it('describes what the app really does (user test round 1)', () => {
