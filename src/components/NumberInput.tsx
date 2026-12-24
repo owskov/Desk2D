@@ -4,6 +4,7 @@ import {
   commitNumberDraft,
   formatNumberForInput,
   isPartialNumberDraft,
+  numberCommitChanged,
   parseNumberDraft,
   stepNumber,
 } from './numberInputModel';
@@ -132,7 +133,7 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
       data-number-input=""
       className={className}
       value={draft}
-      aria-invalid={invalid || undefined}
+      aria-invalid={invalid ? true : rest['aria-invalid']}
       data-number-invalid={bad ? '' : undefined}
       title={
         bad
@@ -212,6 +213,74 @@ export const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           emit(next);
         }
         onKeyDown?.(e);
+      }}
+    />
+  );
+});
+
+export interface CommitNumberInputProps extends Omit<NumberInputProps, 'value' | 'onChange' | 'onDraftChange'> {
+  /** The stored number; null shows an empty field (e.g. an optional width). */
+  value: number | null;
+  /**
+   * Called once when the field is left (blur, Enter) after the text changed: with the typed number, or with null
+   * for an emptied field. Unfinished or malformed text commits nothing. The field then shows the stored value again.
+   */
+  onCommit: (v: number | null) => void;
+  /** Escape restores the stored value without committing, and stops the key there (docked panels). */
+  cancelOnEscape?: boolean;
+}
+
+/**
+ * NumberInput that commits on blur / Enter instead of on every keystroke, for fields that used to read
+ * `e.target.value` of a native `<input type="number">` when they were left. "12,5" and "12.5" give 12.5 in every UI
+ * language (the native field follows <html lang> and drops the comma in English or Chinese).
+ */
+export const CommitNumberInput = React.forwardRef<HTMLInputElement, CommitNumberInputProps>(function CommitNumberInput(
+  { value, onCommit, cancelOnEscape, onFocus, onBlur, onKeyDown, ...rest },
+  ref,
+) {
+  // undefined = untouched since focus; null = emptied; a number = the complete number typed.
+  const pendingRef = useRef<number | null | undefined>(undefined);
+  const cancelRef = useRef(false);
+  // A new key after each edit shows the stored value again (Escape, rejected, unfinished or malformed text).
+  const [resetKey, setResetKey] = useState(0);
+  return (
+    <NumberInput
+      {...rest}
+      key={resetKey}
+      ref={ref}
+      value={value ?? ''}
+      onFocus={(e) => {
+        pendingRef.current = undefined;
+        cancelRef.current = false;
+        onFocus?.(e);
+      }}
+      onChange={(e) => {
+        pendingRef.current = Number(e.target.value);
+      }}
+      onDraftChange={(text) => {
+        pendingRef.current = text.trim() === '' ? null : undefined;
+      }}
+      onBlur={(e) => {
+        const next = pendingRef.current;
+        pendingRef.current = undefined;
+        const cancelled = cancelRef.current;
+        cancelRef.current = false;
+        if (!cancelled && numberCommitChanged(next, value)) onCommit(next);
+        setResetKey((k) => k + 1);
+        onBlur?.(e);
+      }}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (e.defaultPrevented) return;
+        if (e.key === 'Enter') {
+          e.currentTarget.blur();
+        } else if (e.key === 'Escape' && cancelOnEscape) {
+          e.preventDefault();
+          e.stopPropagation();
+          cancelRef.current = true;
+          e.currentTarget.blur();
+        }
       }}
     />
   );

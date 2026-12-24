@@ -833,10 +833,10 @@
       "category": "laser",
       "featured": false,
       "status": "live",
-      "youtubeId": "v-G2xra2K5M",
-      "duration": "1:24",
-      "poster": "/media/yt-p3-engrave-1280.webp",
-      "posterSm": "/media/yt-p3-engrave-640.webp",
+      "youtubeId": "J8m7En6f6LI",
+      "duration": "0:46",
+      "poster": "/media/yt-v3-engrave-1280.webp",
+      "posterSm": "/media/yt-v3-engrave-640.webp",
       "posterW": 1280,
       "posterH": 720,
       "commands": [
@@ -844,15 +844,15 @@
       ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
-        "langBadge": "Audio + subtitles in 9 languages",
-        "title": "Batch-Engrave DXF Parts: Trim Names, Batch Text & Fullscreen",
-        "summary": "Trim long shop-floor filenames into clean part codes, add shared batch text or charge numbers, click directly in the preview to place text inside or outside parts, and inspect before/after in full-browser vector zoom."
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Batch-Engrave Part Names from Filenames on DXF Parts",
+        "summary": "Load a stack of DXF parts, strip job and year prefixes from the filenames with trim rules, check the auto-fitted single-line text with the fullscreen before/after slider, adjust the text height per part, and export every DXF with an ENGRAVE layer."
       },
       "da": {
         "kicker": "Desk2D på 1 minut",
-        "langBadge": "Lyd + undertekster på 9 sprog",
-        "title": "DXF-gravering: Trim filnavne, ekstra tekst & fuldskærm",
-        "summary": "Trim lange værksteds-filnavne til korte emnekoder, tilføj fælles batch-tekst eller charge-numre, klik direkte i forhåndsvisningen for at placere tekst inde i eller uden for emnet, og tjek før/efter i fuldskærms vektor-zoom."
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Batch-gravér varenumre ud fra filnavnet på DXF-emner",
+        "summary": "Hent en bunke DXF-emner ind, fjern job- og årspræfikser fra filnavnene med trim-regler, tjek den automatisk tilpassede enkeltstregstekst med før/efter-skyderen i fuldskærm, ret teksthøjden pr. emne, og eksportér alle DXF-filer med et ENGRAVE-lag."
       }
     },
     {
@@ -1008,10 +1008,10 @@
       "category": "laser",
       "featured": false,
       "status": "live",
-      "youtubeId": "x4MeGJqE8sM",
-      "duration": "1:24",
-      "poster": "/media/yt-p3-ailaser-1280.webp",
-      "posterSm": "/media/yt-p3-ailaser-640.webp",
+      "youtubeId": "qqVOM5yqgkY",
+      "duration": "0:51",
+      "poster": "/media/yt-v3-ailaser-1280.webp",
+      "posterSm": "/media/yt-v3-ailaser-640.webp",
       "posterW": 1280,
       "posterH": 720,
       "commands": [
@@ -1020,15 +1020,15 @@
       ],
       "en": {
         "kicker": "Desk2D in 1 Minute",
-        "langBadge": "Audio + subtitles in 9 languages",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
         "title": "Fix Illustrator (.ai) Files for Laser Cutting in 1 Click",
-        "summary": "Turn complex Adobe Illustrator (.ai) artwork into laser-ready DXF R12 or SVG files with CUT, SCORE and ENGRAVE layers: auto-close micro-gaps, union overlaps, add stencil bridges to floating islands, fit smooth tangent arcs, and inspect details in 5,000% full-browser zoom."
+        "summary": "Turn Adobe Illustrator (.ai) artwork into laser-ready DXF or SVG files: see open micro-gaps, overlaps and loose islands highlighted, zoom straight to each fix, add automatic 2 mm stencil bridges, separate CUT, SCORE and ENGRAVE layers, and compare before/after in fullscreen."
       },
       "da": {
         "kicker": "Desk2D på 1 minut",
-        "langBadge": "Lyd + undertekster på 9 sprog",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
         "title": "Gør Illustrator (.ai) klar til laserskæring på 1 klik",
-        "summary": "Forvandl komplekse Adobe Illustrator-filer (.ai) til laserklare DXF R12- eller SVG-filer med CUT-, SCORE- og ENGRAVE-lag: luk mikro-gab, saml overlap, tilføj stensil-broer på løse øer, tilpas glatte tangentbuer og inspicér i 5.000 % fuldskærms-zoom."
+        "summary": "Gør Adobe Illustrator-filer (.ai) til laserklare DXF- eller SVG-filer: se åbne mikrogab, overlap og løse øer markeret, zoom direkte til hver rettelse, tilføj automatiske 2 mm stencilbroer, adskil CUT-, SCORE- og ENGRAVE-lag, og sammenlign før/efter i fuldskærm."
       }
     },
     {
@@ -1123,10 +1123,10 @@
       "category": "laser",
       "featured": false,
       "status": "live",
-      "youtubeId": "SAORRKsXilU",
-      "duration": "1:18",
-      "poster": "/media/yt-p3-laserclean-1280.webp",
-      "posterSm": "/media/yt-p3-laserclean-640.webp",
+      "youtubeId": "lkBHUNdjZB4",
+      "duration": "0:48",
+      "poster": "/media/yt-v3-laserclean-1280.webp",
+      "posterSm": "/media/yt-v3-laserclean-640.webp",
       "posterW": 1280,
       "posterH": 720,
       "commands": [
@@ -1134,14 +1134,14 @@
       ],
       "en": {
         "kicker": "Preview · 1 min",
-        "langBadge": "Audio + subtitles in 9 languages",
-        "title": "Clean DXF Files for Laser Cutting (Batch)",
+        "langBadge": "Audio in 4 languages · Subtitles in 19",
+        "title": "Batch-Clean Customer DXF Files for Laser Cutting",
         "summary": "Got DXF workshop drawings packed with title blocks, dimensions, bend lines and extra layers? Laser Clean (Settings → Preview) strips non-cut annotations across a whole batch with before/after review and exports clean DXF files in one ZIP."
       },
       "da": {
         "kicker": "Preview · 1 min",
-        "langBadge": "Lyd + undertekster på 9 sprog",
-        "title": "Rens DXF-filer til laserskæring i batch",
+        "langBadge": "Lyd på 4 sprog · Undertekster på 19",
+        "title": "Batchrens kunders DXF-filer til laserskæring",
         "summary": "Har du værkstedstegninger i DXF fyldt med tegningshoveder, mål, bukkelinjer og ekstra lag? Laser Clean (Indstillinger → Preview) fjerner alt der ikke skal skæres i en hel batch med før/efter-gennemgang og gemmer rene DXF-filer i én ZIP."
       }
     },

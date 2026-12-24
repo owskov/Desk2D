@@ -118,3 +118,13 @@ export function simulateNumberTyping(text: string, initial = ''): { draft: strin
   }
   return { draft, value };
 }
+
+/**
+ * Whether a field that commits when it is left (`CommitNumberInput`) has a real change to report.
+ * `next` is what was typed since focus: undefined = untouched or unfinished text, null = emptied, else the number.
+ */
+export function numberCommitChanged(next: number | null | undefined, stored: number | null): next is number | null {
+  if (next === undefined) return false;
+  if (next === null) return stored !== null;
+  return Number.isFinite(next) && (stored === null || Math.abs(next - stored) > 1e-9);
+}

@@ -11,7 +11,7 @@ export function drawingFailure(name: string, error: unknown) {
   return { name, template, reason } as const;
 }
 
-type Failure = ReturnType<typeof drawingFailure>;
+export type Failure = ReturnType<typeof drawingFailure>;
 
 /** Short category text. Diagnostics pass 'en', the command history and the notice the UI language. */
 export function technicalDetail({ reason, template }: Failure, lang: AppLanguage) {
@@ -25,6 +25,16 @@ export function technicalDetail({ reason, template }: Failure, lang: AppLanguage
   return format + ' · ' + detail[reason];
 }
 
+/** Why one damaged drawing could not be read, in the UI language. */
+export function failureReason({ reason }: Failure, lang: AppLanguage) {
+  return {
+    json: trUi('The file may be incomplete.', lang),
+    version: trUi('This file version is not supported.', lang),
+    structure: trUi('The contents do not match the expected format.', lang),
+    read: trUi('Desk2D could not read the file.', lang),
+  }[reason];
+}
+
 export function DrawingOpenNotice({ failures, lang, close, report }: {
   failures: Failure[];
   lang: AppLanguage;
@@ -33,12 +43,7 @@ export function DrawingOpenNotice({ failures, lang, close, report }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const first = failures[0];
-  const reason = failures.length > 1 ? '' : {
-    json: trUi('The file may be incomplete.', lang),
-    version: trUi('This file version is not supported.', lang),
-    structure: trUi('The contents do not match the expected format.', lang),
-    read: trUi('Desk2D could not read the file.', lang),
-  }[first.reason] + ' ';
+  const reason = failures.length > 1 ? '' : failureReason(first, lang) + ' ';
   const title = failures.length === 1
     ? trFmt('Could not open “{v0}”', { v0: first.name }, lang)
     : trFmt('Could not open {v0} files', { v0: failures.length }, lang);
