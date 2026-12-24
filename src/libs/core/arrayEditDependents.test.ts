@@ -311,8 +311,17 @@ describe('ARRAYEDIT · dimensions follow the copies they point to (arrayedit-vin
     expect(labels(f2d)).toEqual([...want].sort());
     expect(refsOf(dimOf(f2d, 'a01'))).toEqual([ids[0], ids[1]]);
     expect(refsOf(dimOf(f2d, 'a67'))).toEqual([]);
-    expect(labels(parseDxf(writeDxf(out.doc), 'facit.dxf'))).toEqual([...want].sort());
+    const dxf = parseDxf(writeDxf(out.doc), 'facit.dxf');
+    expect(labels(dxf)).toEqual([...want].sort());
     const dwg = (await parseDwg(writeDwgR2000WithReport(out.doc).bytes, 'facit.dwg')).doc;
     expect(labels(dwg)).toEqual([...want].sort());
+    // The link itself: the followed angle still points at two holes, the unlinked one at nothing.
+    for (const back of [dxf, dwg]) {
+      const dims = back.entities.filter((e): e is DimensionEntity => e.type === 'dimension');
+      const byLabel = (l: string) => dims.find((e) => computeDimensionGeometry(e, back).label === l)!;
+      const holes = new Set(back.entities.filter((e) => e.type === 'circle').map((e) => e.id));
+      expect(refsOf(byLabel('60.00°')).filter((id) => holes.has(id))).toHaveLength(2);
+      expect(refsOf(byLabel('?°'))).toEqual([]);
+    }
   });
 });
