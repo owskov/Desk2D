@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import src from './FeedbackDialog.tsx?raw';
 import resultPromptSrc from './ResultFeedbackPrompt.tsx?raw';
 import { FEEDBACK_NO_EMAIL_KEYS, needsContactEmailQuestion } from './feedbackEmailQuestion';
-import { loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '../libs/core/i18n';
+import { formatUi, loadAppLanguage, SUPPORTED_APP_LANGUAGES, tUi } from '../libs/core/i18n';
 
 describe('Feedback dialog asks "Add your email?" before sending without one', () => {
   beforeAll(async () => {
@@ -46,6 +46,27 @@ describe('Feedback dialog asks "Add your email?" before sending without one', ()
       // The two buttons must not read the same.
       expect(texts[2], lang).not.toBe(texts[3]);
     }
+  });
+
+  it('says what was sent in plain words in all 13 languages (no English mixed in)', () => {
+    expect(formatUi(tUi('feedback.sent.bug.other', 'da'), { count: 3 })).toBe('Din fejlrapport (3 elementer pakket) er sendt.');
+    expect(formatUi(tUi('feedback.sent.feature.one', 'da'), { count: 1 })).toBe('Dit funktionsforslag (1 element pakket) er sendt.');
+    expect(formatUi(tUi('feedback.sent.bug.other', 'en'), { count: 3 })).toBe('Your bug report (3 items packaged) has been sent.');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      for (const k of ['bug', 'feature']) {
+        const one = tUi(`feedback.sent.${k}.one`, lang, '');
+        const other = tUi(`feedback.sent.${k}.other`, lang, '');
+        expect(one, `${lang} ${k}.one`).toMatch(/1/);
+        expect(other, `${lang} ${k}.other`).toContain('{count}');
+        if (lang !== 'en') {
+          expect(other, `${lang}: no English`).not.toMatch(/bug report|feature request|items? packaged/i);
+          expect(other, `${lang}: translated`).not.toBe(tUi(`feedback.sent.${k}.other`, 'en'));
+        }
+      }
+    }
+    expect(src).toContain('feedback.sent.${kind}');
+    // A rejected email is explained in the app language, not with the server's English text.
+    expect(src).toContain("tUi('resultFeedback.emailInvalid', uiLang)");
   });
 
   it('is wired into FeedbackDialog with the discard question\'s overlay, and not into the result card', () => {

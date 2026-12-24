@@ -2597,8 +2597,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
     await runner.test('7.32 Feedback without email asks "Add your email?": alertdialog, focus, Tab trap, Esc & backdrop keep the text, Add email focuses the field, Send without email, invalid email as before, fit 1280x720 & 900x700, AA contrast, EN/DA, in-tool', async () => {
       const notes = [];
       const TEXT = {
-        en: { title: 'Add your email?', add: 'Add email', send: 'Send without email', text: /^Include your email so we can contact you/ },
-        da: { title: 'Vil du tilføje din e-mail?', add: 'Tilføj e-mail', send: 'Send uden e-mail', text: /^Husk din e-mail, så vi kan kontakte dig/ },
+        en: { title: 'Add your email?', add: 'Add email', send: 'Send without email', text: /^Include your email so we can contact you/, invalid: 'Check the email address, or leave the field empty.', sent: /^Your bug report \(\d+ items packaged\) has been sent\.$/ },
+        da: { title: 'Vil du tilføje din e-mail?', add: 'Tilføj e-mail', send: 'Send uden e-mail', text: /^Husk din e-mail, så vi kan kontakte dig/, invalid: 'Tjek e-mailadressen, eller lad feltet stå tomt.', sent: /^Din fejlrapport \(\d+ elementer pakket\) er sendt\.$/ },
       };
       for (const lang of ['en', 'da']) {
         const { context, page, guards } = await openUiPage(browser, srv.baseUrl, { width: 1280, height: 720 });
@@ -2754,7 +2754,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             await sendBtn.click();
             await page.getByTestId('feedback-error').waitFor({ timeout: 4000 });
             assert((await question.count()) === 0, 'An invalid email must not trigger the "no email" question');
-            assert(/Contact email does not look valid/.test(await page.getByTestId('feedback-error').innerText()), 'Invalid email error not shown');
+            const shown = await page.getByTestId('feedback-error').innerText();
+            assert(shown === t.invalid, `Rejected email message must be in the app language: "${shown}"`);
             assert(sent.length === before + 1, `Invalid email: expected one more request, got ${sent.length - before}`);
             assert(await bannerInView(), `${w}x${h}: the rejected email message must be visible without scrolling`);
             await waitFocus(() => document.activeElement?.matches?.('input[inputmode="email"]'), null, `${w}x${h}: after the rejected email the cursor must be in the email field`);
@@ -2785,6 +2786,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           await page.getByTestId('feedback-success').waitFor({ timeout: 5000 });
           await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'feedback-success-back', null, { timeout: 2000 })
             .catch(async () => { throw new Error(`After "${t.send}" focus must end on Back, got ${await active()}`); });
+          const summary = await page.getByTestId('feedback-success-summary').innerText();
+          assert(t.sent.test(summary), `${lang}: thank-you line "${summary}" (User Test R1 #4)`);
           assert(sent.length === 4 && !/name="contactEmail"/.test(sent[3]) && /Anonymous report on purpose\./.test(sent[3]), `"${t.send}" must send once, without contactEmail`);
           await page.keyboard.press('Escape');
           await closed();

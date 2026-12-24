@@ -809,11 +809,14 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
           summaryMarkdown: bundle.summaryMarkdown,
         });
       } else {
-        setErrorMsg(res.error || 'Could not submit report.');
-        // The server rejected the contact email (as before): put the cursor in that field so it can be corrected.
+        // The server rejected the contact email (as before): say so in the app language and put the cursor in that
+        // field so it can be corrected.
         if (res.status === 400 && meta.contactEmail && /email/i.test(res.error || '')) {
+          setErrorMsg(tUi('resultFeedback.emailInvalid', uiLang));
           setInvalidField('email');
           fixTarget = emailInputRef.current;
+        } else {
+          setErrorMsg(res.error || 'Could not submit report.');
         }
       }
     } finally {
@@ -863,9 +866,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
                   {__tr("Reference ID:")} <code>{submittedResult.id}</code>
                 </div>
               )}
-              <p className="prop-hint" style={{ marginTop: 8 }}>
-                {__tr("Your")} {kind === 'bug' ? 'bug report' : 'feature request'} ({submittedResult.fileCount} {__tr("item")}
-                {submittedResult.fileCount === 1 ? '' : 's'} {__tr("packaged) has been sent.")}
+              <p className="prop-hint" style={{ marginTop: 8 }} data-testid="feedback-success-summary">
+                {formatUi(t(`feedback.sent.${kind}.${submittedResult.fileCount === 1 ? 'one' : 'other'}`), { count: submittedResult.fileCount })}
               </p>
             </div>
             {fallbackState && (
