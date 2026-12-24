@@ -9,7 +9,7 @@ import { scriptHistoryLine } from './scriptConsoleText';
 import { engraveHistoryLine } from '../cam/engraveStudioText';
 import { splitPartsHistoryLine } from '../../components/splitPartsSaveText';
 import { historyRestLine, openedDetails } from './historyRestText';
-import { catalogPrompt } from './commandPromptText';
+import { catalogPrompt, promptTemplate } from './commandPromptText';
 import { appHistoryLine } from './appHistoryText';
 import { commandFileHistoryLine, writtenHistoryLine } from './historyMessage';
 import { previewGateHistoryLine } from './previewGate';
@@ -323,7 +323,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   const pick = pickStepPrompt(prompt, lang);
   if (pick) return pick;
   const start = prompt.indexOf(' ') + 1;
-  if (prompt.startsWith('HATCH Pick internal point (')) {
+  // The first HATCH step has its own prompt.* key (catalogPrompt); other variants only translate the instruction.
+  if (prompt.startsWith('HATCH Pick internal point (') && !promptTemplate(prompt)) {
     return prompt.replace('Pick internal point', trUi('Pick internal point', lang));
   }
   const translated = trUi(prompt.slice(start), lang);
@@ -937,19 +938,6 @@ function danishMviewLine(line: string): string {
     .replace(/^MVIEW: New viewports will use scale (.+)\.$/, (_, value) => 'MVIEW: Målestok for nye visningsvinduer er ' + scale(value) + '.');
 }
 
-// DXF export simplification notes (writer.ts summarizeDxfExportSimplifications), shown after Batch export.
-const exportNotes = new Map([
-  ['leaders exported as polyline + solid arrowhead + text', 'ledere gemt som polylinje + udfyldt pilespids + tekst'],
-  ['tables exported as grid lines + text', 'tabeller gemt som gitterlinjer + tekst'],
-  ['MLINEs exported as parallel lines', 'MLINE gemt som parallelle linjer'],
-  ['MLINE wall openings kept as fixed geometry', 'åbninger i MLINE-vægge bevaret som fast geometri'],
-  ['WIPEOUTs exported as boundary polylines', 'WIPEOUT gemt som afgrænsende polylinjer'],
-  ['raster IMAGEs exported as boundary frames', 'rasterbilleder (IMAGE) gemt som rammer'],
-  ['gradients/regions exported as solid hatch + outline', 'gradienter/regioner gemt som udfyldt skravering + kontur'],
-  ['ARCTEXT exploded to per-glyph TEXT', 'ARCTEXT opdelt i TEXT pr. tegn'],
-  ['arc-length/jogged dimensions exported as primitives', 'buelængde- og knækmål gemt som enkeltelementer'],
-]);
-
 // LIST report rows (entityOps.ts formatEntityListReport). Only the fixed labels change;
 // layer names, block names and text values stay exactly as in the drawing.
 function danishListLine(line: string): string {
@@ -1180,7 +1168,8 @@ export function danishHistoryLine(line: string): string {
   if (line === 'BATCHEXPORT: Select at least one open drawing to export.') return 'BATCHEXPORT: Vælg mindst én åben tegning at eksportere.';
   const notice = /^Batch export notice: ([^:]+): (.+)\.$/.exec(line);
   if (notice) {
-    const notes = notice[2].split('; ').map(n => exportNotes.get(n) ?? n).join('; ');
+    // DXF export notes (writer.ts summarizeDxfExportSimplifications) use the `app.history::` catalog words, as the batch notice does.
+    const notes = notice[2].split('; ').map(n => trUi(n, 'da', 'app.history')).join('; ');
     return `Batch-eksport, bemærk: ${notice[1]}: ${notes}.`;
   }
   if (line.startsWith('ARRAY')) return line
