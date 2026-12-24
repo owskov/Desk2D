@@ -36,7 +36,8 @@ import {
  *   overlapping bridges near a wall) is found up front as "hot points": every loop whose box comes within `eps` of
  *   one is re-traced at every step, so the pieces near it always interact exactly as in the full Boolean. A loop
  *   with a vertex or a collinear kink within `eps` of the snapping threshold (which a slightly larger tolerance
- *   could change) is re-traced at every step too. With more than {@link MAX_HOT_POINTS} hot points the input is
+ *   could change) is re-traced whenever the step's tolerance differs from the previous step's. At an unchanged
+ *   tolerance it snaps, splits and cleans as it did in the step that made it, so it comes back unchanged. With more than {@link MAX_HOT_POINTS} hot points the input is
  *   treated as degenerate and the plain loop runs.
  */
 export interface SubtractEachStats {
@@ -79,8 +80,13 @@ interface Rec {
   maxY: number;
   area: number;
   perim: number;
-  /** Re-trace this loop at every step (a feature sits close to the snapping threshold). */
+  /**
+   * Re-trace this loop even far from the cutter: it has a feature close to the snapping threshold (re-traced only when
+   * the step's snap tolerance differs from the previous step's) or lies near a hot point (re-traced at every step).
+   */
   sticky: boolean;
+  /** Sticky because a hot point lies near its box (not only because of its own vertices). */
+  stickyHot: boolean;
   /** Smallest non-zero |Δy| of any edge: below 1e-15 the point-in-polygon x-shortcut is not used. */
   minDy: number;
   /** Cached `pointInPolygon(hole midpoint, pts)` per hole record. */
@@ -132,15 +138,17 @@ function makeRec(pts: Point2D[], ctx: Ctx | null): Rec {
       }
     }
   }
-  if (!sticky && ctx) {
+  let stickyHot = false;
+  if (ctx) {
     const e = ctx.eps;
     for (const h of ctx.hot) {
       if (h.x >= minX - e && h.x <= maxX + e && h.y >= minY - e && h.y <= maxY + e) {
-        sticky = true;
+        stickyHot = true;
         break;
       }
     }
   }
+  if (stickyHot) sticky = true;
   return {
     pts,
     minX,
@@ -150,6 +158,7 @@ function makeRec(pts: Point2D[], ctx: Ctx | null): Rec {
     area: booleanLocalSignedArea(pts),
     perim: booleanLoopPerimeter(pts),
     sticky,
+    stickyHot,
     minDy,
   };
 }
@@ -392,6 +401,8 @@ export function subtractEachLoops2D(
   stats.hotPoints = hot.length;
   const ctx: Ctx = { eps, hot };
   let S: Rec[] = first.map((l) => makeRec(l, ctx));
+  // Snap tolerance of the previous step's Boolean (NaN: unknown, so the first step re-traces every sticky loop).
+  let prevTol = NaN;
   for (let k = 0; k < rest.length; k++) {
     const B = rest[k];
     // `booleanLoops2D` drops operand loops with fewer than 3 points (a cleaned loop can shrink to 2).
@@ -399,19 +410,33 @@ export function subtractEachLoops2D(
     if (S.length === 0) {
       // booleanLoops2D([], [B], 'subtract'): nothing is filled, so nothing remains.
       S = booleanLoops2D([], [B], 'subtract').map((l) => makeRec(l, ctx));
+      prevTol = NaN;
       if (S.length === 0) break;
       continue;
     }
-    const step = localStep(S, B, ctx, stats);
-    S = step ?? booleanLoops2D(S.map((r) => r.pts), [B], 'subtract').map((l) => makeRec(l, ctx));
+    const step = localStep(S, B, ctx, stats, prevTol);
+    // The full Boolean below takes its tolerance from the same box (every loop of S and B), so `step.tol` is its too.
+    S = step.next ?? booleanLoops2D(S.map((r) => r.pts), [B], 'subtract').map((l) => makeRec(l, ctx));
+    prevTol = step.tol;
     onStep?.(k + 2, cutters.length);
     if (S.length === 0) break;
   }
   return S.map((r) => r.pts);
 }
 
-/** One cutter, replayed on the loops it touches; null if the trace order is not the expected one. */
-function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEachStats): Rec[] | null {
+/**
+ * One cutter, replayed on the loops it touches; `next` is null if the trace order is not the expected one. `tol` is
+ * the step's snap tolerance. A loop sticky only by its own features is re-traced far from the cutter just when `tol`
+ * differs from `prevTol`: every loop in S came out of (or was carried over from) a Boolean at `prevTol`, and at that
+ * same tolerance its near-threshold features snap, split and clean exactly as they did then.
+ */
+function localStep(
+  S: Rec[],
+  B: readonly Point2D[],
+  ctx: Ctx,
+  stats: SubtractEachStats,
+  prevTol: number,
+): { next: Rec[] | null; tol: number } {
   const eps = ctx.eps;
   {
     let cMinX = Infinity, cMinY = Infinity, cMaxX = -Infinity, cMaxY = -Infinity;
@@ -436,7 +461,7 @@ function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEac
       const r = S[i];
       if (!(r.minX > cMaxX + eps || r.maxX < cMinX - eps || r.minY > cMaxY + eps || r.maxY < cMinY - eps)) {
         take[i] = 1;
-      } else if (r.sticky) {
+      } else if (r.stickyHot || (r.sticky && tol !== prevTol)) {
         take[i] = 1;
         far.push(r);
       }
@@ -490,7 +515,7 @@ function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEac
       raw.push({ pts: r.pts, rec: r, area: r.area, perim: r.perim });
     }
     // Trace sources out of order (never expected): let the caller run this step in full.
-    if (ti !== traced.loops.length) return null;
+    if (ti !== traced.loops.length) return { next: null, tol };
 
     // `orderBooleanLoops`, replayed.
     interface Outer {
@@ -537,6 +562,6 @@ function localStep(S: Rec[], B: readonly Point2D[], ctx: Ctx, stats: SubtractEac
       next.push(finish(o.raw));
       for (const h of o.holes) next.push(finish(h));
     }
-    return next;
+    return { next, tol };
   }
 }

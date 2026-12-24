@@ -176,6 +176,86 @@ describe('subtractEachLoops2D (F-031: stencil bridges without re-tracing the who
     expect(got).toEqual(plain(reg.loops, reg.cutters));
   });
 
+  // Features just above the snap tolerance (a kink of 1.5 tol, two vertices 1.5 tol apart) make a loop "sticky": a
+  // different tolerance could snap or clean them. They are re-traced only when the tolerance changes between steps.
+  function withNearThresholdFeatures(reg: Region): Region {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const l of [...reg.loops, ...reg.cutters]) {
+      for (const p of l) {
+        minX = Math.min(minX, p.x);
+        minY = Math.min(minY, p.y);
+        maxX = Math.max(maxX, p.x);
+        maxY = Math.max(maxY, p.y);
+      }
+    }
+    const tol = Math.hypot(maxX - minX, maxY - minY) * 1e-9;
+    const loops = reg.loops.map((l, li) => {
+      if (li === 0) return l;
+      const out: Point2D[] = [];
+      for (let i = 0; i < l.length; i++) {
+        const p = l[i];
+        const q = l[(i + 1) % l.length];
+        out.push(p);
+        if (i === 3) {
+          // A kink: the edge midpoint pushed 1.5 tol outwards (left of p -> q for these CCW islands is inwards).
+          const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy);
+          out.push({ x: (p.x + q.x) / 2 + (dy / len) * tol * 1.5, y: (p.y + q.y) / 2 - (dx / len) * tol * 1.5 });
+        }
+        if (i === 9) {
+          // A second vertex 1.5 tol along the edge from p.
+          const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy);
+          out.push({ x: p.x + (dx / len) * tol * 1.5, y: p.y + (dy / len) * tol * 1.5 });
+        }
+      }
+      return out;
+    });
+    return { loops, cutters: reg.cutters };
+  }
+
+  it('re-traces loops with near-threshold features only when the snap tolerance changes', () => {
+    const base = region(14, 8, 8, 40, { long: 3 });
+    // A hole 5 mm wider on every side: the wall bridges then end inside it, so every step has the same box (tolerance).
+    const [h0, , h2] = base.loops[0];
+    base.loops[0] = [
+      { x: h0.x - 5, y: h0.y - 5 },
+      { x: h2.x + 5, y: h0.y - 5 },
+      { x: h2.x + 5, y: h2.y + 5 },
+      { x: h0.x - 5, y: h2.y + 5 },
+    ];
+    const reg = withNearThresholdFeatures(base);
+    const stats: SubtractEachStats = { path: 'plain', retracedLoops: 0 };
+    const got = subtractEachLoops2D(reg.loops, reg.cutters, { mode: 'local', stats });
+    expect(stats.path).toBe('local');
+    expect(got).toEqual(plain(reg.loops, reg.cutters));
+    // 64 sticky islands re-traced at every step would be > 64 loops per bridge.
+    expect(stats.retracedLoops / (reg.cutters.length - 1)).toBeLessThan(16);
+  });
+
+  it('re-traces near-threshold loops again after a cutter shrinks the region (new tolerance)', () => {
+    const base = region(15, 6, 5, 44, { long: 2 });
+    const reg = withNearThresholdFeatures(base);
+    let maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of reg.loops[0]) {
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+    }
+    // Trim strips off the hole's right side part-way through: the region's box (and so the tolerance) shrinks twice.
+    const strip = (w: number): Point2D[] => [
+      { x: maxX - w, y: minY - 1 },
+      { x: maxX + 1, y: minY - 1 },
+      { x: maxX + 1, y: maxY + 1 },
+      { x: maxX - w, y: maxY + 1 },
+    ];
+    const cutters = [...reg.cutters];
+    cutters.splice(Math.floor(cutters.length / 3), 0, strip(1.2));
+    cutters.splice(Math.floor((cutters.length * 2) / 3), 0, strip(2.2));
+    const stats: SubtractEachStats = { path: 'plain', retracedLoops: 0 };
+    const got = subtractEachLoops2D(reg.loops, cutters, { mode: 'local', stats });
+    expect(stats.path).toBe('local');
+    expect(got).toEqual(plain(reg.loops, cutters));
+  });
+
   it('keeps the plain loop for small inputs (ordinary drawings) and on request', () => {
     const reg = region(11, 2, 1, 40);
     const s1: SubtractEachStats = { path: 'local', retracedLoops: 0 };
