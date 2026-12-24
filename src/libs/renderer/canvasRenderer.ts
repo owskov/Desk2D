@@ -81,6 +81,7 @@ import {
   ARC_SYMBOL_CURVE_EM,
   ARC_SYMBOL_STROKE_EM,
   splitArcSymbolRuns,
+  TEXT_DISPLAY_FONT_SCALE,
 } from '@core/index';
 import { getCachedParametricDof, type InferredConstraintPreview, type ParametricDofAnalysis } from '@parametric/index';
 import { evaluateFieldText } from '@scripting/index';
@@ -2406,7 +2407,7 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * 1.15;
+      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
       if (fontSize < 2) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam =
@@ -2467,7 +2468,7 @@ function drawEntity(
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
       const annoScale = getAnnotativeScaleFactor(doc, entity);
-      const fontSize = entity.height * annoScale * zoom * 1.15;
+      const fontSize = entity.height * annoScale * zoom * TEXT_DISPLAY_FONT_SCALE;
       if (fontSize < 2) break;
       const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
       const fam =

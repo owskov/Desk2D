@@ -7361,6 +7361,7 @@
   "cmd.history::LASSO: Need at least 3 points.": "LASSO: Se necesitan al menos 3 puntos.",
   "cmd.history::FENCE: Need at least 2 points.": "FENCE: Se necesitan al menos 2 puntos.",
   "cmd.history::TXTEXP: Kept blank text because it has no strokes to draw.": "TXTEXP: Se conservó el texto vacío porque no tiene trazos que dibujar.",
+  "cmd.history::TXTEXP: Kept MTEXT with a stacked fraction. Write the fraction on one line, such as 1/2, and retry.": "TXTEXP: Se conservó el MTEXT con una fracción apilada. Escriba la fracción en una sola línea, por ejemplo 1/2, y vuelva a intentarlo.",
   "cmd.history::MIDLINE: Pick center midpoint, then one endpoint (line extends symmetrically both ways).": "MIDLINE: Indique el punto medio central y luego un extremo (la línea se prolonga simétricamente en ambos sentidos).",
   "cmd.history::SLOTEQUAL: Select one or more SLOT polylines first.": "SLOTEQUAL: Seleccione primero una o varias polilíneas SLOT.",
   "cmd.history::RESTORECORNER: Parametric FIX constraint prevents restoring anchored corner.": "RESTORECORNER: Una restricción paramétrica FIX impide restaurar la esquina anclada.",
