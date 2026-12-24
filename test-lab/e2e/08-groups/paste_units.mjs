@@ -34,11 +34,11 @@ export default {
         await page.keyboard.press('Escape');
         await page.keyboard.press('Control+V');
       };
-      const setUnits = async (unit) => {
-        await submitCli(page, 'UNITS');
-        await page.locator('select[data-autofocus="true"]').selectOption(unit);
-        await page.getByRole('button', { name: 'Save Settings' }).click();
-        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 4000 });
+      // A user starts a drawing in the units they want from the top bar (Drawings… > Blank Metric / Imperial).
+      const newDrawing = async (unit) => {
+        await page.keyboard.press('Escape');
+        await page.locator('select.sample-select').selectOption(unit === 'in' ? 'blank-in' : 'blank-mm');
+        await waitCount(0);
         const doc = await ctx.getActiveDoc(page);
         assert(doc.settings.units === unit, `The new drawing must use ${unit}, got ${doc.settings.units}`);
       };
@@ -49,8 +49,7 @@ export default {
       });
 
       await recordStep('Copy from a mm drawing', 'LINE, CIRCLE, DIMALIGNED, Ctrl+A, Ctrl+C', 'Source drawing in millimeters', async () => {
-        await ctx.startBlankViaRibbon(page);
-        await setUnits('mm');
+        await newDrawing('mm');
         await submitCli(page, 'LINE');
         await submitCli(page, '1000,0');
         await submitCli(page, '1100,0');
@@ -73,8 +72,7 @@ export default {
       });
 
       await recordStep('Paste into an inch drawing', 'New, UNITS = in, Ctrl+V', 'Other units: converted to the same real size', async () => {
-        await ctx.startBlankViaRibbon(page);
-        await setUnits('in');
+        await newDrawing('in');
         await pressPaste();
         await waitCount(3);
         const doc = await ctx.getActiveDoc(page);
@@ -85,7 +83,8 @@ export default {
         assert(close(circle.center.x - line.p1.x, 50 / MM), 'Positions relative to each other must keep their real distance');
         assert(close(Math.hypot(dim.p2.x - dim.p1.x, dim.p2.y - dim.p1.y), 100 / MM), 'The dimension must measure the inch length');
         const style = (doc.dimStyles ?? []).find((s) => s.name === dim.styleName);
-        assert(style && style.textHeight < 1, `The dimension text must keep its real size in inches, got style ${JSON.stringify(style)}`);
+        assert(style && close(style.textHeight * MM, 10, 1e-9) && close(style.arrowSize * MM, 6, 1e-9),
+          `The mm dimension style (text 10, arrows 6 mm) must come along at its real size in inches, got ${JSON.stringify(style)}`);
         const log = await logText();
         assert(log.includes('PASTE: Scaled 1/25.4: millimeters to inches.'), `The history must say the conversion, got:\n${log.slice(-600)}`);
         return `Line ${len.toFixed(6)} in, circle r ${circle.radius.toFixed(6)} in; history: "PASTE: Scaled 1/25.4: millimeters to inches."`;
@@ -100,8 +99,7 @@ export default {
       });
 
       await recordStep('Same units stay exact', 'New (mm), Ctrl+V', 'Same units: unchanged to the last decimal', async () => {
-        await ctx.startBlankViaRibbon(page);
-        await setUnits('mm');
+        await newDrawing('mm');
         const before = (await logText()).length;
         await pressPaste();
         await waitCount(3);
@@ -129,8 +127,7 @@ export default {
       });
 
       await recordStep('DXF text from another program', 'Copy DXF text ($INSUNITS mm) elsewhere, Ctrl+V in an inch drawing', 'System clipboard', async () => {
-        await ctx.startBlankViaRibbon(page);
-        await setUnits('in');
+        await newDrawing('in');
         await page.evaluate((t) => navigator.clipboard.writeText(t), dxf(true, LINE_200));
         await pressPaste();
         await waitCount(1);
