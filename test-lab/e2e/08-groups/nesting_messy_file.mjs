@@ -6,7 +6,8 @@
 //      One click removes the duplicates: the plate becomes one part with 5 holes, and one Ctrl+Z restores the file.
 //      "Show on Drawing" closes the window, selects the outline and logs why.
 //   2. Three plates inside a frame block: the frame is left out; two outlines with 0.30 / 0.35 mm gaps are closed
-//      for nesting in one click each, then all three plates are parts with their holes.
+//      for nesting in one click, then all three plates are parts with their holes. A 2 mm gap is too wide: after
+//      Show on Drawing and JOIN it is one open polyline, and the window still explains it and its loose discs.
 //   3. JOIN on the overlapping outline gives one closed 640 mm polyline, and a click on the word "Closed" in
 //      Properties toggles the box.
 
@@ -169,11 +170,12 @@ export default {
         assert((await open.count()) === 2, `two outlines do not close, got ${await open.count()}`);
         const whys = await page.getByTestId('nest-prep-why').allInnerTexts();
         assert(whys.some((t) => /0\.30* mm apart/.test(t)) && whys.some((t) => /0\.3[45]\d* mm apart/.test(t)), `gaps with numbers: ${whys.join(' | ')}`);
-        for (let i = 0; i < 2 && (await page.getByTestId('nest-prep-bridge').count()) > 0; i++) {
-          await page.getByTestId('nest-prep-bridge').first().click();
-          await page.getByTestId('nest-prep-bridged').waitFor({ state: 'visible', timeout: 15000 });
-          await waitRaf(page);
-        }
+        // Two small gaps: one button at the top closes both (none hides below the fold at 1280 × 720).
+        const all = page.getByTestId('nest-prep-bridge-all');
+        assert(await all.isVisible(), 'one button closes all small gaps');
+        assert(/0\.37 mm/.test(await all.innerText()), `the button names the largest tolerance: ${await all.innerText()}`);
+        await all.click();
+        await page.getByTestId('nest-prep-bridged').waitFor({ state: 'visible', timeout: 15000 });
         await page.waitForFunction(() => !document.querySelector('[data-testid="nest-prep-open"]'), null, { timeout: 15000 });
         rows = await partRows();
         const a = findRow(rows, 150, 100, 1);
@@ -184,6 +186,29 @@ export default {
         await noDeadEnd('frame file');
         await closeNesting();
         return fmtRows(rows);
+      });
+
+      await recordStep('A gap too wide, joined on the drawing', 'File › Open › 2D Nesting › Show on Drawing › Home › Join › 2D Nesting', 'Still warned, with its discs', async () => {
+        await openFile('Plader-stort-hul.dxf', platesInFrameDrawing({ gapB: 2 }).dxf);
+        await openNesting();
+        const wide = page.locator('[data-testid="nest-prep-open"][data-objects="4"]');
+        await wide.waitFor({ state: 'visible', timeout: 10000 });
+        assert(/2 mm apart/.test(await wide.innerText()) && /Too wide to close here/.test(await wide.innerText()), `the wide gap is explained: ${await wide.innerText()}`);
+        assert((await wide.getByTestId('nest-prep-bridge').count()) === 0, 'no bridge offered for a 2 mm gap');
+        await wide.getByTestId('nest-prep-show').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 10000 });
+        assert((await summary()).selectionIds.length === 4, 'the 4 lines are selected');
+        await clickRibbonTab(page, 'Home');
+        await page.locator('[data-ribbon-cmd="JOIN"]:visible').first().click();
+        await page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 8000 }).catch(() => page.keyboard.press('Enter'));
+        await waitRaf(page);
+        await openNesting();
+        const joined = page.locator('[data-testid="nest-prep-open"][data-objects="1"]');
+        await joined.waitFor({ state: 'visible', timeout: 10000 });
+        const text = await joined.innerText();
+        assert(/150 × 100/.test(text) && /2 mm apart/.test(text) && /2 loose discs/.test(text), `the joined open polyline is still explained: ${text}`);
+        await closeNesting();
+        return text.split('\n')[0];
       });
 
       await recordStep('JOIN an outline with an overlap', 'Ctrl+A › Home › Join', 'One closed polyline, 640 mm', async () => {

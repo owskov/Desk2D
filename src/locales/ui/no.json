@@ -8359,5 +8359,6 @@
   "cmd.history::{count} circles": "{count} sirkler",
   "cmd.history::1 other object": "1 annet objekt",
   "cmd.history::{count} other objects": "{count} andre objekter",
-  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "De fjernede duplikatene forblir fjernet fra tegningen; Ctrl+Z etter lukking henter dem tilbake."
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "De fjernede duplikatene forblir fjernet fra tegningen; Ctrl+Z etter lukking henter dem tilbake.",
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} konturer lukkes ikke på grunn av små åpninger."
 }

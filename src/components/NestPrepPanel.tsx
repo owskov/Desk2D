@@ -22,7 +22,7 @@ export interface NestPrepPanelProps {
   defaultTolerance: number;
   notice: string | null;
   onRemoveDuplicates: () => void;
-  onBridge: (tolerance: number, outline: NestOpenOutline) => void;
+  onBridge: (tolerance: number, outlines: readonly NestOpenOutline[]) => void;
   onResetBridge: () => void;
   onShowOnDrawing?: (outline: NestOpenOutline) => void;
   onSuspect: (suspect: NestNonPartSuspect, next: NestSuspectState) => void;
@@ -99,6 +99,9 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
     duplicates.other > 0 ? n(duplicates.other, '1 other object', '{count} other objects') : '',
   ].filter(Boolean);
   const shown = outlines.slice(0, 5);
+  // Several small gaps: one click closes them all, so no button hides below the fold.
+  const bridgeable = outlines.filter((o) => o.fix === 'bridge-gap' && o.bridgeTolerance !== undefined);
+  const bridgeAllTol = bridgeable.length >= 2 ? Math.max(...bridgeable.map((o) => o.bridgeTolerance!)) : null;
   if (duplicates.total === 0 && outlines.length === 0 && suspects.length === 0 && bridgeTolerance === null && !notice) return null;
 
   return (
@@ -159,6 +162,21 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         );
       })}
 
+      {bridgeAllTol !== null && (
+        <div className="nest-prep-item warn" data-testid="nest-prep-bridge-all-row" role="alert">
+          <span>{__trFmt('{count} outlines do not close because of small gaps.', { count: bridgeable.length }, 'nestPrep')}</span>
+          <button
+            type="button"
+            className="mini-btn accent"
+            data-testid="nest-prep-bridge-all"
+            onClick={() => onBridge(bridgeAllTol, bridgeable)}
+            title={__tr('Auto-chain joins ends that are this close. The drawing is not changed.', 'nestPrep')}
+          >
+            {__trFmt('Close gaps up to {tol} {units}', { tol: fmt(bridgeAllTol, 3), units: u }, 'nestPrep')}
+          </button>
+        </div>
+      )}
+
       {shown.map((o) => {
         const w = fmt(o.bbox.maxX - o.bbox.minX, dimPrec);
         const h = fmt(o.bbox.maxY - o.bbox.minY, dimPrec);
@@ -216,7 +234,7 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
                     type="button"
                     className="mini-btn accent"
                     data-testid="nest-prep-bridge"
-                    onClick={() => onBridge(o.bridgeTolerance!, o)}
+                    onClick={() => onBridge(o.bridgeTolerance!, [o])}
                     title={__tr('Auto-chain joins ends that are this close. The drawing is not changed.', 'nestPrep')}
                   >
                     {__trFmt('Close gaps up to {tol} {units}', { tol: fmt(o.bridgeTolerance, 3), units: u }, 'nestPrep')}

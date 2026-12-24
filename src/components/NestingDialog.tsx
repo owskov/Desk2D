@@ -1933,9 +1933,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setPrepNotice(prepCount(c.total, 'Removed 1 duplicate. Ctrl+Z undoes it.', 'Removed {count} duplicates. Ctrl+Z undoes it.'));
     setDrawingCleaned(true);
   };
-  const bridgeGaps = (tol: number, o: NestOpenOutline) => {
+  const bridgeGaps = (tol: number, outlines: readonly NestOpenOutline[]) => {
     setBridgeTol((prev) => Math.max(prev ?? 0, tol));
-    setPrepFailed({ kind: 'bridge', ids: o.entityIds });
+    setPrepFailed({ kind: 'bridge', ids: outlines.flatMap((o) => o.entityIds) });
     setPrepNotice(null);
   };
   const resetBridge = () => {

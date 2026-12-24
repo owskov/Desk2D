@@ -8407,5 +8407,6 @@
   "cmd.history::{count} circles": "{count} daire",
   "cmd.history::1 other object": "1 diğer nesne",
   "cmd.history::{count} other objects": "{count} diğer nesne",
-  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Silinen yinelenenler çizimden silinmiş olarak kalır; kapattıktan sonra Ctrl+Z onları geri getirir."
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Silinen yinelenenler çizimden silinmiş olarak kalır; kapattıktan sonra Ctrl+Z onları geri getirir.",
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} kontur küçük boşluklar nedeniyle kapanmıyor."
 }

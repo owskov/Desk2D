@@ -116,6 +116,34 @@ describe('plates in an A3 frame block, with small gaps and a short arc', () => {
     expect(b.fix).toBe('none');
     expect(b.gap!.distance).toBeCloseTo(2, 6);
   });
+
+  it('still warns after JOIN made the 2 mm outline one open polyline (User Test R2)', () => {
+    const wide = parseDxf(platesInFrameDrawing({ gapB: 2 }).dxf, 'wide.dxf');
+    const ex0 = extract(wide, wide.entities.filter((e) => e.type !== 'insert').map((e) => e.id));
+    const b = diagnoseOpenOutlines(wide, ex0.skipped, ex0.parts).find((o) => o.objects === 4)!;
+    const src = new Set(b.entityIds);
+    const { joined, consumedIds } = joinEntities(wide.entities.filter((e) => src.has(e.id)));
+    const pl = joined.filter((e) => !e.closed);
+    expect(pl).toHaveLength(1);
+    expect(consumedIds.size).toBe(4);
+    const doc2 = { ...wide, entities: [...wide.entities.filter((e) => !consumedIds.has(e.id)), ...joined] };
+    const ex = extract(doc2, doc2.entities.filter((e) => e.type !== 'insert').map((e) => e.id));
+    const after = diagnoseOpenOutlines(doc2, ex.skipped, ex.parts).find((o) => o.entityIds[0] === pl[0].id);
+    expect(after).toBeDefined();
+    expect(after!.objects).toBe(1);
+    expect(after!.gap!.distance).toBeCloseTo(2, 6);
+    expect(after!.fix).toBe('none');
+    expect(after!.discPartIds).toHaveLength(2);
+  });
+
+  it('does not call an open L-shaped polyline an outline', () => {
+    const doc = parseDxf(messyBracketDrawing().dxf, 'l.dxf');
+    const l = { ...(doc.entities[0] as unknown as PolylineEntity), id: 'L', type: 'polyline', closed: false,
+      vertices: [{ x: 0, y: 300 }, { x: 100, y: 300 }, { x: 100, y: 360 }] } as PolylineEntity;
+    const d = { ...doc, entities: [l] };
+    const ex = extract(d);
+    expect(diagnoseOpenOutlines(d, ex.skipped, ex.parts)).toHaveLength(0);
+  });
 });
 
 describe('JOIN over an overlapping edge (K4)', () => {

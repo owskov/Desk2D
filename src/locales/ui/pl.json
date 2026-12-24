@@ -8359,5 +8359,6 @@
   "cmd.history::{count} circles": "okręgi: {count}",
   "cmd.history::1 other object": "inne obiekty: 1",
   "cmd.history::{count} other objects": "inne obiekty: {count}",
-  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Usunięte duplikaty pozostają usunięte z rysunku; Ctrl+Z po zamknięciu je przywraca."
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Usunięte duplikaty pozostają usunięte z rysunku; Ctrl+Z po zamknięciu je przywraca.",
+  "nestPrep::{count} outlines do not close because of small gaps.": "Kontury niezamknięte przez małe szczeliny: {count}."
 }

@@ -207,7 +207,7 @@ export function diagnoseOpenOutlines(
       ents.push(e);
     }
   }
-  if (ents.length < 2 || ents.length > 4000) return [];
+  if (ents.length < 1 || ents.length > 4000) return [];
 
   // Union-find: objects whose ends are near each other, or lines lying on top of each other, form one group.
   const parent = ents.map((_, i) => i);
@@ -258,7 +258,10 @@ export function diagnoseOpenOutlines(
   const discs = parts.filter((p) => (p.sourceKind === 'circle' || p.sourceKind === 'ellipse') && p.holes.length === 0);
   const out: NestOpenOutline[] = [];
   for (const idx of groups.values()) {
-    if (idx.length < 2) continue;
+    // One object alone is an outline only as a polyline or spline (for example loose lines joined with JOIN that
+    // still have a gap); a single line or arc is an ordinary open curve.
+    const single = idx.length === 1;
+    if (single && ents[idx[0]].type !== 'polyline' && ents[idx[0]].type !== 'spline') continue;
     const group = idx.map((i) => ents[i]);
     const bbox = bboxOf(group);
     if (bbox.maxX - bbox.minX <= chainTol * 10 || bbox.maxY - bbox.minY <= chainTol * 10) continue;
@@ -327,6 +330,12 @@ export function diagnoseOpenOutlines(
       return cx > bbox.minX && cx < bbox.maxX && cy > bbox.minY && cy < bbox.maxY &&
         Math.max(...xs) - Math.min(...xs) < bbox.maxX - bbox.minX && Math.max(...ys) - Math.min(...ys) < bbox.maxY - bbox.minY;
     };
+    const discPartIds = discs.filter(inside).map((p) => p.id);
+    // A single open polyline counts only when it almost closes or has loose discs inside (not an L-shaped path).
+    if (single) {
+      const diag = Math.hypot(bbox.maxX - bbox.minX, bbox.maxY - bbox.minY);
+      if (!gap || (gap.distance > diag * 0.1 && discPartIds.length === 0)) continue;
+    }
     out.push({
       key: [...ids].sort().join('|'),
       entityIds: ids,
@@ -340,7 +349,7 @@ export function diagnoseOpenOutlines(
       branchPoints,
       fix,
       bridgeTolerance,
-      discPartIds: discs.filter(inside).map((p) => p.id),
+      discPartIds,
     });
   }
   out.sort((a, b) => (b.bbox.maxX - b.bbox.minX) * (b.bbox.maxY - b.bbox.minY) - (a.bbox.maxX - a.bbox.minX) * (a.bbox.maxY - a.bbox.minY));
