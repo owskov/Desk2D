@@ -13,6 +13,7 @@ import {
 } from '@core/index';
 import {
   extractNestableParts,
+  NEST_MAX_PART_QTY,
   type ExtractedNestPart,
   type NestOptions,
   type SkippedNestEntity,
@@ -706,7 +707,22 @@ export function parseStrictQtyToken(raw: string): { ok: true; value: number; cap
   if (!/^\d+(?:[.,]\d+)?$/.test(trimmed)) return { ok: false };
   const num = Number(trimmed.replace(',', '.'));
   if (!Number.isFinite(num) || !Number.isInteger(num) || num < 0) return { ok: false };
-  return { ok: true, value: Math.min(500, num), capped: num > 500 };
+  return { ok: true, value: Math.min(NEST_MAX_PART_QTY, num), capped: num > NEST_MAX_PART_QTY };
+}
+
+/**
+ * Read what the user typed into a Parts-sheet quantity cell. Every digit counts: a number above
+ * `NEST_MAX_PART_QTY` comes back lowered to the limit with `capped: true`, so the caller can say so.
+ */
+export function parseTypedQty(
+  raw: string,
+): { kind: 'empty' } | { kind: 'value'; value: number; typed: string; capped: boolean } {
+  const typed = raw.replace(/[^\d]/g, '').replace(/^0+(?=\d)/, '');
+  if (typed === '') return { kind: 'empty' };
+  const num = Number(typed);
+  if (!Number.isFinite(num) || num <= 0) return { kind: 'value', value: 0, typed, capped: false };
+  const value = Math.min(NEST_MAX_PART_QTY, Math.floor(num));
+  return { kind: 'value', value, typed, capped: num > NEST_MAX_PART_QTY };
 }
 
 export interface ParsedSpreadsheetRowPatch {
@@ -727,7 +743,7 @@ export interface SpreadsheetPasteResult {
   rows: ParsedSpreadsheetRowPatch[];
   /** 1-based line numbers containing unreadable qty or rotation cells. */
   invalidLines: number[];
-  /** 1-based line numbers whose quantity exceeded 500 and was capped to 500. */
+  /** 1-based line numbers whose quantity exceeded `NEST_MAX_PART_QTY` and was capped to it. */
   cappedLines: number[];
   /** True when a leading header row (e.g. `Qty\tRotation` or `Part\tAntal\tRotation`) was skipped. */
   headerSkipped: boolean;
