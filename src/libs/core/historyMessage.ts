@@ -53,6 +53,8 @@ function remember(text: HistoryText): string {
 
 /** The English history line for `key` with its values; the history shows it in the UI language. */
 export const historyLine = (key: string, vars?: Vars): string => remember(new HistoryText(key, vars));
+/** The English text of a part (e.g. a phrase a prompt shows as {w1}); a prompt can show it in the UI language too. */
+export const historyWordText = (text: HistoryText): string => remember(text);
 /** As `historyLine`, with the singular key for a count of 1 and the plural key otherwise. */
 export const historyLineCount = (count: number, one: string, other: string, vars?: Vars): string =>
   remember(historyCount(count, one, other, vars));
