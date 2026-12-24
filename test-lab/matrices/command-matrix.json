@@ -1,7 +1,7 @@
 {
   "sourceHashes": {
-    "commands.ts": "1a58d0875ecb0cd7642957a5572b67fad433d3e20498f3caa5ae7964664fc2b7",
-    "featureRegistry.ts": "06cdd2e2a045b3196fd404d819a17f0b0bc8eef37946c73985c081504da0f6f1"
+    "commands.ts": "13b100b98fb62a89c846b506cfaae897e2f5f95d38b7d8020651f0f2210dd231",
+    "featureRegistry.ts": "0ee915385e19a601dd0183e75f9e0da5f9ea01ea2cc349e9141932668398679b"
   },
   "cleanGroups": [
     {
@@ -161,13 +161,20 @@
       "previewCommands": [
         "FINGERBOX"
       ]
+    },
+    {
+      "id": "laser_heal",
+      "graduated": false,
+      "previewCommands": [
+        "LASERHEAL"
+      ]
     }
   ],
-  "generatedAt": "2026-12-24T09:01:01.604Z",
+  "generatedAt": "2026-12-24T10:02:06.547Z",
   "totals": {
-    "declared": 301,
-    "v1Active": 298,
-    "v2Active": 301,
+    "declared": 302,
+    "v1Active": 299,
+    "v2Active": 302,
     "families": 11,
     "byFamily": {
       "draw": 29,
@@ -180,11 +187,11 @@
       "layers": 16,
       "file": 34,
       "parametric": 25,
-      "express": 24
+      "express": 25
     },
     "byMaturity": {
       "L0": 3,
-      "L1": 241,
+      "L1": 242,
       "L2": 33,
       "L3": 24
     }
@@ -7719,6 +7726,31 @@
         "l1Engine": true,
         "l2UiChrome": true,
         "l3Workflow": true
+      }
+    },
+    {
+      "canonicalName": "LASERHEAL",
+      "aliases": [],
+      "label": "Laser-Heal",
+      "category": "express",
+      "v1Active": true,
+      "v2Active": true,
+      "entryPoints": [
+        "cli"
+      ],
+      "spacePolicy": {
+        "model": "supported",
+        "paper": "pan_no_op"
+      },
+      "inputPaths": [
+        "cli_coords"
+      ],
+      "oracleFamily": "express",
+      "maturity": {
+        "level": "L1",
+        "l1Engine": true,
+        "l2UiChrome": false,
+        "l3Workflow": false
       }
     },
     {

@@ -240,10 +240,20 @@ const BETA35_WORDING: ReadonlyArray<readonly [RegExp, string]> = [
   ],
 ];
 const asBeta35 = (x: string): string => BETA35_WORDING.reduce((t, [re, old]) => t.replace(re, old), x);
+/**
+ * Laser-Heal (F-002, Preview) bookkeeping that beta.35 did not have: its six counters (0 unless a Laser-Heal rule
+ * is on) and the "simplified" tag on a smoothed path whose arc fit reduced its nodes (beta.35 tagged it "arcs"; the
+ * smoothed note links both tags, so the same paths are shown). Left out, so the hash still compares the geometry.
+ */
+const LASER_HEAL_STATS = new Set(['dustRemoved', 'microHolesRemoved', 'notchesRemoved', 'cornersBlunted', 'slitsToScore', 'curvesSimplified']);
 function canon(v: unknown): string {
   return JSON.stringify(v, (k, x) =>
-    k === 'id' || k === 'holdInnerIslands'
+    k === 'id' || k === 'holdInnerIslands' || LASER_HEAL_STATS.has(k)
       ? undefined
+      : k === 'sub' && x === 'simplified'
+        ? 'arcs'
+        : k === 'subs' && Array.isArray(x)
+          ? x.filter((s) => s !== 'simplified')
       : typeof x === 'string'
         ? ID.test(x)
           ? '<id>'

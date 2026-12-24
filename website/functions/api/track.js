@@ -143,6 +143,7 @@ const ALLOWED_USAGE_FEATURE_GROUPS = new Set([
   'academy_mode',
   'find_blocks',
   'laser_box_maker',
+  'laser_heal',
 ]);
 
 const ALLOWED_USAGE_OPEN_FORMATS = new Set([
@@ -192,6 +193,7 @@ const ALLOWED_USAGE_HELP_ARTICLES = new Set([
   'split-parts-to-files',
   'power-edit-tools',
   'ai-to-laser-studio',
+  'laser-heal',
   'ai-agent-connect',
   'scripts-ai',
   'academy-mode',
@@ -217,7 +219,7 @@ const ALLOWED_USAGE_COMMANDS = new Set([
   'GRADIENT', 'GRANULARUNDO', 'GRAPHSCR', 'GRID', 'GROUP', 'HATCH', 'HATCHLEAKS', 'HELP',
   'HIDEOBJECTS', 'HPGAPTOL', 'ID', 'IMAGEATTACH', 'IMAGECLIP', 'IMAGETRACE', 'IMPORTPOINTS',
   'IMPORTREDLINES', 'INSERT', 'INTERSECT', 'ISOLATEOBJECTS', 'ISOPLANE', 'ISOPROJECT', 'JOIN',
-  'JSRUN', 'KERFCOMP', 'LANGUAGE', 'LASERCLEAN', 'LASSO', 'LAYDEL', 'LAYER', 'LAYERSTATE',
+  'JSRUN', 'KERFCOMP', 'LANGUAGE', 'LASERCLEAN', 'LASERHEAL', 'LASSO', 'LAYDEL', 'LAYER', 'LAYERSTATE',
   'LAYFRZ', 'LAYISO', 'LAYLCK', 'LAYMCUR', 'LAYMRG', 'LAYOFF', 'LAYON', 'LAYOUT', 'LAYTHW',
   'LAYULK', 'LAYUNISO', 'LEADER', 'LENGTHEN', 'LINE', 'LISP_RUN', 'LIST', 'LWT', 'MATCHPROP',
   'MEASURE', 'MEASUREGEOM', 'MIDLINE', 'MIRROR', 'MLEADERALIGN', 'MLINE', 'MOVE', 'MSPACE',

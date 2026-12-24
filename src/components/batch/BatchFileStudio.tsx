@@ -84,6 +84,14 @@ export interface BatchItemApi {
   focusPreview?: (region: { cx: number; cy: number; w: number; h: number }) => void;
   /** Reset the synchronized preview to 100 % (requires `previewZoomPan`). */
   resetPreview?: () => void;
+  /**
+   * Run the operation's `applyToDrawing` for this item, exactly like its footer button (same checks, one Undo
+   * step, the studio closes when nothing else is open). Only set for the selected item of an operation with
+   * `applyToDrawing`.
+   */
+  apply?: () => void;
+  /** Whether `apply` would do something right now (the footer button's enabled state). */
+  canApply?: boolean;
 }
 
 export interface BatchRuleToggle<R> {
@@ -192,6 +200,11 @@ export interface BatchOperation<R> {
   ) => React.ReactNode;
   /** Extra per-item details under the preview (e.g. removed objects per category). */
   renderDetails?: (item: BatchItem<R>, api: BatchItemApi) => React.ReactNode;
+  /**
+   * Optional panel under the file list for the selected item (e.g. an action plan with its own Apply button).
+   * Called with `null` when no file is selected.
+   */
+  renderSidePanel?: (item: BatchItem<R> | null, api: BatchItemApi | null) => React.ReactNode;
   /** Optional batch-wide inspection controls above the file list. */
   renderListTools?: (items: readonly BatchItem<R>[]) => React.ReactNode;
   /** Visually highlight related rows without selecting them or changing filters. */
@@ -241,6 +254,11 @@ export interface BatchOperation<R> {
     oneShot?: boolean;
     /** Default false: when true, Apply is also available for uploaded file rows (e.g. importing cleaned .ai directly into the active drawing). */
     allowUploadedFiles?: boolean;
+    /**
+     * Default true. `false`: no footer button — the operation offers Apply itself (via `BatchItemApi.apply`,
+     * e.g. in its side panel), so the studio shows one commit button, not two with the same effect.
+     */
+    footerButton?: boolean;
   };
 }
 
@@ -257,6 +275,26 @@ export interface BatchFileStudioProps<R> {
    * shown, keeps all rows/edits and ignores Esc until shown again.
    */
   hidden?: boolean;
+  /**
+   * Fired when the studio steps aside after Apply (other files still open) and when it comes back. The parent
+   * should then release its modal lock so the user can look at, select and Undo the result on the canvas.
+   */
+  onPeekChange?: (peeking: boolean) => void;
+  /** Parent's view of the peek: when it turns false (e.g. the tool was started again), the studio comes back. */
+  peeking?: boolean;
+  /**
+   * Undo / Redo in the drawing while the studio is open (Ctrl+Z / Ctrl+Y outside text fields), so "Ctrl+Z undoes it"
+   * is true inside the studio too (UX test R4).
+   */
+  onUndo?: () => void;
+  onRedo?: () => void;
+  /**
+   * Identity of the drawing's content (e.g. `doc.entities`). Undo restores the exact pre-Apply value, so a row whose
+   * Apply was undone becomes applicable again; Redo restores the post-Apply value and marks it applied again.
+   */
+  drawingToken?: unknown;
+  /** A message from the parent shown as a banner inside the studio (a new `id` shows it again). */
+  notice?: { id: number; text: string } | null;
   /** Optional callback fired whenever the active/selected row changes (e.g. for live rule previews). */
   onSelectionChange?: (item: BatchItem<R> | null) => void;
 }
@@ -413,6 +451,19 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const includeReportRef = useRef(includeReport);
   includeReportRef.current = includeReport;
   const [banner, setBanner] = useState<{ kind: 'info' | 'ok' | 'warn' | 'error'; text: string } | null>(null);
+  // Parent notices (e.g. "the drawing this studio was opened on was closed") belong where the user is looking:
+  // inside the studio, not behind it on the canvas (council R3).
+  const noticeId = props.notice?.id;
+  useEffect(() => {
+    if (noticeId !== undefined && props.notice) setBanner({ kind: 'warn', text: props.notice.text });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noticeId]);
+  /**
+   * After Apply with other files still in the batch, the studio steps aside so the applied result is
+   * visible on the canvas (AGENTS.md §7.3); a small bar brings the batch back (user test R1).
+   */
+  const [peek, setPeek] = useState(false);
+  const hidden = Boolean(props.hidden) || peek;
   const [confirmClose, setConfirmClose] = useState(false);
   const [overwritePrompt, setOverwritePrompt] = useState<{
     dir: BrowserDirHandle;
@@ -433,6 +484,37 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   const [pickSeq, setPickSeq] = useState(0);
   /** Items whose result was applied to the drawing (id → item revision): Apply is one-shot per result. */
   const [applied, setApplied] = useState<ReadonlyMap<string, number>>(() => new Map());
+  /** Apply clicked while the selected file was being re-processed: apply its fresh result when ready. */
+  const [pendingApplyId, setPendingApplyId] = useState<string | null>(null);
+  /** Latest Undo / Redo callbacks (the key listener is long-lived; the parent's callbacks change with the drawing). */
+  const undoRedoRef = useRef<{ undo?: () => void; redo?: () => void }>({});
+  undoRedoRef.current = { undo: props.onUndo, redo: props.onRedo };
+  /** Drawing content right before / after each row's Apply (see `drawingToken`). */
+  const applyTokensRef = useRef(new Map<string, { before: unknown; after: unknown }>());
+  /** The row applied last (the peek bar talks about that Apply only — council R1). */
+  const lastAppliedRef = useRef<string | null>(null);
+  const appliedRevBackup = useRef(new Map<string, number>());
+  useEffect(() => {
+    const tok = props.drawingToken;
+    if (tok === undefined) return;
+    for (const [id, rec] of applyTokensRef.current) {
+      if (rec.after === undefined && tok !== rec.before) rec.after = tok;
+      if (tok === rec.before && applied.has(id)) {
+        // Undone in the drawing: this result may be applied again.
+        appliedRevBackup.current.set(id, applied.get(id) ?? 0);
+        setApplied((m) => {
+          const n = new Map(m);
+          n.delete(id);
+          return n;
+        });
+        setBanner({ kind: 'info', text: __tr("Undone in the drawing — you can apply the plan again.") });
+      } else if (rec.after !== undefined && tok === rec.after && !applied.has(id)) {
+        // Redone: it is in the drawing again — and the "Undone" banner no longer applies.
+        setApplied((m) => new Map(m).set(id, appliedRevBackup.current.get(id) ?? revRef.current.get(id) ?? 0));
+        setBanner({ kind: 'ok', text: __tr("Redone — the result is in the drawing again (Ctrl+Z undoes it).") });
+      }
+    }
+  }, [props.drawingToken]); // eslint-disable-line react-hooks/exhaustive-deps -- react to drawing changes only
 
   const cardRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -511,6 +593,8 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     },
     [],
   );
+  /** configKey each item's current result was computed with (Apply must never use a result for older settings). */
+  const resultConfigRef = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (busyRef.current) return;
@@ -527,6 +611,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     const run = async () => {
       await new Promise((r) => setTimeout(r, 0));
       let outcome: BatchProcessResult<R>;
+      const cfg = opRef.current.configKey;
       try {
         if (ctrl.signal.aborted) throw new Error('aborted');
         outcome = await opRef.current.process(next, {
@@ -544,6 +629,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         setRunProgress(null);
       }
       busyRef.current = false;
+      if ((revRef.current.get(next.id) ?? 0) === rev) resultConfigRef.current.set(next.id, cfg);
       setItems((prev) =>
         prev.map((it) => {
           if (it.id !== next.id) return it;
@@ -1175,6 +1261,9 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     itemCount: items.length,
     focusPreview: zoomPanEnabled ? focusPreview : undefined,
     resetPreview: zoomPanEnabled ? resetPreviewZoom : undefined,
+    // Declared further down; only called from event handlers after render.
+    apply: operation.applyToDrawing && id === selectedId ? () => applySelected() : undefined,
+    canApply: operation.applyToDrawing && id === selectedId ? canApplySelected : undefined,
   });
 
   const setOverride = (item: BatchItem<R>, ruleId: string, value: boolean | undefined) => {
@@ -1599,7 +1688,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (props.hidden) return;
+      if (hidden) return;
       const t = e.target as HTMLElement | null;
       if (e.key === 'Escape') {
         if (t && t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'search' && (t as HTMLInputElement).value) return;
@@ -1624,6 +1713,25 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         return;
       }
       if (confirmClose || overwritePrompt) return;
+      const ur = undoRedoRef.current;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (ur.undo || ur.redo)) {
+        const k = e.key.toLowerCase();
+        const inText =
+          t &&
+          ((t.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'range'].includes((t as HTMLInputElement).type)) ||
+            t.tagName === 'TEXTAREA' ||
+            t.isContentEditable);
+        if (!inText && k === 'z' && !e.shiftKey && ur.undo) {
+          e.preventDefault();
+          ur.undo();
+          return;
+        }
+        if (!inText && ((k === 'y' && !e.shiftKey) || (k === 'z' && e.shiftKey)) && ur.redo) {
+          e.preventDefault();
+          ur.redo();
+          return;
+        }
+      }
       if (!zoomPanEnabled || !selected || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
       const textLike =
         t &&
@@ -1666,7 +1774,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
     overwritePrompt,
     confirmClose,
     previewExpanded,
-    props.hidden,
+    hidden,
     zoomPanEnabled,
     canZoomSelected,
     selected,
@@ -1780,8 +1888,27 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
    * in the batch the studio stays open — Apply never throws batch work away.
    */
   const applySelected = () => {
-    if (!selected || !applyAction || !canApplySelected) return;
+    if (!selected || !applyAction) return;
+    // A value typed just before Apply is committed on blur, which re-processes the file. Applying the result
+    // on screen then would apply the OLD value (UX test R3) — wait for the fresh result and apply that.
+    // The settings ref alone is not enough: the config effect may already have run while this click still sees the
+    // row as "ready" with its old result — so compare with the settings the result was computed with.
+    const resultCfg = resultConfigRef.current.get(selected.id);
+    const stale =
+      firstConfig.current !== opRef.current.configKey ||
+      (resultCfg !== undefined && resultCfg !== opRef.current.configKey) ||
+      selected.status === 'queued' ||
+      selected.status === 'processing';
+    if (stale && applyAllowedForSelected && (applyAction.oneShot === false || !applied.has(selected.id))) {
+      setPendingApplyId(selected.id);
+      setBanner({ kind: 'info', text: __tr("Updating the result with your new value — it is applied as soon as it is ready.") });
+      return;
+    }
+    if (!canApplySelected) return;
+    const tokenBefore = props.drawingToken;
     if (applyAction.apply(selected, { itemCount: items.length }) === false) return;
+    if (tokenBefore !== undefined) applyTokensRef.current.set(selected.id, { before: tokenBefore, after: undefined });
+    lastAppliedRef.current = selected.id;
     // One-shot: the row's result was computed from the drawing BEFORE Apply — applying it again (or
     // after re-processing that old snapshot) would add its joined contours a second time.
     setApplied((m) => new Map(m).set(selected.id, revRef.current.get(selected.id) ?? 0));
@@ -1796,7 +1923,43 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
       kind: 'ok',
       text: trFmt("{v0}: done (Ctrl+Z undoes it). The studio stays open for your other files.", { v0: applyAction.label }, lang),
     });
+    // Step aside only when the parent can release its modal lock (otherwise Undo on the canvas would be blocked).
+    if (props.onPeekChange) setPeek(true);
   };
+  // Pending Apply (see applySelected): fire once the selected file's fresh result is in; drop it if the file
+  // changes, fails, or can no longer be applied.
+  useEffect(() => {
+    if (!pendingApplyId) return;
+    if (!selected || selected.id !== pendingApplyId || selected.status === 'error') {
+      setPendingApplyId(null);
+      return;
+    }
+    const resultCfg = resultConfigRef.current.get(selected.id);
+    if (
+      firstConfig.current !== operation.configKey ||
+      (resultCfg !== undefined && resultCfg !== operation.configKey) ||
+      selected.status === 'queued' ||
+      selected.status === 'processing'
+    )
+      return;
+    setPendingApplyId(null);
+    if (canApplySelected) applySelected();
+  });
+  // Back from the peek: focus returns to the studio card.
+  const peekWasOn = useRef(false);
+  const onPeekChangeRef = useRef(props.onPeekChange);
+  onPeekChangeRef.current = props.onPeekChange;
+  useEffect(() => {
+    if (peekWasOn.current === peek) return;
+    if (!peek) cardRef.current?.focus();
+    peekWasOn.current = peek;
+    onPeekChangeRef.current?.(peek);
+  }, [peek]);
+  const parentPeekRef = useRef(props.peeking);
+  useEffect(() => {
+    if (parentPeekRef.current === true && props.peeking === false) setPeek(false);
+    parentPeekRef.current = props.peeking;
+  }, [props.peeking]);
 
   const headerCell = (key: string, label: string, title?: string, align?: string) => (
     <th
@@ -1985,10 +2148,23 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
   }, [visible, selectedId, orderIndex, operation, lang]);
 
   return (
+    <>
+    {peek && (
+      <div className="bfs-peek-bar" role="region" aria-label={operation.title} data-testid="bfs-peek-bar">
+        <span className="bfs-peek-text" data-testid="bfs-peek-text">
+          {lastAppliedRef.current !== null && !applied.has(lastAppliedRef.current)
+            ? __tr("Undone — the drawing is back as before. Go back to the studio to apply again or pick another file.")
+            : __tr("Applied — the result is shown in the drawing (Ctrl+Z undoes it). Your other files are still in the studio.")}
+        </span>
+        <button type="button" className="btn-primary" data-testid="bfs-peek-back" autoFocus onClick={() => setPeek(false)}>
+          {trFmt("Back to {v0}", { v0: operation.title }, props.uiLang)}
+        </button>
+      </div>
+    )}
     <div
       className="modal-backdrop bfs-backdrop"
-      style={props.hidden ? { display: 'none' } : undefined}
-      aria-hidden={props.hidden ? true : undefined}
+      style={hidden ? { display: 'none' } : undefined}
+      aria-hidden={hidden ? true : undefined}
       onMouseDown={(e) => {
         if (e.target !== e.currentTarget) return;
         if (previewExpanded) setPreviewExpanded(false);
@@ -2191,6 +2367,11 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
                     )}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {operation.renderSidePanel && items.length > 0 && (
+              <div className="bfs-side-panel" data-testid="bfs-side-panel">
+                {operation.renderSidePanel(selected ?? null, selected ? itemApi(selected.id) : null)}
               </div>
             )}
             <div className="bfs-list-hint bfs-dim">
@@ -2603,7 +2784,7 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
             <button type="button" className="btn-secondary" data-testid="bfs-footer-add" onClick={() => fileInputRef.current?.click()}>
               {__tr("+ Add Files…")}
             </button>
-            {applyAllowedForSelected && applyAction && (
+            {applyAllowedForSelected && applyAction && applyAction.footerButton !== false && (
               <button
                 type="button"
                 className="btn-secondary"
@@ -2650,5 +2831,6 @@ export function BatchFileStudio<R>(props: BatchFileStudioProps<R>): React.ReactE
         </div>
       </div>
     </div>
+    </>
   );
 }

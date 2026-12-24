@@ -975,6 +975,31 @@
         "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar."
       ]
     },
+    "laser-heal": {
+      "title": "Laser-Heal — AI → Lazer stüdyosunda kesim genişliğine göre eylem planı (LASERHEAL)",
+      "summary": "Preview özelliği: AI → Lazer stüdyosunda kesim genişliğine göre bir eylem planı; toz, küçük boşluklar, mikro delikler, çift kesimler, aşırı sivri köşeler, fazla ayrıntılı eğriler, ince yarıklar ve serbest adaları bulur, her kural için bulguları, önerilen değeri ve sizin değerinizi gösterir ve planı tek bir Geri Al adımında çizime uygular.",
+      "keywords": [
+        "laserheal",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "kesim aralığı",
+        "toz",
+        "mikro delik",
+        "çentik",
+        "yarık",
+        "plan"
+      ],
+      "steps": [
+        "Laser-Heal bir Preview özelliğidir: Settings → Show Preview / Experimental Features seçeneğini açın. Ardından Çıktı → AI → Lazer (DXF'e aktar düğmesinin altında) veya Araçlar → AI → Lazer öğesini açın ya da LASERHEAL yazın. Eylem planı, AI → Lazer stüdyosunda dosya listesinin altında görünür.",
+        "Dosya listesinin altındaki Laser-Heal eylem planını okuyun. Kesim aralığını (kerf, genellikle 0,1–0,3 mm) girin: her kural ondan önerilen bir değer alır. Her kural kaç yer bulduğunu, öneriyi ve Sizin değerinizi gösterir; bir kuralı atlamak için işaretini kaldırın veya kendi değerinizi yazın. Çizim henüz değişmez.",
+        "Ön ayar, ilgili Laser-Heal işaretlerini de ayarlar; boşluk, eğri ve köprü değerleri planda düzenlenir.",
+        "Etkin tuvali tek bir geri alma adımında (Ctrl+Z) temiz CUT/SCORE/ENGRAVE katmanlarıyla değiştirmek için Planı çizime uygula’ya tıklayın — görünüm sonuca yakınlaşır. Eklediğiniz bir dosya mevcut çizimin yanına yerleştirilir; birden çok dosyada stüdyo sonucu kontrol edebilmeniz için kenara çekilir ve Geri toplu işi geri getirir. Ya da lazere hazır DXF R12, DXF R2000 veya 1:1 mm SVG dışa aktarmak için Kaydet’e tıklayın (tek dosya veya toplu ZIP + CSV/JSON raporu)."
+      ],
+      "tips": [
+        "Laser-Heal kuralları: mikro çizgileri ve tozu sil, küçük boşlukları kapat, kesilemeyen mikro delikleri kaldır, çift kesimleri ve çakışmaları kaldır, düz kenarlı konturlardaki çok sivri köşeleri (< 20°) ve mikro çentikleri körelt, aşırı ayrıntılı eğrileri yumuşat, ince düz yarıkları tek bir SCORE çizgisine taşı ve serbest iç adalara şablon köprüleri ekle. Yerlere yakınlaşmak için Bulunan sütunundaki bir sayıya tıklayın."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "DXF lazer temizliği — tek çizim veya toplu iş (LASERCLEAN)",
       "summary": "Yalnızca kesim geometrisi kalacak şekilde anteti, metinleri, ölçüleri, büküm çizgilerini, havşa ve diş sembollerini, eksen çizgilerini ve taramaları kaldırın — açık çizim veya 100+ DXF/DWG dosyası için; kaydetmeden önce liste, notlar ve önce/sonra incelemesiyle.",

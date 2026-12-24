@@ -1018,6 +1018,31 @@
         "Märket visar ✓ Laserfärdig endast när inget kräver kontroll (import- eller rensningsvarningar); annars står det ⚠ Laserfärdig — kontrollera varningar, i linje med kontrollstatusen i fillistan."
       ]
     },
+    "laser-heal": {
+      "title": "Laser-Heal — åtgärdsplan utifrån snittbredden i AI → Laser Studio (LASERHEAL)",
+      "summary": "Preview-funktion: en åtgärdsplan utifrån snittbredden i AI → Laser Studio som hittar damm, små glipor, mikrohål, dubbla snitt, ultraspetsiga hörn, överdetaljerade kurvor, tunna springor och lösa öar, visar fynd, rekommenderat värde och ditt värde för varje regel och tillämpar planen på ritningen i ett ångra-steg.",
+      "keywords": [
+        "laserheal",
+        "heal",
+        "laser-heal",
+        "snittbredd",
+        "kerf",
+        "damm",
+        "mikrohål",
+        "hack",
+        "springa",
+        "åtgärdsplan"
+      ],
+      "steps": [
+        "Laser-Heal är en Preview-funktion: slå på Settings → Show Preview / Experimental Features. Öppna sedan Utdata → AI → Laser (under Exportera DXF) eller Verktyg → AI → Laser, eller skriv LASERHEAL. Åtgärdsplanen visas i AI → Laser Studio under fillistan.",
+        "Läs Laser-Heal-åtgärdsplanen under fillistan. Ange snittbredden (kerf, vanligen 0,1–0,3 mm): varje regel får ett rekommenderat värde utifrån den. Varje regel visar antal fynd, rekommendationen och Ditt värde — avmarkera en regel för att hoppa över den eller skriv ett eget värde. Ritningen ändras inte än.",
+        "Förinställningen sätter också motsvarande Laser-Heal-bockar; glip-, kurv- och bryggvärden redigeras i planen.",
+        "Klicka på Utför på ritningen för att ersätta den aktiva ytan med rena CUT/SCORE/ENGRAVE-lager i ett ångra-steg (Ctrl+Z) — vyn zoomar till resultatet. En fil du har lagt till placeras bredvid den befintliga ritningen; med flera filer kliver studion åt sidan så att du kan kontrollera resultatet, och Tillbaka hämtar batchen igen. Eller klicka på Spara för att exportera laserklar DXF R12, DXF R2000 eller 1:1 mm SVG (enskild fil eller batch-ZIP + CSV/JSON-rapport)."
+      ],
+      "tips": [
+        "Laser-Heal-reglerna: radera mikrostreck och damm, stäng små glipor, ta bort mikrohål som inte kan skäras, ta bort dubbla snitt och överlapp, trubba av ultraspetsiga hörn (< 20°) och mikrohack på konturer med raka kanter, jämna ut överdetaljerade kurvor, flytta tunna raka springor till en SCORE-linje och sätt schablonbryggor på lösa inre öar. Klicka på ett tal under Fynd för att zooma till platserna."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "DXF-laserrensning — en ritning eller en batch (LASERCLEAN)",
       "summary": "Ta bort ritningshuvud, texter, måttsättningar, bockningslinjer, försänknings- och gängsymboler, centrumlinjer och skrafferingar så att bara skärgeometrin återstår — för den öppna ritningen eller 100+ DXF-/DWG-filer med lista, anteckningar och före/efter-granskning innan du sparar.",

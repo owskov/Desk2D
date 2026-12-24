@@ -726,6 +726,25 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['ACADEMY', 'HELP', 'OPTIONS'],
   },
   {
+    id: 'laser-heal',
+    requiresFeatures: ['laser_heal'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Laser-Heal — Kerf-Based Action Plan in AI → Laser Studio (LASERHEAL)',
+    summary: 'Preview feature: a kerf-based action plan in AI → Laser Studio that finds dust, small gaps, micro-holes, double cuts, ultra-sharp corners, over-detailed curves, thin slits and loose islands, shows the findings, recommended value and your value for each rule, and applies the plan to the drawing in one Undo step.',
+    keywords: ['laserheal', 'heal', 'laser-heal', 'kerf', 'dust', 'micro-hole', 'notch', 'slit', 'plan', 'laser', 'ailaser', 'gap', 'bridge', 'corner'],
+    steps: [
+      'Laser-Heal is a Preview feature: turn on Settings → Show Preview / Experimental Features. Then open Output → AI → Laser (under Export DXF) or Tools → AI → Laser, or type LASERHEAL. The action plan appears in AI → Laser Studio under the file list.',
+      'Read the Laser-Heal action plan under the file list. Set the kerf (laser cut width, typically 0.1–0.3 mm): every rule gets a recommended value from it. Each rule shows how many spots it found, the recommendation and Your value — untick a rule to skip it or type your own value. Nothing in the drawing changes yet.',
+      'The preset also sets the matching Laser-Heal ticks; gap, curve and bridge values are edited in the plan.',
+      'Click Apply plan to drawing to replace the active canvas with clean CUT/SCORE/ENGRAVE layers in one Undo step (Ctrl+Z) — the view zooms to the result. A file you added is placed beside the existing drawing; with several files the studio steps aside so you can check the result, and Back brings the batch back. Or click Save to export laser-ready DXF R12, DXF R2000, or 1:1 mm SVG (single file or batch ZIP + CSV/JSON report).',
+    ],
+    tips: [
+      'Laser-Heal rules: delete micro-strokes and dust, close small gaps, remove micro-holes that cannot be cut, remove double cuts and overlaps, blunt ultra-sharp corners (< 20°) and micro-notches on straight-edged contours, smooth over-detailed curves, move thin straight slits to one SCORE line, and add stencil bridges to loose inner islands. Click a Found number to zoom to its spots.',
+    ],
+    relatedCommands: ['LASERHEAL', 'AILASER', 'AIIMPORT', 'LASERCLEAN'],
+  },
+  {
     id: 'dxf-laser-cleanup',
     requiresFeatures: ['dxf_laser_cleanup'],
     category: 'files-plot',
@@ -1492,6 +1511,7 @@ const HELP_FEATURE_TERMS: ReadonlyArray<{ pattern: RegExp; feature: FeatureGroup
   { pattern: /\bLayer States\b/i, feature: 'sheets_publish_packaging' },
   { pattern: /\beTransmit\b/i, feature: 'sheets_publish_packaging' },
   { pattern: /\bLISP\b/, feature: 'automation_scripting' },
+  { pattern: /Laser-Heal/i, feature: 'laser_heal' },
 ];
 
 const RIBBON_TAB_LABELS: Record<string, string> = {

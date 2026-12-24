@@ -30,11 +30,13 @@ import {
 import {
   createBlankDocument,
   createId,
+  entityBBox,
   explodeEntity,
   getCachedEllipsePoints,
   getCachedSplinePoints,
   getLayer,
   hexToRgb,
+  translateEntity,
   type ArcEntity,
   type CadDocument,
   type CadEntity,
@@ -47,6 +49,16 @@ import {
 import { writeDxf } from '@dxf/index';
 import { classifyCadName, hasCutWord, tokenizeCadName } from './laserCleanup';
 import { LoopEdgeGrid } from './loopEdgeGrid';
+import {
+  detectStraightSlit,
+  findDustItems,
+  healPolygonNotchesAndCorners,
+  LASER_HEAL_SHARP_CORNER_DEG,
+  type HealDustItem,
+  closedDustRings,
+  createParityIndex,
+  insideByParity,
+} from './laserHealGeometry';
 import { trBi, trFmt } from '@core/i18n';
 
 // ---------------------------------------------------------------------------------------------
@@ -113,6 +125,17 @@ export interface AiLaserOptions {
   targetWidthMm: number | null;
   /** Export format (`dxf-r12` / `dxf-r2000` / `svg`). */
   outputFormat: AiLaserOutputFormat;
+  // Laser-Heal (F-002) rules. Missing or 0 = off (the presets leave them off; the studio's plan sets them).
+  /** Delete isolated micro-strokes / dust: a connected group of CUT/SCORE paths smaller than this (mm). */
+  healDustMm?: number;
+  /** Delete closed CUT holes smaller than this (mm) — they cannot be cut. */
+  healMicroHoleMm?: number;
+  /** Remove micro-notches up to this size (mm) on straight-edged closed CUT contours. */
+  healNotchMm?: number;
+  /** Blunt ultra-sharp corners (< 20°) of straight-edged closed CUT contours to a flat of this width (mm, the kerf). */
+  healCornerFlatMm?: number;
+  /** Move closed straight CUT slits narrower than this (mm) to SCORE as one centre line. */
+  healThinSlitMm?: number;
 }
 
 export const AI_LASER_LAYER_STYLES: Record<Exclude<AiLaserRole, 'ignore'>, { name: string; color: string; aci: number }> = {
@@ -308,6 +331,18 @@ export interface AiLaserStats {
   verticesAfter: number;
   thinWebsCount: number;
   tinyFeaturesCount: number;
+  /** Laser-Heal: paths deleted as micro-strokes / dust. */
+  dustRemoved: number;
+  /** Laser-Heal: closed holes deleted as too small to cut (incl. anything inside them). */
+  microHolesRemoved: number;
+  /** Laser-Heal: micro-notches flattened. */
+  notchesRemoved: number;
+  /** Laser-Heal: ultra-sharp corners blunted. */
+  cornersBlunted: number;
+  /** Laser-Heal: thin slits moved to SCORE as a centre line. */
+  slitsToScore: number;
+  /** Laser-Heal: source paths whose arc fit reduced the node count (engine-made bridge loops excluded). */
+  curvesSimplified: number;
   widthMm: number;
   heightMm: number;
   scaleApplied: number;
@@ -354,7 +389,15 @@ export type AiLaserChangeSub =
   | 'self-x-left'
   | 'thin-web'
   | 'narrow-bridge'
-  | 'tiny';
+  | 'tiny'
+  // Laser-Heal (F-002)
+  | 'dust'
+  | 'micro-hole'
+  | 'notch'
+  | 'corner'
+  | 'slit'
+  /** Smoothed path whose arc fit really reduced its node count (Laser-Heal "over-detailed curve"). */
+  | 'simplified';
 
 /** One located change (in output mm coordinates, Y up). Computed once per processing run. */
 export interface AiLaserChange {
@@ -419,6 +462,8 @@ export interface AiLaserResult {
   /** Same length as `notes`: which change spots each note describes (`null` = no location, e.g. scaling). */
   noteLinks: Array<AiLaserNoteLink | null>;
   ready: boolean;
+  /** Index in `notes` of the "scaled to target width" note (lets the target-width check correct it). */
+  scaleNoteIdx?: number;
   preview: AiLaserPreview;
 }
 
@@ -5044,6 +5089,7 @@ function buildLoopHierarchy(
     return [minXPt, maxXPt, minYPt, maxYPt];
   });
 
+  const counted: number[] = [];
   for (let i = 0; i < recs.length; i++) {
     const bbI = recs[i].bbox;
     const witnessI = witnesses[i];
@@ -5051,6 +5097,7 @@ function buildLoopHierarchy(
     let depth = 0;
     let parentIdx = -1;
     let parentArea = Infinity;
+    counted.length = 0;
     for (let j = 0; j < recs.length; j++) {
       if (i === j) continue;
       if (recs[j].area <= recs[i].area * 1.001) continue;
@@ -5077,6 +5124,25 @@ function buildLoopHierarchy(
         }
       }
       if (!allInsideOrOn) continue;
+      // A coincident copy of a container already counted (a doubled outline) is one wall, not two: counting
+      // it would turn a plain hole into a "floating island" (UX test R2: Islands 2→0 on a doubled keychain).
+      let dupOfCounted = false;
+      for (let c = 0; c < counted.length; c++) {
+        const k = counted[c];
+        const bbK = recs[k].bbox;
+        if (
+          Math.abs(bbK.minX - bbJ.minX) <= 1e-3 &&
+          Math.abs(bbK.maxX - bbJ.maxX) <= 1e-3 &&
+          Math.abs(bbK.minY - bbJ.minY) <= 1e-3 &&
+          Math.abs(bbK.maxY - bbJ.maxY) <= 1e-3 &&
+          Math.abs(recs[k].area - recs[j].area) <= recs[j].area * 0.001
+        ) {
+          dupOfCounted = true;
+          break;
+        }
+      }
+      if (dupOfCounted) continue;
+      counted.push(j);
       depth++;
       if (recs[j].area < parentArea) {
         parentArea = recs[j].area;
@@ -6019,6 +6085,62 @@ export function prepareAiForLaser(
   lang: import('@core/i18n').AppLanguage = 'en',
   onProgress?: (p: AiLaserProgress) => void,
 ): AiLaserResult {
+  const target = options.targetWidthMm;
+  const aimed = !!target && target > 0;
+  // With a target width up to three passes can run; each gets its own third of the progress bar.
+  const passProgress = (pass: number): ((p: AiLaserProgress) => void) | undefined =>
+    !onProgress ? undefined : !aimed ? onProgress : (p) => onProgress({ ...p, fraction: (pass + p.fraction) / 3 });
+  const first = prepareAiForLaserPass(doc, options, scopeIds, lang, null, passProgress(0));
+  if (!target || !aimed) return first;
+  const widthOf = (r: AiLaserResult): number => {
+    const box = r.preview.cutBBox ?? r.preview.outputBBox;
+    return box ? box.maxX - box.minX : 0;
+  };
+  // The width is scaled before the mm-based repairs; when a repair then changes the outer extent (e.g. Laser-Heal
+  // blunts a sharp outer tip), aim the scale again so the FINISHED part has the typed width (UX test R1). A repair
+  // whose outcome itself depends on the scale (a stray speck far away is removed at one scale and kept at another)
+  // can make that impossible: then keep the closest result and say so instead of claiming the target (council R1).
+  let best = first;
+  let bestW = widthOf(first);
+  let ref = target;
+  let w = bestW;
+  for (let pass = 0; pass < 2 && w > 1e-3 && Math.abs(w - target) > 0.01; pass++) {
+    ref = (ref * target) / w;
+    const next = prepareAiForLaserPass(doc, options, scopeIds, lang, ref, passProgress(pass + 1));
+    w = widthOf(next);
+    if (Math.abs(w - target) < Math.abs(bestW - target)) {
+      best = next;
+      bestW = w;
+    }
+  }
+  if (bestW > 1e-3 && Math.abs(bestW - target) > Math.max(0.01, target * 0.001)) {
+    const msg = trFmt(
+      "Target width {v0} mm could not be met exactly: the result is {v1} mm wide. A small item far from the design (e.g. a stray dot) changes the size — remove it, or select only the design.",
+      { v0: target, v1: Math.round(bestW * 10) / 10 },
+      lang,
+    );
+    // Drop the "scaled to target width" note (it would claim a width the part does not have); the warning says it
+    // once, under ⚠ (council R2: it showed twice, once with a ✓).
+    const scaledIdx = best.scaleNoteIdx ?? -1;
+    if (scaledIdx >= 0) {
+      best.notes.splice(scaledIdx, 1);
+      best.noteLinks.splice(scaledIdx, 1);
+      best.scaleNoteIdx = undefined;
+    }
+    best.warnings.push(msg);
+  }
+  return best;
+}
+
+function prepareAiForLaserPass(
+  doc: CadDocument,
+  options: AiLaserOptions,
+  scopeIds: ReadonlySet<string> | null | undefined,
+  lang: import('@core/i18n').AppLanguage,
+  /** Scale reference width for the second pass (null = `options.targetWidthMm`). */
+  scaleWidthMm: number | null,
+  onProgress?: (p: AiLaserProgress) => void,
+): AiLaserResult {
   const da = lang === 'da';
   const progress = (step: number, within = 0): void => {
     if (onProgress) onProgress(aiLaserProgressAt(step, within));
@@ -6346,8 +6468,9 @@ export function prepareAiForLaser(
   }
   let scaleApplied = 1;
   const scaleRefBox = initialCutBBox ?? initialActiveBBox;
-  if (options.targetWidthMm && options.targetWidthMm > 0 && scaleRefBox && scaleRefBox.maxX - scaleRefBox.minX > 1e-3) {
-    scaleApplied = options.targetWidthMm / (scaleRefBox.maxX - scaleRefBox.minX);
+  const scaleTarget = scaleWidthMm ?? options.targetWidthMm;
+  if (scaleTarget && scaleTarget > 0 && scaleRefBox && scaleRefBox.maxX - scaleRefBox.minX > 1e-3) {
+    scaleApplied = scaleTarget / (scaleRefBox.maxX - scaleRefBox.minX);
     const scaleOrigin = { x: scaleRefBox.minX, y: scaleRefBox.minY };
     for (const item of rawItems) {
       if (!item.isTextOrAnno) {
@@ -6459,6 +6582,10 @@ export function prepareAiForLaser(
   };
   const chgTags = new Map<CadEntity, ChgTag>();
   const smoothedEntities = new Set<CadEntity>();
+  /** Smoothed outputs that are real simplifications of an over-detailed source path (Laser-Heal `smooth`). */
+  const simplifiedEntities = new Set<CadEntity>();
+  /** Ids of loops the engine made itself (stencil-bridged outlines): re-fitting them is not a source finding. */
+  const engineMadeIds = new Set<string>();
   const changeList: AiLaserChange[] = [];
   const changeCounts: Record<AiLaserChangeKind, number> = {
     removed: 0,
@@ -6561,10 +6688,103 @@ export function prepareAiForLaser(
       chgTags.set(to, t);
     }
     if (smoothedEntities.has(from)) smoothedEntities.add(to);
+    if (simplifiedEntities.has(from)) simplifiedEntities.add(to);
   };
+
+  // 3b. Laser-Heal (F-002): dust — on the input geometry, before any joining.
+  let dustRemoved = 0;
+  const healDustMm = options.healDustMm ?? 0;
+  const healMicroHoleMm = options.healMicroHoleMm ?? 0;
+  const healThinSlitMm = options.healThinSlitMm ?? 0;
+  if (healDustMm > 0) {
+    // CUT and SCORE only: tiny ENGRAVE dots can be intended detail (e.g. a dotted fill).
+    const dustIn: HealDustItem[] = [];
+    const dustSrc: Array<{ list: 'closed' | 'open' | 'score'; idx: number }> = [];
+    const addDust = (e: CadEntity, list: 'closed' | 'open' | 'score', idx: number) => {
+      const closed = list === 'closed' || isEntityClosed(e);
+      dustIn.push({ bbox: entityExactBBox(e, sampleTol), ends: closed ? null : entityEndpoints(e) });
+      dustSrc.push({ list, idx });
+    };
+    // A tiny closed ring inside a part is a hole: the micro-hole rule's call, not dust (council R1/R2/R3). That is
+    // decided below for every ring the same way, whatever the plate is drawn as (one entity, LINEs, doubled).
+    cutClosed.forEach((it, i) => addDust(it.entity, 'closed', i));
+    cutOpen.forEach((it, i) => addDust(it.entity, 'open', i));
+    // SCORE paths form their own groups (a SCORE tick never keeps a CUT speck alive, and vice versa).
+    let cutDust = findDustItems(dustIn, healDustMm, options.joinToleranceMm);
+    // A tiny closed ring (one closed entity, or pieces such as two ARCs) lying inside other CUT geometry is a hole
+    // in a part even when that part is not one closed entity yet (a plate drawn as four LINEs): it is the
+    // micro-hole rule's call after joining, like a hole inside a closed plate (council R2).
+    const rings = cutDust.length > 0 ? closedDustRings(dustIn, cutDust, options.joinToleranceMm) : [];
+    if (rings.length > 0) {
+      const dustEntity = (i: number): CadEntity => {
+        const src = dustSrc[i];
+        return src.list === 'closed' ? cutClosed[src.idx].entity : cutOpen[src.idx].entity;
+      };
+      const pathOf = (e: CadEntity): Point2D[] | null => {
+        const sm = sampleEntityPoints(e, sampleTol);
+        if (sm.pts.length < 2) return null;
+        return sm.closed ? [...sm.pts, sm.pts[0]] : sm.pts;
+      };
+      const dustEnts = new Set<CadEntity>(cutDust.map(dustEntity));
+      // Edges of the other CUT geometry, each wall once: a doubled outline must not cancel out in the parity test.
+      const edges: Array<[Point2D, Point2D]> = [];
+      const seenEdge = new Set<string>();
+      const q = (v: number) => Math.round(v * 1000);
+      for (const it of [...cutClosed, ...cutOpen]) {
+        if (dustEnts.has(it.entity)) continue;
+        const p = pathOf(it.entity);
+        if (!p) continue;
+        for (let k = 0; k + 1 < p.length; k++) {
+          const a = `${q(p[k].x)},${q(p[k].y)}`;
+          const b = `${q(p[k + 1].x)},${q(p[k + 1].y)}`;
+          if (a === b) continue;
+          const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+          if (seenEdge.has(key)) continue;
+          seenEdge.add(key);
+          edges.push([p[k], p[k + 1]]);
+        }
+      }
+      const insidePart = createParityIndex(edges);
+      const keep = new Set<number>();
+      for (const ring of rings) {
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const i of ring) {
+          const b = dustIn[i].bbox!;
+          minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+          maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+        }
+        const c = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+        // A real ring encloses its own centre (a doubled micro-stroke does not), and lies inside a part.
+        const own = ring.map((i) => pathOf(dustEntity(i))).filter((p): p is Point2D[] => p !== null);
+        if (insideByParity(c, own) && insidePart(c)) for (const i of ring) keep.add(i);
+      }
+      if (keep.size > 0) cutDust = cutDust.filter((i) => !keep.has(i));
+    }
+    const scoreStart = dustIn.length;
+    scoreItems.forEach((e, i) => addDust(e, 'score', i));
+    const scoreDust = findDustItems(dustIn.slice(scoreStart), healDustMm, options.joinToleranceMm).map((i) => i + scoreStart);
+    const drop = { closed: new Set<number>(), open: new Set<number>(), score: new Set<number>() };
+    for (const i of [...cutDust, ...scoreDust]) {
+      const src = dustSrc[i];
+      drop[src.list].add(src.idx);
+      const e = src.list === 'closed' ? cutClosed[src.idx].entity : src.list === 'open' ? cutOpen[src.idx].entity : scoreItems[src.idx];
+      pushRemoved(e, 'dust');
+      dustRemoved++;
+    }
+    if (dustRemoved > 0) {
+      cutClosed = cutClosed.filter((_, i) => !drop.closed.has(i));
+      cutOpen = cutOpen.filter((_, i) => !drop.open.has(i));
+      scoreItems = scoreItems.filter((_, i) => !drop.score.has(i));
+    }
+  }
+  // Micro-holes and thin slits run after step 5 (joined, gap-closed and de-duplicated loops), so a hole or slit drawn
+  // as separate LINE/ARC pieces (normal DXF) or with a micro-gap is treated like the same shape as one entity
+  // (council R1).
 
   progress(4);
   // 4. Smart Open-Path Triage (Pre-Dedupe Open -> Join -> Auto-Close Micro-Gaps -> Route Internal Details)
+  /** Slots this step makes on purpose from open strokes ("expand to slot"): never undone by the thin-slit rule. */
+  const expandedSlots = new Set<CadEntity>();
   let duplicatesRemoved = 0;
   const createDedupeFn = () => {
     interface DedupeEntry {
@@ -7068,6 +7288,7 @@ export function prepareAiForLaser(
         retireTag(item.entity);
         if (slot) {
           curvedSourceIds.add(slot.id);
+          expandedSlots.add(slot);
           cutClosed.push({ entity: slot, sourceLayer: item.sourceLayer });
           tagChange(slot, { kind: 'repaired', sub: 'slot', item: true });
           openExpandedToSlots++;
@@ -7094,6 +7315,76 @@ export function prepareAiForLaser(
     cutOpen = dedupeList(cutOpen, (x) => x.entity);
     scoreItems = dedupeList(scoreItems, (x) => x);
     engraveItems = dedupeList(engraveItems, (x) => x);
+  }
+
+  // 5b. Laser-Heal (F-002): micro-holes and thin slits on the final closed CUT loops (incl. loops joined from pieces
+  // or closed over a micro-gap in step 4, after de-duplication so a doubled slit counts once).
+  let microHolesRemoved = 0;
+  let slitsToScore = 0;
+  const dropHealTag = (e: CadEntity) => {
+    // A loop closed/joined in step 4 that this rule removes or replaces: its "closed" highlight would point at
+    // geometry that is no longer there.
+    chgTags.delete(e);
+  };
+  if (healMicroHoleMm > 0 && cutClosed.length >= 1) {
+    // Holes = odd depth in the CUT hierarchy. A removed hole takes everything inside it along (it would fall out).
+    // A loose closed speck smaller than the limit (depth 0, e.g. when only part of a drawing is selected) cannot be
+    // cut either and goes too — the same geometry is treated the same with or without its outline (UX test R1).
+    const recs = buildLoopHierarchy(
+      cutClosed.filter((c) => !expandedSlots.has(c.entity)),
+      Math.max(0.05, sampleTol),
+    );
+    const removedIdx = new Set<number>();
+    const order = recs.map((_, i) => i).sort((a, b) => recs[a].depth - recs[b].depth || a - b);
+    for (const i of order) {
+      const r = recs[i];
+      const parentGone = r.parentIdx >= 0 && removedIdx.has(r.parentIdx);
+      const tinyHole = Math.max(r.bbox.maxX - r.bbox.minX, r.bbox.maxY - r.bbox.minY) < healMicroHoleMm;
+      if (parentGone || tinyHole) removedIdx.add(i);
+    }
+    if (removedIdx.size > 0) {
+      const gone = new Set<CadEntity>();
+      for (const i of [...removedIdx].sort((a, b) => a - b)) {
+        gone.add(recs[i].entity);
+        dropHealTag(recs[i].entity);
+        pushRemoved(recs[i].entity, 'micro-hole');
+        microHolesRemoved++;
+      }
+      cutClosed = cutClosed.filter((c) => !gone.has(c.entity));
+    }
+  }
+  if (healThinSlitMm > 0 && cutClosed.length > 0) {
+    const kept: Array<{ entity: CadEntity; sourceLayer: string }> = [];
+    for (const item of cutClosed) {
+      if (expandedSlots.has(item.entity)) {
+        kept.push(item);
+        continue;
+      }
+      const s = sampleEntityPoints(item.entity, curveSampleTol);
+      const slit = s.closed && !s.truncated && s.pts.length >= 3 ? detectStraightSlit(s.pts, healThinSlitMm) : null;
+      if (!slit) {
+        kept.push(item);
+        continue;
+      }
+      const line: LineEntity = {
+        id: createId(),
+        type: 'line',
+        layer: item.entity.layer,
+        color: item.entity.color,
+        colorAci: item.entity.colorAci,
+        linetype: 'CONTINUOUS',
+        lineweight: item.entity.lineweight,
+        ltscale: 1,
+        visible: true,
+        p1: slit.a,
+        p2: slit.b,
+      };
+      dropHealTag(item.entity);
+      tagChange(line, { kind: 'relayered', sub: 'slit', item: true, bbox: bboxOfPts(s.pts) ?? undefined });
+      scoreItems.push(line);
+      slitsToScore++;
+    }
+    cutClosed = kept;
   }
 
   // Distinguish curved source geometry (exact provenance — zero vertex-count heuristics!)
@@ -7282,6 +7573,46 @@ export function prepareAiForLaser(
       }
     }
     cutClosed = merged;
+  }
+
+  // 7b. Laser-Heal (F-002): micro-notches and ultra-sharp corners on straight-edged closed CUT contours
+  // (polylines without arcs and without curved provenance, so sampled curves are never touched).
+  let notchesRemoved = 0;
+  let cornersBlunted = 0;
+  const healNotchMm = options.healNotchMm ?? 0;
+  const healCornerFlatMm = options.healCornerFlatMm ?? 0;
+  if (healNotchMm > 0 || healCornerFlatMm > 0) {
+    const spotR = Math.max(0.5, healNotchMm * 2, healCornerFlatMm * 4);
+    const isCandidate = (e: CadEntity): e is PolylineEntity =>
+      e.type === 'polyline' && e.closed && !entityHasCurvedSource(e) && e.vertices.length >= 3;
+    // Which side is material: holes (odd depth) have it outside. Only built when there is a candidate at all.
+    let holeSet: Set<CadEntity> | null = null;
+    if (healCornerFlatMm > 0 && cutClosed.some((c) => isCandidate(c.entity))) {
+      holeSet = new Set(
+        buildLoopHierarchy(cutClosed, Math.max(0.05, sampleTol))
+          .filter((r) => r.depth % 2 === 1)
+          .map((r) => r.entity),
+      );
+    }
+    cutClosed = cutClosed.map((item) => {
+      const e = item.entity;
+      if (!isCandidate(e)) return item;
+      const h = healPolygonNotchesAndCorners(e.vertices, healNotchMm, healCornerFlatMm, !(holeSet?.has(e) ?? false));
+      if (h.notchSpots.length === 0 && h.cornerSpots.length === 0) return item;
+      const healed: CadEntity = { ...e, id: createId(), vertices: h.pts.map((p) => ({ x: p.x, y: p.y })), closed: true };
+      retireTag(e);
+      // Highlight the contour; every notch / corner is its own located spot (zoom target).
+      tagChange(healed, { kind: 'repaired', sub: h.notchSpots.length > 0 ? 'notch' : 'corner', item: false });
+      for (const p of h.notchSpots) {
+        if (!countIfCapped('repaired', 'notch')) pushChange({ kind: 'repaired', sub: 'notch', at: p, bbox: pointBox(p, spotR) });
+      }
+      for (const p of h.cornerSpots) {
+        if (!countIfCapped('repaired', 'corner')) pushChange({ kind: 'repaired', sub: 'corner', at: p, bbox: pointBox(p, spotR) });
+      }
+      notchesRemoved += h.notchSpots.length;
+      cornersBlunted += h.cornerSpots.length;
+      return { entity: healed, sourceLayer: item.sourceLayer };
+    });
   }
 
   progress(8);
@@ -7732,6 +8063,7 @@ export function prepareAiForLaser(
               for (const loop of bridgedLoops) {
                 if (loop.length < 3) continue;
                 const newId = createId();
+                engineMadeIds.add(newId);
                 if (bridgeCurved) curvedSourceIds.add(newId);
                 const bridgedEnt: CadEntity = {
                   id: newId,
@@ -7768,6 +8100,12 @@ export function prepareAiForLaser(
 
   progress(9);
   // 9. Curve Optimization (Smooth Tangent Arc Fitting & Micro-Segment Cleanup)
+  const markSmoothed = (src: CadEntity, r: { entity: CadEntity; arcsFitted: number }, out: CadEntity) => {
+    if (r.arcsFitted <= 0) return;
+    smoothedEntities.add(out);
+    // Converting an exact curve (circle, Bézier) or an engine-made bridge loop to arcs is format work, not a repair.
+    if (!engineMadeIds.has(src.id) && countEntityVertices(r.entity) < countEntityVertices(src)) simplifiedEntities.add(out);
+  };
   let microSegmentsRemoved = 0;
   let arcsFitted = 0;
   let curveSamplingTruncated = false;
@@ -7785,7 +8123,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledCut = styleEntityForRole(r.entity, 'cut');
     carryTag(item.entity, styledCut);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledCut);
+    markSmoothed(item.entity, r, styledCut);
     optCutClosed.push({ entity: styledCut, sourceLayer: item.sourceLayer });
   }
   const optCutOpen: CadEntity[] = [];
@@ -7802,7 +8140,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledOpen = styleEntityForRole(r.entity, 'cut');
     carryTag(item.entity, styledOpen);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledOpen);
+    markSmoothed(item.entity, r, styledOpen);
     optCutOpen.push(styledOpen);
   }
   const optScore: CadEntity[] = [];
@@ -7819,7 +8157,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledScore = styleEntityForRole(r.entity, 'score');
     carryTag(e, styledScore);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledScore);
+    markSmoothed(e, r, styledScore);
     optScore.push(styledScore);
   }
   const optEngrave: CadEntity[] = [];
@@ -7836,7 +8174,7 @@ export function prepareAiForLaser(
     if (r.samplingTruncated) curveSamplingTruncated = true;
     const styledEngrave = styleEntityForRole(r.entity, 'engrave');
     carryTag(e, styledEngrave);
-    if (r.arcsFitted > 0) smoothedEntities.add(styledEngrave);
+    markSmoothed(e, r, styledEngrave);
     optEngrave.push(styledEngrave);
   }
 
@@ -8016,6 +8354,7 @@ export function prepareAiForLaser(
   let verticesAfter = 0;
 
   // One pass over the output: preview path + change tag + located change items (bbox only for changed paths).
+  let curvesSimplified = 0;
   const pushAfter = (e: CadEntity, role: Exclude<AiLaserRole, 'ignore'>) => {
     verticesAfter += countEntityVertices(e);
     const d = entityToPreviewD(e, previewTol);
@@ -8032,7 +8371,9 @@ export function prepareAiForLaser(
     }
     if (smooth) {
       const box = entBox();
-      if (box) pushChange({ kind: 'smoothed', sub: 'arcs', at: bboxCenter(box), bbox: box });
+      const simplified = simplifiedEntities.has(e);
+      if (simplified) curvesSimplified++;
+      if (box) pushChange({ kind: 'smoothed', sub: simplified ? 'simplified' : 'arcs', at: bboxCenter(box), bbox: box });
       else changeCounts.smoothed++;
     }
     if (openEnds) {
@@ -8125,6 +8466,30 @@ export function prepareAiForLaser(
     );
     noteLinks.push(null);
   }
+  if (dustRemoved > 0) {
+    notes.push(
+      da
+        ? `Slettede ${pl(dustRemoved, '', '', 'mikro-streg / støvkorn', 'mikro-streger / støvkorn')} (< ${healDustMm} mm).`
+        : `Deleted ${pl(dustRemoved, 'micro-stroke / dust speck', 'micro-strokes / dust specks', '', '')} (< ${healDustMm} mm).`,
+    );
+    noteLinks.push({ kind: 'removed', subs: ['dust'] });
+  }
+  if (microHolesRemoved > 0) {
+    notes.push(
+      da
+        ? `Fjernede ${pl(microHolesRemoved, '', '', 'mikro-hul', 'mikro-huller')} (< ${healMicroHoleMm} mm), som ikke kan skæres.`
+        : `Removed ${pl(microHolesRemoved, 'micro-hole', 'micro-holes', '', '')} (< ${healMicroHoleMm} mm) that cannot be cut.`,
+    );
+    noteLinks.push({ kind: 'removed', subs: ['micro-hole'] });
+  }
+  if (slitsToScore > 0) {
+    notes.push(
+      da
+        ? `Flyttede ${pl(slitsToScore, '', '', 'tynd spalte', 'tynde spalter')} (< ${healThinSlitMm} mm) til SCORE som én midterlinje.`
+        : `Moved ${pl(slitsToScore, 'thin slit', 'thin slits', '', '')} (< ${healThinSlitMm} mm) to SCORE as one centre line.`,
+    );
+    noteLinks.push({ kind: 'relayered', subs: ['slit'] });
+  }
   if (joinedSegments > 0) {
     notes.push(
       da
@@ -8213,6 +8578,22 @@ export function prepareAiForLaser(
     );
     noteLinks.push({ kind: 'repaired', subs: ['merge'] });
   }
+  if (notchesRemoved > 0) {
+    notes.push(
+      da
+        ? `Fjernede ${pl(notchesRemoved, '', '', 'mikro-hak', 'mikro-hak')} (≤ ${healNotchMm} mm).`
+        : `Removed ${pl(notchesRemoved, 'micro-notch', 'micro-notches', '', '')} (<= ${healNotchMm} mm).`,
+    );
+    noteLinks.push({ kind: 'repaired', subs: ['notch'] });
+  }
+  if (cornersBlunted > 0) {
+    notes.push(
+      da
+        ? `Knækkede ${pl(cornersBlunted, '', '', 'ultra-spidst hjørne', 'ultra-spidse hjørner')} (< ${LASER_HEAL_SHARP_CORNER_DEG}°) til en flade på ${healCornerFlatMm} mm.`
+        : `Blunted ${pl(cornersBlunted, 'ultra-sharp corner', 'ultra-sharp corners', '', '')} (< ${LASER_HEAL_SHARP_CORNER_DEG}°) to a ${healCornerFlatMm} mm flat.`,
+    );
+    noteLinks.push({ kind: 'repaired', subs: ['corner'] });
+  }
   if (islandsBridged > 0) {
     notes.push(
       da
@@ -8235,9 +8616,11 @@ export function prepareAiForLaser(
         ? `Tilpassede ${pl(arcsFitted, '', '', 'glat cirkelbue', 'glatte cirkelbuer')} (afvigelse ≤ ${options.curveToleranceMm} mm; knuder ${verticesBefore} → ${verticesAfter}).`
         : `Fitted ${pl(arcsFitted, 'smooth tangent circular arc', 'smooth tangent circular arcs', '', '')} (chord error <= ${options.curveToleranceMm} mm; nodes ${verticesBefore} -> ${verticesAfter}).`,
     );
-    noteLinks.push({ kind: 'smoothed', subs: ['arcs'] });
+    noteLinks.push({ kind: 'smoothed', subs: ['arcs', 'simplified'] });
   }
+  let scaleNoteIdx: number | undefined;
   if (Math.abs(scaleApplied - 1) > 1e-4) {
+    scaleNoteIdx = notes.length;
     notes.push(
       trFmt("Scaled uniformly by {v0}% to target width {v1} mm.", { v0: (scaleApplied * 100).toFixed(1), v1: options.targetWidthMm ?? '' }, lang),
     );
@@ -8280,6 +8663,12 @@ export function prepareAiForLaser(
     verticesAfter,
     thinWebsCount,
     tinyFeaturesCount,
+    dustRemoved,
+    microHolesRemoved,
+    notchesRemoved,
+    cornersBlunted,
+    slitsToScore,
+    curvesSimplified,
     widthMm,
     heightMm,
     scaleApplied,
@@ -8318,6 +8707,7 @@ export function prepareAiForLaser(
     notes,
     noteLinks,
     ready,
+    scaleNoteIdx,
     preview: {
       bbox: unionBBox(beforeBBox, allOutBBox),
       cutBBox: cutBBox ?? allOutBBox,
@@ -8392,8 +8782,9 @@ export function applyAiLaserToDocument(
     Math.abs(fromMm - 1) > 1e-9
       ? built.entities.map((e) => scaleEntity(e, fromMm, { x: 0, y: 0 }))
       : built.entities;
+  const placed = opts?.append ? placeBesideExisting(doc, scaledBuilt, 10 * fromMm) : scaledBuilt;
   const entities = opts?.append
-    ? [...doc.entities, ...scaledBuilt]
+    ? [...doc.entities, ...placed]
     : opts?.scopeIds && opts.scopeIds.size > 0
       ? [...doc.entities.filter((e) => !opts.scopeIds!.has(e.id)), ...scaledBuilt]
       : scaledBuilt;
@@ -8404,6 +8795,33 @@ export function applyAiLaserToDocument(
     currentLayer: built.currentLayer,
     entities,
   };
+}
+
+/**
+ * A prepared file added to a drawing that already has geometry goes to the right of it (bottoms aligned, a
+ * small gap) instead of on top of it at the origin (UX test R1). An empty drawing keeps the file's position.
+ */
+function placeBesideExisting(doc: CadDocument, added: CadEntity[], gap: number): CadEntity[] {
+  if (doc.entities.length === 0 || added.length === 0) return added;
+  const box = (list: readonly CadEntity[]) => {
+    let b: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+    for (const e of list) {
+      const bb = entityBBox(e, doc);
+      if (!Number.isFinite(bb.minX) || !Number.isFinite(bb.maxX) || bb.maxX < bb.minX) continue;
+      b = b
+        ? { minX: Math.min(b.minX, bb.minX), minY: Math.min(b.minY, bb.minY), maxX: Math.max(b.maxX, bb.maxX), maxY: Math.max(b.maxY, bb.maxY) }
+        : { minX: bb.minX, minY: bb.minY, maxX: bb.maxX, maxY: bb.maxY };
+    }
+    return b;
+  };
+  const have = box(doc.entities.filter((e) => e.visible !== false));
+  const add = box(added);
+  if (!have || !add) return added;
+  const overlaps = add.minX < have.maxX + gap && add.maxX > have.minX - gap && add.minY < have.maxY + gap && add.maxY > have.minY - gap;
+  if (!overlaps) return added;
+  const dx = have.maxX + Math.max(gap, (have.maxX - have.minX) * 0.05) - add.minX;
+  const dy = have.minY - add.minY;
+  return added.map((e) => translateEntity(e, dx, dy));
 }
 
 function dxfNum(n: number): string {

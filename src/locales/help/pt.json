@@ -1005,6 +1005,31 @@
         "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos."
       ]
     },
+    "laser-heal": {
+      "title": "Laser-Heal — Plano de ação pela largura de corte no AI → Laser Studio (LASERHEAL)",
+      "summary": "Função Preview: um plano de ação pela largura de corte no AI → Laser Studio que encontra poeira, pequenas aberturas, microfuros, cortes duplos, cantos ultra-agudos, curvas com detalhe excessivo, fendas finas e ilhas soltas, mostra para cada regra as deteções, o valor recomendado e o seu valor, e aplica o plano ao desenho num único passo de Anular.",
+      "keywords": [
+        "laserheal",
+        "heal",
+        "laser-heal",
+        "kerf",
+        "largura do corte",
+        "pó",
+        "micro-furo",
+        "entalhe",
+        "fenda",
+        "plano"
+      ],
+      "steps": [
+        "O Laser-Heal é uma função Preview: ative Settings → Show Preview / Experimental Features. Depois abra Saída → AI → Laser (por baixo de Exportar DXF) ou Ferramentas → AI → Laser, ou digite LASERHEAL. O plano de ação aparece no AI → Laser Studio, por baixo da lista de ficheiros.",
+        "Leia o plano de ação Laser-Heal por baixo da lista de ficheiros. Defina a largura do corte (kerf, normalmente 0,1–0,3 mm): cada regra obtém dela um valor recomendado. Cada regra mostra quantos pontos encontrou, a recomendação e O seu valor — desmarque uma regra para a ignorar ou escreva o seu próprio valor. O desenho ainda não muda.",
+        "A predefinição também marca as regras Laser-Heal correspondentes; os valores de aberturas, curvas e pontes editam-se no plano.",
+        "Clique em Aplicar plano ao desenho para substituir a área de desenho ativa por camadas CUT/SCORE/ENGRAVE limpas num único passo de anular (Ctrl+Z) — a vista faz zoom ao resultado. Um ficheiro adicionado é colocado ao lado do desenho existente; com vários ficheiros o estúdio afasta-se para que possa verificar o resultado, e Voltar traz o lote de volta. Ou clique em Guardar para exportar DXF R12, DXF R2000 ou SVG 1:1 mm prontos para laser (ficheiro único ou ZIP em lote + relatório CSV/JSON)."
+      ],
+      "tips": [
+        "Regras Laser-Heal: apagar micro-traços e pó, fechar pequenas aberturas, remover micro-furos que não podem ser cortados, remover cortes duplos e sobreposições, quebrar cantos ultra-agudos (< 20°) e micro-entalhes em contornos de lados retos, suavizar curvas demasiado detalhadas, passar fendas retas finas para uma linha SCORE e adicionar pontes de estêncil a ilhas interiores soltas. Clique num número em Ocorrências para fazer zoom aos pontos."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "Limpeza para laser de DXF — um desenho ou em lote (LASERCLEAN)",
       "summary": "Remova carimbo, textos, cotas, linhas de dobra, símbolos de escareado e rosca, linhas de centro e hachuras para deixar apenas a geometria de corte — no desenho aberto ou em mais de 100 arquivos DXF/DWG, com lista, notas e revisão Antes/Depois antes de salvar.",
