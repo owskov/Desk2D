@@ -869,13 +869,15 @@
         "laser",
         "plasma",
         "compensato",
-        "tabella"
+        "tabella",
+        "solo lamiere"
       ],
       "steps": [
         "Apri Output -> Nesting 2D (oppure digita NEST / NESTING nella Riga di comando).",
         "Usa la geometria del disegno corrente oppure importa più file parte .dxf, .dwg, .svg o .f2d in un solo lotto direttamente dentro Studio Nesting.",
         "Modifica quantità, rotazioni consentite, blocco venatura, priorità e dimensioni/margini del foglio nella tabella parti in stile Excel.",
-        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno)."
+        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno).",
+        "Dopo Apply to Drawing (Applica al disegno) gli originali restano dove sono, quindi un file dell’intero disegno taglierebbe ogni pezzo due volte. Per il laser scegli Solo lamiere: lo offrono il pulsante dopo l’applicazione, Esporta DXF/DWG/SVG (anche con i comandi DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Invia come ZIP, Esportazione in batch, WBLOCK, Stampa e Pubblica PDF. Solo lamiere viene ricordato per questo nesting; Intero disegno vale solo per quel file. Dividi parti divide i pezzi sulle lamiere. Salva e Salva con nome salvano sempre l’intero disegno."
       ]
     },
     "nesting-remnant": {
@@ -981,6 +983,36 @@
         "L'adattamento ad archi tangenti sostituisce spline pesanti e fitti micro-segmenti con veri archi circolari (errore di corda <= 0.03 mm), garantendo tagli laser G02/G03 rapidi e senza bruciature sia in DXF R12 sia in SVG.",
         "I percorsi levigati (curve riadattate ad archi) interessano in genere quasi ogni tracciato, quindi tale categoria parte nascosta in Mostra modifiche — a meno che la levigatura non sia l'unica modifica geometrica di quel file. Fai clic sul relativo chip per vedere quali curve sono state riadattate.",
         "Il badge mostra ✓ Pronto per laser solo quando non c'è nulla da verificare (avvisi di importazione o pulizia); altrimenti indica ⚠ Pronto per laser — controlla avvisi, in linea con lo stato Verifica nell'elenco file."
+      ]
+    },
+    "academy-mode": {
+      "title": "Modalità Academy — il breve video del comando che avvii (ACADEMY)",
+      "summary": "Un aiuto all’apprendimento in anteprima: mentre è attiva, ogni comando che avvii dalla barra multifunzione o dalla riga di comando mostra il suo breve video in una colonna stretta accanto al disegno, ad esempio il video di LINE quando avvii LINE.",
+      "keywords": [
+        "academy",
+        "modalità academy",
+        "imparare",
+        "apprendimento",
+        "corso",
+        "formazione",
+        "video",
+        "filmato",
+        "tutorial",
+        "guida",
+        "youtube"
+      ],
+      "steps": [
+        "Attiva Impostazioni → Mostra funzioni in anteprima / sperimentali, seleziona Modalità Academy sotto e fai clic su Salva. Puoi anche fare clic su Vista → Academy, o digitare ACADEMY, per attivarla e disattivarla.",
+        "Avvia un comando come al solito, da un pulsante della barra multifunzione o digitandolo (ad esempio L per LINE). Il comando funziona normalmente; una colonna stretta accanto al disegno (mai sopra) mostra la copertina e il titolo del suo breve video.",
+        "Fai clic sulla copertina per guardare il video. Si apre su YouTube in una finestra del browser separata; se il browser non lo consente, si apre in una nuova scheda come prima. Nulla viene caricato da YouTube prima del clic.",
+        "Scegli in fondo alla colonna come viene mostrata. Aprire da solo (predefinito): attende come una striscia sottile sul bordo, si apre da sola quando avvii un comando con un video e si richiude per un comando senza video. Non si apre mai sotto il puntatore del mouse né mentre tieni premuto un pulsante del mouse; aspetta che ti sposti. Sempre: resta aperta. Manuale: resta una striscia finché non fai clic su di essa.",
+        "Trascina il bordo sinistro della colonna aperta per allargarla o restringerla, oppure usa − e + in basso. Con la tastiera, raggiungi il bordo con Tab e usa ← e →. Il disegno resta dov’è e la larghezza viene ricordata.",
+        "Fai clic su › per comprimere la colonna nella striscia sottile; fai clic sulla striscia per espanderla. Esc prima annulla un comando in corso o cancella la selezione; l’Esc successivo nel disegno comprime la colonna aperta (con Sempre resta aperta). ✕, o Esc nella colonna, la chiude e disattiva la modalità Academy, così Vista → Academy non appare più premuto; fai clic su Vista → Academy per riaprirla.",
+        "I comandi senza un breve video proprio mostrano una nota neutra invece di un video. Disattiva di nuovo la modalità Academy con Vista → Academy o in Impostazioni."
+      ],
+      "tips": [
+        "Il pannello non prende mai la tastiera: Esc nel disegno annulla prima il comando in corso e gli oggetti selezionati in precedenza restano selezionati.",
+        "I video sono gli stessi della Guida F1 in Video, quindi una ricerca lì trova anche ogni video dei comandi."
       ]
     },
     "dxf-laser-cleanup": {

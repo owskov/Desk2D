@@ -900,13 +900,15 @@
         "laser",
         "plasma",
         "kryssfiner",
-        "regneark"
+        "regneark",
+        "bare plater"
       ],
       "steps": [
         "Åpne Utdata -> 2D-nesting (eller skriv NEST / NESTING på kommandolinjen).",
         "Bruk geometri fra gjeldende tegning, eller importer flere .dxf-, .dwg-, .svg- eller .f2d-delfiler i én operasjon rett inne i Nesting Studio.",
         "Rediger antall, tillatte rotasjoner, låst fiberretning, prioritet og platemål/marginer i den Excel-lignende deletabellen.",
-        "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning)."
+        "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
+        "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG (også som kommandoene DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Satseksport, WBLOCK, Plott og Publiser PDF tilbyr det. Bare plater huskes for denne nestingen; Hele tegningen gjelder bare den ene filen. Del opp deler deler opp delene på platene. Lagre og Lagre som lagrer fortsatt hele tegningen."
       ]
     },
     "nesting-remnant": {
@@ -1012,6 +1014,36 @@
         "Jevn tangentiell buetilpasning erstatter tunge splines og tette mikrosegmenter med ekte sirkelbuer (<= 0,03 mm kordefeil), som gir rask og svisporfri G02/G03-laserskjæring i både DXF R12 og SVG.",
         "Utjevnede baner (kurver omgjort til buer) berører som regel nesten hver bane, så denne kategorien starter skjult i Vis endringer – med mindre utjevning er den eneste geometriendringen i filen. Klikk på brikken for å se hvilke kurver som ble tilpasset.",
         "Merket viser ✓ Laser-klar bare når ingenting krever kontroll (import- eller oppryddingsadvarsler); ellers står det ⚠ Laser-klar – sjekk advarsler, i samsvar med Kontroller-statusen i fillisten."
+      ]
+    },
+    "academy-mode": {
+      "title": "Academy-modus — den korte videoen til kommandoen du starter (ACADEMY)",
+      "summary": "En læringshjelp i forhåndsvisning: mens den er slått på, viser hver kommando du starter fra båndet eller kommandolinjen, sin korte video i en smal kolonne ved siden av tegningen, for eksempel LINE-videoen når du starter LINE.",
+      "keywords": [
+        "academy",
+        "academy-modus",
+        "lær",
+        "læring",
+        "kurs",
+        "opplæring",
+        "video",
+        "film",
+        "veiledning",
+        "guide",
+        "youtube"
+      ],
+      "steps": [
+        "Slå på Innstillinger → Vis forhåndsvisning / eksperimentelle funksjoner, kryss av for Academy-modus under den, og klikk Lagre. Du kan også klikke Visning → Academy eller skrive ACADEMY for å slå den av og på.",
+        "Start en kommando som vanlig, fra en knapp på båndet eller ved å skrive den (for eksempel L for LINE). Kommandoen kjører som normalt; en smal kolonne ved siden av tegningen (aldri oppå den) viser plakaten og tittelen på den korte videoen.",
+        "Klikk på plakaten for å se videoen. Den åpnes på YouTube i et eget nettleservindu; tillater ikke nettleseren det, åpnes den i en ny fane som før. Ingenting lastes fra YouTube før du klikker.",
+        "Velg nederst i kolonnen hvordan den vises. Åpne av seg selv (standard): den venter som en smal stripe i kanten, åpnes av seg selv når du starter en kommando med video, og felles sammen igjen ved en kommando uten video. Den åpnes aldri under musepekeren eller mens du holder en museknapp nede; den venter til du flytter musen bort. Alltid: den forblir åpen. Manuelt: den forblir en stripe til du klikker på den.",
+        "Dra i venstre kant av den åpne kolonnen for å gjøre den bredere eller smalere, eller bruk − og + nederst. Med tastaturet: Tab til kanten, og bruk ← og →. Tegningen blir der den er, og bredden huskes.",
+        "Klikk › for å felle kolonnen sammen til den smale stripen; klikk på stripen for å felle den ut. Esc avbryter først en kommando som kjører, eller fjerner merkingen; neste Esc i tegningen feller den åpne kolonnen sammen (med Alltid forblir den åpen). ✕ eller Esc inne i kolonnen lukker den og slår Academy-modus av, slik at Visning → Academy ikke lenger ser inntrykket ut; klikk Visning → Academy for å åpne den igjen.",
+        "Kommandoer uten egen kort video viser en nøytral melding i stedet for en video. Slå Academy-modus av igjen med Visning → Academy eller i Innstillinger."
+      ],
+      "tips": [
+        "Panelet tar aldri tastaturet: Esc i tegningen avbryter først kommandoen som kjører, og objekter du merket først, forblir merket.",
+        "Videoene er de samme som i F1 Hjelp under Videoer, så et søk der finner også hver kommandovideo."
       ]
     },
     "dxf-laser-cleanup": {

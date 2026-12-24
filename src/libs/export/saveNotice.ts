@@ -1,4 +1,5 @@
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
+import { translateTitleFieldNote } from '@core/titleBlockFile';
 
 /** oversaet-rest-app-01: the save notices in every UI language (catalog keys under "app.history::", English as the key). */
 const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | number> = {}) =>
@@ -254,6 +255,8 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
 function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
+  const titleNote = translateTitleFieldNote(note, lang);
+  if (titleNote) return titleNote;
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
   if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
   m = /^Objects omitted \((.*)\)$/s.exec(note);

@@ -101,7 +101,7 @@ describe('DWG save preflight', () => {
     expect(hiddenDwgObjects(visibleOnly)).toBe(0);
     expect(visibleOnly.entities.some(e => e.type === 'insert' && e.blockName === 'WORKSTATION')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(visibleOnly.blocks, 'WORKSTATION')).toBe(false);
-    expect(Object.prototype.hasOwnProperty.call(visibleOnly.blocks, 'DOOR-90')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(visibleOnly.blocks, 'DOOR-900')).toBe(true);
 
     // If only 1 of 2 WORKSTATION inserts is hidden, WORKSTATION definition must be kept for the visible one
     const oneHidden = createFloorPlanSample();

@@ -825,7 +825,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
 
         // FINGERBOX: labels, summary, preview text, the red error and the amber warning must all reach 4.5:1.
-        await submitCli(page, 'FINGERBOX');
+        await submitCliAllowPreview(page, 'FINGERBOX');
         await page.waitForSelector('.modal-card .fbox-preview svg', { timeout: 4000 });
         await page.getByLabel(/^Finger width/).fill('2');
         await page.waitForSelector('.modal-card .fbox-warning', { timeout: 3000 });
@@ -2397,8 +2397,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             await quickSetup.waitFor({ state: 'detached', timeout: 5000 });
           }
           await panel.waitFor({ state: 'visible', timeout: 15000 });
-          if (await page.getByTestId('academy-expand').count()) {
-            failures.push(`${theme}: the panel opened folded, so the Esc below cannot be judged`);
+          // "Pop out by itself" (the standard view) starts folded after a reload and opens by itself only when Academy
+          // is turned on or a command has a film (F-061). Open it from its strip, as a user would; the strip click does
+          // not take the keyboard focus, so the Esc below still comes from outside the panel.
+          if (await page.getByTestId('academy-expand').count()) await page.getByTestId('academy-expand').click();
+          if (!(await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) {
+            failures.push(`${theme}: the panel did not open from its strip, so the Esc below cannot be judged`);
             continue;
           }
           await page.keyboard.press('Escape');
@@ -2478,16 +2482,37 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             return out;
           }, { label, probes });
 
-          // Open the panel again: after a close, ACADEMY turns the mode back on; after a fold, the strip opens it.
+          // F-061 User Test R1-2: the Esc above, with nothing to cancel, must fold the panel to its strip and keep
+          // Academy Mode on; only ✕, or Esc inside the panel, closes it (R2-S2). Click the strip to open it again.
+          if (strayEsc !== 'folded') failures.push(`${theme}: Esc with nothing to cancel ${strayEsc} the panel instead of folding it`);
           if (strayEsc === 'closed') await submitCli(page, 'ACADEMY');
           else await page.getByTestId('academy-expand').click();
-          await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 });
-          // A command without a guide of its own: the docked panel shows its neutral note.
+          await page.getByTestId('academy-view-manual').waitFor({ state: 'visible', timeout: 5000 });
+          // A command without a guide of its own: in the view "Manually" the open panel stays open with its neutral
+          // note and its fold button (the standard view folds it to the strip, F-061).
+          await page.getByTestId('academy-view-manual').click();
           await submitCli(page, 'ID');
           await panel.waitFor({ state: 'visible', timeout: 5000 });
           await page.getByTestId('academy-empty').waitFor({ state: 'visible', timeout: 5000 });
-          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-icon-btn'])));
+          failures.push(...(await runAudit(`${theme} empty`, ['.academy-empty', '.academy-kicker', '.academy-cmd-chip', '.academy-view-label', '.academy-view-btn.is-on', '.academy-view-btn:not(.is-on)', '.academy-width-btn'])));
           await page.keyboard.press('Escape');
+          await page.getByTestId('academy-view-dynamic').click();
+          // F-061: the width grip is a labelled separator with its value and a visible focus ring.
+          // Keyboard users reach it with Shift+Tab from the fold button.
+          await page.getByTestId('academy-collapse').focus();
+          await page.keyboard.press('Shift+Tab');
+          const grip = await page.getByTestId('academy-resize').evaluate((el) => {
+            const st = getComputedStyle(el);
+            return {
+              role: el.getAttribute('role'), name: el.getAttribute('aria-label') || '', now: Number(el.getAttribute('aria-valuenow')),
+              min: Number(el.getAttribute('aria-valuemin')), max: Number(el.getAttribute('aria-valuemax')),
+              ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 1, focused: document.activeElement === el,
+            };
+          });
+          if (grip.role !== 'separator' || !grip.name.trim()) failures.push(`${theme}: width grip is not a labelled separator`);
+          if (!(grip.min === 200 && grip.max >= grip.min && grip.now >= grip.min && grip.now <= grip.max)) failures.push(`${theme}: width grip values ${JSON.stringify(grip)}`);
+          if (!grip.focused || !grip.ring) failures.push(`${theme}: width grip has no visible keyboard focus ring`);
+          await page.locator('[data-testid="cli-input"]').focus();
 
           await submitCli(page, 'LINE');
           await page.getByTestId('academy-play').waitFor({ state: 'visible', timeout: 5000 });
@@ -2768,6 +2793,10 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
         await page.getByTestId('settings-preview-features-toggle').check();
         await page.locator('.modal-footer .btn-primary').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        // A blank drawing: the start drawing is a 9 m floor plan drawn in millimetres, where the 70 × 40 window
+        // below is smaller than the pick aperture at the opening view, so ZOOM W refuses it and the pick hits a wall.
+        await page.locator('[data-testid="ribbon-new"]').click();
+        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? -1) === 0, null, { timeout: 8000 });
         const raf = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
         const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
         const entities = async () => JSON.stringify(JSON.parse(await page.evaluate(() => window.__DESK2D_TEST__.serializeActiveProject())).document.entities);

@@ -1,4 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
+import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
@@ -60,7 +61,7 @@ import {
   LayoutConfig,
   LINETYPE_DASHES,
   PAPER_SIZES_MM,
-  insertAttributeDefs,
+  insertAttributeSlots,
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -810,6 +811,8 @@ export interface DwgR2000WriteReport {
    * and is NOT in the file: the geometry and fields are written, the grips are not.
    */
   blockMetaDropped: string[];
+  /** Page Setup fields the file cannot keep the way the user sees them (named per sheet and field). */
+  titleFields: TitleFieldIssue[];
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -837,7 +840,9 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
  * the user what will not come back as an editable object in other CAD programs.
  */
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
-  const builder = new R2000Builder(doc, opts);
+  // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
+  const fileDoc = withFileTitleBlocks(doc);
+  const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
     bytes,
@@ -846,7 +851,25 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     simplified: builder.simplified,
     layoutViewports: { ...builder.layoutViewports },
     blockMetaDropped: [...builder.blockMetaDropped],
+    titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
   };
+}
+
+/**
+ * The title-block fields a DWG cannot keep the way the user sees them. When a sheet's fields did not fit in the Desk2D
+ * data and no title block on the sheet carries them (title block off, or the sheet's own objects in its place), they
+ * are lost: that is said instead of the other notes for that sheet.
+ */
+function titleFieldReport(doc: CadDocument, fileDoc: CadDocument, dropped: readonly LayoutConfig[]): TitleFieldIssue[] {
+  const lost = dropped
+    .filter((l) => {
+      const written = fileDoc.layouts?.find((f) => f.id === l.id);
+      return !written?.paperEntities?.some((e) => isDesk2dTitleBlock(e, fileDoc));
+    })
+    .map((l) => ({ sheet: l.name, kind: 'tooLong' as const, fields: filledTitleFields(l, doc.name) }))
+    .filter((i) => i.fields.length > 0);
+  const lostSheets = new Set(lost.map((i) => i.sheet));
+  return [...titleFieldIssues(doc).filter((i) => !lostSheets.has(i.sheet)), ...lost];
 }
 
 interface BlockOut {
@@ -943,6 +966,8 @@ class R2000Builder {
   readonly skippedByType: Record<string, number> = {};
   readonly simplified: Record<string, number> = {};
   readonly layoutViewports = { kept: 0, trimmed: 0, dropped: 0 };
+  /** Sheets whose Page Setup fields were too large for the Desk2D XDATA. */
+  readonly sheetFieldsDropped: LayoutConfig[] = [];
   readonly blockMetaDropped: string[] = [];
   private readonly blockRefs = new Map<string, Set<string>>();
   private layouts: LayoutOut[] = [];
@@ -1174,11 +1199,14 @@ class R2000Builder {
       out.layout = lyt.handle;
       this.layouts.push(lyt);
       this.paperSizeByLayout.set(lyt.handle, this.paperSizeOf(src));
+      // Page Setup fields (title block on/off, title, drawing number …) that the reader's defaults would lose.
+      const sheet = src ? sheetFieldsForFile(src, this.doc.name) : null;
+      const base = { v: 1, layoutName: lyt.name, ...(sheet ? { sheet } : {}) };
       // MVIEW viewports are not written as native VIEWPORT entities yet: keep them as DESK2D XDATA on the
       // layout's paper block so Desk2D restores them on reopen (other programs show the sheet without them).
       if (src?.viewports?.length) {
         const n = src.viewports.length;
-        let chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: src.viewports });
+        let chunks = jsonEedChunks({ ...base, layoutViewports: src.viewports });
         if (chunks) {
           this.layoutViewports.kept += n;
         } else {
@@ -1191,16 +1219,22 @@ class R2000Builder {
             const { layerOverrides: _o, ...rest } = vp;
             return { ...rest, frozenLayers: [] as string[] };
           });
-          chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: lean });
+          chunks = jsonEedChunks({ ...base, layoutViewports: lean });
           if (chunks) {
             this.layoutViewports.kept += n;
             this.layoutViewports.trimmed += src.viewports.filter(hasLists).length;
           } else {
             // Reported once, via layoutViewports.dropped (not also as "skipped" objects).
             this.layoutViewports.dropped += n;
+            if (sheet) chunks = jsonEedChunks(base);
           }
         }
         if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+        else if (sheet) this.sheetFieldsDropped.push(src);
+      } else if (sheet) {
+        const chunks = jsonEedChunks(base);
+        if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+        else this.sheetFieldsDropped.push(src!);
       }
     }
 
@@ -1355,7 +1389,7 @@ class R2000Builder {
       sty,
       tag,
       prompt: encodeText(ad.prompt ?? ad.tag ?? ''),
-      flags: ad.invisible ? 1 : 0,
+      flags: (ad.invisible ? 1 : 0) | (ad.constant ? 2 : 0) | ((ad.otherFlags ?? 0) & ~3 & 0xff),
       t: {
         p: { x: base.x + ad.position.x, y: base.y + ad.position.y },
         h: ad.height > 0 ? ad.height : 1,
@@ -1870,24 +1904,23 @@ class R2000Builder {
    */
   private attribsFor(e: InsertEntity, block: BlockDefinition): AttribSpec[] {
     const attribs: AttribSpec[] = [];
-    const defs = insertAttributeDefs(e, block);
-    if (defs.length === 0) return attribs;
+    // A constant field has no ATTRIB, and a field an opened copy had no value for gets none.
+    const slots = insertAttributeSlots(e, block).filter(s => !s.constant);
+    if (slots.length === 0) return attribs;
     const texts = resolveBlockAttributeTexts(e, block, undefined, { includeExtraAttributes: true });
     const byId = new Map<string, TextEntity>();
     for (const t of texts) byId.set(t.id, t);
-    for (const ad of defs) {
-      const t = byId.get(`${e.id}_att_${ad.tag}`);
+    for (const { key, tag, def: ad, value: raw } of slots) {
+      const t = byId.get(`${e.id}_att_${key}`);
       if (!t) continue;
-      const raw =
-        e.attributes && Object.prototype.hasOwnProperty.call(e.attributes, ad.tag) ? e.attributes[ad.tag] : ad.defaultValue ?? '';
       const ov =
-        e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, ad.tag)
-          ? e.attributeOverrides[ad.tag]
+        e.attributeOverrides && Object.prototype.hasOwnProperty.call(e.attributeOverrides, key)
+          ? e.attributeOverrides[key]
           : undefined;
       const st = this.styleDef(t.styleName);
       attribs.push({
         sty: this.styOf(t),
-        tag: encodeText((ad.tag || 'TAG').replace(/\s+/g, '_')),
+        tag: encodeText((tag || 'TAG').replace(/\s+/g, '_')),
         flags: (ov?.invisible ?? ad.invisible) ? 1 : 0,
         t: {
           p: t.position,

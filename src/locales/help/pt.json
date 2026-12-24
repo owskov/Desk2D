@@ -894,13 +894,15 @@
         "laser",
         "plasma",
         "compensado",
-        "planilha"
+        "planilha",
+        "só chapas"
       ],
       "steps": [
         "Abra Saída -> Aninhamento 2D (ou digite NEST / NESTING na Linha de comando).",
         "Use geometria do desenho atual ou importe vários arquivos de peças .dxf, .dwg, .svg ou .f2d de uma vez em lote diretamente no Estúdio de Aninhamento.",
         "Edite quantidades, rotações permitidas, trava de sentido da fibra, prioridade e dimensões/margens da chapa na tabela de peças estilo Excel.",
-        "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Apply to Drawing (Aplicar ao desenho)."
+        "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Apply to Drawing (Aplicar ao desenho).",
+        "Depois de Apply to Drawing (Aplicar ao desenho) os originais ficam onde estão, por isso um arquivo do desenho inteiro cortaria cada peça duas vezes. Para o laser escolha Só chapas: o botão depois de aplicar, Exportar DXF/DWG/SVG (também com os comandos DXFOUT, DWGOUT e SVGOUT), DWG + DXF, Enviar como ZIP, Exportação em lote, WBLOCK, Plotar e Publicar PDF oferecem essa opção. Só chapas fica memorizado para este encaixe; Desenho inteiro vale só para esse arquivo. Dividir peças divide as peças das chapas. Salvar e Salvar como continuam salvando o desenho inteiro."
       ]
     },
     "nesting-remnant": {
@@ -1010,6 +1012,36 @@
         "O ajuste suave de arcos tangentes substitui splines pesadas e microssegmentos densos por arcos circulares verdadeiros (erro de corda <= 0,03 mm), garantindo corte a laser G02/G03 rápido e sem marcas de queima tanto em DXF R12 quanto em SVG.",
         "Caminhos suavizados (curvas reajustadas como arcos) costumam tocar quase todos os caminhos, por isso essa categoria começa oculta em Mostrar alterações — a menos que a suavização seja a única alteração na geometria daquele arquivo. Clique no marcador dela para ver quais curvas foram reajustadas.",
         "O selo mostra ✓ Pronto para laser apenas quando nada precisa de revisão (avisos de importação ou limpeza); caso contrário, exibe ⚠ Pronto para laser — verificar avisos, correspondendo ao status Verificar na lista de arquivos."
+      ]
+    },
+    "academy-mode": {
+      "title": "Modo Academy — o vídeo curto do comando que você inicia (ACADEMY)",
+      "summary": "Uma ajuda de aprendizagem em prévia: enquanto estiver ativada, cada comando que você inicia pela faixa de opções ou pela linha de comando mostra o vídeo curto dele em uma coluna estreita ao lado do desenho, por exemplo o vídeo de LINE ao iniciar LINE.",
+      "keywords": [
+        "academy",
+        "modo academy",
+        "aprender",
+        "aprendizagem",
+        "curso",
+        "treinamento",
+        "vídeo",
+        "video",
+        "tutorial",
+        "guia",
+        "youtube"
+      ],
+      "steps": [
+        "Ative Configurações → Mostrar recursos de prévia / experimentais, marque Modo Academy logo abaixo e clique em Salvar. Você também pode clicar em Vista → Academy, ou digitar ACADEMY, para ativá-lo e desativá-lo.",
+        "Inicie um comando como de costume, por um botão da faixa de opções ou digitando-o (por exemplo L para LINE). O comando funciona normalmente; uma coluna estreita ao lado do desenho (nunca por cima dele) mostra a capa e o título do vídeo curto.",
+        "Clique na capa para assistir ao vídeo. Ele abre no YouTube em uma janela separada do navegador; se o navegador não permitir, abre em uma nova aba como antes. Nada é carregado do YouTube antes do seu clique.",
+        "Escolha na parte inferior da coluna como ela é exibida. Abrir sozinho (padrão): ela espera como uma faixa estreita na borda, abre sozinha quando você inicia um comando com vídeo e recolhe de novo para um comando sem vídeo. Ela nunca abre sob o ponteiro do mouse nem enquanto você segura um botão do mouse; espera até você afastar o mouse. Sempre: ela fica aberta. Manual: ela continua uma faixa até você clicar nela.",
+        "Arraste a borda esquerda da coluna aberta para alargá-la ou estreitá-la, ou use − e + na parte inferior. Pelo teclado, vá até a borda com Tab e use ← e →. O desenho fica onde está, e a largura é lembrada.",
+        "Clique em › para recolher a coluna à faixa estreita; clique na faixa para expandi-la. Esc primeiro cancela um comando em execução ou limpa a seleção; o Esc seguinte no desenho recolhe a coluna aberta (com Sempre ela fica aberta). ✕, ou Esc dentro da coluna, fecha-a e desativa o modo Academy, de modo que Vista → Academy não parece mais pressionado; clique em Vista → Academy para abri-la de novo.",
+        "Comandos sem um vídeo curto próprio mostram um aviso neutro em vez de um vídeo. Desative o modo Academy de novo com Vista → Academy ou em Configurações."
+      ],
+      "tips": [
+        "O painel nunca toma o teclado: Esc no desenho cancela primeiro o comando em execução, e os objetos que você selecionou antes continuam selecionados.",
+        "Os vídeos são os mesmos da Ajuda F1 em Vídeos, então uma busca lá também encontra cada vídeo de comando."
       ]
     },
     "dxf-laser-cleanup": {

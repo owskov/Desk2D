@@ -871,13 +871,15 @@
         "laser",
         "plazma",
         "sklejka",
-        "arkusz kalkulacyjny"
+        "arkusz kalkulacyjny",
+        "tylko arkusze"
       ],
       "steps": [
         "Otwórz Wyjście -> Nesting 2D (lub wpisz NEST / NESTING w Wierszu poleceń).",
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela.",
-        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku)."
+        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
+        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek."
       ]
     },
     "nesting-remnant": {
@@ -981,6 +983,36 @@
         "Dopasowanie gładkich stycznych łuków zastępuje ciężkie splajny i gęste mikrosegmenty prawdziwymi łukami kołowymi (błąd cięciwy <= 0,03 mm), zapewniając szybkie cięcie laserowe G02/G03 bez przypaleń zarówno w DXF R12, jak i SVG.",
         "Wygładzone ścieżki (krzywe dopasowane jako łuki) dotyczą zwykle prawie każdej ścieżki, więc ta kategoria jest domyślnie ukryta w Pokaż zmiany — chyba że wygładzenie jest jedyną zmianą geometrii tego pliku. Kliknij jej etykietę, aby zobaczyć dopasowane krzywe.",
         "Plakietka pokazuje ✓ Gotowe na laser tylko wtedy, gdy nic nie wymaga sprawdzenia (brak ostrzeżeń importu i czyszczenia); w przeciwnym razie wyświetla ⚠ Gotowe na laser — sprawdź ostrzeżenia, zgodnie ze statusem Sprawdź na liście plików."
+      ]
+    },
+    "academy-mode": {
+      "title": "Tryb Academy — krótki film do uruchamianego polecenia (ACADEMY)",
+      "summary": "Pomoc w nauce w wersji podglądowej: gdy jest włączona, każde polecenie uruchomione ze wstążki lub z wiersza poleceń pokazuje swój krótki film w wąskiej kolumnie obok rysunku, na przykład film o LINE po uruchomieniu LINE.",
+      "keywords": [
+        "academy",
+        "tryb academy",
+        "nauka",
+        "uczyć się",
+        "kurs",
+        "szkolenie",
+        "film",
+        "wideo",
+        "poradnik",
+        "samouczek",
+        "youtube"
+      ],
+      "steps": [
+        "Włącz Ustawienia → Pokaż funkcje podglądu / eksperymentalne, zaznacz poniżej Tryb Academy i kliknij Zapisz. Możesz go też włączać i wyłączać przez Widok → Academy lub wpisując ACADEMY.",
+        "Uruchom polecenie jak zwykle, przyciskiem na wstążce lub wpisując je (na przykład L dla LINE). Polecenie działa normalnie; wąska kolumna obok rysunku (nigdy na nim) pokazuje miniaturę i tytuł jego krótkiego filmu.",
+        "Kliknij miniaturę, aby obejrzeć film. Otwiera się w serwisie YouTube w osobnym oknie przeglądarki; jeśli przeglądarka na to nie pozwala, otwiera się jak dotąd w nowej karcie. Nic nie jest pobierane z YouTube przed kliknięciem.",
+        "Na dole kolumny wybierz, jak ma się pokazywać. Wysuwaj samoczynnie (domyślnie): czeka jako wąski pasek przy krawędzi, wysuwa się sama po uruchomieniu polecenia z filmem i zwija się z powrotem przy poleceniu bez filmu. Nigdy nie otwiera się pod wskaźnikiem myszy ani gdy przytrzymujesz przycisk myszy; czeka, aż odsuniesz mysz. Zawsze: pozostaje otwarta. Ręcznie: pozostaje paskiem, dopóki go nie klikniesz.",
+        "Przeciągnij lewą krawędź otwartej kolumny, aby ją poszerzyć lub zwęzić, albo użyj − i + na dole. Z klawiatury: przejdź klawiszem Tab do krawędzi i użyj ← oraz →. Rysunek zostaje na miejscu, a szerokość jest zapamiętywana.",
+        "Kliknij ›, aby zwinąć kolumnę do wąskiego paska; kliknij pasek, aby ją rozwinąć. Esc najpierw anuluje działające polecenie lub czyści zaznaczenie; kolejne Esc na rysunku zwija otwartą kolumnę (przy opcji Zawsze pozostaje otwarta). ✕ lub Esc wewnątrz kolumny zamyka ją i wyłącza tryb Academy, więc Widok → Academy nie wygląda już na wciśnięty; kliknij Widok → Academy, aby ją ponownie otworzyć.",
+        "Polecenia bez własnego krótkiego filmu pokazują neutralną informację zamiast filmu. Wyłącz tryb Academy ponownie przez Widok → Academy lub w Ustawieniach."
+      ],
+      "tips": [
+        "Panel nigdy nie przejmuje klawiatury: Esc na rysunku najpierw anuluje działające polecenie, a obiekty zaznaczone wcześniej pozostają zaznaczone.",
+        "Filmy są te same co w Pomocy F1 w zakładce Filmy, więc wyszukiwanie tam też znajduje każdy film o poleceniu."
       ]
     },
     "dxf-laser-cleanup": {

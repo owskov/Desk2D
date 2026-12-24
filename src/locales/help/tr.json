@@ -866,13 +866,15 @@
         "lazer",
         "plazma",
         "kontrplak",
-        "elektronik tablo"
+        "elektronik tablo",
+        "yalnızca levhalar"
       ],
       "steps": [
         "Çıktı -> 2B yerleştirme öğesini açın (veya Komut satırına NEST / NESTING yazın).",
         "Geçerli çizimdeki geometriyi kullanın veya birden çok .dxf, .dwg, .svg ya da .f2d parça dosyasını doğrudan Yerleştirme stüdyosu içinde tek seferde içe aktarın.",
         "Excel tarzı parça tablosunda adetleri, izin verilen döndürmeleri, lif kilidini, önceliği ve levha boyutlarını/kenar boşluklarını düzenleyin.",
-        "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın."
+        "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın.",
+        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder."
       ]
     },
     "nesting-remnant": {
@@ -980,6 +982,36 @@
         "Düzgün teğet yay uydurma, ağır spline eğrilerini ve yoğun mikro parçaları gerçek dairesel yaylarla (<= 0.03 mm kiriş hatası) değiştirir; böylece hem DXF R12 hem SVG'de hızlı, yanık izi bırakmayan G02/G03 lazer kesimi sağlanır.",
         "Yumuşatılmış yollar (yay olarak yeniden uydurulan eğriler) genellikle neredeyse her yola dokunur; bu nedenle bu kategori, yumuşatma o dosyanın geometrisindeki tek değişiklik olmadığı sürece Değişiklikleri göster'de gizli başlar. Hangi eğrilerin yeniden uydurulduğunu görmek için etiketine tıklayın.",
         "Rozet, yalnızca kontrol gerektiren hiçbir şey olmadığında (içe aktarma veya temizleme uyarıları) ✓ Lazere hazır gösterir; aksi halde dosya listesindeki Kontrol durumuyla eşleşecek şekilde ⚠ Lazere hazır — uyarıları kontrol edin yazar."
+      ]
+    },
+    "academy-mode": {
+      "title": "Academy modu — başlattığınız komutun kısa videosu (ACADEMY)",
+      "summary": "Önizlemedeki bir öğrenme yardımı: açıkken, şeritten veya komut satırından başlattığınız her komut kısa videosunu çizimin yanındaki dar bir sütunda gösterir; örneğin LINE başlattığınızda LINE videosu.",
+      "keywords": [
+        "academy",
+        "academy modu",
+        "öğren",
+        "öğrenme",
+        "kurs",
+        "eğitim",
+        "video",
+        "film",
+        "rehber",
+        "öğretici",
+        "youtube"
+      ],
+      "steps": [
+        "Ayarlar → Önizleme / Deneysel özellikleri göster seçeneğini açın, altındaki Academy modu kutusunu işaretleyin ve Kaydet'e tıklayın. Görünüm → Academy'ye tıklayarak veya ACADEMY yazarak da açıp kapatabilirsiniz.",
+        "Bir komutu her zamanki gibi şeritteki bir düğmeyle veya yazarak başlatın (örneğin LINE için L). Komut normal çalışır; çizimin yanındaki dar bir sütun (asla üstünde değil) kısa videosunun kapak görselini ve başlığını gösterir.",
+        "Videoyu izlemek için kapak görseline tıklayın. Video YouTube'da ayrı bir tarayıcı penceresinde açılır; tarayıcınız buna izin vermezse eskisi gibi yeni bir sekmede açılır. Siz tıklamadan önce YouTube'dan hiçbir şey yüklenmez.",
+        "Sütunun nasıl görüneceğini altından seçin. Kendiliğinden aç (standart): kenarda dar bir şerit olarak bekler, videosu olan bir komut başlattığınızda kendiliğinden açılır ve videosu olmayan bir komutta yeniden daralır. Fare işaretçisinin altında veya bir fare düğmesini basılı tutarken asla açılmaz; fareyi uzaklaştırmanızı bekler. Her zaman: açık kalır. Elle: siz tıklayana kadar şerit olarak kalır.",
+        "Açık sütunu genişletmek veya daraltmak için sol kenarını sürükleyin ya da alttaki − ve + düğmelerini kullanın. Klavyeyle Tab ile kenara gidin ve ← ile → tuşlarını kullanın. Çizim olduğu yerde kalır ve genişlik hatırlanır.",
+        "Sütunu dar şeride daraltmak için › simgesine tıklayın; açmak için şeride tıklayın. Esc önce çalışan bir komutu iptal eder veya seçimi temizler; çizimdeki sonraki Esc açık sütunu daraltır (Her zaman seçiliyken açık kalır). ✕ veya sütunun içinde Esc onu kapatır ve Academy modunu kapatır; böylece Görünüm → Academy artık basılı görünmez. Yeniden açmak için Görünüm → Academy'ye tıklayın.",
+        "Kendi kısa videosu olmayan komutlar video yerine nötr bir not gösterir. Academy modunu Görünüm → Academy ile veya Ayarlar'dan yeniden kapatın."
+      ],
+      "tips": [
+        "Panel klavyeyi asla almaz: çizimde Esc önce çalışan komutu iptal eder ve önceden seçtiğiniz nesneler seçili kalır.",
+        "Videolar F1 Yardım'daki Videolar bölümündekilerle aynıdır; bu yüzden orada yapılan bir arama her komut videosunu da bulur."
       ]
     },
     "dxf-laser-cleanup": {
