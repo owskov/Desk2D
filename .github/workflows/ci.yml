@@ -121,8 +121,9 @@ jobs:
           npm --prefix website run build
           npm --prefix website run test:audit
 
+      # Also on a manual run, so a beta candidate branch gets the same checks as main before it is tagged.
       - name: Check UI workflows in Edge before tagging a release (Windows)
-        if: runner.os == 'Windows' && github.ref == 'refs/heads/main'
+        if: runner.os == 'Windows' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         shell: pwsh
         run: |
           node test-lab/scripts/build-profiles.mjs --profiles v1-test,v2-test
@@ -139,11 +140,20 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\desktop\Launch-Desk2D-App.ps1 -Web -SmokeTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # A mirror download stalled here for 40 minutes (24/12). Fetch the packages with a time limit and
+      # retry, then install from the local cache, so an interrupted attempt never leaves dpkg half done.
       - name: Install Linux Tauri WebKitGTK dependencies (Linux)
         if: runner.os == 'Linux'
+        timeout-minutes: 20
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+          PKGS="libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev"
+          for attempt in 1 2 3; do
+            sudo timeout 300 apt-get -o Acquire::Retries=3 update &&
+              sudo timeout 300 apt-get -o Acquire::Retries=3 install -y --download-only $PKGS && break
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::apt download attempt $attempt failed or took over 5 minutes; retrying"
+          done
+          sudo apt-get install -y --no-download $PKGS
 
       - name: Setup Rust stable toolchain (Windows & Linux)
         uses: dtolnay/rust-toolchain@stable
