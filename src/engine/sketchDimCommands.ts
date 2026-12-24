@@ -362,6 +362,8 @@ function applyValue(state: ActiveCommandState, raw: string, doc: CadDocument, as
       trial.status === 'driven'
         ? paramMsg('sdDrivenApplied', { msg: trial.message ?? paramMsg('sdAddedDriven') })
         : paramMsg('sdApplied', { what: appliedName(target), v: shown }),
+      // Keeping the corners together changed edges the user did not dimension: say so (Ctrl+Z undoes it).
+      ...(trial.status === 'driving' && trial.message ? [trial.message] : []),
     ],
   };
 }

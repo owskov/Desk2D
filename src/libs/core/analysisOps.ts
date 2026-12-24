@@ -1,8 +1,9 @@
 import { generateRevCloudVertices, intersectPrimitives, polygonArea, type Point2D } from '@geom/index';
-import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type Layer, type TableEntity } from './types';
+import { createDefaultLayers, type BlockDefinition, type CadDocument, type CadEntity, type EntityType, type InsertEntity, type Layer, type TableEntity } from './types';
 import { createId, detectEnclosedLoops, entityBBox, entityToPrimitives, getEntityMetrics, insertAttributeSlots, translateEntity } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { getLayerMap, isEntityVisible } from './colors';
+import { countBlocksWithNested } from './blockTally';
 
 export interface DwgCompareMovedPair { from: CadEntity; to: CadEntity; dx: number; dy: number }
 export interface DwgCompareResult {
@@ -683,7 +684,21 @@ export function compareDrawings(docA: CadDocument, docB: CadDocument, tol = 1e-6
   };
 }
 export function importCompareEntities(targetDoc: CadDocument, entitiesToImport: readonly CadEntity[]): CadDocument { return {...targetDoc, entities:[...targetDoc.entities,...entitiesToImport.map(e=>({...structuredClone(e),id:createId()}))]}; }
-export interface CountItem { key: string; kind: 'block' | 'entityType'; count: number; entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string }
+export interface CountItem {
+  key: string; kind: 'block' | 'entityType';
+  /** All copies: for a block the ones in the drawing plus the ones inside other blocks. */
+  count: number;
+  /** The objects placed in the drawing (or the selection). */
+  entityIds: string[]; warning?: string; /** Plain-language name, e.g. "Line" or "Block STOL". */ label?: string;
+  /** Block copies placed in the drawing (or the selection). */
+  looseCount?: number;
+  /** Block copies inside other blocks (all levels). */
+  nestedCount?: number;
+  /** Objects in the drawing that hold the nested copies: a click selects them with the loose copies. */
+  hostIds?: string[];
+  /** Names of those blocks. */
+  hostNames?: string[];
+}
 /** Inserts of the same block stacked on the exact same spot: `keepId` stays, `extraIds` are the copies on top. */
 export interface CountDuplicateGroup { blockName: string; position: Point2D; keepId: string; extraIds: string[] }
 const FRIENDLY_TYPE_NAMES: Record<string, string> = {
@@ -697,7 +712,7 @@ export function friendlyEntityTypeName(type: string): string {
   return FRIENDLY_TYPE_NAMES[type] ?? (type ? type.charAt(0).toUpperCase() + type.slice(1) : 'Object');
 }
 export interface CountOptions { /** Count only these objects (noun-first selection). */ ids?: ReadonlySet<string> }
-export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[] } {
+export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): { items: CountItem[]; totalObjects: number; warnings: string[]; duplicates: CountDuplicateGroup[]; /** Blocks that contain themselves through other blocks. */ rings: string[] } {
   const map = new Map<string,CountItem>(), warnings: string[] = [];
   const visibleEnts = doc.entities.filter((e) => (!opts.ids || opts.ids.has(e.id)) && isEntityVisible(e, doc));
   const stacks = new Map<string, CadEntity[]>();
@@ -732,11 +747,33 @@ export function countDrawingObjects(doc: CadDocument, opts: CountOptions = {}): 
     if (item) item.warning = item.warning?.includes('stacked copies') ? item.warning : [item.warning, 'stacked copies'].filter(Boolean).join(', ');
     warnings.push(`${list.length} × block ${first.blockName} lie exactly on top of each other at (${fmtNum(first.position.x)}, ${fmtNum(first.position.y)}) — probably an accidental copy.`);
   }
-  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates};
+  // Blocks inside other blocks (count-blokke-i-blokke-01): the shared count, also used by the parts list.
+  const nested = countBlocksWithNested(doc, visibleEnts.filter((e): e is InsertEntity => e.type === 'insert'));
+  for (const r of nested.rows.values()) {
+    const mapKey = 'block:' + r.name;
+    let item = map.get(mapKey);
+    if (!item) { item = { key: r.name, kind: 'block', count: 0, entityIds: [], label: `Block ${r.name}` }; map.set(mapKey, item); }
+    item.count = r.loose + r.nested;
+    item.looseCount = r.loose;
+    item.nestedCount = r.nested;
+    item.hostIds = r.hostIds;
+    item.hostNames = r.hostNames;
+  }
+  for (const name of nested.rings) warnings.push(`Block ${name} contains itself through other blocks. Each copy is counted once; the loop is not followed.`);
+  return {items:[...map.values()],totalObjects:visibleEnts.length,warnings,duplicates,rings:nested.rings};
 }
 function fmtNum(v: number): string { return Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '?'; }
 function table(doc: CadDocument, position: Point2D, cells: string[][]): TableEntity { const cols=cells[0]?.length ?? 0, h=doc.settings.textHeight || 1; return {id:createId(),type:'table',layer:doc.currentLayer,color:'BYLAYER',linetype:'BYLAYER',lineweight:-1,ltscale:1,position:{...position},rows:cells.length,cols,colWidths:Array(cols).fill(h*10),rowHeights:Array(cells.length).fill(h*2),cells,textHeight:h}; }
-export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity { return table(doc,position,[['Item','Kind','Qty'],...countDrawingObjects(doc, opts).items.map(i=>[i.kind==='block'?i.key:(i.label ?? friendlyEntityTypeName(i.key)),i.kind==='block'?'Block':'Object',String(i.count)])]); }
+export function createCountTableEntity(doc: CadDocument, position: Point2D, opts: CountOptions = {}): TableEntity {
+  const items = countDrawingObjects(doc, opts).items;
+  // With blocks inside other blocks the table shows where the copies are, as the dialog does.
+  const split = items.some((i) => (i.nestedCount ?? 0) > 0);
+  const head = split ? ['Item', 'Kind', 'Qty', 'In the drawing', 'Inside other blocks'] : ['Item', 'Kind', 'Qty'];
+  return table(doc, position, [head, ...items.map((i) => {
+    const cells = [i.kind === 'block' ? i.key : (i.label ?? friendlyEntityTypeName(i.key)), i.kind === 'block' ? 'Block' : 'Object', String(i.count)];
+    return split ? [...cells, String(i.looseCount ?? i.count), String(i.nestedCount ?? 0)] : cells;
+  })]);
+}
 export interface DataExtractionRow { id:string; type:string; layer:string; color:string; length:number; area:number; blockName:string; text:string; x:number; y:number; attributes:string }
 const columns: (keyof DataExtractionRow)[]=['id','type','layer','color','length','area','blockName','text','x','y','attributes'];
 export function extractDrawingData(doc: CadDocument, filterTypes?: EntityType[]): DataExtractionRow[] { return doc.entities.filter(e=>!filterTypes || filterTypes.includes(e.type)).map(e=>{ const m=getEntityMetrics(e,doc), b=entityBBox(e,doc), p='position' in e ? e.position : 'center' in e ? e.center : 'p1' in e ? e.p1 : {x:b.minX,y:b.minY}; return {id:e.id,type:e.type,layer:e.layer,color:e.color,length:m.length ?? m.perimeter ?? 0,area:m.area ?? 0,blockName:e.type==='insert'?e.blockName:'',text:'text' in e?e.text:'',x:p.x,y:p.y,attributes:e.type==='insert'?JSON.stringify(e.attributes ?? {}):''}; }); }

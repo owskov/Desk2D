@@ -2364,7 +2364,7 @@ function splitSolveByComponent(
     const part = solveConstraintsSafe(sub, {
       ...options,
       scopeEntityIds: new Set(group),
-      minimalChange: { entityIds: anchorIdsByRoot.get(root) ?? [], points: anchorPtsByRoot.get(root) ?? [] },
+      minimalChange: { entityIds: anchorIdsByRoot.get(root) ?? [], points: anchorPtsByRoot.get(root) ?? [], freeLengths: options.minimalChange?.freeLengths, keepDirections: options.minimalChange?.keepDirections },
       skipAssociativeSync: true,
     });
     const failed = part.rolledBack || !Number.isFinite(part.maxError) || (part.totalCount > 0 && !part.converged && part.maxError > 0.5);

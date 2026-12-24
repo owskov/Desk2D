@@ -127,7 +127,6 @@ import {
   getBlockEditorFieldWarning,
   extractDroppedFiles,
   FileAssociationStatusResponse,
-  findAndReplaceText,
   formatDrawingFileName,
   freezeNonDefaultTableHandles,
   getOrCreateInstanceId,
@@ -262,6 +261,10 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
+  nothingToPrintLine,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import {
   ACADEMY_PANEL_WIDTH_STORAGE_KEY,
@@ -1736,6 +1739,7 @@ export const App: React.FC = () => {
     p2?: Point2D;
     onlyIfClipped?: boolean;
     onFrame?: (camera: CameraState) => void;
+    sheetMm?: boolean;
   } | null>(null);
   const [activePaneZoom, setActivePaneZoom] = useState<number>(0.54);
   // Isolated per-window instance ID computed STRICTLY ONCE on mount (never runs on re-renders!).
@@ -3475,7 +3479,7 @@ export const App: React.FC = () => {
   const handleZoomWindow = useCallback((
     p1: Point2D,
     p2: Point2D,
-    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void },
+    options?: { onlyIfClipped?: boolean; onFrame?: (camera: CameraState) => void; sheetMm?: boolean },
   ) => {
     setZoomSignal((prev) => ({ id: (prev?.id ?? 0) + 1, kind: 'window', p1, p2, ...options }));
   }, []);
@@ -4536,6 +4540,8 @@ export const App: React.FC = () => {
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
+  const nothingToPrintNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
@@ -5003,10 +5009,11 @@ export const App: React.FC = () => {
    * Export from the Ribbon, File menu, Plot, WBLOCK of the whole drawing and the typed DXFOUT/DWGOUT/SVGOUT. When the
    * drawing holds both the nested originals and their packed copies, ask: Sheets only (recommended) writes a separate
    * file of the packed parts; the drawing is unchanged. `run` returns false when nothing was written, or the file name.
-   * `cmd` names a typed command: without a question it still warns as before.
+   * `cmd` names a typed command: without a question it still warns as before. `preset` is the answer the user already
+   * gave in a dialog that shows the choice itself (Plot PDF): then nothing is asked.
    */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string, preset?: 'sheets' | 'whole') => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
@@ -5014,8 +5021,10 @@ export const App: React.FC = () => {
         await run();
         return;
       }
-      const choice = await chooseNestExport(tab.tabId, info);
+      const choice = preset ?? (await chooseNestExport(tab.tabId, info));
       if (choice === 'cancel') return;
+      // An answer given in the dialog counts like one given to the question (Batch then keeps Sheets only as well).
+      if (preset === 'sheets') nestExportAnswers.current.set(tab.tabId, { key: info.key, choice: preset });
       // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
       if (!live || live.doc.entities !== tab.doc.entities || live.beditSession) {
@@ -5049,6 +5058,14 @@ export const App: React.FC = () => {
     (layout: LayoutConfig, overrideDoc?: CadDocument) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
+      // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
+      if (sheetPrintsNothing(targetDoc, layout)) {
+        const notice = nothingToPrintText(uiLang);
+        nothingToPrintNotice.current = notice;
+        setFileNotice(notice);
+        appendLogs([nothingToPrintLine('PLOT')]);
+        return false;
+      }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
         pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
@@ -5074,7 +5091,8 @@ export const App: React.FC = () => {
   );
   // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
   const handleExportPdfWithNestChoice = useCallback(
-    (layout: LayoutConfig) => void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets)),
+    (layout: LayoutConfig, nestChoice?: 'sheets' | 'whole') =>
+      void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets), undefined, nestChoice),
     [exportWithNestChoice, handleExportPdf],
   );
 
@@ -5719,7 +5737,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
-      fileNotice !== nestSheetsNotice.current?.notice) {
+      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -7154,6 +7172,20 @@ export const App: React.FC = () => {
     'BEDIT: Afslut blokredigeringen med BSAVE eller BCLOSE, før du skifter til et layout.',
     uiLang,
   );
+  /** The Model/layout tabs and Find & Replace (a match on another sheet) switch space the same way. */
+  const switchSpace = (space: string) => {
+    if (currentTab.beditSession && space !== 'model') {
+      appendLogs([finishBlockBeforeLayout]);
+      return;
+    }
+    if (activeCommand?.name === 'MVIEW') {
+      appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
+    }
+    clearAllCommands();
+    // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
+    if (space !== doc.activeSpace) setSelectedIds(new Set());
+    commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+  };
   // A Preview command typed (or repeated) in the Command Line while Preview is off: explain it, and let one click turn
   // Preview on and then start the command. History and notice stay in English and are translated when shown.
   const showPreviewGateNotice = useCallback(
@@ -7393,6 +7425,8 @@ export const App: React.FC = () => {
         'COMPARE', 'DWGCOMPARE', 'DATAEXTRACTION', 'DX', ...SHEET_PAPER_SPACE_SAFE_COMMANDS, ...(ENABLE_AI || LOCAL_CHAT ? ['AICHAT'] : []), ...(ENABLE_MCP ? ['AICONNECT', 'AISCRIPT'] : []),
         // Block fields only change block definitions / attribute values (title blocks usually sit on a layout).
         'ATTDEF', 'ATTEDIT', 'ATTSYNC',
+        // Find & Replace searches Model and every layout, and never changes a locked layer.
+        'FIND',
         // WBLOCK only reads: on a layout it saves the selected (title) block, or lets you click one on the sheet.
         'WBLOCK',
         // Opening the Script Console is safe; the LISP/.scr engines guard Paper Space per command when they run,
@@ -8352,6 +8386,20 @@ export const App: React.FC = () => {
           appendLogs([paramMsg('sdFailed', { msg }, uiLang)]);
           return tried.conflict ? { message: msg, blockers: tried.removableIds } : msg;
         }
+        if (tried) {
+          // The same solve as placing it, so ends that meet keep meeting (skitsemaal-hjoerne-01). One Undo step.
+          commitDocChange(
+            (d) => {
+              const res = d === doc ? tried : trySketchDimensionValue(d, dimId, expr, uiLang);
+              return res.status === 'failed' ? d : res.doc;
+            },
+            true,
+            { skipConstraintSolve: true },
+          );
+          appendLogs([`CONSTRAINT: ${paramMsg('valueUpdated', { what: constraintKindName(link.kind, uiLang), v: expr }, uiLang)}`, ...(tried.message ? [tried.message] : [])]);
+          setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+          return true;
+        }
         const num = Number(expr);
         const res = handleUpdateConstraint(link.id, {
           expression: expr,
@@ -8381,6 +8429,7 @@ export const App: React.FC = () => {
       const made = sketchDimensionConstraint(trial.doc, dimId);
       appendLogs([
         paramMsg('sdMadeDriving', { what: made ? constraintKindName(made.kind, uiLang) : '', v: expr }, uiLang),
+        ...(trial.message ? [trial.message] : []),
       ]);
       return true;
     },
@@ -9831,10 +9880,12 @@ export const App: React.FC = () => {
       const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
       // QuickCalc keeps its entries while closed, so one Esc in any of its fields closes it, as its ✕ promises.
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
+      // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
+      const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -9921,7 +9972,7 @@ export const App: React.FC = () => {
           cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
-        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
+        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock || inFindDock)) {
           e.preventDefault();
           closeToolPanel();
           return;
@@ -11529,8 +11580,11 @@ export const App: React.FC = () => {
               setActiveCommand(st);
               appendLogs([st.prompt]);
             }}
+            onSwitchSpace={switchSpace}
+            blockEditor={Boolean(currentTab.beditSession)}
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
+              if (action === 'layers') openLayersPanel();
               if (action === 'dxf') handleExportDxf();
               if (action === 'plot') {
                 closeToolPanel();
@@ -11785,6 +11839,13 @@ export const App: React.FC = () => {
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
                     )}
+                    {fileNotice === nothingToPrintNotice.current && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
+                        onClick={() => {
+                          setFileNotice(null);
+                          openLayersPanel();
+                        }}>{openLayersLabel(uiLang)}</button>
+                    )}
                     {fileNotice === pasteOpenNoticeRef.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"
                         onClick={() => {
@@ -11855,19 +11916,7 @@ export const App: React.FC = () => {
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}
-        onSwitchSpace={(space) => {
-          if (currentTab.beditSession && space !== 'model') {
-            appendLogs([finishBlockBeforeLayout]);
-            return;
-          }
-          if (activeCommand?.name === 'MVIEW') {
-            appendLogs(['MVIEW: Placement ended on tab selection. Existing viewports are unchanged.']);
-          }
-          clearAllCommands();
-          // A selection belongs to one space (a layout title block is not in Model Space and vice versa).
-          if (space !== doc.activeSpace) setSelectedIds(new Set());
-          commitDocChange((d) => ({ ...d, activeSpace: space }), false);
-        }}
+        onSwitchSpace={switchSpace}
         onOpenUnits={() => openModal('units', 'drawingUnits')}
         uiLang={uiLang}
         onToggleLanguage={handleToggleLanguage}
@@ -12567,23 +12616,6 @@ export const App: React.FC = () => {
             returnTo: { dialog: 'table', draftKey: 'TABLE' },
           });
         }}
-        onFindReplace={(query, replacement, caseSensitive) => {
-          if (doc.activeTraceId) {
-            appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to run Find & Replace.']);
-            return;
-          }
-          const { doc: nextDoc, matchCount } = findAndReplaceText(doc, query, replacement, caseSensitive);
-          if (matchCount > 0) {
-            commitDocChange(() => nextDoc, true, {
-              onOutcome: (applied, rejected) => {
-                if (applied && !rejected) recordUsageWorkflowDone('find');
-              },
-            });
-            appendLogs([`FIND: Replaced ${matchCount} ${matchCount === 1 ? 'occurrence' : 'occurrences'} of "${query}" with "${replacement}".`]);
-          } else {
-            appendLogs([`FIND: No matches found for "${query}".`]);
-          }
-        }}
         onSaveView={(name) => {
           const nv: NamedView = {
             id: createId(),
@@ -13005,6 +13037,14 @@ export const App: React.FC = () => {
         tabs={batchTabs}
         uiLang={uiLang}
         onClose={() => setDialog(null)}
+        onOpenLayers={(tabId) => {
+          const idx = tabsRef.current.findIndex((t) => t.tabId === tabId);
+          if (idx >= 0) {
+            activeTabIdRef.current = tabId;
+            setActiveTabIdx(idx);
+          }
+          openLayersPanel();
+        }}
         onExport={handleBatchExport}
       />
       <CloseAllConfirmDialog
