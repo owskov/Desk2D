@@ -492,7 +492,7 @@ export const CommandBar: React.FC<CommandBarProps> = ({
     }
     // ROOMTAG click prompt: a typed room name may hold spaces; an empty Space still finishes like Enter.
     const isTextStep =
-      isCommandTextStep(activeCommand ?? null) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
+      isCommandTextStep(activeCommand ?? null, text) || (activeCommand?.name === 'ROOMTAG' && text.trim().length > 0);
     if (e.key === 'Enter' || (e.key === ' ' && !isLispExpr && !isTextStep)) {
       if (e.key === ' ' && isTextStep) return;
       e.preventDefault();

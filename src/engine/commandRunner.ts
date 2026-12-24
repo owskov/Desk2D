@@ -943,9 +943,14 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
   return Array.from(ids);
 }
 
-/** True while a command expects free text, where a space is part of the text and never acts as Enter. */
-export function isCommandTextStep(state: ActiveCommandState | null): boolean {
+/**
+ * True while a command expects free text, where a space is part of the text and never acts as Enter.
+ * `typed` is what the command line holds so far: once a field value is being typed after NAME= (ATTDEF's next
+ * field, "NR=Rum 101"), the value is free text too. A name alone, or an empty line, keeps Space = Enter.
+ */
+export function isCommandTextStep(state: ActiveCommandState | null, typed = ''): boolean {
   if (!state) return false;
+  if (state.blockXref?.kind === 'attdef' && state.mode === 'NEXT_TAG' && typed.includes('=')) return true;
   if (state.name === 'TEXT' && state.step === 1) return true;
   if (state.name === 'GOTOURL' || state.mode === 'TEXT') return true;
   // Room names may hold spaces ("Living Room"): the NAME prompt is always free text.

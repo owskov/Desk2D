@@ -8583,6 +8583,10 @@ body {
   border-color: var(--amber);
   color: var(--amber);
 }
+/* The reason takes the full width; Open Layers sits on its own line below, never squeezed (User Test R3 N9). */
+.file-action-notice.nothing-to-print { flex-wrap: wrap; justify-content: flex-start; }
+.file-action-notice.nothing-to-print > div { flex: 1 1 100%; min-width: 0; }
+.file-action-notice.nothing-to-print > button { flex: none; white-space: nowrap; }
 .file-action-summary {
   margin: 0 0 8px;
   font-size: 12.5px;
@@ -11948,7 +11952,8 @@ div.ribbon-smart-wide {
 
 /* The chip names every item and the sheet warning offers its fixes: wrap rather than squeeze. */
 .plot-precheck-chip:has(.plot-precheck-items),
-.plot-precheck-chip.plot-sheet-fit {
+.plot-precheck-chip.plot-sheet-fit,
+.plot-precheck-chip.plot-nothing-to-print {
   flex-wrap: wrap;
 }
 
@@ -11960,7 +11965,8 @@ div.ribbon-smart-wide {
   min-width: 0;
 }
 
-.plot-precheck-chip.plot-sheet-fit > span:first-child {
+.plot-precheck-chip.plot-sheet-fit > span:first-child,
+.plot-precheck-chip.plot-nothing-to-print > span:first-child {
   flex: 1 1 100%;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -12930,4 +12936,63 @@ div.ribbon-smart-wide {
 @media (max-width: 760px) {
   .fbox-body { grid-template-columns: 1fr; }
   .fbox-preview { height: 220px; }
+}
+
+/* ATTEDIT with several copies selected: the dialog stands beside the drawing, so the copy it marks stays visible. */
+.modal-backdrop:has(.attr-copy-nav) {
+  background: transparent;
+  backdrop-filter: none;
+}
+.attr-copy-nav {
+  border: 1px solid var(--border-bright);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 2px 0 8px;
+}
+.attr-copy-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.modal-body .attr-copy-scope label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-main);
+}
+.attr-copy-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.attr-copy-step select {
+  flex: 1;
+  min-width: 0;
+}
+.attr-copy-step .mini-btn {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+@media (min-width: 760px) {
+  .cad-app:has(.attr-copy-nav) {
+    --attr-copy-width: 420px;
+  }
+  .modal-backdrop:has(.attr-copy-nav) {
+    justify-content: flex-end;
+    padding-right: 10px;
+  }
+  .modal-card:has(.attr-copy-nav) {
+    width: var(--attr-copy-width);
+  }
+  .cad-app:has(.attr-copy-nav) .cad-workspace > :not(.cad-viewport) {
+    visibility: hidden;
+  }
+  .cad-app:has(.attr-copy-nav) .cad-workspace > .cad-viewport {
+    position: absolute;
+    inset: 0 calc(var(--attr-copy-width) + 20px) 0 0;
+  }
 }

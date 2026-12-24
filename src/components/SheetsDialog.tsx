@@ -9,6 +9,10 @@ import {
   PAPER_SIZES_MM,
   type PaperSizeName,
   type PaperViewport,
+  nothingToPrintLine,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import {
   arrangeViewports,
@@ -357,6 +361,14 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   // Desk2D's title block: the same per-sheet choice as Plot and Page setup (saved with the drawing).
   const titleBlockOn = (l: LayoutConfig) => (modelOnly && modelTitleBlock !== null ? modelTitleBlock : l.showTitleBlock !== false);
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
+  // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
+  // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
+  const publishSheetsOnly = nestInfo.ask && nestSheetsOnly;
+  const publishPrintsNothing = useMemo(() => {
+    const d = publishSheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
+    const chosen = d.layouts.filter((l) => publishIds.has(l.id));
+    return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
+  }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
   const ownTitleSheets = selectedSheets.filter((l) => sheetHasOwnTitleArea(publishDoc, l));
   const setPublishTitleBlock = (on: boolean) => {
@@ -374,6 +386,10 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const publish = () => {
     const ids = selectedSheetIds;
     if (ids.length === 0) return;
+    if (publishPrintsNothing) {
+      onLog([nothingToPrintLine('PUBLISH')]);
+      return;
+    }
     const sheetsOnly = nestInfo.ask && nestSheetsOnly;
     // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
     const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
@@ -881,6 +897,16 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               </span>
             )}
             <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />
+            {publishPrintsNothing && (
+              <p className="prop-hint" role="alert" data-testid="sheets-publish-nothing" style={{ color: 'var(--amber)', margin: 0 }}>
+                {'⚠ ' + nothingToPrintText(uiLang)}{' '}
+                {onRunCommand && (
+                  <button type="button" className="mini-btn accent" data-testid="sheets-publish-open-layers" onClick={() => { onClose(); onRunCommand('LAYER'); }}>
+                    {openLayersLabel(uiLang)}
+                  </button>
+                )}
+              </p>
+            )}
             {publishResult && <p className="prop-hint" role="status" style={{ color: 'var(--green)', margin: 0 }}>{publishResult}</p>}
             {onRunCommand && (
               <p className="prop-hint" style={{ margin: 0 }}>
@@ -897,7 +923,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
         {section === 'publish' && (
           <PdfExportButton
             source={sourceDoc} lang={uiLang} data-testid="sheets-publish-btn"
-            disabled={selectedSheetIds.length === 0} onExport={publish}
+            disabled={selectedSheetIds.length === 0 || publishPrintsNothing} onExport={publish}
           >
             {trFmt(selectedSheetIds.length === 1 ? 'Publish {v0} sheet to PDF' : 'Publish {v0} sheets to PDF', { v0: selectedSheetIds.length }, uiLang)}
           </PdfExportButton>

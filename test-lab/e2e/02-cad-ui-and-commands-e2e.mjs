@@ -876,7 +876,7 @@ export async function runSuite02({ tier = 1, releaseCandidate = false } = {}) {
       // so `PROPERTIES` and `LAYER` genuinely transition UI panels open and emit real paint/layout signals!
       await startBlankDrawing(page);
       await page.keyboard.press('Control+1');
-      const closeLayersBtn = page.locator('[data-testid="layer-manager"] button[title="Close Layers"]');
+      const closeLayersBtn = page.locator('[data-testid="layer-manager"] button[aria-label="Close Layers"]');
       if ((await closeLayersBtn.count()) > 0) {
         await closeLayersBtn.click();
       }

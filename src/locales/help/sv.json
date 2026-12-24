@@ -737,8 +737,8 @@
       ],
       "steps": [
         "Verktyg › DWG-jämförelse: öppna båda revisionerna och klicka på Jämför; dialogen gissar utifrån filnamnen vilken ritning som är äldre (ändra vid behov). Röd = borttagen, grön = tillagd, blå = flyttad, räknat från den äldre till den nyare ritningen. Resultatkortet ligger kvar bredvid ritningen med filter, Exportera CSV och ”Kopiera tillagda objekt” (hoppar över dubbletter och nolllängdslinjer).",
-        "Verktyg › Räkna: räknar hela ritningen eller din markering, varnar för block staplade ovanpå varandra (”Markera de extra kopiorna” och tryck sedan Delete) och placerar en räknetabell där du klickar.",
-        "Verktyg › Stycklista (BOM): en rad per block med Antal och en kolumn per attribut (t.ex. artikelnummer). Välj rader, blocktyper och kolumner, ladda sedan ned CSV (använd ”;” för svensk/europeisk Excel) eller placera tabellen på ritytan med spökförhandsvisning och objektfångst.",
+        "Verktyg › Räkna: räknar hela ritningen eller din markering, varnar för block staplade ovanpå varandra (”Markera de extra kopiorna” och tryck sedan Delete) och placerar en räknetabell där du klickar. Block inuti andra block räknas också: en rad visar t.ex. ”PALL 4 (1 i ritningen, 3 i andra block)”, och Markera väljer de lösa kopiorna och blocken som innehåller resten.",
+        "Verktyg › Stycklista (BOM): en rad per block med Antal och en kolumn per attribut (t.ex. artikelnummer). Välj rader, blocktyper och kolumner, ladda sedan ned CSV (använd ”;” för svensk/europeisk Excel) eller placera tabellen på ritytan med spökförhandsvisning och objektfångst. ”Räkna block inuti andra block” är på som standard: ett block som innehåller andra (t.ex. en köksö) har en egen rad, och varje block i det räknas en gång på sin egen rad, så inget räknas två gånger. Stäng av det för att bara visa blocken som ligger direkt i ritningen. Räkna, stycklistan, dess tabell och CSV-filen ger samma siffror. Objekt på dolda eller frusna lager räknas inte, inte heller inuti block, om du inte kryssar i ”Inkludera objekt på dolda lager”.",
         "Verktyg › Kontroll före export → Rensa och förbered förhandsgranskar reparationer, överlappande linjer och valfri sammanfogning på samma lager (0,001 mm). Verkställ en gång, ångra med Ctrl+Z. Granska kvarstående avvikelser före DXF-export. Kontrollen listar ritningsfel, nolllängdsobjekt, höjdvärden (Z), lösa linjeändar, överlappande måttsättningar och staplade kopior — varje punkt har ”Markera och zooma” samt en åtgärd. Granska & åtgärda frågar alltid innan något raderas (Ctrl+Z ångrar). Öppnad från PDF-dialogen nämner kontrollen punkten som ska ses över och erbjuder ‹ Tillbaka till PDF-dialogen med dina val kvar.",
         "Visa › Granskningsspår: ett rött kommentarslager ovanpå ritningen; själva ritningen ändras aldrig. Verktyg › Dela för granskning sparar en fristående HTML-sida åt din kund; deras sparade .json tas tillbaka med Importera markeringar som ett nytt (inaktivt) granskningslager."
       ]
@@ -1645,6 +1645,28 @@
         "stopp",
         "rensa",
         "cancel"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (i en sidopanel)",
+      "action": "Stäng den panelen (QuickCalc, Lager, Egenskaper); ett kommando som körs fortsätter",
+      "context": "Paneler",
+      "keywords": [
+        "stäng",
+        "panel",
+        "escape",
+        "quickcalc",
+        "lager",
+        "egenskaper"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Visa / dölj Egenskaper",
+      "context": "Paneler",
+      "keywords": [
+        "egenskaper",
+        "panel",
+        "properties"
       ]
     },
     "Enter / Space": {
