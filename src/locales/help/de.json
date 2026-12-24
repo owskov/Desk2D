@@ -893,7 +893,7 @@
         "Verwenden Sie Geometrie aus der aktuellen Zeichnung oder importieren Sie mehrere .dxf-, .dwg-, .svg- oder .f2d-Teiledateien in einem Stapel direkt im Verschachtelungs-Studio.",
         "Bearbeiten Sie Stückzahlen, zulässige Drehungen, Faserrichtungssperre, Priorität sowie Tafelmaße und Ränder in der Excel-ähnlichen Teileliste.",
         "Starten Sie die Echtform-Verschachtelung im Hintergrund (Innenbohrungen bleiben fest mit ihrem Bauteil verbunden) und exportieren Sie anschließend jede Tafel per „Blatt-DXF exportieren“ oder klicken Sie auf „Apply to Drawing“ (Auf Zeichnung anwenden).",
-        "Nach „Apply to Drawing“ (Auf Zeichnung anwenden) bleiben die Originale liegen, eine Datei der ganzen Zeichnung würde also jedes Teil zweimal schneiden. Wählen Sie für den Laser „Nur Platten“: Die Schaltfläche nach dem Anwenden, Export DXF/DWG/SVG, DWG + DXF, Stapelexport, WBLOCK und Plot (PDF) bieten es an. Speichern und Speichern unter behalten weiterhin die ganze Zeichnung."
+        "Nach „Apply to Drawing“ (Auf Zeichnung anwenden) bleiben die Originale liegen, eine Datei der ganzen Zeichnung würde also jedes Teil zweimal schneiden. Wählen Sie für den Laser „Nur Platten“: Die Schaltfläche nach dem Anwenden, DXF/DWG/SVG exportieren (auch als Befehle DXFOUT, DWGOUT und SVGOUT), DWG + DXF, Als ZIP senden, Stapelexport, WBLOCK, Plotten und PDF veröffentlichen bieten es an. „Nur Platten“ wird für dieses Nesting gemerkt; „Gesamte Zeichnung“ gilt nur für diese eine Datei. Teile trennen trennt die Teile auf den Platten. Speichern und Speichern unter behalten weiterhin die ganze Zeichnung."
       ]
     },
     "nesting-remnant": {

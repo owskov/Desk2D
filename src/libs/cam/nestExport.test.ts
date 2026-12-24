@@ -13,7 +13,6 @@ import {
   nestAppliedNotice,
   nestExportQuestionText,
   nestExportWarning,
-  nestRememberedWholeNotice,
   nestSheetsOnlyDoc,
 } from './nestExport';
 
@@ -211,7 +210,6 @@ describe('NEST export: the sheets only, never every part twice', () => {
       expect(nestExportQuestionText(frames, lang).message, lang).not.toBe(nestExportQuestionText(frames, 'en').message);
       expect(nestAppliedNotice(lang, false), lang).not.toBe(nestAppliedNotice('en', false));
       expect(nestAppliedNotice(lang), lang).not.toBe(nestAppliedNotice('en'));
-      expect(nestRememberedWholeNotice(lang), lang).not.toBe(nestRememberedWholeNotice('en'));
     }
   });
 });

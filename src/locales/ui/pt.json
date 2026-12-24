@@ -5785,7 +5785,6 @@
   "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "O desenho contém as peças originais e as suas cópias encaixadas nas chapas. Com um ficheiro do desenho completo, o laser corta cada peça duas vezes.",
   "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Só chapas guarda as peças encaixadas ({count}) sem os originais nem as molduras das chapas. O seu desenho não é alterado.",
   "Sheets only (recommended)": "Só chapas (recomendado)",
-  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Aviso: o ficheiro contém as peças originais e as suas cópias encaixadas, por isso um laser corta cada peça duas vezes. Para obter só as chapas, clique em Exportar no friso e escolha Só chapas.",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "O desenho completo foi guardado, com os originais e as suas cópias encaixadas. Para o laser, exporte só as chapas.",
   "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Encaixe concluído. Os originais continuam no desenho. Para o laser, exporte só as chapas.",
   "Export sheets only (DXF)": "Exportar só chapas (DXF)",
@@ -5795,6 +5794,17 @@
   "Cut the sheets only": "Cortar só as chapas",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Além das peças encaixadas, o desenho contém as molduras e as etiquetas das chapas. Com um ficheiro do desenho completo, o laser também as corta.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Encaixe concluído. Para o laser, exporte só as chapas, sem molduras nem etiquetas.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "O desenho completo foi exportado, como escolheu antes para este encaixe. Para o laser, exporte só as chapas.",
-  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Depois do aninhamento 2D: as molduras das chapas, as etiquetas e as cópias encaixadas de peças que ainda estão no desenho são omitidas, por isso cada peça é guardada uma só vez."
+  "After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.": "Depois do aninhamento 2D: as peças das chapas são divididas, tantas quantas encomendou. Os originais, as molduras das chapas e as etiquetas são omitidos, por isso cada peça é cortada uma só vez.",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Aviso: o ficheiro contém as peças originais e as respetivas cópias encaixadas, por isso um laser corta cada peça duas vezes. Para o laser, exporte novamente e escolha Só chapas.",
+  "PDF (Merged)": "PDF (combinado)",
+  "PDF (Separate ZIP)": "PDF (ZIP separado)",
+  "A selected drawing closed. Select your drawings again.": "Um desenho selecionado foi fechado. Selecione os desenhos novamente.",
+  "Export stopped. Check the selected drawings and try again.": "A exportação parou. Verifique os desenhos selecionados e tente novamente.",
+  "Use current selection": "Usar a seleção atual",
+  "1 page → {file}": "1 página → {file}",
+  "{count} pages → {file}": "{count} páginas → {file}",
+  "1 file → {file}": "1 ficheiro → {file}",
+  "{count} files → {file}": "{count} ficheiros → {file}",
+  "{cmd}: Exported {count} drawing(s) to {file} ({bytes} bytes).": "{cmd}: exportados {count} desenho(s) para {file} ({bytes} bytes).",
+  "{cmd}: Exported {count} sheet(s) to {file} ({bytes} bytes).": "{cmd}: exportadas {count} folha(s) para {file} ({bytes} bytes)."
 }

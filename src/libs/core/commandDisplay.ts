@@ -592,6 +592,12 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   const undo = undoRedoHistoryLine(line, lang);
   if (undo) return undo;
   if (lang === 'da') return danishHistoryLine(line);
+  // Batch Export / All to PDF result line in every UI language (nest-eksport-rest User Test R1 B7). Danish keeps its own.
+  const batch = /^(BATCHEXPORT|EXPORTALLPDF): Exported (\d+) (drawing|sheet)\(s\) to (".+") \((\d+) bytes\)\.$/.exec(line);
+  if (batch) {
+    return trFmt(batch[3] === 'sheet' ? '{cmd}: Exported {count} sheet(s) to {file} ({bytes} bytes).' : '{cmd}: Exported {count} drawing(s) to {file} ({bytes} bytes).',
+      { cmd: batch[1], count: batch[2], file: batch[4], bytes: batch[5] }, lang);
+  }
   // #252: the "Opened" line after a drawing opens. Bracketed import details (version, blocks) are not translated yet.
   const opened = /^Opened (".+") \((\d+) entit(?:y|ies), (\d+) layers?\)(.*)\.$/s.exec(line);
   if (opened) {

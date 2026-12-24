@@ -5822,7 +5822,6 @@
   "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Tegningen indeholder både de oprindelige dele og deres pakkede kopier på pladerne. En fil med hele tegningen får laseren til at skære hver del to gange.",
   "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Kun plader gemmer de pakkede dele ({count}) uden originalerne og pladerammerne. Din tegning ændres ikke.",
   "Sheets only (recommended)": "Kun plader (anbefalet)",
-  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Advarsel: Filen indeholder både de oprindelige dele og deres pakkede kopier, så en laser skærer hver del to gange. Vil du kun have pladerne, så klik på Eksportér på båndet, og vælg Kun plader.",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Hele tegningen er gemt med originalerne og deres pakkede kopier. Eksportér kun pladerne til laseren.",
   "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting er færdig. Originalerne ligger stadig i tegningen. Eksportér kun pladerne til laseren.",
   "Export sheets only (DXF)": "Eksportér kun plader (DXF)",
@@ -5832,6 +5831,17 @@
   "Cut the sheets only": "Skær kun pladerne",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Ud over de pakkede dele indeholder tegningen pladerammerne og etiketterne. En fil med hele tegningen får laseren til også at skære dem.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting er færdig. Eksportér kun pladerne til laseren, uden pladerammer og etiketter.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hele tegningen er eksporteret, som du valgte tidligere for denne nesting. Eksportér kun pladerne til laseren.",
-  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Efter 2D Nesting: Pladerammer, etiketter og pakkede kopier af dele, der stadig ligger i tegningen, er udeladt, så hver del gemmes én gang."
+  "After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.": "Efter 2D Nesting: Delene på pladerne deles, lige så mange som du har bestilt. Originalerne, pladerammer og etiketter er udeladt, så hver del skæres én gang.",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Advarsel: Filen indeholder både de oprindelige dele og deres pakkede kopier, så en laser skærer hver del to gange. Til laseren skal du eksportere igen og vælge Kun plader.",
+  "PDF (Merged)": "PDF (Samlet)",
+  "PDF (Separate ZIP)": "PDF (Separat ZIP)",
+  "A selected drawing closed. Select your drawings again.": "En valgt tegning er lukket. Vælg tegningerne igen.",
+  "Export stopped. Check the selected drawings and try again.": "Eksporten blev stoppet. Kontrollér de valgte tegninger og prøv igen.",
+  "Use current selection": "Brug det viste valg",
+  "1 page → {file}": "1 side → {file}",
+  "{count} pages → {file}": "{count} sider → {file}",
+  "1 file → {file}": "1 fil → {file}",
+  "{count} files → {file}": "{count} filer → {file}",
+  "{cmd}: Exported {count} drawing(s) to {file} ({bytes} bytes).": "{cmd}: Eksporterede {count} tegning(er) til {file} ({bytes} byte).",
+  "{cmd}: Exported {count} sheet(s) to {file} ({bytes} bytes).": "{cmd}: Eksporterede {count} ark til {file} ({bytes} byte)."
 }

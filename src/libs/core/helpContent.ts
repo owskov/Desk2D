@@ -603,7 +603,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Use geometry from the current drawing or import multiple .dxf, .dwg, .svg, or .f2d part files in one batch directly inside Nesting Studio.',
       'Edit quantities, allowed rotations, grain lock, priority, and sheet dimensions/margins in the Excel-style parts table.',
       'Run background true-shape nesting (internal bolt holes stay locked to their parent part), then Export Sheet DXF per sheet or click Apply to Drawing.',
-      'After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG, DWG + DXF, Batch Export, WBLOCK and Plot (PDF) offer it. Save and Save As still keep the whole drawing.',
+      'After Apply to Drawing the originals stay where they are, so a file of the whole drawing would cut every part twice. For the laser choose Sheets only: the button after Apply, Export DXF/DWG/SVG (also typed as DXFOUT, DWGOUT and SVGOUT), DWG + DXF, Send as ZIP, Batch Export, WBLOCK, Plot and Publish PDF offer it. Sheets only is kept for this nest; Whole drawing applies to that one file only. Split Parts splits the parts on the sheets. Save and Save As still keep the whole drawing.',
     ],
     relatedCommands: ['NEST', 'DXFOUT', 'OVERKILL', 'JOIN', 'BOUNDARY'],
   },

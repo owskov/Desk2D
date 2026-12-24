@@ -923,7 +923,7 @@
         "Utilisez la géométrie du dessin actif ou importez plusieurs fichiers de pièces .dxf, .dwg, .svg ou .f2d en un seul lot directement dans le Studio d'imbrication.",
         "Modifiez les quantités, rotations autorisées, verrouillage du sens du fil, priorités et dimensions/marges de feuille dans le tableau de pièces de type Excel.",
         "Lancez l'imbrication à forme réelle en arrière-plan (les perçages internes restent solidaires de leur pièce parente), puis cliquez sur Exporter la feuille en DXF par feuille ou sur Apply to Drawing (Appliquer au dessin).",
-        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG, DWG + DXF, Export par lot, WBLOCK et Tracer (PDF) le proposent. Enregistrer et Enregistrer sous conservent toujours le dessin entier."
+        "Après Apply to Drawing (Appliquer au dessin), les originaux restent en place : un fichier du dessin entier ferait donc découper chaque pièce deux fois. Pour le laser, choisissez Tôles uniquement : le bouton après l’application, Exporter DXF/DWG/SVG (aussi avec les commandes DXFOUT, DWGOUT et SVGOUT), DWG + DXF, Envoyer en ZIP, Export par lot, WBLOCK, Tracer et Publier PDF le proposent. Tôles uniquement est retenu pour cette imbrication ; Tout le dessin ne vaut que pour ce fichier. Séparer les pièces sépare les pièces des tôles. Enregistrer et Enregistrer sous conservent toujours le dessin entier."
       ]
     },
     "nesting-remnant": {

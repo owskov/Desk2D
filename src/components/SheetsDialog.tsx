@@ -28,6 +28,8 @@ import { exportMultiLayoutPdf, summarizePdfExportSimplifications } from '@export
 import { notePdfExportOutcome } from '@core/resultFeedback';
 import { DecimalInput } from './DecimalInput';
 import { PdfExportButton } from './PdfExportButton';
+import { NestExportChoice } from './NestExportChoice';
+import { inspectNestExport, nestExportWarning, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
 
 /**
@@ -232,6 +234,9 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
   const [publishResult, setPublishResult] = useState<string | null>(null);
+  // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
+  const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
+  const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
   // Arrange outcome shown in the dialog itself (the command log is hidden behind the modal).
   const [arrangeMsg, setArrangeMsg] = useState<string | null>(null);
   useEffect(() => setArrangeMsg(null), [selId, section]);
@@ -343,12 +348,15 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const publish = () => {
     const ids = selectedSheetIds;
     if (ids.length === 0) return;
+    const sheetsOnly = nestInfo.ask && nestSheetsOnly;
+    // Sheets only: the viewports show the packed parts only (no originals, sheet frames or labels).
+    const plotDoc = sheetsOnly ? nestSheetsOnlyDoc(publishDoc, '') : publishDoc;
     // Same title rule as Sheet Set: never print the "UNTITLED DRAWING" placeholder in the title block.
     const titledDoc: CadDocument = {
-      ...publishDoc,
-      layouts: publishDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name) })),
+      ...plotDoc,
+      layouts: plotDoc.layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, publishDoc.name) })),
     };
-    const fileName = `${sanitizeFileBase(publishName)}.pdf`;
+    const fileName = `${sanitizeFileBase(publishName)}${sheetsOnly ? '_sheets' : ''}.pdf`;
     try {
       // Same PDF engine as Sheet Set → identical result incl. toggleable PDF layers (OCG).
       const bytes = exportMultiLayoutPdf(titledDoc, ids, { includeLayers: publishLayers, title: drawingBaseName(publishDoc.name) });
@@ -362,6 +370,8 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
       onLog([
         `PUBLISH: Exported ${ids.length}-sheet Vector PDF "${fileName}"${publishLayers ? ' with PDF layers (OCG)' : ''}.`,
         ...(notices.length > 0 ? [`PDF export notice: ${notices.join('; ')}.`] : []),
+        ...(sheetsOnly ? [nestSheetsExportedLog(fileName, nestInfo, uiLang)] : []),
+        ...(nestInfo.doubled && !sheetsOnly ? [`PUBLISH: ${nestExportWarning(uiLang)}`] : []),
       ]);
     } catch (err) {
       const m = err instanceof Error ? err.message : String(err);
@@ -824,6 +834,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               <input type="checkbox" checked={publishLayers} onChange={(e) => setPublishLayers(e.target.checked)} />
               {t('PDF layers — CAD layers can be switched on/off in the PDF reader', 'PDF-lag — CAD-lag kan slås til/fra i PDF-læseren')}
             </label>
+            <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />
             {publishResult && <p className="prop-hint" role="status" style={{ color: 'var(--green)', margin: 0 }}>{publishResult}</p>}
             {onRunCommand && (
               <p className="prop-hint" style={{ margin: 0 }}>

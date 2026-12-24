@@ -5785,7 +5785,6 @@
   "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Il disegno contiene i pezzi originali e le loro copie disposte sulle lamiere. Con un file dell’intero disegno il laser taglia ogni pezzo due volte.",
   "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Solo lamiere salva i pezzi disposti ({count}) senza gli originali e le cornici delle lamiere. Il disegno non viene modificato.",
   "Sheets only (recommended)": "Solo lamiere (consigliato)",
-  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Avviso: il file contiene i pezzi originali e le loro copie disposte, quindi un laser taglia ogni pezzo due volte. Per avere solo le lamiere, fai clic su Esporta nella barra multifunzione e scegli Solo lamiere.",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "L’intero disegno è stato salvato, con gli originali e le loro copie disposte. Per il laser, esporta solo le lamiere.",
   "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting completato. Gli originali sono ancora nel disegno. Per il laser, esporta solo le lamiere.",
   "Export sheets only (DXF)": "Esporta solo lamiere (DXF)",
@@ -5795,6 +5794,17 @@
   "Cut the sheets only": "Taglia solo le lamiere",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oltre ai pezzi disposti, il disegno contiene le cornici e le etichette delle lamiere. Con un file dell’intero disegno il laser taglia anche quelle.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting completato. Per il laser, esporta solo le lamiere, senza cornici ed etichette.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "È stato esportato l’intero disegno, come hai scelto prima per questo nesting. Per il laser, esporta solo le lamiere.",
-  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Dopo il nesting 2D: le cornici delle lamiere, le etichette e le copie disposte dei pezzi ancora nel disegno vengono omesse, così ogni pezzo viene salvato una sola volta."
+  "After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.": "Dopo il nesting 2D: vengono divisi i pezzi sulle lamiere, tanti quanti ordinati. Gli originali, le cornici delle lamiere e le etichette vengono omessi, così ogni pezzo viene tagliato una sola volta.",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Avviso: il file contiene i pezzi originali e le loro copie disposte, quindi un laser taglia ogni pezzo due volte. Per il laser, esporta di nuovo e scegli Solo lamiere.",
+  "PDF (Merged)": "PDF (unito)",
+  "PDF (Separate ZIP)": "PDF (ZIP separati)",
+  "A selected drawing closed. Select your drawings again.": "Un disegno selezionato è stato chiuso. Seleziona di nuovo i disegni.",
+  "Export stopped. Check the selected drawings and try again.": "Esportazione interrotta. Controlla i disegni selezionati e riprova.",
+  "Use current selection": "Usa la selezione attuale",
+  "1 page → {file}": "1 pagina → {file}",
+  "{count} pages → {file}": "{count} pagine → {file}",
+  "1 file → {file}": "1 file → {file}",
+  "{count} files → {file}": "{count} file → {file}",
+  "{cmd}: Exported {count} drawing(s) to {file} ({bytes} bytes).": "{cmd}: esportati {count} disegni in {file} ({bytes} byte).",
+  "{cmd}: Exported {count} sheet(s) to {file} ({bytes} bytes).": "{cmd}: esportati {count} fogli in {file} ({bytes} byte)."
 }

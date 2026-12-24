@@ -106,7 +106,7 @@ export function nestExportQuestionText(info: NestExportInfo, lang: AppLanguage) 
 /** Command line, scripts and CLI never stop on a question: they keep writing the whole drawing and say this. */
 export function nestExportWarning(lang: AppLanguage): string {
   return trUi(
-    'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.',
+    'Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.',
     lang,
   );
 }
@@ -124,11 +124,6 @@ export function nestAppliedNotice(lang: AppLanguage, doubled = true): string {
   return doubled
     ? trUi('Nesting done. The originals are still in the drawing. For the laser, export the sheets only.', lang)
     : trUi('Nesting done. For the laser, export the sheets only, without the sheet frames and labels.', lang);
-}
-
-/** An export that used the answer "Whole drawing" given earlier for this nest: never silent. */
-export function nestRememberedWholeNotice(lang: AppLanguage): string {
-  return trUi('Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.', lang);
 }
 
 export function nestExportSheetsLabel(lang: AppLanguage): string {
@@ -181,27 +176,24 @@ export async function resolveNestBatchSources<T extends { doc: CadDocument }>(
 }
 
 /**
- * Split Parts on the whole drawing after NEST: leave out the sheet frames and labels, and the packed copies whose
- * original is still in the drawing, so every part becomes one file and is cut once. Without a nest the scope is the
- * whole drawing as before (undefined). A selection is the user's own choice and is never changed.
+ * Split Parts on the whole drawing after NEST: split the parts on the sheets, as many as were ordered, and leave out
+ * the originals they were packed from and the sheet frames and labels, so every ordered part is cut once (User Test
+ * R1 B5). Other drawing content stays in. Without a nest the scope is the whole drawing as before (undefined). A
+ * selection is the user's own choice and is never changed.
  */
 export function nestSplitPartsScope(doc: Pick<CadDocument, 'entities'>): string[] | undefined {
   if (!doc.entities.some((e) => e.nestCopy)) return undefined;
-  const ids = new Set(doc.entities.map((e) => e.id));
+  const packedFrom = new Set<string>();
+  for (const e of doc.entities) if (e.nestCopy?.role === 'part') for (const id of e.nestCopy.sourceIds ?? []) packedFrom.add(id);
   return doc.entities
-    .filter((e) => {
-      const tag = e.nestCopy;
-      if (!tag) return true;
-      if (tag.role === 'sheet') return false;
-      return !(tag.sourceIds ?? []).some((id) => ids.has(id));
-    })
+    .filter((e) => (e.nestCopy ? e.nestCopy.role === 'part' : !packedFrom.has(e.id)))
     .map((e) => e.id);
 }
 
 /** Shown in Split Parts when the whole drawing holds a nest. */
 export function nestSplitPartsNotice(lang: AppLanguage): string {
   return trUi(
-    'After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.',
+    'After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.',
     lang,
   );
 }

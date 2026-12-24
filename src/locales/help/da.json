@@ -881,7 +881,7 @@
         "Brug geometri fra den aktuelle tegning eller importér flere .dxf-, .dwg-, .svg- eller .f2d-emnefiler i én batch direkte i Nesting-studiet.",
         "Redigér antal, tilladte rotationer, låsning af åreretning, prioritet samt plademål og margener i den Excel-lignende emnetabel.",
         "Kør baggrunds-nesting i sand form (indvendige bolthuller holdes låst til deres emne), og brug derefter Eksportér plade-DXF pr. plade eller klik Overfør til tegning.",
-        "Efter Apply to Drawing (Overfør til tegning) bliver originalerne liggende, så en fil med hele tegningen ville skære hver del to gange. Vælg Kun plader til laseren: Knappen efter Overfør, Eksportér DXF/DWG/SVG, DWG + DXF, Batch-eksport, WBLOCK og Plot (PDF) tilbyder det. Gem og Gem som gemmer stadig hele tegningen."
+        "Efter Apply to Drawing (Overfør til tegning) bliver originalerne liggende, så en fil med hele tegningen ville skære hver del to gange. Vælg Kun plader til laseren: Knappen efter Overfør, Eksportér DXF/DWG/SVG (også som kommandoerne DXFOUT, DWGOUT og SVGOUT), DWG + DXF, Send som ZIP, Batch-eksport, WBLOCK, Plot og Publicér PDF tilbyder det. Kun plader huskes for denne nesting; Hele tegningen gælder kun den ene fil. Opdel emner deler delene på pladerne. Gem og Gem som gemmer stadig hele tegningen."
       ]
     },
     "nesting-remnant": {

@@ -839,7 +839,7 @@
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela.",
         "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
-        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksport DXF/DWG/SVG, DWG + DXF, Eksport wsadowy, WBLOCK i Drukuj (PDF). Zapisz i Zapisz jako nadal zapisują cały rysunek."
+        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksportuj DXF/DWG/SVG (także poleceniami DXFOUT, DWGOUT i SVGOUT), DWG + DXF, Wyślij jako ZIP, Eksport wsadowy, WBLOCK, Drukuj (Plot) i Publikuj PDF. Tylko arkusze jest zapamiętywane dla tego nestingu; Cały rysunek dotyczy tylko tego jednego pliku. Podziel części dzieli części z arkuszy. Zapisz i Zapisz jako nadal zapisują cały rysunek."
       ]
     },
     "nesting-remnant": {

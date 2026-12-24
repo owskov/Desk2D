@@ -834,7 +834,7 @@
         "Geçerli çizimdeki geometriyi kullanın veya birden çok .dxf, .dwg, .svg ya da .f2d parça dosyasını doğrudan Yerleştirme stüdyosu içinde tek seferde içe aktarın.",
         "Excel tarzı parça tablosunda adetleri, izin verilen döndürmeleri, lif kilidini, önceliği ve levha boyutlarını/kenar boşluklarını düzenleyin.",
         "Arka planda gerçek şekilli yerleştirmeyi çalıştırın (iç cıvata delikleri ait oldukları parçaya kilitli kalır), ardından her levha için Levha DXF'ini dışa aktar'ı kullanın veya Apply to Drawing (Çizime uygula) düğmesine tıklayın.",
-        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma, DWG + DXF, Toplu dışa aktarma, WBLOCK ve Çizdir (PDF) bunu sunar. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder."
+        "Apply to Drawing (Çizime uygula) sonrasında orijinaller yerinde kalır; bu yüzden çizimin tamamını içeren bir dosya her parçayı iki kez kestirir. Lazer için Yalnızca levhalar seçeneğini seçin: Uygula sonrasındaki düğme, DXF/DWG/SVG dışa aktarma (DXFOUT, DWGOUT ve SVGOUT komutlarıyla da), DWG + DXF, ZIP olarak gönder, Toplu dışa aktarma, WBLOCK, Yazdır ve PDF yayımla bunu sunar. Yalnızca levhalar bu yerleştirme için hatırlanır; Tüm çizim yalnızca o tek dosya için geçerlidir. Parçaları ayır, levhalardaki parçaları ayırır. Kaydet ve Farklı kaydet yine çizimin tamamını kaydeder."
       ]
     },
     "nesting-remnant": {

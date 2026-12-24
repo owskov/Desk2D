@@ -2,8 +2,10 @@
 // copies, or a laser cuts every part twice (nest-eksport-rest-01; Export DXF itself is covered by nesting_2d).
 // Mouse-first on a synthetic drawing (a 100×60 and a 50×40 plate and a Ø30 disc, 2 copies each):
 //   Batch ZIP (DXF) asks like Export DXF and writes "<name>_sheets.dxf"; a drawing without nest is never asked about;
-//   Plot PDF asks (Whole drawing / remembered / Sheets only); WBLOCK of the whole drawing asks and writes
-//   "<name>_sheets.dwg"; Split Parts finds every part once; Save As DXF still saves the whole drawing.
+//   Undo removes the "Nesting done" notice and its button (User Test R1 B6); Plot PDF asks, "Whole drawing" is used for
+//   that file only and the next Plot asks again (R1 B4), "Sheets only" is kept; WBLOCK of the whole drawing asks and
+//   writes "<name>_sheets.dwg"; Split Parts splits the 6 ordered parts on the sheets (R1 B5); typed DXFOUT asks (R1 B1);
+//   Publish PDF (R1 B2) and Send as ZIP (R1 B3) start on Sheets only; Save As DXF still saves the whole drawing.
 // Every written file is read back (ZIP entries and DXF group codes without the Desk2D parser, PDF path operators, the
 // WBLOCK DWG reopened in Desk2D) and the parts are counted.
 
@@ -91,8 +93,8 @@ function countDocParts(doc) {
 
 export default {
   id: 'nesting_2d_export_rest',
-  title: '2D Nesting: Batch ZIP, Plot PDF, WBLOCK and Split Parts never cut a part twice; Save As DXF keeps the whole drawing',
-  commands: ['NEST', 'BATCHEXPORT', 'PLOT', 'WBLOCK', 'SPLITPARTS', 'SAVEAS'],
+  title: '2D Nesting: Batch ZIP, Plot PDF, WBLOCK, Split Parts, DXFOUT, Publish PDF and Send as ZIP never cut a part twice; Save As DXF keeps the whole drawing',
+  commands: ['NEST', 'BATCHEXPORT', 'PLOT', 'WBLOCK', 'SPLITPARTS', 'DXFOUT', 'SVGOUT', 'PUBLISH', 'ETRANSMIT', 'SAVEAS'],
   async run(ctx) {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
     const captureDir = process.env.NEST_EXPORT_SCREENSHOTS;
@@ -194,7 +196,18 @@ export default {
         await page.locator('[data-testid="nest-apply-btn"]').click();
         await modalGone();
         await waitRaf(page);
-        assert((await entityCount()) > 3 + 3 * QTY - 1, 'NEST keeps the 3 originals and adds the copies');
+        const nested = await entityCount();
+        assert(nested > 3 + 3 * QTY - 1, 'NEST keeps the 3 originals and adds the copies');
+        // R1 B6: Undo takes the nest away, so its notice and "Export sheets only" button go too.
+        const nestButton = page.getByTestId('file-notice-nest-sheets');
+        await nestButton.waitFor({ state: 'visible', timeout: 5000 });
+        await page.getByTestId('cli-input').press('Control+z');
+        await waitRaf(page);
+        assert((await entityCount()) === 3, 'one Undo removes the nest');
+        await nestButton.waitFor({ state: 'hidden', timeout: 4000 });
+        await page.getByTestId('cli-input').press('Control+y');
+        await waitRaf(page);
+        assert((await entityCount()) === nested, 'Redo brings the nest back');
         await dismissNotice();
         const [saved] = await Promise.all([
           page.waitForEvent('download', { timeout: 10000 }),
@@ -226,7 +239,7 @@ export default {
       });
 
       let wholeSubpaths;
-      await recordStep('Plot PDF', 'Open .f2d › Ribbon › Output › Plot PDF › Download Vector PDF', 'Whole drawing / remembered (never silent) / Sheets only', async () => {
+      await recordStep('Plot PDF', 'Open .f2d › Ribbon › Output › Plot PDF › Download Vector PDF', 'Whole drawing is for one file; the next Plot asks again; Sheets only is kept', async () => {
         await openF2d(f2dBytes, 'brackets-plot.f2d');
         await (await plotPdf()).click();
         await dialog.waitFor({ state: 'visible', timeout: 4000 });
@@ -235,15 +248,9 @@ export default {
         const [whole] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-secondary').click()]);
         assert(!/_sheets/.test(whole.suggestedFilename()), `whole drawing keeps its name: ${whole.suggestedFilename()}`);
         wholeSubpaths = countPdfSubpaths(await bytesOf(whole));
+        assert(/cuts every part twice/.test(await lastLogs()), 'the log says the whole drawing holds every part twice');
 
-        // The answer is kept for this nest, but a remembered whole drawing is never silent.
-        const [again] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await plotPdf()).click()]);
-        assert(!(await dialog.isVisible()), 'the question does not come again for the same nest');
-        assert(countPdfSubpaths(await bytesOf(again)) === wholeSubpaths, 'remembered: the same whole drawing');
-        await page.getByTestId('file-notice-nest-sheets').waitFor({ state: 'visible', timeout: 5000 });
-        await dismissNotice();
-
-        await openF2d(f2dBytes, 'brackets-plot-sheets.f2d');
+        // R1 B4: "Whole drawing" is not kept, so the next Plot asks again.
         await (await plotPdf()).click();
         await dialog.waitFor({ state: 'visible', timeout: 4000 });
         const [sheets] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-confirm').click()]);
@@ -251,7 +258,13 @@ export default {
         const sheetSubpaths = countPdfSubpaths(await bytesOf(sheets));
         // Same page, same plot settings: the sheets-only PDF lacks exactly the 3 originals.
         assert(wholeSubpaths - sheetSubpaths === 3, `whole ${wholeSubpaths} vs sheets ${sheetSubpaths} outlines: the 3 originals must be gone`);
-        return `Whole drawing ${wholeSubpaths} outlines, remembered without question + notice, Sheets only ${sheetSubpaths} (${sheets.suggestedFilename()})`;
+
+        // "Sheets only" is kept for this nest: no question, the sheets again.
+        const [kept] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await plotPdf()).click()]);
+        assert(!(await dialog.isVisible()), 'Sheets only is kept for the same nest');
+        assert(/_sheets_.*\.pdf$/.test(kept.suggestedFilename()) && countPdfSubpaths(await bytesOf(kept)) === sheetSubpaths, 'kept: the sheets only');
+        await modalGone();
+        return `Whole drawing ${wholeSubpaths} outlines; next Plot asked again; Sheets only ${sheetSubpaths} (${sheets.suggestedFilename()}), then kept without a question`;
       });
 
       let wblockDwg;
@@ -279,7 +292,7 @@ export default {
         return `${wblockDwg.name} reopened with exactly ${QTY} of each part and no sheet frame`;
       });
 
-      await recordStep('Split Parts', 'Open .f2d › Ribbon › Output › Split Parts', 'Every part once: no packed copies, no sheet frame', async () => {
+      await recordStep('Split Parts', 'Open .f2d › Ribbon › Output › Split Parts', 'The ordered parts on the sheets: no originals, no sheet frame', async () => {
         await openF2d(f2dBytes, 'brackets-split.f2d');
         await clickRibbonTab(page, 'Output');
         await clickRibbonTool(page, /^Split Parts$/i);
@@ -287,13 +300,77 @@ export default {
         const pill = page.getByTestId('split-part-count-pill');
         await page.waitForFunction(() => /\d/.test(document.querySelector('[data-testid="split-part-count-pill"]')?.textContent || ''), null, { timeout: 8000 });
         const text = await pill.innerText();
-        assert(/^3 parts?$/.test(text.trim()), `Split Parts after NEST finds each part once: "${text}"`);
+        // R1 B5: the 6 parts on the sheets (2 of each, as ordered), not the 3 originals.
+        assert(new RegExp(`^${3 * QTY} parts$`).test(text.trim()), `Split Parts after NEST splits the ${3 * QTY} ordered parts: "${text}"`);
         const note = page.getByTestId('split-nest-scope');
-        assert(await note.isVisible(), 'Split Parts says why the copies and frames are left out');
+        assert(await note.isVisible(), 'Split Parts says why the originals and frames are left out');
         await shot('split-parts-nest');
         await page.keyboard.press('Escape');
         await modalGone();
         return `Split Parts: "${text.trim()}" with the note "${(await note.innerText().catch(() => '')).slice(0, 60)}…"`;
+      });
+
+      await recordStep('Command line', 'Open .f2d › DXFOUT', 'Typed DXFOUT asks like the Ribbon; Sheets only is kept', async () => {
+        await openF2d(f2dBytes, 'brackets-cli.f2d');
+        await submitCli(page, 'DXFOUT');
+        await dialog.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/cut every part twice/i.test(await dialog.innerText()), 'DXFOUT asks like Export DXF (R1 B1)');
+        const [cut] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-confirm').click()]);
+        assert(/_sheets\.dxf$/.test(cut.suggestedFilename()), `file name: ${cut.suggestedFilename()}`);
+        const counts = countDxfParts((await bytesOf(cut)).toString('utf8'));
+        expectCounts(counts, QTY, 'DXFOUT › Sheets only');
+        onlyParts(counts, 'DXFOUT › Sheets only');
+        const [again] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), submitCli(page, 'SVGOUT')]);
+        assert(!(await dialog.isVisible()), 'SVGOUT keeps the answer of this nest');
+        assert(/_sheets\.svg$/.test(again.suggestedFilename()), `SVGOUT file name: ${again.suggestedFilename()}`);
+        await dismissNotice();
+        return `DXFOUT asked; ${cut.suggestedFilename()} held ${QTY} of each; SVGOUT then wrote ${again.suggestedFilename()} without asking`;
+      });
+
+      await recordStep('Publish PDF', 'Open .f2d › Ribbon › Output › Publish PDF', 'Starts on Sheets only; Whole drawing holds the 3 originals more', async () => {
+        await openF2d(f2dBytes, 'brackets-publish.f2d');
+        const publish = async (choice) => {
+          await clickRibbonTab(page, 'Output');
+          await clickRibbonTool(page, /^Publish PDF$/i);
+          await page.getByTestId('sheets-publish').waitFor({ state: 'visible', timeout: 5000 });
+          await page.getByTestId('publish-nest-choice').waitFor({ state: 'visible', timeout: 4000 });
+          assert(await page.getByTestId('publish-nest-sheets').isChecked(), 'Publish PDF starts on Sheets only (R1 B2)');
+          if (choice === 'whole') await page.getByTestId('publish-nest-whole').check();
+          else await shot('publish-pdf-choice');
+          const [pdf] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('sheets-publish-btn').click()]);
+          await page.keyboard.press('Escape');
+          await modalGone();
+          return pdf;
+        };
+        const sheets = await publish('sheets');
+        assert(/_sheets\.pdf$/.test(sheets.suggestedFilename()), `file name: ${sheets.suggestedFilename()}`);
+        const whole = await publish('whole');
+        assert(!/_sheets/.test(whole.suggestedFilename()), `whole drawing keeps its name: ${whole.suggestedFilename()}`);
+        const a = countPdfSubpaths(await bytesOf(sheets));
+        const b = countPdfSubpaths(await bytesOf(whole));
+        assert(b - a === 3, `Publish: whole ${b} vs sheets ${a} outlines, the 3 originals must be gone`);
+        return `Publish PDF started on Sheets only: ${sheets.suggestedFilename()} ${a} outlines, whole drawing ${b}`;
+      });
+
+      await recordStep('Send as ZIP', 'Open .f2d › Ribbon › Output › Send as ZIP', 'Starts on Sheets only; the DXF in the ZIP holds the ordered parts', async () => {
+        await openF2d(f2dBytes, 'brackets-zip.f2d');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^Send as ZIP$/i);
+        await page.waitForSelector('[data-testid="package-export-dialog"]', { timeout: 4000 });
+        await page.getByTestId('package-nest-choice').waitFor({ state: 'visible', timeout: 4000 });
+        assert(await page.getByTestId('package-nest-sheets').isChecked(), 'Send as ZIP starts on Sheets only (R1 B3)');
+        await shot('send-zip-choice');
+        const [zip] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('package-run').click()]);
+        assert(/_sheets_eTransmit\.zip$/.test(zip.suggestedFilename()), `file name: ${zip.suggestedFilename()}`);
+        const entries = unzipStored(await bytesOf(zip));
+        const dxfName = [...entries.keys()].find((n) => /\.dxf$/i.test(n));
+        assert(dxfName, `a DXF in the ZIP: ${[...entries.keys()].join(', ')}`);
+        const counts = countDxfParts(entries.get(dxfName).toString('utf8'));
+        expectCounts(counts, QTY, 'Send as ZIP › Sheets only');
+        onlyParts(counts, 'Send as ZIP › Sheets only');
+        await page.keyboard.press('Escape');
+        await modalGone();
+        return `${zip.suggestedFilename()}: ${dxfName} held exactly ${QTY} of each part`;
       });
 
       await recordStep('Save As DXF', 'Ctrl+Shift+S › DXF › Save', 'Saving keeps the whole drawing', async () => {

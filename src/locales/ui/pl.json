@@ -5785,7 +5785,6 @@
   "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Rysunek zawiera zarówno oryginalne części, jak i ich rozmieszczone kopie na arkuszach. Z plikiem całego rysunku laser wytnie każdą część dwa razy.",
   "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Tylko arkusze zapisuje rozmieszczone części ({count}) bez oryginałów i ramek arkuszy. Rysunek nie zostanie zmieniony.",
   "Sheets only (recommended)": "Tylko arkusze (zalecane)",
-  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Ostrzeżenie: plik zawiera zarówno oryginalne części, jak i ich rozmieszczone kopie, więc laser wytnie każdą część dwa razy. Aby uzyskać tylko arkusze, kliknij Eksportuj na wstążce i wybierz Tylko arkusze.",
   "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Zapisano cały rysunek z oryginałami i ich rozmieszczonymi kopiami. Do lasera wyeksportuj tylko arkusze.",
   "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nesting zakończony. Oryginały nadal są w rysunku. Do lasera wyeksportuj tylko arkusze.",
   "Export sheets only (DXF)": "Eksportuj tylko arkusze (DXF)",
@@ -5795,6 +5794,17 @@
   "Cut the sheets only": "Wytnij tylko arkusze",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oprócz rozmieszczonych części rysunek zawiera ramki i etykiety arkuszy. Z plikiem całego rysunku laser wytnie także je.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting zakończony. Do lasera wyeksportuj tylko arkusze, bez ramek i etykiet arkuszy.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze.",
-  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Po nestingu 2D: ramki arkuszy, etykiety i rozmieszczone kopie części, które nadal są w rysunku, są pomijane, więc każda część zostaje zapisana tylko raz."
+  "After 2D Nesting: the parts on the sheets are split, as many as you ordered. The originals, sheet frames and labels are left out, so every part is cut once.": "Po nestingu 2D: dzielone są części z arkuszy, tyle, ile zamówiono. Oryginały, ramki arkuszy i etykiety są pomijane, więc każda część zostaje wycięta tylko raz.",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Ostrzeżenie: plik zawiera oryginalne części i ich rozmieszczone kopie, więc laser wytnie każdą część dwa razy. Do lasera wyeksportuj ponownie i wybierz Tylko arkusze.",
+  "PDF (Merged)": "PDF (scalony)",
+  "PDF (Separate ZIP)": "PDF (osobno w ZIP)",
+  "A selected drawing closed. Select your drawings again.": "Wybrany rysunek został zamknięty. Wybierz rysunki ponownie.",
+  "Export stopped. Check the selected drawings and try again.": "Eksport został zatrzymany. Sprawdź wybrane rysunki i spróbuj ponownie.",
+  "Use current selection": "Użyj bieżącego wyboru",
+  "1 page → {file}": "1 strona → {file}",
+  "{count} pages → {file}": "Strony: {count} → {file}",
+  "1 file → {file}": "1 plik → {file}",
+  "{count} files → {file}": "Pliki: {count} → {file}",
+  "{cmd}: Exported {count} drawing(s) to {file} ({bytes} bytes).": "{cmd}: wyeksportowano rysunki ({count}) do {file} ({bytes} B).",
+  "{cmd}: Exported {count} sheet(s) to {file} ({bytes} bytes).": "{cmd}: wyeksportowano arkusze ({count}) do {file} ({bytes} B)."
 }

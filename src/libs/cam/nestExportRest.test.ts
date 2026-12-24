@@ -184,16 +184,18 @@ describe('nest-eksport-rest: every export after NEST can write the sheets only',
     expectOrdered(countDxfParts(new TextDecoder().decode(serializeDrawingForFormat(sheets, 'dxf').bytes)), 'WBLOCK sheets only');
   });
 
-  it('Split Parts on the whole drawing after NEST finds every part once (no copies, no sheet frame); a plain drawing is unchanged', () => {
+  it('Split Parts on the whole drawing after NEST splits the ordered parts on the sheets (no originals, no sheet frame); a plain drawing is unchanged', () => {
     expect(typeof nestExport.nestSplitPartsScope, 'Split Parts has a nest scope').toBe('function');
     const { nested, plain } = nestedDrawing();
     const profile = createDefaultSplitProfile();
     const unscoped = analyzeSplitParts(nested, profile);
-    expect(unscoped.parts.length, 'without the fix the frame and the copies are parts too').not.toBe(3);
-    const scope = nestExport.nestSplitPartsScope(nested);
+    expect(unscoped.parts.length, 'without the fix the frame and the originals are parts too').not.toBe(9);
+    const scope = nestExport.nestSplitPartsScope(nested)!;
     expect(scope).toBeDefined();
     const scoped = analyzeSplitParts(nested, profile, { entityIds: scope });
-    expect(scoped.parts.length).toBe(3);
+    // User Test R1 B5: the 9 parts on the sheets (as ordered), not the 3 originals at quantity 1.
+    expect(scoped.parts.length).toBe(9);
+    expect(nested.entities.filter((e) => scope.includes(e.id)).every((e) => e.nestCopy?.role === 'part')).toBe(true);
     expect(nestExport.nestSplitPartsScope(plain)).toBeUndefined();
 
     // "Replace originals": the packed copies are the parts, only the frame is left out.
@@ -223,6 +225,36 @@ describe('nest-eksport-rest: every export after NEST can write the sheets only',
     const en = nestExport.nestSplitPartsNotice('en');
     for (const lang of SUPPORTED_APP_LANGUAGES) {
       if (lang !== 'en') expect(nestExport.nestSplitPartsNotice(lang), lang).not.toBe(en);
+    }
+  });
+
+  it('User Test R1 B7: Batch Export tabs, footer and result line are translated (not only Danish)', async () => {
+    const { SUPPORTED_APP_LANGUAGES, loadAppLanguage, trUi, trFmt } = await import('@core/i18n');
+    const { commandHistoryLine } = await import('@core/commandDisplay');
+    await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
+    const line = 'BATCHEXPORT: Exported 1 drawing(s) to "batch.zip" (512 bytes).';
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      if (lang === 'en') continue;
+      expect(trUi('PDF (Merged)', lang), lang).not.toBe('PDF (Merged)');
+      expect(trFmt('{count} files → {file}', { count: 3, file: 'a.zip' }, lang), lang).not.toBe('3 files → a.zip');
+      expect(trFmt('{count} pages → {file}', { count: 3, file: 'a.pdf' }, lang), lang).toContain('3');
+      const shown = commandHistoryLine(line, lang);
+      expect(shown, lang).not.toBe(line);
+      expect(shown, lang).toContain('"batch.zip"');
+    }
+  });
+
+  it('F1 Help for 2D Nesting names every protected way in all 13 languages (User Test R1 S5)', async () => {
+    const { SUPPORTED_APP_LANGUAGES, loadHelpLocale } = await import('@core/i18n');
+    const { HELP_ARTICLES } = await import('@core/helpContent');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      const bundle = await loadHelpLocale(lang);
+      const steps = lang === 'en'
+        ? HELP_ARTICLES.find((a) => a.id === '2d-sheet-nesting')?.steps
+        : (bundle?.articles?.['2d-sheet-nesting'] as { steps?: string[] } | undefined)?.steps;
+      const step = (steps ?? []).find((s) => s.includes('WBLOCK'));
+      expect(step, lang).toBeDefined();
+      for (const word of ['DXFOUT', 'DWGOUT', 'SVGOUT', 'ZIP', 'PDF', 'WBLOCK']) expect(step, `${lang} ${word}`).toContain(word);
     }
   });
 });

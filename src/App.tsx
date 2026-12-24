@@ -394,7 +394,6 @@ import {
   nestExportQuestionText,
   nestExportSheetsLabel,
   nestExportWarning,
-  nestRememberedWholeNotice,
   nestSavedWholeNotice,
   nestSheetsExportedLog,
   nestSheetsOnlyDoc,
@@ -4331,7 +4330,8 @@ export const App: React.FC = () => {
     });
   }), [uiLang]);
   // bank-f-054: after NEST the packed copies lie next to their originals, so a cutting file of the whole drawing makes
-  // a laser cut every part twice. Exports with the mouse ask once per tab and NEST run; the answer is kept for that run.
+  // a laser cut every part twice. Exports ask per tab and NEST run. Only "Sheets only" is kept for that run: "Whole
+  // drawing" is used for that one export, so the next file asks again (nest-eksport-rest User Test R1 B4).
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
@@ -4353,7 +4353,7 @@ export const App: React.FC = () => {
       onSecondary: () => resolve('whole'),
       onCancel: () => resolve('cancel'),
     }));
-    if (choice !== 'cancel') nestExportAnswers.current.set(tabId, { key: info.key, choice });
+    if (choice === 'sheets') nestExportAnswers.current.set(tabId, { key: info.key, choice });
     return choice;
   }, [uiLang]);
   /** The command line, scripts and host actions never stop on the question: they write the whole drawing and warn. */
@@ -4781,28 +4781,21 @@ export const App: React.FC = () => {
    * Export with the mouse (Ribbon, File menu). When the drawing holds both the nested originals and their packed
    * copies, ask once: Sheets only (recommended) writes a separate file of the packed parts; the drawing is unchanged.
    */
-  /** A remembered "Whole drawing" is used without asking again, but never silently (User Test R1 B1/B2). */
-  const noteRememberedWhole = useCallback((tabId: string, info: NestExportInfo) => {
-    if (info.doubled) appendLogs([nestExportWarning(uiLang)]);
-    const notice = nestRememberedWholeNotice(uiLang);
-    nestSheetsNotice.current = { notice, tabId };
-    setFileNotice(notice);
-  }, [appendLogs, uiLang]);
-
   /**
-   * Export with the mouse (Ribbon, File menu, Plot, WBLOCK of the whole drawing). When the drawing holds both the
-   * nested originals and their packed copies, ask once: Sheets only (recommended) writes a separate file of the packed
-   * parts; the drawing is unchanged. `run` returns false when nothing was written, or the written file name.
+   * Export from the Ribbon, File menu, Plot, WBLOCK of the whole drawing and the typed DXFOUT/DWGOUT/SVGOUT. When the
+   * drawing holds both the nested originals and their packed copies, ask: Sheets only (recommended) writes a separate
+   * file of the packed parts; the drawing is unchanged. `run` returns false when nothing was written, or the file name.
+   * `cmd` names a typed command: without a question it still warns as before.
    */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string) => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
+        if (cmd && info?.doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
         await run();
         return;
       }
-      const remembered = nestExportAnswers.current.get(tab.tabId);
       const choice = await chooseNestExport(tab.tabId, info);
       if (choice === 'cancel') return;
       // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
@@ -4813,14 +4806,15 @@ export const App: React.FC = () => {
       }
       if (choice === 'whole') {
         await run();
-        if (remembered?.key === info.key) noteRememberedWhole(tab.tabId, info);
+        // The user chose it, so no notice; the log still says what the file holds (User Test R1 B4).
+        if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
       const sheets = nestSheetsOnlyDoc(live.doc);
       const written = await run(sheets);
       if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
-    [currentTab, chooseNestExport, appendLogs, uiLang, noteRememberedWhole],
+    [currentTab, chooseNestExport, appendLogs, uiLang],
   );
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
@@ -5241,15 +5235,12 @@ export const App: React.FC = () => {
       const selected = sources;
       let nestAnswers: NestBatchAnswer<BatchSource>[] = [];
       if (format !== 'f2d-zip') {
-        const rememberedBefore = new Map(selected.map((s) => [s.tabId, nestExportAnswers.current.get(s.tabId)?.key]));
         const resolved = await resolveNestBatchSources(selected, (s, info) =>
           chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined));
         if (!resolved) return true;
         if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
         sources = resolved.sources;
         nestAnswers = resolved.answers;
-        const remembered = nestAnswers.find((a) => a.choice === 'whole' && rememberedBefore.get(a.source.tabId) === a.info.key);
-        if (remembered) noteRememberedWhole(remembered.source.tabId, remembered.info);
       }
       if (format === 'dxf-zip') {
         for (const { doc } of sources) {
@@ -5307,7 +5298,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, restoreHiddenObjectsForTabs, chooseNestExport, noteRememberedWhole],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, restoreHiddenObjectsForTabs, chooseNestExport],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -5390,6 +5381,17 @@ export const App: React.FC = () => {
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
+  // so the button never does nothing (nest-eksport-rest User Test R1 B6).
+  useEffect(() => {
+    const shown = nestSheetsNotice.current;
+    if (!shown || fileNotice !== shown.notice) return;
+    const tab = tabs.find((t) => t.tabId === shown.tabId);
+    if (tab && !hasNestedParts(tab.doc)) {
+      nestSheetsNotice.current = null;
+      setFileNotice(null);
+    }
+  }, [fileNotice, tabs]);
   // The same file opened again (ny-fane-navne-dubletfil-01): the switch notice offers a second copy of this file.
   const duplicateOpenRef = useRef<{ notice: string; tabId: string; file: File; origin?: SaveOrigin } | null>(null);
   /**
@@ -6700,20 +6702,12 @@ export const App: React.FC = () => {
       }
       if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
       if (res.exportAction === 'new') handleNewBlankDrawing();
-      else if (res.exportAction === 'dwg') {
-        warnNestExport('DWGOUT', exportableDoc);
-        handleExportDwg();
-      }
+      // Typed DXFOUT/DWGOUT/SVGOUT ask like the Ribbon after NEST (nest-eksport-rest User Test R1 B1).
+      else if (res.exportAction === 'dwg') void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets), 'DWGOUT');
       // DWG + DXF: the Package & Export dialog itself offers Sheets only / Whole drawing after NEST.
       else if (res.exportAction === 'dwgModern') openModal('package', 'dwg');
-      else if (res.exportAction === 'dxf') {
-        warnNestExport('DXFOUT', exportableDoc);
-        void handleExportDxf();
-      }
-      else if (res.exportAction === 'svg') {
-        warnNestExport('SVGOUT', exportableDoc);
-        handleExportSvg();
-      }
+      else if (res.exportAction === 'dxf') void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets), 'DXFOUT');
+      else if (res.exportAction === 'svg') void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets), 'SVGOUT');
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
       else if (res.exportAction === 'aiImport') aiImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
@@ -6861,6 +6855,7 @@ export const App: React.FC = () => {
       openLayersPanel,
       confirmArrayCopy,
       uiLang,
+      exportWithNestChoice,
     ],
   );
 
