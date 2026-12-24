@@ -7,7 +7,8 @@
 //    note, and a new sheet's automatic name is never one that is already there (it was "Sheet 3 (A3)" twice after a
 //    delete). A typed name that is taken is refused the same way.
 // 3. A locked viewport keeps its view: its scale and model centre cannot be changed in Sheets & viewports.
-// 4. Measured in the PDF the dialog publishes: paper, 1:50 and 1:20 on one sheet, clipped at each viewport's edge, and
+// 4. Page setup: a new paper renames an auto-named sheet ("Layout 1 (A3)" → "Layout 1 (A4)") as Plot does.
+// 5. Measured in the PDF the dialog publishes: paper, 1:50 and 1:20 on one sheet, clipped at each viewport's edge, and
 //    a layer hidden in one viewport only is missing there and printed in the other.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -444,6 +445,36 @@ export default {
         assert(wrong.length === 0, `Pages not in tab order or wrong paper: ${wrong.join(', ')}`);
         await closeSheets();
         return `20 unique sheets; tab 20 in ${switchMs} ms; Publish: 20 pages, each with its sheet's paper, in tab order`;
+      });
+
+      // 8. Page setup: a new paper renames an auto-named sheet ("Layout 1 (A3)" → "Layout 1 (A4)") as Plot does, so the
+      //    tab never names the wrong paper; a name the user typed stays.
+      await step('Page setup paper change: the auto sheet name follows, a typed name stays', 'Output › Sheets › Page setup › Paper size', 'Dialog → data', async () => {
+        await openSheets();
+        const auto = (await getActiveDoc(page)).layouts.find((l) => /^Layout \d+ \(A3\)$/.test(l.name));
+        assert(auto, 'Fixture: an auto-named A3 sheet ("Layout n (A3)") is needed');
+        const typed = (await getActiveDoc(page)).layouts.find((l) => l.id !== auto.id);
+        await renameTo(typed.id, 'Snit B');
+        const paperOf = async (id) => {
+          await page.locator(`[data-testid="sheet-card-${id}"]`).click();
+          await page.getByTestId('sheets-section-page').click();
+          return page.getByTestId('sheets-page-setup').getByRole('combobox', { name: 'Paper size', exact: true });
+        };
+        await (await paperOf(auto.id)).selectOption('A4');
+        await waitRaf(page);
+        let l = (await getActiveDoc(page)).layouts.find((x) => x.id === auto.id);
+        assert(l.paperSize === 'A4' && l.name === auto.name.replace('(A3)', '(A4)'), `After A4: "${l.name}" on ${l.paperSize}`);
+        await (await paperOf(auto.id)).selectOption('A3');
+        await waitRaf(page);
+        l = (await getActiveDoc(page)).layouts.find((x) => x.id === auto.id);
+        assert(l.name === auto.name, `Back on A3: "${l.name}"`);
+        await (await paperOf(typed.id)).selectOption('A2');
+        await waitRaf(page);
+        const t2 = (await getActiveDoc(page)).layouts.find((x) => x.id === typed.id);
+        assert(t2.name === 'Snit B' && t2.paperSize === 'A2', `Typed name changed: "${t2.name}" on ${t2.paperSize}`);
+        await closeSheets();
+        assert(await page.locator(`[data-testid="space-tab-${auto.name}"]`).isVisible(), 'The tab must show the sheet name');
+        return `"${auto.name}" → "${auto.name.replace('(A3)', '(A4)')}" on A4 and back; "Snit B" stays on A2`;
       });
 
       assert(failures.length === 0, `${failures.length} step(s) failed: ${failures.join(' | ')}`);

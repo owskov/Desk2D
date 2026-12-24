@@ -17,6 +17,7 @@ import {
 } from '@core/index';
 import {
   arrangeViewports,
+  autoLayoutNameForPaper,
   isLayerHiddenInViewport,
   setLayerHiddenInViewport,
   defaultPublishLayouts,
@@ -334,6 +335,15 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     onLog([historyLine('LAYOUT: Created sheet "{name}" ({paper} {orientation}).', {
       name: nl.name, paper: nl.paperSize, orientation: historyPart(nl.orientation === 'portrait' ? 'portrait' : 'landscape'),
     })]);
+  };
+
+  // An auto-named sheet ("Layout 1 (A3)") follows its paper, as in Plot, so the tab never names the wrong paper.
+  // A typed name stays, and so does the name when the new one is already used by another sheet.
+  const changePaperSize = (paperSize: PaperSizeName) => {
+    if (!activeLayout) return;
+    const name = autoLayoutNameForPaper(activeLayout.name, paperSize);
+    const keep = name === activeLayout.name || sheetNameTaken(doc.layouts, name, activeLayout.id, reservedNames);
+    updateLayout(activeLayout.id, (l) => ({ ...l, paperSize, name: keep ? l.name : name }));
   };
 
   const startViewportPlacement = () => {
@@ -806,7 +816,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
           <div className="grid-2" data-testid="sheets-page-setup">
             <label>
               {t('Paper size', 'Papirformat')}
-              <select value={activeLayout.paperSize} onChange={(e) => updateLayout(activeLayout.id, (l) => ({ ...l, paperSize: e.target.value as PaperSizeName }))}>
+              <select value={activeLayout.paperSize} onChange={(e) => changePaperSize(e.target.value as PaperSizeName)}>
                 {(Object.keys(PAPER_SIZES_MM) as PaperSizeName[]).map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </label>
