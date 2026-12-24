@@ -9,13 +9,19 @@
 import {
   CadDocument,
   CadEntity,
+  createId,
   explodeEntity,
+  isEntityLocked,
   isEntityVisible,
+  linkedEntityIds,
   overkillDocument,
+  overkillStyleKey,
+  polylineGeometryKey,
   sampleSplineEntity,
 } from '@core/index';
-import { arcEndpoints, dist, distPointToSegment, pointInPolygon, type Point2D } from '@geom/index';
-import type { ExtractedNestPart, SkippedNestEntity } from './nestingEngine';
+import { arcEndpoints, decomposePolyline, dist, distPointToSegment, pointInPolygon, type Point2D } from '@geom/index';
+// nestingEngine imports removePolylineSpikes from here; both are only called after the modules have loaded.
+import { extractNestableParts, isMarkingLayer, type ExtractedNestPart, type SkippedNestEntity } from './nestingEngine';
 
 const UNIT_TO_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 const mmToDoc = (doc: CadDocument, mm: number) => mm / (UNIT_TO_MM[doc.settings.units] ?? 1);
@@ -52,11 +58,27 @@ const countRemoved = (removed: readonly CadEntity[], linked = 0): NestDuplicateC
   return c;
 };
 
+export interface NestDuplicateOptions {
+  /**
+   * The parts extracted from this drawing. A line or arc that closes a part (for example the shared edge of a
+   * neighbouring part drawn with lines) is never a copy of the polyline edge it lies on. Read from the drawing
+   * when left out and needed.
+   */
+  parts?: readonly ExtractedNestPart[];
+}
+
 /**
  * Overkill on the given ids only: identical lines, arcs, circles and polylines, and lines that overlap a
- * collinear line (lines that merely touch end to end are left alone). Locked layers are never touched.
+ * collinear line (lines that merely touch end to end are left alone). Then lines, arcs and polylines that lie on top
+ * of another object's edge (a line on a polyline edge, an arc on a slot's arc, the same outline drawn twice) are
+ * removed, or trimmed to the part that is not on the edge. Nothing that closes a part is removed or trimmed, so no
+ * outline opens. Locked layers are never touched.
  */
-export function removeNestDuplicates(doc: CadDocument, scopeIds: readonly string[]): { doc: CadDocument; count: NestDuplicateCount } {
+export function removeNestDuplicates(
+  doc: CadDocument,
+  scopeIds: readonly string[],
+  opts: NestDuplicateOptions = {},
+): { doc: CadDocument; count: NestDuplicateCount } {
   const scope = new Set(scopeIds);
   const inScope = doc.entities.filter((e) => scope.has(e.id));
   // An empty scope means "everything" to Overkill: never pass one.
@@ -65,11 +87,394 @@ export function removeNestDuplicates(doc: CadDocument, scopeIds: readonly string
   // that are linked to an object and keeps it. It compares only objects in scope.
   // Overkill compares every pair of lines, circles and arcs of one style; give it only those that could be copies.
   const candidates = duplicateCandidates(inScope);
-  if (candidates.size < 2) return { doc, count: countRemoved([]) };
-  const res = overkillDocument(doc, DUP_TOL, candidates, true);
-  const linked = Math.max(0, unlinkedDuplicateCount(doc, inScope.filter((e) => candidates.has(e.id))) - res.removedEntities.length);
-  if (res.removedEntities.length === 0) return { doc, count: countRemoved([], linked) };
-  return { doc: res.doc, count: countRemoved(res.removedEntities, linked) };
+  let base = doc;
+  let removed: CadEntity[] = [];
+  let linked = 0;
+  if (candidates.size >= 2) {
+    const res = overkillDocument(doc, DUP_TOL, candidates, true);
+    linked = Math.max(0, unlinkedDuplicateCount(doc, inScope.filter((e) => candidates.has(e.id))) - res.removedEntities.length);
+    if (res.removedEntities.length > 0) {
+      base = res.doc;
+      removed = res.removedEntities;
+    }
+  }
+  const cov = removeCoveredObjects(base, scope, opts.parts);
+  linked += cov.linked;
+  if (cov.touched.length === 0) return { doc: base, count: countRemoved(removed, linked) };
+  return { doc: cov.doc, count: countRemoved([...removed, ...cov.touched], linked) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Objects on top of another object's edge
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A straight piece, or an arc counter-clockwise from `a0` over `sweep` (radians, up to 2π). */
+type EdgePrim =
+  | { kind: 'line'; a: Point2D; b: Point2D; len: number }
+  | { kind: 'arc'; c: Point2D; r: number; a0: number; sweep: number; len: number };
+
+interface IndexedPrim {
+  owner: string;
+  prim: EdgePrim;
+  alive: boolean;
+  /** Lookup stamp, so a piece in several cells is returned once. */
+  seen: number;
+  minX: number; minY: number; maxX: number; maxY: number;
+}
+
+const TAU = 2 * Math.PI;
+const normAng = (a: number) => ((a % TAU) + TAU) % TAU;
+/** Covered or left stretches shorter than this are ignored (drawing units). */
+const PIECE_MIN = DUP_TOL * 10;
+
+function linePrim(a: Point2D, b: Point2D): EdgePrim | null {
+  const len = dist(a, b);
+  return len > DUP_TOL ? { kind: 'line', a, b, len } : null;
+}
+
+/** Counter-clockwise form of an arc given by start, end and direction. */
+function arcPrim(c: Point2D, r: number, start: number, end: number, clockwise: boolean | undefined, full = false): EdgePrim | null {
+  const a0 = clockwise ? end : start;
+  let sweep = full ? TAU : normAng(clockwise ? start - end : end - start);
+  if (!full && sweep <= 1e-12) sweep = TAU;
+  return r > DUP_TOL ? { kind: 'arc', c, r, a0: normAng(a0), sweep, len: r * sweep } : null;
+}
+
+/** The pieces of an object in its own direction, with whether each arc runs clockwise there. */
+function entityPrims(e: CadEntity): Array<{ prim: EdgePrim; cw: boolean }> {
+  const out: Array<{ prim: EdgePrim; cw: boolean }> = [];
+  const push = (prim: EdgePrim | null, cw = false) => { if (prim) out.push({ prim, cw }); };
+  if (e.type === 'line') push(linePrim(e.p1, e.p2));
+  else if (e.type === 'arc') push(arcPrim(e.center, e.radius, e.startAngle, e.endAngle, e.clockwise), Boolean(e.clockwise));
+  else if (e.type === 'circle') push(arcPrim(e.center, e.radius, 0, 0, false, true));
+  else if (e.type === 'polyline' && e.vertices.length >= 2) {
+    for (const pc of decomposePolyline(e.vertices, e.closed)) {
+      if (pc.kind === 'line') push(linePrim(pc.p1, pc.p2));
+      else push(arcPrim(pc.arc.center, pc.arc.radius, pc.arc.startAngle, pc.arc.endAngle, pc.arc.clockwise), Boolean(pc.arc.clockwise));
+    }
+  }
+  return out;
+}
+
+function primBox(p: EdgePrim): { minX: number; minY: number; maxX: number; maxY: number } {
+  if (p.kind === 'line') {
+    return { minX: Math.min(p.a.x, p.b.x), minY: Math.min(p.a.y, p.b.y), maxX: Math.max(p.a.x, p.b.x), maxY: Math.max(p.a.y, p.b.y) };
+  }
+  // The circle's box is enough for a spatial lookup.
+  return { minX: p.c.x - p.r, minY: p.c.y - p.r, maxX: p.c.x + p.r, maxY: p.c.y + p.r };
+}
+
+const pointOnPrim = (p: EdgePrim, t: number): Point2D =>
+  p.kind === 'line'
+    ? { x: p.a.x + (p.b.x - p.a.x) * t, y: p.a.y + (p.b.y - p.a.y) * t }
+    : { x: p.c.x + p.r * Math.cos(p.a0 + p.sweep * t), y: p.c.y + p.r * Math.sin(p.a0 + p.sweep * t) };
+
+/** The stretches of `p` (parameter 0..1, counter-clockwise for arcs) that lie on `k` within the tolerance. */
+const NOT_COVERED: Array<[number, number]> = [];
+function coveredBy(p: EdgePrim, k: EdgePrim): Array<[number, number]> {
+  if (p.kind === 'line' && k.kind === 'line') {
+    const dx = p.b.x - p.a.x, dy = p.b.y - p.a.y;
+    // k lies wholly on one side of p's line, farther than the tolerance: nothing of it is on p.
+    const ca = (dx * (k.a.y - p.a.y) - dy * (k.a.x - p.a.x)) / p.len, cb = (dx * (k.b.y - p.a.y) - dy * (k.b.x - p.a.x)) / p.len;
+    if ((ca > DUP_TOL && cb > DUP_TOL) || (ca < -DUP_TOL && cb < -DUP_TOL)) return NOT_COVERED;
+    const along = (q: Point2D) => ((q.x - p.a.x) * dx + (q.y - p.a.y) * dy) / (p.len * p.len);
+    const s = along(k.a), t = along(k.b);
+    const lo = Math.max(0, Math.min(s, t)), hi = Math.min(1, Math.max(s, t));
+    if ((hi - lo) * p.len <= DUP_TOL) return NOT_COVERED;
+    // Both ends of the shared stretch lie on k, so the whole stretch does.
+    if (distPointToSegment(pointOnPrim(p, lo), k.a, k.b) > DUP_TOL || distPointToSegment(pointOnPrim(p, hi), k.a, k.b) > DUP_TOL) return NOT_COVERED;
+    return [[lo, hi]];
+  }
+  if (p.kind === 'arc' && k.kind === 'arc') {
+    if (dist(p.c, k.c) > DUP_TOL || Math.abs(p.r - k.r) > DUP_TOL) return NOT_COVERED;
+    if (k.sweep >= TAU - 1e-9) return [[0, 1]];
+    const off = normAng(k.a0 - p.a0);
+    const out: Array<[number, number]> = [];
+    for (const start of [off, off - TAU]) {
+      const lo = Math.max(0, start), hi = Math.min(p.sweep, start + k.sweep);
+      if ((hi - lo) * p.r > DUP_TOL) out.push([lo / p.sweep, hi / p.sweep]);
+    }
+    return out;
+  }
+  return NOT_COVERED;
+}
+
+/** Merge intervals and return the stretches of 0..1 that are not covered. */
+function uncovered(intervals: Array<[number, number]>, len: number): Array<[number, number]> {
+  intervals.sort((a, b) => a[0] - b[0]);
+  const gapMin = PIECE_MIN / len;
+  const out: Array<[number, number]> = [];
+  let at = 0;
+  for (const [lo, hi] of intervals) {
+    if (lo - at > gapMin) out.push([at, lo]);
+    at = Math.max(at, hi);
+  }
+  if (1 - at > gapMin) out.push([at, 1]);
+  return out;
+}
+
+/** Objects that belong to a group, carry a hyperlink, or were made by nesting, CAM, cut list, array, slot or engraving. */
+const isAssociated = (e: CadEntity) => Boolean(e.groupId || e.url || e.nestCopy || e.camKerf || e.cutListMeta || e.arrayMeta ||
+  (e.type === 'polyline' && (e.slotMeta || e.nestedOutput || e.engravingStroke)));
+
+const NEST_UI_EXTRACT = { groupHoles: true, attachMarkings: true, autoChainOpenContours: true, resolveBlocks: true, excludeNonCuttingLayers: true } as const;
+
+/**
+ * Lines, arcs and polylines in scope that lie (wholly or partly) on top of another object's edge. A loose one is
+ * removed, or trimmed to what is not on the edge; one that closes a part is left alone, unless that whole part lies
+ * on one closed outline (the same plate drawn twice). A closed polyline is removed only when it lies wholly on one
+ * other closed outline. Later objects in the drawing are treated as the copies.
+ */
+function removeCoveredObjects(
+  doc: CadDocument,
+  scope: ReadonlySet<string>,
+  givenParts: readonly ExtractedNestPart[] | undefined,
+): { doc: CadDocument; touched: CadEntity[]; linked: number } {
+  const none = { doc, touched: [] as CadEntity[], linked: 0 };
+  const ents = doc.entities.filter((e) => scope.has(e.id) && isEntityVisible(e, doc) &&
+    (e.type === 'line' || e.type === 'arc' || e.type === 'circle' || e.type === 'polyline'));
+  if (ents.length < 2) return none;
+
+  const byId = new Map(ents.map((e) => [e.id, e]));
+  // Spatial index of every piece of every object, sized from the average piece.
+  const index: IndexedPrim[] = [];
+  const add = (owner: string, prim: EdgePrim) => {
+    const b = primBox(prim);
+    const item: IndexedPrim = { owner, prim, alive: true, seen: 0, minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY };
+    index.push(item);
+    return item;
+  };
+  const primsOf = new Map<string, Array<{ prim: EdgePrim; cw: boolean }>>();
+  const itemsOf = new Map<string, IndexedPrim[]>();
+  // Circles only matter to arcs: leave them out when nothing else is curved.
+  const curved = ents.some((e) => e.type === 'arc' || (e.type === 'polyline' && e.vertices.some((v) => v.bulge)));
+  for (const e of ents) {
+    if (e.type === 'circle' && !curved) continue;
+    const ps = entityPrims(e);
+    primsOf.set(e.id, ps);
+    itemsOf.set(e.id, ps.map((p) => add(e.id, p.prim)));
+  }
+  if (index.length < 2) return none;
+  let span = 0;
+  for (const it of index) span += Math.max(it.maxX - it.minX, it.maxY - it.minY);
+  const cell = Math.max(span / index.length, DUP_TOL * 100);
+  // Numeric cell keys: a hash collision only adds a candidate, the geometry test decides.
+  const key = (x: number, y: number) => (Math.imul(x, 92837111) ^ Math.imul(y, 689287499)) | 0;
+  // A line only lies on lines and an arc only on arcs or circles: one grid each.
+  const grids = { line: new Map<number, IndexedPrim[]>(), arc: new Map<number, IndexedPrim[]>() };
+  const bigs = { line: [] as IndexedPrim[], arc: [] as IndexedPrim[] };
+  const cellsOf = (b: { minX: number; minY: number; maxX: number; maxY: number }) => {
+    const x0 = Math.floor((b.minX - DUP_TOL) / cell), x1 = Math.floor((b.maxX + DUP_TOL) / cell);
+    const y0 = Math.floor((b.minY - DUP_TOL) / cell), y1 = Math.floor((b.maxY + DUP_TOL) / cell);
+    return { x0, x1, y0, y1, many: (x1 - x0 + 1) * (y1 - y0 + 1) > 64 };
+  };
+  const place = (it: IndexedPrim) => {
+    const { x0, x1, y0, y1, many } = cellsOf(it);
+    if (many) { bigs[it.prim.kind].push(it); return; }
+    const grid = grids[it.prim.kind];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const k = key(x, y);
+      const list = grid.get(k);
+      if (list) list.push(it);
+      else grid.set(k, [it]);
+    }
+  };
+  for (const it of index) place(it);
+  let stamp = 0;
+  /** Calls `visit` once for every piece whose box meets `q`'s box; stops when it returns true. */
+  const visitNear = (q: IndexedPrim, visit: (it: IndexedPrim) => boolean | void): boolean => {
+    const s = ++stamp;
+    const take = (it: IndexedPrim) => {
+      if (it.seen === s || it.maxX < q.minX - DUP_TOL || it.minX > q.maxX + DUP_TOL || it.maxY < q.minY - DUP_TOL || it.minY > q.maxY + DUP_TOL) return false;
+      it.seen = s;
+      return visit(it) === true;
+    };
+    for (const it of bigs[q.prim.kind]) if (take(it)) return true;
+    const x0 = Math.floor((q.minX - DUP_TOL) / cell), x1 = Math.floor((q.maxX + DUP_TOL) / cell);
+    const y0 = Math.floor((q.minY - DUP_TOL) / cell), y1 = Math.floor((q.maxY + DUP_TOL) / cell);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) { for (const it of index) if (it.prim.kind === q.prim.kind && take(it)) return true; return false; }
+    const grid = grids[q.prim.kind];
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const list = grid.get(key(x, y));
+      if (list) for (const it of list) if (take(it)) return true;
+    }
+    return false;
+  };
+  // Pairs Overkill compares (same type and style: lines on lines, identical arcs or polylines) were removed by it or are
+  // linked copies it already counted; they are left to it.
+  const styleOf = new Map<string, string>();
+  const style = (e: CadEntity) => styleOf.get(e.id) ?? styleOf.set(e.id, overkillStyleKey(e)).get(e.id)!;
+  const overkillJudges = (a: string, b: string) => {
+    const x = byId.get(a), y = byId.get(b);
+    if (!x || !y || x.type !== y.type || style(x) !== style(y)) return false;
+    if (x.type === 'line') return true;
+    if (x.type === 'arc' && y.type === 'arc') {
+      return dist(x.center, y.center) <= DUP_TOL && Math.abs(x.radius - y.radius) <= DUP_TOL && Boolean(x.clockwise) === Boolean(y.clockwise) &&
+        Math.abs(normAng(x.startAngle) - normAng(y.startAngle)) <= 1e-3 && Math.abs(normAng(x.endAngle) - normAng(y.endAngle)) <= 1e-3;
+    }
+    return x.type === 'polyline' && y.type === 'polyline' && polylineGeometryKey(x, DUP_TOL, true) === polylineGeometryKey(y, DUP_TOL, true);
+  };
+  /** Per piece of `id`: covered stretches by every other living object, and by each single other object. */
+  const coverage = (id: string) => (itemsOf.get(id) ?? []).map((item) => {
+    const prim = item.prim;
+    const all: Array<[number, number]> = [];
+    const byOwner = new Map<string, Array<[number, number]>>();
+    visitNear(item, (it) => {
+      if (!it.alive || it.owner === id) return;
+      const iv = coveredBy(prim, it.prim);
+      if (!iv.length || overkillJudges(id, it.owner)) return;
+      all.push(...iv);
+      const list = byOwner.get(it.owner);
+      if (list) list.push(...iv);
+      else byOwner.set(it.owner, [...iv]);
+    });
+    return { prim, all, byOwner };
+  });
+  /** Whether anything else lies on a piece of `id` at all (most objects: no, and nothing is allocated). */
+  const anyCover = (id: string) => (itemsOf.get(id) ?? []).some((item) =>
+    visitNear(item, (it) => it.alive && it.owner !== id && coveredBy(item.prim, it.prim).length > 0 && !overkillJudges(id, it.owner)));
+  const closedOutline = (id: string) => {
+    const e = byId.get(id);
+    return e?.type === 'circle' || (e?.type === 'polyline' && e.closed);
+  };
+  /** The closed outlines that alone cover every piece of these objects. */
+  const singleCover = (ids: readonly string[]): string | undefined => {
+    let owners = null as Set<string> | null;
+    for (const id of ids) {
+      for (const { prim, byOwner } of coverage(id)) {
+        const full = new Set([...byOwner].filter(([o, iv]) => closedOutline(o) && !ids.includes(o) && uncovered(iv, prim.len).length === 0).map(([o]) => o));
+        owners = owners ? new Set([...owners].filter((o) => full.has(o))) : full;
+        if (!owners.size) return undefined;
+      }
+    }
+    return owners ? [...owners][0] : undefined;
+  };
+
+  let linkedIds: Set<string> | null = null;
+  const removable = (e: CadEntity) => !isEntityLocked(e, doc) && !isAssociated(e) && !(linkedIds ??= linkedEntityIds(doc)).has(e.id);
+  // Parts are read only when something lies on an edge.
+  let partState: { sources: Set<string>; byEntity: Map<string, string[]> } | null = null;
+  const parts = () => {
+    if (partState) return partState;
+    const list = givenParts ?? extractNestableParts(doc, [...scope], NEST_UI_EXTRACT).parts;
+    const sources = new Set<string>();
+    const byEntity = new Map<string, string[]>();
+    for (const p of list) {
+      const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
+      const outer = p.sourceEntityIds.filter((id) => !holeIds.has(id));
+      for (const id of p.sourceEntityIds) sources.add(id);
+      if (p.sourceKind === 'chained') for (const id of outer) byEntity.set(id, outer);
+    }
+    return (partState = { sources, byEntity });
+  };
+
+  const removedIds = new Set<string>();
+  const replaced = new Map<string, CadEntity[]>();
+  const touched: CadEntity[] = [];
+  let linked = 0;
+  const drop = (e: CadEntity) => {
+    removedIds.add(e.id);
+    touched.push(e);
+    for (const it of itemsOf.get(e.id) ?? []) it.alive = false;
+  };
+
+  for (let i = ents.length - 1; i >= 0; i--) {
+    const e = ents[i];
+    if (removedIds.has(e.id) || e.type === 'circle' || !anyCover(e.id)) continue;
+    const cov = coverage(e.id);
+    if (!cov.some((c) => c.all.length)) continue;
+    const closed = e.type === 'polyline' && e.closed;
+    if (closed) {
+      // The same outline drawn twice: only when one other closed outline covers all of it.
+      if (!singleCover([e.id])) continue;
+      if (!removable(e)) { linked++; continue; }
+      drop(e);
+      continue;
+    }
+    const left = cov.map((c) => uncovered([...c.all], c.prim.len));
+    const coveredLen = cov.reduce((s, c, k) => s + c.prim.len * (1 - left[k].reduce((t, [lo, hi]) => t + hi - lo, 0)), 0);
+    if (coveredLen <= PIECE_MIN) continue;
+    const { sources, byEntity } = parts();
+    if (sources.has(e.id)) {
+      // It closes a part: a copy only when that whole part lies on one closed outline (drawn twice), never trimmed.
+      const outline = byEntity.get(e.id);
+      if (!outline || !outline.every((id) => byId.has(id) && !removedIds.has(id)) || !singleCover(outline)) continue;
+      const copies = outline.map((id) => byId.get(id)!);
+      if (!copies.every(removable)) { linked += copies.length; continue; }
+      for (const c of copies) drop(c);
+      continue;
+    }
+    if (!removable(e)) { linked++; continue; }
+    const pieces = trimmedPieces(e, primsOf.get(e.id) ?? [], left);
+    drop(e);
+    if (pieces.length) {
+      replaced.set(e.id, pieces);
+      for (const p of pieces) itemsOf.set(p.id, entityPrims(p).map((x) => {
+        const it = add(p.id, x.prim);
+        place(it);
+        return it;
+      }));
+    }
+  }
+  if (!touched.length) return { ...none, linked };
+  const entities = doc.entities.flatMap((e) => (removedIds.has(e.id) ? replaced.get(e.id) ?? [] : [e]));
+  return { doc: { ...doc, entities }, touched, linked };
+}
+
+/**
+ * What is left of a line, arc or open polyline when the covered stretches are cut away. `left` holds, per piece, the
+ * uncovered stretches (counter-clockwise parameter for arcs). The first piece keeps the object's id.
+ */
+function trimmedPieces(e: CadEntity, prims: ReadonlyArray<{ prim: EdgePrim; cw: boolean }>, left: Array<Array<[number, number]>>): CadEntity[] {
+  // Stretches in the object's own direction: [prim index, from, to] with from < to along the object.
+  type Stretch = { k: number; from: number; to: number };
+  const runs: Stretch[][] = [];
+  let run: Stretch[] = [];
+  let lastEnd: { k: number; to: number } | null = null;
+  prims.forEach(({ cw }, k) => {
+    const own = left[k].map(([lo, hi]) => (cw ? [1 - hi, 1 - lo] : [lo, hi]) as [number, number]).sort((a, b) => a[0] - b[0]);
+    for (const [from, to] of own) {
+      const joins = lastEnd && ((lastEnd.k === k - 1 && lastEnd.to >= 1 - 1e-9 && from <= 1e-9));
+      if (!joins && run.length) { runs.push(run); run = []; }
+      run.push({ k, from, to });
+      lastEnd = { k, to };
+    }
+    if (!own.length && run.length) { runs.push(run); run = []; lastEnd = null; }
+  });
+  if (run.length) runs.push(run);
+  // A point at own-direction parameter t of piece k.
+  const at = (k: number, t: number) => {
+    const { prim, cw } = prims[k];
+    return pointOnPrim(prim, cw ? 1 - t : t);
+  };
+  const out: CadEntity[] = [];
+  const nextId = () => (out.length === 0 ? e.id : createId());
+  for (const r of runs) {
+    if (e.type === 'line') {
+      const s = r[0];
+      out.push({ ...e, id: nextId(), p1: at(s.k, s.from), p2: at(s.k, s.to) });
+    } else if (e.type === 'arc') {
+      const s = r[0];
+      const { prim } = prims[s.k];
+      if (prim.kind !== 'arc') continue;
+      // Back to counter-clockwise parameters, then to the arc's own start and end.
+      const lo = e.clockwise ? 1 - s.to : s.from, hi = e.clockwise ? 1 - s.from : s.to;
+      const a = normAng(prim.a0 + prim.sweep * lo), b = normAng(prim.a0 + prim.sweep * hi);
+      out.push({ ...e, id: nextId(), startAngle: e.clockwise ? b : a, endAngle: e.clockwise ? a : b });
+    } else if (e.type === 'polyline') {
+      const vertices: Array<{ x: number; y: number; bulge?: number }> = [];
+      for (const s of r) {
+        const { prim, cw } = prims[s.k];
+        const bulge = prim.kind === 'arc' ? (cw ? -1 : 1) * Math.tan((prim.sweep * (s.to - s.from)) / 4) : 0;
+        const p = at(s.k, s.from), q = at(s.k, s.to);
+        if (vertices.length) vertices[vertices.length - 1].bulge = bulge;
+        else vertices.push({ x: p.x, y: p.y, bulge });
+        vertices.push({ x: q.x, y: q.y, bulge: 0 });
+      }
+      out.push({ ...e, id: nextId(), closed: false, vertices });
+    }
+  }
+  return out;
 }
 
 /**
@@ -155,8 +560,8 @@ function unlinkedDuplicateCount(doc: CadDocument, entities: readonly CadEntity[]
 export const NEST_DUP_MAX_OBJECTS = 50000;
 
 /** How many objects `removeNestDuplicates` would remove, by kind (nothing is changed). */
-export function countNestDuplicates(doc: CadDocument, scopeIds: readonly string[]): NestDuplicateCount {
-  return removeNestDuplicates(doc, scopeIds).count;
+export function countNestDuplicates(doc: CadDocument, scopeIds: readonly string[], opts: NestDuplicateOptions = {}): NestDuplicateCount {
+  return removeNestDuplicates(doc, scopeIds, opts).count;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -475,7 +880,8 @@ export interface NestNonPartSuspect {
   /** Stable key: the sorted ids that would be left out. */
   key: string;
   partId: string;
-  kind: 'title-block' | 'frame';
+  /** `marking`: a closed loop on a bend or marking layer that lies outside every part. */
+  kind: 'title-block' | 'frame' | 'marking';
   /** Sure enough to leave it out by default (a telling layer or block name); otherwise only a warning. */
   certain: boolean;
   /** The layer or block name that gave it away, if any. */
@@ -523,7 +929,22 @@ export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedN
   const found: NestNonPartSuspect[] = [];
   parts.forEach((p, i) => {
     const insert = p.sourceKind === 'block' ? byId.get(p.sourceEntityIds[0]) : undefined;
-    const names = [p.layer, ...(insert?.type === 'insert' ? [insert.blockName, insert.layer] : [])];
+    const outer = () => {
+      if (insert) return [insert.id];
+      const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
+      return p.sourceEntityIds.filter((id) => !holeIds.has(id));
+    };
+    // A closed loop on a bend or marking layer outside every part (a loose bend circle) is not cut: it used to
+    // become a disc. Markings inside a part travel with that part and never get here.
+    if (isMarkingLayer(p.layer)) {
+      found.push({
+        key: '', partId: p.id, kind: 'marking', certain: true, name: p.layer, enclosedParts: 0, texts: 0,
+        outerIds: outer(), width: p.width, height: p.height, label: p.label,
+      });
+      return;
+    }
+    // Chained outlines of a block's lines carry the block names too (also nested blocks), not only whole blocks.
+    const names = [p.layer, ...(p.blockNames ?? []), ...(insert?.type === 'insert' ? [insert.blockName, insert.layer] : [])];
     const title = names.find((n) => TITLE_WORDS.test(n));
     const maybeTitle = title ? undefined : names.find((n) => TITLE_MAYBE_WORDS.test(n));
     const frame = names.find((n) => FRAME_WORDS.test(n));
@@ -536,12 +957,11 @@ export function findNonPartSuspects(doc: CadDocument, parts: readonly ExtractedN
     const certain = Boolean(title) || ((Boolean(maybeTitle) || Boolean(frame)) && inside);
     const suspect = certain || Boolean(maybeTitle) || enclosed > 0 || (p.holes.length === 0 && texts >= 2);
     if (!suspect) return;
-    const holeIds = new Set(p.holes.flatMap((h) => h.sourceEntityIds));
-    const outerIds = insert ? [insert.id] : p.sourceEntityIds.filter((id) => !holeIds.has(id));
+    const outerIds = outer();
     found.push({
       key: '',
       partId: p.id,
-      kind: enclosed > 0 ? 'frame' : 'title-block',
+      kind: enclosed > 0 || (frame && !title && !maybeTitle) ? 'frame' : 'title-block',
       certain,
       name: title ?? maybeTitle ?? (certain ? frame : undefined),
       enclosedParts: enclosed,
