@@ -101,7 +101,7 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
   const shown = outlines.slice(0, 5);
   // Several small gaps: one click closes them all, so no button hides below the fold.
   const bridgeable = outlines.filter((o) => o.fix === 'bridge-gap' && o.bridgeTolerance !== undefined);
-  const bridgeAllTol = bridgeable.length >= 2 ? Math.max(...bridgeable.map((o) => o.bridgeTolerance!)) : null;
+  const bridgeAllTol = bridgeable.length >= 1 && outlines.length >= 2 ? Math.max(...bridgeable.map((o) => o.bridgeTolerance!)) : null;
   if (duplicates.total === 0 && outlines.length === 0 && suspects.length === 0 && bridgeTolerance === null && !notice) return null;
 
   return (
@@ -164,7 +164,7 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
 
       {bridgeAllTol !== null && (
         <div className="nest-prep-item warn" data-testid="nest-prep-bridge-all-row" role="alert">
-          <span>{__trFmt('{count} outlines do not close because of small gaps.', { count: bridgeable.length }, 'nestPrep')}</span>
+          <span>{n(bridgeable.length, '1 outline does not close because of a small gap.', '{count} outlines do not close because of small gaps.')}</span>
           <button
             type="button"
             className="mini-btn accent"
@@ -194,7 +194,10 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
             <OutlineThumb doc={doc} outline={o} />
             <div className="nest-prep-body">
               <span className="nest-prep-what">
-                {__trFmt('Outline {w} × {h} {units} does not close ({count} objects).', { w, h, units: u, count: o.objects }, 'nestPrep')}
+                {o.objects === 1
+                  ? __trFmt('Outline {w} × {h} {units} does not close (1 object).', { w, h, units: u }, 'nestPrep')
+                  : __trFmt('Outline {w} × {h} {units} does not close ({count} objects).', { w, h, units: u, count: o.objects }, 'nestPrep')}{' '}
+                {__tr('It is not cut until it closes.', 'nestPrep')}
               </span>
               <span className="nest-prep-why" data-testid="nest-prep-why">{why.join(' ')}</span>
               {o.discPartIds.length > 0 && (

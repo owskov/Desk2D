@@ -8400,5 +8400,8 @@
   "cmd.history::1 other object": "1 andet objekt",
   "cmd.history::{count} other objects": "{count} andre objekter",
   "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "De fjernede dubletter forbliver fjernet fra tegningen; Ctrl+Z efter lukning henter dem tilbage.",
-  "nestPrep::{count} outlines do not close because of small gaps.": "{count} konturer lukker ikke på grund af små gab."
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} konturer lukker ikke på grund af små gab.",
+  "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Konturen {w} × {h} {units} lukker ikke (1 objekt).",
+  "nestPrep::It is not cut until it closes.": "Den skæres ikke, før den lukker.",
+  "nestPrep::1 outline does not close because of a small gap.": "1 kontur lukker ikke på grund af et lille gab."
 }

@@ -8408,5 +8408,8 @@
   "cmd.history::1 other object": "1 diğer nesne",
   "cmd.history::{count} other objects": "{count} diğer nesne",
   "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Silinen yinelenenler çizimden silinmiş olarak kalır; kapattıktan sonra Ctrl+Z onları geri getirir.",
-  "nestPrep::{count} outlines do not close because of small gaps.": "{count} kontur küçük boşluklar nedeniyle kapanmıyor."
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} kontur küçük boşluklar nedeniyle kapanmıyor.",
+  "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "{w} × {h} {units} kontur kapanmıyor (1 nesne).",
+  "nestPrep::It is not cut until it closes.": "Kapanana kadar kesilmez.",
+  "nestPrep::1 outline does not close because of a small gap.": "1 kontur küçük bir boşluk nedeniyle kapanmıyor."
 }

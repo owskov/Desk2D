@@ -8360,5 +8360,8 @@
   "cmd.history::1 other object": "1 ander object",
   "cmd.history::{count} other objects": "{count} andere objecten",
   "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "De verwijderde duplicaten blijven uit de tekening verwijderd; Ctrl+Z na het sluiten haalt ze terug.",
-  "nestPrep::{count} outlines do not close because of small gaps.": "{count} contouren sluiten niet door kleine openingen."
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} contouren sluiten niet door kleine openingen.",
+  "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "Contour {w} × {h} {units} sluit niet (1 object).",
+  "nestPrep::It is not cut until it closes.": "Hij wordt pas gesneden als hij gesloten is.",
+  "nestPrep::1 outline does not close because of a small gap.": "1 contour sluit niet door een kleine opening."
 }

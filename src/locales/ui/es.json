@@ -8360,5 +8360,8 @@
   "cmd.history::1 other object": "1 otro objeto",
   "cmd.history::{count} other objects": "{count} otros objetos",
   "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Los duplicados eliminados siguen fuera del dibujo; Ctrl+Z después de cerrar los recupera.",
-  "nestPrep::{count} outlines do not close because of small gaps.": "{count} contornos no se cierran por pequeñas aberturas."
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} contornos no se cierran por pequeñas aberturas.",
+  "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "El contorno {w} × {h} {units} no se cierra (1 objeto).",
+  "nestPrep::It is not cut until it closes.": "No se corta hasta que se cierre.",
+  "nestPrep::1 outline does not close because of a small gap.": "1 contorno no se cierra por una pequeña abertura."
 }

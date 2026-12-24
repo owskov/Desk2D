@@ -206,7 +206,7 @@ export default {
         const joined = page.locator('[data-testid="nest-prep-open"][data-objects="1"]');
         await joined.waitFor({ state: 'visible', timeout: 10000 });
         const text = await joined.innerText();
-        assert(/150 × 100/.test(text) && /2 mm apart/.test(text) && /2 loose discs/.test(text), `the joined open polyline is still explained: ${text}`);
+        assert(/150 × 100/.test(text) && /\(1 object\)/.test(text) && /not cut until it closes/.test(text) && /2 mm apart/.test(text) && /2 loose discs/.test(text), `the joined open polyline is still explained: ${text}`);
         await closeNesting();
         return text.split('\n')[0];
       });

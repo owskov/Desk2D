@@ -8409,5 +8409,8 @@
   "cmd.history::1 other object": "1 个其他对象",
   "cmd.history::{count} other objects": "{count} 个其他对象",
   "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "已删除的重复对象仍从图纸中移除；关闭后按 Ctrl+Z 可恢复。",
-  "nestPrep::{count} outlines do not close because of small gaps.": "{count} 个轮廓因小间隙而未闭合。"
+  "nestPrep::{count} outlines do not close because of small gaps.": "{count} 个轮廓因小间隙而未闭合。",
+  "nestPrep::Outline {w} × {h} {units} does not close (1 object).": "轮廓 {w} × {h} {units} 未闭合（1 个对象）。",
+  "nestPrep::It is not cut until it closes.": "闭合之前不会切割。",
+  "nestPrep::1 outline does not close because of a small gap.": "1 个轮廓因小间隙而未闭合。"
 }
