@@ -7071,6 +7071,8 @@
   "SCALE: Copied & scaled {count} objects by {factor}x.": "SCALE: {count} Objekte kopiert und um Faktor {factor} skaliert.",
   "MOVE: Displaced 1 object by ({dx}, {dy}).": "MOVE: 1 Objekt um ({dx}, {dy}) verschoben.",
   "MOVE: Displaced {count} objects by ({dx}, {dy}).": "MOVE: {count} Objekte um ({dx}, {dy}) verschoben.",
+  "HATCH: 1 hatch kept its new shape and is no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH: 1 Schraffur behält ihre neue Form und ist nicht mehr assoziativ: eine Umgrenzung blieb an ihrem Platz (gesperrt, gefroren, ausgeschaltet oder nicht gewählt).",
+  "HATCH: {count} hatches kept their new shape and are no longer associative: a boundary stayed in place (locked, frozen, off or not selected).": "HATCH: {count} Schraffuren behalten ihre neue Form und sind nicht mehr assoziativ: eine Umgrenzung blieb an ihrem Platz (gesperrt, gefroren, ausgeschaltet oder nicht gewählt).",
   "COPY: Placed 1 copied object.": "COPY: 1 kopiertes Objekt platziert.",
   "COPY: Placed {count} copied objects.": "COPY: {count} kopierte Objekte platziert.",
   "MIRROR: Mirrored 1 object.": "MIRROR: 1 Objekt gespiegelt.",
