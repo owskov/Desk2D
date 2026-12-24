@@ -995,6 +995,18 @@ export default {
           const box = await label.boundingBox();
           const sBox = await studio.boundingBox();
           assert(box && sBox && box.x >= sBox.x && box.x + box.width <= sBox.x + sBox.width + 1 && box.y + box.height <= sBox.y + sBox.height + 1, `Checkbox label clipped at 1280: ${JSON.stringify({ box, sBox })}`);
+          // bank-f-051-01: a visible explanation on the spot says when the option changes anything (not only a hover title).
+          const hint = page.locator('[data-testid="ailaser-hold-inner-islands-hint"]');
+          assert(await hint.isVisible(), 'Missing the visible explanation next to "Hold inner islands via neighbours"');
+          const hintText = (await hint.innerText()).trim();
+          assert(
+            /Only for islands that cannot reach the edge of the hole, such as the middle of a grid\.|Kun for øer, der ikke kan nå hullets kant, fx midten af et gitter\./.test(hintText),
+            `Unexpected explanation "${hintText}"`,
+          );
+          assert((await hold.getAttribute('aria-describedby')) === (await hint.getAttribute('id')), 'The checkbox must be described by the visible explanation');
+          const hBox = await hint.boundingBox();
+          assert(hBox && sBox && hBox.x >= sBox.x && hBox.x + hBox.width <= sBox.x + sBox.width + 1 && hBox.y + hBox.height <= sBox.y + sBox.height + 1, `Explanation clipped at 1280: ${JSON.stringify({ hBox, sBox })}`);
+          assert(await hint.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'Explanation text is cut off');
           await waitIslands(0);
           const [before, onAfter] = await islandsText();
           assert(before >= 12 && onAfter === 0, `With the option on every island must be held, got Islands ${before}->${onAfter}`);
@@ -1027,7 +1039,7 @@ export default {
             if (await confirm.isVisible().catch(() => false)) await confirm.click();
           }
           await studio.waitFor({ state: 'detached', timeout: 5000 });
-          return `Inner islands: on by default ${before}->0, click off ${before}->${offAfter} (${before - offAfter} bridged) with warning, click on ${before}->0, label inside the dialog at 1280, Esc closes`;
+          return `Inner islands: on by default ${before}->0, click off ${before}->${offAfter} (${before - offAfter} bridged) with warning, click on ${before}->0, label and visible explanation inside the dialog at 1280, Esc closes`;
         },
       );
 
