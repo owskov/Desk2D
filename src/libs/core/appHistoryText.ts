@@ -313,6 +313,9 @@ const TEMPLATES: readonly Template[] = [
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
     (m) => one(m[1], 'FIND: Replaced 1 occurrence of {query} with {replacement}.', 'FIND: Replaced {count} occurrences of {query} with {replacement}.'),
     ['count', 'query', 'replacement']],
+  // find-erstat-alt-01: Find & Replace never changes a locked layer and says so. {layers} are the layer names.
+  [/^FIND: (\d+) on locked layers not changed \((.*)\)\. Unlock the layer in the Layers panel and replace again\.$/s,
+    'FIND: {count} on locked layers not changed ({layers}). Unlock the layer in the Layers panel and replace again.', ['count', 'layers']],
 ];
 
 function re(source: string, flags = ''): RegExp {

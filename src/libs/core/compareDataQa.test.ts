@@ -1288,7 +1288,8 @@ describe('Post round 10 fixes', () => {
     expect(copied.doc.blocks).toBe(target.blocks);
     expect(copied.doc.layers).toBe(target.layers);
     expect(copied.doc.blocks.SEAT.entities[1].visible).not.toBe(false);
-    expect(buildBom(copied.doc).rows.map((row) => [row.values.name, row.values.qty])).toEqual([['CHAIR', 2]]);
+    // The SEAT inside each CHAIR is counted too (count-blokke-i-blokke-01); one shared CHAIR block, no renamed copy.
+    expect(buildBom(copied.doc).rows.map((row) => [row.values.name, row.values.qty])).toEqual([['CHAIR', 2], ['SEAT', 2]]);
   });
 
   it.each([true, false])('hides copied nested attributes by effective layer when the layer already exists in target: %s', (targetHasLayer) => {

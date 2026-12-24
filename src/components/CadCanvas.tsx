@@ -157,6 +157,8 @@ interface CadCanvasProps {
     p2?: Point2D;
     onlyIfClipped?: boolean;
     onFrame?: (camera: CameraState) => void;
+    /** Paper Space only: p1/p2 are sheet millimetres (as stored on paper entities), not screen pixels. */
+    sheetMm?: boolean;
   } | null;
   onActiveZoomChange?: (zoom: number) => void;
   onSaveBedit?: () => void;
@@ -474,6 +476,36 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (!zoomSignal || zoomSignal.id === lastZoomSignalRef.current) return;
     lastZoomSignalRef.current = zoomSignal.id;
     if (doc.activeSpace !== 'model') {
+      if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2 && zoomSignal.sheetMm) {
+        // Sheet millimetres → screen pixels against the view the zoom starts from. Runs as an updater so a
+        // layout switch in the same render (which resets the view first) is taken into account.
+        const layout = doc.layouts?.find((l) => l.id === doc.activeSpace);
+        if (!layout) return;
+        const a = zoomSignal.p1;
+        const b = zoomSignal.p2;
+        setPaperView((prev) => {
+          const pl = paperSheetPlacement(size.width, size.height, layout, prev);
+          const toScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
+          const s1 = toScreen(a);
+          const s2 = toScreen(b);
+          const bw = Math.max(1, Math.abs(s2.x - s1.x));
+          const bh = Math.max(1, Math.abs(s2.y - s1.y));
+          const cx = (s1.x + s2.x) * 0.5;
+          const cy = (s1.y + s2.y) * 0.5;
+          const factor = Math.min(size.width / bw, size.height / bh) * 0.9;
+          const nextZoom = Math.max(0.35, Math.min(8, prev.zoom * factor));
+          const actualScale = nextZoom / prev.zoom;
+          // The sheet is centred in the area between the top and bottom pads, not on the canvas middle.
+          const midX = pl.sx + pl.sheetW * 0.5 - prev.panX;
+          const midY = pl.sy + pl.sheetH * 0.5 - prev.panY;
+          return {
+            zoom: nextZoom,
+            panX: (prev.panX - (cx - midX)) * actualScale,
+            panY: (prev.panY - (cy - midY)) * actualScale,
+          };
+        });
+        return;
+      }
       if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
         const bw = Math.abs(zoomSignal.p2.x - zoomSignal.p1.x);
         const bh = Math.abs(zoomSignal.p2.y - zoomSignal.p1.y);
@@ -1097,6 +1129,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (!pane) return null;
         return paneScreenToWorld({ x: sx, y: sy }, pane);
       },
+      paperToScreen: (mx: number, my: number) => {
+        const layout = doc.activeSpace !== 'model' ? doc.layouts?.find((l) => l.id === doc.activeSpace) : undefined;
+        if (!layout) return null;
+        const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
+        return { x: pl.sx + mx * pl.pxPerMm, y: pl.sy + pl.sheetH - my * pl.pxPerMm, width: size.width, height: size.height };
+      },
       getPaneRects: () => getPanes().map((p) => ({ index: p.index, x: p.x, y: p.y, w: p.w, h: p.h })),
       getConstraintBadges: () => {
         const pane = getActivePane();
@@ -1139,7 +1177,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const entities = solveGripPreviewComponent(doc, line, moved);
     const preview = entities.find(e => e.id === line.id);
     return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
-  }, [activeGrip, activeCommand, doc, snap]);
+  }, [activeGrip, activeCommand, doc, snap, paperView, size.width, size.height]);
 
   // Both the batched scene and hover pass must use the same display colors in dark Model Space.
   const displayLayers = useMemo(

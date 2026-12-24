@@ -27,6 +27,7 @@ import { analyzeParametricDof, solveConstraintsSafe } from './dofAnalyzer';
 import { evalParamExpr, exactValueText, resolveParameters } from './expressions';
 import { closestPolylineEdgeIndices } from './inference';
 import { anchorsForConstraints, type MinimalChangeAnchors } from './minimalSolver';
+import { cornersHold, otherEdgesStretched, planCornerSolve, type CornerSolvePlan } from './sketchCorners';
 import { constraintKindName, constraintValueText, entityTypeName, paramLang, paramMsg } from './parametricText';
 
 export type SketchDimOrientation = 'aligned' | 'horizontal' | 'vertical';
@@ -559,7 +560,7 @@ export type SketchDimApplyStatus = 'driving' | 'driven' | 'failed';
 export interface SketchDimApplyResult {
   doc: CadDocument;
   status: SketchDimApplyStatus;
-  /** Plain-language reason (driven fallback or failure) with what the user can do. */
+  /** Plain-language reason (driven fallback or failure) with what the user can do; for driving, a note on what else changed. */
   message?: string;
   /** Existing rules whose removal would let the value apply (best first). */
   removableIds?: string[];
@@ -815,8 +816,13 @@ export function sketchConflictBands(doc: CadDocument, ids: readonly string[] | u
 // ---------------------------------------------------------------------------------------------------------------
 
 type RuleSolve =
-  | { doc: CadDocument; ok: true }
+  | { doc: CadDocument; ok: true; stretched: boolean }
   | { ok: false; redundant: boolean; message: string; removableIds?: string[] };
+
+interface CornerSolve {
+  doc: CadDocument;
+  stretched: boolean;
+}
 
 /**
  * Add the driving rule `c` (its dimension already in `doc`) and solve only the touched sketch, keeping the first picked
@@ -824,34 +830,89 @@ type RuleSolve =
  */
 function solveWithRule(doc: CadDocument, c: ParametricConstraint, lang?: AppLanguage): RuleSolve {
   const withCon: CadDocument = { ...doc, constraints: [...(doc.constraints ?? []), c] };
-  const dof = analyzeParametricDof(withCon);
+  const plan = planCornerSolve(withCon, c);
+  const joined: CadDocument = plan.joins.length ? { ...withCon, constraints: [...withCon.constraints!, ...plan.joins] } : withCon;
+  const dof = analyzeParametricDof(joined);
   if (dof.redundantConstraintIds.includes(c.id)) {
     return { ok: false, redundant: true, message: paramMsg('sdAlreadyDetermined', undefined, lang) };
   }
-  const solve = (d: CadDocument) =>
-    solveConstraintsSafe(d, {
-      scopeEntityIds: new Set(c.entityIds),
-      minimalChange: anchorsForConstraints([c], d.entities),
-    });
-  let solved = solve(withCon);
-  const linear = c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist';
-  if (solved.rolledBack && linear) {
-    for (const angle of [TILT, -TILT]) {
-      const tilted = tiltEdge(withCon, c, angle);
-      if (!tilted) break;
-      const retry = solve(tilted);
-      if (!retry.rolledBack) {
-        solved = retry;
-        break;
-      }
-    }
+  const solved = solveKeepingCorners(joined, c, plan, true);
+  if (solved === 'corner' || solved === 'tooBig') {
+    return { ok: false, redundant: false, message: paramMsg(solved === 'corner' ? 'sdCornerOpens' : 'sdFilletTooBig', undefined, lang) };
   }
-  if (solved.rolledBack) {
+  if (!solved) {
     const why = explainConstraintFailure(withCon, [c.id], lang);
     return { ok: false, redundant: false, message: why.message, removableIds: why.removableIds };
   }
-  return { ok: true, doc: syncAssociativeDimensions(solved.doc) };
+  return { ok: true, ...solved };
 }
+
+/**
+ * Solve `doc` (which holds the driving rule `c` and the Join points rules of `plan`) so the ends that meet keep
+ * meeting. First with the plan's tangent joins, edges kept on their lines and anchors, then with only the Join points
+ * rules, then (a length on an exactly horizontal / vertical edge) slightly tilted. Returns the solved drawing (the
+ * temporary rules removed; `stretched` when an edge the user did not dimension changed length), `'corner'` when
+ * every solve that worked would pull a corner apart, `'tooBig'` when a fillet arc's new radius does not fit between
+ * its lines, or null when no solve worked.
+ */
+function solveKeepingCorners(
+  doc: CadDocument,
+  c: ParametricConstraint,
+  plan: CornerSolvePlan,
+  tilt: boolean,
+): CornerSolve | 'corner' | 'tooBig' | null {
+  if (plan.tooBig) return 'tooBig';
+  const constraints = doc.constraints ?? [];
+  const attempts: Array<{ d: CadDocument; anchors: MinimalChangeAnchors }> = [];
+  const defaults = (d: CadDocument) => anchorsForConstraints([c], d.entities);
+  const sketchAnchors = (d: CadDocument): MinimalChangeAnchors => {
+    const base = defaults(d);
+    // An angle inside one polyline keeps both ends of its first (reference) edge, so the second edge turns about
+    // the shared corner instead of the polyline swinging about one vertex.
+    const e = d.entities.find((x) => x.id === c.entityIds[0]);
+    if (c.kind === 'angle' && c.entityIds[0] === c.entityIds[1] && e?.type === 'polyline') {
+      const i = polylineSegmentStart(e, c.pointIndices?.[0]);
+      if (i >= 0) return { ...base, points: [{ entityId: e.id, index: i }, { entityId: e.id, index: polylineSegmentEnd(e, i) }] };
+    }
+    return base;
+  };
+  if (plan.temporary.length || plan.anchors || plan.seed) {
+    const seed = plan.seed;
+    const d: CadDocument = {
+      ...doc,
+      ...(seed ? { entities: doc.entities.map((e) => seed.get(e.id) ?? e) } : {}),
+      constraints: [...constraints, ...plan.temporary],
+    };
+    attempts.push({ d, anchors: plan.anchors ?? sketchAnchors(d) });
+  }
+  attempts.push({ d: doc, anchors: sketchAnchors(doc) });
+  const linear = c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist';
+  if (tilt && linear) {
+    for (const angle of [TILT, -TILT]) {
+      const tilted = tiltEdge(doc, c, angle);
+      if (tilted) attempts.push({ d: tilted, anchors: sketchAnchors(tilted) });
+    }
+  }
+  let opened = false;
+  for (const { d, anchors } of attempts) {
+    // Edges the plan keeps in their direction (where the lengths allow it) apply to every attempt.
+    const keep = plan.keepDirections ? { ...anchors, keepDirections: plan.keepDirections } : anchors;
+    const solved = solveConstraintsSafe(d, { scopeEntityIds: plan.scope, minimalChange: keep });
+    if (solved.rolledBack) continue;
+    if (!cornersHold(doc, solved.doc)) {
+      opened = true;
+      continue;
+    }
+    return {
+      doc: syncAssociativeDimensions({ ...solved.doc, constraints }),
+      stretched: otherEdgesStretched(doc, solved.doc, plan.scope, plan.ownEdges),
+    };
+  }
+  return opened ? 'corner' : null;
+}
+
+/** The note for a value that applied but had to change edges the user did not dimension. */
+const stretchedNote = (s: CornerSolve, lang?: AppLanguage) => (s.stretched ? { message: paramMsg('sdOtherEdgesChanged', undefined, lang) } : {});
 
 /** The rules that keep an already-determined value from changing (for the conflict message and highlight). */
 function blockersOfRedundant(doc: CadDocument, c: ParametricConstraint, lang?: AppLanguage): string[] {
@@ -910,7 +971,7 @@ export function applySketchTarget(
   const c = buildSketchTargetConstraint(live, normalizeSketchExpression(expression), dim.id, opts.constraintId);
   if (!c) return { doc, status: 'failed', message: paramMsg('sdParallel', undefined, lang) };
   const res = solveWithRule(withDim, c, lang);
-  if (res.ok) return { doc: res.doc, status: 'driving', value: evaluated.value };
+  if (res.ok) return { doc: res.doc, status: 'driving', value: evaluated.value, ...stretchedNote(res, lang) };
   if (res.redundant) {
     const measured = measureSketchTarget(live);
     const tol = Math.max(1e-6, Math.abs(measured) * 1e-9);
@@ -965,7 +1026,7 @@ export function makeDimensionDriving(
   const c = buildSketchTargetConstraint(source, normalizeSketchExpression(expression), dimId);
   if (!c) return { doc, status: 'failed', message: paramMsg('sdParallel', undefined, lang) };
   const res = solveWithRule(withDim, c, lang);
-  if (res.ok) return { doc: res.doc, status: 'driving', value: evaluated.value };
+  if (res.ok) return { doc: res.doc, status: 'driving', value: evaluated.value, ...stretchedNote(res, lang) };
   const context: SketchConflictContext = wasDriven ? 'driven' : 'place';
   if (res.redundant) {
     return conflictResult(doc, paramMsg('sdDeterminedCannotChange', undefined, lang), blockersOfRedundant(withDim, c, lang), context, evaluated.value, lang);
@@ -992,11 +1053,13 @@ export function trySketchDimensionValue(
   const num = Number(expr);
   const updated: ParametricConstraint = { ...link, expression: expr, targetValue: Number.isFinite(num) ? num : undefined, parameterName: undefined };
   const trial: CadDocument = { ...doc, constraints: (doc.constraints ?? []).map((c) => (c.id === link.id ? updated : c)) };
-  const solved = solveConstraintsSafe(trial, {
-    scopeEntityIds: new Set(updated.entityIds),
-    minimalChange: anchorsForConstraints([updated], trial.entities),
-  });
-  if (!solved.rolledBack) return { doc: solved.doc, status: 'driving', value: evaluated.value };
+  const plan = planCornerSolve(trial, updated);
+  const joined: CadDocument = plan.joins.length ? { ...trial, constraints: [...trial.constraints!, ...plan.joins] } : trial;
+  const solved = solveKeepingCorners(joined, updated, plan, false);
+  if (solved === 'corner' || solved === 'tooBig') {
+    return conflictResult(doc, paramMsg(solved === 'corner' ? 'sdCornerOpens' : 'sdFilletTooBig', undefined, lang), undefined, 'edit', evaluated.value, lang);
+  }
+  if (solved) return { doc: solved.doc, status: 'driving', value: evaluated.value, ...stretchedNote(solved, lang) };
   const explained = explainConstraintFailure(trial, [link.id], lang);
   return conflictResult(doc, explained.message || paramMsg('unstable', undefined, lang), explained.removableIds, 'edit', evaluated.value, lang);
 }

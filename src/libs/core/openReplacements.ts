@@ -1,4 +1,5 @@
 import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from './historyMessage';
+import { hasGroupReadLoss, type GroupReadLoss } from './drawingGroups';
 
 // dxf-besked-erstattet-01: what reading a DXF or DWG replaced with something Desk2D has, counted while reading, so
 // opening the file can say it in one line (and Insert, XATTACH and the batch studios with it). Linetypes and hatch
@@ -17,6 +18,8 @@ export interface OpenReplacements {
   solidFills: Record<string, number>;
   /** Polyface and polygon meshes read as polylines. */
   meshes: number;
+  /** Groups that could not be kept as they were: an object is in one group only in Desk2D (grupper-lagtilstande-gem-01). */
+  groups?: GroupReadLoss;
 }
 
 export const emptyOpenReplacements = (): OpenReplacements => ({ linetypes: {}, hatchPatterns: {}, solidFills: {}, meshes: 0 });
@@ -48,7 +51,7 @@ export function noteSolidFill(r: OpenReplacements | undefined, type: string): vo
 
 export function hasOpenReplacements(r: OpenReplacements | undefined | null): r is OpenReplacements {
   return !!r && (r.meshes > 0 || Object.keys(r.linetypes).length > 0 || Object.keys(r.hatchPatterns).length > 0
-    || Object.keys(r.solidFills).length > 0);
+    || Object.keys(r.solidFills).length > 0 || hasGroupReadLoss(r.groups));
 }
 
 /** At most this many source names per target; the rest is "+N more" (never "+1 more": one more name is as short). */
@@ -95,7 +98,7 @@ function hatchParts(r: OpenReplacements): HistoryValue | null {
   return historyPart(Object.keys(r.hatchPatterns).length === 1 ? 'hatch pattern {list}' : 'hatch patterns {list}', { list: historyJoin(parts, '; ') });
 }
 
-/** The parts of the line, in a fixed order: linetypes, solid fills, meshes, hatch patterns. */
+/** The parts of the line, in a fixed order: linetypes, solid fills, meshes, hatch patterns, groups. */
 function replacementParts(r: OpenReplacements): HistoryValue[] {
   const parts: HistoryValue[] = [];
   const lt = linetypeParts(r);
@@ -108,6 +111,19 @@ function replacementParts(r: OpenReplacements): HistoryValue[] {
   if (r.meshes) parts.push(historyCount(r.meshes, '1 3D mesh → polyline', '{count} 3D meshes → polylines'));
   const hatch = hatchParts(r);
   if (hatch) parts.push(hatch);
+  // An object is in one group only: a group that shares objects with a larger one gives them to it.
+  const g = r.groups;
+  if (g?.shared.length) {
+    parts.push(historyCount(g.shared.length, 'group {names}: objects that are also in a larger group stay only in that group',
+      'groups {names}: objects that are also in a larger group stay only in that group', { names: g.shared.join(', ') }));
+  }
+  if (g?.merged.length) {
+    parts.push(historyCount(g.merged.length, 'group {names} → its objects are all in a larger group, which keeps them',
+      'groups {names} → their objects are all in larger groups, which keep them', { names: g.merged.join(', ') }));
+  }
+  if (g?.empty.length) {
+    parts.push(historyCount(g.empty.length, 'empty group {names} left out', 'empty groups {names} left out', { names: g.empty.join(', ') }));
+  }
   return parts;
 }
 
