@@ -757,6 +757,7 @@ function isValidBlockAttDef(ad: unknown): boolean {
     (ad.align === undefined || ad.align === 'left' || ad.align === 'center' || ad.align === 'right') &&
     (ad.invisible === undefined || typeof ad.invisible === 'boolean') &&
     (ad.constant === undefined || typeof ad.constant === 'boolean') &&
+    (ad.otherFlags === undefined || (Number.isInteger(ad.otherFlags) && (ad.otherFlags as number) >= 0)) &&
     (ad.layer === undefined || typeof ad.layer === 'string') &&
     (ad.styleName === undefined || typeof ad.styleName === 'string') &&
     (ad.widthFactor === undefined || (isFiniteNum(ad.widthFactor) && ad.widthFactor > 0)) &&

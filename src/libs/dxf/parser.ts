@@ -2966,6 +2966,7 @@ function collectDxfBlockAttDefs(
           ...(align !== 'left' ? { align } : {}),
           ...(invisible ? { invisible: true } : {}),
           ...(constant ? { constant: true } : {}),
+          ...((attFlags & ~3) > 0 ? { otherFlags: attFlags & ~3 } : {}),
           ...(aStyle ? { styleName: aStyle } : {}),
           ...(aWf !== undefined && Math.abs(aWf - 1) > 1e-9 ? { widthFactor: aWf } : {}),
           ...(aObl !== undefined && Math.abs(aObl) > 1e-4 ? { obliqueDeg: aObl } : {}),

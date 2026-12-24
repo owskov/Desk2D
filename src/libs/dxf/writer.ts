@@ -2181,7 +2181,7 @@ function* buildDxfSteps(
         userBlocksBuilder.pair(100, 'AcDbAttributeDefinition');
         userBlocksBuilder.pair(3, encodeDxfSpecialChars(att.prompt || att.tag));
         userBlocksBuilder.pair(2, encodeDxfSymbolName(att.tag));
-        userBlocksBuilder.pair(70, (att.invisible ? 1 : 0) | (att.constant ? 2 : 0));
+        userBlocksBuilder.pair(70, (att.invisible ? 1 : 0) | (att.constant ? 2 : 0) | ((att.otherFlags ?? 0) & ~3));
       }
     }
     userBlocksBuilder.pair(0, 'ENDBLK');

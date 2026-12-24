@@ -1131,6 +1131,7 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
     else if (!exact) out.push({ ...base, value: def.defaultValue, stored: false, constant: false });
   }
   if (!values || (blockDef?.attDefs && blockDef.attDefs.length === 0)) return out;
+  const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
     const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : key;
@@ -1145,6 +1146,13 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
       constant: false,
       shown: exact,
     });
+  }
+  if (exact && out.length - start > 0) {
+    // An opened copy keeps the order of its ATTRIBs in the file (also two with the same tag); constant fields stay put.
+    const order = new Map(Object.keys(values).map((k, i) => [k, i]));
+    const at = out.map((s, i) => (s.constant ? -1 : i)).filter(i => i >= 0);
+    const sorted = at.map(i => out[i]).sort((a, b) => (order.get(a.key) ?? 0) - (order.get(b.key) ?? 0));
+    at.forEach((i, n) => { out[i] = sorted[n]; });
   }
   return out;
 }

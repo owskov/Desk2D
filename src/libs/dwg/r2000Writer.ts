@@ -1355,7 +1355,7 @@ class R2000Builder {
       sty,
       tag,
       prompt: encodeText(ad.prompt ?? ad.tag ?? ''),
-      flags: (ad.invisible ? 1 : 0) | (ad.constant ? 2 : 0),
+      flags: (ad.invisible ? 1 : 0) | (ad.constant ? 2 : 0) | ((ad.otherFlags ?? 0) & ~3 & 0xff),
       t: {
         p: { x: base.x + ad.position.x, y: base.y + ad.position.y },
         h: ad.height > 0 ? ad.height : 1,

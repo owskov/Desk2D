@@ -2538,6 +2538,7 @@ export function dwgDatabaseToCadDocument(
             ...(align !== 'left' ? { align } : {}),
             ...(invisible ? { invisible: true } : {}),
             ...(constant ? { constant: true } : {}),
+            ...((Number(ae.flags ?? 0) & ~3 & 0xff) > 0 ? { otherFlags: Number(ae.flags ?? 0) & ~3 & 0xff } : {}),
             ...(attStyle ? { styleName: attStyle } : {}),
             ...(Number.isFinite(attWf) && attWf > 0 && Math.abs(attWf - 1) > 1e-9 ? { widthFactor: attWf } : {}),
             ...(Number.isFinite(attObl) && Math.abs(attObl) > 1e-6 ? { obliqueDeg: attObl * (180 / Math.PI) } : {}),

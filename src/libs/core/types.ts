@@ -925,6 +925,8 @@ export interface BlockAttributeDef {
   width?: number;
   /** DXF/DWG group 70 bit 2: constant. Every copy shows `defaultValue`; copies carry no value of their own. */
   constant?: boolean;
+  /** The other DXF/DWG group 70 bits of the field (verify 4, preset 8, lock position 16), kept so a save writes them back. */
+  otherFlags?: number;
 }
 
 export interface DynamicBlockParam {

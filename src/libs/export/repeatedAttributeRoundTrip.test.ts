@@ -7,7 +7,9 @@ import {
   cloneEntitySetWithRemap,
   explodeEntity,
   getInsertAttributeRows,
+  planAttributeSync,
   resolveInsertEntities,
+  syncBlockAttributes,
   syncInsertAttributes,
   translateEntity,
 } from '@core/index';
@@ -224,8 +226,46 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     expect(syncInsertAttributes(twin, opened.blocks.TWIN).attributes).toEqual({ POS: 'left', 'POS (2)': 'right' });
     const [a] = inserts(opened.entities, 'PART');
     const synced = syncInsertAttributes(a, opened.blocks.PART);
-    expect(synced.attributes).toEqual({ PART: 'A', TYPE: 'std' });
-    expect(synced.attributeTags).toBeUndefined();
+    // An opened copy's own values without a field are shown, so ATTSYNC keeps them (user test R1 B1).
+    expect(synced.attributes).toEqual({ PART: 'A', TYPE: 'std', 'PART (2)': 'B', NOTE: 'Kontrol 24-12' });
+    expect(synced.attributeTags).toEqual({ 'PART (2)': 'PART' });
+    // Removing a field in Desk2D removes its values too, also the second one with that tag.
+    const noPart = { ...opened.blocks.PART, attDefs: opened.blocks.PART.attDefs!.filter(d => d.tag !== 'PART') };
+    expect(syncInsertAttributes(a, noPart, ['PART']).attributes).toEqual({ TYPE: 'std', NOTE: 'Kontrol 24-12' });
+    // A copy made in Desk2D still loses values the block no longer defines.
+    const made = { ...a, exactAttributes: undefined };
+    expect(syncInsertAttributes(made, opened.blocks.PART).attributes).toEqual({ PART: 'A', TYPE: 'std' });
+  });
+
+  it('B1: the sync button does not count or remove an opened copy\'s own values', () => {
+    const plan = planAttributeSync(opened, ['PART']);
+    expect(plan.flatMap(p => p.obsoleteTags)).toEqual([]);
+    const synced = syncBlockAttributes(opened, 'PART');
+    const [a] = inserts(synced.entities, 'PART');
+    expect(shown(synced)['model:PART#0'].map(r => r[1])).toEqual(['A', 'Desk2D A/S', 'std', 'B', 'Kontrol 24-12']);
+    expect(a.attributes?.NOTE).toBe('Kontrol 24-12');
+    expect(attribCount(writeDxf(synced))).toBe(attribCount(writeDxf(opened)) + 2 /* TYPE on the empty and the first copy */ + 2 /* mirrored, rotated */ + 1 /* empty PART gets PART */);
+  });
+
+  it('S3: a save writes an opened copy\'s ATTRIBs in the order of the file', () => {
+    const text = dxf(header,
+      [[0, 'SECTION'], [2, 'BLOCKS'], ...block('PART', attdef('PART', '?', 0, 2), attdef('MAKER', 'Desk2D A/S', 0, -2, 2), attdef('TYPE', 'std', 0, -5)), [0, 'ENDSEC']],
+      [[0, 'SECTION'], [2, 'ENTITIES'], ...insert('PART', 0, 0, [attrib('PART', 'P1', 0, 2), attrib('PART', 'P2', 0, 0), attrib('TYPE', 'T', 0, -5)]), [0, 'ENDSEC']]);
+    const tags = (out: string) => [...out.matchAll(/\n0\nATTRIB\n[\s\S]*?\n {0,2}1\n([^\n]*)\n/g)].map(m => m[1]);
+    expect(tags(writeDxf(openDxf(text)))).toEqual(['P1', 'P2', 'T']);
+  });
+
+  it('B2: verify, preset and lock-position flags of a field survive DXF, DWG and .f2d', async () => {
+    const text = dxf(header,
+      [[0, 'SECTION'], [2, 'BLOCKS'], ...block('FLAGS', attdef('V', '1', 0, 0, 4), attdef('P', '2', 0, -3, 8), attdef('L', '3', 0, -6, 16 | 1)), [0, 'ENDSEC']],
+      [[0, 'SECTION'], [2, 'ENTITIES'], ...insert('FLAGS', 0, 0, []), [0, 'ENDSEC']]);
+    const doc = openDxf(text);
+    const flags = (d: CadDocument) => (d.blocks.FLAGS.attDefs ?? []).map(a => [a.tag, !!a.invisible, a.otherFlags ?? 0]);
+    expect(flags(doc)).toEqual([['V', false, 4], ['P', false, 8], ['L', true, 16]]);
+    expect(flags(viaDxf(doc))).toEqual(flags(doc));
+    expect(flags(viaDxf(viaDxf(doc)))).toEqual(flags(doc));
+    expect(flags(await viaDwg(doc))).toEqual(flags(doc));
+    expect(flags(viaF2d(doc))).toEqual(flags(doc));
   });
 
   it('F10: explode gives the shown texts; a block with attDefs: [] (Split Parts) gives none', () => {
@@ -234,6 +274,22 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     expect(texts).toEqual(['A', 'Desk2D A/S', 'B', 'Kontrol 24-12']);
     const stripped = { ...opened, blocks: { ...opened.blocks, PART: { ...opened.blocks.PART, attDefs: [] } } };
     expect((explodeEntity(a, stripped) ?? []).filter(e => e.type === 'text')).toHaveLength(0);
+  });
+});
+
+describe('attribute dialog texts (user test R1 B3)', () => {
+  const keys = ['Sync 1 copy of "{v0}"', 'Sync {v0} copies of "{v1}"', '{v0} of 1 copy to update', '{v0} of {v1} copies to update',
+    'Sync {v0}', 'Sync 1 copy', 'Sync all {v0} copies', 'attr-field::A field', '{v0} (1 field)', '{v0} ({v1} fields)', 'a copy of {v0}',
+    'the block', 'with snaps', 'live preview; snaps work in Model Space only'];
+  const langs = ['da', 'de', 'en', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
+  it('every new text is in all 13 language files', async () => {
+    const fsModName = 'node:fs';
+    const fs = (await import(/* @vite-ignore */ fsModName)) as { readFileSync: (p: string, enc: string) => string };
+    const dicts = Object.fromEntries(langs.map(l => [l, JSON.parse(fs.readFileSync(`src/locales/ui/${l}.json`, 'utf8')) as Record<string, string>]));
+    for (const l of langs) for (const key of keys) expect(Object.prototype.hasOwnProperty.call(dicts[l], key), `${l}: ${key}`).toBe(true);
+    expect(dicts.da['Sync {v0} copies of "{v1}"']).toBe('Synk. {v0} kopier af "{v1}"');
+    expect(dicts.da['attr-field::A field']).toBe('Et felt');
+    expect(dicts.en['Sync 1 copy of "{v0}"']).toBe('Sync 1 copy of "{v0}"');
   });
 });
 
