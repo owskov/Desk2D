@@ -79,6 +79,12 @@ describe('one ✕ and one Esc rule', () => {
     for (const lang of LANGS) for (const keys of ['Esc (in a side panel)', 'Ctrl+1']) {
       expect(HELP[lang].shortcuts[keys]?.action, `${lang}: ${keys}`).toBeTruthy();
     }
+    // User Test R3 S-6: the key label with words is shown in the UI language.
+    for (const lang of LANGS) if (lang !== 'en') {
+      const label = (HELP[lang].shortcuts['Esc (in a side panel)'] as { keys?: string }).keys;
+      expect(label, lang).toMatch(/Esc|Échap/);
+      expect(label, lang).not.toBe('Esc (in a side panel)');
+    }
   });
 });
 

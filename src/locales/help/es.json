@@ -1559,6 +1559,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (en un panel lateral)",
       "action": "Cerrar ese panel (CalcRáp, Capas, Propiedades); un comando en curso continúa",
       "context": "Paneles",
       "keywords": [

@@ -1581,6 +1581,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (em um painel lateral)",
       "action": "Fechar esse painel (QuickCalc, Camadas, Propriedades); um comando em andamento continua",
       "context": "Painéis",
       "keywords": [

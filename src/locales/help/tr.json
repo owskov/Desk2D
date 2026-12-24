@@ -1538,6 +1538,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (bir yan panelde)",
       "action": "O paneli kapat (QuickCalc, Katmanlar, Özellikler); çalışan komut devam eder",
       "context": "Paneller",
       "keywords": [

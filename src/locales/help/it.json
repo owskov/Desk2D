@@ -1538,6 +1538,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (in un pannello laterale)",
       "action": "Chiudi quel pannello (QuickCalc, Layer, Proprietà); un comando in corso continua",
       "context": "Pannelli",
       "keywords": [

@@ -1543,6 +1543,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (w panelu bocznym)",
       "action": "Zamknij ten panel (Kalkulator, Warstwy, Właściwości); trwające polecenie działa dalej",
       "context": "Panele",
       "keywords": [

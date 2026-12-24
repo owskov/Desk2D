@@ -9607,7 +9607,10 @@ export const App: React.FC = () => {
         if (k === 'o') { e.preventDefault(); fileInputRef.current?.click(); return; }
         if (k === 'p') { e.preventDefault(); openModal('plot'); return; }
         if (k === 'f' && !blockedByInput) { e.preventDefault(); openModal('find'); return; }
-        if (k === '1' && !blockedByInput) { e.preventDefault(); togglePropsPanel(); return; }
+        // QuickCalc puts the keyboard in its own field when it opens and keeps what is typed there, so Ctrl+1 works
+        // from its fields too (User Test R3 B-1). Fields the user types in (Layers, Properties ...) keep the
+        // DEFECT-09 guard: Ctrl+F/1/8 never take over while typing there.
+        if (k === '1' && (!blockedByInput || inQuickCalcDock)) { e.preventDefault(); togglePropsPanel(); return; }
         if (k === '8' && !blockedByInput) { e.preventDefault(); openModal('calc'); return; }
         if (k === 'a' && !blockedByInput) {
           e.preventDefault();

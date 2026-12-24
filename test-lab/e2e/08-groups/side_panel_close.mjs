@@ -77,6 +77,16 @@ export default {
             await page.keyboard.press('Escape');
             await waitRaf(page);
             assert((await calcPanel.count()) === 1, 'Esc in the drawing must leave QuickCalc open');
+            // User Test R3 B-1: Ctrl+1 works while QuickCalc's field has the keyboard (it takes it when it opens).
+            await expr.click();
+            const propsBefore = await props.count();
+            await page.keyboard.press('Control+1');
+            await waitRaf(page);
+            assert((await props.count()) !== propsBefore, 'Ctrl+1 in the QuickCalc field must show / hide Properties');
+            await expr.click();
+            await page.keyboard.press('Control+1');
+            await waitRaf(page);
+            assert((await props.count()) === propsBefore, 'A second Ctrl+1 in the QuickCalc field must undo the first');
             // User Test R2 S2: the QuickCalc ✕ looks like the Layers / Properties ✕.
             const box = await closeBtn(calcPanel).boundingBox();
             assert(box.width >= 23 && box.height >= 23 && (await closeBtn(calcPanel).innerText()).trim() === '✕', `QuickCalc ✕ must be the 24 px ✕, got ${JSON.stringify(box)}`);

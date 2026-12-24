@@ -58,6 +58,8 @@ export interface HelpArticleTranslation {
 }
 
 export interface HelpShortcutTranslation {
+  /** Key label in the UI language, when it holds words (for example "Esc (in a side panel)"). */
+  keys?: string;
   action?: string;
   context?: string;
   keywords?: readonly string[];

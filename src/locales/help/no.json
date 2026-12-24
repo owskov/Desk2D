@@ -1595,6 +1595,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (i et sidepanel)",
       "action": "Lukk panelet (QuickCalc, Lag, Egenskaper); en kommando som kjører, fortsetter",
       "context": "Paneler",
       "keywords": [

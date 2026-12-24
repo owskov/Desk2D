@@ -1595,6 +1595,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (i et sidepanel)",
       "action": "Luk panelet (Regnemaskine, Lag, Egenskaber); en kørende kommando fortsætter",
       "context": "Paneler",
       "keywords": [

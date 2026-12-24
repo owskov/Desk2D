@@ -1664,6 +1664,7 @@ function localizeHelpShortcut(sc: HelpShortcut, lang: AppLanguage): HelpShortcut
   if (!tr) return sc;
   return {
     ...sc,
+    keys: tr.keys ?? sc.keys,
     action: tr.action ?? sc.action,
     context: tr.context ?? sc.context,
     keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...sc.keywords] : sc.keywords,

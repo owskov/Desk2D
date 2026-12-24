@@ -1639,6 +1639,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (in einem Seitenbereich)",
       "action": "Diesen Bereich schließen (QuickCalc, Layer, Eigenschaften); ein laufender Befehl läuft weiter",
       "context": "Bereiche",
       "keywords": [

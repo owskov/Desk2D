@@ -1604,6 +1604,7 @@
       ]
     },
     "Esc (in a side panel)": {
+      "keys": "Esc (i en sidopanel)",
       "action": "Stäng den panelen (QuickCalc, Lager, Egenskaper); ett kommando som körs fortsätter",
       "context": "Paneler",
       "keywords": [
