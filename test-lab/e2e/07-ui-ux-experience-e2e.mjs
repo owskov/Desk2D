@@ -2730,6 +2730,21 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
           assert((await page.locator('.modal-card').count()) === 1 && (await desc.inputValue()) === 'Backdrop keeps my text.', 'Backdrop click on the question closed the dialog or lost the text');
           await waitFocus(testIdFocused, 'feedback-submit', 'Backdrop click on the question must return focus to Send (never behind the dialog)');
 
+          // Closing a question never leaves focus on <body>, not even in the frame before it moves (User Test R3): click
+          // "Add email", press Esc, and read focus right after React has rendered, before the next animation frame.
+          for (const how of ['add', 'esc']) {
+            await ask();
+            const body = await page.evaluate(async (h) => {
+              if (h === 'add') document.querySelector('[data-testid="feedback-email-add"]').click();
+              else document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+              await new Promise((r) => setTimeout(r, 0));
+              return document.activeElement === document.body || !document.activeElement;
+            }, how);
+            assert(!body, `${how}: focus was on the page behind the dialog right after the question closed`);
+            await question.waitFor({ state: 'detached', timeout: 2000 });
+            await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          }
+          await emailField.fill('');
           // "Add email" closes the question and puts the cursor in the email field; then Send goes straight through.
           await ask();
           await page.getByTestId('feedback-email-add').click();

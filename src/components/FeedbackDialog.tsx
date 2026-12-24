@@ -200,22 +200,29 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({
       target?.focus();
     });
   }, []);
+  // A question's focused button is about to unmount and the form is inert until the next render: hold focus on the
+  // dialog card meanwhile, so it is never on <body> behind the modal, not even for one frame (User Test R3).
+  const holdFocusOnCard = useCallback(() => {
+    headerRef.current?.closest<HTMLElement>('.modal-card')?.focus({ preventScroll: true });
+  }, []);
   const keepEditing = useCallback(() => {
+    holdFocusOnCard();
     dismissStateRef.current = { ...dismissStateRef.current, confirmDiscard: false };
     setConfirmDiscard(false);
     const back = focusBeforeConfirmRef.current;
     focusBeforeConfirmRef.current = null;
     returnFocusToForm(back);
-  }, [returnFocusToForm]);
+  }, [returnFocusToForm, holdFocusOnCard]);
   const closeEmailQuestion = useCallback(
     (focus: 'back' | 'email') => {
+      holdFocusOnCard();
       dismissStateRef.current = { ...dismissStateRef.current, askEmail: false };
       setAskEmail(false);
       const back = focusBeforeConfirmRef.current;
       focusBeforeConfirmRef.current = null;
       returnFocusToForm(focus === 'email' ? emailInputRef.current : back);
     },
-    [returnFocusToForm],
+    [returnFocusToForm, holdFocusOnCard],
   );
   const guardDismiss = useCallback((): boolean => {
     const st = dismissStateRef.current;
