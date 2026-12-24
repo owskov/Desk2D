@@ -2531,6 +2531,7 @@
   "app.history::PURGE is not available inside Block Editor (BEDIT). Save or close the block first.": "PURGE, Blok düzenleyici (BEDIT) içinde kullanılamaz. Önce bloğu kaydedin veya kapatın.",
   "app.history::TRACE mode active: exit Trace before running PURGE on the base drawing.": "TRACE modu etkin: temel çizimde PURGE çalıştırmadan önce Trace'ten çıkın.",
   "app.history::SAVEAS cancelled. The drawing was closed.": "SAVEAS iptal edildi. Çizim kapatıldı.",
+  "app.history::SAVEAS cancelled. No drawing was chosen, so nothing was saved.": "SAVEAS iptal edildi. Çizim seçilmediği için hiçbir şey kaydedilmedi.",
   "app.history::AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.": "YZ ajanı ▸ Bağlandı. Bu pencere, YZ uygulamanızın Desk2D'de ne yaptığını gösterir — pencerede çalışmaya devam edebilirsiniz.",
   "app.history::TRACE is not available inside Block Editor (BEDIT). Save or close the block first.": "TRACE, Blok düzenleyici (BEDIT) içinde kullanılamaz. Önce bloğu kaydedin veya kapatın.",
   "app.history::SYMBOLS: Switch to Model Space to place symbols.": "SYMBOLS: Sembol yerleştirmek için Model alanına geçin.",

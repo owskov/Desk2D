@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PNG previews (the command-line `preview` command and MCP `cad_render_preview`) work again with Microsoft Edge 159 on Windows. On some PCs Edge hands the screenshot over to a new process, and the preview then failed every time; Desk2D now waits for that process and removes it and its temporary folder afterwards.
+- Save As from the command line (SAVEAS or SA) now always saves the drawing you are working in. Since 1.0.0-beta.14 it could save another open drawing under the new name without a warning, if Save As had been opened for that drawing earlier (even if it was cancelled), or save nothing and say "The drawing was closed" although it was open. File › Save As… and Ctrl+Shift+S were not affected. If you have used SAVEAS or SA since 1.0.0-beta.14 with more than one drawing open, open the files you saved that way and check that they hold the right drawing. That message now only appears when the drawing really was closed.
 - Number fields keep an `aria-invalid` state set by their dialog, so screen readers announce invalid values.
 - Dialog placement on the canvas shows "‹ Back to dialog" and its messages in the UI language.
 - The command history lines of the Insert, Power Edit, Output and Preview tools (sheets and publishing, xrefs and styles, blocks and symbols, selection tools, CAM, laser cleanup, data links and placement) are shown in every UI language with real singular and plural forms instead of English or "object(s)" forms. The DXF Laser Cleanup studio and the Sheets Publish button show their counts, warnings and buttons in the UI language.

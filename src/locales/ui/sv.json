@@ -2574,6 +2574,7 @@
   "app.history::PURGE is not available inside Block Editor (BEDIT). Save or close the block first.": "PURGE är inte tillgängligt i Blockredigeraren (BEDIT). Spara eller stäng blocket först.",
   "app.history::TRACE mode active: exit Trace before running PURGE on the base drawing.": "TRACE-läge aktivt: avsluta Trace innan du kör PURGE på grundritningen.",
   "app.history::SAVEAS cancelled. The drawing was closed.": "SAVEAS avbröts. Ritningen stängdes.",
+  "app.history::SAVEAS cancelled. No drawing was chosen, so nothing was saved.": "SAVEAS avbröts. Ingen ritning var vald, så inget sparades.",
   "app.history::AI agent ▸ Connected. This window shows what your AI app does in Desk2D — you can keep working in it.": "AI-agent ▸ Ansluten. Det här fönstret visar vad din AI-app gör i Desk2D — du kan fortsätta arbeta i det.",
   "app.history::TRACE is not available inside Block Editor (BEDIT). Save or close the block first.": "TRACE är inte tillgängligt i Blockredigeraren (BEDIT). Spara eller stäng blocket först.",
   "app.history::SYMBOLS: Switch to Model Space to place symbols.": "SYMBOLS: Växla till Modellrymd för att placera symboler.",

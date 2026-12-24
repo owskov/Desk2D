@@ -56,6 +56,7 @@ describe('app history lines in the UI language (oversaet-rest-app-01)', () => {
     'SAVEALL: Saved Desk2D drawings.zip',
     'SAVEALL: Download started for Desk2D drawings.zip',
     'SAVEAS cancelled. The drawing was closed.',
+    'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',
     'Save error (Plan.dwg): Could not write file.',
     'DWGOUT: Cancelled — "Plan" has 2 hidden object(s).',
     'WBLOCK: Cancelled — "Plan" has 1 hidden object(s).',
