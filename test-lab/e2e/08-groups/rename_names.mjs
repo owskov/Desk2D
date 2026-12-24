@@ -4,7 +4,8 @@
  * Create Block dialog keeps "Manometr" · a second spelling ("MANOMETR") is recognised as the same name · Layer
  * Manager keeps "Walls" and explains "WALLS" · Ribbon reachable · verb-first (kind chip, name chip, typed name) ·
  * noun-first (selected insert, name with a space) · taken, invalid and protected names refused with a reason ·
- * Esc leaves the drawing untouched · one Undo / Redo.
+ * Esc leaves the drawing untouched · one Undo / Redo · Block Editor (Preview) rename keeps the letters and refuses
+ * another spelling of a taken name.
  *
  * Synthetic drawing: two circles drawn on the command line.
  */
@@ -210,6 +211,74 @@ export default {
     } finally {
       await context.close();
     }
-    return 'Names kept as typed in Create Block and Layer Manager; RENAME verified for blocks and layers';
+    // Block Editor (Preview): renaming a block in its dialog keeps the letters (F4) and refuses another spelling of a
+    // taken name (F11) and an invalid name. Own page with Preview on; the Core page above is already closed.
+    const preview = await ctx.openWorkflowPage({ enablePreview: true });
+    try {
+      const pg = preview.page;
+      const st = () => pg.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+      const names = async () => Object.keys((await getActiveDoc(pg)).blocks).filter((n) => !n.startsWith('*')).sort();
+      const at = async (x, y) => {
+        const p = await worldToPagePoint(pg, x, y);
+        await pg.mouse.move(p.x, p.y);
+        await waitRaf(pg);
+        await pg.mouse.click(p.x, p.y);
+        await waitRaf(pg);
+      };
+      await ctx.startBlankViaRibbon(pg);
+      for (const input of ['CIRCLE', '0,0', '5']) await submitCli(pg, input);
+      await pg.keyboard.press('Escape');
+      for (const input of ['CIRCLE', '40,0', '3']) await submitCli(pg, input);
+      await pg.keyboard.press('Escape');
+      for (const input of ['ZOOM', 'W', '-20,-20', '60,20']) await submitCli(pg, input);
+      await pg.keyboard.press('Escape');
+      for (const [x, n] of [[5, 'Manometr'], [43, 'Ventil']]) {
+        await pg.keyboard.press('Escape');
+        await at(x, 0);
+        await clickRibbonTab(pg, 'Insert');
+        await clickRibbonTool(pg, /^Create Block$/i);
+        const dialog = pg.locator('.modal-card');
+        await dialog.getByLabel('Block Name').fill(n);
+        await dialog.getByRole('button', { name: /^Create Block \(/ }).click();
+        await waitRaf(pg);
+      }
+      assert(JSON.stringify(await names()) === '["Manometr","Ventil"]', `Preview page: expected Manometr and Ventil, got ${await names()}`);
+
+      await recordStep('Names as typed', 'Click insert > Insert > Block Editor > Rename Block', 'Block Editor keeps the letters', async () => {
+        await pg.keyboard.press('Escape');
+        const depth = (await st()).undoDepth;
+        await at(5, 0);
+        await clickRibbonTab(pg, 'Insert');
+        await clickRibbonTool(pg, /^Block Editor$/i);
+        const dialog = pg.locator('.modal-card');
+        const field = dialog.getByLabel('Rename Block');
+        const save = pg.getByTestId('bedit-save-props-btn');
+        assert(await field.inputValue() === 'Manometr', `The Block Editor must open on the selected block: ${await field.inputValue()}`);
+        await field.fill('ventil');
+        assert(await dialog.getByText('A block named "ventil" already exists', { exact: false }).isVisible() && await save.isDisabled(),
+          'Another spelling of a taken name must be refused before saving');
+        await field.fill('a*b');
+        assert(await dialog.getByText('A name cannot start with *', { exact: false }).isVisible() && await save.isDisabled(),
+          'An invalid name must be explained before saving');
+        await field.fill('Manometr_v2');
+        assert(await save.isEnabled(), 'A free name must be accepted');
+        await save.click();
+        await waitRaf(pg);
+        const doc = await getActiveDoc(pg);
+        assert(!(await st()).openModal, 'Saving must close the Block Editor');
+        assert(JSON.stringify(await names()) === '["Manometr_v2","Ventil"]', `Expected "Manometr_v2" as typed, got ${await names()}`);
+        assert(doc.entities.some((e) => e.type === 'insert' && e.blockName === 'Manometr_v2'), 'The insert must follow the new name');
+        assert((await st()).undoDepth === depth + 1, 'The rename must be one undo step');
+        await pg.keyboard.press('Control+z');
+        await waitRaf(pg);
+        assert(JSON.stringify(await names()) === '["Manometr","Ventil"]', 'One Undo must restore "Manometr"');
+        return 'Block Editor rename keeps "Manometr_v2"; "ventil" (taken as "Ventil") and "a*b" refused before saving; one Undo';
+      });
+      assert(!preview.guards.telemetry.pageErrors.length && !preview.guards.telemetry.consoleErrors.length,
+        `Console/page errors (Preview page): ${[...preview.guards.telemetry.pageErrors, ...preview.guards.telemetry.consoleErrors].join(' | ')}`);
+    } finally {
+      await preview.context.close();
+    }
+    return 'Names kept as typed in Create Block and Layer Manager; Block Editor rename and RENAME verified for blocks and layers';
   },
 };
