@@ -1095,7 +1095,8 @@
         "Usikre tilfælde markerer filen \"Tjek\": undersænkningsringe eller gevindbuer uden en CSK/M8-henvisning ved hullet, en enkelt linje tværs over et hul, lukkede former med stiplet/center-stregtype eller på et frosset lag. Profilen Konservativ slår al geometrigætteri fra og bruger kun lag-/bloknavne, objekttyper og stregtyper.",
         "Bevaret skæregeometri flyttes eller skaleres aldrig; løse segmenter samles kun når deres endepunkter ligger tættere end samletolerancen (standard 0,001 mm).",
         "Hvis en fil ender med \"Ingen skæregeometri tilbage\", tilføjer du dens emnelag til Behold lag eller slår den pågældende regel fra for filen.",
-        "Én tegning med mange emner? Opdel den først med Opdel emner (SPLITPARTS) og gem emnerne som DXF-filer, og slip derefter filerne ind i Laser-oprydning."
+        "Én tegning med mange emner? Opdel den først med Opdel emner (SPLITPARTS) og gem emnerne som DXF-filer, og slip derefter filerne ind i Laser-oprydning.",
+        "Vil du beholde bukkelinjer som markering, så fjern fluebenet ved Bukkelinjer under Fjern, eller skriv bukkelaget under Behold lag. De skæres aldrig: de bliver på deres eget lag (BEND eller lagets eget navn) i Efter, efter Anvend på tegning og i den gemte DXF, så skæreprogrammet kan springe laget over. Er et objekt på et bukkelag ikke en lige linje, spørger Laser Clean, om det er en bukkelinje eller et snit, før du gemmer."
       ]
     },
     "finger-joint-box": {

@@ -1145,7 +1145,8 @@
         "Les cas incertains marquent le fichier « Vérifier » : cercles de fraisage ou arcs de filetage sans repère CSK/M8 sur le trou, ligne unique traversant un trou, formes fermées en type de ligne pointillé/axe ou sur un calque gelé. Le profil Conservateur désactive toutes les heuristiques géométriques et s'appuie uniquement sur les noms de calques/blocs, les types d'objets et les types de lignes.",
         "La géométrie de découpe conservée n'est jamais déplacée ni mise à l'échelle ; les segments libres ne sont joints que si leurs extrémités sont plus proches que la tolérance de jonction (0,001 mm par défaut).",
         "Si un fichier affiche « Aucune géométrie de découpe restante », ajoutez le calque de la pièce dans Calques à conserver ou désactivez la règle correspondante pour ce fichier.",
-        "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser."
+        "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser.",
+        "Pour garder les lignes de pliage comme marquage, décochez Lignes de pliage sous Supprimer ou ajoutez le calque de pliage à Conserver les calques. Elles ne sont jamais découpées : elles restent sur leur propre calque (BEND, ou le nom du calque) dans Après, après Appliquer au dessin et dans le DXF enregistré, afin que le programme de découpe puisse ignorer ce calque. Si un objet d’un calque de pliage n’est pas une ligne droite, Laser Clean vous demande avant l’enregistrement s’il s’agit d’une ligne de pliage ou d’une découpe."
       ]
     },
     "finger-joint-box": {
