@@ -65,12 +65,33 @@ function stampSwCacheVersion(): Plugin {
 }
 
 /**
+ * Catalog keys that only AI script help (AISCRIPT) uses. AISCRIPT is compiled out wherever the desktop-only
+ * labels are (SCRIPT_AI_COMPILED in ScriptConsolePanel.tsx), so its texts leave those catalogs too. A key that
+ * any other source file also contains stays, so shared labels such as "Save" keep their translation.
+ */
+function aiScriptOnlyKeys(): Set<string> {
+  const src = path.resolve(__dirname, 'src');
+  const own = path.join(src, 'components', 'ScriptAiAssist.tsx');
+  const keys = new Set(
+    [...fs.readFileSync(own, 'utf8').matchAll(/'((?:[^'\\\r\n]|\\.)+)'/g)].map((m) => m[1].replace(/\\(.)/g, '$1')),
+  );
+  for (const file of fs.readdirSync(src, { recursive: true }) as string[]) {
+    const full = path.join(src, file);
+    if (full === own || !/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+    const text = fs.readFileSync(full, 'utf8');
+    for (const key of keys) if (text.includes(key)) keys.delete(key);
+  }
+  return keys;
+}
+
+/**
  * When `VITE_ENABLE_AI` is not `'true'` (default v1 build), swaps `AiAssistantPanel` for a tiny no-op stub
  * so Rollup completely tree-shakes `AiAssistantPanel.tsx` and `src/libs/agent/` out of `dist/` while keeping
  * all v2 AI/MCP source files and Vitest unit tests 100% intact in git.
  */
 function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
   const stubPath = path.resolve(__dirname, 'src/components/AiAssistantPanelStub.tsx');
+  let aiScriptKeys: Set<string> | undefined;
   return {
     name: 'gate-ai-panel-v1',
     enforce: 'pre',
@@ -79,6 +100,7 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
     transform(source, id) {
       if (enableMcp || !/\/src\/locales\/ui\/[a-z]+\.json$/.test(id)) return null;
       const messages = JSON.parse(source) as Record<string, string>;
+      aiScriptKeys ??= aiScriptOnlyKeys();
       for (const key of Object.keys(messages)) {
         if (key.startsWith('agentConnect::') || key.includes('AICONNECT') ||
             key.includes('Connect AI Agent') || key.includes('AI Chat') ||
@@ -87,7 +109,10 @@ function gateAiPanelForV1(enableAi: boolean, enableMcp: boolean): Plugin {
             key.startsWith('AI Provider') || key.startsWith('AI & Voice') ||
             key.startsWith('AI &amp; Voice') || key.startsWith('2D CAD AI &amp; Voice') ||
             key.startsWith('Live Co-pilot Bridge') ||
-            key.includes('AISCRIPT') || key === 'AI Script') {
+            key.includes('AISCRIPT') || key === 'AI Script' ||
+            // AI script help: its own panel, and its lines in Scripts & Macros and the history.
+            aiScriptKeys.has(key) || key.includes('AI script') || key.startsWith('AI suggestion') ||
+            key === 'Send error to AI') {
           delete messages[key];
         }
       }
