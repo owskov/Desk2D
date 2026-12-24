@@ -47,6 +47,7 @@ import {
 import { writeDxf } from '@dxf/index';
 import { classifyCadName, hasCutWord, tokenizeCadName } from './laserCleanup';
 import { LoopEdgeGrid } from './loopEdgeGrid';
+import { NearestLoopEdge, PolygonBands } from './nearestLoopEdge';
 import { trBi, trFmt } from '@core/i18n';
 
 // ---------------------------------------------------------------------------------------------
@@ -5557,10 +5558,13 @@ function findBestBridgeSpans(
   bridgeWidthMm: number,
   desiredCount: 1 | 2,
   siblings: SiblingIslands | null = null,
+  /** Exact nearest-edge index over `holePts` (same answer as the scan below, built once per hole). */
+  holeIndex: NearestLoopEdge | null = null,
 ): Array<{ a: Point2D; b: Point2D }> {
   const { anchors, totalPerim } = islandBridgeAnchors(islandPts, bridgeWidthMm);
   const stepA = Math.max(1, Math.floor(anchors.length / 144));
   const hLen = holePts.length;
+  const islandBands = holeIndex ? new PolygonBands(islandPts) : null;
 
   // Evaluate distance from candidate island anchors to EVERY real edge of the enclosing hole boundary
   // (never chord-skipping `holePts` with a stride, which could target phantom chords in empty void!).
@@ -5570,7 +5574,21 @@ function findBestBridgeSpans(
     const pi = anc.pt;
     let bestD = Infinity;
     let bestB: Point2D = holePts[0];
-    for (let h = 0; h < hLen; h++) {
+    if (holeIndex) {
+      // Same two filters as the scan below (both must pass, so the cheap angle test goes first).
+      const hit = holeIndex.nearest(pi, 1e-3, pointToSegDist, (res) => {
+        const ux = (res.closest.x - pi.x) / res.d;
+        const uy = (res.closest.y - pi.y) / res.d;
+        if (anc.edgeDir && Math.abs(ux * anc.edgeDir.y - uy * anc.edgeDir.x) < 0.35) return false;
+        const epsIn = Math.min(1e-3, res.d * 0.01);
+        return !islandBands!.contains({ x: pi.x + ux * epsIn, y: pi.y + uy * epsIn });
+      });
+      if (hit) {
+        bestD = hit.res.d;
+        bestB = hit.res.closest;
+      }
+    }
+    for (let h = 0; !holeIndex && h < hLen; h++) {
       const h1 = holePts[h];
       const h2 = holePts[(h + 1) % hLen];
       if (bestD < Infinity) {
@@ -7367,6 +7385,8 @@ export function prepareAiForLaser(
 
           // One exact edge grid over all islands in this hole replaces scanning every sibling for every candidate.
           const islandGrid = islandIdxs.length > 1 ? new LoopEdgeGrid(islandIdxs.map((idx) => hierarchy[idx].pts)) : null;
+          // And one exact nearest-edge index over the hole outline, for the span search of every island in it.
+          const holeIndex = new NearestLoopEdge(hole.pts);
           // Islands that got at least one bridge (to the hole edge; with `holdInnerIslands` also the islands held through
           // a neighbour), and the bridges between islands.
           const directHeld = new Uint8Array(islandIdxs.length);
@@ -7381,6 +7401,7 @@ export function prepareAiForLaser(
               Math.max(0.5, options.bridgeWidthMm),
               options.bridgeCount,
               islandGrid ? { grid: islandGrid, self: k } : null,
+              holeIndex,
             );
             for (const sp of spans) {
               const islandObstacleLoops: Array<readonly Point2D[]> = [isl.pts];

@@ -482,7 +482,8 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -6364,10 +6365,15 @@ export const App: React.FC = () => {
       try {
         const lower = file.name.toLowerCase();
         let refDoc: CadDocument;
+        let replacedLine: string | null = null;
         if (lower.endsWith('.dwg')) {
-          refDoc = (await parseDwg(await file.arrayBuffer(), file.name)).doc;
+          const read = await parseDwg(await file.arrayBuffer(), file.name);
+          refDoc = read.doc;
+          replacedLine = openReplacementsLine(file.name, read.replaced);
         } else if (lower.endsWith('.dxf')) {
-          refDoc = parseDxfBytesWithStats(new Uint8Array(await file.arrayBuffer()), file.name).doc;
+          const read = parseDxfBytesWithStats(new Uint8Array(await file.arrayBuffer()), file.name);
+          refDoc = read.doc;
+          replacedLine = openReplacementsLine(file.name, read.replaced);
         } else {
           refDoc = deserializeProject(await file.text(), file.name);
         }
@@ -6380,7 +6386,7 @@ export const App: React.FC = () => {
 
         if (reloadId) {
           commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
-          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`]);
+          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
         }
 
@@ -6403,6 +6409,7 @@ export const App: React.FC = () => {
         setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([
           ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+          ...(replacedLine ? [replacedLine] : []),
           `XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`,
         ]);
       } catch (err) {
@@ -6660,10 +6667,15 @@ export const App: React.FC = () => {
   // Plain DXF or SVG source text from the system clipboard goes through the existing parsers and Desk2D's own paste.
   const pasteExternalText = useCallback((kind: ExternalPasteText, text: string) => {
     let source: CadDocument | null = null;
+    let replaced: OpenReplacements | null = null;
     try {
-      source = kind === 'dxf'
-        ? parseDxfBytesWithStats(new TextEncoder().encode(text), 'Clipboard').doc
-        : importSvgToCadDocument(text, 'Clipboard', { targetUnits: doc.settings.units }).doc;
+      if (kind === 'dxf') {
+        const read = parseDxfBytesWithStats(new TextEncoder().encode(text), 'Clipboard');
+        source = read.doc;
+        replaced = read.replaced;
+      } else {
+        source = importSvgToCadDocument(text, 'Clipboard', { targetUnits: doc.settings.units }).doc;
+      }
     } catch {
       source = null;
     }
@@ -6686,11 +6698,10 @@ export const App: React.FC = () => {
     const unitPlan = planPasteUnits(payload.units, doc.settings);
     const unitsDiffer = kind === 'dxf' && /\$INSUNITS/.test(text.slice(0, 200_000)) && source.settings.units !== doc.settings.units
       && unitPlan.kind !== 'scaled';
-    showPasteNotice(
-      externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer),
-      null,
-      false,
-    );
+    // What reading the text replaced: in the history line and in the notice, as Open says it.
+    const replacedLine = pastedReplacementsLine(replaced);
+    const doneMessage = externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer);
+    showPasteNotice(replacedLine ? `${doneMessage}\n${commandHistoryLine(replacedLine, uiLang)}` : doneMessage, replacedLine, false);
     // The objects keep the other program's coordinates, so show where they landed.
     const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor).blocks : payload.blocks;
     const win = boundsOfEntities({ ...doc, blocks: { ...pastedBlocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
@@ -8783,11 +8794,14 @@ export const App: React.FC = () => {
         let sourceLayerCount: number | undefined;
         let extraMsg = '';
         let dwgRecoveryWarning: string | null = null;
+        // What reading replaced (linetypes, hatch patterns, solid fills, meshes): one line after "Opened".
+        let replacedLine: string | null = null;
         if (!asDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
+          replacedLine = openReplacementsLine(file.name, result.replaced);
           // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
           // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
           // save goes to a new file; that file is the drawing's own file from then on.
@@ -8882,6 +8896,7 @@ export const App: React.FC = () => {
             appendLogs([`Decoding binary DWG "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
+            replacedLine = openReplacementsLine(file.name, result.replaced);
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -8905,6 +8920,7 @@ export const App: React.FC = () => {
             disarmCancel();
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
+            replacedLine = openReplacementsLine(file.name, dxfRes.replaced);
             sourceLayerCount = dxfRes.sourceLayerCount;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
@@ -8960,6 +8976,7 @@ export const App: React.FC = () => {
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, sourceLayerCount ?? opened.layers.length)})${extraMsg}.`,
+          ...(replacedLine ? [replacedLine] : []),
         ], true);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
