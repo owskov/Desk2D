@@ -965,6 +965,12 @@ function convertDwgEntity(
           if (Number.isFinite(aObl) && Math.abs(aObl) > 1e-6) ov.obliqueDeg = aObl * (180 / Math.PI);
           const aStyle = decodeDxfSymbolName(String(txtObj?.styleName ?? a?.styleName ?? '').trim()) || undefined;
           if (aStyle) ov.styleName = aStyle;
+          // The ATTRIB's own layer and color, as the DXF import keeps them: an attribute without a field in the
+          // block has nothing else to take them from.
+          const aLayer = decodeDxfSymbolName(String(a?.layer ?? '').trim()) || undefined;
+          if (aLayer) ov.layer = aLayer;
+          const aColor = dwgEntityColor(a ?? {}).color;
+          if (aColor !== 'BYLAYER') ov.color = aColor;
           if (Object.keys(ov).length > 0) ovs[tag] = ov;
         }
         if (Object.keys(ovs).length > 0) attrOverrides = ovs;
