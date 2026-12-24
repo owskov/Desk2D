@@ -45,6 +45,28 @@ function countDxfParts(dxf) {
   return out;
 }
 
+const NOTICE = '[data-testid="file-notice"]';
+/** The text of the file notice now, or '' when none is shown. */
+export const noticeText = (page) => page.evaluate((sel) => document.querySelector(sel)?.innerText ?? '', NOTICE);
+
+/**
+ * The file notice after an action, once the app has replaced the one shown before it. Right after a click the notice
+ * from the previous step can still show for a moment (Release 51652306433, windows), so checking it at once fails
+ * by chance. A notice still left from before the action after `timeout` ms fails here, and so does a pending
+ * "Checking and saving…" notice that never settles.
+ */
+export async function noticeAfter(page, before, timeout = 5000) {
+  try {
+    await page.waitForFunction(([sel, prev]) => {
+      const now = document.querySelector(sel)?.innerText ?? '';
+      return now !== prev && !/…$/.test(now.trim());
+    }, [NOTICE, before], { timeout });
+  } catch {
+    throw new Error(`no new, settled notice ${timeout} ms after the action; before it: ${before.slice(0, 120)}`);
+  }
+  return noticeText(page);
+}
+
 export default {
   id: 'nesting_2d',
   title: '2D Nesting: export the sheets only in one click, Export DXF asks once (Sheets only / Whole drawing), Undo/Redo, Save .f2d + reopen, DXFOUT warns, CAM Studio scope',
@@ -200,12 +222,13 @@ export default {
       let f2dBytes;
       await recordStep('Save .f2d + reopen', 'Ribbon › Output › Save .f2d › Open', 'Never asks on .f2d; the reopened drawing asks again', async () => {
         await clickRibbonTab(page, 'Output');
+        const before = await noticeText(page);
         const [saved] = await Promise.all([
           page.waitForEvent('download', { timeout: 10000 }),
           page.locator('.cad-ribbon-strip').getByRole('button', { name: 'Save .f2d', exact: true }).click(),
         ]);
         assert(!(await dialog.isVisible()), 'Save .f2d must never ask');
-        assert(!/sheets only/i.test(await page.getByTestId('file-notice').innerText().catch(() => '')), 'Save .f2d must not show the sheets notice');
+        assert(!/sheets only/i.test(await noticeAfter(page, before)), 'Save .f2d must not show the sheets notice');
         f2dBytes = await readFile(await saved.path());
         await page.getByTestId('file-open-input').setInputFiles({ name: 'brackets-nested.f2d', mimeType: 'application/json', buffer: f2dBytes });
         await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('brackets-nested'), null, { timeout: 8000 });

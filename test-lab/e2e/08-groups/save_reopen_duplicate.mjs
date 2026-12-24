@@ -98,6 +98,9 @@ export default {
             assert(written.trimEnd().endsWith('EOF'), 'The saved DXF must be complete');
             await page.locator('.cad-doc-tabs-scroll .doc-tab', { hasText: 'plan-b.dxf' }).click();
             await openWithMouse(page, [dxf('plan-a.dxf', written)]);
+            // The notice of the second Ctrl+S can still show while the file is read, so a visible notice alone is not
+            // the answer. Wait for the switch; if it never comes, the check below fails with the notice actually shown.
+            await notice(page).filter({ hasText: t.switched }).waitFor({ timeout: 8000 }).catch(() => {});
             await notice(page).waitFor({ timeout: 8000 });
             const shown = (await notice(page).innerText()).replace(/\s+/g, ' ');
             const tabs = await tabNames(page);
