@@ -144,7 +144,7 @@
   " (no field in block)": " (intet felt i blokken)",
   " (constant)": " (konstant)",
   "A constant field has the same value on every copy. Change it in the block.": "Et konstant felt har samme værdi på alle kopier. Ret det i blokken.",
-  "This copy has no values for the block's fields, so it shows none.": "Denne kopi har ingen værdier i blokkens felter, så den viser ingen.",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "endnu, så tegningen viser intet der (som i den åbnede fil). Skriv en værdi, og tryk Enter for at tilføje den på denne kopi.",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "\" har intet navn endnu. Giv den et navn via Indsæt › Navngiv blokke først, og tilføj derefter greb.",
   "” to change it in place.": "” for at ændre den direkte.",
   "\"{v0}\" was not deleted: ": "\"{v0}\" blev ikke slettet: ",

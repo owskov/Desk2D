@@ -174,7 +174,7 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     const [a] = inserts(opened.entities, 'PART');
     const rows = getInsertAttributeRows(a, opened);
     expect(rows.map(r => [r.tag, r.value, !!r.extra, !!r.constant])).toEqual([
-      ['PART', 'A', false, false], ['MAKER', 'Desk2D A/S', false, true], ['PART (2)', 'B', true, false], ['NOTE', 'Kontrol 24-12', true, false],
+      ['PART', 'A', false, false], ['MAKER', 'Desk2D A/S', false, true], ['TYPE', '', false, false], ['PART (2)', 'B', true, false], ['NOTE', 'Kontrol 24-12', true, false],
     ]);
     // Edit the second PART and the extra NOTE: nothing else changes and no empty field is added.
     const edited = applyInsertAttributeValues(a, opened.blocks.PART, { 'PART (2)': 'B2', NOTE: 'OK', MAKER: 'x' });
@@ -186,6 +186,15 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     // The copy without ATTRIBs stays without values after an edit elsewhere.
     const [, , , empty] = inserts(opened.entities, 'PART');
     expect(applyInsertAttributeValues(empty, opened.blocks.PART, {}).attributes).toEqual({});
+    // Properties still offers its block fields (empty, shown as nothing), so a value can be typed; only that is saved.
+    expect(getInsertAttributeRows(empty, opened).map(r => [r.tag, r.value, r.missing])).toEqual([
+      ['PART', '', true], ['MAKER', 'Desk2D A/S', false], ['TYPE', '', true],
+    ]);
+    const typed = applyInsertAttributeValues(empty, opened.blocks.PART, { PART: '7' });
+    expect(typed.attributes).toEqual({ PART: '7' });
+    const typedDoc = { ...opened, entities: [typed] };
+    expect(shown(typedDoc)['model:PART#0'].map(r => r[1])).toEqual(['7', 'Desk2D A/S']);
+    expect(attribCount(writeDxf(typedDoc))).toBe(1 + 2); // + the copy inside OUTER
 
     // Find finds the shown values (also the second PART and NOTE), not the constant one.
     const found = findTextMatches(opened, 'B', true).filter(m => m.entityId === a.id);

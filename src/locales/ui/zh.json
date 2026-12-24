@@ -77,7 +77,7 @@
   " (no field in block)": "（块中无此字段）",
   " (constant)": "（常量）",
   "A constant field has the same value on every copy. Change it in the block.": "常量字段在每个副本上的值都相同。请在块中修改。",
-  "This copy has no values for the block's fields, so it shows none.": "此副本没有该块字段的值，因此不显示任何值。",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "尚无此字段，因此图纸在该处不显示任何内容（与打开的文件相同）。输入一个值并按 Enter，即可将其添加到此副本。",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "” 尚未命名。请先通过“插入 › 命名块”为其命名，然后再添加夹点。",
   "” to change it in place.": "”以就地更改。",
   "\"{v0}\" was not deleted: ": "“{v0}”未删除： ",

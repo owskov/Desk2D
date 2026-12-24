@@ -144,7 +144,7 @@
   " (no field in block)": " (sem campo no bloco)",
   " (constant)": " (constante)",
   "A constant field has the same value on every copy. Change it in the block.": "Um campo constante tem o mesmo valor em todas as cópias. Altere-o no bloco.",
-  "This copy has no values for the block's fields, so it shows none.": "Esta cópia não tem valores para os campos do bloco, por isso não mostra nenhum.",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "ainda, por isso o desenho não mostra nada aí (como no ficheiro aberto). Escreva um valor e prima Enter para o adicionar a esta cópia.",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "\" ainda não tem nome. Dê um nome a ele primeiro em Inserir › Nomear blocos e depois adicione alças.",
   "” to change it in place.": "” para alterá-lo no local.",
   "\"{v0}\" was not deleted: ": "\"{v0}\" não foi excluído: ",

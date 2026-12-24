@@ -144,7 +144,7 @@
   " (no field in block)": " (brak pola w bloku)",
   " (constant)": " (stałe)",
   "A constant field has the same value on every copy. Change it in the block.": "Pole stałe ma tę samą wartość na każdej kopii. Zmień je w bloku.",
-  "This copy has no values for the block's fields, so it shows none.": "Ta kopia nie ma wartości dla pól bloku, więc żadnych nie pokazuje.",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "jeszcze, więc rysunek nic tam nie pokazuje (jak w otwartym pliku). Wpisz wartość i naciśnij Enter, aby dodać ją do tej kopii.",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "\" nie ma jeszcze nazwy. Najpierw nadaj mu nazwę przez Wstaw › Nazwij bloki, a potem dodaj uchwyty.",
   "” to change it in place.": "”, aby zmienić go na miejscu.",
   "\"{v0}\" was not deleted: ": "Nie usunięto „{v0}”: ",

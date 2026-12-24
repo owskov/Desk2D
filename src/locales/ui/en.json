@@ -144,7 +144,7 @@
   " (no field in block)": " (no field in block)",
   " (constant)": " (constant)",
   "A constant field has the same value on every copy. Change it in the block.": "A constant field has the same value on every copy. Change it in the block.",
-  "This copy has no values for the block's fields, so it shows none.": "This copy has no values for the block's fields, so it shows none.",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.",
   "” to change it in place.": "” to change it in place.",
   "\"{v0}\" was not deleted: ": "\"{v0}\" was not deleted: ",

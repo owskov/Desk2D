@@ -221,11 +221,23 @@ export interface InsertAttributeRow {
   constant?: boolean;
 }
 
-/** Rows for every attribute the drawing shows on the insert — identical in ATTEDIT and Properties. */
+/**
+ * Rows for every attribute the drawing shows on the insert, plus every block field it has no value for (so one can be
+ * typed) — identical in ATTEDIT and Properties. On an opened DXF/DWG copy such a field shows nothing: its row value is
+ * empty.
+ */
 export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): InsertAttributeRow[] {
   if (!Object.prototype.hasOwnProperty.call(doc.blocks, insert.blockName)) return [];
   const blk = doc.blocks[insert.blockName];
-  return insertAttributeSlots(insert, blk)
+  const slots = insertAttributeSlots(insert, blk);
+  const slotByKey = new Map(slots.map((s) => [s.key, s]));
+  const ordered = [
+    ...attributeDefKeys(blk?.attDefs).map(({ key, def }) =>
+      slotByKey.get(key) ?? { key, tag: def.tag, def, value: '', stored: false, extra: false, constant: false, shown: true },
+    ),
+    ...slots.filter((s) => s.extra),
+  ];
+  return ordered
     .filter((s) => s.shown)
     .map((s) => {
       const ov = insert.attributeOverrides && Object.prototype.hasOwnProperty.call(insert.attributeOverrides, s.key)

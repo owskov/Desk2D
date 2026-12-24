@@ -144,7 +144,7 @@
   " (no field in block)": " (geen veld in het blok)",
   " (constant)": " (constant)",
   "A constant field has the same value on every copy. Change it in the block.": "Een constant veld heeft op elke kopie dezelfde waarde. Wijzig het in het blok.",
-  "This copy has no values for the block's fields, so it shows none.": "Deze kopie heeft geen waarden voor de velden van het blok en toont er dus geen.",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "nog niet, dus de tekening toont daar niets (zoals in het geopende bestand). Typ een waarde en druk op Enter om die aan deze kopie toe te voegen.",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "\" heeft nog geen naam. Geef het eerst een naam via Invoegen › Blokken benoemen en voeg daarna grepen toe.",
   "” to change it in place.": "” om het direct aan te passen.",
   "\"{v0}\" was not deleted: ": "\"{v0}\" is niet verwijderd: ",

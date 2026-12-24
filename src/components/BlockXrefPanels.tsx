@@ -78,21 +78,6 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
     return plan[0]?.outdatedInsertIds.length ?? 0;
   }, [doc, insert.blockName, onSyncBlock]);
 
-  if (rows.length === 0 && (doc.blocks[insert.blockName]?.attDefs?.length ?? 0) > 0) {
-    // An opened copy without values for the block's fields shows no text, as in the file.
-    return (
-      <div className="attr-values-editor" data-testid="attr-values-editor">
-        <p className="prop-hint" data-testid="attr-values-none-on-copy">{tr("This copy has no values for the block's fields, so it shows none.")}</p>
-        {onSyncBlock && outdatedCount > 0 && (
-          <button type="button" className="mini-btn" data-testid="attr-sync-block-btn" disabled={disabled} onClick={() => onSyncBlock(insert.blockName)}
-            title={tr("Give every copy of this block the same fields as the block definition (ATTSYNC)")}>
-            {outdatedCount === 1 ? 'Sync 1 copy' : `Sync ${outdatedCount} copies`} {tr("of \"")}{insert.blockName}"
-          </button>
-        )}
-      </div>
-    );
-  }
-
   if (rows.length === 0) {
     return (
       <p className="prop-hint" data-testid="attr-values-empty">
@@ -169,7 +154,10 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
       ))}
       {missing.length > 0 && (
         <p className="prop-hint" data-testid="attr-values-missing-hint">
-          {tr("This copy has no stored value for")} {missing.map((m) => m.tag).join(', ')} {tr("yet (it shows the default). Type a value and press Enter — the field is added to this copy automatically.")}
+          {tr("This copy has no stored value for")} {missing.map((m) => m.tag).join(', ')}{' '}
+          {insert.exactAttributes
+            ? tr("yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.")
+            : tr("yet (it shows the default). Type a value and press Enter — the field is added to this copy automatically.")}
         </p>
       )}
       {dirtyTags.length > 0 && (
