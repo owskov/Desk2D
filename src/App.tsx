@@ -2535,12 +2535,13 @@ export const App: React.FC = () => {
       setDialogTab(undefined);
       if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
         // Share the single 290px right dock slot so canvas width stays identical (0px jump) on 1280px–1440px
+        const dockBefore = rightDockBeforeToolRef.current;
         setShowLayersPanel((wasLayers) => {
-          if (wasLayers) rightDockBeforeToolRef.current.layers = true;
+          if (wasLayers) dockBefore.layers = true;
           return false;
         });
         setSymbolPaletteOpen((wasSym) => {
-          if (wasSym) rightDockBeforeToolRef.current.symbols = true;
+          if (wasSym) dockBefore.symbols = true;
           return false;
         });
         if (layersHiddenForAiRef.current) {
@@ -3042,7 +3043,8 @@ export const App: React.FC = () => {
         return prev.map((t, i) => (i === targetIdx ? nextTab : t));
       });
       // Tagged in the EXACT same React lane/transition as setTabs; keeps any still-undrained IDs regardless of commit order!
-      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacksRef.current.has(id)), reqId]);
+      const pendingCallbacks = pendingCallbacksRef.current;
+      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacks.has(id)), reqId]);
     },
     [currentTab.tabId, uiLang],
   );
@@ -10596,13 +10598,14 @@ export const App: React.FC = () => {
             aria-haspopup="menu"
             aria-expanded={tabMenuState.open}
             onClick={() => {
+              const anchorRect = tabsMenuBtnRef.current?.getBoundingClientRect() ?? null;
               setTabMenuState((prev) =>
                 prev.open && prev.targetTabIdx === null
                   ? { open: false, position: null, anchorRect: null, targetTabIdx: null }
                   : {
                       open: true,
                       position: null,
-                      anchorRect: tabsMenuBtnRef.current?.getBoundingClientRect() ?? null,
+                      anchorRect,
                       targetTabIdx: null,
                     },
               );

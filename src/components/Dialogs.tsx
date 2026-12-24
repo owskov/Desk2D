@@ -2136,10 +2136,11 @@ const DefaultAppsModal: React.FC<{
     // The baseline is always known once the first status arrives; the ticks follow it only until the user edits them.
     // Types that just turned green (chosen in Windows) are done: they join the ticks AND the baseline.
     const newly = newlyDesk2DTypes(prevDefaultsRef.current, fileAssocStatus.items);
+    const touched = selectionTouchedRef.current;
     setBaselineKey((prev) =>
-      prev === null || !selectionTouchedRef.current ? mergedKey : selectionKeyWith(prev, newly),
+      prev === null || !touched ? mergedKey : selectionKeyWith(prev, newly),
     );
-    if (!selectionTouchedRef.current) setSelected(merged);
+    if (!touched) setSelected(merged);
     else if (newly.length > 0) setSelected((prev) => withTypes(prev, newly));
     // Keep "applied this selection" true after the merge, so kept-type guidance survives (Sol R8).
     if (newly.length > 0) setAppliedKey((prev) => (prev === null ? prev : selectionKeyWith(prev, newly)));
