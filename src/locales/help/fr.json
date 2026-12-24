@@ -2227,8 +2227,8 @@
     },
     "poweredit": {
       "categoryLabel": "Dessin et modification",
-      "title": "Nettoyer un DXF fournisseur avec les outils Power Edit",
-      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong.",
+      "title": "Nettoyer un DXF fournisseur avec les outils d'Édition avancée",
+      "summary": "Utilisez Début → Modifier → PowerScale (CALIBRATE) pour définir une distance connue dans un DXF fournisseur. L'onglet Édition avancée propose aussi SIMPLIFYCURVES pour les courbes PDF crénelées et SLOT pour ajouter un trou oblong de fixation manquant.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "power edit",
@@ -2265,8 +2265,8 @@
     },
     "engrave": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Graver en lot les références depuis le nom de fichier sur des pièces DXF",
-      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de coupe, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
+      "title": "Graver en lot les noms de pièces depuis le nom de fichier sur des pièces DXF",
+      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de rognage, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
       "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "graver",
@@ -2326,7 +2326,7 @@
     "compare": {
       "categoryLabel": "Calques, blocs et annotations",
       "title": "Comparer des révisions et exporter une nomenclature",
-      "summary": "Repérez les géométries supprimées, ajoutées ou déplacées entre deux révisions avec DWGCOMPARE, comptez les blocs avec COUNT et exportez une liste de pièces / BOM avec DATAEXTRACTION.",
+      "summary": "Repérez les géométries supprimées, ajoutées ou déplacées entre deux révisions avec DWGCOMPARE, comptez les blocs avec COUNT et exportez une nomenclature (BOM) avec DATAEXTRACTION.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
         "comparer",
@@ -2364,7 +2364,7 @@
     },
     "regions": {
       "categoryLabel": "Précision et dessin",
-      "title": "Booléens 2D, SuperHatch et Raccordement",
+      "title": "Booléens 2D, SuperHachures et Raccord fondu",
       "summary": "Combinez et soustrayez des formes avec REGION et SUBTRACT, comptez les dalles avec SUPERHATCH, ajoutez des remplissages GRADIENT lisses et reliez des courbes avec BLEND.",
       "langNote": "Audio + sous-titres en 9 langues",
       "keywords": [
@@ -2472,7 +2472,7 @@
     },
     "laserclean": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Nettoyer des fichiers DXF pour la découpe laser (en lot)",
+      "title": "Nettoyer en lot les fichiers DXF des clients pour la découpe laser",
       "summary": "Supprimez les cartouches, cotes, lignes de pliage et calques hors découpe sur tout un lot de dessins DXF/DWG avec contrôle avant/après grâce à LASERCLEAN.",
       "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [

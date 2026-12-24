@@ -1785,7 +1785,7 @@
     "dims": {
       "categoryLabel": "Lag, blokke & noter",
       "title": "Målsæt en tegning",
-      "summary": "Placér lineære målsætninger med DIMLINEAR, fortsæt dem rent i kæde med DIMCONTINUE, og angiv afrundede hjørner med DIMRADIUS.",
+      "summary": "Placér lineære målsætninger med DIMLINEAR, kæd dem rent sammen med DIMCONTINUE, og angiv afrundede hjørner med DIMRADIUS.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "målsætning",
@@ -1923,7 +1923,7 @@
     "image": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Gør en scannet skitse til CAD",
-      "summary": "Vedhæft en scanning eller et foto med IMAGEATTACH, beskær med IMAGECLIP, spor til polylinjer med IMAGETRACE og skalér til sand størrelse.",
+      "summary": "Vedhæft en scanning eller et foto med IMAGEATTACH, beskær med IMAGECLIP, spor til polylinjer med IMAGETRACE og skalér til virkelig størrelse.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "billede",
@@ -1984,7 +1984,7 @@
     "edit": {
       "categoryLabel": "Tegning & redigering",
       "title": "Stræk, skalér og juster",
-      "summary": "Ændr størrelse rent med STRETCH, ret tegningsskala med SCALE, og juster objekter langs skrå kanter med ALIGN.",
+      "summary": "Ændr størrelse rent med STRETCH, ret tegningens målestok med SCALE, og juster objekter langs skrå kanter med ALIGN.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "stræk",
@@ -2167,8 +2167,8 @@
     },
     "poweredit": {
       "categoryLabel": "Tegning & redigering",
-      "title": "Ryd op i en leverandør-DXF med Avanceret redigering",
-      "summary": "Brug Start → Redigér → Kalibrér skala (CALIBRATE) til at sætte en kendt afstand i en leverandør-DXF. Fanen Udvidet indeholder også SIMPLIFYCURVES til hakkede PDF-kurver og SLOT til et manglende langhul.",
+      "title": "Ryd op i en leverandør-DXF med værktøjerne under Udvidet",
+      "summary": "Brug Start → Redigér → Kalibrér (CALIBRATE) til at sætte en kendt afstand i en leverandør-DXF. Fanen Udvidet indeholder også SIMPLIFYCURVES til hakkede PDF-kurver og SLOT til et manglende langhul til montering.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "power edit",
@@ -2207,7 +2207,7 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouts & PDF-plot",
-      "title": "Batch-gravér varenumre ud fra filnavnet på DXF-emner",
+      "title": "Batch-gravér emnenavne ud fra filnavnet på DXF-emner",
       "summary": "Fjern job- og årspræfikser fra DXF-filnavne med trim-regler, tjek den automatisk tilpassede enkeltstregstekst med før/efter-skyderen i fuldskærm, ret højden pr. emne, og eksportér alle DXF-filer med et ENGRAVE-lag med ENGRAVETEXT.",
       "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [
@@ -2229,7 +2229,7 @@
     "sheets": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Papirrum-ark og PDF",
-      "summary": "Opret et skarpt 1:50 Papirrum-ark med LAYOUT, placér visningsvinduer med MVIEW, skjul lag pr. visningsvindue med VPLAYER, og eksportér med PUBLISH.",
+      "summary": "Opret et rent papirrumsark i 1:50 med LAYOUT, placér visningsvinduer med MVIEW, skjul lag pr. visningsvindue med VPLAYER, og eksportér med PUBLISH.",
       "langNote": "Lyd + undertekster på 9 sprog",
       "keywords": [
         "ark",
@@ -2414,7 +2414,7 @@
     },
     "laserclean": {
       "categoryLabel": "Filer, layouts & PDF-plot",
-      "title": "Batchrens kunders DXF-filer til laserskæring",
+      "title": "Batchrens kundernes DXF-filer til laserskæring",
       "summary": "Fjern tegnehoveder, målsætninger, bukkelinjer og ikke-skærende lag i en hel batch af DXF/DWG-tegninger med før/efter-gennemgang ved hjælp af LASERCLEAN.",
       "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [

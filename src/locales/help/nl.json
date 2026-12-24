@@ -1797,7 +1797,7 @@
     "dims": {
       "categoryLabel": "Lagen, blokken & annotatie",
       "title": "Een tekening van maatvoering voorzien",
-      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, koppel ze strak door met DIMCONTINUE en bemeten afgeronde hoeken met DIMRADIUS.",
+      "summary": "Plaats lineaire maatvoeringen met DIMLINEAR, keten ze netjes aan elkaar met DIMCONTINUE en geef afgeronde hoeken een maat met DIMRADIUS.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "maatvoering",
@@ -1918,7 +1918,7 @@
     "export": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Een tekening verzenden als DWG, DXF of SVG",
-      "summary": "Exporteer je voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
+      "summary": "Exporteer uw voltooide tekening rechtstreeks vanaf het tabblad Uitvoer als binaire DWG, laserklare DXF of scherpe SVG.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "exporteren",
@@ -2083,7 +2083,7 @@
     },
     "select": {
       "categoryLabel": "Tekenen & bewerken",
-      "title": "Vind en isoleer precies wat je nodig hebt",
+      "title": "Vind en isoleer precies wat u nodig hebt",
       "summary": "Kies alleen de gewenste objecten met QSELECT, verberg al het overige met ISOLATEOBJECTS en herstel de volledige tekening met UNISOLATEOBJECTS.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
@@ -2223,7 +2223,7 @@
     },
     "engrave": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "Onderdeelnummers uit bestandsnamen in batch graveren op DXF-onderdelen",
+      "title": "Onderdeelnamen uit bestandsnamen in batch graveren op DXF-onderdelen",
       "summary": "Verwijder order- en jaarvoorvoegsels uit DXF-bestandsnamen met trimregels, controleer de automatisch passend gemaakte enkellijnstekst met de voor/na-schuif op volledig scherm, pas de hoogte per onderdeel aan en exporteer elke DXF met een ENGRAVE-laag via ENGRAVETEXT.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
@@ -2321,7 +2321,7 @@
     "regions": {
       "categoryLabel": "Precisie & tekenen",
       "title": "2D-Booleans, SuperHatch & Overgang",
-      "summary": "Combineer vormen en snijd uitsparingen met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
+      "summary": "Combineer vormen en trek ze van elkaar af met REGION en SUBTRACT, tel bestratingstegels met SUPERHATCH, voeg vloeiende GRADIENT-vullingen toe en verbind gebogen paden met BLEND.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
         "regio's",
@@ -2341,7 +2341,7 @@
     "ailaser": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
-      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak lasergerede CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "ai",
@@ -2383,7 +2383,7 @@
     },
     "cam": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "CNC-hoekuitsparingen, kerf-offset, zaaglijst en G-code",
+      "title": "CNC-dogbones, kerf-offset, zaaglijst en G-code",
       "summary": "Voeg binnenhoek-uitsparingen toe met DOGBONE, geef contouren een kerf-offset met KERFCOMP, genereer een paneel-CUTLIST en exporteer 2D GRBL G-code met houdbruggen via GCODEOUT.",
       "langNote": "Audio + ondertiteling in 9 talen",
       "keywords": [
@@ -2427,7 +2427,7 @@
     },
     "laserclean": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
+      "title": "DXF-bestanden van klanten opschonen voor lasersnijden (batch)",
       "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
       "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [

@@ -1891,7 +1891,7 @@
     "blocks": {
       "categoryLabel": "Layer, Blöcke & Beschriftung",
       "title": "Symbole mit Blöcken wiederverwenden",
-      "summary": "Wandeln Sie Geometrie mit BLOCK in ein wiederverwendbares Symbol um und setzen Sie Instanzen mit INSERT, Live-Geistervorschau und OSNAP ab.",
+      "summary": "Wandeln Sie Geometrie mit BLOCK in ein wiederverwendbares Symbol um und setzen Sie Kopien mit INSERT, Live-Vorschau und OSNAP ab.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "block",
@@ -1971,7 +1971,7 @@
     "image": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
       "title": "Eine gescannte Skizze in CAD umwandeln",
-      "summary": "Fügen Sie einen Scan oder ein Foto mit IMAGEATTACH ein, beschneiden Sie es mit IMAGECLIP, wandeln Sie es per IMAGETRACE in Polylinien um und skalieren Sie es auf das echte Maß.",
+      "summary": "Fügen Sie einen Scan oder ein Foto mit IMAGEATTACH ein, schneiden Sie es mit IMAGECLIP zu, wandeln Sie es per IMAGETRACE in Polylinien um und skalieren Sie es auf Originalgröße.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "bild",
@@ -2225,7 +2225,7 @@
     "poweredit": {
       "categoryLabel": "Zeichnen & Bearbeiten",
       "title": "Eine Lieferanten-DXF mit Power-Edit-Werkzeugen bereinigen",
-      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Die Registerkarte „Power-Edit“ bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für fehlende Langlöcher.",
+      "summary": "Verwenden Sie Start → Ändern → PowerScale (CALIBRATE), um einen bekannten Abstand in einer Lieferanten-DXF exakt zu kalibrieren. Die Registerkarte „Power-Edit“ bietet außerdem SIMPLIFYCURVES für gezackte PDF-Kurven und SLOT für ein fehlendes Befestigungslangloch.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "power edit",
@@ -2246,7 +2246,7 @@
     "xref": {
       "categoryLabel": "Layer, Blöcke & Beschriftung",
       "title": "Blöcke bearbeiten & Externe Referenzen (XREF) anhängen",
-      "summary": "Bearbeiten Sie alle Instanzen eines Blocks direkt mit BEDIT, ändern Sie ein einzelnes Attribut mit ATTEDIT, hängen Sie einen externen Grundriss mit XATTACH an und beschneiden Sie ihn sauber mit XCLIP.",
+      "summary": "Bearbeiten Sie alle Instanzen eines Blocks direkt mit BEDIT, ändern Sie ein einzelnes Attribut mit ATTEDIT, hängen Sie einen externen Grundriss mit XATTACH an und schneiden Sie ihn sauber mit XCLIP zu.",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "block",
@@ -2265,7 +2265,7 @@
     },
     "engrave": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "Teilenummern aus Dateinamen auf DXF-Teile gravieren (Stapel)",
+      "title": "Teilenamen aus Dateinamen auf DXF-Teile gravieren (Stapel)",
       "summary": "Entfernen Sie Auftrags- und Jahrespräfixe mit Kürzungsregeln aus DXF-Dateinamen, prüfen Sie den automatisch eingepassten Einstrichtext im Vollbild-Vorher/Nachher-Regler, passen Sie die Höhe pro Teil an und exportieren Sie alle DXF-Dateien mit ENGRAVE-Layer über ENGRAVETEXT.",
       "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
@@ -2452,7 +2452,7 @@
     "scripts": {
       "categoryLabel": "Desktop-App, Leistung & FAQ",
       "title": "LISP, Skripte & JS-Makros",
-      "summary": "Automatisieren Sie wiederkehrende 2D-CAD-Arbeitsschritte mit CAD-LISP (APPLOAD), Befehlsskripten (SCRIPT), isolierten JavaScript-Makros (JSRUN) und eigenen Befehlsaliasen (ALIASEDIT).",
+      "summary": "Automatisieren Sie wiederkehrende 2D-CAD-Arbeitsschritte mit CAD-LISP (APPLOAD), Befehlsskripten (SCRIPT), isolierten JavaScript-Makros (JSRUN) und eigenen Kurzbefehlen (ALIASEDIT).",
       "langNote": "Ton + Untertitel in 9 Sprachen",
       "keywords": [
         "lisp",
@@ -2471,7 +2471,7 @@
     },
     "laserclean": {
       "categoryLabel": "Dateien, Layouts & PDF-Plot",
-      "title": "DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
+      "title": "Kunden-DXF-Dateien fürs Laserschneiden bereinigen (Stapel)",
       "summary": "Entfernen Sie Schriftfelder, Bemaßungen, Biegelinien und Nicht-Schneidlayer aus einem ganzen Stapel von DXF/DWG-Zeichnungen mit Vorher/Nachher-Prüfung über LASERCLEAN.",
       "langNote": "Ton in 4 Sprachen + Untertitel in 19",
       "keywords": [
