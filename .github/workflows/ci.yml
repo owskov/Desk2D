@@ -52,6 +52,11 @@ jobs:
       - name: Verify release catalog and package guard tests
         run: npm run release:check
 
+      # These guards otherwise run only after a release, inside the Store workflows on main.
+      - name: Test the Microsoft Store release guards (Linux)
+        if: runner.os == 'Linux'
+        run: python3 -B -m unittest discover -s scripts -p 'test_*store*.py'
+
       - name: Typecheck app (src/)
         run: npm run typecheck
 
