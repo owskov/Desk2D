@@ -67,6 +67,7 @@ import {
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
+import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
@@ -2828,6 +2829,9 @@ interface NativeDxfLayoutRecord {
   plotW: number;
   plotH: number;
   plotPaperUnits?: number;
+  /** AcDbPlotSettings 142/143: plot scale (paper units = drawing units). */
+  plotScaleNum?: number;
+  plotScaleDen?: number;
   plotRot: number;
   limW: number;
   limH: number;
@@ -3632,6 +3636,8 @@ function* parseDxfCore(
             let plotW = 0;
             let plotH = 0;
             let plotPaperUnits: number | undefined;
+            let plotScaleNum: number | undefined;
+            let plotScaleDen: number | undefined;
             let plotRot = 0;
             let minX = 0;
             let minY = 0;
@@ -3654,6 +3660,8 @@ function* parseDxfCore(
                 if (p.code === 44) plotW = parseFloat(p.value) || 0;
                 else if (p.code === 45) plotH = parseFloat(p.value) || 0;
                 else if (p.code === 72) plotPaperUnits = parseInt(p.value, 10);
+                else if (p.code === 142) plotScaleNum = parseFloat(p.value);
+                else if (p.code === 143) plotScaleDen = parseFloat(p.value);
                 else if (p.code === 73) plotRot = parseInt(p.value, 10) || 0;
               }
             }
@@ -3669,6 +3677,8 @@ function* parseDxfCore(
                 plotW,
                 plotH,
                 plotPaperUnits,
+                plotScaleNum,
+                plotScaleDen,
                 plotRot,
                 limW: Math.abs(maxX - minX),
                 limH: Math.abs(maxY - minY),
@@ -3717,9 +3727,8 @@ function* parseDxfCore(
   doc.camera.zoom =
     finalUnits === 'in' ? 40 : finalUnits === 'ft' ? 30 : finalUnits === 'm' ? 80 : finalUnits === 'cm' ? 15 : 2.0;
 
-  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, plotPaperUnits?: number): PaperViewport[] => {
+  const convertRawViewports = (rawList: RawDxfViewport[] | undefined, paperScaleToMm = 1): PaperViewport[] => {
     if (!rawList || rawList.length === 0) return [];
-    const paperScaleToMm = plotPaperUnits === 0 ? 25.4 : 1;
     const out: PaperViewport[] = [];
     for (const rv of rawList) {
       // Skip Paper Space overall viewport (ID === 1) and turned-off or degenerate viewports
@@ -3777,6 +3786,7 @@ function* parseDxfCore(
     };
   };
 
+  const paperToMm = new Map<LayoutConfig, number>();
   if (storedLayoutMeta?.layouts && storedLayoutMeta.layouts.length > 0) {
     doc.layouts = storedLayoutMeta.layouts.map((l, idx) => ({
       ...l,
@@ -3846,10 +3856,15 @@ function* parseDxfCore(
       const sheet = makeDefaultSheet(idx, nl.name, w, h);
       const blkNameUpper = blockRecordHandleToName.get(nl.blockRecHandle) ?? '';
       const pEnts = blkNameUpper ? paperByBlockName.get(blkNameUpper) : undefined;
+      // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm).
+      const fromPlot = nl.plotW > 10 && nl.plotH > 10;
+      const sheetUnitMm = paperUnitMm({ plotPaperUnits: nl.plotPaperUnits, scaleNum: nl.plotScaleNum, scaleDen: nl.plotScaleDen, paperW: fromPlot ? w : 0, paperH: fromPlot ? h : 0, limW: nl.limW, limH: nl.limH });
       if (pEnts && pEnts.length > 0) {
         sheet.paperEntities = [...pEnts];
+        // Converted once the dimension styles are known (below).
+        paperToMm.set(sheet, sheetUnitMm);
       }
-      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), nl.plotPaperUnits) : [];
+      const nativeVps = blkNameUpper ? convertRawViewports(viewportsByBlockName.get(blkNameUpper), sheetUnitMm) : [];
       if (nativeVps.length > 0) {
         sheet.viewports = nativeVps;
       }
@@ -3935,6 +3950,7 @@ function* parseDxfCore(
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
   dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
+  for (const [sheet, f] of paperToMm) sheet.paperEntities = paperEntitiesToMm(sheet.paperEntities ?? [], f, doc);
   if (textStylesMap.size > 0) {
     doc.textStyles = Array.from(textStylesMap.values());
   }
