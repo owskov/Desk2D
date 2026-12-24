@@ -6844,6 +6844,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT: {count} symboler markerade — klicka på anslutningspunkterna som ska kopplas, eller tryck Enter för de närmaste anslutningspunkterna ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: Numrerade om 1 ledning W001…W{last} (etiketterna på ritningen uppdaterades).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: Numrerade om {count} ledningar W001…W{last} (etiketterna på ritningen uppdaterades).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM: Hoppade över {numbers}: står redan på ritningen som text vid en ledning som inte längre är ansluten.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM: Hoppade över {numbers}: står redan på ritningen som text vid ledningar som inte längre är anslutna.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT: 1 ledning — öppnade ledningslistan (tabell + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT: {count} ledningar — öppnade ledningslistan (tabell + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG: Det här rummet har redan en etikett — klicka på ett annat rum (ångra eller radera etiketten för att etikettera om).{hidden}",

@@ -6833,6 +6833,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT：已选择 {count} 个符号——单击引脚进行连接，或按 Enter 连接最近的引脚（{pins}）{scan}。{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM：已重新编号 1 条导线 W001…W{last}（图纸上的标签已更新）。",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM：已重新编号 {count} 条导线 W001…W{last}（图纸上的标签已更新）。",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM：已跳过 {numbers}：图纸上已有该编号，是一条不再连接的导线的文字。",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM：已跳过 {numbers}：图纸上已有这些编号，是不再连接的导线的文字。",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT：1 条导线——已打开导线清单（表格 + CSV）。",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT：{count} 条导线——已打开导线清单（表格 + CSV）。",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG：此房间已有标签——请单击另一个房间（撤销或删除其标签后可重新标记）。{hidden}",

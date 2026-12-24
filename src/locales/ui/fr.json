@@ -6844,6 +6844,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT : {count} symboles sélectionnés — cliquez sur les broches à relier, ou appuyez sur Enter pour les broches les plus proches ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM : 1 fil renuméroté W001…W{last} (étiquettes du dessin mises à jour).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM : {count} fils renumérotés W001…W{last} (étiquettes du dessin mises à jour).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM : {numbers} ignoré : déjà présent sur le dessin comme texte d’un fil qui n’est plus connecté.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM : {numbers} ignorés : déjà présents sur le dessin comme texte de fils qui ne sont plus connectés.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT : 1 fil — liste des fils ouverte (tableau + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT : {count} fils — liste des fils ouverte (tableau + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG : Cette pièce est déjà étiquetée — cliquez sur une autre pièce (Annuler ou effacez son étiquette pour la réétiqueter).{hidden}",

@@ -6844,6 +6844,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT: {count} símbolos selecionados — clique nos terminais a conectar ou pressione Enter para os terminais mais próximos ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: 1 fio renumerado W001…W{last} (rótulos no desenho atualizados).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} fios renumerados W001…W{last} (rótulos no desenho atualizados).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM: {numbers} ignorado: já está no desenho como texto de um fio que não está mais conectado.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM: {numbers} ignorados: já estão no desenho como texto de fios que não estão mais conectados.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT: 1 fio — lista de fios aberta (tabela + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT: {count} fios — lista de fios aberta (tabela + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG: Este ambiente já está etiquetado — clique em outro ambiente (desfaça ou apague a etiqueta dele para etiquetá-lo de novo).{hidden}",

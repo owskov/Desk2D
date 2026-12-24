@@ -6844,6 +6844,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT: Zaznaczone symbole: {count} — kliknij zaciski do połączenia lub naciśnij Enter, aby połączyć najbliższe zaciski ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: Przenumerowano 1 przewód W001…W{last} (etykiety na rysunku zaktualizowane).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: Przenumerowano przewody W001…W{last} (liczba: {count}; etykiety na rysunku zaktualizowane).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM: Pominięto {numbers}: ten numer jest już na rysunku jako tekst przewodu, który nie jest już połączony.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM: Pominięto {numbers}: te numery są już na rysunku jako tekst przewodów, które nie są już połączone.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT: 1 przewód — otwarto listę przewodów (tabela + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT: Przewody: {count} — otwarto listę przewodów (tabela + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG: To pomieszczenie jest już oznaczone — kliknij inne pomieszczenie (Cofnij lub usuń jego etykietę, aby oznaczyć je ponownie).{hidden}",

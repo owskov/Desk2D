@@ -8157,7 +8157,9 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const [p1, p2] = state.points;
   const ids = new Set(state.entityIds ?? []);
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
-  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  // Erase source: the mirrored objects take the place of the originals and keep their ids, so a wire stays
+  // connected to its mirrored symbol (and is rerouted) instead of going with the erased original.
+  const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2), eraseSource ? ids : undefined);
   return {
     nextState: null,
     docPatch: (d) => {

@@ -6833,6 +6833,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT: {count} sembol seçildi — bağlamak için pinlere tıklayın veya en yakın pinler için Enter tuşuna basın ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: 1 kablo W001…W{last} olarak yeniden numaralandırıldı (çizimdeki etiketler güncellendi).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} kablo W001…W{last} olarak yeniden numaralandırıldı (çizimdeki etiketler güncellendi).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM: {numbers} atlandı: artık bağlı olmayan bir kablonun metni olarak çizimde zaten var.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM: {numbers} atlandı: artık bağlı olmayan kabloların metni olarak çizimde zaten var.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT: 1 kablo — kablo listesi açıldı (tablo + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT: {count} kablo — kablo listesi açıldı (tablo + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG: Bu oda zaten etiketli — başka bir odaya tıklayın (yeniden etiketlemek için Geri al kullanın veya etiketini silin).{hidden}",

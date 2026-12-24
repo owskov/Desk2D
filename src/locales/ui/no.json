@@ -6844,6 +6844,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT: {count} symboler er valgt — klikk på tilkoblingspunktene som skal kobles, eller trykk Enter for de nærmeste punktene ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: Omnummererte 1 ledning W001…W{last} (etikettene på tegningen er oppdatert).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: Omnummererte {count} ledninger W001…W{last} (etikettene på tegningen er oppdatert).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM: Hoppet over {numbers}: står allerede på tegningen som tekst ved en ledning som ikke lenger er koblet til.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM: Hoppet over {numbers}: står allerede på tegningen som tekst ved ledninger som ikke lenger er koblet til.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT: 1 ledning — åpnet ledningslisten (tabell + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT: {count} ledninger — åpnet ledningslisten (tabell + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG: Dette rommet er allerede merket — klikk på et annet rom (angre eller slett rommerket for å merke det på nytt).{hidden}",

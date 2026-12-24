@@ -16,6 +16,7 @@ import { inspectDxfExport, parseDxf, writeDxf } from '@dxf/index';
 import { parseDwg } from '@dwg/reader';
 import { serializeDrawingDwg } from './drawingDwg';
 import { dwgLossQuestion, saveDetail } from './saveNotice';
+import { handleCommandInput, handleCommandPoint, startCommand } from '../../engine/commandRunner';
 
 /**
  * Wire and pipe connections (FR-044) through DXF and DWG (ledning-dwg-forbindelse-01). Before the fix a connected
@@ -281,5 +282,42 @@ describe('wire connections that a DXF or DWG save cannot keep', () => {
       entities: doc.entities.map((e) => (e.id === pipe.from.insertId && e.type === 'insert' ? { ...e, position: { x: 0, y: 0 } } : e)),
     };
     expect(wireConnectionsLostOnSave(stale)).toBe(1);
+  });
+});
+
+describe('after a connection was released (User Test R1)', () => {
+  it('Renumber never gives a second wire the number a released wire still shows', async () => {
+    const doc = schematic();
+    const first = doc.wireNets![0];
+    // Another program moved the lamp: W001 (fuse → lamp) is released, its line and "W001" text stay on the drawing.
+    const stale: CadDocument = {
+      ...doc,
+      entities: doc.entities.map((e) => (e.id === first.to.insertId && e.type === 'insert' ? { ...e, position: { x: e.position.x, y: e.position.y + 30 } } : e)),
+    };
+    const back = await parseDxf(writeDxf(stale), 'Skema.dxf');
+    expect(releasedWireConnections(back)).toBeGreaterThan(0);
+    const run = startCommand('AUTOWIRENUM', back, new Set());
+    const after = run.docPatch!(back);
+    const shown = after.entities.filter((e): e is TextEntity => e.type === 'text' && /^W\d{3}$/.test(e.text)).map((e) => e.text);
+    expect(new Set(shown).size).toBe(shown.length);
+    expect(run.logs!.join('\n')).toMatch(/Skipped W001/);
+  });
+
+  it('Mirror with "erase source" keeps the wire on the mirrored valve instead of deleting it', () => {
+    const doc = schematic();
+    const pipe = doc.wireNets!.find((n) => n.signalName?.startsWith('Tur'))!;
+    const valve = doc.entities.find((e) => e.id === pipe.to.insertId) as InsertEntity;
+    let state = startCommand('MIRROR', doc, new Set([valve.id])).nextState!;
+    state = handleCommandPoint(state, { x: valve.position.x, y: valve.position.y - 50 }, doc, 2).nextState!;
+    state = handleCommandPoint(state, { x: valve.position.x, y: valve.position.y + 50 }, doc, 2).nextState!;
+    const res = handleCommandInput(state, 'Y', doc, null, 2);
+    const after = res.docPatch!(doc);
+    expect(after.wireNets).toHaveLength(4);
+    expect(generateElectricalCrossRefReport(after).wires).toHaveLength(4);
+    const kept = after.wireNets!.find((n) => n.id === pipe.id)!;
+    const wire = after.entities.find((e) => e.id === kept.entityId) as PolylineEntity;
+    const end = pinPoint(after, kept.to.insertId, kept.to.pinId);
+    expect(wire.vertices.at(-1)!.x).toBeCloseTo(end.x, 6);
+    expect(wire.vertices.at(-1)!.y).toBeCloseTo(end.y, 6);
   });
 });

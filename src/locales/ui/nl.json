@@ -6844,6 +6844,8 @@
   "cmd.history::WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}": "WIRECONNECT: {count} symbolen geselecteerd — klik op de pinnen om te verbinden, of druk op Enter voor de dichtstbijzijnde pinnen ({pins}){scan}.{busy}",
   "cmd.history::AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: 1 draad hernummerd W001…W{last} (labels op de tekening bijgewerkt).",
   "cmd.history::AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).": "AUTOWIRENUM: {count} draden hernummerd W001…W{last} (labels op de tekening bijgewerkt).",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of a wire that is no longer connected.": "AUTOWIRENUM: {numbers} overgeslagen: staat al op de tekening als tekst van een draad die niet meer verbonden is.",
+  "cmd.history::AUTOWIRENUM: Skipped {numbers}: already on the drawing as text of wires that are no longer connected.": "AUTOWIRENUM: {numbers} overgeslagen: staan al op de tekening als tekst van draden die niet meer verbonden zijn.",
   "cmd.history::WIREREPORT: 1 wire — opened the wire list (table + CSV).": "WIREREPORT: 1 draad — draadlijst geopend (tabel + CSV).",
   "cmd.history::WIREREPORT: {count} wires — opened the wire list (table + CSV).": "WIREREPORT: {count} draden — draadlijst geopend (tabel + CSV).",
   "cmd.history::ROOMTAG: This room is already tagged — click another room (Undo or erase its tag to re-tag it).{hidden}": "ROOMTAG: Deze ruimte heeft al een label — klik op een andere ruimte (maak ongedaan of wis het label om opnieuw te labelen).{hidden}",

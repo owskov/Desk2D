@@ -2845,14 +2845,27 @@ export function autoNumberWireNets(
   prefix = 'W',
   start = 1,
   pad = 3,
-): { doc: CadDocument; count: number } {
+): { doc: CadDocument; count: number; last: string; skipped: string[] } {
   const nets = doc.wireNets ?? [];
   const labels = new Map<string, TextEntity>();
   const entitiesById = new Map(doc.entities.map((entity) => [entity.id, entity]));
   const newLabels: TextEntity[] = [];
   let layers = doc.layers;
-  const updated = nets.map((n, i) => {
-    const wireNumber = `${prefix}${String(start + i).padStart(pad, '0')}`;
+  // A number already written as plain text (e.g. the label of a wire released on opening a DWG/DXF) is skipped,
+  // so no two wires on the drawing read the same.
+  const netLabelIds = new Set(nets.map((n) => n.labelEntityId).filter((id): id is string => !!id));
+  const taken = new Set<string>();
+  for (const e of doc.entities) if (e.type === 'text' && !netLabelIds.has(e.id)) taken.add(e.text.trim());
+  const skipped: string[] = [];
+  let next = start;
+  let last = '';
+  const updated = nets.map((n) => {
+    let wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
+    while (taken.has(wireNumber)) {
+      skipped.push(wireNumber);
+      wireNumber = `${prefix}${String(next++).padStart(pad, '0')}`;
+    }
+    last = wireNumber;
     const existing = n.labelEntityId ? entitiesById.get(n.labelEntityId) : undefined;
     const wire = entitiesById.get(n.entityId);
     if (existing?.type === 'text') {
@@ -2881,7 +2894,7 @@ export function autoNumberWireNets(
       ? doc.entities.map((e) => labels.get(e.id) ?? e)
       : doc.entities;
   const entities = newLabels.length > 0 ? [...relabeled, ...newLabels] : relabeled;
-  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length };
+  return { doc: layoutWireLabels({ ...doc, layers, entities, wireNets: updated }), count: updated.length, last, skipped };
 }
 
 /** Designators used by more than one component (e.g. after COPY/ARRAY/MIRROR of a tagged symbol). */
