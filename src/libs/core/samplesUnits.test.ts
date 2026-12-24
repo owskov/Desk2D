@@ -221,6 +221,39 @@ describe('built-in templates and examples have real-world sizes (K1 skabelon-kon
         }
       });
 
+      it('puts every door in a wall opening exactly as wide as the door', () => {
+        const doc = f.create();
+        // Wall material by the even-odd rule over the closed wall outlines (outer and inner faces, partitions).
+        const walls = doc.entities.flatMap((e) => (e.type === 'polyline' && e.closed && /WALL/i.test(e.layer) ? [e.vertices] : []));
+        const inside = (p: P, poly: readonly P[]) => {
+          let odd = false;
+          for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const a = poly[i], b = poly[j];
+            if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) odd = !odd;
+          }
+          return odd;
+        };
+        const inWall = (p: P) => walls.filter((w) => inside(p, w)).length % 2 === 1;
+        for (const e of doc.entities) {
+          if (e.type !== 'insert' || !/DOOR/i.test(e.blockName)) continue;
+          const swing = doc.blocks[e.blockName].entities.find((b) => b.type === 'arc');
+          const width = swing?.type === 'arc' ? swing.radius * e.scaleX : 0;
+          const ax = { x: Math.cos(e.rotation), y: Math.sin(e.rotation) };
+          const at = (along: number, across: number) => ({
+            x: e.position.x + ax.x * along - ax.y * across,
+            y: e.position.y + ax.y * along + ax.x * across,
+          });
+          const where = `${e.blockName} at ${e.position.x},${e.position.y}`;
+          // The wall is on one side of the hinge line; 80 mm reaches into a 160 mm partition and a 250 mm wall.
+          const side = [80, -80].find((s) => inWall(at(-40, s)));
+          expect(side, `${where}: no wall beside the hinge`).toBeDefined();
+          expect(inWall(at(width + 40, side!)), `${where}: no wall beside the free end, the opening is wider than the door`).toBe(true);
+          for (let t = 0.05; t < 1; t += 0.1) {
+            expect(inWall(at(t * width, side!)), `${where}: wall across the opening at ${Math.round(t * width)} mm`).toBe(false);
+          }
+        }
+      });
+
       it('prints its texts between 1.8 and 7 mm high on every sheet', () => {
         const doc = f.create();
         for (const layout of doc.layouts) {

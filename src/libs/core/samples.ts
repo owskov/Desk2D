@@ -97,25 +97,28 @@ export function createFloorPlanSample(): CadDocument {
 
   const entities: CadEntity[] = [];
 
-  // Outer building perimeter: 9000 x 6000 mm with 250 mm walls
-  const outer: Point2D[] = [
-    { x: 0, y: 0 },
+  // Outer building perimeter: 9000 x 6000 mm with 250 mm walls, one outline around the walls with the
+  // 900 mm entrance opening in the bottom wall at X=3700..4600
+  const outerWall: Point2D[] = [
+    { x: 4600, y: 0 },
     { x: 9000, y: 0 },
     { x: 9000, y: 6000 },
     { x: 0, y: 6000 },
-  ];
-  const inner: Point2D[] = [
+    { x: 0, y: 0 },
+    { x: 3700, y: 0 },
+    { x: 3700, y: 250 },
     { x: 250, y: 250 },
-    { x: 8750, y: 250 },
-    { x: 8750, y: 5750 },
     { x: 250, y: 5750 },
+    { x: 8750, y: 5750 },
+    { x: 8750, y: 250 },
+    { x: 4600, y: 250 },
   ];
 
-  // Wall Hatch (outer minus inner!)
+  // Wall Hatch
   entities.push({
     ...base('HATCH'),
     type: 'hatch',
-    loops: [outer, inner],
+    loops: [outerWall],
     pattern: 'ANSI31',
     scale: 40,
     angle: 0,
@@ -124,13 +127,7 @@ export function createFloorPlanSample(): CadDocument {
   entities.push({
     ...base('A-WALL'),
     type: 'polyline',
-    vertices: outer,
-    closed: true,
-  });
-  entities.push({
-    ...base('A-WALL'),
-    type: 'polyline',
-    vertices: inner,
+    vertices: outerWall,
     closed: true,
   });
 
@@ -161,10 +158,11 @@ export function createFloorPlanSample(): CadDocument {
     { x: 8750, y: 2100 },
     { x: 5360, y: 2100 },
   ];
+  // 160 mm partition between Archive and Meeting Room, 900 mm door opening at X=7850..8750
   const horizPart: Point2D[] = [
     { x: 5360, y: 2100 },
-    { x: 7500, y: 2100 },
-    { x: 7500, y: 2260 },
+    { x: 7850, y: 2100 },
+    { x: 7850, y: 2260 },
     { x: 5360, y: 2260 },
   ];
   entities.push(
@@ -200,7 +198,7 @@ export function createFloorPlanSample(): CadDocument {
   // Doors (Block Inserts)
   entities.push(
     { ...base('A-DOOR'), type: 'insert', blockName: 'DOOR-900', position: { x: 5200, y: 2300 }, scaleX: 1, scaleY: 1, rotation: Math.PI * 0.5 },
-    { ...base('A-DOOR'), type: 'insert', blockName: 'DOOR-900', position: { x: 7500, y: 2100 }, scaleX: 1, scaleY: 1, rotation: 0 },
+    { ...base('A-DOOR'), type: 'insert', blockName: 'DOOR-900', position: { x: 7850, y: 2100 }, scaleX: 1, scaleY: 1, rotation: 0 },
     { ...base('A-DOOR'), type: 'insert', blockName: 'DOOR-900', position: { x: 3700, y: 250 }, scaleX: 1, scaleY: 1, rotation: 0 },
   );
 
