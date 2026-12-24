@@ -9381,5 +9381,7 @@
   "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "{scale} ölçeğinde çizim {need} mm gerektiriyor, ancak paftada yalnızca {free} mm yer var. Bu ölçekte çizimin hiçbir kısmı paftaya düşmez, bu yüzden sayfa boş kalır.",
   "cmd.history::{cmd}: The current layer \"{layer}\" cannot be frozen: new objects on it would not be shown. Make another layer current first.": "{cmd}: Geçerli katman \"{layer}\" dondurulamaz: üzerindeki yeni nesneler gösterilmez. Önce başka bir katmanı geçerli yapın.",
   "cmd.history::The current layer \"{layer}\" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.": "Geçerli katman \"{layer}\" kapalı veya dondurulmuş: üzerindeki yeni nesneler çizilir ama gösterilmez. Katmanlar panelinde katmanı açın veya çözün.",
-  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}: Bu çizimin ölçülerini tuttuğu \"{layer}\" katmanına yerleştirildi (geçerli katman: \"{current}\")."
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}: Bu çizimin ölçülerini tuttuğu \"{layer}\" katmanına yerleştirildi (geçerli katman: \"{current}\").",
+  "cmd.history::1 external reference not shown ({names}), kept when saved as DXF or .f2d": "1 dış referans gösterilmiyor ({names}), DXF veya .f2d olarak kaydedildiğinde korunur",
+  "cmd.history::{count} external references not shown ({names}), kept when saved as DXF or .f2d": "{count} dış referans gösterilmiyor ({names}), DXF veya .f2d olarak kaydedildiğinde korunur"
 }

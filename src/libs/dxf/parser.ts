@@ -3236,6 +3236,8 @@ function* parseDxfCore(
         ...(b.attDefs.length > 0 ? { attDefs: b.attDefs } : {}),
         ...((b.flags ?? 0) & 4 && b.xrefPath ? { xref: { path: b.xrefPath, ...((b.flags ?? 0) & 8 ? { overlay: true } : {}) } } : {}),
       };
+      // Opening says which external files are not shown, by file name only (gns-lag-blokke-01).
+      if ((b.flags ?? 0) & 4 && b.xrefPath) (replaced.xrefs ??= []).push(b.xrefPath.split(/[\\/]/).pop() || b.xrefPath);
     }
   };
 

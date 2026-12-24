@@ -9333,5 +9333,7 @@
   "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "Ved {scale} trenger tegningen {need} mm, men arket har bare plass til {free} mm. Ved denne målestokken havner ingenting av tegningen på arket, så siden blir tom.",
   "cmd.history::{cmd}: The current layer \"{layer}\" cannot be frozen: new objects on it would not be shown. Make another layer current first.": "{cmd}: Det gjeldende laget \"{layer}\" kan ikke fryses: nye objekter på det ville ikke bli vist. Gjør først et annet lag gjeldende.",
   "cmd.history::The current layer \"{layer}\" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.": "Det gjeldende laget \"{layer}\" er slått av eller frosset: nye objekter på det tegnes, men vises ikke. Slå det på eller tin det i Lag-panelet.",
-  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}: Plassert på laget \"{layer}\", der tegningen har målene sine (gjeldende lag: \"{current}\")."
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}: Plassert på laget \"{layer}\", der tegningen har målene sine (gjeldende lag: \"{current}\").",
+  "cmd.history::1 external reference not shown ({names}), kept when saved as DXF or .f2d": "1 ekstern referanse vises ikke ({names}), beholdes når du lagrer som DXF eller .f2d",
+  "cmd.history::{count} external references not shown ({names}), kept when saved as DXF or .f2d": "{count} eksterne referanser vises ikke ({names}), beholdes når du lagrer som DXF eller .f2d"
 }

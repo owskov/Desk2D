@@ -9382,5 +9382,7 @@
   "At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.": "按 {scale} 出图时图形需要 {need} mm，但图纸上只有 {free} mm 的空间。按此比例，图形没有任何部分落在图纸上，页面将是空白的。",
   "cmd.history::{cmd}: The current layer \"{layer}\" cannot be frozen: new objects on it would not be shown. Make another layer current first.": "{cmd}：无法冻结当前图层“{layer}”：其上的新对象将不会显示。请先将其他图层设为当前图层。",
   "cmd.history::The current layer \"{layer}\" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.": "当前图层“{layer}”已关闭或冻结：其上的新对象会被绘制，但不会显示。请在图层面板中打开或解冻该图层。",
-  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}：已放置在图层“{layer}”上，即此图纸存放标注的图层（当前图层：“{current}”）。"
+  "cmd.history::{cmd}: Placed on layer \"{layer}\", where this drawing keeps its dimensions (current layer: \"{current}\").": "{cmd}：已放置在图层“{layer}”上，即此图纸存放标注的图层（当前图层：“{current}”）。",
+  "cmd.history::1 external reference not shown ({names}), kept when saved as DXF or .f2d": "1 个外部参照未显示（{names}），另存为 DXF 或 .f2d 时保留",
+  "cmd.history::{count} external references not shown ({names}), kept when saved as DXF or .f2d": "{count} 个外部参照未显示（{names}），另存为 DXF 或 .f2d 时保留"
 }
