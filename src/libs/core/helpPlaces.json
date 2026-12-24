@@ -2313,7 +2313,7 @@
    "label": "Bolt Holes",
    "tab": "annotate",
    "group": "Dimensions & Centerlines",
-   "icon": "CIRCLE",
+   "icon": "BOLTHOLES",
    "mode": "both",
    "order": [
     118,

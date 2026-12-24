@@ -5831,12 +5831,14 @@
   "No function matched": "Ingen funktion matchade",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "Prova ett annat ord, t.ex. vad du vill göra: runda hörn, mät avstånd, skriv ut.",
   "Or did you mean": "Eller menade du",
-  "With Preview features on": "Med förhandsfunktioner på",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "De här verktygen är förhandsfunktioner. Slå på förhandsfunktioner i Inställningar för att få deras knappar.",
   "More functions that match ({n})": "Fler funktioner som matchar ({n})",
   "Guides ({n})": "Guider ({n})",
   "Videos ({n})": "Videor ({n})",
   "Shortcuts ({n})": "Kortkommandon ({n})",
   "Where the button is": "Var knappen finns",
-  "Show where the button is": "Visa var knappen finns"
+  "Show where the button is": "Visa var knappen finns",
+  "Only with Preview features (off now)": "Endast med förhandsfunktioner (av nu)",
+  "Preview feature: turn on Preview features in Settings to get its button.": "Förhandsfunktion: slå på förhandsfunktioner i Inställningar för att få dess knapp.",
+  "Only with Preview features: {name}. {where}": "Endast med förhandsfunktioner: {name}. {where}"
 }

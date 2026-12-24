@@ -5831,12 +5831,14 @@
   "No function matched": "Geen functie gevonden",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "Probeer een ander woord, bijv. wat u wilt doen: hoeken afronden, afstand meten, afdrukken.",
   "Or did you mean": "Of bedoelde u",
-  "With Preview features on": "Met voorvertoningsfuncties aan",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "Deze gereedschappen zijn voorvertoningsfuncties. Zet voorvertoningsfuncties aan in Instellingen om hun knoppen te krijgen.",
   "More functions that match ({n})": "Meer passende functies ({n})",
   "Guides ({n})": "Handleidingen ({n})",
   "Videos ({n})": "Video's ({n})",
   "Shortcuts ({n})": "Sneltoetsen ({n})",
   "Where the button is": "Waar de knop staat",
-  "Show where the button is": "Toon waar de knop staat"
+  "Show where the button is": "Toon waar de knop staat",
+  "Only with Preview features (off now)": "Alleen met voorvertoningsfuncties (nu uit)",
+  "Preview feature: turn on Preview features in Settings to get its button.": "Voorvertoningsfunctie: zet voorvertoningsfuncties aan in Instellingen om de knop te krijgen.",
+  "Only with Preview features: {name}. {where}": "Alleen met voorvertoningsfuncties: {name}. {where}"
 }

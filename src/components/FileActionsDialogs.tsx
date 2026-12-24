@@ -122,6 +122,8 @@ export const FileMenuDropdown: React.FC<FileMenuDropdownProps> = ({
         e.stopPropagation();
         onClose();
       }
+      // F1 opens Help on top: close the menu so it does not cover Help (the key still reaches Help).
+      if (e.key === 'F1') onClose();
     };
     const onResize = () => onClose();
     window.addEventListener('mousedown', onPointerDown, true);

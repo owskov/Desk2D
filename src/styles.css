@@ -3109,15 +3109,20 @@ body {
 }
 .help-map-group {
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   min-width: 0;
+  overflow: hidden;
   padding: 2px 3px;
   border: 1px solid var(--border-subtle);
   border-radius: 3px;
 }
 .help-map-group.on {
+  /* The marked group keeps its whole name; the others share what is left and shorten theirs. */
+  flex: 0 0 auto;
+  max-width: 55%;
   border-color: var(--accent);
   background: var(--bg-active);
 }
@@ -3147,7 +3152,7 @@ body {
   opacity: 0.6;
 }
 .help-map-gtitle {
-  max-width: 64px;
+  max-width: 100%;
   font-size: 8.5px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -3155,7 +3160,6 @@ body {
   text-overflow: ellipsis;
 }
 .help-map-group.on .help-map-gtitle {
-  max-width: none;
   color: var(--text-main);
   font-weight: 700;
 }

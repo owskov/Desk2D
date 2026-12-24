@@ -2621,6 +2621,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
                 section: document.querySelector('.help-fn-section-title')?.textContent ?? '',
                 rowPath: row?.querySelector('.help-fn-path')?.textContent ?? '',
                 rowFace: Boolean(row?.querySelector('.help-face')),
+                rowName: row?.getAttribute('aria-label') ?? '',
                 cardWhere: document.querySelector('[data-testid="help-card"] .help-card-where')?.textContent ?? '',
                 map: Boolean(document.querySelector('[data-testid="help-card"] [data-testid="help-map"] .help-map-btn.on')),
                 fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
@@ -2630,6 +2631,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             assert(/^Knapper & funktioner/.test(first.tab), `${tag}: F1 must open on »Knapper & funktioner«, got ${first.tab}`);
             assert(first.section === 'Start › Tegn', `${tag}: first section should be »Start › Tegn«, got ${first.section}`);
             assert(first.rowFace && /Start › Tegn › Linje/.test(first.rowPath), `${tag}: the first row must show the button and its place: ${JSON.stringify(first)}`);
+            assert(/^Linje\. .+\. Hvor: Start, Tegn, Linje$/.test(first.rowName), `${tag}: a row's accessible name must read »name. text. Hvor: Start, Tegn, Linje«: ${first.rowName}`);
             assert(/Hvor:\s*Start › Tegn › Linje/.test(first.cardWhere) && first.map, `${tag}: the card must show where the button sits and mark it on the map: ${JSON.stringify(first)}`);
             assert(first.fits && !first.hOverflow, `${tag}: Help must fit the window: ${JSON.stringify(first)}`);
 

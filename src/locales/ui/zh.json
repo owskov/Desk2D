@@ -5877,12 +5877,14 @@
   "No function matched": "没有匹配的功能",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "请换个词试试，例如您想做的事：圆角、测量距离、打印。",
   "Or did you mean": "或者您是指",
-  "With Preview features on": "开启预览功能后",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "这些工具是预览功能。请在设置中开启预览功能以显示它们的按钮。",
   "More functions that match ({n})": "更多匹配的功能（{n}）",
   "Guides ({n})": "指南（{n}）",
   "Videos ({n})": "视频（{n}）",
   "Shortcuts ({n})": "快捷键（{n}）",
   "Where the button is": "按钮位置",
-  "Show where the button is": "显示按钮位置"
+  "Show where the button is": "显示按钮位置",
+  "Only with Preview features (off now)": "仅在开启预览功能时可用（当前已关闭）",
+  "Preview feature: turn on Preview features in Settings to get its button.": "预览功能：请在设置中开启预览功能以显示其按钮。",
+  "Only with Preview features: {name}. {where}": "仅在开启预览功能时可用：{name}。{where}"
 }

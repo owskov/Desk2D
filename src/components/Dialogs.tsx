@@ -3745,7 +3745,7 @@ const HelpModal: React.FC<{
   );
 
   const fnCount = isSearching
-    ? (fnSearch.best ? 1 : 0) + fnSearch.alternatives.length + fnSearch.more.length
+    ? (fnSearch.best ? 1 : 0) + fnSearch.alternatives.length + fnSearch.more.length + previewHits.length
     : functions.length;
   const liveText = isSearching
     ? fnSearch.best
@@ -3753,7 +3753,12 @@ const HelpModal: React.FC<{
         name: fnSearch.best.fn.name,
         where: fnSearch.best.fn.places[0] ? placeSteps(fnSearch.best.fn.places[0], placeCtx, fnSearch.best.fn.name).join(' › ') : '',
       }, helpLang)
-      : __tr("No function matched.")
+      : previewHits[0]
+        ? trFmt('Only with Preview features: {name}. {where}', {
+          name: previewHits[0].fn.name,
+          where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
+        }, helpLang)
+        : __tr("No function matched.")
     : '';
   const filters: Array<[HelpFnFilter, string]> = [
     ['all', __tr("All")],
@@ -3894,8 +3899,8 @@ const HelpModal: React.FC<{
                     </section>
                   )}
                   {previewHits.length > 0 && (
-                    <section className="help-fn-section" aria-label={__tr("With Preview features on")}>
-                      <h4 className="help-section-heading">{__tr("With Preview features on")}</h4>
+                    <section className="help-fn-section" aria-label={__tr("Only with Preview features (off now)")}>
+                      <h4 className="help-section-heading">{__tr("Only with Preview features (off now)")}</h4>
                       <p className="help-card-note">{__tr("These tools are Preview features. Turn on Preview features in Settings to get their buttons.")}</p>
                       <div className="help-fn-list single">{previewHits.map((h) => rowFor(h.fn))}</div>
                     </section>
@@ -3954,6 +3959,7 @@ const HelpModal: React.FC<{
                   badge={isSearching && !picked && fnSearch.best?.fn.id === cardFn.id ? __tr("Best answer") : undefined}
                   video={videoFor(cardFn.id)}
                   canRun={Boolean(onRunCommand) && !cardIsPreviewOnly}
+                  previewOff={cardIsPreviewOnly}
                   onShow={showOnRibbon}
                   onRun={(fn) => fn.command && launchCmd(fn.command.name)}
                   onVideo={handleExternalLinkClick}

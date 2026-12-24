@@ -5831,12 +5831,14 @@
   "No function matched": "Brak pasującej funkcji",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "Spróbuj innego słowa, np. co chcesz zrobić: zaokrąglić narożniki, zmierzyć odległość, drukować.",
   "Or did you mean": "A może chodziło o",
-  "With Preview features on": "Z włączonymi funkcjami podglądu",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "Te narzędzia są funkcjami podglądu. Włącz funkcje podglądu w Ustawieniach, aby zobaczyć ich przyciski.",
   "More functions that match ({n})": "Więcej pasujących funkcji ({n})",
   "Guides ({n})": "Przewodniki ({n})",
   "Videos ({n})": "Filmy ({n})",
   "Shortcuts ({n})": "Skróty ({n})",
   "Where the button is": "Gdzie jest przycisk",
-  "Show where the button is": "Pokaż, gdzie jest przycisk"
+  "Show where the button is": "Pokaż, gdzie jest przycisk",
+  "Only with Preview features (off now)": "Tylko z funkcjami podglądu (teraz wyłączone)",
+  "Preview feature: turn on Preview features in Settings to get its button.": "Funkcja podglądu: włącz funkcje podglądu w Ustawieniach, aby zobaczyć jej przycisk.",
+  "Only with Preview features: {name}. {where}": "Tylko z funkcjami podglądu: {name}. {where}"
 }

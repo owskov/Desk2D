@@ -160,7 +160,8 @@ export default {
           assert(asked === `https://desk2d.com/v/${slug}`, `${cmd}: the poster opened ${asked}, expected https://desk2d.com/v/${slug}`);
           const id = checkLanding(slug, landed, { cmd, duration: bySlug.get(slug).duration });
           checked.push(`${cmd}→${id}`);
-          await page.keyboard.press('Escape');
+          // One Esc cancels the command and keeps the column open. A second Esc would close the column, and
+          // closing it turns Academy Mode off (✕, Esc and View → Academy share one state), so the next film would never show.
           await page.keyboard.press('Escape');
           await waitRaf(page);
           // Close any dialog the command opened (QSELECT, export) before the next one.

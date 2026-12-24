@@ -5831,12 +5831,14 @@
   "No function matched": "Ingen funksjon passet",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "Prøv et annet ord, f.eks. hva du vil gjøre: runde hjørner, mål avstand, skriv ut.",
   "Or did you mean": "Eller mente du",
-  "With Preview features on": "Med forhåndsvisningsfunksjoner slått på",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "Disse verktøyene er forhåndsvisningsfunksjoner. Slå på forhåndsvisningsfunksjoner i Innstillinger for å få knappene deres.",
   "More functions that match ({n})": "Flere funksjoner som passer ({n})",
   "Guides ({n})": "Veiledninger ({n})",
   "Videos ({n})": "Videoer ({n})",
   "Shortcuts ({n})": "Snarveier ({n})",
   "Where the button is": "Hvor knappen er",
-  "Show where the button is": "Vis hvor knappen er"
+  "Show where the button is": "Vis hvor knappen er",
+  "Only with Preview features (off now)": "Bare med forhåndsvisningsfunksjoner (slått av nå)",
+  "Preview feature: turn on Preview features in Settings to get its button.": "Forhåndsvisningsfunksjon: slå på forhåndsvisningsfunksjoner i Innstillinger for å få knappen.",
+  "Only with Preview features: {name}. {where}": "Bare med forhåndsvisningsfunksjoner: {name}. {where}"
 }

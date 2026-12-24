@@ -17,6 +17,7 @@ import {
 } from './featureRegistry';
 import { HELP_EVERYDAY_WORDS } from './helpEverydayWords';
 import { type AppLanguage, trUi } from './i18n';
+import { getTauriInvoke } from './appPreferences';
 import placesJson from './helpPlaces.json';
 
 export type HelpPlaceAt = 'ribbon' | 'qat' | 'file' | 'status' | 'context';
@@ -145,6 +146,18 @@ function sortPlaces(a: HelpPlace, b: HelpPlace, preview: boolean): number {
   return AT_RANK[a.at] - AT_RANK[b.at] || tabRank(a.tab) - tabRank(b.tab) || a.order[i] - b.order[i];
 }
 
+/**
+ * AI commands this edition does not have: the browser edition has neither AI Chat nor the AI agent connection,
+ * so Help must not offer them (App.tsx enables them the same way).
+ */
+export function missingInThisEdition(id: string): boolean {
+  const ai = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
+  const mcp = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
+  if (id === 'AICHAT') return !(ai || (mcp && Boolean(getTauriInvoke())));
+  if (id === 'AICONNECT' || id === 'AISCRIPT') return !mcp;
+  return false;
+}
+
 /** Every function the user can reach in this mode, with its button(s) and place(s). */
 export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
   const { lang, showPreviewFeatures: preview } = ctx;
@@ -162,6 +175,7 @@ export function getHelpFunctions(ctx: HelpPlaceContext): HelpFunction[] {
   for (const c of COMMAND_CATALOG) if (isCommandVisibleInUi(c.name, preview)) ids.add(c.name);
   const out: HelpFunction[] = [];
   for (const id of ids) {
+    if (missingInThisEdition(id)) continue;
     const meta = catalogByName.get(id);
     if (meta && !isCommandVisibleInUi(id, preview)) continue;
     const all = (byId.get(id) ?? []).sort((a, b) => sortPlaces(a, b, preview));

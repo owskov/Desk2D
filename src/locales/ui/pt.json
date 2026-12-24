@@ -5831,12 +5831,14 @@
   "No function matched": "Nenhuma função corresponde",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "Tente outra palavra, ex.: o que você quer fazer: arredondar cantos, medir distância, imprimir.",
   "Or did you mean": "Ou você quis dizer",
-  "With Preview features on": "Com os recursos de prévia ativados",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "Estas ferramentas são recursos de prévia. Ative os recursos de prévia em Configurações para ver seus botões.",
   "More functions that match ({n})": "Mais funções correspondentes ({n})",
   "Guides ({n})": "Guias ({n})",
   "Videos ({n})": "Vídeos ({n})",
   "Shortcuts ({n})": "Atalhos ({n})",
   "Where the button is": "Onde está o botão",
-  "Show where the button is": "Mostrar onde está o botão"
+  "Show where the button is": "Mostrar onde está o botão",
+  "Only with Preview features (off now)": "Somente com recursos de prévia (desativados agora)",
+  "Preview feature: turn on Preview features in Settings to get its button.": "Recurso de prévia: ative os recursos de prévia em Configurações para ver o botão.",
+  "Only with Preview features: {name}. {where}": "Somente com recursos de prévia: {name}. {where}"
 }

@@ -39,6 +39,17 @@ export default {
         assert(/Home › Modify › Fillet/.test(await row.innerText()), 'The Fillet row must say Home › Modify › Fillet');
         await row.click();
         assert(/Where:\s*Home › Modify › Fillet/.test(await card.innerText()), 'The card must show where Fillet sits');
+        // The small Ribbon map: group names never run into each other, and the marked group's name is whole (User Test R1).
+        const map = await card.getByTestId('help-map').evaluate((m) => {
+          const groups = [...m.querySelectorAll('.help-map-group')].map((g) => {
+            const r = g.getBoundingClientRect();
+            const t = g.querySelector('.help-map-gtitle');
+            const tr = t.getBoundingClientRect();
+            return { l: r.left, r: r.right, tl: tr.left, tr: tr.right, on: g.classList.contains('on'), whole: t.scrollWidth <= t.clientWidth + 1 };
+          });
+          return { groups, overlap: groups.some((g, i) => i > 0 && (g.l < groups[i - 1].r - 0.5 || g.tl < groups[i - 1].tr - 0.5)), onWhole: groups.find((g) => g.on)?.whole };
+        });
+        assert(!map.overlap && map.onWhole, `Ribbon map labels overlap or the marked group is cut: ${JSON.stringify(map)}`);
         assert((await state()).activeCommand == null, 'Choosing a function must not start it');
         const lit = await show();
         assert(await lit.getAttribute('data-ribbon-cmd') === 'FILLET', 'Help must light up the Fillet button');
@@ -87,6 +98,16 @@ export default {
         return 'File ▾ opened, Save As… lit, nothing saved';
       });
 
+      await ctx.recordStep('F1 Help', 'File menu open, then F1', 'Help is not covered by the menu', async () => {
+        await page.getByTestId('ribbon-file-menu').click();
+        await page.getByTestId('file-menu-dropdown').waitFor({ timeout: 3000 });
+        await page.keyboard.press('F1');
+        await help.locator('.help-fn-row').first().waitFor({ timeout: 5000 });
+        assert(await page.getByTestId('file-menu-dropdown').count() === 0, 'The File menu must close when F1 opens Help');
+        await page.keyboard.press('Escape');
+        return 'File menu closed, Help on top';
+      });
+
       await ctx.recordStep('F1 Help', 'Ribbon > Help > Status bar filter', 'A status-bar toggle', async () => {
         await page.keyboard.press('Escape');
         await openHelp();
@@ -99,6 +120,21 @@ export default {
         assert(await lit.evaluate((el) => Boolean(el.closest('.cad-statusbar'))), 'OSNAP must be lit in the status bar');
         assert(await osnapOn() === before, 'Showing OSNAP must not toggle it');
         return 'OSNAP lit in the status bar, setting unchanged';
+      });
+
+      await ctx.recordStep('F1 Help', 'Preview off, search a Preview tool', 'Says how to get it, no dead button', async () => {
+        await openHelp();
+        await search('laser clean');
+        const text = await card.innerText();
+        assert(/turn on Preview features in Settings to get its button/.test(text), `Preview tool with Preview off must say how to get it: ${text.slice(0, 200)}`);
+        assert(!/it is shown because Preview features are on/.test(text), 'Must not claim Preview is on');
+        assert(await card.getByTestId('help-show-on-ribbon').count() === 0 && await card.getByTestId('help-run').count() === 0, 'No »Show on the Ribbon« or Start for a tool that has no button yet');
+        assert(await help.getByRole('heading', { name: 'Only with Preview features (off now)' }).isVisible(), 'Heading must say Preview is off now');
+        const tab = await help.locator('.help-tabs [role="tab"]').first().innerText();
+        assert(!/\(0\)/.test(tab), `The functions tab must count the Preview answer: ${tab}`);
+        assert(/^Only with Preview features: /.test(await page.getByTestId('help-live').innerText()), 'The live answer must name the Preview tool');
+        await page.keyboard.press('Escape');
+        return 'laser clean → Preview note, no dead button, counted and announced';
       });
 
       await ctx.recordStep('F1 Help', 'Ribbon > Help > Only as a command', 'A function without a button', async () => {
@@ -161,6 +197,18 @@ export default {
         await page.keyboard.press('Escape');
         await page.evaluate(() => localStorage.removeItem('desk2d_hidden_ribbon_tabs_v1'));
         return 'Parametric hidden → the card says the tab is hidden and how to show it';
+      });
+
+      await ctx.recordStep('F1 Help', 'Preview on, search »ai chat« in the browser edition', 'No AI Chat offered where it does not exist', async () => {
+        await ctx.ensurePreviewFeaturesEnabled(page);
+        await openHelp();
+        await search('ai chat');
+        for (const cmd of ['AICHAT', 'AICONNECT', 'AISCRIPT']) {
+          assert(await help.locator(`.help-fn-row[data-cmd="${cmd}"]`).count() === 0, `${cmd} must not be offered in the browser edition`);
+        }
+        assert(await card.getAttribute('data-cmd') !== 'AICHAT', 'AI Chat must not be the answer');
+        await page.keyboard.press('Escape');
+        return 'browser edition: no AI Chat / Connect AI Agent / AI script in Help';
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

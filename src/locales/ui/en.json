@@ -5831,12 +5831,14 @@
   "No function matched": "No function matched",
   "Try another word, e.g. what you want to do: round corners, measure distance, print.": "Try another word, e.g. what you want to do: round corners, measure distance, print.",
   "Or did you mean": "Or did you mean",
-  "With Preview features on": "With Preview features on",
   "These tools are Preview features. Turn on Preview features in Settings to get their buttons.": "These tools are Preview features. Turn on Preview features in Settings to get their buttons.",
   "More functions that match ({n})": "More functions that match ({n})",
   "Guides ({n})": "Guides ({n})",
   "Videos ({n})": "Videos ({n})",
   "Shortcuts ({n})": "Shortcuts ({n})",
   "Where the button is": "Where the button is",
-  "Show where the button is": "Show where the button is"
+  "Show where the button is": "Show where the button is",
+  "Only with Preview features (off now)": "Only with Preview features (off now)",
+  "Preview feature: turn on Preview features in Settings to get its button.": "Preview feature: turn on Preview features in Settings to get its button.",
+  "Only with Preview features: {name}. {where}": "Only with Preview features: {name}. {where}"
 }

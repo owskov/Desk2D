@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadAppLanguage } from '@core/i18n';
 import {
   HELP_PLACES,
@@ -16,6 +16,10 @@ const en: HelpPlaceContext = { lang: 'en', showPreviewFeatures: false };
 
 beforeAll(async () => {
   await loadAppLanguage('da');
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 const best = (q: string, ctx: HelpPlaceContext) => searchHelpFunctions(q, getHelpFunctions(ctx), ctx).best?.fn.id;
@@ -95,6 +99,16 @@ describe('F1 Help: every function with its button and where it sits', () => {
     expect(alt.length).toBeLessThanOrEqual(3);
     expect(alt).toContain('DIST');
     expect(r.more.length).toBeGreaterThan(0);
+  });
+
+  it('does not offer AI Chat or the AI agent connection in the browser edition (User Test R1)', () => {
+    const preview = { ...da, showPreviewFeatures: true };
+    expect(getHelpFunctions(preview).map((f) => f.id)).toContain('AICHAT');
+    vi.stubGlobal('__FREE2DCAD_ENABLE_AI__', false);
+    vi.stubGlobal('__DESK2D_ENABLE_MCP__', false);
+    const ids = getHelpFunctions(preview).map((f) => f.id);
+    for (const id of ['AICHAT', 'AICONNECT', 'AISCRIPT']) expect(ids).not.toContain(id);
+    expect(searchHelpFunctions('ai chat', getHelpFunctions(preview), preview).best?.fn.id).not.toBe('AICHAT');
   });
 
   it('has a slot for everyday words in all 13 languages', () => {

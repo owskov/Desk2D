@@ -59,7 +59,7 @@ export const HelpPlacePath: React.FC<{ steps: string[]; className?: string }> = 
   <span className={`help-path ${className ?? ''}`}>
     {steps.map((s, i) => (
       <React.Fragment key={i}>
-        {i > 0 && <span className="help-path-sep" aria-hidden="true"> › </span>}
+        {i > 0 && <><span className="help-path-sep" aria-hidden="true"> › </span><span className="help-sr-only">, </span></>}
         <span className={i === steps.length - 1 ? 'help-path-last' : undefined}>{s}</span>
       </React.Fragment>
     ))}
@@ -133,10 +133,12 @@ export interface HelpFunctionCardProps {
   onRun: (fn: HelpFunction) => void;
   onVideo: (e: React.MouseEvent<HTMLAnchorElement>, url: string) => void;
   showRef?: React.Ref<HTMLButtonElement>;
+  /** A Preview tool shown while Preview features are off: it has no button yet, so say how to get it. */
+  previewOff?: boolean;
 }
 
 /** The answer: the button as it looks, what it does, where it sits, a map, and »Show on the Ribbon«. */
-export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, badge, video, canRun, onShow, onRun, onVideo, showRef }) => {
+export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, badge, video, canRun, onShow, onRun, onVideo, showRef, previewOff }) => {
   const { lang } = ctx;
   const place = fn.places[0];
   const avail = placeAvailability(fn, ctx);
@@ -170,7 +172,7 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
       )}
       {place && <HelpPlaceMap place={place} ctx={ctx} />}
       <div className="help-card-actions">
-        {place && avail?.kind !== 'context' && (
+        {place && !previewOff && avail?.kind !== 'context' && (
           <button type="button" ref={showRef} className="help-card-show" data-testid="help-show-on-ribbon" onClick={() => onShow(fn, place)}>
             {place.at === 'ribbon' ? trUi('Show on the Ribbon', lang) : trUi('Show the button', lang)}
           </button>
@@ -185,7 +187,11 @@ export const HelpFunctionCard: React.FC<HelpFunctionCardProps> = ({ fn, ctx, bad
         )}
       </div>
       {fn.preview && (
-        <p className="help-card-note help-card-preview" role="note">{trUi('Preview feature: it is shown because Preview features are on in Settings, and it may still change.', lang)}</p>
+        <p className="help-card-note help-card-preview" role="note">
+          {previewOff
+            ? trUi('Preview feature: turn on Preview features in Settings to get its button.', lang)
+            : trUi('Preview feature: it is shown because Preview features are on in Settings, and it may still change.', lang)}
+        </p>
       )}
       {place && ctx.narrow && place.narrowSlide && (
         <p className="help-card-note" role="note">{trFmt('In a narrow window the button is under {menu} ▾.', { menu: placeText(place, 'narrowSlide', lang) }, lang)}</p>
@@ -245,6 +251,12 @@ export const HelpFunctionRow: React.FC<{
       data-testid="help-fn-row"
       data-cmd={fn.id}
       aria-pressed={selected}
+      // One clear name for screen readers: »Trim. Trim objects to … Where: Start, Redigér, Trim«.
+      aria-label={[
+        fn.name,
+        fn.description,
+        steps ? `${trUi('Where:', ctx.lang)} ${steps.join(', ')}` : typed ? trFmt('Only as a command: type {cmd}', { cmd: typed }, ctx.lang) : '',
+      ].filter(Boolean).join('. ')}
       onClick={() => onSelect(fn, place)}
       onFocus={() => onSelect(fn, place)}
       onKeyDown={onKeyNav}
