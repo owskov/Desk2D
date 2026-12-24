@@ -14,6 +14,7 @@ export function openedDxfVersion(buffer: ArrayBuffer) {
 
 const near = (a: number, b: number) => Math.abs(a - b) <= 1e-7 + 1e-13 * Math.max(Math.abs(a), Math.abs(b));
 const same = (a: Point2D, b: Point2D) => near(a.x, b.x) && near(a.y, b.y);
+const ORIGIN: Point2D = { x: 0, y: 0 };
 function matches(a: CadEntity, b: CadEntity) {
   if (a.type !== b.type || a.layer !== b.layer) return false;
   switch (a.type) {
@@ -31,7 +32,10 @@ function matches(a: CadEntity, b: CadEntity) {
       a.points.every((p,i) => same(p, b.points[i]));
     case 'table': return b.type === 'table' && same(a.position, b.position) && a.rows === b.rows && a.cols === b.cols &&
       a.cells.every((row,r) => row.every((value,c) => value === b.cells[r]?.[c]));
-    case 'dimension': return b.type === 'dimension' && a.dimType === b.dimType && same(a.p1,b.p1) && same(a.p2,b.p2);
+    case 'dimension': return b.type === 'dimension' && a.dimType === b.dimType && same(a.p1,b.p1) && same(a.p2,b.p2) &&
+      (a.dimType !== 'ordinate' || (same(a.ordinateOrigin ?? ORIGIN, b.ordinateOrigin ?? ORIGIN) &&
+        near(Math.cos(a.ordinateRotation ?? 0), Math.cos(b.ordinateRotation ?? 0)) &&
+        near(Math.sin(a.ordinateRotation ?? 0), Math.sin(b.ordinateRotation ?? 0))));
     case 'polyline': return b.type === 'polyline' && a.closed === b.closed && a.vertices.length === b.vertices.length &&
       a.vertices.every((p,i) => same(p,b.vertices[i]) && near(p.bulge ?? 0,b.vertices[i].bulge ?? 0));
     default: return true;

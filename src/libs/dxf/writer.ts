@@ -44,6 +44,7 @@ import {
   computeDimensionTextPos,
   computeDimensionTicks,
   computeMLineOutlineSegments,
+  ordinateMeasurement,
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
@@ -1421,21 +1422,18 @@ function* writeEntity(
         b.pair(25, e.p1.y);
         b.pair(35, 0);
       } else if (e.dimType === 'ordinate') {
-        // AutoCAD DXF kind 6: flag bit 64 = X-type ordinate; 13 = feature, 14 = leader end
-        const isY =
-          e.ordinateAxis === 'y'
-            ? true
-            : e.ordinateAxis === 'x'
-              ? false
-              : Math.abs(e.textPos.x - e.p1.x) > Math.abs(e.textPos.y - e.p1.y);
-        b.pair(10, 0);
-        b.pair(20, 0);
+        // AutoCAD DXF kind 6: flag bit 64 = X-type ordinate; 10 = origin, 13 = feature, 14 = leader end,
+        // 51 = minus the UCS X axis angle in degrees (only when the axes are turned)
+        const { isY } = ordinateMeasurement(e);
+        b.pair(10, e.ordinateOrigin?.x ?? 0);
+        b.pair(20, e.ordinateOrigin?.y ?? 0);
         b.pair(30, 0);
         b.pair(11, e.textPos.x);
         b.pair(21, e.textPos.y);
         b.pair(31, 0);
         b.pair(70, 6 | (isY ? 0 : 64) | blkBit);
         if (overrideEncoded) b.pair(1, overrideEncoded);
+        if (e.ordinateRotation) b.pair(51, -e.ordinateRotation * RAD2DEG);
         b.pair(3, styleRef);
         b.pair(100, 'AcDbOrdinateDimension');
         b.pair(13, e.p1.x);
