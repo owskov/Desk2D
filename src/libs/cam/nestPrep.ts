@@ -34,7 +34,7 @@ const DUP_TOL = 1e-3;
 // ---------------------------------------------------------------------------------------------------------------
 
 export interface NestDuplicateCount {
-  /** Lines and polylines drawn twice or overlapping another line. */
+  /** Lines and polylines drawn twice, overlapping another line or lying on another object's edge. */
   lines: number;
   arcs: number;
   circles: number;
@@ -351,7 +351,7 @@ function removeCoveredObjects(
   };
 
   let linkedIds: Set<string> | null = null;
-  const removable = (e: CadEntity) => !isEntityLocked(e, doc) && !isAssociated(e) && !(linkedIds ??= linkedEntityIds(doc)).has(e.id);
+  const removable = (e: CadEntity) => !isAssociated(e) && !(linkedIds ??= linkedEntityIds(doc)).has(e.id);
   // Parts are read only when something lies on an edge.
   let partState: { sources: Set<string>; byEntity: Map<string, string[]> } | null = null;
   const parts = () => {
@@ -380,7 +380,8 @@ function removeCoveredObjects(
 
   for (let i = ents.length - 1; i >= 0; i--) {
     const e = ents[i];
-    if (removedIds.has(e.id) || e.type === 'circle' || !anyCover(e.id)) continue;
+    // Locked layers are never touched, as in OVERKILL.
+    if (removedIds.has(e.id) || e.type === 'circle' || isEntityLocked(e, doc) || !anyCover(e.id)) continue;
     const cov = coverage(e.id);
     if (!cov.some((c) => c.all.length)) continue;
     const closed = e.type === 'polyline' && e.closed;
@@ -400,6 +401,7 @@ function removeCoveredObjects(
       const outline = byEntity.get(e.id);
       if (!outline || !outline.every((id) => byId.has(id) && !removedIds.has(id)) || !singleCover(outline)) continue;
       const copies = outline.map((id) => byId.get(id)!);
+      if (copies.some((c) => isEntityLocked(c, doc))) continue;
       if (!copies.every(removable)) { linked += copies.length; continue; }
       for (const c of copies) drop(c);
       continue;

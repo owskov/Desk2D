@@ -209,6 +209,14 @@ describe('a line or arc on top of a polyline edge (N2)', () => {
     expect(countNestDuplicates(d, scope)).toMatchObject({ total: 0, linked: 1 });
     expect(removeNestDuplicates(d, scope).doc.entities.some((e) => e.id === line.id)).toBe(true);
   });
+
+  it('13 a line on the edge on a locked layer is left alone, as OVERKILL does', () => {
+    const base = load(plateWith([L([0, 0], [100, 0], 'LOCKED')]));
+    const doc = { ...base, layers: base.layers.map((l) => (l.name === 'LOCKED' ? { ...l, locked: true } : l)) };
+    expect(doc.layers.some((l) => l.name === 'LOCKED' && l.locked)).toBe(true);
+    expect(countNestDuplicates(doc, ids(doc))).toMatchObject({ total: 0, linked: 0 });
+    expect(removeNestDuplicates(doc, ids(doc)).doc).toBe(doc);
+  });
 });
 
 describe('loops on a bend or marking layer outside every part', () => {
