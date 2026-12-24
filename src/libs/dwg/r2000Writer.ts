@@ -45,6 +45,7 @@ import {
   computeDimensionGeometry,
   ordinateMeasurement,
   computeDimensionTicks,
+  createDefaultDimStyle,
   DimensionEntity,
   DimStyle,
   documentBBox,
@@ -1082,8 +1083,14 @@ class R2000Builder {
       this.dimstyles.push({ handle: h, name, ds });
       return h;
     };
-    addDim('Standard', doc.dimStyle);
+    // Standard keeps its own values (#176): the active style when Standard is active (the newest values), else the
+    // drawing's own Standard in any case, else the app's neutral defaults. Never the values of another active style.
     const activeName = sanitizeSymbolName(doc.dimStyle?.name || 'Standard', 'Standard');
+    const isStandard = (name: string) => name.toUpperCase() === 'STANDARD';
+    const ownStandard = isStandard(activeName)
+      ? doc.dimStyle
+      : (doc.dimStyles ?? []).find((ds) => ds?.name && isStandard(sanitizeSymbolName(ds.name, 'DIMSTYLE')));
+    addDim('Standard', ownStandard ?? { ...createDefaultDimStyle(doc.settings?.units ?? 'mm'), name: 'Standard' });
     this.H_DIMSTYLE_ACTIVE = addDim(activeName, doc.dimStyle);
     for (const ds of doc.dimStyles ?? []) {
       if (!ds?.name) continue;
