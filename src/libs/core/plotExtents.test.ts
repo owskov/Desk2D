@@ -96,6 +96,18 @@ describe('plotExtents: what prints decides where the drawing sits on the sheet',
     expect(checkSheetFit(doc, sheet(doc, { scale: 1, paperSize: 'A4' }))?.scale).toBe(2);
   });
 
+  it('two parts far apart at 1:1: the warning says the page would be empty, and the PDF is empty (User Test R3 N7)', () => {
+    const doc = bracket();
+    doc.entities.push({ ...doc.entities[0], id: 'copy', vertices: (doc.entities[0] as CadEntity & { vertices: { x: number; y: number }[] }).vertices.map((v) => ({ x: v.x + 4400, y: v.y })) } as CadEntity);
+    const layout = sheet(doc, { scale: 1 });
+    const issue = checkSheetFit(doc, layout);
+    expect(issue?.empty).toBe(true);
+    expect(modelInk(exportDocumentToPdf(doc, layout)).points).toBe(0);
+    // One part 450 mm wide on A3 at 1:1 is cut off, not missed: the page is not empty.
+    doc.entities = [{ ...doc.entities[0], vertices: [{ x: 0, y: 0 }, { x: 450, y: 0 }, { x: 450, y: 60 }, { x: 0, y: 60 }] } as CadEntity];
+    expect(checkSheetFit(doc, layout)?.empty).toBe(false);
+  });
+
   it('tiled print covers the part only: one sheet instead of a poster of empty pages', () => {
     const grid = computeTiledPdfGrid(bracket(), { paperSize: 'A4', orientation: 'landscape', scale: 1 });
     expect(grid.totalSheets).toBe(1);

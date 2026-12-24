@@ -170,7 +170,8 @@ export default {
         await waitRaf(page);
         const fit = page.getByTestId('plot-sheet-fit');
         await fit.waitFor({ state: 'visible', timeout: 3000 });
-        assert.match(await fit.innerText(), /needs 4,520 × 60 mm/, 'The warning does not measure the whole drawing');
+        assert.match(await fit.innerText(), /needs 4,520 × 60 mm.*nothing of the drawing falls on the sheet, so the page would be empty/s,
+          'The warning does not measure the whole drawing, or does not say the page would be empty (R3 N7)');
         await page.getByTestId('plot-nest-sheets').check();
         await waitRaf(page);
         assert.equal(await fit.count(), 0, 'The warning stays after going back to Sheets only');
@@ -199,6 +200,12 @@ export default {
         await alert.waitFor({ state: 'visible', timeout: 3000 });
         assert.match(await alert.innerText(), /^Nothing in the selected drawings prints: .*In Layers, turn on Plot/s, 'The alert names a sheet or lacks the next step');
         assert.equal(await page.getByTestId('batch-export-confirm-btn').isDisabled(), true, 'An empty PDF can still be exported');
+        // R3 N9: the button was squeezed to two lines and stuck out of the alert.
+        const box = await alert.boundingBox();
+        const btn = await page.getByTestId('batch-export-open-layers').boundingBox();
+        assert.ok(btn.x >= box.x && btn.x + btn.width <= box.x + box.width + 0.5 && btn.y + btn.height <= box.y + box.height + 0.5,
+          `Open Layers sticks out of the alert: button ${JSON.stringify(btn)}, alert ${JSON.stringify(box)}`);
+        assert.ok(btn.height < 30, `Open Layers wraps to more than one line (${btn.height.toFixed(0)} px high)`);
         await page.getByTestId('batch-export-open-layers').click();
         await page.getByTestId('layer-manager').waitFor({ state: 'visible', timeout: 4000 });
         assert.equal(await dlg.count(), 0, 'Export All as PDF stays open over Layers');

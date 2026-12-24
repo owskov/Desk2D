@@ -1153,7 +1153,9 @@ const PlotModal: React.FC<{
             <div className="plot-precheck-chip plot-sheet-fit span-2 has-issues" data-testid="plot-sheet-fit" role="alert">
               <span>
                 {'⚠ ' +
-                  trFmt('At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
+                  trFmt(sheetFit.empty
+                    ? 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. At this scale nothing of the drawing falls on the sheet, so the page would be empty.'
+                    : 'At {scale} the drawing needs {need} mm, but the sheet has room for {free} mm. Part of it would be cut off at the sheet edge or under the title block.', {
                     scale: `1:${Number(cfg.scale.toFixed(2))}`,
                     need: `${fmtMm(sheetFit.needMm.width)} × ${fmtMm(sheetFit.needMm.height)}`,
                     free: `${fmtMm(sheetFit.freeMm.width)} × ${fmtMm(sheetFit.freeMm.height)}`,

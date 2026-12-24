@@ -975,10 +975,10 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
             </div>
 
             {pdfPrintsNothing && (
-              <div role="alert" className="file-action-notice warning" data-testid="batch-export-nothing-to-print">
+              <div role="alert" className="file-action-notice warning nothing-to-print" data-testid="batch-export-nothing-to-print">
                 <div>{nothingToPrintInDrawingsText(uiLang)}</div>
                 {onOpenLayers && selectedTabs[0] && (
-                  <button type="button" className="mini-btn accent" data-testid="batch-export-open-layers" style={{ marginTop: 6 }}
+                  <button type="button" className="mini-btn accent" data-testid="batch-export-open-layers"
                     onClick={() => { onClose(); onOpenLayers(selectedTabs[0].tabId); }}>
                     {openLayersLabel(uiLang)}
                   </button>
