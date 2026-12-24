@@ -76,5 +76,7 @@ export function isPanelButton(el: Element | null | undefined): boolean {
  */
 export function isMouseFocusedPanelControl(el: Element | null | undefined): boolean {
   if (!(el instanceof HTMLElement) || !el.hasAttribute(MOUSE_FOCUS_ATTR)) return false;
-  return (el.matches(BUTTON_LIKE) || el.tagName === 'SELECT') && inPanel(el);
+  if (el.matches(BUTTON_LIKE)) return inPanel(el);
+  // Dropdowns also on the Ribbon (Current Layer, colour …); its buttons follow the Ribbon's own rule in App.
+  return el.tagName === 'SELECT' && (inPanel(el) || Boolean(el.closest('.cad-ribbon, .cad-header') && !el.closest(KEEPS_KEYS)));
 }

@@ -7613,16 +7613,16 @@ export const App: React.FC = () => {
   const stableRibbonRunCommand = useCallback((cmd: string) => runCommandByNameRef.current?.(cmd), []);
 
   /** Last instant R/F while stamping: undone when the user was actually typing a command (R+O = ROTATE …). */
-  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number } | null>(null);
+  const placeInstantKeyRef = useRef<{ letter: string; undo: string; at: number; step: number; inCli?: boolean } | null>(null);
   const handleCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => {
       const trimmed = rawInput.trim();
-      // "R Enter" / "F Enter" while stamping (the option habit): the R or F already acted, so this Enter only confirms
-      // it and does not end the placement (lagpanel-fokus-01).
+      // "R Enter" / "F Enter" typed on the command line while stamping (the option habit): the R or F already acted, so
+      // this Enter only confirms it and does not end the placement (lagpanel-fokus-01).
       const lastInstant = placeInstantKeyRef.current;
       if (
         !trimmed &&
-        lastInstant &&
+        lastInstant?.inCli &&
         performance.now() - lastInstant.at < 1000 &&
         (activeCommand?.name === 'PLACEBLOCK' || (activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp)))
       ) {
@@ -9949,7 +9949,9 @@ export const App: React.FC = () => {
           return;
         }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
-          if (onPointerFocusedCommandBtn && target instanceof HTMLElement) target.blur();
+          // A Ribbon button lets go of focus; a panel button hands it to the command line, so the user keeps a place.
+          if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
+          else if (onPointerFocusedCommandBtn) cliInputRef.current?.focus({ preventScroll: true });
           e.preventDefault();
           if (cliInputRef.current?.value) cliActions.current?.submit();
           else handleCliSubmit('');
@@ -10009,7 +10011,7 @@ export const App: React.FC = () => {
           e.preventDefault();
           const instant = e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep };
+          placeInstantKeyRef.current = { letter: 'R', undo: instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: placeStep, inCli };
           return;
         }
         // While stamping symbols: single keys R (rotate 90°, Shift+R = -90°) and F (flip) act immediately
@@ -10025,7 +10027,7 @@ export const App: React.FC = () => {
           e.preventDefault();
           const instant = k === 'f' ? 'F' : e.shiftKey ? 'R-90' : 'R90';
           handleCliSubmit(instant);
-          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0 };
+          placeInstantKeyRef.current = { letter: k.toUpperCase(), undo: instant === 'F' ? 'F' : instant === 'R90' ? 'R-90' : 'R90', at: performance.now(), step: activeCommand.step ?? 0, inCli };
           return;
         }
         // Typing any alphanumeric or @ / ( / - symbol focuses the AutoCAD Command Line seamlessly!

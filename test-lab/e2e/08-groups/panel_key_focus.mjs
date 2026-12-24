@@ -165,6 +165,27 @@ export default {
           return `Arrow kept on the dropdown (${chosen}); CIRCLE went to the command line`;
         });
 
+        await recordStep('Ribbon', 'Home > Current Layer dropdown (mouse) > type CIRCLE + Enter', 'Letters leave the Ribbon layer dropdown chosen with the mouse', async () => {
+          await escAll(page);
+          await clickRibbonTab(page, 'Home');
+          const sel = page.locator('.cad-header select.layer-dropdown').first();
+          await sel.click();
+          await page.keyboard.press('Escape'); // close the open list, as after choosing a layer
+          await waitRaf(page);
+          if (!(await sel.evaluate((el) => el === document.activeElement))) await sel.click();
+          const layerBefore = await sel.inputValue();
+          await page.keyboard.type('CIRCLE');
+          await waitRaf(page);
+          const cli = await page.getByTestId('cli-input').inputValue();
+          assert(cli.toUpperCase() === 'CIRCLE', `Typing after the Ribbon layer dropdown must fill the command line, got "${cli}" (focus ${await focused(page)})`);
+          assert((await sel.inputValue()) === layerBefore, 'Typing must not change the current layer');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === 'CIRCLE', `CIRCLE + Enter after the Ribbon layer dropdown must start CIRCLE, got ${await activeName(page)}`);
+          await escAll(page);
+          return 'CIRCLE started after a mouse choice in Current Layer';
+        });
+
         await recordStep('Status bar', 'Status bar > GRID (mouse) > type LINE + Enter', 'Status bar buttons hand keys to the command line', async () => {
           await escAll(page);
           const grid = page.locator('[data-testid="statusbar"] .st-btn', { hasText: /^GRID/ }).first();
@@ -273,6 +294,21 @@ export default {
           assert((await activeName(page)) === null, 'First Esc must end the placement');
           assert(await page.getByTestId('symbol-palette').isVisible(), 'First Esc must keep the palette open');
           return 'Esc ended placement and kept the palette';
+        });
+
+        await recordStep('Symbols', 'Symbol tile (mouse) > R > Enter', 'Enter after R on a clicked symbol ends placing', async () => {
+          await tile.click();
+          await waitRaf(page);
+          assert((await activeName(page)) === 'PLACEBLOCK', 'A click on a symbol must start placing it');
+          await page.keyboard.press('r');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === null, `Enter after R on a clicked symbol must end the placement, active ${await activeName(page)}`);
+          const f = await focused(page);
+          assert(!/^BODY/i.test(f), `Focus must not drop to the page body, got ${f}`);
+          const logs = await logsSince(page, 1);
+          assert(/^PLACEBLOCK: (Done|Cancelled|Finished)/.test(logs), `Ending must say so on the command line, got: ${logs}`);
+          return `Placement ended (${logs}); focus ${f}`;
         });
 
         await recordStep('Symbols', 'Search field > Tab to a symbol > Enter', 'Keyboard users still start a symbol with Enter', async () => {
