@@ -60,14 +60,24 @@ export function installMouseFocusMarker(doc: Document = document): () => void {
   };
 }
 
+function inPanel(el: HTMLElement): boolean {
+  return Boolean(el.closest(PANELS)) && !el.closest(KEEPS_KEYS);
+}
+
 /**
- * True for a panel button that has focus from a mouse click: its keys go to the command line instead
- * (letters and digits are typed there, Enter / Space answer or repeat the command).
+ * True for a button in a side panel, however it got focus. Typing a letter or digit on it has no meaning of its own,
+ * so the character goes to the command line (like on the Ribbon); Enter and Space stay on the button.
  */
-export function isMouseFocusedPanelButton(el: Element | null | undefined): boolean {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  if (!el.hasAttribute(MOUSE_FOCUS_ATTR)) return false;
-  if (!el.matches(BUTTON_LIKE)) return false;
-  if (!el.closest(PANELS)) return false;
-  return !el.closest(KEEPS_KEYS);
+export function isPanelButton(el: Element | null | undefined): boolean {
+  return el instanceof HTMLElement && el.matches(BUTTON_LIKE) && inPanel(el);
+}
+
+/**
+ * True for a panel button, or a panel dropdown, that has focus from a mouse click: all its keys go to the command line
+ * (letters and digits are typed there, Enter / Space answer or repeat the command). Arrow keys stay on a dropdown, and
+ * a dropdown reached with Tab keeps its type-ahead.
+ */
+export function isMouseFocusedPanelControl(el: Element | null | undefined): boolean {
+  if (!(el instanceof HTMLElement) || !el.hasAttribute(MOUSE_FOCUS_ATTR)) return false;
+  return (el.matches(BUTTON_LIKE) || el.tagName === 'SELECT') && inPanel(el);
 }

@@ -110,7 +110,15 @@ export default {
           assert((await layer0(page)).visible === before, 'Space on a ☀ reached with Tab must toggle the layer back');
           assert(await sun.evaluate((el) => el === document.activeElement), 'Focus must stay on ☀ after Space');
           assert((await activeName(page)) === null, 'Enter/Space on a keyboard-focused ☀ must not start a command');
-          return 'Enter and Space toggled the layer, focus stayed on the button';
+          // Typing a command name on that button goes to the command line (the user moves on by typing).
+          await page.keyboard.type('LINE');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === 'LINE', `LINE typed on a keyboard-focused ☀ must start LINE, got ${await activeName(page)}`);
+          assert((await layer0(page)).visible === before, 'The Enter after LINE must not press ☀ again');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          return 'Enter and Space toggled the layer, focus stayed; LINE typed there started LINE';
         });
 
         await recordStep('Properties', 'Properties panel > button (mouse) > type LINE + Enter', 'Same rule in the Properties panel', async () => {
@@ -135,6 +143,26 @@ export default {
           }
           await escAll(page);
           return modal === 0 ? 'LINE started after a Properties button click' : 'First Properties button opened its own dialog (kept focus)';
+        });
+
+        await recordStep('Layers', 'Layer panel > linetype dropdown (mouse, arrow) > type CIRCLE', 'Letters leave a dropdown chosen with the mouse', async () => {
+          await escAll(page);
+          const sel = card0.locator('.layer-card-meta select').first();
+          await sel.click();
+          await page.keyboard.press('Escape'); // close the open list like a user who changed their mind
+          await waitRaf(page);
+          if (!(await sel.evaluate((el) => el === document.activeElement))) await sel.click();
+          await page.keyboard.press('ArrowDown');
+          await waitRaf(page);
+          const chosen = (await layer0(page)).linetype;
+          await page.keyboard.type('CIRCLE');
+          await waitRaf(page);
+          assert((await layer0(page)).linetype === chosen, `Typing CIRCLE must not change the linetype (was ${chosen}, now ${(await layer0(page)).linetype})`);
+          const cli = await page.getByTestId('cli-input').inputValue();
+          assert(cli.toUpperCase() === 'CIRCLE', `Typing after a dropdown chosen with the mouse must fill the command line, got "${cli}"`);
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          return `Arrow kept on the dropdown (${chosen}); CIRCLE went to the command line`;
         });
         assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
       } finally {
@@ -176,10 +204,12 @@ export default {
         await recordStep('Symbols', 'While placing > R, F (command line focused) > 200,0', 'R rotates and F flips before a coordinate', async () => {
           // Like the tester: click into the command line first. R and F still act at once while it is empty.
           await page.getByTestId('cli-input').click();
+          // R, then F + Enter (the option habit), then the position at once: no pause.
           await page.keyboard.press('r');
-          await page.waitForTimeout(800);
           await page.keyboard.press('f');
-          await page.waitForTimeout(800);
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === 'PLACEBLOCK', 'Enter right after F must confirm it, not end the placement');
           const cli = await page.getByTestId('cli-input').inputValue();
           assert(cli === '', `R and F must not become text in an empty command line, got "${cli}"`);
           await page.keyboard.type('200,0');
@@ -193,16 +223,16 @@ export default {
           return 'Fourth copy rotated 90° and flipped';
         });
 
-        await recordStep('Symbols', 'While placing > type r15,0 + Enter', 'A rejected entry says why and keeps placing', async () => {
+        await recordStep('Symbols', 'While placing > type 50 + Enter', 'A rejected entry says why and keeps placing', async () => {
           const before = (await summary(page)).lastLogs?.length ?? 0;
-          await page.keyboard.type('r15,0');
+          await page.keyboard.type('50');
           await page.keyboard.press('Enter');
           await waitRaf(page);
-          assert((await activeName(page)) === 'PLACEBLOCK', `r15,0 must not end the placement, active ${await activeName(page)}`);
-          assert((await inserts(page)).length === 4, 'r15,0 must not place a copy');
+          assert((await activeName(page)) === 'PLACEBLOCK', `50 must not end the placement, active ${await activeName(page)}`);
+          assert((await inserts(page)).length === 4, '50 must not place a copy');
           const logs = ((await summary(page)).lastLogs || []).slice(Math.max(0, before - 2)).join('\n');
-          assert(/r15,0/i.test(logs) && /@/.test(logs), `The rejection must name the entry and the @ form, got:\n${logs}`);
-          return 'r15,0 rejected with a reason';
+          assert(/"50" is not a point/.test(logs) && /@dx,dy/.test(logs), `The rejection must name the entry and the @ form, got:\n${logs}`);
+          return '50 rejected with a reason';
         });
 
         await recordStep('Symbols', 'While placing > Enter', 'Done count matches the copies', async () => {
@@ -238,10 +268,18 @@ export default {
           await waitRaf(page);
           assert((await activeName(page)) === 'PLACEBLOCK', 'Enter on a symbol reached with Tab must start placing it');
           assert(await tile.evaluate((el) => el === document.activeElement), 'Focus must stay on the symbol after Enter');
+          const start = (await inserts(page)).length;
+          await page.keyboard.type('300,300');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          const ins = await inserts(page);
+          assert(ins.length === start + 1 && near(ins[ins.length - 1].position.x, 300) && near(ins[ins.length - 1].position.y, 300),
+            `A position typed after Enter on a symbol must place a copy at 300,300, got ${ins.length - start} new`);
+          assert((await activeName(page)) === 'PLACEBLOCK', 'Placement must go on after the typed position');
           await page.keyboard.press('Escape');
           await waitRaf(page);
           assert((await activeName(page)) === null, 'Esc must end the placement started from the keyboard');
-          return 'Enter started the symbol, focus stayed, Esc ended it';
+          return 'Enter started the symbol, focus stayed, typed 300,300 placed a copy, Esc ended it';
         });
 
         await recordStep('INSERT', 'Insert Block > Place on Canvas > type 30,30 / R / @10,0', 'Typed points and R in INSERT', async () => {
@@ -255,7 +293,6 @@ export default {
           await page.keyboard.press('Enter');
           await waitRaf(page);
           await page.keyboard.press('r');
-          await page.waitForTimeout(800);
           await page.keyboard.type('@10,0');
           await page.keyboard.press('Enter');
           await waitRaf(page);
