@@ -26,7 +26,7 @@ const NEW_ALIASES: Record<string, string> = {
   BH: 'HATCH', SU: 'SUBTRACT', IN: 'INTERSECT', QLEADER: 'LEADER', MLD: 'LEADER', CHPROP: 'PROPERTIES', PROPS: 'PROPERTIES',
   PAINTER: 'MATCHPROP', DIMCENTER: 'CENTERMARK', DCE: 'CENTERMARK', JOG: 'DIMJOGGED', DST: 'DIMSTYLE', DIMSTY: 'DIMSTYLE',
   AP: 'APPLOAD', IAT: 'IMAGEATTACH', REGENALL: 'REGEN', REA: 'REGEN', REDRAW: 'REGEN', REDRAWALL: 'REGEN',
-  DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP',
+  DDPTYPE: 'UNITS', PTYPE: 'UNITS', SNAP: 'SNAP', SN: 'SNAP', SNAPMODE: 'SNAP', ISODRAFT: 'ISOPLANE', ISOMETRIC: 'ISOPLANE',
 };
 
 describe('command words CAD users type', () => {
@@ -79,12 +79,32 @@ describe('command words CAD users type', () => {
     }
   });
 
+  it('finds the word when the user types more after it, and answers the isocircle as a word of its own', () => {
+    expect(unavailableCommandLines('dimoblique 30')).toEqual(['DIMOBLIQUE is not available in Desk2D.', UNAVAILABLE_TEXT.dimOblique]);
+    expect(unavailableCommandHint('  _ddedit  ')).toBe(UNAVAILABLE_TEXT.textEdit);
+    expect(unavailableCommandLines('isocircle')).toEqual(['ISOCIRCLE is not available in Desk2D.', UNAVAILABLE_TEXT.isocircleWord]);
+    expect(UNAVAILABLE_TEXT.isocircleWord).toContain('ELLIPSE');
+  });
+
+  it('describes what the app really does (user test round 1)', () => {
+    // The textPos grip moves the dimension line with its text; there is no grip that moves the text alone.
+    expect(UNAVAILABLE_TEXT.dimTextEdit).not.toMatch(/grip at its text/);
+    expect(UNAVAILABLE_TEXT.dimTextEdit).toMatch(/^Moving only the text of a dimension is not available\./);
+    // Properties with nothing selected shows the drawing overview and custom properties.
+    expect(UNAVAILABLE_TEXT.dwgProps).toMatch(/PROPERTIES/);
+    expect(UNAVAILABLE_TEXT.dwgProps).not.toMatch(/cannot/);
+    // Paste offsets by grid step × paste count, so "the grid spacing" was not true from the second paste on.
+    expect(UNAVAILABLE_TEXT.pasteOrig).not.toMatch(/grid spacing/);
+    // Object snap modes are chosen in the status bar.
+    expect(UNAVAILABLE_TEXT.draftingSettings).toMatch(/arrow next to OSNAP in the status bar/);
+  });
+
   it('names only Desk2D commands in the hints', () => {
     const named = new Set<string>();
     for (const line of Object.values(UNAVAILABLE_TEXT)) for (const m of line.matchAll(/\b[A-Z]{2,}\b/g)) named.add(m[0]);
     for (const word of ['PROPERTIES', 'LAYER', 'UNITS', 'LTSCALE', 'DIMLINEAR', 'DLI', 'DIMALIGNED', 'DAL', 'DIMRADIUS', 'DRA',
       'DIMDIAMETER', 'DDI', 'DIMANGULAR', 'DAN', 'PASTE', 'MOVE', 'BLOCK', 'COPYCLIP', 'COPY', 'QSELECT', 'DRAWORDER', 'AREA',
-      'MSPACE', 'PSPACE', 'ELLIPSE']) {
+      'MSPACE', 'PSPACE', 'ELLIPSE', 'OSNAP']) {
       expect(named.has(word), word).toBe(true);
       expect(resolveCommandName(word), word).not.toBeNull();
     }

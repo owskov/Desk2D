@@ -225,7 +225,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'DELCONSTRAINT', aliases: ['DELCON'], label: 'Delete Constraints', category: 'parametric', description: 'Remove parametric constraints from selected objects (or all)' },
 
   // PRECISION & SELECTION
-  { name: 'ISOPLANE', aliases: ['ISO'], label: 'Isometric Snap', category: 'settings', description: 'Toggle Isometric grid & cycle Isoplane (Left / Top / Right)' },
+  { name: 'ISOPLANE', aliases: ['ISO', 'ISODRAFT', 'ISOMETRIC'], label: 'Isometric Snap', category: 'settings', description: 'Toggle Isometric grid & cycle Isoplane (Left / Top / Right)' },
   { name: 'SELECTSIMILAR', aliases: ['SSIM'], label: 'Select Similar', category: 'settings', description: 'Select all objects of the same type as a picked example; refine by same size, color or layer' },
   { name: 'LASSO', aliases: ['LASO'], label: 'Lasso Select', category: 'settings', description: 'Freehand polygon lasso selection mode' },
   { name: 'FENCE', aliases: ['FS'], label: 'Fence Select', category: 'settings', description: 'Select all objects crossed by a picked fence polyline' },
