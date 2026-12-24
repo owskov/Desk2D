@@ -4198,6 +4198,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "Bu küme kayıtlı bir kopya kullanıyor. Açık çizimle değiştirmek için aşağıdaki düğmeyi kullanın.",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "Bu sekmeye bağlı pafta yok. Paftalarını eklemek için bir çizim dosyası ekleyin.",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "{v0} için henüz kısa bir video yok. Yardım (F1) → Videolar tüm rehberleri listeler.",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "Kendi kâğıdına çizilmiş paftalar kâğıt boyutunu ve yönünü korur.",
   "Sheets from this tab follow your drawing edits.": "Bu sekmedeki paftalar çizimdeki değişikliklerinizi izler.",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · PDF ve kayıtlı kümeler, blok düzenleyiciyi açtığınız andaki çizimi kullanır.",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · Bu kümeyi yayımlamadan veya kaydetmeden önce blok değişikliklerini BSAVE ile kaydedin ya da BCLOSE ile atın.",

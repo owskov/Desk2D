@@ -138,4 +138,22 @@ describe('PDF of a sheet with its own title block', () => {
     expect(run(cfg, [customer])).not.toContain('(DRAWING TITLE)');
     expect(run({ ...cfg, lang: 'da' }, [plain])).toContain('(TEGNINGSTITEL)');
   });
+
+  it('batch with shared settings keeps a sheet drawn on its own paper (no content cut off)', () => {
+    const doc = createBlankDocument('Plate-P100', 'mm');
+    doc.entities = [rect(doc, 0, 0, 120, 60)];
+    doc.layouts = [sheet(doc, { name: 'Sheet A1', paperSize: 'A1', orientation: 'landscape', paperEntities: [text(doc, 20, 564, 'NOTA Sheet A1')] })];
+    doc.activeSpace = 'S1';
+    const cfg: BatchPdfConfig = {
+      paperSize: 'A3', orientation: 'portrait', monochrome: false, includeTitleBlock: true,
+      includeLayers: false, pdfA: false, useDocLayoutSettings: false, includeAllLayouts: false,
+    };
+    const pdf = pdfText(buildBatchPdfExport([{ doc }], 'merged', cfg).bytes);
+    expect(pdf).toContain('(NOTA Sheet A1)');
+    expect(pdf).toMatch(/\/MediaBox \[0 0 2383\.\d+ 1683\.\d+\]/); // A1 landscape, not A3 portrait
+    // Model space and empty sheets still get the chosen paper.
+    const blank = createBlankDocument('Washer', 'mm');
+    blank.entities = [rect(blank, 0, 0, 40, 40)];
+    expect(pdfText(buildBatchPdfExport([{ doc: blank }], 'merged', cfg).bytes)).toMatch(/\/MediaBox \[0 0 841\.\d+ 1190\.\d+\]/);
+  });
 });

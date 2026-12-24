@@ -4198,6 +4198,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "此图纸集使用已保存的副本。请使用下方按钮将其替换为打开的图纸。",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "没有图纸页链接到此选项卡。请添加图纸文件以包含其图纸页。",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "{v0} 暂无短视频。帮助 (F1) → 视频 中列出所有教程。",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "按自身图幅绘制的图纸保留原有图幅和方向。",
   "Sheets from this tab follow your drawing edits.": "此选项卡中的图纸页会随图纸编辑而更新。",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · PDF 和已保存的图纸集使用打开块编辑器时的图纸状态。",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · 发布或保存此图纸集之前，请用 BSAVE 保存或用 BCLOSE 放弃块编辑。",

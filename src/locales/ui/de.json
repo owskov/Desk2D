@@ -4205,6 +4205,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "Dieser Satz verwendet eine gespeicherte Kopie. Ersetzen Sie sie mit der Schaltfläche unten durch die geöffnete Zeichnung.",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "Mit diesem Tab sind keine Pläne verknüpft. Fügen Sie eine Zeichnungsdatei hinzu, um ihre Pläne aufzunehmen.",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "Für {v0} gibt es noch kein kurzes Anleitungsvideo. Hilfe (F1) → Videos zeigt alle Anleitungen.",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "Blätter, die auf ihr eigenes Papier gezeichnet sind, behalten Papierformat und Ausrichtung.",
   "Sheets from this tab follow your drawing edits.": "Pläne aus diesem Tab folgen Ihren Zeichnungsänderungen.",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · PDF und gespeicherte Sätze verwenden die Zeichnung so, wie sie beim Öffnen des Blockeditors war.",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · Speichern oder verwerfen Sie Blockänderungen mit BSAVE oder BCLOSE, bevor Sie diesen Satz veröffentlichen oder speichern.",

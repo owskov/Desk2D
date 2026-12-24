@@ -4205,6 +4205,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "This set uses a saved copy. Use the button below to replace it with the open drawing.",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "No sheets are linked to this tab. Add a drawing file to include its sheets.",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "No short guide video for {v0} yet. F1 Help → Videos lists all guides.",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "Sheets drawn on their own paper keep their paper size and orientation.",
   "Sheets from this tab follow your drawing edits.": "Sheets from this tab follow your drawing edits.",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.",

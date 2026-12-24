@@ -1198,7 +1198,7 @@ const PlotModal: React.FC<{
           {publishSheetCount > 1 && onOpenPublish && (
             <div className="plot-precheck-chip span-2" data-testid="plot-publish-all">
               <span>{trFmt('This drawing has {count} sheets. Plot makes a PDF of this sheet only.', { count: publishSheetCount })}</span>
-              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" disabled={scaleInvalid} onClick={openPublish}>
+              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" style={{ whiteSpace: 'nowrap' }} disabled={scaleInvalid} onClick={openPublish}>
                 {tr('All sheets in one PDF →')}
               </button>
             </div>

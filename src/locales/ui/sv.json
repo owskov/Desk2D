@@ -4205,6 +4205,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "Den här uppsättningen använder en sparad kopia. Använd knappen nedan för att ersätta den med den öppna ritningen.",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "Inga blad är kopplade till den här fliken. Lägg till en ritningsfil för att ta med dess blad.",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "Det finns ännu ingen kort video för {v0}. Hjälp (F1) → Videor visar alla guider.",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "Blad som är ritade på sitt eget papper behåller pappersformat och riktning.",
   "Sheets from this tab follow your drawing edits.": "Blad från den här fliken följer dina ändringar i ritningen.",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · PDF och sparade uppsättningar använder ritningen som den var när du öppnade blockredigeraren.",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · Spara eller förkasta blockändringar med BSAVE eller BCLOSE innan du publicerar eller sparar den här uppsättningen.",

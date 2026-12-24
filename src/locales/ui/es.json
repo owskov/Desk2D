@@ -4205,6 +4205,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "Este conjunto usa una copia guardada. Use el botón de abajo para reemplazarla por el dibujo abierto.",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "No hay planos vinculados a esta pestaña. Añada un archivo de dibujo para incluir sus planos.",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "Aún no hay un vídeo corto para {v0}. Ayuda (F1) → Vídeos muestra todas las guías.",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "Las hojas dibujadas en su propio papel conservan su tamaño y orientación.",
   "Sheets from this tab follow your drawing edits.": "Los planos de esta pestaña siguen los cambios de su dibujo.",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · El PDF y los conjuntos guardados usan el dibujo tal como estaba al abrir el editor de bloques.",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · Guarde o descarte los cambios del bloque con BSAVE o BCLOSE antes de publicar o guardar este conjunto.",

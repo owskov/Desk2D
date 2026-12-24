@@ -86,7 +86,29 @@ export default {
         return `${pdf.name}: 2 pages, CARIMBO 1/2 and 2/2 once each, no Desk2D labels`;
       });
 
+      await recordStep('Batch PDF with shared settings keeps the customer sheets on their own paper and without Desk2D\'s block', 'Output › All to PDF › Export', 'Dialog → file', async () => {
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        await clickCmd('EXPORTALLPDF');
+        await page.getByTestId('batch-export-dialog').waitFor({ state: 'visible', timeout: 6000 });
+        await page.getByTestId('batch-format-pdf-merged').click();
+        // Only the customer drawing (the other open tabs are plain drawings that rightly get Desk2D's block).
+        const rows = page.getByTestId('batch-tab-checklist').locator('label.batch-tab-row');
+        for (let i = 0; i < await rows.count(); i++) {
+          const row = rows.nth(i);
+          const want = /SF-2041_revA/.test(await row.innerText());
+          if ((await row.locator('input').isChecked()) !== want) await row.locator('input').click();
+        }
+        assert.match(await page.getByTestId('batch-own-paper-hint').innerText(), /keep their paper size/, 'The batch dialog does not say that sheets keep their own paper');
+        const pdf = await download(() => page.getByTestId('batch-export-confirm-btn').click());
+        assert.ok(pdf.text.includes('(CARIMBO FOLHA 1/2)'), 'The customer title block is missing from the batch PDF');
+        assert.doesNotMatch(pdf.text, /\(DRAWING TITLE\)/, 'Batch printed Desk2D\'s title block on the customer sheet');
+        await page.keyboard.press('Escape');
+        return `${pdf.name}: customer title block kept, no Desk2D block`;
+      });
+
       await recordStep('Turned on in Publish PDF, it is on in the PDF dialog too; Undo turns it off again', 'Publish PDF › Include title block › Plot PDF › Ctrl+Z › Plot PDF tick › Download', 'Dialog → dialog → canvas', async () => {
+        await clickCmd('PUBLISH');
         await publishBox().check();
         assert.deepEqual(await sheetChoices(), [true, true], 'Publish did not save the choice on the sheets');
         assert.match(await page.getByTestId('sheets-publish-own-title-block').innerText(), /printed over the sheet's own content/);

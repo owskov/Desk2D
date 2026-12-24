@@ -4205,6 +4205,7 @@
   "This set uses a saved copy. Use the button below to replace it with the open drawing.": "Ce jeu utilise une copie enregistrée. Utilisez le bouton ci-dessous pour la remplacer par le dessin ouvert.",
   "No sheets are linked to this tab. Add a drawing file to include its sheets.": "Aucune feuille n'est liée à cet onglet. Ajoutez un fichier de dessin pour inclure ses feuilles.",
   "No short guide video for {v0} yet. F1 Help → Videos lists all guides.": "Pas encore de courte vidéo pour {v0}. Aide (F1) → Vidéos liste tous les guides.",
+  "Sheets drawn on their own paper keep their paper size and orientation.": "Les feuilles dessinées sur leur propre papier gardent leur format et leur orientation.",
   "Sheets from this tab follow your drawing edits.": "Les feuilles de cet onglet suivent les modifications de votre dessin.",
   "BEDIT · PDF and saved sets use the drawing as it was when you opened the block editor.": "BEDIT · Le PDF et les jeux enregistrés utilisent le dessin tel qu'il était à l'ouverture de l'éditeur de blocs.",
   "BEDIT · Save or discard block edits with BSAVE or BCLOSE before publishing or saving this set.": "BEDIT · Enregistrez ou abandonnez les modifications de bloc avec BSAVE ou BCLOSE avant de publier ou d'enregistrer ce jeu.",

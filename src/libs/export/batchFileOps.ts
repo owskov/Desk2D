@@ -310,10 +310,13 @@ function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): La
         tiledPrint: false,
       };
     }
+    // A sheet drawn on its own paper (its own content or viewports) keeps that paper: forcing another size
+    // would cut its content off. The chosen size applies to Model space and empty sheets.
+    const ownPaper = (layout.paperEntities?.length ?? 0) > 0 || (layout.viewports?.length ?? 0) > 0;
     return {
       ...layout,
-      paperSize: config.paperSize,
-      orientation: config.orientation,
+      paperSize: ownPaper ? layout.paperSize : config.paperSize,
+      orientation: ownPaper ? layout.orientation : config.orientation,
       monochrome: config.monochrome,
       // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
       showTitleBlock: config.includeTitleBlock && layout.showTitleBlock !== false,
