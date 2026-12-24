@@ -59,6 +59,7 @@ import {
   makeArrowTriangle,
   mtextLineBaselines,
   PAPER_SIZES_MM,
+  insertAttributeDefs,
   resolveBlockAttributeTexts,
   resolveDimStyle,
   getPdfUnderlayWorldEntities,
@@ -1338,7 +1339,10 @@ function* writeEntity(
         break;
       }
       const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
-      const attTexts = blk ? resolveBlockAttributeTexts(e, blk) : [];
+      // Every attribute the copy carries, also one whose field is not (or no longer) in the block.
+      const attDefs = blk ? insertAttributeDefs(e, blk) : [];
+      const attTexts = blk ? resolveBlockAttributeTexts(e, blk, undefined, { includeExtraAttributes: true }) : [];
+      const attById = new Map(attTexts.map(t => [t.id, t]));
       const hasAttribs = attTexts.length > 0;
       b.pair(0, 'INSERT');
       const insHandle = writeCommonProps(b, e, ownerHandle, inPaperSpace);
@@ -1352,10 +1356,10 @@ function* writeEntity(
       b.pair(42, e.scaleY);
       b.pair(43, 1);
       b.pair(50, e.rotation * RAD2DEG);
-      if (hasAttribs && blk?.attDefs) {
-        for (let ai = 0; ai < blk.attDefs.length; ai++) {
-          const def = blk.attDefs[ai];
-          const txt = attTexts[ai];
+      if (hasAttribs) {
+        for (const def of attDefs) {
+          // By id: a multi-line value draws several texts, so the n-th text is not the n-th field.
+          const txt = attById.get(`${e.id}_att_${def.tag}`);
           if (!txt) continue;
           const ov = e.attributeOverrides?.[def.tag];
           const isInvisible = ov?.invisible ?? def.invisible ?? false;

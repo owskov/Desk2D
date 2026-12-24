@@ -60,6 +60,7 @@ import {
   LayoutConfig,
   LINETYPE_DASHES,
   PAPER_SIZES_MM,
+  insertAttributeDefs,
   resolveBlockAttributeTexts,
   resolveDynamicInsertEntities,
   sampleSplineEntity,
@@ -1860,14 +1861,18 @@ class R2000Builder {
     else for (const ch of children) this.lowerSafe(out, ch, depth + 1, inBlock);
   }
 
-  /** ATTRIBs of an INSERT, positioned exactly where Desk2D draws the copy's attribute values. */
+  /**
+   * ATTRIBs of an INSERT, positioned exactly where Desk2D draws the copy's attribute values. Also an attribute whose
+   * field is not (or no longer) in the block keeps its ATTRIB; the block definition is written unchanged.
+   */
   private attribsFor(e: InsertEntity, block: BlockDefinition): AttribSpec[] {
     const attribs: AttribSpec[] = [];
-    if (!block.attDefs || block.attDefs.length === 0) return attribs;
-    const texts = resolveBlockAttributeTexts(e, block);
+    const defs = insertAttributeDefs(e, block);
+    if (defs.length === 0) return attribs;
+    const texts = resolveBlockAttributeTexts(e, block, undefined, { includeExtraAttributes: true });
     const byId = new Map<string, TextEntity>();
     for (const t of texts) byId.set(t.id, t);
-    for (const ad of block.attDefs) {
+    for (const ad of defs) {
       const t = byId.get(`${e.id}_att_${ad.tag}`);
       if (!t) continue;
       const raw =
