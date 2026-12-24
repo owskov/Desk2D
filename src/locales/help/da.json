@@ -1021,6 +1021,37 @@
         "Mærket viser kun ✓ 100 % laserklar når intet kræver kontrol (import- eller oprydningsadvarsler); ellers står der ⚠ Laserklar — tjek advarsler svarende til Tjek-status i fillisten."
       ]
     },
+    "academy-mode": {
+      "title": "Academy Mode — den korte film til den kommando, du starter (ACADEMY)",
+      "summary": "En læringshjælp i Preview: mens den er slået til, viser hver kommando, du starter fra båndet eller kommandolinjen, sin korte film i en smal kolonne ved siden af tegningen, fx LINE-filmen, når du starter LINE.",
+      "keywords": [
+        "academy",
+        "academy mode",
+        "lær",
+        "læring",
+        "læringstilstand",
+        "undervisning",
+        "kursus",
+        "film",
+        "video",
+        "vejledning",
+        "guide",
+        "youtube"
+      ],
+      "steps": [
+        "Slå Indstillinger → Vis Preview / Eksperimentelle funktioner til, sæt hak i Academy Mode under den, og klik Gem. Du kan også klikke Visning → Academy eller skrive ACADEMY for at slå den til og fra.",
+        "Start en kommando som du plejer, fra en knap på båndet eller ved at skrive den (fx L for LINE). Kommandoen kører som normalt; en smal kolonne ved siden af tegningen (aldrig oven på den) viser plakaten og titlen på kommandoens korte film.",
+        "Klik på plakaten for at se filmen. Den åbner på YouTube i et separat browservindue; tillader din browser ikke det, åbner den i en ny fane som før. Intet hentes fra YouTube, før du klikker.",
+        "Vælg nederst i kolonnen, hvordan den vises. Pop ud af sig selv (standard): den venter som en smal strimmel i kanten, åbner af sig selv, når du starter en kommando med en film, og folder sammen igen ved en kommando uden film. Den åbner aldrig under musemarkøren eller mens du holder en museknap nede; den venter, til du flytter musen væk. Altid: den forbliver åben. Manuelt: den forbliver en strimmel, til du klikker på den.",
+        "Træk i den åbne kolonnes venstre kant for at gøre den bredere eller smallere, eller brug − og + nederst. Med tastaturet: Tab til kanten, og brug ← og →. Tegningen bliver, hvor den er, og bredden huskes.",
+        "Klik › for at folde kolonnen sammen til den smalle strimmel; klik på strimlen for at folde den ud. Esc annullerer først en kørende kommando eller rydder markeringen; næste Esc i tegningen folder den åbne kolonne sammen (med Altid forbliver den åben). ✕ eller Esc inde i kolonnen lukker den og slår Academy Mode fra, så Visning → Academy ikke længere ser trykket ind; klik Visning → Academy for at åbne den igen.",
+        "Kommandoer uden deres egen korte film viser en neutral besked i stedet for en film. Slå Academy Mode fra igen med Visning → Academy eller i Indstillinger."
+      ],
+      "tips": [
+        "Panelet tager aldrig tastaturet: Esc i tegningen annullerer først den kørende kommando, og objekter, du har markeret først, forbliver markeret.",
+        "Filmene er de samme som i F1 Hjælp under Videoer, så en søgning der finder også hver kommandofilm."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "DXF Laser-oprydning — én tegning eller batch (LASERCLEAN)",
       "summary": "Fjern tegnehoved, tekster, målsætninger, bukkelinjer, undersænknings- og gevindsymboler, centerlinjer og skraveringer, så kun skæregeometrien står tilbage — for den åbne tegning eller 100+ DXF/DWG-filer med liste, noter og før/efter-gennemgang før du gemmer.",
