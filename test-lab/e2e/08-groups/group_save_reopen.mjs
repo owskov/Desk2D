@@ -1,0 +1,168 @@
+// grupper-lagtilstande-gem-01: a group made with the Ribbon's Group button still selects as one after saving as DXF
+// or DWG, closing and opening the file again, twice. A saved layer state is kept in DXF, and before a DWG save the
+// question names it, because DWG files from Desk2D do not hold layer states.
+// Only the system Save dialog is simulated: it returns a file in this browser context's private storage (OPFS),
+// which the browser writes and reads for real. The drawing is drawn here (synthetic).
+export default {
+  id: 'group_save_reopen',
+  title: 'Group → save as DXF/DWG → reopen twice keeps the group; a layer state is kept in DXF and named before a DWG save',
+  commands: ['GROUP', 'SAVEAS', 'OPEN', 'LAYER'],
+  async run(ctx) {
+    const { assert, submitCli, recordStep, waitRaf, clickRibbonTab, clickRibbonTool, worldToPagePoint, getActiveDoc } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
+    try {
+      const setup = page.locator('.quick-setup');
+      if (await setup.waitFor({ timeout: 4000 }).then(() => true, () => false)) {
+        await setup.locator('.btn-secondary').click();
+        await setup.waitFor({ state: 'detached', timeout: 4000 });
+      }
+      await page.evaluate(() => {
+        Object.defineProperty(window, 'showSaveFilePicker', {
+          configurable: true,
+          value: async ({ suggestedName }) => {
+            const root = await navigator.storage.getDirectory();
+            return root.getFileHandle(suggestedName, { create: true });
+          },
+        });
+      });
+      const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+      const clickWorld = async (x, y) => {
+        const pt = await worldToPagePoint(page, x, y);
+        await page.mouse.click(pt.x, pt.y);
+        await waitRaf(page);
+      };
+      const clearSelection = async () => {
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().selectionIds.length === 0, null, { timeout: 3000 });
+      };
+      const question = page.getByTestId('confirm-dialog');
+      const saveAs = async (name, fmt) => {
+        await page.getByTestId('cli-input').press('Control+Shift+s');
+        await page.getByTestId('save-as-filename-input').fill(name);
+        await page.getByTestId(`save-as-fmt-${fmt}`).click();
+        await page.getByTestId('save-as-confirm-btn').click();
+      };
+      const savedTab = (file) => page.locator(`.doc-tab.active[title^="${file}"]:not([title*="*"])`).waitFor({ timeout: 10000 });
+      const storedBytes = (file) => page.evaluate(async (n) => {
+        const root = await navigator.storage.getDirectory();
+        return Array.from(new Uint8Array(await (await (await root.getFileHandle(n)).getFile()).arrayBuffer()));
+      }, file);
+      // Mouse: Quick Access "Open", then the system file picker (Playwright fills it). A new name, so it opens in a new tab.
+      const reopen = async (bytes, name) => {
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTestId('ribbon-open').click()]);
+        await chooser.setFiles([{ name, mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) }]);
+        await page.waitForFunction((n) => (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').startsWith(n),
+          name, { timeout: 15000 });
+        await page.waitForFunction(() => (window.__DESK2D_TEST__.getStateSummary().entityCount ?? 0) === 3, null, { timeout: 8000 });
+        await waitRaf(page);
+      };
+      /** A click on one grouped line selects both lines; a click on the circle selects only the circle. */
+      const groupSelectsAsOne = async (where) => {
+        await clickWorld(20, 0);
+        const doc = await getActiveDoc(page);
+        const ids = (await summary()).selectionIds;
+        const lines = doc.entities.filter((e) => e.type === 'line');
+        assert(ids.length === 2 && lines.every((l) => ids.includes(l.id)),
+          `${where}: a click on a grouped line must select both lines, selected ${ids.length}`);
+        const groups = Object.values(doc.groups ?? {});
+        assert(lines[0].groupId && lines[0].groupId === lines[1].groupId, `${where}: the lines lost their group`);
+        assert(!doc.entities.find((e) => e.type === 'circle').groupId, `${where}: the circle must stay outside the group`);
+        await clearSelection();
+        await clickWorld(90, 0);
+        assert((await summary()).selectionIds.length === 1, `${where}: a click on the circle must select only the circle`);
+        await clearSelection();
+        return groups.map((g) => g.name).join(', ');
+      };
+
+      await recordStep('Group two lines', 'Home > Group (noun-first, mouse)', 'Both lines get one group', async () => {
+        await ctx.startBlankViaRibbon(page);
+        for (const input of ['LINE', '0,0', '40,0', '', 'LINE', '0,10', '40,10', '', 'CIRCLE', '85,0', '5']) await submitCli(page, input);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 3, null, { timeout: 5000 });
+        await submitCli(page, 'ZOOM');
+        await submitCli(page, 'E');
+        await waitRaf(page);
+        await clickWorld(20, 0);
+        await clickWorld(20, 10);
+        assert((await summary()).selectionIds.length === 2, 'Two clicks must select both lines');
+        await clickRibbonTab(page, 'Home');
+        await clickRibbonTool(page, /^Group$/i);
+        await page.waitForFunction(() => {
+          const d = JSON.parse(window.__DESK2D_TEST__.serializeActiveProject()).document;
+          const lines = d.entities.filter((e) => e.type === 'line');
+          return lines.length === 2 && lines[0].groupId && lines[0].groupId === lines[1].groupId;
+        }, null, { timeout: 5000 });
+        await clearSelection();
+        return `Grouped: ${await groupSelectsAsOne('Before saving')}`;
+      });
+
+      // The tab with the original drawing, to come back to.
+      // Its title changes with each Save As; new tabs open to its right, so its place stays.
+      const originalAt = await page.locator('.doc-tab').evaluateAll((tabs) => tabs.findIndex((t) => t.classList.contains('active')));
+      const originalTab = () => page.locator('.doc-tab').nth(originalAt);
+      for (const fmt of ['dxf', 'dwg']) {
+        await recordStep(`Group survives ${fmt.toUpperCase()} save and reopen twice`, `Save As (${fmt.toUpperCase()}) > Open > click a line, twice`,
+          'One click selects the whole group after each reopen', async () => {
+            await originalTab().click();
+            const seen = [];
+            // Round 1 saves the drawing, round 2 the drawing reopened from that file.
+            for (const round of [1, 2]) {
+              const file = `grouped-${fmt}-${round}.${fmt}`;
+              await saveAs(file.replace(/\.\w+$/, ''), fmt);
+              // Nothing is lost for this drawing, so a DWG save asks nothing.
+              assert(!(await question.isVisible().catch(() => false)), `Saving the grouped drawing as ${fmt} must not ask anything`);
+              await savedTab(file);
+              const bytes = await storedBytes(file);
+              if (fmt === 'dxf') {
+                const text = Buffer.from(bytes).toString('utf8');
+                assert(/\nAcDbGroup\r?\n/.test(text) && /\nACAD_GROUP\r?\n/.test(text), 'The DXF must hold a GROUP object');
+              }
+              await reopen(bytes, `reopened-${fmt}-${round}.${fmt}`);
+              seen.push(await groupSelectsAsOne(`${fmt.toUpperCase()} reopen ${round}`));
+            }
+            assert(guards.telemetry.pageErrors.length === 0, 'Page errors');
+            return `Groups after each reopen: ${seen.join(' | ')}`;
+          });
+      }
+
+      await recordStep('Layer state in DXF and before a DWG save', 'LAYER > Layer States > Save; Save As DWG; Save As DXF > Open',
+        'DWG question names the state; DXF keeps it', async () => {
+          await originalTab().click();
+          await submitCli(page, 'LAYER');
+          const manager = page.getByTestId('layer-manager');
+          await manager.waitFor({ timeout: 5000 });
+          if (!(await page.getByTestId('layer-state-name-input').isVisible().catch(() => false))) await page.getByTestId('layer-states-toggle').click();
+          await page.getByTestId('layer-state-name-input').fill('Plan A');
+          await page.getByTestId('layer-state-save-btn').click();
+          await page.getByTestId('layer-state-Plan A').waitFor({ timeout: 4000 });
+          await saveAs('with-state', 'dwg');
+          await question.waitFor({ timeout: 6000 });
+          const asked = (await question.innerText()).replace(/\s+/g, ' ');
+          assert(asked.includes('The layer state "Plan A" is not kept in the DWG file. DXF and .f2d keep it.'),
+            `The DWG question must name the layer state, got "${asked.slice(0, 300)}"`);
+          assert(!/group/i.test(asked) && !/metadata/i.test(asked), `The DWG question must not mention groups or metadata: "${asked.slice(0, 300)}"`);
+          await page.getByTestId('confirm-dialog-secondary').click();
+          // The DWG lacks the layer state: it is written as a copy and the tab stays marked unsaved.
+          await page.waitForFunction(async () => {
+            const root = await navigator.storage.getDirectory();
+            try { return (await (await root.getFileHandle('with-state.dwg')).getFile()).size > 0; } catch { return false; }
+          }, null, { timeout: 10000 });
+          const titled = await page.locator('.doc-tab.active').getAttribute('title');
+          assert(titled.includes('*'), `A DWG copy without the layer state must keep the tab marked unsaved, got "${titled}"`);
+          assert((await storedBytes('with-state.dwg')).length > 0, 'Save as DWG must write the DWG file');
+          await saveAs('with-state', 'dxf');
+          await savedTab('with-state.dxf');
+          await reopen(await storedBytes('with-state.dxf'), 'reopened-state.dxf');
+          const states = ((await getActiveDoc(page)).layerStates ?? []).map((s) => s.name);
+          assert(JSON.stringify(states) === JSON.stringify(['Plan A']), `The reopened DXF must keep the layer state, got ${JSON.stringify(states)}`);
+          await groupSelectsAsOne('DXF reopen with layer state');
+          return `Asked: "${asked.slice(0, 120)}…"; reopened DXF states ${states.join(', ')}`;
+        });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ').slice(0, 400)}`);
+    } finally {
+      await context.close();
+    }
+  },
+};

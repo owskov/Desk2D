@@ -1,4 +1,4 @@
-import { exactPaletteNote, hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
+import { exactPaletteNote, hasLoweredObjects, layerStatesNote, loweredNote, paletteNote, standardPaletteNote } from './saveNotice';
 import { inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
@@ -44,7 +44,10 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   if (hasMultilineAttributes(safeDoc)) notices.push('Multi-line attribute values saved on one line');
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
-  if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');
+  // Groups are real DWG groups. Saved layer states are not written to DWG: they are named, so the user knows which.
+  if (doc.traces?.length) notices.push('Drawing metadata omitted');
+  const states = (doc.layerStates ?? []).map(s => s.name);
+  if (states.length) notices.push(layerStatesNote(states));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.

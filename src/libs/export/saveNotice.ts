@@ -233,6 +233,22 @@ function describePalette(d: PaletteDetail, lang: AppLanguage, room: Room) {
   return sentences.join(' ');
 }
 
+/** The DWG note for saved layer states, which DWG files from Desk2D do not hold: `Layer states omitted ("A", "B")`. */
+export function layerStatesNote(names: readonly string[]): string {
+  return 'Layer states omitted (' + names.map(n => JSON.stringify(n)).join(', ') + ')';
+}
+/** The names in a layer state note, or null for any other note. */
+export function layerStatesParts(note: string): string[] | null {
+  const m = /^Layer states omitted \((".*")\)$/s.exec(note);
+  if (!m) return null;
+  try {
+    return JSON.parse('[' + m[1] + ']') as string[];
+  } catch {
+    return null;
+  }
+}
+const quoted = (items: readonly string[], lang: AppLanguage) => joinAnd(items.map(n => '"' + n + '"'), lang);
+
 // The notes the DWG writer adds (drawingDwg.ts, r2000Writer.ts). Type names, counts and block names stay as written.
 const FIXED_NOTES: ReadonlySet<string> = new Set(['Custom properties omitted', 'Drawing metadata omitted', 'Parametric data omitted',
   'Multi-line attribute values saved on one line']);
@@ -254,6 +270,8 @@ function viewportPart(part: string, lang: AppLanguage): string | null {
 /** A DWG writer note in the UI language. Unknown notes stay as written. */
 function writerNote(note: string, lang: AppLanguage): string {
   if (FIXED_NOTES.has(note)) return say2(note, lang);
+  const states = layerStatesParts(note);
+  if (states) return say2('Layer states omitted ({names})', lang, { names: quoted(states, lang) });
   let m = /^Omitted (\d+) hidden objects? \(hidden-only block definitions removed\)$/.exec(note);
   if (m) return say2(one(m[1], 'Omitted 1 hidden object (hidden-only block definitions removed)', 'Omitted {count} hidden objects (hidden-only block definitions removed)'), lang, { count: m[1] });
   m = /^Objects omitted \((.*)\)$/s.exec(note);
@@ -363,8 +381,9 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
 } | null {
   const lowered = notices.map(loweredParts).find(Boolean) ?? null;
   const viewports = notices.map(viewportParts).find(Boolean) ?? null;
-  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
-  if (!lowered && !viewports && !other) return null;
+  const states = notices.map(layerStatesParts).find(Boolean) ?? null;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n) && !layerStatesParts(n));
+  if (!lowered && !viewports && !states && !other) return null;
   const sentences: string[] = [];
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
@@ -375,6 +394,8 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (viewports?.dropped) {
     sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
   }
+  // Saved layer states are named (grupper-lagtilstande-gem-01): DXF and .f2d keep them.
+  if (states) sentences.push(say(states.length === 1 ? 'dwgAsk.layerStates.one' : 'dwgAsk.layerStates.many', lang, { list: quoted(states, lang) }));
   if (other) sentences.push(say('dwgAsk.other', lang));
   return {
     title: say('dwgAsk.title', lang),
@@ -391,7 +412,7 @@ const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT
 
 /**
  * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
- * (director, 24/12): the new DWG has what Desk2D shows, some AutoCAD data is not included, and the original is
+ * (director, 24/12): the new DWG has what Desk2D shows, some DWG-specific data is not included, and the original is
  * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
  * objects, and tables that became lines and text.
  */

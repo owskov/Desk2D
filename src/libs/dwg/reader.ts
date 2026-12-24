@@ -72,6 +72,7 @@ import {
 } from '@core/index';
 import { DESK2D_COLOR_APPID } from './r2000Writer';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
+import { applyFileObjects } from '@core/fileObjects';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -2434,7 +2435,15 @@ function convertDwgDatabase(
   // Per type, for the note when such a drawing is saved again (see DwgSourceLosses).
   const droppedTypes: Record<string, number> = {};
   let tablesLowered = 0;
+  // grupper-lagtilstande-gem-01: the file handle each drawing object came from, for the groups of the file.
+  const sourceHandle = new WeakMap<CadEntity, string>();
   const convertAndTrack = (ce: DwgEntity): CadEntity[] => {
+    const tracked = convertTracked(ce);
+    const h = String((ce as { handle?: unknown })?.handle ?? '').trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+    if (h) for (const e of tracked) sourceHandle.set(e, h);
+    return tracked;
+  };
+  const convertTracked = (ce: DwgEntity): CadEntity[] => {
     const out = convertDwgEntity(
       ce,
       ang2lnMap,
@@ -2743,9 +2752,75 @@ function convertDwgDatabase(
   doc.blocks = blocks;
   doc.entities = entities;
   restoreDesk2dDynamicInserts(doc);
+  applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);
   return { doc, droppedCount, droppedTypes, tablesLowered };
+}
+
+/** A handle as upper-case hex without leading zeros (LibreDWG gives strings, numbers or bigints). */
+function dwgHandleText(v: unknown): string {
+  const raw = typeof v === 'bigint' || typeof v === 'number' ? v.toString(16) : String(v ?? '');
+  return raw.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+}
+
+/**
+ * grupper-lagtilstande-gem-01: the GROUP objects of ACAD_GROUP become Desk2D groups, and the layer states of
+ * ACAD_LAYERSTATES become Desk2D layer states (read the same way as from DXF).
+ */
+function applyDwgGroupsAndLayerStates(doc: CadDocument, db: DwgDatabase, sourceHandle: WeakMap<CadEntity, string>,
+  layerHandleToName: ReadonlyMap<string, string>): void {
+  const objects = ((db as { objects?: Record<string, unknown> }).objects ?? {}) as Record<string, unknown[] | undefined>;
+  const dicts = new Map<string, Array<[string, string]>>();
+  for (const d of (objects.DICTIONARY ?? []) as Array<{ handle?: unknown; entries?: Record<string, unknown> }>) {
+    dicts.set(dwgHandleText(d.handle), Object.entries(d.entries ?? {}).map(([k, v]) => [decodeDxfSymbolName(k), dwgHandleText(v)]));
+  }
+  const groups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
+  for (const g of (objects.GROUP ?? []) as Array<{ handle?: unknown; description?: unknown; unnamed?: unknown; selectable?: unknown; objectHandles?: unknown[] }>) {
+    groups.set(dwgHandleText(g.handle), {
+      description: decodeDxfSymbolName(String(g.description ?? '')),
+      unnamed: !!g.unnamed,
+      selectable: g.selectable !== false,
+      handles: (g.objectHandles ?? []).map(dwgHandleText),
+    });
+  }
+  const xrecords = new Map<string, Array<{ code: number; value: string | number }>>();
+  for (const x of (objects.XRECORD ?? []) as Array<{ handle?: unknown; data?: Array<{ code?: unknown; value?: unknown }> }>) {
+    xrecords.set(dwgHandleText(x.handle), (x.data ?? []).map((p) => {
+      const code = Number(p.code);
+      const v = p.value;
+      const value = code === 330 || code === 331 || code === 340 || code === 350 || code === 360 ? dwgHandleText(v)
+        : typeof v === 'bigint' ? Number(v) : typeof v === 'number' ? v : String(v ?? '');
+      return { code, value };
+    }));
+  }
+  if (!groups.size && !xrecords.size) return;
+  const byHandle = new Map<string, CadEntity[]>();
+  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
+    for (const e of list) {
+      const h = sourceHandle.get(e);
+      if (!h) continue;
+      const at = byHandle.get(h);
+      if (at) at.push(e);
+      else byHandle.set(h, [e]);
+    }
+  }
+  const layerName = new Map([...layerHandleToName].map(([h, n]) => [dwgHandleText(h), n]));
+  const ltypes = new Map<string, string>();
+  for (const t of ((db as { tables?: { LTYPE?: { entries?: Array<{ handle?: unknown; name?: unknown }> } } }).tables?.LTYPE?.entries ?? [])) {
+    if (t.name) ltypes.set(dwgHandleText(t.handle), String(t.name));
+  }
+  applyFileObjects(doc, {
+    dicts, groups, xrecords, byHandle, replaced: dwgReplaced,
+    layerName: (h) => layerName.get(h),
+    linetype: (h) => {
+      const lt = ltypes.get(h);
+      if (!lt) return undefined;
+      // Not counted again: the LAYER table already said what replaced this linetype.
+      const mapped = mapDwgLinetype(lt);
+      return mapped === 'BYLAYER' ? 'CONTINUOUS' : mapped;
+    },
+  });
 }
 
 /**

@@ -65,6 +65,7 @@ import {
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
+import { applyFileObjects } from '@core/fileObjects';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -3049,6 +3050,11 @@ function* parseDxfCore(
   const viewportsByBlockName = new Map<string, RawDxfViewport[]>();
   const ac1004PaperByIdx = new Map<number, CadEntity[]>();
   const blockRecordHandleToName = new Map<string, string>();
+  // grupper-lagtilstande-gem-01: dictionaries, GROUP and XRECORD objects and linetype handles, for groups and layer states.
+  const ltypeHandleToName = new Map<string, string>();
+  const objectDicts = new Map<string, Array<[string, string]>>();
+  const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
+  const objectXrecords = new Map<string, DxfPair[]>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
   const replaced = emptyOpenReplacements();
@@ -3379,6 +3385,16 @@ function* parseDxfCore(
                 printable: plotFlag !== 0 && name.toUpperCase() !== 'DEFPOINTS',
               });
             }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LTYPE') {
+            k++;
+            let handle = '';
+            let name = '';
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 2) name = decodeDxfSymbolName(p.value);
+            }
+            if (handle && name) ltypeHandleToName.set(handle, name);
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
             const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
@@ -3625,6 +3641,38 @@ function* parseDxfCore(
                 limH: Math.abs(maxY - minY),
                 blockRecHandle,
               });
+            }
+          } else if (secPairs[k].code === 0 && ['DICTIONARY', 'GROUP', 'XRECORD'].includes(secPairs[k].value.toUpperCase())) {
+            const kind = secPairs[k++].value.toUpperCase();
+            let handle = '';
+            let subclass = '';
+            const entries: Array<[string, string]> = [];
+            const group = { description: '', unnamed: false, selectable: true, handles: [] as string[] };
+            const data: DxfPair[] = [];
+            let entryName: string | null = null;
+            let inGroup = false;
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 102) inGroup = p.value.trim().startsWith('{');
+              else if (p.code === 100) subclass = p.value.trim();
+              else if (inGroup) continue;
+              else if (kind === 'XRECORD' && subclass === 'AcDbXrecord') data.push(p);
+              else if (kind === 'DICTIONARY' && p.code === 3) entryName = decodeDxfSymbolName(p.value);
+              else if (kind === 'DICTIONARY' && (p.code === 350 || p.code === 360) && entryName !== null) {
+                entries.push([entryName, normalizeObjectHandle(p.value)]);
+                entryName = null;
+              } else if (kind === 'GROUP' && subclass === 'AcDbGroup') {
+                if (p.code === 300) group.description = decodeDxfSymbolName(p.value);
+                else if (p.code === 70) group.unnamed = parseInt(p.value, 10) === 1;
+                else if (p.code === 71) group.selectable = parseInt(p.value, 10) !== 0;
+                else if (p.code === 340) group.handles.push(normalizeObjectHandle(p.value));
+              }
+            }
+            if (handle) {
+              if (kind === 'DICTIONARY') objectDicts.set(handle, entries);
+              else if (kind === 'GROUP') objectGroups.set(handle, group);
+              else objectXrecords.set(handle, data);
             }
           } else {
             k++;
@@ -3915,6 +3963,7 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.
@@ -3953,6 +4002,44 @@ function* parseDxfCore(
     insunitsCode: rawInsunits,
     unitsInferred,
   };
+}
+
+function normalizeObjectHandle(raw: string): string {
+  return raw.trim().toUpperCase().replace(/^0+(?=[0-9A-F])/, '');
+}
+
+/**
+ * grupper-lagtilstande-gem-01: the GROUP objects of ACAD_GROUP become Desk2D groups, and the layer states of
+ * ACAD_LAYERSTATES (the LAYER table's extension dictionary) become Desk2D layer states.
+ */
+function applyDxfGroupsAndLayerStates(
+  doc: CadDocument,
+  dicts: ReadonlyMap<string, ReadonlyArray<[string, string]>>,
+  groups: ReadonlyMap<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>,
+  xrecords: ReadonlyMap<string, DxfPair[]>,
+  layerHandleToName: ReadonlyMap<string, string>,
+  ltypeHandleToName: ReadonlyMap<string, string>,
+  replaced: OpenReplacements,
+): void {
+  const byHandle = new Map<string, CadEntity[]>();
+  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
+    for (const e of list) {
+      if (!e.dxfHandle) continue;
+      const key = normalizeObjectHandle(e.dxfHandle);
+      const at = byHandle.get(key);
+      if (at) at.push(e);
+      else byHandle.set(key, [e]);
+    }
+  }
+  const layerName = new Map([...layerHandleToName].map(([h, n]) => [normalizeObjectHandle(h), n]));
+  applyFileObjects(doc, { dicts, groups, xrecords, byHandle, replaced,
+    layerName: (h) => layerName.get(h),
+    linetype: (h) => {
+      const lt = ltypeHandleToName.get(h);
+      if (!lt) return undefined;
+      const mapped = parseLinetype(lt, undefined, true);
+      return mapped === 'BYLAYER' ? 'CONTINUOUS' : mapped;
+    } });
 }
 
 /**

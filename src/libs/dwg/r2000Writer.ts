@@ -1,5 +1,6 @@
 import { isMutantActive } from '@core/testHooks';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
+import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
  *
@@ -396,6 +397,7 @@ const T = {
   DIMENSION_DIAMETER: 26,
   ELLIPSE: 35,
   DICTIONARY: 42,
+  GROUP: 72,
   MTEXT: 44,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
@@ -621,7 +623,8 @@ type PrimBody =
       eed?: EedBlock[];
     };
 
-type Prim = PrimBody & { sty: Sty };
+/** `group`: the Desk2D group id of the model-space or sheet object this was written for (grupper-lagtilstande-gem-01). */
+type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string };
 
 interface EedBlock {
   app: number;
@@ -949,6 +952,9 @@ class R2000Builder {
 
   private readonly bbox: BBox | null;
   private readonly isMetric: boolean;
+  /** GROUP handle per Desk2D group id, and the GROUP the entity being written points back to. */
+  private readonly groupHandles = new Map<string, number>();
+  private pendingReactor = 0;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -993,6 +999,7 @@ class R2000Builder {
         if (prim.k === 'insert') byHeader.get(prim.block)?.inserts.push(b.handles[i]);
       }
     }
+    this.writeGroups();
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
@@ -1252,15 +1259,26 @@ class R2000Builder {
   // Lowering Desk2D entities to native R2000 primitives
   // --------------------------------------------------------------------------
 
+  /** A model-space or sheet object: everything it is written as belongs to its group. */
+  private lowerTop(out: Prim[], e: CadEntity): void {
+    const start = out.length;
+    this.lowerSafe(out, e, 0, null);
+    if (!e.groupId) return;
+    for (let i = start; i < out.length; i++) {
+      out[i].group = e.groupId;
+      out[i].groupMember = e.id;
+    }
+  }
+
   private lowerAllSpaces(): void {
     const doc = this.doc;
-    for (const e of doc.entities) this.lowerSafe(this.modelSpace.prims, e, 0, null);
+    for (const e of doc.entities) this.lowerTop(this.modelSpace.prims, e);
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSafe(this.paperSpace.prims, e, 0, null);
+    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
     for (const { out, layout } of this.extraPaper) {
-      for (const e of layout?.paperEntities ?? []) this.lowerSafe(out.prims, e, 0, null);
+      for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
     }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
@@ -2318,6 +2336,42 @@ class R2000Builder {
     this.finish(handle, w);
   }
 
+  /**
+   * ACAD_GROUP with one GROUP object per Desk2D group that has objects in model space or on a sheet. Each written
+   * entity points back to its GROUP (reactor), as other CAD programs require. Entity handles are allocated already.
+   */
+  private writeGroups(): void {
+    const plan = groupsToWrite(this.doc);
+    const written = new Map<string, Array<{ id: string; handle: number }>>();
+    for (const b of [this.modelSpace, this.paperSpace, ...this.extraPaper.map((p) => p.out)]) {
+      b.prims.forEach((prim, i) => {
+        if (!prim.group) return;
+        const list = written.get(prim.group) ?? [];
+        list.push({ id: prim.groupMember ?? '', handle: b.handles[i] });
+        written.set(prim.group, list);
+      });
+    }
+    const entries: [string, number][] = [];
+    for (const g of plan) {
+      const members = written.get(g.id);
+      if (!members?.length) continue;
+      const handle = this.alloc();
+      this.groupHandles.set(g.id, handle);
+      entries.push([toUnicodeEscapes(g.name), handle]);
+      const order = orderGroupHandles(g, members.map((m) => ({ id: m.id, handle: String(m.handle) }))).map(Number);
+      const reactors = [this.H_GROUP_DICT];
+      const { w, sizePos } = this.beginObject(T.GROUP, handle, reactors);
+      w.TV(encodeText(g.description));
+      w.BS(g.unnamed ? 1 : 0);
+      w.BS(g.selectable ? 1 : 0);
+      w.BL(order.length);
+      this.objectHandles(w, sizePos, this.H_GROUP_DICT, reactors);
+      for (const h of order) w.H(5, h);
+      this.finish(handle, w);
+    }
+    this.writeDictionary(this.H_GROUP_DICT, this.H_NOD, entries);
+  }
+
   private writeDictionariesAndLayouts(): void {
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
@@ -2327,7 +2381,6 @@ class R2000Builder {
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
     ]);
-    this.writeDictionary(this.H_GROUP_DICT, this.H_NOD, []);
     this.writeDictionary(this.H_PLOTSETTINGS_DICT, this.H_NOD, []);
     this.writeDictionary(
       this.H_LAYOUT_DICT,
@@ -2499,9 +2552,12 @@ class R2000Builder {
     const own = sty.rgb && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND;
     const ctx = this.begin(type, handle, own ? [...(eed ?? []), eedStrings(this.H_APPID_COLOR, [sty.rgb!])] : eed);
     const w = ctx.w;
+    // Only the entity itself points to its GROUP, never the ATTRIBs and SEQEND that follow it.
+    const reactors = this.pendingReactor && type !== T.BLOCK && type !== T.ENDBLK ? [this.pendingReactor] : [];
+    this.pendingReactor = 0;
     w.B(0); // no graphic preview
     w.BB(entmode);
-    w.BL(0); // reactors
+    w.BL(reactors.length); // reactors
     w.B(0); // nolinks = 0 -> explicit prev/next links follow
     w.CMC(sty.color);
     w.BD(sty.ltscale);
@@ -2509,11 +2565,11 @@ class R2000Builder {
     w.BB(0); // plot style ByLayer
     w.BS(0); // invisibility
     w.RC(sty.lw);
-    return ctx;
+    return { ...ctx, reactors };
   }
 
   private entityHandles(
-    ctx: { w: BitWriter; sizePos: number },
+    ctx: { w: BitWriter; sizePos: number; reactors?: readonly number[] },
     sty: Sty,
     entmode: number,
     owner: number,
@@ -2523,6 +2579,7 @@ class R2000Builder {
     const w = ctx.w;
     w.patchRL(ctx.sizePos, w.bit);
     if (entmode === 0) w.H(4, owner);
+    for (const r of ctx.reactors ?? []) w.H(4, r);
     w.H(3, 0); // xdictionary
     w.H(4, prev);
     w.H(4, next);
@@ -2555,6 +2612,7 @@ class R2000Builder {
   }
 
   private writeEntity(prim: Prim, handle: number, b: BlockOut, prev: number, next: number): void {
+    this.pendingReactor = prim.group ? this.groupHandles.get(prim.group) ?? 0 : 0;
     const entmode = b.entmode;
     const owner = b.header;
     const sty = prim.sty;
