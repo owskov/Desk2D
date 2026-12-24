@@ -980,11 +980,14 @@ async function runWorkflow(ctx, page) {
           'Undo should keep the original overlapping edge only');
         await page.keyboard.press('Escape');
       }
+      // One name per viewport: the 1920 run exports the same bytes as the 1280 run, and opening a file that is
+      // already open (same name and bytes) switches to its tab instead of making a fresh copy.
+      const partialName = `partial-plate-${viewport.width}.dxf`;
       await page.getByTestId('file-open-input').setInputFiles({
-        name: 'partial-plate.dxf', mimeType: 'application/dxf', buffer: partialBytes,
+        name: partialName, mimeType: 'application/dxf', buffer: partialBytes,
       });
-      await waitForState(page, () => document.querySelector('.doc-tab.active')?.textContent.includes('partial-plate.dxf'),
-        null, 'the saved partial plate to reopen');
+      await waitForState(page, (n) => document.querySelector('.doc-tab.active')?.textContent.includes(n),
+        partialName, 'the saved partial plate to reopen');
       await annotate();
       const existingFits = async phase => {
         await waitRaf(page);

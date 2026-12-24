@@ -56,6 +56,12 @@ export default {
         // Reopen the downloaded file as a user would, then edit the dimension in Properties.
         const tabsBefore = await page.locator('.doc-tab').count();
         await page.setInputFiles('[data-testid="file-open-input"]', saved.file);
+        // The verified download is this tab's own file, so opening it switches to the tab. Open a second copy on
+        // purpose, so the dimension below is read from the downloaded file and not from the tab still in memory.
+        const openCopy = page.getByTestId('file-notice').getByTestId('file-notice-open-copy');
+        await openCopy.waitFor({ timeout: 15000 });
+        assert(await page.locator('.doc-tab').count() === tabsBefore, 'Opening the file just downloaded must switch to its tab, not add one');
+        await openCopy.click();
         // Two tabs with the same name are numbered ("3. Drawing1.f2d"), so wait for the new tab itself.
         await page.waitForFunction(([n, name]) => document.querySelectorAll('.doc-tab').length === n + 1 &&
           (document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes(name), [tabsBefore, saved.name], { timeout: 15000 });

@@ -34,3 +34,25 @@ describe('Drawing saves and closing', () => {
     expect(canCloseSavedTabs([{ ...b, dirty: false, editRevision: 4 }], [b])).toBe(false);
   });
 });
+
+// bank-f-052-01: after a save the duplicate check (same name + same bytes) must see the bytes now on disk, and
+// never the bytes of a file the tab has left.
+describe('fingerprint after a save', () => {
+  const tab = { tabId: 't1', editRevision: 4, dirty: true, sourceFileName: 'plan-a.dxf', openedContentHash: 'opened' };
+  const save = (extra: object) => ({ snapshot: tab, fileName: 'plan-a.dxf', confirmed: true, lossless: true, ...extra });
+
+  it('takes the fingerprint of the bytes written into the tab\'s own file', () => {
+    expect(applyDrawingSave(tab, save({ contentHash: 'written' }))).toMatchObject({ dirty: false, openedContentHash: 'written' });
+  });
+
+  it('forgets the old fingerprint when the written bytes are not known to be the tab\'s file', () => {
+    expect(applyDrawingSave(tab, save({})).openedContentHash).toBeUndefined();
+    expect(applyDrawingSave(tab, save({ contentHash: null })).openedContentHash).toBeUndefined();
+  });
+
+  it('keeps the tab (and its fingerprint) when the save did not settle it', () => {
+    expect(applyDrawingSave({ ...tab, editRevision: 5 }, save({ contentHash: 'written' })).openedContentHash).toBe('opened');
+    expect(applyDrawingSave(tab, save({ lossless: false, contentHash: 'written' })).openedContentHash).toBe('opened');
+    expect(applyDrawingSave(tab, save({ confirmed: false, contentHash: 'written' })).openedContentHash).toBe('opened');
+  });
+});

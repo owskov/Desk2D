@@ -8,7 +8,7 @@ Desk2D ships with a **clean Core 2D Drafting + 2D Sheet Nesting UI by default**.
 
 1. **Zero Data Loss / Full File Compatibility:** The geometry kernel, canvas renderer, and DWG/DXF/F2D/SVG/PDF parsers & exporters remain 100% active regardless of UI gating. Existing drawings containing constraints, tables, blocks, xrefs, or layouts always open, display, and save cleanly.
 2. **Single Source of Truth:** All feature groups, command mappings, and graduation flags live in `src/libs/core/featureRegistry.ts`.
-3. **CLI & Test Lab Continuity:** Direct CLI invocation remains available so scripts and automated Test Lab suites can exercise and verify Preview features before graduation.
+3. **CLI & Test Lab Continuity:** Scripts (.scr, LISP, JavaScript), MCP and the headless CLI keep running every command, so automation and Test Lab suites can exercise and verify Preview features before graduation. The in-app Command Line follows the registry instead: with Preview off it never suggests a Preview command, and a typed or repeated one does not start but shows a short notice with **Turn on Preview**, which turns Preview on and then starts it (`getPreviewGateForCommand` in `featureRegistry.ts`). When a Core and a Preview command share a name or alias, the Core command wins.
 
 ---
 

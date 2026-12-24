@@ -125,7 +125,7 @@
     },
     {
       "question": "Bu sayfada hangi veriler toplanır?",
-      "answer": "<p>Çerez tercihinizi kaydederiz. İzin verirseniz bu sayfaya yapılan ziyaretleri ve tarayıcıda açma, indirme ve video bağlantılarına yapılan tıklamaları ölçeriz. Çizimleriniz bu istatistiklere dahil edilmez. YouTube bağlantıları ayrı bir sitede açılır.</p><a href=\"/cookies/\" hreflang=\"en\">Çerez politikası (İngilizce)</a>"
+      "answer": "<p>Çerez tercihinizi kaydederiz. İzin verirseniz bu sayfaya yapılan ziyaretleri ve tarayıcıda açma, indirme ve video bağlantılarına yapılan tıklamaları ölçeriz. Ülke, IP adresiniz saklanmadan sunucu tarafından belirlenir. Çizimleriniz bu istatistiklere dahil edilmez. YouTube bağlantıları ayrı bir sitede açılır.</p><a href=\"/cookies/\" hreflang=\"en\">Çerez politikası (İngilizce)</a>"
     }
   ],
   "footer": {
@@ -151,7 +151,7 @@
     "necessaryDesc": "Çerez tercihinizi kaydeder (d2d_consent).",
     "necessaryBadge": "Her zaman açık",
     "analyticsTitle": "İstatistikler",
-    "analyticsDesc": "Ziyaretleri, yönlendiren sitenin alan adını ve tıklamaları ölçeriz. Oturum çerezi (d2d_sid) 30 dakika geçerlidir. Reklam veya siteler arası takip yoktur.",
+    "analyticsDesc": "Ziyaretleri dil ve ekran boyutuyla, yönlendiren sitenin alan adını ve tıklamaları ölçeriz. Ülke, IP adresiniz saklanmadan sunucu tarafından belirlenir. Oturum çerezi (d2d_sid) 30 dakika geçerlidir. Reklam veya siteler arası takip yoktur.",
     "saveBtn": "Tercihleri kaydet",
     "closeAria": "Çerez ayarlarını kapat"
   }

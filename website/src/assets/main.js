@@ -6,19 +6,30 @@
   document.documentElement.classList.add('js');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  // ---- Section menu (tablets/phones): close on jump, Escape, outside click, and focus leaving menu ----
-  const menu = document.querySelector('.topbar__menu');
-  if (menu) {
+  // ---- Section menu (tablets/phones) and language menu (globe): close on jump, Escape, outside click, and focus
+  // leaving the menu. Both are <details> and work without this script; only one is open at a time.
+  const MENU_SELECTOR = '.topbar__menu, .lang-menu';
+  const menus = Array.from(document.querySelectorAll(MENU_SELECTOR));
+  menus.forEach((menu) => {
     menu.addEventListener('click', (e) => { if (e.target.closest('a')) menu.open = false; });
     menu.addEventListener('focusout', (e) => {
       if (!menu.open) return;
       if (e.relatedTarget && menu.contains(e.relatedTarget)) return;
       menu.open = false;
     });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); }
+    menu.addEventListener('toggle', () => {
+      if (menu.open) menus.forEach((other) => { if (other !== menu) other.open = false; });
     });
-    document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+  });
+  if (menus.length) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const open = menus.find((menu) => menu.open);
+      if (open) { open.open = false; open.querySelector('summary').focus(); }
+    });
+    document.addEventListener('click', (e) => {
+      menus.forEach((menu) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    });
   }
 
   // ---- Responsive topbar: rope-transpose into left margin on wide screens, sticky bar on narrower viewports + scroll-spy ----
@@ -27,7 +38,7 @@
     const inner = topbar.querySelector('.topbar__inner');
     const brand = topbar.querySelector('.brand-lockup');
     const navLinks = Array.from(topbar.querySelectorAll('.topbar__nav > a'));
-    const actionLinks = Array.from(topbar.querySelectorAll('.topbar__actions > a'));
+    const actionLinks = Array.from(topbar.querySelectorAll('.topbar__actions > a, .topbar__actions > .lang-menu'));
     const mobileLinks = Array.from(topbar.querySelectorAll('.topbar__menu-panel > a'));
     const ropeSvg = topbar.querySelector('.topbar__rope');
     const ropePath = topbar.querySelector('.topbar__rope-path');
@@ -1137,7 +1148,7 @@
     const isBlocked = () => {
       if (navigating || reduceMotion.matches) return true;
       if (document.querySelector('dialog[open]')) return true;
-      if (document.querySelector('.topbar__menu[open]')) return true;
+      if (document.querySelector('.topbar__menu[open], .lang-menu[open]')) return true;
       return false;
     };
 
@@ -1155,7 +1166,7 @@
           if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') {
             if (deltaY > 0 && (el.scrollTop || 0) + el.clientHeight < el.scrollHeight - 2) return true;
             if (deltaY < 0 && (el.scrollTop || 0) > 2) return true;
-            if (typeof el.closest === 'function' && el.closest('dialog, .topbar__menu-panel, .cmp-wrap')) return true;
+            if (typeof el.closest === 'function' && el.closest('dialog, .topbar__menu-panel, .lang-menu__panel, .cmp-wrap')) return true;
           }
         }
         el = el.parentElement;

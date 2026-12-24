@@ -151,7 +151,7 @@ describe('command display during guided drafting', () => {
     expect(danishHistoryLine('OFFSET: Created offset copy at distance 4.5.')).toBe('OFFSET: Parallel kopi oprettet med afstanden 4.5.');
     expect(danishHistoryLine('> Zoomed to window.')).toBe('> Zoomed to window.');
     expect(danishHistoryLine('Zoomed to window.')).toBe('Zoomet til vindue.');
-    expect(danishHistoryLine('NEW: Opened blank DWG drawing "Drawing1.dwg" (mm).')).toBe('NEW: Åbnede en tom DWG-tegning "Drawing1.dwg" (mm).');
+    expect(danishHistoryLine('NEW: Opened blank DWG drawing "Drawing1.dwg" (mm).')).toBe('Åbnede en tom DWG-tegning "Drawing1.dwg" (mm).');
     expect(danishHistoryLine('DIMLINEAR created (associative).')).toBe('DIMLINEAR oprettet (associativt).');
   });
 });

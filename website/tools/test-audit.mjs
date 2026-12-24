@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { INTRO_LANGUAGES } from './intro-languages.mjs';
+import { INTRO_LANGUAGES, SITE_LANGUAGES, languageLinks } from './intro-languages.mjs';
 
 const SITE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const orig = fs.readFileSync(path.join(SITE, '_headers'), 'utf8');
@@ -675,10 +675,11 @@ try {
           }
           need(['minute-draw', 'minute-measure', 'minute-pdf'].every((id) => html.includes(`data-track-event="youtube_click" data-track-label="${id}"`)), 'three lesson videos');
           need(['/', '/da/'].every((r) => html.includes(`href="${r}" lang=`)), 'links to EN and DA');
-          need(INTRO_LANGUAGES.every((o) => (o === intro
-            ? html.includes(`<span class="${o.chipClass}" aria-current="page" lang="${o.htmlLang}">${o.code}</span>`)
-            : html.includes(`<a class="${o.chipClass}" href="/${o.path}/" lang="${o.htmlLang}" hreflang="${o.hreflang}"`))), 'language bar with the current language marked');
-          need(['/', '/da/'].every((r) => routeHtml.get(r).includes(`href="/${intro.path}/" hreflang="${intro.hreflang}"`)), 'EN/DA pages link to it');
+          // Top bar: the globe menu shows the current language code; the old row of language chips is gone.
+          need(html.includes(`<summary class="${intro.chipClass} lang-menu__btn">`) && html.includes(`<span class="sr-only">${intro.langNav}: </span><span class="lang-menu__code">${intro.code}</span></summary>`)
+            && html.includes(`<nav class="lang-menu__panel" aria-label="${intro.langNav}">`), 'language menu in the top bar names the current language');
+          need(!/<header[\s\S]*?<\/header>/.exec(html)[0].includes('<a class="topbar__lang'), 'no language chips left in the top bar');
+          need(['/', '/da/'].every((r) => routeHtml.get(r).includes(`href="/${intro.path}/" lang="${intro.htmlLang}" hreflang="${intro.hreflang}"`)), 'EN/DA pages link to it');
           const alternate = `hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"`;
           need(![...routeHtml].some(([r, h]) => h.includes(alternate) !== ['/', '/da/', ...introRoutes].includes(r)), 'hreflang alternates on exactly the home pages');
           need(sitemap.includes(`<xhtml:link rel="alternate" hreflang="${intro.hreflang}" href="${storeOnCfg.siteUrl}${route}"/>`), 'sitemap alternate');
@@ -701,17 +702,70 @@ try {
           ok = false;
           introOk = false;
         }
-        // EN/DA: one globe link in the top bar to the footer list, which names the current language and all others.
-        for (const [route, self, other] of [['/', 'English', '/da/'], ['/da/', 'Dansk', '/']]) {
-          const html = routeHtml.get(route);
-          const list = (html.match(/<nav class="site-footer__col" id="languages"[\s\S]*?<\/nav>/) || [''])[0];
-          if (!html.includes('class="topbar__lang topbar__lang--more" href="#languages"') ||
-              !list.includes(`aria-current="page" lang="${route === '/' ? 'en' : 'da'}">${self}</span>`) ||
-              !list.includes(`href="${other}"`) ||
-              !INTRO_LANGUAGES.every((l) => list.includes(`href="/${l.path}/" hreflang="${l.hreflang}" lang="${l.htmlLang}"`))) {
-            console.log(`✖ ${route}: language link or footer language list is incomplete`);
+        // Language menu (globe) in the top bar of every page: all 7 languages in one order, the current one marked with
+        // aria-current="page" and linking to the page itself, every link to a page that was built, and the same links
+        // as the footer list, so top and bottom cannot differ. Subpages without a translation link to that language's home.
+        {
+          const langProblems = [];
+          const linksOf = (block) => Array.from(block.matchAll(/<a href="([^"]+)"([^>]*)>([^<]+)/g), (m) => ({ href: m[1], attrs: m[2], name: m[3] }));
+          for (const [route, html] of routeHtml.entries()) {
+            const intro = INTRO_LANGUAGES.find((l) => route === `/${l.path}/`);
+            const currentPath = intro ? intro.path : (route.startsWith('/da/') ? 'da' : '');
+            const slug = intro ? '' : route.replace(/^\/(da\/)?/, '').replace(/\/$/, '');
+            const expected = languageLinks(currentPath, slug);
+            const menus = html.match(/<details class="lang-menu">[\s\S]*?<\/details>/g) || [];
+            if (menus.length !== 1) { langProblems.push(`${route}: ${menus.length} language menus (expected 1)`); continue; }
+            const menu = menus[0];
+            const header = (html.match(/<header[\s\S]*?<\/header>/) || [''])[0];
+            if (!header.includes(menu)) langProblems.push(`${route}: language menu is not in the top bar`);
+            if (!/<summary class="[^"]*\blang-menu__btn"(?: aria-label="[^"]+")?>/.test(menu)) langProblems.push(`${route}: summary without lang-menu__btn or name`);
+            if (!intro && !menu.includes(`aria-label="${route.startsWith('/da/') ? 'Sprog' : 'Languages'}"`)) langProblems.push(`${route}: menu has no accessible name`);
+            const got = linksOf(menu);
+            if (JSON.stringify(got.map((a) => a.href)) !== JSON.stringify(expected.map((l) => l.href)) ||
+                JSON.stringify(got.map((a) => a.name)) !== JSON.stringify(expected.map((l) => l.nativeName))) {
+              langProblems.push(`${route}: menu links ${JSON.stringify(got.map((a) => a.href))}`);
+            }
+            const current = got.filter((a) => a.attrs.includes('aria-current="page"'));
+            const self = expected.find((l) => l.current);
+            if (current.length !== 1 || current[0].href !== route || current[0].name !== self.nativeName || current[0].attrs.includes('data-track-event')) {
+              langProblems.push(`${route}: current language not marked once with aria-current="page"`);
+            }
+            for (const a of got) {
+              if (!routeHtml.has(a.href)) langProblems.push(`${route}: menu links to a page that does not exist: ${a.href}`);
+              const l = expected.find((x) => x.href === a.href);
+              if (l && (!a.attrs.includes(`lang="${l.htmlLang}"`) || !a.attrs.includes(`hreflang="${l.hreflang}"`))) langProblems.push(`${route}: ${a.href} without lang/hreflang`);
+              if (l && !l.current && !a.attrs.includes(`data-track-event="lang_switch" data-track-label="${l.track}"`)) langProblems.push(`${route}: ${a.href} lost its existing lang_switch label`);
+            }
+            if (/\sstyle=|<script/.test(menu)) langProblems.push(`${route}: inline style or script in the language menu`);
+            // Footer list: the same languages and targets; the current one is named, not linked.
+            const footerList = (intro
+              ? (html.match(/<div class="tr-langs" id="languages"[\s\S]*?<\/div>/) || [''])[0]
+              : (html.match(/<nav class="site-footer__col" id="languages"[\s\S]*?<\/nav>/) || [''])[0]).replace(/<li><a href="#top">[\s\S]*?<\/li>/, '');
+            const footerLinks = linksOf(footerList);
+            const otherLinks = expected.filter((l) => !l.current);
+            if (JSON.stringify(footerLinks.map((a) => a.href)) !== JSON.stringify(otherLinks.map((l) => l.href)) ||
+                !footerList.includes(`aria-current="page" lang="${self.htmlLang}">${self.nativeName}</span>`)) {
+              langProblems.push(`${route}: footer language list differs from the top menu`);
+            }
+            // The old globe link to the footer and the language links in the section menu are gone.
+            if (html.includes('href="#languages"')) langProblems.push(`${route}: globe still links to #languages`);
+            const sectionMenu = (html.match(/<nav class="topbar__menu-panel"[\s\S]*?<\/nav>/) || [''])[0];
+            if (sectionMenu.includes('lang_switch')) langProblems.push(`${route}: section menu still lists languages`);
+          }
+          if (SITE_LANGUAGES.map((l) => l.nativeName).join('|') !== 'English|Dansk|Deutsch|Español|Português (Brasil)|Türkçe|简体中文') {
+            langProblems.push(`language order: ${SITE_LANGUAGES.map((l) => l.nativeName).join(', ')}`);
+          }
+          // No new statistics and no cookie for the language choice: the only tracking is the existing lang_switch event.
+          const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
+          if (/localStorage|sessionStorage|document\.cookie|cookieStore/.test(mainSrc)) langProblems.push('main.js stores something');
+          const cssSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'styles.css'), 'utf8');
+          if (!/\.lang-menu__panel a \{[^}]*min-height: 40px/.test(cssSrc)) langProblems.push('language links lost their 40px target height');
+          if (langProblems.length) {
+            console.log(`✖ language menu: ${langProblems.join('; ')}`);
             ok = false;
             introOk = false;
+          } else {
+            console.log(`✔ verified the language menu on all ${routeHtml.size} pages: ${SITE_LANGUAGES.length} languages, current marked, existing targets, same as the footer`);
           }
         }
         if (introOk) console.log(`✔ verified ${INTRO_LANGUAGES.length} introduction pages (${introRoutes.join(', ')}): app labels, links, consent, hreflang, sitemap`);
@@ -739,10 +793,194 @@ try {
     fs.writeFileSync(cfgPath, origCfg);
   }
 
+  // What the app sends: the website texts about app statistics must name every count category that /api/track keeps.
+  // Commands (c) and how they are started (in) use the same words as the app's "What is shared?" (ProgressSettings.tsx).
+  {
+    const trackSrc = fs.readFileSync(path.join(SITE, 'functions', 'api', 'track.js'), 'utf8');
+    const cats = JSON.parse((trackSrc.match(/const USAGE_MAP_CATEGORIES = (\[[^\]]*\]);/) || [, '[]'])[1].replace(/'/g, '"'));
+    const appWords = {
+      en: 'commands and how they are started (Ribbon, command line, shortcut, menu or Help)',
+      da: 'kommandoer og hvordan de startes (bånd, kommandolinje, genvej, menu eller Hjælp)',
+    };
+    const appTextProblems = [];
+    if (!cats.includes('c') || !cats.includes('in')) appTextProblems.push(`track.js keeps ${cats.join(',')}: update this check and the texts`);
+    for (const lang of ['en', 'da']) {
+      const loc = JSON.parse(fs.readFileSync(path.join(SITE, 'content', 'locales', `${lang}.json`), 'utf8'));
+      const texts = {
+        'privacy panel': loc.s6.privacyApp.join(' '),
+        'AI/privacy FAQ': loc.s8.items.map((q) => q.a).join(' '),
+        'cookie policy summary': loc.cookiesPage.summaryItems.join(' '),
+      };
+      for (const [where, text] of Object.entries(texts)) if (!text.includes(appWords[lang])) appTextProblems.push(`${lang} ${where}`);
+    }
+    if (appTextProblems.length) {
+      console.log(`✖ website texts about app statistics miss commands/how they are started: ${appTextProblems.join('; ')}`);
+      ok = false;
+    } else {
+      console.log('✔ verified the website names every app usage count category that /api/track keeps (EN/DA, 3 places each)');
+    }
+  }
+
+  // Every field the server stores must be named where the website describes that statistic (bank-f-058-03).
+  // The stored records come from running /api/track itself, so a new field fails here until a text names it.
+  {
+    const { onRequestPost: trackPost } = await import(new URL('../functions/api/track.js', import.meta.url).href);
+    const LEAVES = new Set(['g', 'c', 'of', 'ef', 'h', 'so', 'sd', 'se', 'in', 'nr', 'counts']);
+    const fieldsOf = (rec, prefix = '') => Object.entries(rec).flatMap(([k, v]) =>
+      v && typeof v === 'object' && !Array.isArray(v) && !LEAVES.has(k) ? fieldsOf(v, `${prefix}${k}.`) : [`${prefix}${k}`]);
+    const stored = async (origin, body) => {
+      let rec = null;
+      const raw = JSON.stringify(body);
+      const request = {
+        headers: new Headers({ Origin: origin, 'Content-Type': 'application/json', 'CF-IPCountry': 'DK' }),
+        text: async () => raw,
+        cf: { country: 'DK', regionCode: '84', timezone: 'Europe/Copenhagen' },
+      };
+      const res = await trackPost({ request, env: { ANALYTICS_BUCKET: { put: async (_k, v) => { rec = JSON.parse(v); } } } });
+      if (res.status !== 202 || !rec) throw new Error(`/api/track did not store ${body.event}: HTTP ${res.status}`);
+      return fieldsOf(rec);
+    };
+    const today = Math.floor(Date.now() / 86400000);
+    const startWeek = today - ((today + 3) % 7);
+    const receipt = () => '12345678-1234-4123-8123-123456789abc';
+    const progress = { schema: 1, event: 'app_progress', day: today, startWeek, receipt: receipt() };
+    const usageMaps = { g: { core_drafting: 1 }, c: { LINE: 1 }, of: { dwg: 1 }, ef: { pdf: 1 }, h: { 'new-open-save': 1 }, so: { plot: 1 }, sd: { plot: 1 }, se: { cli_unknown_cmd: 1 }, in: { ribbon: 1 } };
+    const app = 'tauri://localhost';
+    const records = {
+      site: await stored('https://desk2d.com', { event: 'pageview', path: '/da/', lang: 'da', label: 'x', referrer: 'https://example.org/', sid: 'a1b2c3d4e5f60708', vw: 1280 }),
+      update: await stored(app, { event: 'app_update_failed', trigger: 'auto', runtime: 'tauri', bundleKind: 'nsis', os: 'windows', arch: 'x64', fromVersion: '1.0.0', toVersion: '1.0.1', lang: 'da', vw: 1280, errorCode: 'offline' }),
+      ping: await stored(app, { event: 'app_active_ping', newDay: true, newWeek: true, newMonth: true, runtime: 'tauri', bundleKind: 'nsis', os: 'windows', arch: 'x64', version: '1.0.0', lang: 'da' }),
+      usage: await stored(app, { event: 'app_usage_summary', day: new Date().toISOString().slice(0, 10), runtime: 'tauri', os: 'windows', version: '1.0.0', lang: 'da', cont: true, nr: ['c:LINE'], ctx: { preview: true, theme: 'dark', units: 'mm', size: 's', sample: 1 }, ...usageMaps }),
+      progress: [...new Set([
+        ...await stored(app, { ...progress, counts: { active: 1 } }),
+        ...await stored(app, { ...progress, channel: 'nsis', counts: { active: 1 } }),
+        ...await stored(app, { ...progress, sector: 'metal', counts: { start: 1 } }),
+        ...await stored(app, { ...progress, sector: 'metal', purpose: 'work', counts: { answer: 1 } }),
+      ])],
+    };
+    // Feedback stores the report manifest, and limits spam by a hash of the IP address (CF-Connecting-IP).
+    const feedbackSrc = fs.readFileSync(path.join(SITE, 'functions', 'api', 'feedback.js'), 'utf8');
+    const manifestSrc = (feedbackSrc.match(/const manifest = \{([^}]*)\}/) || [, ''])[1];
+    records.feedback = [...manifestSrc.matchAll(/^\s*(\w+)\s*[:,]/gm)].map((m) => m[1]);
+    if (/CF-Connecting-IP/.test(feedbackSrc) && /sha256Hex\(`desk2d-feedback-rl:\$\{ip\}`\)/.test(feedbackSrc)) records.feedback.push('ipHash');
+    if (records.feedback.length < 5) throw new Error('could not read the feedback manifest fields');
+
+    // Fields that are part of every record and need no words of their own.
+    const INHERENT = {
+      ts: 'time of the event', event: 'the event type the text is about', schema: 'format version',
+      id: 'report reference shown to the sender', createdAt: 'time of the report', source: 'website or app form',
+      title: 'first line of the description', cont: 'flag: continues the same day', nr: 'which of the sent counts are new that day',
+    };
+    const W = (en, da, intro = {}) => ({ en, da, ...intro });
+    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke'], zh: ['国家'] });
+    const IP = W(['IP'], ['IP'], { de: ['IP'], es: ['IP'], 'pt-br': ['IP'], tr: ['IP'], zh: ['IP'] });
+    const words = {
+      site: {
+        path: W(['pageview', 'pages visited'], ['sidevisning', 'besøgte sider'], { de: ['Besuche'], es: ['visitas'], 'pt-br': ['visitas'], tr: ['Ziyaret'], zh: ['访问'] }),
+        lang: W(['language'], ['sprog'], { de: ['Sprache'], es: ['idioma'], 'pt-br': ['idioma'], tr: ['dil'], zh: ['语言'] }),
+        label: W(['click'], ['klik'], { de: ['Klick'], es: ['clics'], 'pt-br': ['cliques'], tr: ['tıklama'], zh: ['点击'] }),
+        refHost: W(['referr'], ['henvisningsdomæne'], { de: ['verweisenden'], es: ['procedencia'], 'pt-br': ['origem'], tr: ['yönlendiren'], zh: ['来源'] }),
+        sid: W(['d2d_sid'], ['d2d_sid'], { de: ['d2d_sid'], es: ['d2d_sid'], 'pt-br': ['d2d_sid'], tr: ['d2d_sid'], zh: ['d2d_sid'] }),
+        vp: W(['viewport', 'screen size'], ['skærmstørrelse'], { de: ['Bildschirmgröße'], es: ['tamaño de pantalla'], 'pt-br': ['tamanho de tela'], tr: ['ekran boyut'], zh: ['屏幕尺寸'] }),
+        country,
+      },
+      update: {
+        trigger: W(['manual or automatic'], ['manuel eller automatisk']), runtime: W(['desktop app vs. browser'], ['app eller browser']),
+        bundleKind: W(['package type'], ['pakketype']), os: W(['OS'], ['OS']), arch: W(['CPU architecture'], ['CPU-arkitektur']),
+        fromVersion: W(['old and new version'], ['gamle og nye version']), toVersion: W(['old and new version'], ['gamle og nye version']),
+        lang: W(['language'], ['sprog']), vp: W(['window size'], ['vinduesstørrelse']), errorCode: W(['error type'], ['fejltype']),
+        country, region: W(['region'], ['region']), timezone: W(['time zone'], ['tidszone']),
+      },
+      ping: {
+        newDay: W(['UTC calendar day'], ['UTC-kalenderdag']), newWeek: W(['UTC calendar day'], ['UTC-kalenderdag']), newMonth: W(['UTC calendar day'], ['UTC-kalenderdag']),
+        runtime: W(['desktop app vs. browser'], ['app vs. browser']), bundleKind: W(['package type'], ['pakketype']), os: W(['OS'], ['OS']),
+        arch: W(['CPU architecture'], ['CPU-arkitektur']), version: W(['version'], ['version']), lang: W(['language'], ['sprog']), country,
+      },
+      usage: {
+        day: W(['UTC calendar day'], ['UTC-kalenderdag']), runtime: W(['desktop app vs. browser'], ['app vs. browser']), os: W(['OS'], ['OS']),
+        version: W(['version'], ['version']), lang: W(['language'], ['sprog']),
+        'ctx.preview': W(['Preview'], ['Preview']), 'ctx.theme': W(['theme'], ['tema']), 'ctx.units': W(['units'], ['enheder']),
+        'ctx.size': W(['drawing-size'], ['tegningsstørrelse']), 'ctx.sample': W(['sample drawings'], ['eksempeltegninger']),
+        g: W(['features'], ['funktioner']), c: W(['commands'], ['kommandoer']), in: W(['how they are started'], ['hvordan de startes']),
+        of: W(['file formats'], ['filformater']), ef: W(['file formats'], ['filformater']), h: W(['F1 Help'], ['F1-guides']),
+        so: W(['workflows'], ['arbejdsgange']), sd: W(['workflows'], ['arbejdsgange']), se: W(['friction/error'], ['fejlkode']),
+      },
+      progress: {
+        day: W(['seven days'], ['syv dage']), startWeek: W(['starting week'], ['startuge']), counts: W(['active minutes'], ['aktive minutter']),
+        channel: W(['package type'], ['pakketype']), country, sector: W(['industry'], ['branche']), purpose: W(['Purpose'], ['Formål']),
+      },
+      feedback: {
+        kind: W(['Bug report'], ['Fejlrapport']), category: W(['Area'], ['Område']), description: W(['What happened'], ['Hvad skete der']),
+        contactEmail: W(['Email'], ['E-mail']), diagnostics: W(['metadata'], ['metadata']), files: W(['Attach'], ['Vedhæft']),
+        ipHash: W(['hash of your IP address'], ['hash af din IP-adresse']),
+      },
+    };
+    const from = (text, marker) => { const i = text.indexOf(marker); return i < 0 ? '' : text.slice(i); };
+    const until = (text, marker) => { const i = text.indexOf(marker); return i < 0 ? text : text.slice(0, i); };
+    // Where each statistic is described. "full" texts must name every stored field; short texts name the location data.
+    const places = [];
+    for (const lang of ['en', 'da']) {
+      const loc = JSON.parse(fs.readFileSync(path.join(SITE, 'content', 'locales', `${lang}.json`), 'utf8'));
+      const m = lang === 'en'
+        ? { ref: 'referring domain', upd: 'Anonymous update statistics', ext: 'Extended usage statistics', app: 'Inside the Desk2D app' }
+        : { ref: 'henvisningsdomæne', upd: 'Anonym opdateringsstatistik', ext: 'Udvidet brugsstatistik', app: 'Inde i Desk2D-appen' };
+      const items = loc.cookiesPage.summaryItems;
+      const appItem = items.find((s) => s.startsWith(m.app)) || '';
+      const tableNames = loc.cookiesPage.cookiesList.map((c) => c.name).join(' ');
+      const faqApp = loc.s8.items.map((q) => q.a).find((a) => a.includes(m.upd)) || '';
+      const panelApp = loc.s6.privacyApp.join(' ');
+      const firstSentences = (t) => t.split(/(?<=\.) /).slice(0, 2).join(' ');
+      places.push(
+        { lang, stat: 'site', full: true, where: 'cookie policy summary', text: `${items.find((s) => s.includes(m.ref)) || ''} ${tableNames}` },
+        { lang, stat: 'site', full: true, where: 'cookie settings', text: loc.cookieBanner.analyticsDesc },
+        { lang, stat: 'site', full: false, where: 'privacy panel (website)', text: loc.s6.privacySite.join(' ') },
+        { lang, stat: 'ping', full: true, where: 'cookie policy summary', text: until(appItem, m.upd) },
+        { lang, stat: 'usage', full: true, where: 'cookie policy summary', text: until(appItem, m.upd) },
+        { lang, stat: 'update', full: true, where: 'cookie policy summary', text: from(appItem, m.upd) },
+        { lang, stat: 'progress', full: true, where: 'cookie policy summary', text: `${items.find((s) => s.startsWith(m.ext)) || ''} ${loc.cookiesPage.cookiesList.map((c) => c.duration).join(' ')}` },
+        { lang, stat: 'feedback', full: true, where: 'feedback page', text: JSON.stringify(loc.feedbackPage) },
+      );
+      for (const [where, text] of [['privacy panel (app)', panelApp], ['AI/privacy FAQ', faqApp]]) {
+        places.push({ lang, stat: 'ping', full: false, where, text: until(text, m.upd) });
+        places.push({ lang, stat: 'update', full: false, where, text: firstSentences(from(text, m.upd)) });
+      }
+    }
+    for (const intro of INTRO_LANGUAGES) {
+      const data = JSON.parse(fs.readFileSync(path.join(SITE, 'content', 'intro', `${intro.path}.json`), 'utf8'));
+      const lang = intro.path;
+      places.push(
+        { lang, stat: 'site', full: true, where: 'cookie settings', text: data.cookieBanner.analyticsDesc },
+        { lang, stat: 'site', full: false, where: 'FAQ about this page', text: (data.faq.find((q) => q.answer.includes('/cookies/')) || { answer: '' }).answer },
+      );
+    }
+    const LOCATION = new Set(['country', 'region', 'timezone']);
+    const fieldProblems = [];
+    for (const [stat, fields] of Object.entries(records)) {
+      for (const field of fields) {
+        if (INHERENT[field]) continue;
+        if (!words[stat][field]) { fieldProblems.push(`${stat}: stored field "${field}" has no description words in test-audit`); continue; }
+        for (const p of places.filter((x) => x.stat === stat && (x.full || LOCATION.has(field)))) {
+          const want = words[stat][field][p.lang];
+          if (!want) { fieldProblems.push(`${stat}: no ${p.lang} words for "${field}"`); continue; }
+          if (!want.some((w) => p.text.includes(w))) fieldProblems.push(`${p.lang} ${p.where}: ${stat} field "${field}" (${want.join(' / ')})`);
+        }
+      }
+      // Where location data is stored, the same text must say the IP address is not kept.
+      if (fields.includes('country')) for (const p of places.filter((x) => x.stat === stat)) if (!IP[p.lang].some((w) => p.text.includes(w))) fieldProblems.push(`${p.lang} ${p.where}: ${stat} names no IP rule`);
+    }
+    if (fieldProblems.length) {
+      console.log(`✖ website texts miss fields the server stores (${fieldProblems.length}):\n    ${fieldProblems.join('\n    ')}`);
+      ok = false;
+    } else {
+      const n = Object.values(records).reduce((s, f) => s + f.filter((x) => !INHERENT[x]).length, 0);
+      console.log(`✔ verified every stored field is named where the website describes it (${n} fields, ${places.length} texts, 7 languages)`);
+    }
+  }
+
   // Behavioral unit tests for main.js (continuation safety guards + multi-word catalog search)
   {
     const mainSrc = fs.readFileSync(path.join(SITE, 'src', 'assets', 'main.js'), 'utf8');
-    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0, bandRect = null } = {}) => {
+    const runMainHarness = ({ cssSupportsVT = false, maxScroll = 1200, initScrollY = 0, bandRect = null, withMenus = false } = {}) => {
       let now = 1000;
       let nextTimerId = 1;
       const timers = new Map();
@@ -863,16 +1101,42 @@ try {
         querySelector: (sel) => {
           if (sel === '[data-continue-home]') return continueBand;
           if (sel === 'dialog[open]') return dialogOpen ? makeEl('DIALOG', { open: '' }) : null;
-          if (sel === '.topbar__menu[open]') return menuOpen ? makeEl('DETAILS', { open: '' }) : null;
+          if (sel === '.topbar__menu[open], .lang-menu[open]') return menuOpen ? makeEl('DETAILS', { open: '' }) : null;
           if (sel === '[data-yt-filter]') return ytFilter;
           if (sel === '[data-yt-grid]') return ytGrid;
           if (sel === '[data-yt-status]') return statusEl;
           if (sel === '[data-yt-reset]') return resetBtn;
           return null;
         },
-        querySelectorAll: () => [],
-        addEventListener: () => {},
+        querySelectorAll: (sel) => (sel === '.topbar__menu, .lang-menu' ? menus : []),
+        addEventListener: (type, fn) => {
+          if (!docListeners.has(type)) docListeners.set(type, []);
+          docListeners.get(type).push(fn);
+        },
       };
+      // Two <details> menus (section menu and language menu), each with a summary and one link.
+      const docListeners = new Map();
+      const menus = [];
+      let focused = null;
+      if (withMenus) {
+        for (const name of ['section', 'lang']) {
+          const menu = makeEl('DETAILS');
+          menu.name = name;
+          let isOpen = false;
+          Object.defineProperty(menu, 'open', {
+            get: () => isOpen,
+            set: (v) => { const was = isOpen; isOpen = Boolean(v); if (was !== isOpen) menu.dispatch('toggle', {}); },
+          });
+          const summary = menu.appendChild(makeEl('SUMMARY'));
+          summary.focus = () => { focused = summary; };
+          const link = menu.appendChild(makeEl('A', { href: '/de/' }));
+          link.closest = (sel) => (sel === 'a' ? link : null);
+          menu.querySelector = (sel) => (sel === 'summary' ? summary : null);
+          menu.summary = summary;
+          menu.link = link;
+          menus.push(menu);
+        }
+      }
 
       const win = {
         document: doc,
@@ -923,6 +1187,11 @@ try {
         card2,
         setDialogOpen: (v) => { dialogOpen = v; },
         setMenuOpen: (v) => { menuOpen = v; },
+        menus,
+        focused: () => focused,
+        emitDoc: (type, ev = {}) => {
+          for (const fn of docListeners.get(type) || []) fn(ev);
+        },
         makeEl,
         advance,
         emitWin: (type, ev = {}) => {
@@ -934,6 +1203,35 @@ try {
     const behAssert = (cond, msg) => {
       if (!cond) { console.log(`✖ main.js behavioral test: ${msg}`); ok = false; }
     };
+
+    // 0) Section menu and language menu: one open at a time; Escape closes and returns focus to the globe; a click
+    //    outside, a chosen link or focus leaving the menu closes it.
+    {
+      const h = runMainHarness({ withMenus: true });
+      const [section, langMenu] = h.menus;
+      const outside = h.makeEl('MAIN');
+      langMenu.open = true;
+      behAssert(langMenu.open && !section.open, 'language menu should open');
+      section.open = true;
+      behAssert(section.open && !langMenu.open, 'opening the section menu should close the language menu');
+      langMenu.open = true;
+      behAssert(langMenu.open && !section.open, 'opening the language menu should close the section menu');
+      h.emitDoc('keydown', { key: 'Escape' });
+      behAssert(!langMenu.open && h.focused() === langMenu.summary, 'Escape should close the language menu and focus its summary');
+      langMenu.open = true;
+      h.emitDoc('click', { target: langMenu.link });
+      behAssert(langMenu.open, 'a click inside the language menu should not count as outside');
+      h.emitDoc('click', { target: outside });
+      behAssert(!langMenu.open, 'a click outside should close the language menu');
+      langMenu.open = true;
+      langMenu.dispatch('click', { target: langMenu.link });
+      behAssert(!langMenu.open, 'choosing a language should close the menu');
+      langMenu.open = true;
+      langMenu.dispatch('focusout', { relatedTarget: langMenu.link });
+      behAssert(langMenu.open, 'focus moving inside the menu should keep it open');
+      langMenu.dispatch('focusout', { relatedTarget: outside });
+      behAssert(!langMenu.open, 'focus leaving the menu should close it');
+    }
 
     // 1) Momentum scroll hitting bottom must NOT navigate until user pauses >= 450ms; settled second gesture DOES navigate
     {

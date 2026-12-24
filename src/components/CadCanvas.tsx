@@ -92,8 +92,12 @@ import {
   computeCommandPreview,
   isObjectPickStep,
   isPickingRotationReference,
+  isRotateAngleStep,
+  cursorValueKind,
+  scaleFactorFromDrag,
 } from '../engine/commandRunner';
 import { pickPaperBlockAt } from '../engine/blockXrefCommands';
+import { normalizeCursorNumber, resolveCursorEntry } from '../engine/cursorEntry';
 import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screenToPaperMm, snapPaperPoint, viewportOverlap, VIEWPORT_SCALE_PRESETS } from '@core/paperSheet';
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
@@ -801,8 +805,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // A new reference direction takes an absolute angle. The engine subtracts the reference.
   const referenceDirection = activeCommand?.name === 'ROTATE' && activeCommand.mode === 'REF_NEW';
-  const rotateDegrees = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
-    (referenceDirection || (!activeCommand.mode && activeCommand.pendingText !== 'COPY')) && !activeCommand.pointModifier;
+  const rotateDegrees = isRotateAngleStep(activeCommand);
+  // A factor, angle, width or count step: one field, no distance or angle readout that does not apply.
+  const cursorKind = rotateDegrees ? null : cursorValueKind(activeCommand);
 
   useEffect(() => {
     if (!rotateDegrees) setAngleOrigin(null);
@@ -818,6 +823,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
     ? parseNumberExpr(dynAng) : null);
   const typedReference = referenceDirection ? typedRotation : null;
+  // A positive factor typed at the cursor. The preview and a click use it, like Enter.
+  const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;
+  const typedFactor = typedFactorRaw !== null && typedFactorRaw > 0 ? typedFactorRaw : null;
 
   // FR-016: Capture Tab or numeric/sign keystrokes during base-point commands to focus Dynamic Input HUD directly
   useEffect(() => {
@@ -1157,7 +1165,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const angle = typedRotation * Math.PI / 180;
         previewPoint = { x: base.x + radius * Math.cos(angle), y: base.y + radius * Math.sin(angle) };
       }
-      const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom);
+      // A typed scale factor previews exactly that factor, as Enter or a click will apply it.
+      const prev = computeCommandPreview(activeCommand, previewPoint ?? null, doc, viewZoom,
+        typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
     }
@@ -1493,6 +1503,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     cursorScreen,
     cursorWorld,
     typedRotation,
+    typedFactor,
     referenceDirection,
     activeCommand,
     theme,
@@ -2123,6 +2134,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else commitDynInput();
         return;
       }
+      if (typedFactor !== null && e.button === 0) {
+        commitDynInput();
+        return;
+      }
       // SKETCH: hold the left button and drag to draw freehand; a plain click still adds a point.
       if (activeCommand.name === 'SKETCH' && !activeCommand.mode && onCommandStroke) {
         // The drag skips the normal snap update on mouse move. Release its last
@@ -2684,118 +2699,51 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const commitDynInput = (suppressConstraints = false) => {
     if (!activeCommand?.basePoint || !onCommandInput) return;
-    // Normalize European decimal commas inside numeric tokens (e.g. "12,5" -> "12.5") while keeping keywords intact
-    const normalizeDynNum = (s: string) => s.replace(/(^|[+\-*/(\s])(\d*),(\d+)/g, '$1$2.$3').replace(/(\d+),(\d*)/g, '$1.$2');
-    const rawDistOrig = dynDist.trim();
-    const rawAngOrig = dynAng.trim();
-    const rawDist = parseNumberExpr(rawDistOrig) !== null ? normalizeDynNum(rawDistOrig) : rawDistOrig;
-    const rawAng = parseNumberExpr(rawAngOrig) !== null ? normalizeDynNum(rawAngOrig) : rawAngOrig;
-    // If user typed a non-numeric command keyword or arithmetic expression WITHOUT an explicit angle (e.g. "C", "U", "2*5"),
-    // forward it directly while preserving Ctrl suppression AND directional previews for LINE/PLINE expressions!
-    // When an explicit angle IS typed alongside an arithmetic distance (e.g. "2*5" + "90"), route through `@dist<ang` below!
     const effectiveSuppress = suppressConstraints || ctrlHeld;
-    const isKeywordDist = Boolean(rawDist && parseNumberExpr(rawDist) === null);
-    if (isKeywordDist || (rawDist && !rawAng && !Number.isFinite(Number(rawDist)))) {
-      const exprMeta: CommandPointMeta | undefined = effectiveSuppress
-        ? { suppressConstraints: true }
-        : !activeCommand.pointModifier &&
-            doc.settings.inferConstraints &&
-            (activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc'))
-          ? (() => {
-              const directionalPreviews = liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
-              return directionalPreviews?.length ? { inferredPreviews: directionalPreviews } : undefined;
-            })()
-          : undefined;
-      onCommandInput(rawDist, exprMeta);
-      setDynDist('');
-      setDynAng('');
-      setDynFieldFocused(null);
-      setDynAnchor(null);
-      dynDistRef.current?.blur();
-      dynAngRef.current?.blur();
-      return;
-    }
     const base = activeCommand.basePoint;
     const livePt = liveInference ? liveInference.point : snap ? snap.point : cursorWorld ?? base;
-    const curD = dist(base, livePt);
     const ucsRotDeg = ((doc.ucs?.rotation || 0) * 180) / Math.PI;
     const curAWorld = ((Math.atan2(livePt.y - base.y, livePt.x - base.x) * 180) / Math.PI + 360) % 360;
-    const curAUcs = ((curAWorld - ucsRotDeg) % 360 + 360) % 360;
-    const dVal = rawDist ? Number(rawDist) : curD;
-    const aVal = rawAng ? Number(rawAng) : curAUcs;
-    const hasExprPolar =
-      (Boolean(rawDist) && !Number.isFinite(dVal)) || (Boolean(rawAng) && !Number.isFinite(aVal));
-    if (rotateDegrees && rawAng) {
-      // Send a scalar to ROTATE instead of constructing a point from a polar length.
-      onCommandInput(rawAng);
-    } else if (hasExprPolar) {
-      const dynMeta: CommandPointMeta | undefined =
-        !rawDist || !rawAng || effectiveSuppress
+    // One rule for every step: what the command asks for decides what the typed number means (cursorEntry.ts).
+    const entry = resolveCursorEntry(activeCommand, dynDist, dynAng, {
+      liveDist: dist(base, livePt),
+      liveAngleUcs: ((curAWorld - ucsRotDeg) % 360 + 360) % 360,
+      inferConstraints: Boolean(doc.settings.inferConstraints),
+    });
+    if (entry.kind === 'none') return;
+    const lineLike = activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc');
+    const directional = () => liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
+    if (entry.kind === 'click') {
+      const dynZoom = (liveCameraRef.current ?? doc.camera).zoom;
+      const commitPt = effectiveSuppress ? (snap ? snap.point : (cursorWorld ?? livePt)) : livePt;
+      onCommandPoint(commitPt, 10 / Math.max(dynZoom, MIN_CAMERA_ZOOM), {
+        endSnap: snap,
+        inferredPreviews: effectiveSuppress ? undefined : liveInference?.inferred,
+        suppressConstraints: effectiveSuppress,
+      });
+    } else {
+      let meta: CommandPointMeta | undefined;
+      if (entry.meta === 'expression') {
+        // Keep Ctrl suppression and the directional previews for LINE/PLINE expressions.
+        const previews = !effectiveSuppress && !activeCommand.pointModifier && doc.settings.inferConstraints && lineLike
+          ? directional() : undefined;
+        meta = effectiveSuppress ? { suppressConstraints: true } : previews?.length ? { inferredPreviews: previews } : undefined;
+      } else if (entry.meta === 'polar') {
+        meta = !entry.typedDist || !entry.typedAng || effectiveSuppress
           ? {
-              ...(!rawDist ? { skipAutoDimLength: true } : {}),
-              ...(!rawAng ? { skipAutoDimAngle: true } : {}),
+              ...(!entry.typedDist ? { skipAutoDimLength: true } : {}),
+              ...(!entry.typedAng ? { skipAutoDimAngle: true } : {}),
               ...(effectiveSuppress ? { suppressConstraints: true } : {}),
             }
           : undefined;
-      onCommandInput(`@${rawDist || curD}<${rawAng || curAUcs}`, dynMeta);
-    } else if (Number.isFinite(dVal) && Number.isFinite(aVal)) {
-      // For LINE/PLINE with Live Constraints ON and only distance typed, use direct distance entry AND forward
-      // directional previews (e.g. H/V, hover-parallel), stripping ambient hover coincidences so typed length is preserved!
-      const isDirectNumericCmd =
-        (activeCommand.name === 'CIRCLE' &&
-          activeCommand.step === 1 &&
-          (!activeCommand.mode || activeCommand.mode === 'CR' || activeCommand.mode === 'CD')) ||
-        (activeCommand.name === 'RECTANG' &&
-          (activeCommand.mode === 'DIM_W' || activeCommand.mode === 'DIM_H' || activeCommand.mode === 'WAIT_R')) ||
-        (activeCommand.name === 'ARC' &&
-          activeCommand.step === 2 &&
-          (activeCommand.mode === 'SER' ||
-            activeCommand.mode === 'SEA' ||
-            activeCommand.mode === 'SCA' ||
-            activeCommand.mode === 'CSA' ||
-            activeCommand.mode === 'SCL' ||
-            activeCommand.mode === 'CSL'));
-      if (!rawDist && !rawAng && !activeCommand.pointModifier) {
-        const dynZoom = (liveCameraRef.current ?? doc.camera).zoom;
-        const commitPt = effectiveSuppress ? (snap ? snap.point : (cursorWorld ?? livePt)) : livePt;
-        onCommandPoint(commitPt, 10 / Math.max(dynZoom, MIN_CAMERA_ZOOM), {
-          endSnap: snap,
-          inferredPreviews: effectiveSuppress ? undefined : liveInference?.inferred,
-          suppressConstraints: effectiveSuppress,
-        });
-      } else if (rawDist && !rawAng && !activeCommand.pointModifier && isDirectNumericCmd) {
-        onCommandInput(String(dVal), effectiveSuppress ? { suppressConstraints: true } : undefined);
-      } else if (
-        rawDist &&
-        !rawAng &&
-        !activeCommand.pointModifier &&
-        doc.settings.inferConstraints &&
-        (activeCommand.name === 'LINE' || (activeCommand.name === 'PLINE' && activeCommand.mode !== 'arc'))
-      ) {
-        const directionalPreviews = effectiveSuppress
-          ? undefined
-          : liveInference?.inferred?.filter((p) => p.kind !== 'coincident');
-        onCommandInput(
-          String(dVal),
-          effectiveSuppress
-            ? { suppressConstraints: true }
-            : directionalPreviews?.length
-              ? { inferredPreviews: directionalPreviews }
-              : undefined,
-        );
-      } else {
-        const dynMeta: CommandPointMeta | undefined =
-          !rawDist || !rawAng || effectiveSuppress
-            ? {
-                ...(!rawDist ? { skipAutoDimLength: true } : {}),
-                ...(!rawAng ? { skipAutoDimAngle: true } : {}),
-                ...(effectiveSuppress ? { suppressConstraints: true } : {}),
-              }
-            : undefined;
-        onCommandInput(`@${dVal}<${aVal}`, dynMeta);
+      } else if (entry.meta === 'direct') {
+        meta = effectiveSuppress ? { suppressConstraints: true } : undefined;
+      } else if (entry.meta === 'directional') {
+        // Direct distance entry with the directional previews (H/V, hover-parallel), without ambient coincidences.
+        const previews = effectiveSuppress ? undefined : directional();
+        meta = effectiveSuppress ? { suppressConstraints: true } : previews?.length ? { inferredPreviews: previews } : undefined;
       }
-    } else {
-      return;
+      onCommandInput(entry.input, meta);
     }
     setDynDist('');
     setDynAng('');
@@ -2849,7 +2797,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           // The Reference chip is outside the viewport. Keep Tab available before the next mouse move.
           const hudPos = dynAnchor ?? (rotateDegrees ? angleOrigin : null) ?? cursorScreen ?? { x: size.width / 2, y: size.height - 70 };
           const hudPoint = liveInference?.point ?? snap?.point ?? cursorWorld;
-          const hudW = rotateDegrees ? angleHud.width : 196;
+          const hudW = rotateDegrees ? angleHud.width : cursorKind ? 110 : 196;
           const hudH = angleHud.height;
           const gap = rotateDegrees ? angleHud.gap : 20;
           const margin = angleHud.margin;
@@ -2896,14 +2844,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           >
             {!rotateDegrees && hudPoint && <input
               ref={dynDistRef}
-              aria-label={__tr("Dynamic Distance")}
+              aria-label={__tr(cursorKind === 'factor' ? "Dynamic Scale Factor" : cursorKind === 'angle' ? "Dynamic Angle"
+                : cursorKind === 'width' ? "Dynamic Width" : cursorKind === 'count' ? "Dynamic Count" : "Dynamic Distance")}
+              data-cursor-value={cursorKind ?? 'distance'}
               value={
                 dynFieldFocused === 'dist' || dynDist
                   ? dynDist
-                  : dist(
-                      activeCommand.basePoint,
-                      hudPoint,
-                    ).toFixed(doc.settings.precision)
+                  : cursorKind === 'factor'
+                    // The factor a click applies, not the distance it is measured from.
+                    ? scaleFactorFromDrag(activeCommand.basePoint, hudPoint).toFixed(3)
+                    : cursorKind
+                      ? ''
+                      : dist(
+                          activeCommand.basePoint,
+                          hudPoint,
+                        ).toFixed(doc.settings.precision)
               }
               onFocus={() => {
                 setDynFieldFocused('dist');
@@ -2921,6 +2876,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 if (e.key === 'Tab') {
                   e.preventDefault();
                   e.stopPropagation();
+                  if (cursorKind) return;
                   dynAngRef.current?.focus();
                   dynAngRef.current?.select();
                 } else if (e.key === 'Enter') {
@@ -2948,8 +2904,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 fontSize: 11,
               }}
             />}
-            <span style={{ opacity: 0.7 }}>∠</span>
-            <input
+            {cursorKind === 'factor' && <span aria-hidden="true">×</span>}
+            {cursorKind === 'angle' && <span aria-hidden="true">°</span>}
+            {!cursorKind && <span style={{ opacity: 0.7 }}>∠</span>}
+            {!cursorKind && <input
               ref={dynAngRef}
               data-reference-angle={referenceDirection ? true : undefined}
               title={rotateDegrees ? (uiLang === 'da' ? 'Skriv vinklen og tryk Enter' : 'Type the angle and press Enter') : undefined}
@@ -3031,8 +2989,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 fontFamily: 'ui-monospace, Consolas, monospace',
                 fontSize: 11,
               }}
-            />
-            <span>°</span>
+            />}
+            {!cursorKind && <span>°</span>}
           </div>
           );
         })();

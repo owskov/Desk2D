@@ -576,22 +576,27 @@ export default {
         return 'F1 → JSRUN → API, syntax and selection example';
       });
 
-      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Direct Help and truthful startup availability', async () => {
+      await recordStep('APPLOAD (LISP)', 'Command line with Preview off', 'Held with Turn on Preview, then Direct Help and truthful startup availability', async () => {
+        // Preview commands typed with Preview off are held (bank-f-055-01): a notice with "Turn on Preview", no console.
         const { page: corePage, context: coreContext } = await ctx.openWorkflowPage({ viewport, enablePreview: false });
         try {
           await submitCli(corePage, 'APPLOAD');
+          const enable = corePage.getByTestId('preview-gate-enable-btn');
+          await enable.waitFor({ timeout: 3000 });
           const consolePanel = corePage.getByTestId('script-console');
+          assert((await consolePanel.count()) === 0, 'APPLOAD typed with Preview off must not open the Script Console');
+          await enable.click();
           await consolePanel.getByTestId('script-editor').fill(FIX.numberLsp);
           await consolePanel.getByTestId('script-run').click();
           const startup = consolePanel.getByTestId('script-startup-toggle');
           await startup.waitFor({ timeout: 3000 });
-          assert(await startup.isDisabled(), 'Startup must be disabled when Preview features are off');
-          assert(/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must explain how to enable it');
+          assert(!(await startup.isDisabled()), 'Startup must be available once Preview features are on');
+          assert(!/enable Preview features in Settings first/i.test(await startup.locator('..').innerText()), 'Startup must not ask for Preview once it is on');
           await consolePanel.getByRole('button', { name: 'Help' }).click();
           const help = corePage.locator('.modal-card');
           await help.getByText('CAD LISP (.lsp): syntax and examples', { exact: true }).waitFor({ timeout: 3000 });
-          assert((await help.innerText()).includes('New command: (defun c:HULLER'), 'Direct Help must open the LISP guide when Preview is off');
-          return 'APPLOAD remains usable, startup explains Preview, and direct Help opens the LISP guide';
+          assert((await help.innerText()).includes('New command: (defun c:HULLER'), 'Direct Help must open the LISP guide');
+          return 'APPLOAD is held with Preview off; Turn on Preview opens the console, startup is available and direct Help opens the LISP guide';
         } finally {
           await coreContext.close();
         }
