@@ -4,9 +4,22 @@
 // Set OUTPUT_FIT_REVIEW_DIR to keep one screenshot per language.
 import fs from 'node:fs';
 import path from 'node:path';
-import { selectLanguage } from '../select-language.mjs';
 
 const LANGS = ['en', 'da', 'de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'];
+// <html lang> is the BCP 47 tag (appLanguageTag): zh is 'zh-Hans', every other code is used as is.
+const TAG = { zh: 'zh-Hans' };
+
+/** Change the UI language with the mouse in the status bar and wait until it is applied. */
+async function pickLanguage(page, code) {
+  const tag = TAG[code] ?? code;
+  const button = page.getByTestId('lang-toggle-btn');
+  if (await page.locator('html').getAttribute('lang') !== tag) {
+    await button.click();
+    await page.getByTestId('lang-opt-' + code).click();
+  }
+  await page.waitForFunction(t => document.documentElement.lang === t, tag, { timeout: 3000 });
+  if ((await button.innerText()).split(/\s/)[0] !== code.toUpperCase()) throw new Error('Language indicator did not update to ' + code);
+}
 
 export default {
   id: 'output_ribbon_fit',
@@ -50,7 +63,7 @@ export default {
       const results = [];
       for (const lang of LANGS) {
         await ctx.recordStep('Output ribbon', `Status bar → ${lang.toUpperCase()} → Output tab`, '1280x720, Preview on: nothing cut off', async () => {
-          await selectLanguage(page, lang);
+          await pickLanguage(page, lang);
           await page.locator('[data-ribbon-tab="output"]').click();
           await waitRaf(page);
           await waitRaf(page);
