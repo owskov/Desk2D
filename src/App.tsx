@@ -7266,6 +7266,12 @@ export const App: React.FC = () => {
           inputMeta,
         );
         applyActionResult(res);
+        // The running tool rejected a typed Preview command (Preview off): keep the tool and explain the command.
+        if (res.nextState === activeCommand && res.logs?.some((l) => l.startsWith(`Invalid input "${trimmed}"`))) {
+          const typedCmd = resolveCommandName(trimmed, effectiveAliases);
+          const typedGate = typedCmd ? getPreviewGateForCommand(typedCmd, showPreviewFeatures) : null;
+          if (typedCmd && typedGate) showPreviewGateNotice(typedCmd, trimmed, typedGate);
+        }
         return;
       }
       if (!trimmed) {

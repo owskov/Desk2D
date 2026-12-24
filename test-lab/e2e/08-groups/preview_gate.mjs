@@ -77,6 +77,12 @@ export default {
             const offered = names.filter((n) => PREVIEW_ONLY.includes(n));
             assert(offered.length === 0, `"${query}" suggested Preview commands with Preview off: ${offered.join(', ')}`);
           }
+          // The exact name of a Preview command gets no list of look-alikes (User Test R2).
+          for (const exact of ['TABLE', 'GCODE']) {
+            await typeCommand(exact, false);
+            await page.waitForTimeout(150);
+            assert((await page.locator('.cli-auto-item').count()) === 0, `Typing "${exact}" with Preview off must not open a suggestion list`);
+          }
           await typeCommand('LIN', false);
           await page.locator('.cli-auto-name', { hasText: /^LINE$/ }).first().waitFor({ timeout: 3000 });
           await page.keyboard.press('Escape');
@@ -106,6 +112,21 @@ export default {
           for (const input of ['-60,-60', '-30,-40']) await typeCommand(input);
           assert((await getActiveDoc(page)).entities.length === before + 1, 'Core alias REC must still draw a rectangle');
           return 'TABLE and GCODE explained with a button; REC still draws';
+        });
+
+        await ctx.recordStep(`Preview gate ${viewport.width}`, 'TABLE typed while LINE waits (Preview off)', 'LINE keeps running, notice explains TABLE', async () => {
+          await typeCommand('LINE');
+          await clickWorld(-80, -80);
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === 'LINE', null, { timeout: 3000 });
+          await typeCommand('TABLE');
+          await noticeFor('TABLE');
+          assert((await state()).activeCommand?.name === 'LINE', 'LINE must keep waiting for its next point');
+          assert((await page.locator('.modal-card').count()) === 0, 'No dialog may open while Preview is off');
+          await shot('line-waiting-TABLE');
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          await page.waitForFunction(() => !window.__DESK2D_TEST__.getStateSummary().activeCommand, null, { timeout: 3000 });
+          return 'Notice shown, LINE kept its point';
         });
 
         await ctx.recordStep(`Preview gate ${viewport.width}`, 'Notice -> "Turn on Preview" (mouse)', 'One click turns Preview on and starts TABLE', async () => {
