@@ -92,8 +92,8 @@ export default {
       await waitRaf(page);
     };
     const studioOpen = async () => (await page.getByTestId('nest-apply-btn').count()) > 0;
-    const openStudio = async () => {
-      await clickRibbonTab(page, 'Output');
+    const openStudio = async (tab = 'Output') => {
+      await clickRibbonTab(page, tab);
       await clickRibbonTool(page, /^2D Nesting$/i);
       await page.getByTestId('nest-sheet-w').waitFor({ state: 'visible', timeout: 5000 });
     };
@@ -225,7 +225,7 @@ export default {
         await cli('ZOOM', 'E');
         await clickWorld(205, 0);
         assert((await selectionCount()) === 1, 'clicking the 10 × 10 edge should select it');
-        await openStudio();
+        await openStudio('Eksport'); // the Output tab in Danish
         await setSheet(1500, 3000);
         await waitFreshPreview();
         await fillToggle().click();
