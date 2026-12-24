@@ -112,6 +112,13 @@ const TEMPLATES: readonly Template[] = [
   [/^Invalid input (".*") for -LAYER color\.$/s, 'Invalid input {input} for -LAYER color.', ['input']],
   [/^Invalid input (".*"): specify corner coordinate \(x,y\)\.$/s, 'Invalid input {input}: specify corner coordinate (x,y).', ['input']],
   [/^SPLINE created \((\d+) fit points\)\.$/, 'SPLINE created ({count} fit points).', ['count']],
+  // broek-indtastning-01: which number a length such as 6-3/4 became (lengthReadingLine).
+  [re(`([-+]?\\d+-\\d+/\\d+) was read as (\\d+) and (\\d+/\\d+) = ${NUM}\\. For \\2 minus \\3, type \\(\\2\\)-\\3\\.`),
+    '{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.', ['raw', 'whole', 'frac', 'value']],
+  [re(`([-+]?\\d+ +\\d+/\\d+) was read as (\\d+) and (\\d+/\\d+) = ${NUM}\\.`),
+    '{raw} was read as {whole} and {frac} = {value}.', ['raw', 'whole', 'frac', 'value']],
+  [re(`([-+]?\\d+-\\d+/\\d+) was calculated as (\\d+) minus (\\d+/\\d+) = ${NUM}\\. For \\2 and \\3, type \\2\\+\\3\\.`),
+    '{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.', ['raw', 'whole', 'frac', 'value']],
   // bank-f-033-02: the drawing results. The command, its mode in parentheses (2P, TTR, SER …) and the sizes
   // (R=…, Ø=…, rx=…) stay as written.
   [/^(CIRCLE|ARC)( \([A-Za-z0-9]+\)|) created \(((?:R|Ø)=[^()]*)\)\.$/, (m) => `${m[1]}{mode} created ({size}).`, ['', 'mode', 'size']],

@@ -7,6 +7,40 @@
  * "0.1" as "01" (= 1). These helpers keep the user's draft text and only report complete numbers.
  */
 
+import { currentInputUnits, isImperialUnits } from '@core/coords';
+
+/** Characters a (possibly mistyped / pasted) number can contain; anything else is rejected outright. */
+export function isNumberishDraft(text: string): boolean {
+  return /^[\s0-9.,+\-−eE/]*$/.test(text);
+}
+
+/**
+ * broek-indtastning-01: in an inch or foot drawing a length field takes 6-3/4, 6 3/4, 3/4 and 27/4 as people who draw
+ * in inches write them. Returns undefined for other text (and always in a metric drawing), which is read as before.
+ * Only a proper fraction follows a whole number; anything else is not a number (never guessed).
+ */
+function parseFractionDraft(raw: string): number | null | undefined {
+  if (!isImperialUnits(currentInputUnits())) return undefined;
+  const s = raw.trim().replace(/−/g, '-');
+  const mixed = /^([-+]?)(\d+)(?:-| +)(\d+)\/(\d+)$/.exec(s);
+  if (mixed) {
+    const [whole, num, den] = [Number(mixed[2]), Number(mixed[3]), Number(mixed[4])];
+    if (den === 0 || num >= den) return null;
+    return (mixed[1] === '-' ? -1 : 1) * (whole + num / den);
+  }
+  const simple = /^([-+]?)(\d+)\/(\d+)$/.exec(s);
+  if (simple) {
+    const [num, den] = [Number(simple[2]), Number(simple[3])];
+    return den === 0 ? null : (simple[1] === '-' ? -1 : 1) * (num / den);
+  }
+  return undefined;
+}
+
+/** A fraction on the way: "6-", "6-3/", "6 3/", "3/" (inch and foot drawings only). */
+function isPartialFractionDraft(raw: string): boolean {
+  return isImperialUnits(currentInputUnits()) && /^[-+]?\d+(?:(?:-| +)\d*(?:\/\d*)?|\/\d*)$/.test(raw.trim().replace(/−/g, '-'));
+}
+
 /** Thousands groups after the first must have exactly 3 digits ("1.250.000", "12,345"). */
 function isThousandsGrouping(intPart: string, sep: string): boolean {
   const groups = intPart.replace(/^[-+]/, '').split(sep);
@@ -48,6 +82,8 @@ export function normalizeNumberDraft(raw: string): string {
 
 /** Parse a complete number from a draft, or return null while the draft is empty or unfinished ("-", "0.", "1e"). */
 export function parseNumberDraft(raw: string): number | null {
+  const fraction = parseFractionDraft(raw);
+  if (fraction !== undefined) return fraction !== null && Number.isFinite(fraction) ? fraction : null;
   const s = normalizeNumberDraft(raw);
   if (!/^[-+]?(\d+(\.\d+)?|\.\d+)([eE][-+]?\d+)?$/.test(s)) return null;
   const n = Number(s);
@@ -67,6 +103,7 @@ export function commitNumberDraft(raw: string): number | null {
 }
 
 export function isPartialNumberDraft(raw: string): boolean {
+  if (isPartialFractionDraft(raw)) return true;
   const s = normalizeNumberDraft(raw);
   // A complete number that overflows ("1e309") can never become valid by typing more: it is invalid, not unfinished.
   if (/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(s) && !Number.isFinite(Number(s))) return false;
