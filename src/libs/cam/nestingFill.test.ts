@@ -175,6 +175,56 @@ describe('Fill Sheet fills the whole sheet', () => {
     },
     SLOW_TEST_MS,
   );
+
+  it(
+    'fills a 2500 × 1250 sheet with at least as many 50 × 30 tags as a fixed order puts on sheet 1',
+    () => {
+      const { res } = nestOne((d) => rect(d, 50, 30), studioFill('balanced', 2500, 1250));
+      // A 45 × 35 grid holds 1575; the first fill pass mixed rotations and stopped at 1507.
+      expect(res.placedCount).toBeGreaterThanOrEqual(1575);
+      expect(res.fillStopReason).toBe('sheet-full');
+      const audit = auditSheet(res, 2500, 1250, 5, 5);
+      expect(audit).toMatchObject({ parts: res.placedCount, outside: 0, overlaps: 0, tooClose: 0 });
+
+      const doc = createBlankDocument('Order', 'mm');
+      const part = rect(doc, 50, 30);
+      doc.entities.push(part);
+      const order = nestParts2D(doc, [part.id], {
+        ...studioFill('balanced', 2500, 1250),
+        fillSheet: false,
+        quantities: { [part.id]: 2000 },
+      });
+      expect(res.placedCount).toBeGreaterThanOrEqual(order.sheets[0].placedCount);
+    },
+    SLOW_TEST_MS,
+  );
+
+  it('packs 10 × 10 squares in full rows instead of leaving gaps', () => {
+    const { res } = nestOne((d) => rect(d, 10, 10), studioFill('balanced', 600, 400));
+    // 39 × 26 squares at 15 mm pitch fit inside the 5 mm margin.
+    expect(res.placedCount).toBeGreaterThanOrEqual(39 * 26);
+    expect(res.fillStopReason).toBe('sheet-full');
+    expect(auditSheet(res, 600, 400, 5, 5)).toMatchObject({ outside: 0, overlaps: 0, tooClose: 0 });
+  });
+
+  it.each([
+    ['circle ø40', (d: CadDocument) => circle(d, 20)],
+    ['L-bracket 60 × 60 × 20', (d: CadDocument) => poly(d, [
+      { x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 20 }, { x: 20, y: 20 }, { x: 20, y: 60 }, { x: 0, y: 60 },
+    ])],
+    ['triangle 50', (d: CadDocument) => poly(d, [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 0, y: 50 }])],
+  ])(
+    'a higher quality never puts fewer %s parts on the sheet',
+    (_name, shape) => {
+      const count = (q: NestQuality) => nestOne(shape, studioFill(q, 1250, 1250)).res.placedCount;
+      const fast = count('fast');
+      const balanced = count('balanced');
+      const high = count('high');
+      expect(balanced).toBeGreaterThanOrEqual(fast);
+      expect(high).toBeGreaterThanOrEqual(balanced);
+    },
+    SLOW_TEST_MS,
+  );
 });
 
 describe('Fill Sheet copy limit', () => {
@@ -212,8 +262,9 @@ describe('Fill Sheet time budget', () => {
   it(
     'a fill that runs out of time stops early, reports why and how many it placed',
     () => {
-      const { res } = nestOne((d) => rect(d, 20, 20), {
-        ...studioFill('fast', 1500, 3000),
+      const { res } = nestOne((d) => rect(d, 10, 10), {
+        ...studioFill('fast', 3000, 1500),
+        maxFillCopies: 30000,
         fillTimeBudgetMs: 200,
       });
       expect(res.fillStopReason).toBe('time-budget');
@@ -221,8 +272,8 @@ describe('Fill Sheet time budget', () => {
       expect(res.fillTimeBudgetMs).toBe(200);
       expect(res.fillAdded).toBeGreaterThan(0);
       expect(res.placedCount).toBe((res.fillAdded ?? 0) + 1);
-      // Far from full: 20 × 20 parts at 5 mm spacing fit about 7000 times.
-      expect(res.placedCount).toBeLessThan(6000);
+      // Far from full: 10 × 10 parts at 5 mm spacing fit 19701 times.
+      expect(res.placedCount).toBeLessThan(18000);
     },
     SLOW_TEST_MS,
   );

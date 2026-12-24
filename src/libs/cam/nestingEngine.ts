@@ -5202,59 +5202,127 @@ export function nestParts2D(
       const fillStartMs = Date.now();
       fillBudgetMs = Math.max(200, options.fillTimeBudgetMs ?? timeBudgetMs);
       const fillDeadlineMs = Math.max(deadlineMs, fillStartMs + fillBudgetMs);
-      const fastSwitchMs = startMs + Math.max(100, (deadlineMs - startMs) * 0.5);
       let added = 0;
 
-      // Fill every active sheet with remaining space (Sheet 1 on single-sheet jobs, plus any leftover space on later sheets)
-      for (let si = 0; si < finalPlan.sheets.length && added < maxFillCopies; si++) {
-        const targetSheet = finalPlan.sheets[si];
+      // One pass adds copies to one sheet until nothing more fits, the copy limit is reached or time runs out.
+      type FillPlacer = (cand: PreparedPart, sheet: SheetPlan, placedSoFar: number) => PlacedItem | null;
+      // Parts fill the sheet from the gravity side, so a pass can be compared with the best earlier pass of the same
+      // gravity by how many parts each has within the same filled depth. A pass far behind there is dropped instead of
+      // using up the time; passes that went on to win were never more than about 7 % behind.
+      const FILL_PASS_BEHIND_RATIO = 0.85;
+      const depthOf = (it: PlacedItem, grav: NestGravity) =>
+        grav === 'left-bottom' ? it.x + it.variant.w + it.variant.edgePad : it.y + it.variant.h + it.variant.edgePad;
+      const sortedDepths = (sheet: SheetPlan, grav: NestGravity) =>
+        sheet.items.map((it) => depthOf(it, grav)).sort((a, b) => a - b);
+      const countWithin = (depths: number[], limitDepth: number) => {
+        let lo = 0;
+        let hi = depths.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (depths[mid] <= limitDepth + 1e-9) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo;
+      };
+      const runFillPass = (
+        sheet: SheetPlan,
+        limit: number,
+        place: FillPlacer,
+        grav: NestGravity,
+        rivalDepths?: number[],
+      ): { added: number; timedOut: boolean } => {
+        let passAdded = 0;
         let rrIdx = 0;
         let consecutiveMisses = 0;
-
-        while (added < maxFillCopies && consecutiveMisses < fillCandidates.length) {
-          const now = Date.now();
-          if (now > fillDeadlineMs) {
-            anyTimedOut = true;
-            fillCapped = true;
-            fillStopReason = 'time-budget';
-            break;
-          }
+        while (passAdded < limit && consecutiveMisses < fillCandidates.length) {
+          if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
           const cand = fillCandidates[rrIdx % fillCandidates.length];
           rrIdx++;
-          const fillQuality: NestQuality =
-            added >= 24 || now > fastSwitchMs ? 'fast' : quality === 'high' ? 'balanced' : quality;
-          const hit = tryPlaceOnSheet(
+          const hit = place(cand, sheet, passAdded);
+          if (hit) {
+            sheet.items.push(hit);
+            sheet.usedArea += cand.part.netArea;
+            sheet.maxUsedX = Math.max(sheet.maxUsedX, hit.x + hit.variant.w + hit.variant.edgePad);
+            sheet.maxUsedY = Math.max(sheet.maxUsedY, hit.y + hit.variant.h + hit.variant.edgePad);
+            passAdded++;
+            consecutiveMisses = 0;
+            if (rivalDepths && passAdded % 64 === 0 && passAdded >= 256) {
+              const rival = countWithin(rivalDepths, grav === 'left-bottom' ? sheet.maxUsedX : sheet.maxUsedY);
+              if (sheet.items.length < rival * FILL_PASS_BEHIND_RATIO) return { added: passAdded, timedOut: false };
+            }
+          } else {
+            if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
+            consecutiveMisses++;
+          }
+        }
+        return { added: passAdded, timedOut: false };
+      };
+      const cloneSheet = (sheet: SheetPlan): SheetPlan => ({ ...sheet, items: [...sheet.items], grid: undefined });
+      // The row pass keeps each part's rotation and packs it in tidy rows, which is what fills a sheet with identical
+      // rectangles or squares. The search pass interlocks irregular parts. Each quality runs every pass of the level
+      // below plus its own, and the fullest result is kept, so High never places fewer parts than Balanced or Fast.
+      const rowPlacer =
+        (grav: NestGravity): FillPlacer =>
+        (cand, sheet) =>
+          tryPlaceFastFallback(cand, sheet, sheetW, sheetH, effSpacing, effMargin, grav);
+      const searchPlacer =
+        (grav: NestGravity, startQuality: NestQuality): FillPlacer =>
+        (cand, sheet, placedSoFar) =>
+          tryPlaceOnSheet(
             cand,
-            targetSheet,
+            sheet,
             sheetW,
             sheetH,
             effSpacing,
             effMargin,
-            gravity,
+            grav,
             allowPartInHole,
-            fillQuality,
+            placedSoFar >= 24 ? 'fast' : startQuality,
             fillDeadlineMs,
             FILL_SEED_WINDOW,
           );
-          if (hit) {
-            targetSheet.items.push(hit);
-            targetSheet.usedArea += cand.part.netArea;
-            targetSheet.maxUsedX = Math.max(targetSheet.maxUsedX, hit.x + hit.variant.w + hit.variant.edgePad);
-            targetSheet.maxUsedY = Math.max(targetSheet.maxUsedY, hit.y + hit.variant.h + hit.variant.edgePad);
-            finalPlan.totalUsedArea += cand.part.netArea;
-            added++;
-            consecutiveMisses = 0;
-          } else {
-            if (Date.now() > fillDeadlineMs) {
-              anyTimedOut = true;
-              fillCapped = true;
-              fillStopReason = 'time-budget';
-              break;
-            }
-            consecutiveMisses++;
-          }
+      const altGravity: NestGravity = gravity === 'bottom-left' ? 'left-bottom' : 'bottom-left';
+      const fillPasses: Array<{ grav: NestGravity; place: FillPlacer }> = [
+        { grav: gravity, place: rowPlacer(gravity) },
+        { grav: gravity, place: searchPlacer(gravity, 'fast') },
+      ];
+      if (quality !== 'fast') fillPasses.push({ grav: gravity, place: searchPlacer(gravity, 'balanced') });
+      if (quality === 'high') {
+        fillPasses.push(
+          { grav: altGravity, place: rowPlacer(altGravity) },
+          { grav: altGravity, place: searchPlacer(altGravity, 'balanced') },
+        );
+      }
+
+      // Fill every active sheet with remaining space (Sheet 1 on single-sheet jobs, plus any leftover space on later sheets)
+      for (let si = 0; si < finalPlan.sheets.length && added < maxFillCopies; si++) {
+        const original = finalPlan.sheets[si];
+        const limit = maxFillCopies - added;
+        let best: { sheet: SheetPlan; added: number; timedOut: boolean } | null = null;
+        // The fullest earlier pass per gravity, as sorted fill depths, for dropping a pass that falls far behind.
+        const rivals = new Map<NestGravity, { added: number; depths: number[] }>();
+        for (const { grav, place } of fillPasses) {
+          const trial = cloneSheet(original);
+          const rival = rivals.get(grav);
+          const pass = runFillPass(trial, limit, place, grav, rival?.depths);
+          if (!best || pass.added > best.added) best = { sheet: trial, added: pass.added, timedOut: pass.timedOut };
+          if (!rival || pass.added > rival.added) rivals.set(grav, { added: pass.added, depths: sortedDepths(trial, grav) });
+          // Nothing can beat a pass that used up the whole copy limit, and no later pass has time left.
+          if (pass.timedOut || best.added >= limit) break;
         }
-        if (fillStopReason === 'time-budget') break;
+        if (best) {
+          finalPlan.totalUsedArea += best.sheet.usedArea - original.usedArea;
+          finalPlan.sheets[si] = best.sheet;
+          added += best.added;
+        }
+        // Only a cut-short result means there may be room left; an extra pass that ran out of time behind a
+        // finished, fuller pass does not.
+        if (best?.timedOut) {
+          anyTimedOut = true;
+          fillCapped = true;
+          fillStopReason = 'time-budget';
+          break;
+        }
       }
 
       if (!fillStopReason) {
