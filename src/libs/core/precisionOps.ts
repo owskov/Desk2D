@@ -423,6 +423,12 @@ export function saveLayerState(doc: CadDocument, name: string): CadDocument {
   return { ...doc, layerStates: existing ? states.map((item) => item === existing ? state : item) : [...states, state] };
 }
 
+/** The layer properties each bit of a DXF/DWG layer state mask restores. */
+const LAYER_STATE_MASK_PROPS: ReadonlyArray<readonly [number, readonly (keyof Layer)[]]> = [
+  [1, ['visible']], [2, ['frozen']], [4, ['locked']], [8, ['printable']], [32, ['color', 'colorAci', 'sourceTrueColor']],
+  [64, ['linetype']], [128, ['lineweight', 'lineweightDefault']], [256, ['plotStyleName']], [1024, ['transparency']],
+];
+
 export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadDocument {
   const states = doc.layerStates ?? [];
   const state = states.find((item) => item.id === stateIdOrName)
@@ -435,11 +441,25 @@ export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadD
     const saved = savedLayers.get(key);
     if (!saved) return layer;
     const { handle: _savedHandle, ...savedProps } = saved;
+    // A layer state read from a DXF/DWG file may set only some properties (its mask). Desk2D's own set all.
+    let props: Omit<Layer, 'handle'> = savedProps;
+    if (state.mask !== undefined) {
+      const { handle: _handle, ...own } = layer;
+      const next: Record<string, unknown> = { ...own };
+      for (const [bit, keys] of LAYER_STATE_MASK_PROPS) {
+        if (!(state.mask & bit)) continue;
+        for (const k of keys) {
+          if (Object.prototype.hasOwnProperty.call(savedProps, k)) next[k] = savedProps[k as keyof typeof savedProps];
+          else delete next[k];
+        }
+      }
+      props = next as Omit<Layer, 'handle'>;
+    }
     return {
-      ...savedProps,
+      ...props,
       name: layer.name,
       ...(layer.handle ? { handle: layer.handle } : {}),
-      frozen: key === current ? false : savedProps.frozen,
+      frozen: key === current ? false : props.frozen,
     };
   });
   return { ...doc, layers };
