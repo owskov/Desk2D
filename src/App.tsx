@@ -1356,6 +1356,10 @@ export const App: React.FC = () => {
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  /** Read by the window-width handler: does a tool panel / the Symbol Library hold the right column? */
+  const toolPanelOpenRef = useRef(false);
+  toolPanelOpenRef.current = toolPanel !== null;
+  const symbolPaletteOpenRef = useRef(false);
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -1409,8 +1413,12 @@ export const App: React.FC = () => {
   // The user's own open or close of Properties is remembered at every desktop width. Until the user pins it,
   // Properties is not docked on laptop-size windows, so the save effect above keeps the stored open state there.
   // Without this, Properties closed at 1280 px came back by itself when the window got wider.
+  const propsOpenedAtLaptopRef = useRef(false);
   const rememberPropsOpen = useCallback((open: boolean) => {
-    if (typeof window === 'undefined' || window.innerWidth <= 720) return;
+    if (typeof window === 'undefined') return;
+    // Properties the user opened on a laptop-size window stays open when the window gets wider and back again.
+    propsOpenedAtLaptopRef.current = open && window.innerWidth < WORKSPACE_WIDE_MIN_PX;
+    if (window.innerWidth <= 720) return;
     const stored = readSidePanelLayout();
     if (stored.props.open !== open) writeSidePanelLayout({ ...stored, props: { ...stored.props, open } });
   }, []);
@@ -1567,6 +1575,7 @@ export const App: React.FC = () => {
   }, [showAiPanel]);
   const wasNarrowRef = useRef(typeof window !== 'undefined' ? window.innerWidth <= 720 : false);
   const wasWideRef = useRef(typeof window !== 'undefined' ? window.innerWidth >= WORKSPACE_WIDE_MIN_PX : true);
+  const wasUpTo1600Ref = useRef(typeof window !== 'undefined' ? window.innerWidth <= 1600 : false);
   useEffect(() => {
     const onResize = () => {
       const narrow = window.innerWidth <= 720;
@@ -1584,10 +1593,30 @@ export const App: React.FC = () => {
       const wide = window.innerWidth >= WORKSPACE_WIDE_MIN_PX;
       if (!narrow && !wasNarrowRef.current && wide !== wasWideRef.current) {
         // Crossing the laptop/desktop line with Properties on its screen-size default: docked & open on
-        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay.
+        // wide screens (as saved), collapsed to its tab on laptops, never a surprise overlay. Properties the
+        // user opened on the laptop-size window stays open there.
         const saved = readSidePanelLayout();
-        if (saved.props.pinned === null) setShowPropsPanel(wide ? saved.props.open : false);
+        if (saved.props.pinned === null) {
+          setShowPropsPanel(saved.props.open && (wide || propsOpenedAtLaptopRef.current));
+        }
       }
+      // Narrowing to 1600 px or less with a tool panel (QuickCalc ...) or the Symbol Library open applies
+      // the same rule as opening it there: they share the one right column, and Layers waits until they close.
+      const upTo1600 = window.innerWidth <= 1600;
+      if (!narrow && upTo1600 && !wasUpTo1600Ref.current && layersTakesRightDock()) {
+        if (toolPanelOpenRef.current) {
+          setShowLayersPanel((was) => {
+            if (was) rightDockBeforeToolRef.current.layers = true;
+            return false;
+          });
+        } else if (symbolPaletteOpenRef.current) {
+          setShowLayersPanel((was) => {
+            if (was) layersHiddenForSymbolsRef.current = true;
+            return false;
+          });
+        }
+      }
+      wasUpTo1600Ref.current = upTo1600;
       wasWideRef.current = wide;
       wasNarrowRef.current = narrow;
       setIsNarrowViewport(narrow);
@@ -1597,7 +1626,8 @@ export const App: React.FC = () => {
     // before CadCanvas measures the viewport for this mouse event.
     const syncDockLayout = () => {
       if ((window.innerWidth <= 720) !== wasNarrowRef.current ||
-          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current) {
+          (window.innerWidth >= WORKSPACE_WIDE_MIN_PX) !== wasWideRef.current ||
+          (window.innerWidth <= 1600) !== wasUpTo1600Ref.current) {
         flushSync(onResize);
       }
     };
@@ -1617,6 +1647,7 @@ export const App: React.FC = () => {
   dialogRef.current = dialog;
   /** Docked Symbol Library palette (TOOLPALETTES) — stays open while stamping symbols */
   const [symbolPaletteOpen, setSymbolPaletteOpen] = useState(false);
+  symbolPaletteOpenRef.current = symbolPaletteOpen;
   useEffect(() => {
     // However the Symbol Library closes (x, Esc, ...), a Layers dock it parked comes back if pinned.
     if (symbolPaletteOpen || !layersHiddenForSymbolsRef.current) return;

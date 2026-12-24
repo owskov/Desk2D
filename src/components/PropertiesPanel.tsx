@@ -292,7 +292,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
             type="button"
             className="dock-close"
             onClick={onClose}
-            title={dockCloseTitle(tr("Properties"), uiLang, 'Esc · Ctrl+1')}
+            title={dockCloseTitle(tr("Properties"), uiLang, 'Ctrl+1')}
             aria-label={tr("Close Properties")}
           >
             ✕
@@ -787,7 +787,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                     <label>{tr("Material")}</label>
                     <input
                       type="text"
-                      placeholder="(as chosen in CUTLIST)"
+                      placeholder={tr("(as chosen in CUTLIST)")}
                       value={single.cutListMeta?.material ?? ''}
                       onChange={(e) =>
                         updateSingle((c) => {
@@ -835,7 +835,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                           onClick={() => {
                             if (link.url) window.open(link.url, '_blank', 'noopener,noreferrer');
                           }}
-                          title={link.url ? `Open ${link.url} in a new tab` : link.error ?? 'This link cannot be opened'}
+                          title={link.url ? trFmt('Open {v0} in a new tab', { v0: link.url }, uiLang) : link.error ?? tr('This link cannot be opened')}
                           aria-label={tr("Open hyperlink")}
                         >
                           ↗
@@ -1049,7 +1049,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = React.memo(({
                               <input
                                 key={ci}
                                 type="text"
-                                aria-label={`Row ${ri + 1}, column ${ci + 1}`}
+                                aria-label={trFmt('Row {v0}, column {v1}', { v0: ri + 1, v1: ci + 1 }, uiLang)}
                                 disabled={singleLocked}
                                 value={display}
                                 onChange={(e) => {

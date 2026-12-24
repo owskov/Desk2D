@@ -36,8 +36,8 @@ export default {
       await ctx.startBlankViaRibbon(page);
 
       for (const [lang, home, view, name, closeName] of [
-        ['en', 'Home', 'View', 'QuickCalc', 'Close QuickCalc (Esc)'],
-        ['da', 'Start', 'Visning', 'Regnemaskine', 'Luk Regnemaskine (Esc)'],
+        ['en', 'Home', 'View', 'QuickCalc', 'Close QuickCalc (Esc in the panel)'],
+        ['da', 'Start', 'Visning', 'Regnemaskine', 'Luk Regnemaskine (Esc i panelet)'],
       ]) {
         await ctx.recordStep('QuickCalc', `Ribbon > ${home} / ${view} > ${name}`, `One name on both buttons, tooltip and panel (${lang})`, async () => {
           if (lang !== 'en') await selectLanguage(page, lang);
@@ -53,6 +53,20 @@ export default {
           const closeTitle = await closeBtn(calcPanel).getAttribute('title');
           assert(closeTitle === closeName, `QuickCalc ✕ must say "${closeName}", got "${closeTitle}"`);
           await shot(`${lang}-quickcalc-open`);
+          if (lang === 'en') {
+            // User Test R1 bug 1: the entry kept from last time is selected, so typing replaces it.
+            const expr = calcPanel.locator('input').first();
+            await expr.fill('3.75 in + 10 mm');
+            await closeBtn(calcPanel).click();
+            await waitRaf(page);
+            await calcBtn.click();
+            await calcPanel.waitFor({ state: 'visible', timeout: 4000 });
+            await waitRaf(page);
+            const sel = await expr.evaluate((el) => [document.activeElement === el, el.selectionStart, el.selectionEnd, el.value.length]);
+            assert(sel[0] && sel[1] === 0 && sel[2] === sel[3], `Reopened QuickCalc must select its kept entry: ${JSON.stringify(sel)}`);
+            await page.keyboard.type('7*6');
+            assert((await expr.inputValue()) === '7*6', `Typing must replace the kept entry, got "${await expr.inputValue()}"`);
+          }
           await closeBtn(calcPanel).click();
           await waitRaf(page);
           // The command keeps working, by its name, its aliases and Ctrl+8.
@@ -80,12 +94,16 @@ export default {
         await props.waitFor({ state: 'visible', timeout: 4000 });
         const lt = await closeBtn(layers).getAttribute('title');
         const pt = await closeBtn(props).getAttribute('title');
-        assert(lt === 'Close Layers (Esc)', `Layers ✕ must say "Close Layers (Esc)", got "${lt}"`);
-        assert(pt === 'Close Properties (Esc · Ctrl+1)', `Properties ✕ must say "Close Properties (Esc · Ctrl+1)", got "${pt}"`);
+        assert(lt === 'Close Layers (Esc in the panel)', `Layers ✕ must say "Close Layers (Esc in the panel)", got "${lt}"`);
+        assert(pt === 'Close Properties (Esc in the panel · Ctrl+1)', `Properties ✕ must say "Close Properties (Esc in the panel · Ctrl+1)", got "${pt}"`);
         await selectLanguage(page, 'da');
         const ltDa = await closeBtn(layers).getAttribute('title');
         const ptDa = await closeBtn(props).getAttribute('title');
-        assert(ltDa === 'Luk Lag (Esc)' && ptDa === 'Luk Egenskaber (Esc · Ctrl+1)', `Danish ✕: "${ltDa}" / "${ptDa}"`);
+        assert(ltDa === 'Luk Lag (Esc i panelet)' && ptDa === 'Luk Egenskaber (Esc i panelet · Ctrl+1)', `Danish ✕: "${ltDa}" / "${ptDa}"`);
+        // User Test R1 bug 5: the Layers row buttons are Danish too.
+        const rowTitles = await layers.locator('button[title]').evaluateAll((els) => els.map((e) => e.getAttribute('title')));
+        for (const t of ['Skjul lag (tændt)', 'Frys lag', 'Lås lag']) assert(rowTitles.includes(t), `Danish Layers row must have "${t}": ${rowTitles.join(' | ')}`);
+        for (const t of ['Hide Layer (On)', 'Freeze Layer', 'Lock Layer']) assert(!rowTitles.includes(t), `Danish Layers row still says "${t}"`);
         await selectLanguage(page, 'en');
         await closeBtn(props).click();
         await waitRaf(page);
@@ -185,6 +203,11 @@ export default {
         await page.setViewportSize({ width: 1920, height: 1080 });
         await settle();
         assert((await props.count()) === 1, 'Properties opened at 1280 must still be open at 1920');
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await settle();
+        assert((await props.count()) === 1, 'Properties opened at 1280 must still be open back at 1280 (User Test R1 bug 3)');
+        await page.setViewportSize({ width: 1920, height: 1080 });
+        await settle();
         await closeBtn(props).click();
         await waitRaf(page);
         await page.setViewportSize({ width: 1280, height: 800 });
@@ -224,6 +247,31 @@ export default {
         assert((await layers.count()) === 1, 'Layers the user had open returns when QuickCalc closes');
         await shot('en-1280-layers-back-after-quickcalc');
         return 'Layers closed by the user stays closed after QuickCalc and at 1920, 1280 and 700 px; Layers that was open returns after QuickCalc';
+      });
+
+      await ctx.recordStep('Side panels', '1920: Properties + Layers + QuickCalc → 1280', 'The same layout as opening them at 1280', async () => {
+        await page.setViewportSize({ width: 1920, height: 1080 });
+        await settle();
+        await clickRibbonTab(page, 'View');
+        if (!(await layers.count())) await dockToggle('layers').click();
+        await layers.waitFor({ state: 'visible', timeout: 4000 });
+        if (!(await props.count())) await dockToggle('props').click();
+        await props.waitFor({ state: 'visible', timeout: 4000 });
+        await calcBtn.click();
+        await calcPanel.waitFor({ state: 'visible', timeout: 4000 });
+        assert((await layers.count()) === 1 && (await props.count()) === 1, 'At 1920 all three panels fit');
+        await page.setViewportSize({ width: 1280, height: 800 });
+        await settle();
+        await shot('en-1280-after-narrowing-three-panels');
+        assert((await calcPanel.count()) === 1, 'QuickCalc stays open');
+        assert((await layers.count()) === 0, 'At 1280 QuickCalc takes the right column (User Test R1 bug 4)');
+        assert((await props.count()) === 0, 'At 1280 Properties opened at 1920 goes to its edge tab (User Test R1 bug 4)');
+        const canvasW = await page.evaluate(() => document.querySelector('canvas')?.getBoundingClientRect().width ?? 0);
+        assert(canvasW >= 600, `The drawing must keep room at 1280 px, got ${canvasW}`);
+        await closeBtn(calcPanel).click();
+        await waitRaf(page);
+        assert((await layers.count()) === 1, 'Layers returns when QuickCalc closes');
+        return `At 1280 QuickCalc keeps the right column, Layers waits, Properties is its edge tab; drawing ${Math.round(canvasW)} px wide`;
       });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');

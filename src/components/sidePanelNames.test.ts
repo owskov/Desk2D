@@ -58,7 +58,33 @@ describe('every side panel ✕ says the same', () => {
       expect(title, lang).toContain('Esc');
       expect(title, lang).not.toContain('{v');
     }
-    expect(dockCloseTitle('QuickCalc', 'en')).toBe('Close QuickCalc (Esc)');
-    expect(dockCloseTitle('Egenskaber', 'da', 'Esc · Ctrl+1')).toBe('Luk Egenskaber (Esc · Ctrl+1)');
+    // User Test R1 bug 2: the ✕ says where Esc closes the panel (Esc in the drawing cancels the command).
+    expect(dockCloseTitle('QuickCalc', 'en')).toBe('Close QuickCalc (Esc in the panel)');
+    expect(dockCloseTitle('Egenskaber', 'da', 'Ctrl+1')).toBe('Luk Egenskaber (Esc i panelet · Ctrl+1)');
+    for (const lang of LANGS) expect(LOCALES[lang]['Esc in the panel'], lang).toMatch(/Esc|Échap/);
+  });
+});
+
+// User Test R1 bug 5 and suggestion 2: no English tooltips left in the Layers rows, one description for QuickCalc.
+describe('side panel texts are translated', () => {
+  const keys = ['Model objects on this layer · each insert counts once', 'Hide Layer (On)', 'Show Layer (Off)', 'Freeze Layer',
+    'Thaw Layer', 'Lock Layer', 'Unlock Layer', 'Plot style for layer {v0}', 'Open {v0} in a new tab',
+    'This link cannot be opened', 'Row {v0}, column {v1}', '(as chosen in CUTLIST)'];
+  it('has every Layers / Properties text in all 13 languages', () => {
+    for (const lang of LANGS) for (const k of keys) {
+      expect(LOCALES[lang][k], `${lang}: ${k}`).toBeTruthy();
+      if (lang !== 'en' && !/CUTLIST/.test(k)) expect(LOCALES[lang][k], `${lang}: ${k}`).not.toBe(k);
+    }
+    expect(layersSrc).not.toMatch(/title=\{layer\.(visible|frozen|locked) \? '/);
+    expect(trUi('Freeze Layer', 'da')).toBe('Frys lag');
+  });
+  it('describes QuickCalc by its name in the command list', () => {
+    const cal = COMMAND_CATALOG.find((c) => c.name === 'CAL')!;
+    expect(cal.description).toMatch(/^Open QuickCalc/);
+    expect(cal.category).toBe('inquiry');
+    for (const lang of LANGS) {
+      const d = LOCALES[lang][`cmdDesc::${cal.description}`];
+      expect(d, lang).toContain(LOCALES[lang]['QuickCalc']);
+    }
   });
 });

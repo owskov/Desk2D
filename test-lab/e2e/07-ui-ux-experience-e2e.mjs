@@ -736,6 +736,8 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(selectedAfterEsc === selectedBefore, `Escape in side-dock text input wiped canvas selection (${selectedBefore} -> ${selectedAfterEsc})`);
 
       // Non-text control focus (checkbox in LayerManager) MUST NOT block Ctrl+Z Undo!
+      // Clear the selection from the command line (Esc in the Layers panel now closes it, like its ✕ says).
+      await page.locator('[data-testid="cli-input"]').focus();
       await page.keyboard.press('Escape'); // clear selection cleanly
       const entsBeforeLine = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().entityCount);
       await submitCli(page, 'LINE');

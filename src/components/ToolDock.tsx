@@ -73,6 +73,8 @@ export const ToolDock: React.FC<ToolDockProps> = ({
     const preferred = el.querySelector<HTMLElement>('[data-autofocus="true"], input:not([type="hidden"]):not([disabled])');
     if (preferred) {
       preferred.focus({ preventScroll: true });
+      // A value kept from last time (QuickCalc remembers its entry) is selected, so typing replaces it.
+      if (preferred instanceof HTMLInputElement && preferred.value && /^(text|search|)$/.test(preferred.type)) preferred.select();
     } else {
       el.focus({ preventScroll: true });
     }
