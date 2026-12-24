@@ -241,11 +241,15 @@ describe('tekstfejl-samlekort (#327)', () => {
 
   it('(15) the REDO history line says what happened in the UI language', () => {
     expect(commandHistoryLine('REDO', 'en')).toBe('REDO');
+    // Director's decision (udvikling-opstart-01): the translated sentence from #284, without REDO or UNDO in front.
     for (const lang of OTHER_LANGS) {
-      expect(commandHistoryLine('REDO', lang), lang).toMatch(/^REDO: \S/);
-      expect(commandHistoryLine('REDO', lang), lang).not.toContain('Redid');
-      expect(commandHistoryLine('UNDO', lang), lang).toMatch(/^UNDO: \S/);
-      expect(commandHistoryLine('UNDO', lang), lang).not.toContain('Undid');
+      for (const [line, english] of [['REDO', 'Redid'], ['UNDO', 'Undid']] as const) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).toBe(trUi(line, lang, 'history'));
+        expect(shown, `${lang}: ${line}`).toMatch(/\S/);
+        expect(shown, `${lang}: ${line}`).not.toMatch(/^(UNDO|REDO)\b/);
+        expect(shown, `${lang}: ${line}`).not.toContain(english);
+      }
     }
   });
 
