@@ -54,6 +54,7 @@ import {
   CadUnit,
   cloneEntity,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   createId,
@@ -67,7 +68,7 @@ import {
   LayoutConfig,
   LinetypeName,
   PaperViewport,
-  repeatedAttributeKey,
+  attributeKey,
   TextStyle,
   translateEntity,
 } from '@core/index';
@@ -930,9 +931,9 @@ function convertDwgEntity(
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
           if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
-          // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
-          let key = tag;
-          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+          // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+          let key = attributeKey(tag, 1);
+          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
           if (key !== tag) (attrTags ??= {})[key] = tag;
           attrs[key] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
@@ -2331,9 +2332,11 @@ function convertDwgDatabase(
   const layerMap = new Map<string, Layer>();
   const layerHandleToName = new Map<string, string>();
   for (const l of doc.layers) layerMap.set(l.name.toUpperCase(), l);
+  const sourceLayers = new Set<string>();
   for (const entry of db.tables?.LAYER?.entries ?? []) {
     if (!entry.name) continue;
     const layerName = decodeDxfSymbolName(entry.name);
+    sourceLayers.add(layerName.toUpperCase());
     const lHandle = String((entry as any).handle ?? '').toUpperCase();
     if (lHandle) layerHandleToName.set(lHandle, layerName);
     const lt = mapLinetype(entry.lineType, true);
@@ -2747,6 +2750,7 @@ function convertDwgDatabase(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   restoreDesk2dDynamicInserts(doc);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);

@@ -42,6 +42,7 @@ import {
   CadEntity,
   CadUnit,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   entityBBox,
@@ -60,7 +61,7 @@ import {
   PAPER_SIZES_MM,
   PaperSizeName,
   PaperViewport,
-  repeatedAttributeKey,
+  attributeKey,
   TextStyle,
 } from '@core/index';
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
@@ -2680,9 +2681,9 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
             else if (p.code === 230) aFlipOcs = (parseFloat(p.value) || 1) < -0.5;
           }
           if (tag && tag !== '__proto__' && tag !== 'constructor' && tag !== 'prototype') {
-            // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
-            let key = tag;
-            for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+            // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+            let key = attributeKey(tag, 1);
+            for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
             if (key !== tag) attrTags[key] = tag;
             attrs[key] = val;
             const ov: NonNullable<typeof ent.attributeOverrides>[string] = {};
@@ -2804,7 +2805,6 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 /** Result of a DXF import, with statistics for the import log. */
 export interface DxfParseStats {
   doc: CadDocument;
-  sourceLayerCount: number;
   skippedCount: number;
   skippedTypes: string[];
   /** What reading replaced with something Desk2D has (linetypes, hatch patterns, solid fills, meshes). */
@@ -3947,9 +3947,9 @@ function* parseDxfCore(
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;
   }
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
   return {
     doc,
-    sourceLayerCount: sourceLayerNames.size,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,
