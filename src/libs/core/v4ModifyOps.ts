@@ -1353,7 +1353,8 @@ export function updateAssociativeArray(
   const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
   /** Copies (without the sources) for a source set — the same generators the Array dialog used. */
-  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta): CadEntity[] | null => {
+  // `legacy`: a path array as the releases before the closed-path fix placed it (only to recognise saved arrays).
+  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta, legacy = false): CadEntity[] | null => {
     if (m.kind === 'rect') {
       return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
     }
@@ -1364,8 +1365,8 @@ export function updateAssociativeArray(
       const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
       if (!pathEnt) return null;
       return m.pathMode === 'distance' && (m.pathSpacing ?? 0) > 0
-        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true)
-        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true);
+        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true, { legacy })
+        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true, { legacy });
     }
     return null;
   };
@@ -1487,8 +1488,8 @@ export function updateAssociativeArray(
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
   let movedCenter: Point2D | undefined;
   if (oldMeta.sourceIds || members.length > 1) {
-    const verify = (m: AssociativeArrayMeta): 'added' | 'erased' | 'changed' | null => {
-      const regenerated = generate(sources, m);
+    const verify = (m: AssociativeArrayMeta, legacy = false): 'added' | 'erased' | 'changed' | null => {
+      const regenerated = generate(sources, m, legacy);
       const expected = nSrc + (regenerated?.length ?? -1);
       if (!regenerated) return 'changed';
       resetRefs(regenerated);
@@ -1503,6 +1504,10 @@ export function updateAssociativeArray(
       return null;
     };
     let problem = verify(oldMeta);
+    // A path array saved before the closed-path fix: on a closed path it has one place on top of the original
+    // (and a vertex took the incoming direction). Opening the drawing keeps it as saved; when it is edited and it
+    // matches exactly what that release made, it is rebuilt below with the corrected places.
+    if (problem && oldMeta.kind === 'path' && verify(oldMeta, true) === null) problem = null;
     // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
     // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
     if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {
