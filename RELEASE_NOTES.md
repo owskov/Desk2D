@@ -4,6 +4,15 @@
 - **Channel** Public Beta (v1.0.0-beta.38)
 - **License** GNU General Public License v3.0 or later (`GPL-3.0-or-later`)
 
+## Important fixes: please check these files
+
+- **SAVEAS on the command line could save the wrong drawing (since 1.0.0-beta.14).** Typing `SAVEAS` or `SA` with more than one drawing open could save another open drawing under the new name, or save nothing. File › Save As… and Ctrl+Shift+S were not affected. If you used `SAVEAS` or `SA` with several drawings open, open the files you saved that way and check that they hold the right drawing.
+- **A dialog could work on another tab's drawing (earlier versions).** If a drawing was dropped on the window, opened from Explorer or finished loading while a dialog was open, the dialog then used that drawing: Package & Export wrote it under the first drawing's file name, and Rename Drawing renamed the other tab. If that happened to you, open the files you exported and check them.
+- **Block attribute text stayed behind (since v1.0.0).** Attribute text in blocks from DXF or DWG files, such as a room number or a title block field, stayed where it was when you moved, rotated, scaled, mirrored or copied the block, also in the saved file. A drawing already saved like this is not changed when you open it: open the original DXF or DWG again and make the change there, or insert the block again.
+- **Saving as DXF or DWG could drop block attribute text (earlier versions).** An attribute whose field is not in the block's definition, common in files from other CAD programs, was left out of the saved file without a word. If you saved such drawings as DXF or DWG, open the original file again and save it with this version.
+- **Hatch area could be wrong (since v1.0.0).** The area of a hatch with several pieces or with islands could be wrong or 0 in Properties, LIST, fields and data extraction. If you used such areas, for example in a table or a quote, measure them again.
+- **A hatch could lose its hole (since v1.0.0).** Moving, rotating or scaling a hatch together with only some of its boundaries, for example when a hole's boundary was on a locked layer, could fill the hole without a word. Check hatches with holes in drawings where boundaries are on locked, frozen or turned-off layers.
+
 ## Downloads
 
 - **Windows x64 Installer (NSIS `.exe`, Ed25519-signed updater):** `Desk2D-v1.0.0-beta.38-win-x64-setup.exe` (also available as `.msi`)
@@ -18,6 +27,8 @@
 - **Numbers at the cursor:** A number typed in the field at the cursor (Dynamic Input) now means what the command asks for, the same as on the command line. Before, `SCALE` 2 scaled by 0.02 instead of 2, `ROTATE` Copy turned to the pointer instead of the typed degrees, and `MLINE` and `SLOT` widths and `SPIRAL` turns were read as points.
 - **Saving as DWG:** A DWG you open is never overwritten. The first Ctrl+S saves a new file, says what it lacks, and the tab then shows that file. The first time a DWG save would turn content into loose lines, Desk2D asks once: save as DWG, or also save a lossless .f2d (recommended). DWG now keeps dimensions as real dimensions, the exact colors you choose and Default lineweights.
 - **2D Nesting export:** Exporting a nested drawing no longer makes a laser cut every part twice without warning. Export asks once: Sheets only (recommended) writes just the packed parts, Whole drawing writes everything as before. Fill Sheet places more parts, the same number whichever way the sheet size is typed, and the studio is in your language.
+- **Copy between drawings:** Copy and paste, and XATTACH, between drawings in different units (for example millimetres and inches) keep the real size. Before, the result was 25.4 times too large or too small.
+- **PNG previews:** The command-line `preview` command and the MCP drawing preview work again with Microsoft Edge 159 on Windows.
 - **DXF for other programs:** A saved DXF contains every dimension style, layer and block it refers to, under names other CAD programs accept, so they no longer reject the whole file.
 - **FILLET:** Radius 0 makes rounded corners sharp again, also on a polyline. A new radius replaces the old rounding in one undo step, a line and its fillet arc work as a corner, and the first picked line stays marked while you pick the second.
 - **Bolt Holes:** `BOLTHOLES` draws the pitch circle, radial centerlines and main centerlines as on a technical drawing, finds each flange in one selection, and counts only the bolt holes.
@@ -28,6 +39,13 @@
 - **Experimental AI Chat** is included in every installed desktop edition, including Microsoft Store. Enable Show Preview / Experimental Features in Settings and save to show the AI button. The browser and portable ZIP do not include local chat.
 
 Local AI is optional. Your selected provider can receive prompts, images and drawing data. Full Agent also uses the client's own permissions. Read the [setup and permissions guide](https://github.com/owskov/Desk2D/blob/v1.0.0-beta.38/docs/AI_AGENT_CONNECT.md).
+
+## Known issues
+
+Both were also in earlier versions.
+
+- **The "Architectural Floor Plan (mm)" template and the Studio_FloorPlan sample are drawn in centimetres but marked as millimetres.** All their dimensions are 10 times too small. This will be fixed in the next beta. Until then: scale the drawing by 10 before you use its dimensions.
+- **A block with two attributes of the same name keeps only the last one when you open the file.** The first value is not shown and is not saved again. Check such blocks in files from other CAD programs.
 
 ## Installation (Windows x64)
 - [Microsoft Store](https://apps.microsoft.com/detail/9PDX50LBDZB5) manages updates to the Store edition. The Store may still offer an earlier version during rollout.
