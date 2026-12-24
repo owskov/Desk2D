@@ -191,6 +191,19 @@ describe('the way on after a lowered DWG save', () => {
     expect(dwgLossQuestion(serializeDrawingDwg(dims).notices, 'en')).toBeNull();
   });
 
+  it('names viewports on the sheets that other programs will not show, in every language', () => {
+    const kept = '2 layout viewport(s) are kept for reopening in Desk2D but are not native DWG viewports yet — other CAD programs show those layouts without them.';
+    const q = dwgLossQuestion([kept], 'en')!;
+    expect(q.message).toBe('2 viewports on the sheets are kept only for Desk2D. Other CAD programs show those sheets without them.');
+    expect(dwgLossQuestion([kept.replace('2 layout', '1 layout') + '; 3 layout viewport(s) were too large to store and are not in the file.'], 'en')!.message)
+      .toBe('1 viewport on the sheets is kept only for Desk2D. Other CAD programs show the sheet without it. 3 viewports on the sheets are too large for the DWG file and are left out.');
+    expect(dwgLossQuestion([kept], 'da')!.message).toContain('2 visningsfelter på arkene gemmes kun til Desk2D.');
+    for (const lang of ['de', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh'] as const) {
+      expect(dwgLossQuestion([kept], lang)!.message).toContain('2');
+      expect(dwgLossQuestion([kept], lang)!.message).not.toMatch(/dwgAsk|viewport\(s\)/);
+    }
+  });
+
   it('says where a browser download went, and why', () => {
     expect(browserDownloadNote('Plate.dwg', 'en')).toBe('“Plate.dwg” is in your browser’s downloads folder. This browser cannot choose where to save a file.');
     expect(browserDownloadNote('Plate.dwg', 'da')).toContain('“Plate.dwg” ligger i browserens mappe til overførsler.');

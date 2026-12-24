@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { paperPoint } from './mview_position.mjs';
 
 // Saving as DWG never loses editable content without the user knowing. A Desk2D drawing with linear dimensions and
 // its own colors saves as DWG without loss, so Ctrl+S saves it directly. The first Ctrl+S that would turn content into
@@ -217,6 +218,40 @@ export default {
           return `Cancel saved nothing and asked again; Also save a .f2d downloaded ${names.join(' and ')}, the tab went on as Bracket.f2d without *, and the .f2d kept the arc length dimension`;
         });
 
+        await recordStep('Viewports on the sheets are named in the question and come back', 'Output > + Viewport ×2 > Ctrl+Shift+S > DWG > reopen', 'Synthetic sheet with 2 viewports', async () => {
+          await page.getByTestId('ribbon-new').click();
+          await h.drawLinearDimension();
+          // Two viewports on the A3 sheet, placed with the mouse (same paper mapping as Suite 08 mview_position).
+          for (const [x, y] of [[34, 221], [236, 221]]) {
+            await clickRibbonTab(page, 'Output');
+            await page.locator('.cad-ribbon-strip [data-ribbon-cmd="MVIEW"]').click();
+            await waitRaf(page);
+            const box = await page.getByTestId('cad-scene-canvas').boundingBox();
+            for (const [px, py] of [paperPoint(box, 1, x, y), paperPoint(box, 1, x + 84, y - 110)]) {
+              await page.mouse.click(Math.round(px), Math.round(py));
+              await waitRaf(page);
+            }
+          }
+          const viewports = async () => (await getActiveDoc(page)).layouts.reduce((n, l) => n + (l.viewports?.length ?? 0), 0);
+          assert(await viewports() === 2, `Two MVIEW placements must give 2 viewports, found ${await viewports()}`);
+          await page.getByTestId('cli-input').press('Control+Shift+s');
+          await page.getByTestId('save-as-filename-input').fill('Sheets');
+          await page.getByTestId('save-as-fmt-dwg').click();
+          const from = h.downloads.length;
+          await page.getByTestId('save-as-confirm-btn').click();
+          await h.question.waitFor({ timeout: 8000 });
+          const text = await h.question.innerText();
+          assert(/2 viewports on the sheets/.test(text) && /other CAD programs/i.test(text),
+            `The question must name the 2 sheet viewports that other programs will not show, got "${text.slice(0, 500)}"`);
+          await page.getByTestId('confirm-dialog-secondary').click();
+          const [saved] = await h.takeDownloads(from, 1);
+          assert(saved.name === 'Sheets.dwg', `Save As downloaded "${saved.name}"`);
+          await h.openFile(saved.file);
+          const after = await viewports();
+          assert(after === 2, `Reopened in Desk2D the DWG must give the 2 viewports back, found ${after}`);
+          return `The question named the 2 sheet viewports: "${text.split('\n').find((l) => /viewports/.test(l))?.slice(0, 200)}"; reopening ${saved.name} gave ${after} viewports back`;
+        });
+
         await recordStep('The command line never asks', 'SAVE', 'Lossy DWG tab', async () => {
           await h.openFile(bracketDwg);
           await h.drawArcLengthDimension();
@@ -290,19 +325,36 @@ export default {
           return `Ctrl+S opened the file picker for ${name} (${size} bytes), cleared the *, and the next Ctrl+S wrote the same file (${again} bytes); no download`;
         });
 
-        await recordStep('A lossy DWG save goes to a new file the user picks', 'Arc > Arc Len > Ctrl+S > Save as DWG', 'Browser with a file picker', async () => {
+        await recordStep('After the question, a lossy DWG save updates the drawing\'s own file', 'Arc > Arc Len > Ctrl+S > Save as DWG > Ctrl+S', 'Browser with a file picker', async () => {
+          // User Test r2 N1: the user agreed to what DWG loses, so the DWG they saved earlier is updated, not refused.
           await h.drawArcLengthDimension();
-          const calls = (await pickerCalls()).length;
+          const [name] = await pickerCalls();
+          const size = await pickedSize(name);
           const from = h.downloads.length;
           await h.ctrlS();
           await h.question.waitFor({ timeout: 6000 });
           await page.getByTestId('confirm-dialog-secondary').click();
-          await page.waitForFunction((n) => window.__pickerCalls.length === n + 1, calls, { timeout: 8000 });
+          await page.waitForFunction(async ([n, s]) => {
+            const root = await navigator.storage.getDirectory();
+            return (await (await root.getFileHandle(n)).getFile()).size !== s;
+          }, [name, size], { timeout: 8000 });
           await page.waitForTimeout(800);
-          assert(h.downloads.length === from, 'A lossy DWG save must use the file picker, not a download');
-          assert((await h.title()).includes('*'), 'A lossy DWG copy must keep the tab marked unsaved');
+          assert((await pickerCalls()).length === 1 && h.downloads.length === from, 'The DWG must replace its own file without a picker or a download');
+          const lossy = await pickedSize(name);
+          assert((await h.title()).includes('*'), 'A lossy DWG keeps the tab marked unsaved until it is saved as .f2d');
+          const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
+          assert(!/protected|new file name/i.test(notice), `The user's own file must not be refused, got "${notice.slice(0, 300)}"`);
+          // The question is not asked again, and the next Ctrl+S updates the same file again.
+          await h.drawLinearDimension(-60);
+          await h.ctrlS();
+          await page.waitForFunction(async ([n, s]) => {
+            const root = await navigator.storage.getDirectory();
+            return (await (await root.getFileHandle(n)).getFile()).size !== s;
+          }, [name, lossy], { timeout: 8000 });
+          assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'The question is asked only once per drawing');
+          assert((await pickerCalls()).length === 1 && h.downloads.length === from, 'The second lossy Ctrl+S must update the same file');
           assert(!picker.guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
-          return 'After the question, Save as DWG opened the file picker for a new copy; no download, and the tab kept its *';
+          return `After Save as DWG, ${name} was updated in place (${size} → ${lossy} → ${await pickedSize(name)} bytes) with no picker or download; the tab kept its *`;
         });
       } finally {
         await picker.context.close();

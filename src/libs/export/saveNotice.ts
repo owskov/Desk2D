@@ -323,16 +323,29 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
  * loose lines, parametric data, other Desk2D data). Null when nothing is lost but DWG's fixed color palette: then
  * nothing is asked.
  */
+/** Sheet (layout) viewports in a DWG save notice: kept only as Desk2D data, or left out because they were too large. */
+function viewportParts(note: string): { kept: number; dropped: number } | null {
+  const kept = Number(/(\d+) layout viewport\(s\) are kept for reopening in Desk2D/.exec(note)?.[1] ?? 0);
+  const dropped = Number(/(\d+) layout viewport\(s\) were too large to store/.exec(note)?.[1] ?? 0);
+  return kept || dropped ? { kept, dropped } : null;
+}
+
 export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
   title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
 } | null {
   const lowered = notices.map(loweredParts).find(Boolean) ?? null;
-  const other = notices.some(n => !isPalette(n) && !loweredParts(n));
-  if (!lowered && !other) return null;
+  const viewports = notices.map(viewportParts).find(Boolean) ?? null;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
+  if (!lowered && !viewports && !other) return null;
   const sentences: string[] = [];
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
+  }
+  // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
+  if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
+  if (viewports?.dropped) {
+    sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
   }
   if (other) sentences.push(say('dwgAsk.other', lang));
   return {
