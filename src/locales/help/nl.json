@@ -2147,9 +2147,9 @@
     },
     "engrave": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
-      "title": "DXF-onderdelen in batch graveren: namen inkorten, batchtekst & volledig scherm",
-      "summary": "Kort lange werkplaats-bestandsnamen in tot nette onderdeelcodes, voeg gezamenlijke batchtekst toe, klik om gravures binnen of buiten onderdelen te plaatsen en controleer op volledig scherm met ENGRAVETEXT.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "title": "Onderdeelnummers uit bestandsnamen in batch graveren op DXF-onderdelen",
+      "summary": "Verwijder order- en jaarvoorvoegsels uit DXF-bestandsnamen met trimregels, controleer de automatisch passend gemaakte enkellijnstekst met de voor/na-schuif op volledig scherm, pas de hoogte per onderdeel aan en exporteer elke DXF met een ENGRAVE-laag via ENGRAVETEXT.",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "graveren",
         "engravetext",
@@ -2265,8 +2265,8 @@
     "ailaser": {
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "Illustrator-bestanden (.ai) in 1 klik laserklaar maken",
-      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak laserklare CUT-, SCORE- en ENGRAVE-uitvoer in AILASER met herstel van openingen, sjabloonbruggen, boogpassing en 5.000% zoomvoorvertoning.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "summary": "Importeer Adobe Illustrator-bestanden (.ai) met AIIMPORT en maak lasergerede CUT-, SCORE- en ENGRAVE-uitvoer in AILASER: sluit microgaten, herstel overlappingen, voeg bruggen van 2 mm toe en vergelijk voor/na op volledig scherm.",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2353,7 +2353,7 @@
       "categoryLabel": "Bestanden, lay-outs & PDF-plot",
       "title": "DXF-bestanden opschonen voor lasersnijden (batch)",
       "summary": "Verwijder titelblokken, maatvoeringen, zetlijnen en niet-snijlagen over een hele batch DXF/DWG-tekeningen met vóór/na-controle via LASERCLEAN.",
-      "langNote": "Audio + ondertiteling in 9 talen",
+      "langNote": "Audio in 4 talen + ondertiteling in 19",
       "keywords": [
         "laser",
         "laserclean",

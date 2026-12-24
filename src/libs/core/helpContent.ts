@@ -67,6 +67,11 @@ export interface HelpVideoTutorial {
   langNote: string;
   keywords: readonly string[];
   relatedCommands: readonly string[];
+  /**
+   * The one command this film teaches (canonical name, e.g. 'LINE'). Academy Mode shows the film when the user
+   * starts that command. Only one-command guides set it; at most one film per command (helpVideoLinks.test.ts).
+   */
+  academyCommand?: string;
   /** Matching HelpArticle IDs that link directly to this tutorial. */
   articleIds: readonly string[];
   /** Highlight as recommended starting walkthrough. */
@@ -1268,10 +1273,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   /*#__PURE__*/ makeVideo({
     slug: 'engrave',
     category: 'files-plot',
-    title: 'Batch-Engrave DXF Parts: Trim Names, Batch Text & Fullscreen',
-    summary: 'Trim long shop-floor filenames into clean part codes, add shared batch text, click to place engraving inside or outside parts, and review in fullscreen zoom with ENGRAVETEXT.',
-    duration: '1:24',
-    langNote: 'Audio + subtitles in 9 languages',
+    title: 'Batch-Engrave Part Names from Filenames on DXF Parts',
+    summary: 'Strip job and year prefixes from DXF filenames with trim rules, check the auto-fitted single-line text in the fullscreen before/after slider, adjust the height per part, and export every DXF with an ENGRAVE layer using ENGRAVETEXT.',
+    duration: '0:46',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['engrave', 'engravetext', 'part name', 'filename', 'trim', 'batch', 'stroke font', 'laser', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ENGRAVETEXT'],
     articleIds: ['engrave-file-name'],
@@ -1341,9 +1346,9 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     slug: 'ailaser',
     category: 'files-plot',
     title: 'Fix Illustrator (.ai) Files for Laser Cutting in 1 Click',
-    summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER with gap repair, stencil bridges, arc fitting, and 5,000% zoom preview.',
-    duration: '1:24',
-    langNote: 'Audio + subtitles in 9 languages',
+    summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER: close micro-gaps, fix overlaps, add 2 mm stencil bridges and compare before/after in fullscreen.',
+    duration: '0:51',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['ai', 'illustrator', 'aiimport', 'ailaser', 'laser', 'stencil', 'bridge', 'cut', 'score', 'engrave', 'dxf', 'svg', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['AIIMPORT', 'AILASER'],
     articleIds: ['ai-to-laser-studio'],
@@ -1388,10 +1393,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   /*#__PURE__*/ makeVideo({
     slug: 'laserclean',
     category: 'files-plot',
-    title: 'Clean DXF Files for Laser Cutting (Batch)',
+    title: 'Batch-Clean Customer DXF Files for Laser Cutting',
     summary: 'Strip title blocks, dimensions, bend lines, and non-cut layers across a whole batch of DXF/DWG drawings with before/after review using LASERCLEAN.',
-    duration: '1:18',
-    langNote: 'Audio + subtitles in 9 languages',
+    duration: '0:48',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['laser', 'laserclean', 'cleanup', 'batch', 'title block', 'bend lines', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['LASERCLEAN'],
     articleIds: ['dxf-laser-cleanup'],

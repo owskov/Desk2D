@@ -2129,9 +2129,9 @@
     },
     "engrave": {
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
-      "title": "Gravar peças DXF em lote: aparar nomes, texto em lote e tela cheia",
-      "summary": "Encurte nomes longos de arquivos da oficina em códigos de peça limpos, adicione texto compartilhado em lote, clique para posicionar a gravação dentro ou fora das peças e revise em zoom de tela cheia com ENGRAVETEXT.",
-      "langNote": "Áudio + legendas em 9 idiomas",
+      "title": "Gravar em lote números de peça a partir do nome do arquivo em peças DXF",
+      "summary": "Remova prefixos de trabalho e ano dos nomes de arquivos DXF com regras de corte, confira o texto de traço único ajustado automaticamente no controle antes/depois em tela cheia, ajuste a altura por peça e exporte cada DXF com uma camada ENGRAVE usando ENGRAVETEXT.",
+      "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "gravar",
         "engrave",
@@ -2248,8 +2248,8 @@
     "ailaser": {
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
       "title": "Corrigir arquivos do Illustrator (.ai) para corte a laser em 1 clique",
-      "summary": "Importe arquivos do Adobe Illustrator (.ai) com AIIMPORT e prepare saídas CUT, SCORE e ENGRAVE prontas para laser em AILASER com reparo de lacunas, pontes de estêncil, ajuste de arcos e prévia com zoom de 5.000%.",
-      "langNote": "Áudio + legendas em 9 idiomas",
+      "summary": "Importe arquivos do Adobe Illustrator (.ai) com AIIMPORT e prepare saídas CUT, SCORE e ENGRAVE prontas para laser no AILASER: feche microfolgas, corrija sobreposições, adicione pontes de estêncil de 2 mm e compare antes/depois em tela cheia.",
+      "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2335,7 +2335,7 @@
       "categoryLabel": "Arquivos, layouts e plotagem PDF",
       "title": "Limpar arquivos DXF para corte a laser (em lote)",
       "summary": "Remova carimbos, cotas, linhas de dobra e camadas sem corte em um lote inteiro de desenhos DXF/DWG com revisão antes/depois usando LASERCLEAN.",
-      "langNote": "Áudio + legendas em 9 idiomas",
+      "langNote": "Áudio em 4 idiomas + legendas em 19",
       "keywords": [
         "laser",
         "laserclean",

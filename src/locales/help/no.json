@@ -2139,9 +2139,9 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouter og PDF-plott",
-      "title": "Batch-graver DXF-deler: trim navn, batchtekst og fullskjerm",
-      "summary": "Trim lange verkstedfilnavn til rene delkoder, legg til felles batchtekst, klikk for å plassere gravering inni eller utenfor deler og gå gjennom i fullskjermszoom med ENGRAVETEXT.",
-      "langNote": "Lyd + undertekster på 9 språk",
+      "title": "Batchgraver delenummer fra filnavnet på DXF-deler",
+      "summary": "Fjern jobb- og årsprefikser fra DXF-filnavn med trimmeregler, sjekk den automatisk tilpassede enkeltstrekteksten med før/etter-glideren i fullskjerm, juster høyden per del, og eksporter alle DXF-filer med et ENGRAVE-lag med ENGRAVETEXT.",
+      "langNote": "Lyd på 4 språk + undertekster på 19",
       "keywords": [
         "graver",
         "gravering",
@@ -2264,8 +2264,8 @@
     "ailaser": {
       "categoryLabel": "Filer, layouter og PDF-plott",
       "title": "Klargjør Illustrator-filer (.ai) for laserskjæring med 1 klikk",
-      "summary": "Importer Adobe Illustrator-filer (.ai) med AIIMPORT og klargjør laserklar CUT-, SCORE- og ENGRAVE-utdata i AILASER med åpningsreparasjon, sjablongbroer, buetilpasning og 5 000 % zoomforhåndsvisning.",
-      "langNote": "Lyd + undertekster på 9 språk",
+      "summary": "Importer Adobe Illustrator-filer (.ai) med AIIMPORT og klargjør laserklar CUT-, SCORE- og ENGRAVE-utdata i AILASER: lukk mikrogap, rett overlapp, legg til 2 mm stensilbroer og sammenlign før/etter i fullskjerm.",
+      "langNote": "Lyd på 4 språk + undertekster på 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2354,7 +2354,7 @@
       "categoryLabel": "Filer, layouter og PDF-plott",
       "title": "Rydd opp i DXF-filer for laserskjæring (batch)",
       "summary": "Fjern tittelblokker, målsettinger, knekklinjer og lag som ikke skal skjæres på tvers av en hel bunke DXF/DWG-tegninger med før/etter-gjennomgang ved hjelp av LASERCLEAN.",
-      "langNote": "Lyd + undertekster på 9 språk",
+      "langNote": "Lyd på 4 språk + undertekster på 19",
       "keywords": [
         "laser",
         "laseropprydding",

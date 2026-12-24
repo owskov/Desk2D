@@ -2078,9 +2078,9 @@
     },
     "engrave": {
       "categoryLabel": "Pliki, układy i drukowanie PDF",
-      "title": "Wsadowe grawerowanie części DXF: przycinanie nazw, tekst seryjny i pełny ekran",
-      "summary": "Skracaj długie nazwy plików produkcyjnych do czytelnych kodów części, dodawaj wspólny tekst seryjny, umieszczaj grawer wewnątrz lub na zewnątrz części i sprawdzaj podgląd na pełnym ekranie w ENGRAVETEXT.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "title": "Grawerowanie wsadowe numerów części z nazw plików na częściach DXF",
+      "summary": "Usuń prefiksy zlecenia i roku z nazw plików DXF regułami przycinania, sprawdź automatycznie dopasowany tekst jednokreskowy suwakiem przed/po na pełnym ekranie, dostosuj wysokość dla każdej części i wyeksportuj każdy DXF z warstwą ENGRAVE za pomocą ENGRAVETEXT.",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "graweruj",
         "engravetext",
@@ -2196,8 +2196,8 @@
     "ailaser": {
       "categoryLabel": "Pliki, układy i drukowanie PDF",
       "title": "Przygotuj pliki Illustrator (.ai) pod cięcie laserowe 1 kliknięciem",
-      "summary": "Importuj pliki Adobe Illustrator (.ai) przez AIIMPORT i przygotuj gotowe warstwy CUT, SCORE i ENGRAVE w AILASER z naprawą szczelin, mostkami szablonowymi, dopasowaniem łuków i podglądem 5000%.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "summary": "Importuj pliki Adobe Illustrator (.ai) poleceniem AIIMPORT i przygotuj gotowe do lasera wyjścia CUT, SCORE i ENGRAVE w AILASER: zamknij mikroszczeliny, popraw nakładania, dodaj mostki szablonowe 2 mm i porównaj przed/po na pełnym ekranie.",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2282,7 +2282,7 @@
       "categoryLabel": "Pliki, układy i drukowanie PDF",
       "title": "Wsadowe czyszczenie plików DXF pod cięcie laserowe",
       "summary": "Usuwaj tabelki rysunkowe, wymiary, linie gięcia i warstwy nieprzeznaczone do cięcia z całej partii plików DXF/DWG z podglądem przed/po w LASERCLEAN.",
-      "langNote": "Dźwięk + napisy w 9 językach",
+      "langNote": "Dźwięk w 4 językach + napisy w 19",
       "keywords": [
         "laser",
         "laserclean",

@@ -1,0 +1,212 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+/**
+ * Every film a user can click in Academy Mode and in F1 Help opens the right, public YouTube video.
+ *
+ * The app only knows desk2d.com/v/<slug>. This section clicks each poster and each "Watch on YouTube" button with
+ * the mouse, takes the address the app hands to the browser, and resolves it with the repository's own Cloudflare
+ * function (website/functions/v/[slug].js with its targets.js). Nothing is fetched from desk2d.com/v/ or YouTube: any
+ * request to either is blocked and fails the section. The video id must then be the one in youtube.json, public on
+ * the Desk2D channel in the saved list (website/content/youtube-verified.json, `check:videos -- --import`), as long
+ * as the duration on the card, and for Academy its YouTube title must name the command. A slug the function does
+ * not know falls back to the channel, whose home page plays another film: that is what a user saw under
+ * "How to Use LINE" while desk2d.com lagged the app.
+ */
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+const readJson = (rel) => JSON.parse(fs.readFileSync(path.join(REPO, rel), 'utf8'));
+
+/** Ribbon tab and button for each command film; the rest are started the way their users start them. */
+const RIBBON = {
+  LINE: ['Home', /^Line$/], RECTANG: ['Home', /^Rect$/], ELLIPSE: ['Home', /^Ellipse$/], HATCH: ['Home', /^Hatch$/],
+  MOVE: ['Home', /^Move$/], COPY: ['Home', /^Copy$/], MIRROR: ['Home', /^Mirror$/], SCALE: ['Home', /^Scale$/],
+  EXTEND: ['Home', /^Extend$/], OFFSET: ['Home', /^Offset$/], CHAMFER: ['Home', /^Chamfer$/], ARRAY: ['Home', /^Array$/],
+  TEXT: ['Home', /^Text$/], DIMLINEAR: ['Home', /^Dim$/], QSELECT: ['Home', /^QSelect$/],
+  REVCLOUD: ['Insert', /^RevCloud$/], SMARTDIM: ['Annotate', /^Smart Dimension$/], CENTERMARK: ['Annotate', /^CtrMark$/],
+};
+
+function secondsOf(duration) {
+  return String(duration).split(':').map(Number).reduce((total, p) => total * 60 + p, 0);
+}
+
+/** slug → academyCommand from the Help catalog source (the test lab runs plain Node, not TypeScript). */
+function academyCommands() {
+  const src = fs.readFileSync(path.join(REPO, 'src/libs/core/helpVideoCatalog.ts'), 'utf8');
+  const out = new Map();
+  for (const block of src.split('commandFilm({').slice(1)) {
+    const slug = /slug: '([a-z0-9-]+)'/.exec(block)?.[1];
+    const cmd = /academyCommand: '([A-Z0-9]+)'/.exec(block.split('}),')[0])?.[1];
+    if (slug && cmd) out.set(slug, cmd);
+  }
+  return out;
+}
+
+/** Slugs of the films helpVideoCatalog.ts only includes in builds with AI-agent (MCP) support. */
+function mcpOnlyFilms() {
+  const src = fs.readFileSync(path.join(REPO, 'src/libs/core/helpVideoCatalog.ts'), 'utf8');
+  const start = src.indexOf('__DESK2D_ENABLE_MCP__');
+  const gated = start >= 0 ? src.slice(start, src.indexOf(': [])', start)) : '';
+  return [...gated.matchAll(/slug: '([a-z0-9-]+)'/g)].map((m) => m[1]);
+}
+
+export default {
+  id: 'help_video_links',
+  title: 'Academy and F1 Help films open their own public YouTube video (poster and Watch clicks, /v/ redirect)',
+  commands: ['ACADEMY', 'HELP'],
+  async run(ctx) {
+    const { assert, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
+    const verifiedFile = path.join(REPO, 'website/content/youtube-verified.json');
+    assert(fs.existsSync(verifiedFile), 'website/content/youtube-verified.json is missing: run `npm --prefix website run check:videos -- --import <videos.list file>`');
+    const verified = readJson('website/content/youtube-verified.json').videos;
+    const youtube = readJson('website/content/youtube.json');
+    const channelId = /\/channel\/([A-Za-z0-9_-]{24})/.exec(youtube.channel.url)[1];
+    const bySlug = new Map(youtube.videos.filter((v) => v.status === 'live')
+      .map((v) => [String(v.slug || v.id).replace(/^minute-/, '').replace(/-3min$/, ''), v]));
+    const { onRequest } = await import(pathToFileURL(path.join(REPO, 'website/functions/v/[slug].js')).href);
+    const films = academyCommands();
+    assert(films.size >= 20, `Expected the one-command films in helpVideoCatalog.ts, found ${films.size}`);
+
+    /** The video a /v/ URL really leads to, checked against youtube.json and youtube-verified.json. */
+    const checkLanding = (slug, landed, { cmd, duration }) => {
+      const id = /^https:\/\/www\.youtube\.com\/watch\?v=([A-Za-z0-9_-]{11})$/.exec(landed)?.[1];
+      assert(id, `/v/${slug} landed on ${landed}, not on a video (the channel fallback shows another film)`);
+      const site = bySlug.get(slug);
+      assert(site && site.youtubeId === id, `/v/${slug} opened ${id}, youtube.json says ${site?.youtubeId}`);
+      const yt = verified[id];
+      assert(yt, `/v/${slug} → ${id} has not been checked on YouTube (youtube-verified.json)`);
+      assert(yt.public === true, `/v/${slug} → ${id} is private, unlisted or deleted on YouTube`);
+      assert(yt.channelId === channelId, `/v/${slug} → ${id} is on another channel`);
+      assert(Math.abs(yt.seconds - secondsOf(duration)) <= 1, `/v/${slug} → ${id} is ${yt.seconds} s, the card says ${duration}`);
+      if (cmd) assert(new RegExp(`\\b${cmd}\\b`).test(yt.title || ''), `/v/${slug} → "${yt.title}" is not the ${cmd} film`);
+      return id;
+    };
+
+    const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: true });
+    // No network for films: the address is resolved below with the repository's own function, never fetched.
+    const blocked = [];
+    await context.route(/^https:\/\/((www\.)?youtube\.com\/|desk2d\.com\/v\/)/, async (route) => {
+      blocked.push(route.request().url());
+      await route.abort();
+    });
+    /** Where /v/<slug> sends the browser, following the function's own redirects (none today) up to YouTube. */
+    const resolve = async (url) => {
+      let at = url;
+      for (let hop = 0; hop < 5 && /^https:\/\/desk2d\.com\/v\//.test(at); hop++) {
+        const u = new URL(at);
+        const res = await onRequest({ request: new Request(u.href), params: { slug: u.pathname.split('/')[2] || '' } });
+        assert(res.status === 301 || res.status === 302, `${at} answered ${res.status}, not a redirect`);
+        at = new URL(res.headers.get('location'), u).href;
+      }
+      return at;
+    };
+    /**
+     * Clicks `target` with the mouse and returns the address the app hands to the browser (window.open for the
+     * Academy poster, the link of a Watch button) and the YouTube URL it resolves to.
+     */
+    const followClick = async (target) => {
+      await page.evaluate(() => {
+        window.__filmOpened = [];
+        window.open = (url) => { window.__filmOpened.push(String(url)); return null; };
+        if (!window.__filmLinkTrap) {
+          window.__filmLinkTrap = true;
+          document.addEventListener('click', (ev) => {
+            const a = ev.target instanceof Element ? ev.target.closest('a[target="_blank"]') : null;
+            if (a) { ev.preventDefault(); window.__filmOpened.push(a.href); }
+          }, true);
+        }
+      });
+      await target.click();
+      await page.waitForFunction(() => window.__filmOpened.length === 1, null, { timeout: 3000 });
+      const asked = await page.evaluate(() => window.__filmOpened[0]);
+      return { asked, landed: await resolve(asked) };
+    };
+
+    try {
+      await ctx.startBlankViaRibbon(page);
+      await ctx.recordStep('Film links', 'Settings > Preview > Academy Mode', 'Turn Academy on', async () => {
+        await page.locator('[data-testid="ribbon-settings"]').click();
+        const toggle = page.locator('[data-testid="settings-academy-mode-toggle"]');
+        await toggle.waitFor({ state: 'visible', timeout: 4000 });
+        if (!(await toggle.isChecked())) await toggle.check();
+        await page.locator('.modal-footer .btn-primary').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'Academy Mode on';
+      });
+
+      await ctx.recordStep('Film links', 'Ribbon > command > Academy poster', `All ${films.size} command films`, async () => {
+        const panel = page.locator('[data-testid="academy-panel"]');
+        const checked = [];
+        for (const [slug, cmd] of films) {
+          const via = RIBBON[cmd];
+          if (via) {
+            await clickRibbonTab(page, via[0]);
+            await clickRibbonTool(page, via[1]);
+          } else {
+            await ctx.submitCli(page, cmd); // OSNAP, DWGOUT, DXFOUT: typed, as their users do
+          }
+          await waitRaf(page);
+          await panel.waitFor({ state: 'visible', timeout: 4000 });
+          const shown = await panel.getAttribute('data-academy-slug');
+          assert(shown === slug, `${cmd} (${via ? `Ribbon ${via[0]} › ${via[1].source}` : 'typed'}) showed "${shown}", expected ${slug}`);
+          const title = await page.getByTestId('academy-film-title').innerText();
+          assert(title.toUpperCase().includes(cmd) || (cmd === 'SMARTDIM' && /Smart Dimension/i.test(title)) || (cmd === 'OSNAP' && /Object Snap/i.test(title)),
+            `${cmd}: panel title "${title}" does not name the command`);
+          const { asked, landed } = await followClick(page.getByTestId('academy-play'));
+          assert(asked === `https://desk2d.com/v/${slug}`, `${cmd}: the poster opened ${asked}, expected https://desk2d.com/v/${slug}`);
+          const id = checkLanding(slug, landed, { cmd, duration: bySlug.get(slug).duration });
+          checked.push(`${cmd}→${id}`);
+          await page.keyboard.press('Escape');
+          await page.keyboard.press('Escape');
+          await waitRaf(page);
+          // Close any dialog the command opened (QSELECT, export) before the next one.
+          const close = page.locator('.modal-header button[aria-label]').first();
+          if (await close.isVisible().catch(() => false)) await close.click();
+        }
+        return checked.join(', ');
+      });
+
+      await ctx.recordStep('Film links', 'Ribbon > Help > Videos > Watch on YouTube', 'Every F1 Help film', async () => {
+        await page.locator('[data-testid="ribbon-help"]').click();
+        await page.locator('.help-tabs button').filter({ hasText: 'Videos (' }).click();
+        const cards = page.locator('.help-video-card');
+        await cards.first().waitFor({ state: 'visible', timeout: 4000 });
+        const count = await cards.count();
+        const listed = new Set((await page.locator('.help-video-watch-btn').evaluateAll((els) => els.map((a) => a.getAttribute('href'))))
+          .map((href) => String(href).split('/').pop()));
+        // Builds without AI-agent (MCP) support drop the AI films, all of them together (helpVideoCatalog.ts).
+        const mcpOnly = mcpOnlyFilms();
+        const dropped = mcpOnly.every((slug) => !listed.has(slug)) ? new Set(mcpOnly) : new Set();
+        const missing = [...bySlug.keys()].filter((slug) => !listed.has(slug) && !dropped.has(slug));
+        assert(count === bySlug.size - dropped.size && missing.length === 0,
+          `F1 Help (Preview on) lists ${count} films, youtube.json has ${bySlug.size} live${dropped.size ? ` (${dropped.size} AI films dropped without MCP)` : ''}; not listed: ${missing.join(', ')}`);
+        const bad = [];
+        for (let i = 0; i < count; i++) {
+          const card = cards.nth(i);
+          const watch = card.locator('.help-video-watch-btn');
+          const href = await watch.getAttribute('href');
+          const slug = /^https:\/\/desk2d\.com\/v\/([a-z0-9-]+)$/.exec(href || '')?.[1];
+          assert(slug, `Card ${i + 1} links to ${href}`);
+          await watch.scrollIntoViewIfNeeded();
+          const { landed } = await followClick(watch);
+          const duration = await card.locator('.help-video-duration').innerText();
+          try {
+            checkLanding(slug, landed, { duration });
+          } catch (err) {
+            bad.push(err.message);
+          }
+        }
+        assert(bad.length === 0, `${bad.length} F1 Help film(s) open the wrong video:\n  ${bad.join('\n  ')}`);
+        await page.keyboard.press('Escape');
+        return `${count} Watch buttons clicked; each lands on its own public video with the card's length`;
+      });
+
+      assert(blocked.length === 0, `The app fetched film pages itself: ${blocked.slice(0, 3).join(', ')}`);
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+    } finally {
+      await context.close();
+    }
+    return { ok: true };
+  },
+};

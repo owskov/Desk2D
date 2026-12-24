@@ -2058,9 +2058,9 @@
     },
     "engrave": {
       "categoryLabel": "文件、布局与 PDF 打印",
-      "title": "批量雕刻 DXF 零件：精简名称、批量文字和全屏",
-      "summary": "将车间冗长的文件名精简为整洁的零件代码，添加共享的批量文字，单击将雕刻文字放置在零件内部或外部，并使用 ENGRAVETEXT 在全屏缩放中检查。",
-      "langNote": "9 种语言的音频 + 字幕",
+      "title": "按文件名为 DXF 零件批量雕刻零件编号",
+      "summary": "用裁剪规则去掉 DXF 文件名中的任务和年份前缀，在全屏前后对比滑块中检查自动适配的单线文字，按零件调整字高，并用 ENGRAVETEXT 将每个 DXF 连同 ENGRAVE 图层导出。",
+      "langNote": "4 种语言音频 + 19 种语言字幕",
       "keywords": [
         "雕刻",
         "engravetext",
@@ -2174,8 +2174,8 @@
     "ailaser": {
       "categoryLabel": "文件、布局与 PDF 打印",
       "title": "一键修复用于激光切割的 Illustrator (.ai) 文件",
-      "summary": "使用 AIIMPORT 导入 Adobe Illustrator (.ai) 文件，并在 AILASER 中准备可直接激光加工的 CUT、SCORE 和 ENGRAVE 输出，支持间隙修复、镂空连接桥、圆弧拟合以及 5,000% 缩放预览。",
-      "langNote": "9 种语言的音频 + 字幕",
+      "summary": "用 AIIMPORT 导入 Adobe Illustrator (.ai) 文件，并在 AILASER 中准备可直接激光加工的 CUT、SCORE 和 ENGRAVE 输出：闭合微小缺口、修复重叠、添加 2 mm 镂空桥，并在全屏中对比前后效果。",
+      "langNote": "4 种语言音频 + 19 种语言字幕",
       "keywords": [
         "ai",
         "illustrator",
@@ -2258,7 +2258,7 @@
       "categoryLabel": "文件、布局与 PDF 打印",
       "title": "批量清理用于激光切割的 DXF 文件",
       "summary": "使用 LASERCLEAN 批量删除整批 DXF/DWG 图纸中的标题栏、标注、折弯线和非切割图层，并提供处理前后对比审阅。",
-      "langNote": "9 种语言的音频 + 字幕",
+      "langNote": "4 种语言音频 + 19 种语言字幕",
       "keywords": [
         "激光",
         "laserclean",
