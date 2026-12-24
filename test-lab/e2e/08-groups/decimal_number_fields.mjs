@@ -120,17 +120,26 @@ export default {
       }
 
       for (const lang of ['en', 'da']) {
-        await recordStep('Save and reopen', `Radius 12,5 in ${lang}`, 'Ctrl+S download + File > Open', async () => {
+        await recordStep('Save and reopen', `Radius 12,5 in ${lang}`, 'Save As download + File > Open', async () => {
           await leaveField();
           await selectLanguage(page, lang);
-          const current = await radius();
-          await enter(await radiusField(current), '12,5', 'type');
+          // Start from 20, so the typed 12,5 is always a real change (the reopened drawing already holds 12.5).
+          await enter(await radiusField(await radius()), '20', 'type');
+          assert(near(await radius(), 20), `${lang}: typing 20 gave radius ${await radius()}`);
+          await enter(await radiusField(20), '12,5', 'type');
           note(lang, 'radius before save', await radius());
           await leaveField();
+          // The download-only browser case, as in drawing_saves: Save As > name > Desk2D drawing > Save.
           await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }));
-          const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByTestId('cli-input').press('Control+s')]);
-          const file = path.join(tmp, `${lang}-${download.suggestedFilename()}`);
+          await page.getByTestId('cli-input').press('Control+Shift+s');
+          await page.getByTestId('save-as-filename-input').fill(`Decimal-${lang}`);
+          await page.getByTestId('save-as-fmt-f2d').click();
+          const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.getByTestId('save-as-confirm-btn').click()]);
+          assert(download.suggestedFilename() === `Decimal-${lang}.f2d`, `Saved as ${download.suggestedFilename()}`);
+          const file = path.join(tmp, download.suggestedFilename());
           await download.saveAs(file);
+          const arrived = page.getByTestId('confirm-dialog-confirm');
+          if (await arrived.waitFor({ timeout: 4000 }).then(() => true, () => false)) await arrived.click();
           const tabs = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).tabCount;
           await page.setInputFiles('[data-testid="file-open-input"]', file);
           await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().tabCount > n, tabs, { timeout: 10000 }).catch(() => {});
