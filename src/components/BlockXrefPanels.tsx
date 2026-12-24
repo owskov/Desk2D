@@ -135,7 +135,21 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
   const copyCount = sharedRows?.[0]?.values.length ?? 1;
 
   return (
-    <div className="attr-values-editor" data-testid="attr-values-editor">
+    <div
+      className="attr-values-editor"
+      data-testid="attr-values-editor"
+      onBlur={(e) => {
+        if (cancelBlurRef.current) {
+          cancelBlurRef.current = false;
+          return;
+        }
+        // Moving between fields (or Tab to Save/Cancel) keeps the drafts → one undo step for the whole edit. Leaving the
+        // editor saves them, also from its Save or Cancel button, so a click on the drawing never drops them.
+        const next = e.relatedTarget as Node | null;
+        if (next && e.currentTarget.contains(next)) return;
+        if (commitOnBlur) commit();
+      }}
+    >
       {rows.map((r, idx) => (
         <React.Fragment key={r.tag}>
         <div className="prop-row">
@@ -163,16 +177,6 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
             onChange={(e) => {
               const v = e.target.value;
               setDrafts((prev) => ({ ...prev, [r.tag]: v }));
-            }}
-            onBlur={(e) => {
-              if (cancelBlurRef.current) {
-                cancelBlurRef.current = false;
-                return;
-              }
-              // Moving between fields (or Tab to Save/Cancel) keeps the drafts → one undo step for the whole edit.
-              const next = e.relatedTarget as Node | null;
-              if (next && e.currentTarget.closest('.attr-values-editor')?.contains(next)) return;
-              if (commitOnBlur) commit();
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
