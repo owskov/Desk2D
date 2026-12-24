@@ -290,6 +290,7 @@ import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
 import { releasedWireConnections } from './libs/core/wireNetExchange';
+import { arrayEditLogs } from '@core/arrayEditLog';
 import { parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import {
   DxfImportCancelledError,
@@ -11640,7 +11641,7 @@ export const App: React.FC = () => {
                 return;
               }
               commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true, { undoLabel: `Edit Array (${check.itemCount} items)` });
-              appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`, ...(check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : [])]);
+              appendLogs(arrayEditLogs(check));
             }}
             onClose={closeToolPanel}
             onCommitDoc={(patch, pushUndo = true, opts) => commitDocChange(patch, pushUndo, opts)}
@@ -12236,7 +12237,7 @@ export const App: React.FC = () => {
             return;
           }
           commitDocChange((d) => updateAssociativeArray(d, arrayId, patch).doc, true);
-          appendLogs([`ARRAYEDIT: Updated the array (${check.itemCount} items).`, ...(check.warning ? [`ARRAYEDIT: Note — ${check.warning}`] : [])]);
+          appendLogs(arrayEditLogs(check));
         }}
         onApplyPathArray={(pathEntityId, mode, value, align) => {
           const pathEnt = doc.entities.find((e) => e.id === pathEntityId);

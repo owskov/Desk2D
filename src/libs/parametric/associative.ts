@@ -1,5 +1,6 @@
 import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
+import { LOST_DIMENSION_VALUE, withLostDimensionValue } from '../core/dimensionLostValue';
 import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
 import { add, angleBetweenPoints, arcEndpoints, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
@@ -12,7 +13,9 @@ type Anchor = { ref: Ref; point: Point2D };
 const isSegmentArcRef = (ref: Ref | undefined): boolean => ref?.vertexIndex !== undefined &&
   (ref.pointRole === 'center' || ref.pointRole === 'rim' || ref.pointRole === 'start' || ref.pointRole === 'end');
 
-const ARC_LOST_TEXT: Partial<Record<DimensionEntity['dimType'], string>> = { radius: 'R?', diameter: 'Ø?', arcLength: '⌒?' };
+const ARC_LOST_TEXT: Partial<Record<DimensionEntity['dimType'], string>> = {
+  radius: LOST_DIMENSION_VALUE.radius, diameter: LOST_DIMENSION_VALUE.diameter, arcLength: LOST_DIMENSION_VALUE.arcLength,
+};
 
 /**
  * The polyline arc a dimension measured is gone (made sharp or straight): the dimension stays where it was, no longer
@@ -21,10 +24,7 @@ const ARC_LOST_TEXT: Partial<Record<DimensionEntity['dimType'], string>> = { rad
  */
 function withoutArc(dim: DimensionEntity): DimensionEntity {
   const { assocRef1: _r1, assocRef2: _r2, assocRef3: _r3, ...rest } = dim;
-  const lost = ARC_LOST_TEXT[dim.dimType];
-  const own = dim.textOverride?.trim();
-  if (!lost || (own && own !== '<>' && !own.includes('<>'))) return rest as DimensionEntity;
-  return { ...rest, textOverride: own && own !== '<>' ? own.replace(/<>/g, lost) : lost } as DimensionEntity;
+  return withLostDimensionValue(rest as DimensionEntity, ARC_LOST_TEXT[dim.dimType]);
 }
 
 function* anchors(entity: CadEntity): Generator<Anchor> {
