@@ -34,13 +34,20 @@ export default {
         assert(dims.length === 1, `Expected one dimension after three clicks, found ${dims.length}`);
         return dims[0];
       };
-      const saveWith = async (trigger) => {
+      // A browser download is no proof that the file reached the disk, so after a lossless save (.f2d) the app asks
+      // "Download verified" and only then binds the tab to the file. It asks once it has fingerprinted the bytes,
+      // which on a busy PC comes well after the download event. Wait for that question, as the user sees it, instead
+      // of looking once: a missed question leaves the tab unbound, and reopening the file then adds a new tab
+      // instead of offering "Open a copy". A lossy save (DWG) asks nothing: the tab keeps its *.
+      const saveWith = async (trigger, { verify }) => {
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), trigger()]);
         const name = download.suggestedFilename();
         const file = path.join(tmp, name);
         await download.saveAs(file);
-        const verified = page.getByTestId('file-notice-download-verified');
-        if (await verified.isVisible().catch(() => false)) await verified.click();
+        if (verify) {
+          await page.getByTestId('file-notice-download-verified').click({ timeout: 15000 });
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().dirty === false, null, { timeout: 15000 });
+        }
         return { name, file };
       };
       const ctrlS = () => page.getByTestId('cli-input').press('Control+s');
@@ -49,7 +56,7 @@ export default {
         await page.getByTestId('ribbon-new').click();
         assert(/^Drawing\d+\.f2d/.test(await activeTitle()), `New tab should be .f2d, got "${await activeTitle()}"`);
         const dim = await drawDimensionWithMouse();
-        const saved = await saveWith(ctrlS);
+        const saved = await saveWith(ctrlS, { verify: true });
         assert(/^Drawing\d+\.f2d$/.test(saved.name), `Ctrl+S on a new drawing downloaded "${saved.name}" instead of an .f2d file`);
         assert(!/loose lines/i.test(await page.getByTestId('file-notice').innerText().catch(() => '')), 'An .f2d save must not show the DWG loss notice');
 
@@ -102,7 +109,7 @@ export default {
         // DWG turns the dimension into loose lines, so the dialog must not promise to switch this tab to the DWG.
         const rename = await page.locator('.check-row', { hasText: 'Bracket.dwg' }).innerText();
         assert(/if nothing is lost/i.test(rename), `The rename option must say it only applies without loss, got "${rename}"`);
-        const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click());
+        const saved = await saveWith(() => page.getByTestId('save-as-confirm-btn').click(), { verify: false });
         assert(saved.name === 'Bracket.dwg', `Save As DWG downloaded "${saved.name}"`);
         assert((await activeTitle()).startsWith(tabBefore), `The lossless tab must stay "${tabBefore}", got "${await activeTitle()}"`);
         const notice = await page.getByTestId('file-notice').innerText();
@@ -115,7 +122,7 @@ export default {
         await page.setInputFiles('[data-testid="file-open-input"]', dwgFile);
         await page.locator('.doc-tab.active[title^="Bracket.dwg"]').waitFor({ timeout: 15000 });
         await drawDimensionWithMouse();
-        const saved = await saveWith(ctrlS);
+        const saved = await saveWith(ctrlS, { verify: false });
         assert(saved.name === 'Bracket.dwg', `Ctrl+S on an opened DWG downloaded "${saved.name}"`);
         const notice = await page.getByTestId('file-notice').innerText().catch(() => '');
         assert(/loose lines/i.test(notice) && /dimension/i.test(notice), `Expected the DWG loose-lines notice, got "${notice.slice(0, 200)}"`);
