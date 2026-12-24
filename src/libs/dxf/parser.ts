@@ -1,6 +1,7 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/paperSheet';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -42,6 +43,7 @@ import {
   CadEntity,
   CadUnit,
   createBlankDocument,
+  withoutUnusedStarterLayers,
   createDefaultDimStyle,
   createDefaultSettings,
   entityBBox,
@@ -2847,7 +2849,6 @@ function unitFromInsunitsCode(uCode: number): CadUnit | null {
 /** Result of a DXF import, with statistics for the import log. */
 export interface DxfParseStats {
   doc: CadDocument;
-  sourceLayerCount: number;
   skippedCount: number;
   skippedTypes: string[];
   /** What reading replaced with something Desk2D has (linetypes, hatch patterns, solid fills, meshes). */
@@ -3767,6 +3768,7 @@ function* parseDxfCore(
       monochrome: false,
       showTitleBlock: true,
       title: doc.name,
+      autoTitle: doc.name,
       // No demo title-block text on imported sheets (the user fills in their own).
       author: '',
       drawingNumber: '',
@@ -3963,6 +3965,8 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
+  restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
@@ -3992,9 +3996,9 @@ function* parseDxfCore(
   if (Object.keys(headerCustomProperties).length > 0) {
     doc.customProperties = headerCustomProperties;
   }
+  doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
   return {
     doc,
-    sourceLayerCount: sourceLayerNames.size,
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

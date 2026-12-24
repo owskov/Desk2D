@@ -84,6 +84,7 @@ import {
   updateAssociativeArray,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
+import { isUserSheetTitle } from '@core/titleBlockFile';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
@@ -239,8 +240,6 @@ interface DialogsProps {
   onStartCommandState?: (state: ActiveCommandState) => void;
   /** Write a WBLOCK file (block / selection / drawing) from the WBLOCK dialog. */
   onWBlockExport?: (req: WBlockRequest) => void;
-  /** Restore hidden objects in Model Space (used when user chooses "Show All & Export" in Package & Export). */
-  onRestoreHidden?: () => void;
   /** Currently active in-canvas BEDIT block name (used to prevent self-referencing block inserts) */
   activeBeditBlock?: string | null;
   startup?: StartupPreferences;
@@ -872,7 +871,6 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onDownloadBlob={props.onDownloadBlob}
             onLog={props.onLog}
             onConfirmArrayCopy={props.onConfirmArrayCopy}
-            onRestoreHidden={props.onRestoreHidden}
           />
         )}
         {V3_DIALOG_SET.has(dialog) && (
@@ -957,6 +955,8 @@ const PlotModal: React.FC<{
     ...clearDemoTitleFields(initial),
     name: autoLayoutNameForPaper(initial.name, initial.paperSize),
     title: resolveSheetTitle(initial, doc.name),
+    // The title filled in here is not the user's until they change it (no title block in a DWG/DXF for it).
+    autoTitle: isUserSheetTitle(initial, doc.name) ? initial.autoTitle : resolveSheetTitle(initial, doc.name),
     includeLayers: initial.includeLayers ?? false,
     pdfA: initial.pdfA ?? false,
     tiledPrint: initialTiled ? true : Boolean(initial.tiledPrint),
