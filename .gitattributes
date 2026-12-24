@@ -4,3 +4,4 @@ test-lab/corpus/public/** -text
 # Keep POSIX shell launcher & Git hooks LF-only so macOS/Linux /bin/sh never fails on CRLF
 desktop/launch-desk2d.sh text eol=lf
 .githooks/* text eol=lf
+.github/scripts/*.sh text eol=lf

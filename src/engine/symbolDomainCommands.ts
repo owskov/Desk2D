@@ -52,6 +52,7 @@ import {
   wireReportToTableEntity,
 } from '@niche/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
+import { historyCount, historyJoin, historyLine, historyLineCount, historyPart, type HistoryText } from '@core/historyMessage';
 
 export const SYMBOL_DOMAIN_COMMANDS = new Set(['WALLOPENING', 'ROOMTAG', 'WIRECONNECT', 'AUTOWIRENUM', 'WIREREPORT']);
 
@@ -227,7 +228,7 @@ function runWallCut(
   if (wall.type === 'mline') {
     // the leg the user clicked (wall-first or WALL step), else the leg nearest the door
     const check = insertSmartWallOpening(doc, wallId, insId, undefined, pickPt);
-    if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not align the door/window to that wall.'}`] };
+    if (!check.aligned) return { nextState: wallOpeningState(count), logs: [historyLine('WALLOPENING: {reason}', { reason: historyPart(check.reason ?? 'Could not align the door/window to that wall.') })] };
     return {
       nextState: wallOpeningState(count + 1),
       docPatch: (d) => insertSmartWallOpening(d, wallId, insId, undefined, pickPt).doc,
@@ -245,7 +246,7 @@ function runWallCut(
         mode: 'WALL',
         entityIds: [insId],
       }),
-      logs: [`WALLOPENING: ${check.reason}`],
+      logs: [historyLine('WALLOPENING: {reason}', { reason: historyPart(check.reason ?? '') })],
     };
   }
   if (check.ambiguous) {
@@ -256,10 +257,10 @@ function runWallCut(
         entityIds: [insId, wallId],
         points: pickPt ? [pickPt] : [],
       }),
-      logs: [`WALLOPENING: ${check.reason}`],
+      logs: [historyLine('WALLOPENING: {reason}', { reason: historyPart(check.reason ?? '') })],
     };
   }
-  if (!check.aligned) return { nextState: wallOpeningState(count), logs: [`WALLOPENING: ${check.reason ?? 'Could not cut that LINE/PLINE wall.'}`] };
+  if (!check.aligned) return { nextState: wallOpeningState(count), logs: [historyLine('WALLOPENING: {reason}', { reason: historyPart(check.reason ?? 'Could not cut that LINE/PLINE wall.') })] };
   return {
     nextState: wallOpeningState(count + 1),
     docPatch: (d) => cutOpeningInLineWall(d, wallId, insId, pickPt, partnerPick, autoFace).doc,
@@ -268,7 +269,9 @@ function runWallCut(
     logs: [
       check.partnerFound
         ? check.cavityCutCount && check.cavityCutCount > 0
-          ? `WALLOPENING: Opening cut in the LINE/PLINE wall (both faces, ${plural(check.cavityCutCount, 'inner wall line', 'inner wall lines')} + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.`
+          ? historyLineCount(check.cavityCutCount,
+            'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces, 1 inner wall line + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.',
+            'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces, {count} inner wall lines + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.')
           : 'WALLOPENING: Opening cut in the LINE/PLINE wall (both faces + jambs). Note: unlike MLINE walls this cut is fixed — it does not follow the door if you move it.'
         : 'WALLOPENING: Only one wall line found — cut that line. Tip: draw walls with MLINE for openings that follow the door.',
     ],
@@ -337,15 +340,18 @@ function roomTagState(name: string, count: number, mode: 'PICK' | 'NAME' | 'WIDT
   };
 }
 
-/** A tag/wire layer that is off or frozen: the result would be invisible — say so (AGENTS.md §7.3). */
 /** Most selected symbols the Enter suggestion compares pairwise (n² pin pairs). */
 const WIRE_PAIR_SCAN_LIMIT = 40;
 
-function hiddenLayerNote(doc: CadDocument, layerName: string): string {
+/** A tag/wire layer that is off or frozen: the result would be invisible — say so (AGENTS.md §7.3). Room Tag says it
+ *  in its own sentences (roomTagSentence); the other lines keep the note as a history part (oversaet-rest-kommandoer-01). */
+function hiddenLayerNote(doc: CadDocument, layerName: string): HistoryText | string {
   const l = doc.layers.find((x) => x.name.toLowerCase() === layerName.toLowerCase());
   if (!l || (l.visible && !l.frozen)) return '';
   if (layerName === ROOM_TAG_LAYER) return ' ' + roomTagSentence(l.frozen ? 'layerFrozen' : 'layerOff', { layer: l.name });
-  return ` Note: layer ${l.name} is ${l.frozen ? 'frozen' : 'off'} — turn it on (Layers) to see the result.`;
+  return l.frozen
+    ? historyPart(' Note: layer {name} is frozen — turn it on (Layers) to see the result.', { name: l.name })
+    : historyPart(' Note: layer {name} is off — turn it on (Layers) to see the result.', { name: l.name });
 }
 
 /** Tag each selected closed outline with `name` + its area (one undo step), then keep tagging by click. */
@@ -589,9 +595,9 @@ export function startSymbolDomainCommand(
         const designators = resolveComponentDesignators(doc);
         const auto = `${componentLabel(doc, pair.from.insertId, designators)}:${pair.from.pinId} → ${componentLabel(doc, pair.to.insertId, designators)}:${pair.to.pinId}`;
         const busyNote =
-          pair.usedPins > 0 ? ' Note: no free pin pair left — the suggested pins are already wired; click the pins you want instead.' : '';
-        const scanNote =
-          selInserts.length > cand.length ? ` (closest pair searched among the first ${cand.length} of ${selInserts.length} selected)` : '';
+          pair.usedPins > 0 ? historyPart(' Note: no free pin pair left — the suggested pins are already wired; click the pins you want instead.') : '';
+        const scanNote = selInserts.length > cand.length
+          ? historyPart(' (closest pair searched among the first {searched} of {count} selected)', { searched: cand.length, count: selInserts.length }) : '';
         return {
           nextState: wireState(0, {
             mode: 'PAIR',
@@ -602,7 +608,9 @@ export function startSymbolDomainCommand(
             options: [{ label: `Closest pins (${auto})`, keyword: 'AUTO' }, { label: 'Cancel (Esc)', keyword: 'DONE' }],
           }),
           selection: new Set(),
-          logs: [`WIRECONNECT: ${selInserts.length} symbols selected — click the pins to connect, or press Enter for the closest pins (${auto})${scanNote}.${busyNote}`],
+          logs: [historyLine('WIRECONNECT: {count} symbols selected — click the pins to connect, or press Enter for the closest pins ({pins}){scan}.{busy}', {
+            count: selInserts.length, pins: auto, scan: scanNote, busy: busyNote,
+          })],
         };
       }
       return { nextState: wireState(0) };
@@ -616,7 +624,9 @@ export function startSymbolDomainCommand(
         nextState: null,
         docPatch: (d) => autoNumberWireNets(d).doc,
         pushUndo: true,
-        logs: [`AUTOWIRENUM: Renumbered ${plural(res.count, 'wire', 'wires')} W001…W${String(res.count).padStart(3, '0')} (labels on the drawing updated).`],
+        logs: [historyLineCount(res.count,
+          'AUTOWIRENUM: Renumbered 1 wire W001…W{last} (labels on the drawing updated).',
+          'AUTOWIRENUM: Renumbered {count} wires W001…W{last} (labels on the drawing updated).', { last: String(res.count).padStart(3, '0') })],
       };
     }
     case 'WIREREPORT': {
@@ -629,7 +639,7 @@ export function startSymbolDomainCommand(
           rep.wires.length === 0
             ? ['WIREREPORT: No wires yet. Place Electrical symbols (Symbol Library) and connect them with WIRECONNECT.']
             : [
-                `WIREREPORT: ${plural(rep.wires.length, 'wire', 'wires')} — opened the wire list (table + CSV).`,
+                historyLineCount(rep.wires.length, 'WIREREPORT: 1 wire — opened the wire list (table + CSV).', 'WIREREPORT: {count} wires — opened the wire list (table + CSV).'),
                 ...rep.wires.map((w) => `  ${w.wireNumber}: ${w.fromComponent}:${w.fromPin} → ${w.toComponent}:${w.toPin}${w.signal ? ` (${w.signal})` : ''}`),
               ],
       };
@@ -716,7 +726,9 @@ export function handleSymbolDomainPoint(
         },
         pushUndo: true,
         selection: new Set([tbl.id]),
-        logs: [`WIREREPORT: Wire list placed as a table (${plural(rows, 'wire', 'wires')}). It is a snapshot — run Wire List again after changes.`],
+        logs: [historyLineCount(rows,
+          'WIREREPORT: Wire list placed as a table (1 wire). It is a snapshot — run Wire List again after changes.',
+          'WIREREPORT: Wire list placed as a table ({count} wires). It is a snapshot — run Wire List again after changes.')],
       };
     }
 
@@ -755,14 +767,16 @@ export function handleSymbolDomainPoint(
       const toRef = { insertId: hit.insertId, pinId: hit.pinId };
       const check = connectBlockPinsWithWire(doc, fromRef, toRef);
       if (check.existingWire) {
-        return { nextState: state, logs: [`WIRECONNECT: These pins are already connected by ${check.existingWire.wireNumber}. Pick a different second pin, or press Enter/Esc to finish.`] };
+        return { nextState: state, logs: [historyLine('WIRECONNECT: These pins are already connected by {wire}. Pick a different second pin, or press Enter/Esc to finish.', { wire: check.existingWire.wireNumber })] };
       }
       if (!check.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
       return {
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
-        logs: [`WIRECONNECT: ${check.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${label}.${hiddenLayerNote(doc, WIRE_LAYER)} Click the next first pin, or Enter/Esc when done.`],
+        logs: [historyLine('WIRECONNECT: {wire} {from} → {to}.{hidden} Click the next first pin, or Enter/Esc when done.', {
+          wire: check.wireNet.wireNumber, from: `${componentLabel(doc, idA, designators)}:${pinA}`, to: label, hidden: hiddenLayerNote(doc, WIRE_LAYER),
+        })],
       };
     }
     default:
@@ -824,19 +838,25 @@ export function handleSymbolDomainInput(
       const toRef = { insertId: idB, pinId: pinB };
       const res = connectBlockPinsWithWire(doc, fromRef, toRef);
       if (res.existingWire) {
-        return { nextState: wireState(count), logs: [`WIRECONNECT: These pins are already connected by ${res.existingWire.wireNumber}. Click the first pin for a new connection.`] };
+        return { nextState: wireState(count), logs: [historyLine('WIRECONNECT: These pins are already connected by {wire}. Click the first pin for a new connection.', { wire: res.existingWire.wireNumber })] };
       }
       if (!res.wireNet) return { nextState: wireState(count), logs: ['WIRECONNECT: Connection failed.'] };
       const designators = resolveComponentDesignators(doc);
       const isBusy = (r: { insertId: string; pinId: string }) =>
         (doc.wireNets ?? []).some((n) => [n.from, n.to].some((x) => x.insertId === r.insertId && x.pinId === r.pinId));
-      const which = isBusy(fromRef) || isBusy(toRef) ? 'closest pins — already wired, no free pair was left' : 'closest free pins';
+      const which = isBusy(fromRef) || isBusy(toRef) ? historyPart('closest pins — already wired, no free pair was left') : historyPart('closest free pins');
       return {
         nextState: wireState(count + 1),
         docPatch: (d) => connectBlockPinsWithWire(d, fromRef, toRef).doc,
         pushUndo: true,
         logs: [
-          `WIRECONNECT: ${res.wireNet.wireNumber} ${componentLabel(doc, idA, designators)}:${pinA} → ${componentLabel(doc, idB, designators)}:${pinB} (${which}).${hiddenLayerNote(doc, WIRE_LAYER)} Click more pins, or Enter/Esc when done.`,
+          historyLine('WIRECONNECT: {wire} {from} → {to} ({which}).{hidden} Click more pins, or Enter/Esc when done.', {
+            wire: res.wireNet.wireNumber,
+            from: `${componentLabel(doc, idA, designators)}:${pinA}`,
+            to: `${componentLabel(doc, idB, designators)}:${pinB}`,
+            which,
+            hidden: hiddenLayerNote(doc, WIRE_LAYER),
+          }),
         ],
       };
     }
@@ -847,11 +867,11 @@ export function handleSymbolDomainInput(
   if (!trimmed || up === 'DONE' || up === 'D') {
     const what =
       state.name === 'WALLOPENING'
-        ? plural(count, 'opening', 'openings')
+        ? historyCount(count, '1 opening', '{count} openings')
         : state.name === 'ROOMTAG'
-          ? plural(count, 'room tag', 'room tags')
-          : plural(count, 'wire', 'wires');
-    return { nextState: null, logs: [`${state.name}: Done (${what}).`] };
+          ? historyCount(count, '1 room tag', '{count} room tags')
+          : historyCount(count, '1 wire', '{count} wires');
+    return { nextState: null, logs: [historyLine('{cmd}: Done ({what}).', { cmd: state.name, what })] };
   }
   if (state.name === 'ROOMTAG') {
     // Typed coordinates ("x,y", "@dx,dy", polar, UCS-aware) are a point inside the room; a lone number
@@ -869,7 +889,7 @@ export function handleSymbolDomainInput(
     // Any other text names the next room ("Kitchen", "Stue" …)
     return { nextState: roomTagState(trimmed, count, 'PICK', doc?.settings.units), logs: [roomTagLine(roomTagSentence('nameSet', { name: trimmed }))] };
   }
-  return { nextState: state, logs: [`${state.name}: Click on the drawing, or press Enter/Esc when done.`] };
+  return { nextState: state, logs: [historyLine('{cmd}: Click on the drawing, or press Enter/Esc when done.', { cmd: state.name })] };
 }
 
 const PIN_HILITE = '#f59e0b';

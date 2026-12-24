@@ -26,6 +26,7 @@ import {
   type WBlockRequest,
 } from '../engine/blockXrefCommands';
 import { SymbolSvgPreview } from './SymbolPreview';
+import { NumberInput } from './NumberInput';
 import { hiddenDwgObjects } from '@export/hiddenDwgSave';
 import { useUiI18n } from './UiLanguageContext';
 
@@ -468,7 +469,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
             </label>
             <label>
               {tr("Text height")}
-              <input type="number" min={0} step="any" value={heightRaw} placeholder={heightPlaceholder} onChange={(e) => setHeightRaw(e.target.value)} />
+              <NumberInput min={0} step="any" value={heightRaw} placeholder={heightPlaceholder} onChange={(e) => setHeightRaw(e.target.value)} onDraftChange={(t) => t.trim() === '' && setHeightRaw('')} />
             </label>
             <label>
               {tr("Justify")}
@@ -923,8 +924,8 @@ export const WBlockPanel: React.FC<WBlockPanelProps> = ({ doc, selectedIds, onCl
             <p className="prop-hint span-2" style={{ margin: 0 }}>
               {tr("The base point becomes 0,0 in the new file.")}
             </p>
-            <label>{tr("Base point X")}<input type="number" step="any" value={bx} onChange={(e) => setBx(e.target.value)} /></label>
-            <label>{tr("Base point Y")}<input type="number" step="any" value={by} onChange={(e) => setBy(e.target.value)} /></label>
+            <label>{tr("Base point X")}<NumberInput step="any" value={bx} onChange={(e) => setBx(e.target.value)} onDraftChange={(t) => t.trim() === '' && setBx('')} /></label>
+            <label>{tr("Base point Y")}<NumberInput step="any" value={by} onChange={(e) => setBy(e.target.value)} onDraftChange={(t) => t.trim() === '' && setBy('')} /></label>
           </div>
         ) : (
           <p className="prop-hint" style={{ margin: 0 }}>{tr("The block's base point becomes 0,0. The drawing shows its geometry and field names, and the named definition keeps its fields and grips.")}</p>

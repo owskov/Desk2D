@@ -38,6 +38,7 @@ import { CompareSession, compareChangeWindow, guessCurrentIsNewer } from './Comp
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 import { useUiI18n } from './UiLanguageContext';
+import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
@@ -570,8 +571,8 @@ export const BomDialog: React.FC<CompareDataDialogProps> = ({
       </div>
       <div className="modal-footer bom-footer">
         <label>{__tr("Text height")} ({doc.settings.units}){' '}
-          <input type="number" step="any" min="0" style={{ width: 82 }} value={tableHeight}
-            onChange={(e) => setTableHeight(e.currentTarget.value)} />
+          <NumberInput step="any" min="0" style={{ width: 82 }} value={tableHeight}
+            onChange={(e) => setTableHeight(e.currentTarget.value)} onDraftChange={(t) => t.trim() === '' && setTableHeight('')} />
         </label>
         <label className="inline-label" title={__tr("Danish/European Excel uses ; between columns")}>
           {__tr("CSV separator")}

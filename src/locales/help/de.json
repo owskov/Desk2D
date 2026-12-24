@@ -461,6 +461,39 @@
         "Einfügen › XREF anhängen (XATTACH) lässt Sie die Einfügeposition anklicken oder mit Enter 0,0 wählen. XREF zuschneiden (XCLIP) und XREF einbinden (XBIND) fordern zur Auswahl einer Referenz auf, wenn nichts markiert ist. Wählen Sie bei „Xref binden“ entweder „Einfügen“ (Layer mit Ihren verschmelzen) oder „Binden“ (Layer getrennt halten). Blöcke benennen (RENAMEANONBLOCKS) ermöglicht das Umbenennen von *U…-Blöcken aus anderen CAD-Programmen."
       ]
     },
+    "find-blocks": {
+      "title": "Blöcke finden: Wiederholte Geometrie in Blöcke umwandeln",
+      "summary": "Wählen Sie eine Kopie sich wiederholender Geometrie, z. B. einen aufgelösten Block in einer importierten DXF- oder DWG-Datei. Desk2D findet jede exakte Kopie und wandelt alle in Einfügungen eines neuen Blocks um.",
+      "keywords": [
+        "blöcke finden",
+        "findblocks",
+        "wiederholt",
+        "identisch",
+        "kopien",
+        "duplikat",
+        "aufgelöst",
+        "auflösen",
+        "umwandeln",
+        "block",
+        "blöcke",
+        "einfügen",
+        "dxf",
+        "dwg",
+        "import",
+        "suchen"
+      ],
+      "steps": [
+        "Einfügen › Blöcke finden (FINDBLOCKS): Wählen Sie zuerst eine Kopie der wiederholten Geometrie, oder starten Sie Blöcke finden, klicken Sie auf die Objekte einer Kopie oder ziehen Sie ein Fenster darum, und drücken Sie Enter.",
+        "Desk2D findet jede exakte Kopie, auch verschobene und gedrehte, und hebt sie hervor. Die Befehlszeile zeigt, wie viele Kopien gefunden wurden.",
+        "Drücken Sie Enter oder klicken Sie auf Block erstellen, um den vorgeschlagenen Namen zu verwenden, oder geben Sie einen Namen ein und drücken Sie Enter. Die Auswahl und jede Kopie werden zu Einfügungen des neuen Blocks, und die Einfügungen bleiben ausgewählt. Rückgängig (Ctrl+Z) stellt die lose Geometrie in einem Schritt wieder her. Esc vorher ändert nichts.",
+        "Toleranz (T) legt in Zeichnungseinheiten fest, wie weit Punkte abweichen dürfen. Standard ist ein Millionstel der Größe der Auswahl, mindestens 0,00001. Werden keine Kopien gefunden, schlägt Blöcke finden eine zehnmal größere Toleranz vor."
+      ],
+      "tips": [
+        "Kopien müssen exakt übereinstimmen: dieselben Linien, Polylinien, Bögen, Kreise, Ellipsen und Punkte mit derselben Größe, demselben Layer, derselben Farbe und demselben Linientyp. Gespiegelte oder skalierte Kopien werden nicht umgewandelt. Text, Schraffuren, Bemaßungen und Blöcke können noch nicht verglichen werden.",
+        "Ausgeblendete Objekte, Objekte auf gesperrten Layern und Objekte, die von Abhängigkeiten, assoziativen Bemaßungen, Schraffuren oder Reihen verwendet werden, bleiben unverändert.",
+        "Ähnlich wie Smart Blocks: Search and Convert in AutoCAD, aber ohne KI: Desk2D vergleicht die Geometrie selbst."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliothek, Wandöffnungen, Raumstempel & Elektroleitungen",
       "summary": "Stempeln Sie Türen, Fenster, Möbel und Elektrosymbole schnell aus der angedockten Symbolbibliothek, schneiden Sie Wandöffnungen, stempeln Sie Räume und zeichnen Sie nummerierte Leitungen samt Leitungsliste.",
@@ -1040,6 +1073,42 @@
         "Erhaltene Schneidgeometrie wird niemals verschoben oder skaliert; lose Segmente werden nur verbunden, wenn ihre Endpunkte näher als die Verbindungstoleranz (Standard 0,001 mm) liegen.",
         "Endet eine Datei mit „Keine Schneidgeometrie übrig“, tragen Sie deren Bauteillayer unter „Layer behalten“ ein oder deaktivieren Sie die betreffende Regel für diese Datei.",
         "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Box mit Fingerzinken für Laser & CNC (FINGERBOX)",
+      "summary": "Erzeugen Sie die 5 oder 6 Platten einer Box mit Fingerzinken aus Innen- oder Außenmaß, Materialstärke, Schnittspalt (Kerf) und Zinkenbreite. Die Platten sind geschlossene, kerf-kompensierte Konturen, überlappungsfrei angeordnet und bereit für NEST und DXF-Export.",
+      "keywords": [
+        "box",
+        "box maker",
+        "box-generator",
+        "laserbox",
+        "kiste",
+        "fingerzinken",
+        "zinken",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "schnittspalt",
+        "sperrholz",
+        "mdf",
+        "deckel"
+      ],
+      "steps": [
+        "Öffnen Sie Ausgabe -> Box-Generator (oder geben Sie FINGERBOX / BOXGEN ein).",
+        "Wählen Sie, ob das Maß das Innenmaß (Platz in der Box) oder das Außenmaß ist, und geben Sie Breite (X), Tiefe (Y) und Höhe (Z) ein.",
+        "Geben Sie Materialstärke, Schnittspalt (die Breite, die Laserstrahl oder Fräser entfernt, z. B. 0,15 mm bei einem CO2-Laser in 3-mm-Sperrholz) und Zinkenbreite ein. Jede Kante erhält eine ungerade Anzahl gleicher Zinken nahe dieser Breite; die Übersicht zeigt die tatsächlichen Breiten.",
+        "Aktivieren Sie Mit Deckel für eine geschlossene Box mit 6 Platten, oder deaktivieren Sie es für eine offene Box mit 5 Platten. Die Vorschau aktualisiert sich beim Tippen; ein Wert, der nicht passt, wird rot markiert, mit einer Meldung, was zu ändern ist.",
+        "Klicken Sie Auf Zeichenfläche platzieren →, bewegen Sie die Maus und klicken Sie, um die Platten zu platzieren (OSNAP funktioniert, oder x,y eingeben). R (oder 90° drehen) dreht die nächste Kopie um 90°. Das Platzieren bleibt aktiv: Klicken Sie erneut für eine weitere Schachtel und beenden Sie mit Enter, Esc oder Fertig. Esc vor dem ersten Klick führt mit Ihren Werten zurück zum Dialog. Jede Kopie ist ein Rückgängig-Schritt (Strg+Z).",
+        "Die Platten der letzten Kopie bleiben ausgewählt: Öffnen Sie NEST, um sie auf Ihrer Tafel zu verschachteln, oder exportieren Sie DXF/SVG für den Laser."
+      ],
+      "tips": [
+        "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
+        "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
+        "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
+        "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
       ]
     },
     "cnc-cam-workflow": {

@@ -455,6 +455,39 @@
         "Indsæt › Vedhæft Xref (XATTACH) lader dig klikke placeringen eller trykke Enter for 0,0. Afskær Xref (XCLIP) og Indlejr Xref (XBIND) beder dig vælge en reference, hvis intet er valgt. I Indlejr Xref vælger du Indsæt for at flette lagene ind i dine, eller Indlejr for at holde dem adskilt. Navngiv blokke (RENAMEANONBLOCKS) lader dig give læsbare navne til *U…-blokke fra andre CAD-programmer."
       ]
     },
+    "find-blocks": {
+      "title": "Find blokke: Gør gentaget geometri til blokke",
+      "summary": "Vælg én kopi af geometri, der gentages, fx en opløst blok i en importeret DXF eller DWG. Desk2D finder alle nøjagtige kopier og gør dem alle til indsættelser af én ny blok.",
+      "keywords": [
+        "find blokke",
+        "findblocks",
+        "gentaget",
+        "ens",
+        "kopier",
+        "dubletter",
+        "opløst",
+        "opløs",
+        "konvertér",
+        "blok",
+        "blokke",
+        "indsæt",
+        "dxf",
+        "dwg",
+        "import",
+        "søg"
+      ],
+      "steps": [
+        "Indsæt › Find blokke (FINDBLOCKS): vælg først én kopi af den gentagne geometri, eller start Find blokke, klik på objekterne i én kopi eller træk et vindue om den, og tryk Enter.",
+        "Desk2D finder alle nøjagtige kopier, også flyttede og drejede, og fremhæver dem. Kommandolinjen viser, hvor mange kopier der blev fundet.",
+        "Tryk Enter eller klik på Opret blok for at bruge det foreslåede navn, eller skriv et navn og tryk Enter. Markeringen og alle kopier bliver indsættelser af den nye blok, og indsættelserne forbliver markeret. Fortryd (Ctrl+Z) gendanner den løse geometri i ét trin. Esc før da ændrer intet.",
+        "Tolerance (T) angiver i tegningsenheder, hvor meget punkter må afvige. Standard er en milliontedel af markeringens størrelse, mindst 0,00001. Findes der ingen kopier, foreslår Find blokke en ti gange større tolerance."
+      ],
+      "tips": [
+        "Kopier skal passe nøjagtigt: de samme linjer, polylinjer, buer, cirkler, ellipser og punkter med samme størrelse, lag, farve og stregtype. Spejlede eller skalerede kopier bliver ikke konverteret. Tekst, skraveringer, målsætninger og blokke kan endnu ikke sammenlignes.",
+        "Skjulte objekter, objekter på låste lag og objekter, som bindinger, associative målsætninger, skraveringer eller mønstre bruger, bliver ikke ændret.",
+        "Svarer til Smart Blocks: Search and Convert i AutoCAD, men uden AI: Desk2D sammenligner selve geometrien."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliotek, vægåbninger, rummærker & el-ledninger",
       "summary": "Indsæt hurtigt døre, vinduer, møbler og el-symboler fra det fastgjorte Symbolbibliotek, skær vægåbninger, mærk rum og tegn nummererede ledninger med ledningsliste.",
@@ -1023,6 +1056,44 @@
         "Bevaret skæregeometri flyttes eller skaleres aldrig; løse segmenter samles kun når deres endepunkter ligger tættere end samletolerancen (standard 0,001 mm).",
         "Hvis en fil ender med \"Ingen skæregeometri tilbage\", tilføjer du dens emnelag til Behold lag eller slår den pågældende regel fra for filen.",
         "Én tegning med mange emner? Opdel den først med Opdel emner (SPLITPARTS) og gem emnerne som DXF-filer, og slip derefter filerne ind i Laser-oprydning."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Æske med fingersamlinger til laser og CNC (FINGERBOX)",
+      "summary": "Lav de 5 eller 6 plader til en æske med fingersamlinger ud fra det indvendige eller udvendige mål, materialetykkelse, snitbredde (kerf) og fingerbredde. Pladerne er lukkede, kerf-kompenserede konturer, lagt ud uden overlap og klar til NEST og DXF-eksport.",
+      "keywords": [
+        "æske",
+        "box maker",
+        "æskegenerator",
+        "laserbox",
+        "kasse",
+        "fingersamling",
+        "finger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snitbredde",
+        "krydsfiner",
+        "mdf",
+        "tap",
+        "not",
+        "låg"
+      ],
+      "steps": [
+        "Åbn Eksport -> Æskegenerator (eller skriv FINGERBOX / BOXGEN).",
+        "Vælg, om målet er det indvendige mål (pladsen i æsken) eller det udvendige mål, og skriv bredde (X), dybde (Y) og højde (Z).",
+        "Skriv materialetykkelse, snitbredde (den bredde, laserstrålen eller fræseren fjerner, fx 0,15 mm for en CO2-laser i 3 mm krydsfiner) og fingerbredde. Hver kant får et ulige antal lige store fingre tæt på den bredde; oversigten viser de faktiske bredder.",
+        "Sæt hak i Med låg for en lukket æske med 6 plader, eller fjern hakket for en åben æske med 5 plader. Forhåndsvisningen følger med, mens du skriver; en værdi, der ikke virker, bliver rød med en besked om, hvad der skal ændres.",
+        "Klik Placér på lærredet →, flyt musen, og klik for at placere pladerne (OSNAP virker, eller skriv x,y). Tryk R (eller Rotér 90°) for at dreje næste kopi 90°. Placeringen fortsætter: klik igen for endnu en æske, og afslut med Enter, Esc eller Færdig. Esc før første klik fører tilbage til dialogen med dine værdier. Hver kopi er ét Fortryd-trin (Ctrl+Z).",
+        "Pladerne fra den sidste kopi forbliver valgt: åbn NEST for at placere dem på din plade, eller eksportér DXF/SVG til laseren."
+      ],
+      "tips": [
+        "Konturerne er allerede kompenseret for kerf: tappe tegnes én snitbredde bredere og notter én snitbredde smallere, så begge er præcis fingerbredden efter skæring. Sæt kerf-forskydningen i dit laserprogram til 0.",
+        "Mål snitbredden med et prøvesnit: skær et kvadrat på 20 mm, mål det, og brug 20 minus det målte. En samling, der er for løs, kræver større snitbredde; en, der er for stram, mindre.",
+        "Til en CNC-fræser tilføjer du hjørneaflastninger med Fræsehjørner (DOGBONE), så de firkantede nothjørner passer.",
+        "Pladerne er lukkede polylinjer på det aktuelle lag."
       ]
     },
     "cnc-cam-workflow": {

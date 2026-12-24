@@ -1183,6 +1183,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     </div>
                   </>
                 )}
+                {feat('find_blocks') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="FINDBLOCKS" label="Find Blocks" icon="BLOCK" />
+                  </div>
+                )}
               </div>
               <div className="ribbon-group-title">
                 {feat('symbol_library') ? (da ? 'Blokke og symboler' : 'Blocks & Symbols') : (da ? 'Blokke' : 'Blocks')} ({Object.keys(doc.blocks).length})
@@ -1920,6 +1925,11 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="KERFCOMP" label={tr("Kerf Offset")} title={tr("CNC step 3 — offset outlines by half the kerf / bit diameter")} />
                   </div>
                 )}
+                {feat('laser_box_maker') && (
+                  <div className="ribbon-col">
+                    <ToolBtn cmd="FINGERBOX" label={tr("Box Maker")} icon="FINGERBOX" title={tr("Finger-joint box for laser / CNC — enter size, material and kerf, see the plates, then place them on the canvas (FINGERBOX)")} />
+                  </div>
+                )}
                 {(feat('cam_nesting') || feat('dxf_engrave_filename')) && (
                   <div className="ribbon-col">
                     {feat('cam_nesting') && (
@@ -1937,7 +1947,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-title">
                 {feat('cam_nesting')
                   ? (tr("CNC, Laser & Nesting"))
-                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename'))
+                  : (feat('dxf_laser_cleanup') || feat('dxf_engrave_filename') || feat('laser_box_maker'))
                     ? (tr("Parts, Laser & Nesting"))
                     : (tr("Parts & Nesting"))}
               </div>
