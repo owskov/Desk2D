@@ -81,7 +81,7 @@ import {
   trUi,
   updateAssociativeArray,
 } from '@core/index';
-import { autoLayoutNameForPaper, clearDemoTitleFields, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
+import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
 import type { AssociativeArrayMeta } from '@core/index';
 import { evaluateTableFormulas, HostHistoryState, parseCsvToTableData, UndoControlMode } from '@scripting/index';
@@ -601,6 +601,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onSaveLayout={props.onSaveLayout}
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
+            onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
               props.exportDoc && props.exportDoc !== doc
@@ -928,9 +929,11 @@ const PlotModal: React.FC<{
   onSaveLayout: (l: LayoutConfig) => void;
   onExportPdf: (l: LayoutConfig) => void;
   onOpenPreExportCheck?: (focusKey?: string, plotDraft?: PlotDraft) => void;
+  /** Open Publish PDF (all sheets in one PDF). */
+  onOpenPublish?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onFixDimScale }) => {
+}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
@@ -947,6 +950,18 @@ const PlotModal: React.FC<{
     tileScale: initial.tileScale ?? 1,
     autoDarkenLightColors: initial.autoDarkenLightColors ?? true,
   });
+  const startCfg = useRef(cfg).current;
+  // The sheet's own title block sits where Desk2D's would be printed (the importer then turns Desk2D's off).
+  const ownTitleArea = useMemo(() => sheetHasOwnTitleArea(doc, initial), [doc, initial]);
+  // Plot makes one sheet; with several sheets, Publish PDF makes them all in one file.
+  const publishSheetCount = defaultPublishLayouts(doc.layouts).length;
+  const openPublish = () => {
+    if (!onOpenPublish) return;
+    // Choices changed here go along (as a PDF download would save them); an untouched sheet is not rewritten.
+    if (doc.layouts.length && JSON.stringify(cfg) !== JSON.stringify(startCfg)) onSaveLayout(cfg);
+    onClose();
+    onOpenPublish();
+  };
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paleColorCount = useMemo(() => countPalePlotColors(doc), [doc]);
@@ -1180,6 +1195,14 @@ const PlotModal: React.FC<{
               )}
             </div>
           )}
+          {publishSheetCount > 1 && onOpenPublish && (
+            <div className="plot-precheck-chip span-2" data-testid="plot-publish-all">
+              <span>{trFmt('This drawing has {count} sheets. Plot makes a PDF of this sheet only.', { count: publishSheetCount })}</span>
+              <button type="button" className="mini-btn accent" data-testid="plot-publish-all-btn" disabled={scaleInvalid} onClick={openPublish}>
+                {tr('All sheets in one PDF →')}
+              </button>
+            </div>
+          )}
           <label>
             {tr("Paper Size")}
             <select
@@ -1259,9 +1282,16 @@ const PlotModal: React.FC<{
               )}
             </label>
             <label className="check-inline">
-              <input type="checkbox" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
+              <input type="checkbox" data-testid="plot-title-block" checked={cfg.showTitleBlock} onChange={(e) => setCfg({ ...cfg, showTitleBlock: e.target.checked })} />
               {tr("Include Engineering Title Block")}
             </label>
+            {ownTitleArea && (
+              <span className="prop-hint" data-testid="plot-own-title-block" role="status">
+                {cfg.showTitleBlock
+                  ? tr("Desk2D's title block will be printed over the sheet's own content.")
+                  : tr("This sheet already has its own content where the title block goes, so Desk2D's title block is off.")}
+              </span>
+            )}
             <label className="check-inline">
               <input type="checkbox" checked={Boolean(cfg.includeLayers)} onChange={(e) => setCfg({ ...cfg, includeLayers: e.target.checked })} />
               {tr("Include Toggleable CAD Layers (PDF OCG)")}

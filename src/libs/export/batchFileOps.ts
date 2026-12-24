@@ -56,6 +56,8 @@ export interface BatchPdfConfig {
   readonly useDocLayoutSettings: boolean;
   readonly includeAllLayouts: boolean;
   readonly archiveBaseName?: string;
+  /** Language of Desk2D's title block labels */
+  readonly lang?: AppLanguage;
 }
 
 export interface BatchExportResult {
@@ -313,7 +315,8 @@ function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): La
       paperSize: config.paperSize,
       orientation: config.orientation,
       monochrome: config.monochrome,
-      includeTitleBlock: config.includeTitleBlock,
+      // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
+      showTitleBlock: config.includeTitleBlock && layout.showTitleBlock !== false,
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
       title,
@@ -357,6 +360,7 @@ export function buildBatchPdfExport(
     includeLayers: config.includeLayers,
     pdfA: config.pdfA,
     title: config.archiveBaseName || 'Desk2D Batch PDF',
+    lang: config.lang,
   };
 
   if (mode === 'merged') {
@@ -383,6 +387,7 @@ export function buildBatchPdfExport(
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
       title: s.layout.title || s.doc.name,
+      lang: config.lang,
     }),
   }));
   const zipBytes = createZipArchive(files);

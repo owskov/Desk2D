@@ -5029,7 +5029,7 @@ export const App: React.FC = () => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(exportableDoc, layout);
+        pdfBytes = exportDocumentToPdf(exportableDoc, layout, { lang: uiLang });
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
@@ -5046,7 +5046,7 @@ export const App: React.FC = () => {
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
     },
-    [exportableDoc, appendLogs],
+    [exportableDoc, appendLogs, uiLang],
   );
 
   const handleExportPng = useCallback(() => {
@@ -5456,9 +5456,9 @@ export const App: React.FC = () => {
         }
         const result =
           format === 'pdf-merged'
-            ? buildBatchPdfExport(sources, 'merged', { ...pdfConfig, archiveBaseName })
+            ? buildBatchPdfExport(sources, 'merged', { ...pdfConfig, archiveBaseName, lang: uiLang })
             : format === 'pdf-zip'
-              ? buildBatchPdfExport(sources, 'zip', { ...pdfConfig, archiveBaseName })
+              ? buildBatchPdfExport(sources, 'zip', { ...pdfConfig, archiveBaseName, lang: uiLang })
               : buildBatchFormatZip(
                   sources,
                   format.replace('-zip', '') as 'dwg' | 'dxf' | 'f2d' | 'svg',
