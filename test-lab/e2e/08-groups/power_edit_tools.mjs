@@ -950,6 +950,61 @@ export default {
         return 'Protected and reassigned geometry keeps its original shape, with a visible reason and retry instructions';
       });
 
+      await recordStep('Reverse keeps imported splines in place', 'Open public DXF → Select all → Ribbon › Power Modify › Reverse', 'Noun-first + canvas pixels + Undo', async () => {
+        // Splines from DXF/DWG have uneven knots: REVERSE must turn the direction around without moving the curve.
+        const name = 'r2018-ac1032-curved-hatches';
+        await page.setInputFiles('[data-testid="file-open-input"]', path.resolve(`test-lab/corpus/public/dxf/${name}.dxf`));
+        await page.locator(`.doc-tab.active[title^="${name}"]`).waitFor();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount > 0);
+        await esc();
+        await cli('ZE');
+        const before = (await ents()).filter((e) => e.type === 'spline');
+        assert(before.length > 0 && before.every((e) => e.mode === 'cv' && e.knots?.length), 'the public file has CV splines with knots');
+        const scene = page.getByTestId('cad-scene-canvas');
+        const snap = (key) => scene.evaluate((c, k) => {
+          window[k] = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+        }, key);
+        const diff = () => page.evaluate(() => {
+          const a = window.__rsBefore;
+          const b = window.__rsAfter;
+          let changed = 0;
+          let ink = 0;
+          for (let i = 0; i < a.length; i += 4) {
+            if (Math.abs(a[i] - a[0]) + Math.abs(a[i + 1] - a[1]) + Math.abs(a[i + 2] - a[2]) > 50) ink++;
+            if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) + Math.abs(a[i + 3] - b[i + 3]) > 50) changed++;
+          }
+          return { changed, ink };
+        });
+        await waitRaf(page);
+        await snap('__rsBefore');
+        await cli('SELECTALL');
+        await clickRibbonTab(page, 'Power Edit');
+        await tool('REVERSE');
+        assert(/REVERSE: Reversed direction on \d+ object/.test((await summary()).lastLogs.join('\n')), 'REVERSE reports what it reversed');
+        await esc();
+        await waitRaf(page);
+        await waitRaf(page);
+        await snap('__rsAfter');
+        const { changed, ink } = await diff();
+        await capture('REVERSE-imported-spline');
+        assert(ink > 500 && changed <= Math.max(10, ink * 0.002), `REVERSE moved the drawn curve: ${changed} of ${ink} drawn pixels changed`);
+        const after = (await ents()).filter((e) => e.type === 'spline');
+        for (const sp of before) {
+          const r = after.find((e) => e.id === sp.id);
+          const n = sp.points.length - 1;
+          assert(r && r.points.every((p, i) => near(p.x, sp.points[n - i].x, 1e-9) && near(p.y, sp.points[n - i].y, 1e-9)),
+            'REVERSE turned the spline around');
+          const used = sp.points.length + Math.max(1, Math.min(Math.round(sp.degree ?? 3), n)) + 1;
+          const s = sp.knots[0] + sp.knots[used - 1];
+          assert(r.knots.slice(0, used).every((k, i) => near(k, s - sp.knots[used - 1 - i], 1e-9)), 'REVERSE mirrored the knots with the points');
+        }
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        const undone = (await ents()).filter((e) => e.type === 'spline');
+        assert(before.every((sp) => JSON.stringify(undone.find((e) => e.id === sp.id)) === JSON.stringify(sp)), 'Undo gives the original splines back');
+        return `${before.length} imported spline(s) reversed with mirrored knots; ${changed} of ${ink} drawn pixels changed; Undo restored them`;
+      });
+
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, 'Console/page errors');
     } finally {
       await context.close();
