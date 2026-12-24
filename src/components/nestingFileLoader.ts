@@ -2,6 +2,7 @@ import type { CadDocument, CadUnit } from '@core/index';
 import { decodeDxfBytes, parseDxfWithStats, unsupportedDxfUnitsReason } from '@dxf/index';
 import { parseDwg } from '@dwg/index';
 import { historyLine, historyLineCount, historyPart, type HistoryValue } from '@core/historyMessage';
+import { openReplacementsWarning, type OpenReplacements } from '@core/openReplacements';
 import {
   deserializeProject,
   deserializeTemplate,
@@ -93,6 +94,12 @@ export type ParsedNestFileResult =
  * Parse a single external CAD file (`.dxf`, `.dwg`, `.svg`, `.f2d`, `.dwt`, `.pdf`) into a
  * self-contained `CadDocument` for 2D Nesting Studio without mutating the active Desk2D drawing tabs.
  */
+/** What reading replaced, as the same warning as on opening (dxf-besked-erstattet-01). */
+function pushReplaced(warnings: string[], replaced: OpenReplacements | undefined): void {
+  const line = openReplacementsWarning(replaced);
+  if (line) warnings.push(line);
+}
+
 const unreadDwgObjects = (n: number) => historyLineCount(n,
   '1 DWG object could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing',
   '{count} DWG objects could not be read (e.g. ACIS regions/solids, proxy objects) — check that no contour is missing');
@@ -146,6 +153,7 @@ export async function parseExternalCadFileForNesting(
       }
       // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
       if (res.unknownEntityCount > 0) warnings.push(unreadDwgObjects(res.unknownEntityCount));
+      pushReplaced(warnings, res.replaced);
       if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(importUnitsNoteLine(res.doc.settings.importUnitsNote));
       return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
     }
@@ -162,6 +170,7 @@ export async function parseExternalCadFileForNesting(
         }
         // Objects the DWG reader could not convert (ACIS regions/solids, proxies…) — a part may be incomplete.
         if (res.unknownEntityCount > 0) warnings.push(unreadDwgObjects(res.unknownEntityCount));
+        pushReplaced(warnings, res.replaced);
         if (res.doc.settings.importUnitsNote && !res.doc.settings.unsupportedSourceUnits) warnings.push(importUnitsNoteLine(res.doc.settings.importUnitsNote));
         return { ok: true, fileName, doc: res.doc, originalUnits: res.doc.settings.units, warnings };
       }
@@ -177,6 +186,7 @@ export async function parseExternalCadFileForNesting(
       if (res.skippedCount > 0) {
         warnings.push(historyLineCount(res.skippedCount, '1 unsupported DXF entity skipped', '{count} unsupported DXF entities skipped'));
       }
+      pushReplaced(warnings, res.replaced);
       const explicitUnits = res.hasExplicitUnits;
       const originalUnits: CadUnit = explicitUnits ? res.doc.settings.units : targetUnits;
       const outDoc: CadDocument =

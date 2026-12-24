@@ -1,0 +1,133 @@
+import { historyCount, historyJoin, historyLine, historyPart, type HistoryValue } from './historyMessage';
+
+// dxf-besked-erstattet-01: what reading a DXF or DWG replaced with something Desk2D has, counted while reading, so
+// opening the file can say it in one line (and Insert, XATTACH and the batch studios with it). Linetypes and hatch
+// patterns Desk2D does not have get one of its own; SOLID, TRACE and 3DFACE become solid-filled hatches; polyface and
+// polygon meshes become polylines through their vertices. A file Desk2D wrote itself has none of these.
+
+export interface OpenReplacements {
+  /**
+   * Source linetype name (upper case, as DXF names do not depend on case) → the Desk2D linetype it became, with how
+   * many layers and objects used it. `name` is the spelling the file used first, which the line shows.
+   */
+  linetypes: Record<string, { to: string; layers: number; objects: number; name?: string }>;
+  /** Source hatch pattern name (upper case) → the Desk2D pattern it became, with how many hatches used it. */
+  hatchPatterns: Record<string, { to: string; count: number; name?: string }>;
+  /** SOLID, TRACE and 3DFACE objects read as solid-filled hatches, per source type. */
+  solidFills: Record<string, number>;
+  /** Polyface and polygon meshes read as polylines. */
+  meshes: number;
+}
+
+export const emptyOpenReplacements = (): OpenReplacements => ({ linetypes: {}, hatchPatterns: {}, solidFills: {}, meshes: 0 });
+
+/** Count a linetype the reader mapped: only a named source linetype that became another name. */
+export function noteLinetype(r: OpenReplacements | undefined, raw: string | undefined, mapped: string, onLayer = false): void {
+  if (!r || !raw) return;
+  const u = raw.trim().toUpperCase();
+  if (!u || u === mapped || u === 'BYLAYER' || u === 'BYBLOCK') return;
+  const entry = (r.linetypes[u] ??= { to: mapped, layers: 0, objects: 0, name: raw.trim() });
+  if (onLayer) entry.layers++;
+  else entry.objects++;
+}
+
+/**
+ * Count a hatch pattern the reader mapped: only a named source pattern that became another name. A solid fill stays a
+ * solid fill whatever the file calls it (AutoCAD writes e.g. `SOLID,_O`), so it is not a replacement.
+ */
+export function noteHatchPattern(r: OpenReplacements | undefined, raw: string | undefined, mapped: string): void {
+  if (!r || !raw || mapped === 'SOLID') return;
+  const u = raw.trim().toUpperCase();
+  if (!u || u === mapped) return;
+  (r.hatchPatterns[u] ??= { to: mapped, count: 0, name: raw.trim() }).count++;
+}
+
+export function noteSolidFill(r: OpenReplacements | undefined, type: string): void {
+  if (r) r.solidFills[type] = (r.solidFills[type] ?? 0) + 1;
+}
+
+export function hasOpenReplacements(r: OpenReplacements | undefined | null): r is OpenReplacements {
+  return !!r && (r.meshes > 0 || Object.keys(r.linetypes).length > 0 || Object.keys(r.hatchPatterns).length > 0
+    || Object.keys(r.solidFills).length > 0);
+}
+
+/** At most this many source names per target; the rest is "+N more" (never "+1 more": one more name is as short). */
+const MAX_NAMES = 4;
+
+function names(list: readonly string[]): HistoryValue {
+  if (list.length <= MAX_NAMES + 1) return list.join(', ');
+  return historyPart('{names} +{count} more', { names: list.slice(0, MAX_NAMES).join(', '), count: list.length - MAX_NAMES });
+}
+
+/** Group "source → target" by target, the target with the most uses first. */
+function byTarget<T extends { to: string; name?: string }>(entries: Record<string, T>, uses: (e: T) => number) {
+  const groups = new Map<string, { names: string[]; total: number; items: T[] }>();
+  for (const [key, e] of Object.entries(entries)) {
+    const g = groups.get(e.to) ?? { names: [], total: 0, items: [] };
+    g.names.push(e.name || key);
+    g.total += uses(e);
+    g.items.push(e);
+    groups.set(e.to, g);
+  }
+  return [...groups.entries()].sort((a, b) => b[1].total - a[1].total);
+}
+
+function linetypeParts(r: OpenReplacements): HistoryValue | null {
+  const groups = byTarget(r.linetypes, (e) => e.layers + e.objects);
+  if (!groups.length) return null;
+  const parts = groups.map(([to, g]) => {
+    const layers = g.items.reduce((s, e) => s + e.layers, 0);
+    const objects = g.items.reduce((s, e) => s + e.objects, 0);
+    const uses: HistoryValue[] = [];
+    if (layers) uses.push(historyCount(layers, '1 layer', '{count} layers'));
+    if (objects) uses.push(historyCount(objects, '1 object', '{count} objects'));
+    return historyPart('{names} → {to} ({uses})', { names: names(g.names), to, uses: historyJoin(uses) });
+  });
+  return historyPart(Object.keys(r.linetypes).length === 1 ? 'linetype {list}' : 'linetypes {list}', { list: historyJoin(parts, '; ') });
+}
+
+function hatchParts(r: OpenReplacements): HistoryValue | null {
+  const groups = byTarget(r.hatchPatterns, (e) => e.count);
+  if (!groups.length) return null;
+  const parts = groups.map(([to, g]) => historyPart('{names} → {to} ({uses})', {
+    names: names(g.names), to, uses: historyCount(g.total, '1 hatch', '{count} hatches'),
+  }));
+  return historyPart(Object.keys(r.hatchPatterns).length === 1 ? 'hatch pattern {list}' : 'hatch patterns {list}', { list: historyJoin(parts, '; ') });
+}
+
+/** The parts of the line, in a fixed order: linetypes, solid fills, meshes, hatch patterns. */
+function replacementParts(r: OpenReplacements): HistoryValue[] {
+  const parts: HistoryValue[] = [];
+  const lt = linetypeParts(r);
+  if (lt) parts.push(lt);
+  const solidTypes = ['SOLID', 'TRACE', '3DFACE'].filter((t) => r.solidFills[t]);
+  const solids = solidTypes.reduce((s, t) => s + r.solidFills[t], 0);
+  if (solids) {
+    parts.push(historyCount(solids, '1 {types} object → solid-fill hatch', '{count} {types} objects → solid-fill hatches', { types: solidTypes.join('/') }));
+  }
+  if (r.meshes) parts.push(historyCount(r.meshes, '1 3D mesh → polyline', '{count} 3D meshes → polylines'));
+  const hatch = hatchParts(r);
+  if (hatch) parts.push(hatch);
+  return parts;
+}
+
+/**
+ * The one history line about what reading `file` replaced, or null when nothing was replaced. English text; the
+ * history shows it in the UI language.
+ */
+export function openReplacementsLine(file: string, r: OpenReplacements | undefined | null): string | null {
+  if (!hasOpenReplacements(r)) return null;
+  return historyLine('Replaced when reading "{file}": {list}. Save writes them this way.', { file, list: historyJoin(replacementParts(r), '; ') });
+}
+
+/** The same for pasted DXF text, which has no file name: pasted objects are saved this way too. */
+export function pastedReplacementsLine(r: OpenReplacements | undefined | null): string | null {
+  if (!hasOpenReplacements(r)) return null;
+  return historyLine('Replaced when reading: {list}. Save writes them this way.', { list: historyJoin(replacementParts(r), '; ') });
+}
+
+/** The same, as a warning on a row of a batch studio (the row already names the file). */
+export function openReplacementsWarning(r: OpenReplacements | undefined | null): string | null {
+  if (!hasOpenReplacements(r)) return null;
+  return historyLine('Replaced when reading: {list}', { list: historyJoin(replacementParts(r), '; ') });
+}
