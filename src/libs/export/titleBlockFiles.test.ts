@@ -166,6 +166,31 @@ describe.each([
   }, 30000);
 });
 
+describe('the sheet\'s print settings in DWG', () => {
+  // User Test R1 B1: "Black & white" was gone after reopening a DWG (DXF kept it).
+  const PRINT = {
+    scale: 50, monochrome: true, plotStyleName: 'monochrome.ctb', includeLayers: true, pdfA: true,
+    tiledPrint: true, tileOverlapMm: 15, tileCropMarks: false, tileScale: 2, autoDarkenLightColors: false,
+  } as const;
+  const print = (l: LayoutConfig) => Object.fromEntries(Object.keys(PRINT).map((k) => [k, l[k as keyof typeof PRINT]]));
+
+  it('survive save → reopen twice, with and without filled-in title fields', async () => {
+    const doc = drawing();
+    Object.assign(doc.layouts[0], PRINT);
+    Object.assign(doc.layouts[1], { title: '', drawingNumber: '', revision: '', author: '', monochrome: true });
+    const back = await viaDwg(await viaDwg(doc));
+    expect(print(back.layouts[0])).toEqual(PRINT);
+    expect(fields(back.layouts[0])).toEqual(SHEET1);
+    expect(back.layouts[1].monochrome).toBe(true);
+  }, 30000);
+
+  it('the sheets of an untouched drawing keep their own settings (the second one prints in black and white)', async () => {
+    const doc = createBlankDocument('Tom', 'mm');
+    const back = await viaDwg(doc);
+    expect(back.layouts.map(print)).toEqual(doc.layouts.map(print));
+  }, 30000);
+});
+
 describe('saving to an existing file', () => {
   it('the check after writing finds the same drawing (the title block in the file is not an extra object)', async () => {
     const doc = drawing();

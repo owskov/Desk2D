@@ -180,10 +180,27 @@ export function withFileTitleBlocks(doc: CadDocument, date = new Date().toISOStr
   return { ...doc, blocks, layouts: nextLayouts };
 }
 
+/** The sheet's print choices (Page Setup and PDF) a DWG has no place for; the reader starts with Fit and colour. */
+const PRINT_SETTINGS = {
+  scale: 'number', monochrome: 'boolean', plotStyleName: 'string', includeLayers: 'boolean', pdfA: 'boolean',
+  tiledPrint: 'boolean', tileOverlapMm: 'number', tileCropMarks: 'boolean', tileScale: 'number', autoDarkenLightColors: 'boolean',
+} as const;
+type PrintSetting = keyof typeof PRINT_SETTINGS;
+const READER_DEFAULTS: Partial<Record<PrintSetting, unknown>> = { scale: 0, monochrome: false };
+type SheetFields = Pick<LayoutConfig, 'showTitleBlock' | TitleField> & Partial<Pick<LayoutConfig, PrintSetting>>;
+
 /** The Page Setup fields Desk2D keeps for a sheet in a DWG (as Desk2D data), or null when the reader's defaults are right. */
-export function sheetFieldsForFile(layout: LayoutConfig, docName: string): Pick<LayoutConfig, 'showTitleBlock' | TitleField> | null {
-  if (layout.showTitleBlock !== false && filledTitleFields(layout, docName).length === 0) return null;
-  return { showTitleBlock: layout.showTitleBlock !== false, title: layout.title ?? '', drawingNumber: layout.drawingNumber ?? '', revision: layout.revision ?? '', author: layout.author ?? '' };
+export function sheetFieldsForFile(layout: LayoutConfig, docName: string): SheetFields | null {
+  const print: Partial<Pick<LayoutConfig, PrintSetting>> = {};
+  for (const k of Object.keys(PRINT_SETTINGS) as PrintSetting[]) {
+    const v = layout[k];
+    if (v !== undefined && v !== READER_DEFAULTS[k]) (print as Record<string, unknown>)[k] = v;
+  }
+  if (layout.showTitleBlock !== false && filledTitleFields(layout, docName).length === 0 && !Object.keys(print).length) return null;
+  return {
+    showTitleBlock: layout.showTitleBlock !== false, title: layout.title ?? '', drawingNumber: layout.drawingNumber ?? '',
+    revision: layout.revision ?? '', author: layout.author ?? '', ...print,
+  };
 }
 
 /** Restore the fields Desk2D kept for a sheet (DWG XDATA). Malformed values are ignored. */
@@ -192,6 +209,11 @@ export function applySheetFieldsFromFile(layout: LayoutConfig, raw: unknown): vo
   const r = raw as Record<string, unknown>;
   if (typeof r.showTitleBlock === 'boolean') layout.showTitleBlock = r.showTitleBlock;
   for (const f of FIELDS) if (typeof r[f] === 'string') layout[f] = r[f] as string;
+  const target = layout as unknown as Record<string, unknown>;
+  for (const [k, type] of Object.entries(PRINT_SETTINGS)) {
+    const v = r[k];
+    if (typeof v === type && (type !== 'number' || (Number.isFinite(v) && (v as number) >= 0))) target[k] = v;
+  }
 }
 
 function references(entities: readonly CadEntity[] | undefined, name: string): boolean {
