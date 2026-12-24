@@ -8906,5 +8906,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ikke valgt endnu. Desk2D spørger første gang, du skriver et tal som 12,5, hvor der ventes ét tal.",
   "{v0} was read as the number {v1}.": "{v0} blev læst som tallet {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} blev læst som punktet {v1}. Skriv {v2} for tallet.",
-  "{v0} was read as the point {v1}.": "{v0} blev læst som punktet {v1}."
+  "{v0} was read as the point {v1}.": "{v0} blev læst som punktet {v1}.",
+  "The file is empty.": "Filen er tom.",
+  "Empty file": "Tom fil",
+  "Damaged or incomplete file": "Beskadiget eller ufuldstændig fil"
 }

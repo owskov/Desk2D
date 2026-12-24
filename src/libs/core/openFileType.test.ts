@@ -100,7 +100,7 @@ describe('F-040 one compact notice with a next step for every refused file', () 
     renderToStaticMarkup(createElement(FileOpenNotice, {
       refused: [], failures: [], lang, close: () => {}, openAnother: () => {}, report: () => {}, ...props,
     }));
-  const plate = { name: 'Plate-copy.f2d', template: false, reason: 'json' } as const;
+  const plate = { name: 'Plate-copy.f2d', template: false, format: 'f2d', reason: 'json' } as const;
   const text = (markup: string) => markup.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 
   it('sorts refused files into the next step that fits them', () => {
@@ -196,7 +196,7 @@ describe('User Test bank-f-040-02: many files stay compact', () => {
     const markup = renderToStaticMarkup(createElement(FileOpenNotice, {
       refused: [{ name: 'housing.step', zip: false }, { name: 'plan.ifc', zip: false }, { name: 'plot.plt', zip: false },
         { name: 'notes.txt', zip: false }, { name: 'Batch Export.zip', zip: true }],
-      failures: [{ name: 'Plate-copy.f2d', template: false, reason: 'json' }], lang: 'en',
+      failures: [{ name: 'Plate-copy.f2d', template: false, format: 'f2d', reason: 'json' }], lang: 'en',
       close: () => {}, openAnother: () => {}, report: () => {},
     }));
     const items = (markup.match(/<li[^>]*>.*?<\/li>/g) ?? []).map(li => li.replace(/<[^>]+>/g, ''));

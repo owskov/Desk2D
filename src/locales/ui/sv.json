@@ -8866,5 +8866,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Inte valt än. Desk2D frågar första gången du skriver ett tal som 12,5 där ett tal väntas.",
   "{v0} was read as the number {v1}.": "{v0} lästes som talet {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} lästes som punkten {v1}. Skriv {v2} för talet.",
-  "{v0} was read as the point {v1}.": "{v0} lästes som punkten {v1}."
+  "{v0} was read as the point {v1}.": "{v0} lästes som punkten {v1}.",
+  "The file is empty.": "Filen är tom.",
+  "Empty file": "Tom fil",
+  "Damaged or incomplete file": "Skadad eller ofullständig fil"
 }

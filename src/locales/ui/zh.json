@@ -8915,5 +8915,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "尚未选择。当您第一次在需要一个数字的位置输入 12,5 这样的数字时，Desk2D 会询问。",
   "{v0} was read as the number {v1}.": "{v0} 已读作数 {v1}。",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。",
-  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。"
+  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。",
+  "The file is empty.": "文件为空。",
+  "Empty file": "空文件",
+  "Damaged or incomplete file": "文件已损坏或不完整"
 }

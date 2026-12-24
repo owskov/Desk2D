@@ -8866,5 +8866,8 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ainda não escolhido. O Desk2D pergunta na primeira vez que você escreve um número como 12,5 onde se espera um só número.",
   "{v0} was read as the number {v1}.": "{v0} foi lido como o número {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} foi lido como o ponto {v1}. Escreva {v2} para o número.",
-  "{v0} was read as the point {v1}.": "{v0} foi lido como o ponto {v1}."
+  "{v0} was read as the point {v1}.": "{v0} foi lido como o ponto {v1}.",
+  "The file is empty.": "O arquivo está vazio.",
+  "Empty file": "Arquivo vazio",
+  "Damaged or incomplete file": "Arquivo danificado ou incompleto"
 }
