@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).
 - QuickCalc: a second click on Home → Calc or View → QuickCalc now closes the panel, and one Esc in any of its fields closes it too (before, the button only opened it and Esc needed two presses). Esc in the drawing or on the command line closes it once no command is running. The button no longer looks pressed once QuickCalc is closed, Esc in QuickCalc keeps a running command going, and the calculator keeps what you typed.
+- Laser Clean: the file list fits its pane on wide screens too. The category columns now follow the width of the list, not of the window, so at 1366–2560 px the list needs no sideways scrolling and the file name, status and the row's ✕ stay in view. Tick "Show category columns" to see them.
 
 ## [1.0.0-beta.37] - 2026-12-24
 
