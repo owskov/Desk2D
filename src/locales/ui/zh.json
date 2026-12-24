@@ -564,7 +564,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE：已在图层 {layer} 上的 {at} 处放置 \"{text}\"（笔 {pen}），旋转 {deg}°（已缩小以保留边距）。按 Ctrl+Z 可撤销。",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}：单击箭头所指的边缘，或输入 x,y：",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}：单击{noun}的放置位置（按 Esc 取消）：",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "轮廓未闭合的位置（间隙大于 0.001 mm）。墙体和门洞可以接受；激光/CNC 零件的每个轮廓都必须闭合。",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "线条未与其他线条相接就结束的位置（间隙大于 0.001 mm）。这只对激光/CNC 切割和填充区域有影响，此时每个轮廓都必须闭合。在原理图和平面图中这是正常的。“选择并缩放”会显示端点的位置。",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}：单击以放置{noun}（对象捕捉已开启），或输入 x,y。按 Esc 取消：",
   "tableHeader::ITEM": "序号",
   "tableHeader::DESCRIPTION": "说明",

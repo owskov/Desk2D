@@ -564,7 +564,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE: \"{text}\" {layer} katmanına {at} konumunda yerleştirildi (kalem {pen}), dönüş {deg}° (kenar boşluğunu korumak için küçültüldü). Ctrl+Z ile geri alınır.",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}: Ok ucunun geleceği kenara tıklayın veya x,y yazın:",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}: {noun} için yerleşim noktasına tıklayın (Esc iptal eder):",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "Bir dış hattın kapalı olmadığı yerler (0,001 mm'den büyük boşluk). Duvarlar ve kapı boşlukları için sorun değil; lazer/CNC parçalarında her dış hat kapalı olmalıdır.",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "Bir çizginin başka bir çizgiyle buluşmadan bittiği yerler (0,001 mm'den büyük boşluk). Bu yalnızca lazer/CNC kesimi ve her dış hattın kapalı olması gereken bir alanı taramak için önemlidir. Şemalarda ve planlarda normaldir. Seç ve yakınlaştır uçların nerede olduğunu gösterir.",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}: {noun} öğesini yerleştirmek için tıklayın (OSNAP açık) veya x,y yazın. Esc iptal eder:",
   "tableHeader::ITEM": "POZ.",
   "tableHeader::DESCRIPTION": "AÇIKLAMA",

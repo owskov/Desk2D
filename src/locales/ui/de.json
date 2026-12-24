@@ -659,7 +659,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE: \"{text}\" auf Layer {layer} (Stift {pen}) bei {at} platziert, Drehung {deg}° (verkleinert, um den Rand einzuhalten). Ctrl+Z macht es rückgängig.",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}: Kante für die Pfeilspitze anklicken oder x,y eingeben:",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}: Klicken Sie auf die Zielposition ({noun}) — Esc bricht ab:",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "Stellen, an denen eine Kontur nicht geschlossen ist (Lücke größer als 0,001 mm). Für Wände und Türöffnungen in Ordnung; bei Laser-/CNC-Teilen muss jede Kontur geschlossen sein.",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "Stellen, an denen eine Linie endet, ohne auf eine andere zu treffen (Lücke größer als 0,001 mm). Das ist nur für Laser-/CNC-Schneiden und für das Schraffieren einer Fläche wichtig, wo jede Kontur geschlossen sein muss. In Schaltplänen und Grundrissen ist es normal. Auswählen & zoomen zeigt, wo die Enden liegen.",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}: Klicken zum Platzieren ({noun}, OSNAP an) oder x,y eingeben. Esc bricht ab:",
   "tableHeader::ITEM": "POS.",
   "tableHeader::DESCRIPTION": "BESCHREIBUNG",

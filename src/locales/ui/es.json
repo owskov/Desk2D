@@ -659,7 +659,7 @@
   "engrave::ENGRAVE: Placed \"{text}\" on layer {layer} (pen {pen}) at {at}, rot {deg}° (shrunk to keep the margin). Ctrl+Z undoes it.": "ENGRAVE: Se colocó \"{text}\" en la capa {layer} (plumilla {pen}) en {at}, rotación {deg}° (texto reducido para mantener el margen). Ctrl+Z lo deshace.",
   "placement::{label}: Click the edge for the arrow tip, or type x,y:": "{label}: Haga clic en el borde para la punta de flecha o escriba x,y:",
   "placement::{label}: Click where the {noun} goes (Esc cancels):": "{label}: Haga clic donde desea colocar {noun} (Esc cancela):",
-  "Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.": "Lugares donde un contorno no está cerrado (hueco mayor de 0,001 mm). Correcto para muros y huecos de puerta; en piezas para láser/CNC todos los contornos deben estar cerrados.",
+  "Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.": "Lugares donde una línea termina sin encontrarse con otra (hueco mayor de 0,001 mm). Solo importa para el corte láser/CNC y para sombrear un área, donde todos los contornos deben estar cerrados. En esquemas y planos es normal. Seleccionar y acercar muestra dónde están los extremos.",
   "placement::{label}: Click to place the {noun} (OSNAP on), or type x,y. Esc cancels:": "{label}: Haga clic para colocar {noun} (REFENT activado) o escriba x,y. Esc cancela:",
   "tableHeader::ITEM": "ELEMENTO",
   "tableHeader::DESCRIPTION": "DESCRIPCIÓN",

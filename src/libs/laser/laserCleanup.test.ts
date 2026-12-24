@@ -141,6 +141,24 @@ describe('cleanDocumentForLaser — synthetic sheet-metal drawing', () => {
     expect(res.preview.openEnds.length).toBe(2);
   });
 
+  it('warns about an open contour when the whole plate is drawn on layer 0, without a cut layer (gns-pdf-plot-02)', () => {
+    const dxf = buildDxf({
+      units: 4,
+      entities: [
+        { t: 'LINE', layer: '0', a: [0, 0], b: [200, 0] },
+        { t: 'LINE', layer: '0', a: [200, 0], b: [200, 100] },
+        { t: 'LINE', layer: '0', a: [200, 100], b: [0, 100] },
+        { t: 'LINE', layer: '0', a: [0, 100], b: [0, 0.5] },
+        { t: 'CIRCLE', layer: '0', c: [40, 30], r: 5 },
+      ],
+    });
+    const { res } = clean(dxf);
+    expect(res.openContours).toBe(1);
+    expect(res.closedContours).toBe(1);
+    expect(res.warnings.some((w) => w.includes('open contour'))).toBe(true);
+    expect(res.preview.openEnds.length).toBe(2);
+  });
+
   it('each rule can be switched off, globally and per file', () => {
     const { dxf } = makeSheetMetalDrawing({ frame: 'none' });
     const p = getDefaultLaserProfile();
