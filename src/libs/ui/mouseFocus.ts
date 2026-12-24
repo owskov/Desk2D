@@ -1,7 +1,7 @@
 /**
  * Panel buttons focused by a mouse click (lagpanel-fokus-01).
  *
- * A click on a button in a side panel (Layers, Properties, Symbol Library, tool panels, Academy) leaves
+ * A click on a button in a side panel (Layers, Properties, Symbol Library, tool panels, Academy, the status bar) leaves
  * the browser focus on that button. In a CAD program the next keys belong to the command line: LINE + Enter must start
  * LINE, typed x,y must answer the running command, and Enter / Space must not click the button again. A keyboard user
  * who moved to the same button with Tab still gets Enter and Space on it.
@@ -17,11 +17,8 @@ export const MOUSE_FOCUS_ATTR = 'data-d2d-mouse-focus';
 const BUTTON_LIKE =
   'button, [role="button"], [role="switch"], [role="tab"], [role="checkbox"], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="color"]';
 
-/**
- * The panels beside the drawing whose buttons hand the keyboard back to the command line. The status bar is not one:
- * its toggles (POLAR, OSNAP …) answer Enter after a click, as Suite 07 (7.25) requires.
- */
-const PANELS = '.cad-dock-panel, .academy-panel';
+/** The panels and bars beside the drawing whose buttons hand the keyboard back to the command line. */
+const PANELS = '.cad-dock-panel, .academy-panel, .cad-statusbar, .cad-cli';
 
 /** Places that keep their own keys: dialogs (also docked ones), menus, lists and the AI chat. */
 const KEEPS_KEYS =

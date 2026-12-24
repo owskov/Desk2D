@@ -164,6 +164,25 @@ export default {
           await waitRaf(page);
           return `Arrow kept on the dropdown (${chosen}); CIRCLE went to the command line`;
         });
+
+        await recordStep('Status bar', 'Status bar > GRID (mouse) > type LINE + Enter', 'Status bar buttons hand keys to the command line', async () => {
+          await escAll(page);
+          const grid = page.locator('[data-testid="statusbar"] .st-btn', { hasText: /^GRID/ }).first();
+          const on = () => grid.evaluate((el) => el.classList.contains('on'));
+          const before = await on();
+          await grid.click();
+          await waitRaf(page);
+          assert((await on()) !== before, 'GRID click must toggle the grid');
+          await page.keyboard.type('LINE');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === 'LINE', `LINE + Enter after a GRID click must start LINE, got ${await activeName(page)}`);
+          assert((await on()) !== before, 'The Enter after LINE must not toggle GRID back');
+          await escAll(page);
+          await grid.click();
+          await waitRaf(page);
+          return 'LINE started, GRID stayed as clicked';
+        });
         assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);
       } finally {
         await context.close();
@@ -279,7 +298,20 @@ export default {
           await page.keyboard.press('Escape');
           await waitRaf(page);
           assert((await activeName(page)) === null, 'Esc must end the placement started from the keyboard');
-          return 'Enter started the symbol, focus stayed, typed 300,300 placed a copy, Esc ended it';
+          // Enter on the pressed tile ends placing, as the prompt says (Esc/Enter done).
+          await page.locator('[data-testid="symbol-search-input"]').click();
+          reached = false;
+          for (let i = 0; i < 40 && !reached; i++) {
+            await page.keyboard.press('Tab');
+            reached = await tile.evaluate((el) => el === document.activeElement);
+          }
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === 'PLACEBLOCK', 'Enter on a tile must start placing it');
+          await page.keyboard.press('Enter');
+          await waitRaf(page);
+          assert((await activeName(page)) === null, `Enter again on the pressed tile must end placing, got ${await activeName(page)}`);
+          return 'Enter started the symbol, typed 300,300 placed a copy, Esc ended it; Enter on the pressed tile ends placing';
         });
 
         await recordStep('INSERT', 'Insert Block > Place on Canvas > type 30,30 / R / @10,0', 'Typed points and R in INSERT', async () => {

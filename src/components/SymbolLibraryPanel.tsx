@@ -97,6 +97,8 @@ export interface SymbolLibraryBrowserProps {
   onPlaceSymbol: (block: BlockDefinition, displayName: string, scale: number, rotDeg: number, symbolId?: string) => void;
   onOpenStandardParts?: (kind?: StandardPartKind) => void;
   onSaveFolder?: (folderName: string) => void;
+  /** Enter or Space on the tile of the symbol on the cursor (keyboard): end placing, as the prompt says (Esc/Enter done). */
+  onDoneActive?: () => void;
   /** Block name currently on the cursor (highlights its tile) */
   activeBlockName?: string | null;
   /**
@@ -136,6 +138,7 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
   onSaveFolder,
   activeBlockName,
   onActiveSizeChange,
+  onDoneActive,
   previewRotationDeg = 0,
   docked = false,
   autoFocusSearch = false,
@@ -467,7 +470,11 @@ export const SymbolLibraryBrowser: React.FC<SymbolLibraryBrowserProps> = ({
                   data-testid={`symbol-place-${t.id}`}
                   aria-label={`Place ${t.title}, ${t.sizeReal}${t.sizeInDrawing ? ` (${t.sizeInDrawing} in this drawing)` : ''}`}
                   aria-pressed={isActive}
-                  onClick={() => place(t)}
+                  onClick={(e) => {
+                    // A key press (Enter/Space, detail 0) on the pressed tile ends placing; a mouse click keeps placing it.
+                    if (isActive && e.detail === 0 && onDoneActive) onDoneActive();
+                    else place(t);
+                  }}
                 >
                   <SymbolSvgPreview block={t.block} height={docked ? 44 : 52} rotationDeg={previewRotationDeg} />
                   <span className="symlib-tile-title">{t.title}</span>
@@ -598,6 +605,7 @@ export const SymbolPalettePanel: React.FC<SymbolPalettePanelProps> = ({
         onActiveSizeChange={onActiveSizeChange}
         onOpenStandardParts={onOpenStandardParts}
         onSaveFolder={onSaveFolder}
+        onDoneActive={onDone}
       />
     </div>
     {onRunCommand && (
