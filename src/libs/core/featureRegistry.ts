@@ -109,7 +109,7 @@ export const FEATURE_REGISTRY: readonly FeatureGroupSpec[] = [
       'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'DIMBASELINE',
       'CENTERMARK', 'CENTERLINE', 'BOLTHOLES', 'LEADER', 'FIND', 'SMARTDIM',
       // Basic Blocks
-      'BLOCK', 'INSERT',
+      'BLOCK', 'INSERT', 'RENAME',
       // Inquiry & View
       'DIST', 'AREA', 'ID', 'LIST', 'MEASUREGEOM',
       'PAN', 'ZOOM', 'ZE', 'ZW', 'ZA', 'VIEW', 'UCS', 'MSPACE', 'PSPACE',

@@ -135,6 +135,7 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
+import { lengthReadingLine, withInputUnits } from '@core/index';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -201,6 +202,7 @@ import {
 import { createVerbFirstPickState } from './annotatePlacement';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
+import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
 import {
   tryHandleV5CommandInput,
   tryHandleV5CommandPoint,
@@ -960,6 +962,8 @@ export function isCommandTextStep(state: ActiveCommandState | null, typed = ''):
   if (state.name === 'ROOMTAG' && state.mode === 'NAME') return true;
   // FINDBLOCKS block names may hold spaces ("Chair 1"): Space must not end the name early.
   if (state.name === 'FINDBLOCKS' && state.mode === 'FINDBLOCKS_NAME') return true;
+  // RENAME names may hold spaces ("Dør 90").
+  if (isRenameTextStep(state)) return true;
   return state.name === 'ARCTEXT' && state.step === 0 && (state.entityIds?.length ?? 0) > 0;
 }
 
@@ -1578,6 +1582,19 @@ function mlineDrawOptions(pointCount: number): Array<{ label: string; keyword: s
   ];
 }
 
+/**
+ * ROTATE result lines. gns-rediger-01 (G4): a table cannot turn (it stays horizontal and only moves with the rotation),
+ * so it is not counted as rotated, and one extra line says so.
+ */
+function rotateResultLogs(doc: CadDocument, ids: ReadonlySet<string>, isCopy: boolean, degrees: string): string[] {
+  const turns = Math.abs(Number(degrees) % 360) > 1e-9;
+  const tables = turns ? doc.entities.filter((e) => e.type === 'table' && ids.has(e.id)).length : 0;
+  const rotated = ids.size - tables;
+  const logs = rotated > 0 || tables === 0 ? [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${rotated} object(s) by ${degrees}°.`] : [];
+  if (tables > 0) logs.push(`ROTATE: ${tables} table(s) moved but not turned — tables always stay horizontal.`);
+  return logs;
+}
+
 export function startCommand(
   cmdName: string,
   doc: CadDocument,
@@ -1588,6 +1605,8 @@ export function startCommand(
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
   if (findBlocksStart) return findBlocksStart;
+  const renameStart = tryStartRenameCommand(name, doc, selectedIds);
+  if (renameStart) return renameStart;
   const sheetStart = tryStartSheetCommand(name, doc, selectedIds);
   if (sheetStart) return sheetStart;
   const powerStart = tryStartPowerEditCommand(name, doc, selectedIds);
@@ -4437,7 +4456,7 @@ function handleCommandPointInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${ids.size} object(s) by ${(ang * RAD2DEG).toFixed(2)}°.`],
+        logs: rotateResultLogs(doc, ids, isCopy, (ang * RAD2DEG).toFixed(2)),
       };
     }
 
@@ -5899,8 +5918,13 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
-  const res = handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
-  return withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
+  // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
+  // says which number an ambiguous length became before the command answers (broek-indtastning-01).
+  const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta));
+  const out = withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
+  if (!readings.length) return out;
+  return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
 }
 
 function handleCommandInputInner(
@@ -5989,6 +6013,8 @@ function handleCommandInputInner(
   if (bxIn) return bxIn;
   const findBlocksIn = tryHandleFindBlocksInput(state, rawInput, doc);
   if (findBlocksIn) return findBlocksIn;
+  const renameIn = tryHandleRenameInput(state, rawInput, doc);
+  if (renameIn) return renameIn;
   const sheetIn = tryHandleSheetCommandInput(state, rawInput, doc);
   if (sheetIn) return sheetIn;
   const powerIn = tryHandlePowerEditInput(state, rawInput, doc, cursorWorld, pickTol);
@@ -7718,7 +7744,7 @@ function handleCommandInputInner(
         },
         pushUndo: true,
         selection: doc.settings.persistentSelection ? new Set(ids) : new Set(),
-        logs: [`ROTATE: ${isCopy ? 'Copied & rotated' : 'Rotated'} ${ids.size} object(s) by ${deltaDeg.toFixed(2)}°.`],
+        logs: rotateResultLogs(doc, ids, isCopy, deltaDeg.toFixed(2)),
       };
     }
   }

@@ -177,7 +177,9 @@
         "wcs",
         "orijin",
         "dinamik giriş",
-        "f12"
+        "f12",
+        "kesir",
+        "inç"
       ],
       "steps": [
         "Mutlak koordinatlar: bir noktayı orijine (0,0) göre yerleştirmek için X,Y yazın (örneğin 100,50).",
@@ -185,6 +187,7 @@
         "Kutupsal koordinatlar: @mesafe<açı yazın; açı, saat yönünün tersine derece cinsindendir (örneğin @120<45).",
         "Doğrudan mesafe girişi: imleci bir Ortho veya Kutupsal kılavuz boyunca yönlendirin, tek bir sayı yazın (örneğin 250) ve Enter'a basın.",
         "Komut satırında virgül: varsayılan olarak virgül x ile y’yi ayırır, yani 12,5 x=12, y=5 noktasıdır (sayı için 12.5 yazın). Ayarlar’da bunun yerine Ondalık işareti (12,5) seçebilirsiniz: o zaman 12,5 bir sayıdır ve nokta 10,5;20 şeklinde yazılır. Tek bir sayı beklenen yere ilk kez 12,5 yazdığınızda Desk2D sorar. @ ve < her iki seçimle de çalışır; betikler, LISP ve yapay zekâ komutları virgülü her zaman x,y olarak okur.",
+        "İnç ve fit çizimlerinde kesirler: 6-3/4 ve 6 3/4 değeri 6,75, 3/4 değeri 0,75'tir; @6-3/4<0, @1-1/2,2-1/4 ile Özellikler ve iletişim kutularındaki sayı alanlarında da. Milimetre çizimlerinde 100-3/4, 100 eksi 3/4'tür (100,75 için 100+3/4 yazın). Komut geçmişi hangi sayının kullanıldığını gösterir. Komut satırında boşluk girişi Enter gibi bitirir, bu yüzden 6-3/4 değerini boşluksuz yazın.",
         "Açılı kanatlar veya döndürülmüş alt montajlar için çalışma koordinat orijinini taşımak ya da döndürmek üzere UCS komutunu kullanın; WCS'ye sıfırlamak için Durum çubuğundaki UCS düğmesine tıklayın."
       ],
       "tips": [
@@ -379,7 +382,8 @@
         "Katmanları açmak/kapatmak (☀), dondurmak/çözmek (❄), kilitlemek/kilidini açmak (🔒) veya tek bir katmanı yalıtmak (◎ / LAYISO) için katman anahtarlarını kullanın. Yalıtılmış katmanları LAYUNISO veya Tümünü aç ile geri yükleyin.",
         "Bir katmanı değiştirdiğinizde üzerindeki tüm nesnelerin tutarlı biçimde güncellenmesi için nesne rengini, çizgi tipini ve çizgi kalınlığını BYLAYER olarak bırakın.",
         "Gerçek milimetre çizgi kalınlıklarını ekranda önizlemek için Durum çubuğunda LWT'yi açın.",
-        "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın."
+        "Ağır içe aktarılmış çizimlerden kullanılmayan katmanları, blokları ve stilleri kaldırmak için PURGE komutunu çalıştırın.",
+        "Ekle › Yeniden adlandır (RENAME) bir bloğa, katmana, metin stiline veya ölçü stiline yeni bir ad verir ve onu kullanan her şey tek bir geri alma adımında güncellenir. Adlar yazdığınız harfleri korur: Duvarlar, Duvarlar olarak kalır; Duvarlar ve DUVARLAR aynı ad sayılır."
       ]
     },
     "blocks-xrefs": {
@@ -448,8 +452,7 @@
       ],
       "tips": [
         "Kopyalar tam olarak eşleşmelidir: aynı boyut, katman, renk ve çizgi tipine sahip aynı çizgiler, çoklu çizgiler, yaylar, daireler, elipsler ve noktalar. Aynalanmış veya ölçeklenmiş kopyalar dönüştürülmez. Metinler, taramalar, ölçüler ve bloklar henüz karşılaştırılamaz.",
-        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez.",
-        "AutoCAD'deki Smart Blocks: Search and Convert özelliğine benzer, ancak yapay zekâ kullanmaz: Desk2D geometrinin kendisini karşılaştırır."
+        "Gizli nesneler, kilitli katmanlardaki nesneler ve kısıtlamalar, ilişkili ölçüler, taramalar veya diziler tarafından kullanılan nesneler değiştirilmez."
       ]
     },
     "symbol-library-domain-tools": {

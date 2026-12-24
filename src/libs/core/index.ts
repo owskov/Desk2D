@@ -1,6 +1,7 @@
 export * from './types';
 export * from './colors';
 export * from './coords';
+export * from './lengthFractions';
 export * from './commandComma';
 export * from './entityOps';
 export * from './snap';
@@ -14,6 +15,7 @@ export * from './compareDataQa';
 export * from './expressTools';
 export * from './blockOps';
 export * from './findBlocks';
+export * from './tableNames';
 export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';

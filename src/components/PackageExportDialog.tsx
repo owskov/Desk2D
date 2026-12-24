@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { type AppLanguage, type CadDocument, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
 import { historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
@@ -12,6 +12,9 @@ import {
 } from '@export/index';
 import { describeDwgVersion, exportDwgExchange } from '@export/dwgExchange';
 import { exportTemplateDwt } from '@export/templateIO';
+import { serializeDrawingDwg } from '@export/drawingDwg';
+import { dwgLossQuestion } from '@export/saveNotice';
+import { tUi } from '@core/i18n';
 import { inspectDxfExport } from '@dxf/index';
 import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { NestExportChoice } from './NestExportChoice';
@@ -136,6 +139,17 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const hasPlotStyles = (doc.ctbTable?.length ?? 0) > 0 || (doc.stbTable?.length ?? 0) > 0;
   const base = sanitizeBase(baseName);
   const dxfArrayNotice = packageDxfArrayNotice(doc, mode, includeDxf, uiLang);
+  // What the DWG in the package cannot keep is named before it is saved (dwg-xref-tab-01), as the DWG question does.
+  const wantsDwg = mode === 'etransmit' || mode === 'dwg';
+  const dwgLossText = useMemo(() => {
+    if (!wantsDwg) return '';
+    try {
+      const q = dwgLossQuestion(serializeDrawingDwg(doc).notices, uiLang);
+      return q ? q.message + ' ' + tUi(mode === 'etransmit' ? 'dwgAsk.inZip' : 'dwgAsk.detailFiles', uiLang) : '';
+    } catch {
+      return '';
+    }
+  }, [doc, mode, uiLang, wantsDwg]);
 
   // Every written file can be downloaded again from the result card (e.g. if the browser blocked file 2).
   const savedBlobs = useRef(new Map<string, Blob>());
@@ -411,6 +425,11 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             </>
           )}
         </div>
+        {dwgLossText && (
+          <div className="file-action-notice warning" role="note" data-testid="package-dwg-loss-notice" style={{ marginTop: 8, marginBottom: 0 }}>
+            {dwgLossText}
+          </div>
+        )}
         {error && <p className="prop-hint" role="alert" style={{ color: 'var(--red)' }}>{error}</p>}
         {result && result.mode === mode && (
           <div role="status" data-testid="package-result" className="layer-card" style={{ marginTop: 8, fontSize: 12 }}>

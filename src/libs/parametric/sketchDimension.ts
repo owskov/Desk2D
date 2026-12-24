@@ -817,7 +817,19 @@ export function sketchConflictBands(doc: CadDocument, ids: readonly string[] | u
 
 type RuleSolve =
   | { doc: CadDocument; ok: true; stretched: boolean }
-  | { ok: false; redundant: boolean; message: string; removableIds?: string[] };
+  | { ok: false; redundant: boolean; reason: RuleCornerFailure; message: string; removableIds?: string[] };
+
+/** Why a rule could not apply while keeping corners together. */
+export type RuleCornerFailure = 'redundant' | 'corner' | 'tooBig' | 'failed';
+
+/**
+ * Whose words the corner messages use: a sketch dimension can stay driven (in parentheses), a plain dimensional rule
+ * (DC commands, badge edit, variables) cannot, so its message ends with what the user can do instead.
+ */
+export type CornerMessageFlavor = 'sketch' | 'rule';
+
+const cornerMessage = (why: 'corner' | 'tooBig', flavor: CornerMessageFlavor, lang?: AppLanguage) =>
+  paramMsg(flavor === 'sketch' ? (why === 'corner' ? 'sdCornerOpens' : 'sdFilletTooBig') : why === 'corner' ? 'dcCornerOpens' : 'dcFilletTooBig', undefined, lang);
 
 interface CornerSolve {
   doc: CadDocument;
@@ -828,23 +840,73 @@ interface CornerSolve {
  * Add the driving rule `c` (its dimension already in `doc`) and solve only the touched sketch, keeping the first picked
  * point in place. A rule the other rules already determine is reported as `redundant` (nothing changes).
  */
-function solveWithRule(doc: CadDocument, c: ParametricConstraint, lang?: AppLanguage): RuleSolve {
+function solveWithRule(doc: CadDocument, c: ParametricConstraint, lang?: AppLanguage, flavor: CornerMessageFlavor = 'sketch'): RuleSolve {
   const withCon: CadDocument = { ...doc, constraints: [...(doc.constraints ?? []), c] };
   const plan = planCornerSolve(withCon, c);
   const joined: CadDocument = plan.joins.length ? { ...withCon, constraints: [...withCon.constraints!, ...plan.joins] } : withCon;
   const dof = analyzeParametricDof(joined);
   if (dof.redundantConstraintIds.includes(c.id)) {
-    return { ok: false, redundant: true, message: paramMsg('sdAlreadyDetermined', undefined, lang) };
+    return { ok: false, redundant: true, reason: 'redundant', message: paramMsg('sdAlreadyDetermined', undefined, lang) };
   }
   const solved = solveKeepingCorners(joined, c, plan, true);
   if (solved === 'corner' || solved === 'tooBig') {
-    return { ok: false, redundant: false, message: paramMsg(solved === 'corner' ? 'sdCornerOpens' : 'sdFilletTooBig', undefined, lang) };
+    return { ok: false, redundant: false, reason: solved, message: cornerMessage(solved, flavor, lang) };
   }
   if (!solved) {
     const why = explainConstraintFailure(withCon, [c.id], lang);
-    return { ok: false, redundant: false, message: why.message, removableIds: why.removableIds };
+    return { ok: false, redundant: false, reason: 'failed', message: why.message, removableIds: why.removableIds };
   }
   return { ok: true, ...solved };
+}
+
+/** A dimensional rule applied with the sketch-dimension corner plan, or why it could not apply (nothing changed). */
+export type RuleKeepingCorners =
+  | { ok: true; doc: CadDocument; /** Set when edges nobody dimensioned changed length (tell the user). */ note?: string }
+  | { ok: false; reason: RuleCornerFailure; message: string; removableIds?: string[] };
+
+const noteOf = (stretched: boolean, lang?: AppLanguage) => (stretched ? { note: paramMsg('sdOtherEdgesChanged', undefined, lang) } : {});
+
+/**
+ * Add the new dimensional rule `c` (DC commands) with the same corner plan and solve as a sketch dimension: ends that
+ * meet keep meeting (they get Join points rules, which stay in the drawing), edges nobody dimensioned keep their
+ * length and direction where they can, and a value that would pull a corner apart or a radius that does not fit
+ * changes nothing. No new solver.
+ */
+export function addRuleKeepingCorners(doc: CadDocument, c: ParametricConstraint, lang?: AppLanguage): RuleKeepingCorners {
+  const res = solveWithRule(doc, c, lang, c.dimensionId ? 'sketch' : 'rule');
+  if (res.ok) return { ok: true, doc: res.doc, ...noteOf(res.stretched, lang) };
+  return { ok: false, reason: res.reason, message: res.message, ...(res.removableIds ? { removableIds: res.removableIds } : {}) };
+}
+
+/**
+ * Give the existing dimensional rule `constraintId` a new value (`patch`: expression / targetValue / parameterName; a
+ * key set to undefined is cleared) and re-solve it with the corner plan (badge edit, Parameters, variables). An empty
+ * patch re-solves the rule with its current value, e.g. after a variable changed in `doc.parameters`.
+ */
+export function updateRuleKeepingCorners(
+  doc: CadDocument,
+  constraintId: string,
+  patch: Partial<Pick<ParametricConstraint, 'expression' | 'targetValue' | 'parameterName'>>,
+  lang?: AppLanguage,
+): RuleKeepingCorners {
+  const link = (doc.constraints ?? []).find((c) => c.id === constraintId);
+  if (!link) return { ok: false, reason: 'failed', message: paramMsg('unstable', undefined, lang) };
+  const updated: ParametricConstraint = { ...link, ...patch };
+  const trial: CadDocument = { ...doc, constraints: (doc.constraints ?? []).map((c) => (c.id === link.id ? updated : c)) };
+  const plan = planCornerSolve(trial, updated);
+  const joined: CadDocument = plan.joins.length ? { ...trial, constraints: [...trial.constraints!, ...plan.joins] } : trial;
+  const solved = solveKeepingCorners(joined, updated, plan, false);
+  if (solved === 'corner' || solved === 'tooBig') {
+    return { ok: false, reason: solved, message: cornerMessage(solved, link.dimensionId ? 'sketch' : 'rule', lang) };
+  }
+  if (solved) return { ok: true, doc: solved.doc, ...noteOf(solved.stretched, lang) };
+  const explained = explainConstraintFailure(trial, [link.id], lang);
+  return {
+    ok: false,
+    reason: 'failed',
+    message: explained.message || paramMsg('unstable', undefined, lang),
+    ...(explained.removableIds.length ? { removableIds: explained.removableIds } : {}),
+  };
 }
 
 /**
@@ -1051,17 +1113,9 @@ export function trySketchDimensionValue(
   if ('error' in evaluated) return { doc, status: 'failed', message: evaluated.error };
   const expr = normalizeSketchExpression(expression);
   const num = Number(expr);
-  const updated: ParametricConstraint = { ...link, expression: expr, targetValue: Number.isFinite(num) ? num : undefined, parameterName: undefined };
-  const trial: CadDocument = { ...doc, constraints: (doc.constraints ?? []).map((c) => (c.id === link.id ? updated : c)) };
-  const plan = planCornerSolve(trial, updated);
-  const joined: CadDocument = plan.joins.length ? { ...trial, constraints: [...trial.constraints!, ...plan.joins] } : trial;
-  const solved = solveKeepingCorners(joined, updated, plan, false);
-  if (solved === 'corner' || solved === 'tooBig') {
-    return conflictResult(doc, paramMsg(solved === 'corner' ? 'sdCornerOpens' : 'sdFilletTooBig', undefined, lang), undefined, 'edit', evaluated.value, lang);
-  }
-  if (solved) return { doc: solved.doc, status: 'driving', value: evaluated.value, ...stretchedNote(solved, lang) };
-  const explained = explainConstraintFailure(trial, [link.id], lang);
-  return conflictResult(doc, explained.message || paramMsg('unstable', undefined, lang), explained.removableIds, 'edit', evaluated.value, lang);
+  const res = updateRuleKeepingCorners(doc, link.id, { expression: expr, targetValue: Number.isFinite(num) ? num : undefined, parameterName: undefined }, lang);
+  if (res.ok) return { doc: res.doc, status: 'driving', value: evaluated.value, ...(res.note ? { message: res.note } : {}) };
+  return conflictResult(doc, res.message, res.removableIds, 'edit', evaluated.value, lang);
 }
 
 /**

@@ -104,6 +104,7 @@ import { computePaperSheetTransform, normalizePaperRect, paperMmToScreen, screen
 import { useUiI18n } from './UiLanguageContext';
 import { selectedWireConnection, selectedWireNumbers } from '@niche/index';
 import { trFmt } from '@core/i18n';
+import { finishSidePanelEdit } from '../libs/ui/panelFieldCommit';
 
 function ensureCanvasSize(
   canvas: HTMLCanvasElement,
@@ -360,6 +361,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const lastGripCancel = useRef(gripCancelToken);
   const [activeGrip, setActiveGrip] = useState<ActiveGripState | null>(null);
   const blockGripPress = useRef<{ grip: ActiveGripState; screen: Point2D; pane: TiledPaneRect } | null>(null);
+  /** The grip owner as it was when its grip became live: an edit of it elsewhere (Properties, Undo) drops the grip. */
+  const gripOwnerRef = useRef<CadEntity | null>(null);
+  /** The last left press selected an object (so a second press of the same double-click must not pick up its grip). */
+  const pressSelectedRef = useRef(false);
   const [selectionBox, setSelectionBox] = useState<SelectionBoxState | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
 
@@ -603,8 +608,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     lastGripCancel.current = gripCancelToken;
     if (!activeGrip) return;
     const { entityId } = activeGrip;
-    // A repeated command owns the next click even when the grip owner stays selected.
-    if (!cancelled && !activeCommand && selectedIds.has(entityId) && doc.entities.some((entity) => entity.id === entityId)) return;
+    const owner = doc.entities.find((entity) => entity.id === entityId);
+    // A repeated command owns the next click even when the grip owner stays selected. A grip whose object was changed
+    // by something else (an edit in Properties, Undo) no longer matches it: the next click must select, not move it.
+    if (!cancelled && !activeCommand && selectedIds.has(entityId) && owner && (!gripOwnerRef.current || owner === gripOwnerRef.current)) return;
     blockGripPress.current = null;
     setActiveGrip(null);
     setHoveredGrip(null);
@@ -2123,6 +2130,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       activeCommand.blockXref?.kind === 'attdef');
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    // A field in Properties or another side panel still has the focus: save its value on the object it was typed for
+    // before this press can select something else. The press is then a fresh click on the drawing, never the end of a
+    // grip edit that was live before the user went to the panel (egenskaber-klik-flytter-01).
+    const leftPanelField = e.button === 0 && finishSidePanelEdit(document.activeElement as HTMLElement | null);
+    const selectedByLastPress = pressSelectedRef.current;
+    if (e.button === 0) pressSelectedRef.current = false;
+    const liveGrip = leftPanelField ? null : activeGrip;
+    if (activeGrip && !liveGrip) {
+      blockGripPress.current = null;
+      setActiveGrip(null);
+      setSnap(null);
+      trackedPoints.current = [];
+    }
     setContextMenu(null);
     setOsnapMenu(null);
     if (osnapMenu) return;
@@ -2167,11 +2187,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     const clickedPane = getPaneAtScreen(sp);
-    const pane = activeCommand || activeGrip || selectionBox ? getActivePane() : clickedPane;
-    if (clickedPane.index !== activePaneIdx && !activeGrip && !selectionBox) {
+    const pane = activeCommand || liveGrip || selectionBox ? getActivePane() : clickedPane;
+    if (clickedPane.index !== activePaneIdx && !liveGrip && !selectionBox) {
       setActivePaneIdx(clickedPane.index);
     }
-    const targetPane = !activeGrip && !selectionBox ? clickedPane : pane;
+    const targetPane = !liveGrip && !selectionBox ? clickedPane : pane;
     const paneCam = getPaneCamera(targetPane);
 
     // Middle mouse button -> pan (or double-click middle mouse -> Zoom Extents!)
@@ -2199,12 +2219,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (liveCameraRef.current) commitLiveCamera();
 
     // Finish active grip move (standard OR Dynamic Block stretch/rotate!)
-    if (activeGrip) {
+    if (liveGrip) {
       // SKETCHDIM: the first click of a double-click on a selected dimension picks its text grip; the second
       // click (no movement) opens the dimension's value box instead of committing an unchanged grip move.
       if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model' && !activeCommand) {
-        const gripDim = doc.entities.find((x) => x.id === activeGrip.entityId);
-        const gripSp = paneWorldToScreen(activeGrip.point, targetPane);
+        const gripDim = doc.entities.find((x) => x.id === liveGrip.entityId);
+        const gripSp = paneWorldToScreen(liveGrip.point, targetPane);
         if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
             sketchTargetFromDimension(doc, gripDim)) {
           blockGripPress.current = null;
@@ -2216,7 +2236,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return;
         }
       }
-      finishGripMove(activeGrip, wp, paneCam);
+      finishGripMove(liveGrip, wp, paneCam);
       return;
     }
 
@@ -2399,6 +2419,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setSelectedConstraintHit(null);
     setBadgeEditError(null);
 
+    // The second press of a double-click on an object the first press just selected: the object is selected, and this
+    // press must not pick up its grip (a short text or a block's insertion point lies right under the cursor). Two
+    // separate clicks still make a grip live on purpose.
+    if (e.detail >= 2 && selectedByLastPress) return;
+
     // Check grip pick first (including Dynamic Block grips!)
     const grip = findGripAtScreen(sp, targetPane);
     if (grip) {
@@ -2410,6 +2435,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (grip.isDynamic || blockEditorFields?.has(grip.entityId)) {
         blockGripPress.current = { grip, screen: sp, pane: targetPane };
       }
+      gripOwnerRef.current = doc.entities.find((entity) => entity.id === grip.entityId) ?? null;
       setActiveGrip(grip);
       return;
     }
@@ -2417,6 +2443,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // Check direct entity click (auto-select entire GROUP if entity belongs to one!)
     const hitId = findEntityAtWorld(wp, paneCam.zoom);
     if (hitId) {
+      if (e.button === 0) pressSelectedRef.current = true;
       selectHit(hitId, e.shiftKey);
       return;
     }

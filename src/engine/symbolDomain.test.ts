@@ -206,10 +206,16 @@ describe('Symbol library & smart domain tools', () => {
 
     const fixtures = [{ doc: xref, scale: 2 }, { doc: nested, scale: 1 }];
     for (const { doc: fixture, scale } of fixtures) {
+      // DWG R2000 keeps the XREF (dwg-xref-tab-01): it opens as the same clipped, scaled XREF, and binding it (as DXF
+      // does) gives the same jambs and gaps.
+      const r2000 = (await parseDwg(writeDwgR2000(fixture), 'Clipped-R2000.dwg')).doc;
+      const ref = r2000.entities.find((e) => e.type === 'xref');
+      if (fixture === xref) expect(ref).toMatchObject({ name: 'Wall', fileName: 'wall.dxf', scaleX: 2, scaleY: 2, clipPolygon: rectClip(2) });
+      else expect(ref).toBeUndefined();
       const reopened = [
         parseDxf(writeDxf(fixture)),
         (await parseDwg(writeDwg(fixture), 'Clipped-R12.dwg')).doc,
-        (await parseDwg(writeDwgR2000(fixture), 'Clipped-R2000.dwg')).doc,
+        ref ? parseDxf(writeDxf(r2000)) : r2000,
       ];
       for (const drawing of reopened) {
         const entities = drawing.entities.flatMap((e) => e.type === 'insert' ? resolveInsertEntities(e, drawing) : [e]);
