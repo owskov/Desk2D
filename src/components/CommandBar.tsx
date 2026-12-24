@@ -19,7 +19,7 @@ import {
   tUi,
   VerifiedAutocompleteSuggestion,
 } from '@core/index';
-import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference } from '../engine/commandRunner';
+import { ActiveCommandState, CommandPointMeta, isCommandTextStep, isObjectPickStep, isPickingRotationReference, isRotateAngleStep } from '../engine/commandRunner';
 import {
   clearCliHint,
   clearRibbonHighlight,
@@ -232,8 +232,8 @@ export const CommandBar: React.FC<CommandBarProps> = ({
   }, [!!peekLines]);
   const [text, setText] = useState('');
   const rotationDraft = activeCommand?.name === 'ROTATE' && activeCommand.step === 1 &&
-    !activeCommand.pointModifier && (isPickingRotationReference(activeCommand) || activeCommand.mode === 'REF_NEW' ||
-      (!activeCommand.mode && activeCommand.pendingText !== 'COPY')) ? text.trim() : '';
+    !activeCommand.pointModifier && (isPickingRotationReference(activeCommand) || isRotateAngleStep(activeCommand))
+    ? text.trim() : '';
   React.useLayoutEffect(() => onRotationDraft?.(rotationDraft), [onRotationDraft, rotationDraft]);
   const [focused, setFocused] = useState(false);
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);

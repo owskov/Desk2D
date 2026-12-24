@@ -858,11 +858,16 @@ try {
         ...await stored(app, { ...progress, sector: 'metal', purpose: 'work', counts: { answer: 1 } }),
       ])],
     };
-    // Feedback stores the report manifest, and limits spam by a hash of the IP address (CF-Connecting-IP).
+    // Feedback stores the report manifest, and limits spam by a keyed hash (HMAC) of the IP address (CF-Connecting-IP).
     const feedbackSrc = fs.readFileSync(path.join(SITE, 'functions', 'api', 'feedback.js'), 'utf8');
     const manifestSrc = (feedbackSrc.match(/const manifest = \{([^}]*)\}/) || [, ''])[1];
     records.feedback = [...manifestSrc.matchAll(/^\s*(\w+)\s*[:,]/gm)].map((m) => m[1]);
-    if (/CF-Connecting-IP/.test(feedbackSrc) && /sha256Hex\(`desk2d-feedback-rl:\$\{ip\}`\)/.test(feedbackSrc)) records.feedback.push('ipHash');
+    if (/CF-Connecting-IP/.test(feedbackSrc)) {
+      // An IP-derived key without the secret (the old unsalted SHA-256) can be traced back to the address.
+      if (/desk2d-feedback-rl:\$\{ip\}/.test(feedbackSrc)) throw new Error('feedback spam limit derives a key from the IP address without the secret');
+      if (!/hmacHex\(secret, `desk2d-feedback-rl:v2:\$\{d\}:\$\{ip\}`\)/.test(feedbackSrc)) throw new Error('could not find how the feedback spam limit derives its key');
+      records.feedback.push('ipHash');
+    }
     if (records.feedback.length < 5) throw new Error('could not read the feedback manifest fields');
 
     // Fields that are part of every record and need no words of their own.

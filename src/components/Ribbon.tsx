@@ -1330,7 +1330,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                 <div className="ribbon-col">
                   <ToolBtn cmd="CENTERMARK" label="CtrMark" icon="POINT" />
                   <ToolBtn cmd="CENTERLINE" label="CtrLine" icon="LINE" />
-                  <ToolBtn cmd="BOLTHOLES" label="Bolt Holes" icon="CIRCLE" />
+                  <ToolBtn cmd="BOLTHOLES" label="Bolt Holes" />
                 </div>
               </div>
               <div className="ribbon-group-title">{tr("Dimensions & Centerlines")}</div>

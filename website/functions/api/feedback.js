@@ -116,9 +116,80 @@ function generateReportId() {
   return `D2D-${ymd}-${rand}`;
 }
 
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+// Spam-limit keys are HMAC-SHA-256 of the UTC date and the client IP under a secret from the
+// environment, so a stored key cannot be traced back to an address without that secret, and the
+// key changes every day. Without a usable secret, nothing IP-derived is persisted (see checkRateLimit).
+const RATE_SECRET_ENV = 'FEEDBACK_RATE_SECRET';
+const RATE_SECRET_MIN_CHARS = 32;
+const RATE_KEY_PREFIX = '_ratelimit/';
+const hmacKeyCache = new Map();
+let isolateOnlyRateSecret = null;
+
+async function hmacHex(secret, text) {
+  let key = hmacKeyCache.get(secret);
+  if (!key) {
+    key = crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    if (hmacKeyCache.size >= 4) hmacKeyCache.clear();
+    hmacKeyCache.set(secret, key);
+  }
+  const sig = await crypto.subtle.sign('HMAC', await key, new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function utcDay(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * Keys to consume for one request: today's key, preceded by yesterday's while a window that started
+ * before UTC midnight can still be open. A request is allowed only if every key allows it, so the
+ * limit carries across midnight without ever storing anything that links the two days.
+ */
+async function rateKeysFor(secret, ip, now) {
+  const day = utcDay(now);
+  const keyFor = async (d) => (await hmacHex(secret, `desk2d-feedback-rl:v2:${d}:${ip}`)).slice(0, 32);
+  const keys = [await keyFor(day)];
+  const dayStart = Date.parse(`${day}T00:00:00.000Z`);
+  if (now - dayStart < RATE_WINDOW_SEC * 1000) keys.unshift(await keyFor(utcDay(dayStart - 1)));
+  return keys;
+}
+
+async function consumeAll(keys, consume) {
+  for (const key of keys) {
+    const result = await consume(key);
+    if (!result.allowed) return result;
+  }
+  return { allowed: true };
+}
+
+function isolateSecret() {
+  if (!isolateOnlyRateSecret) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    isolateOnlyRateSecret = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return isolateOnlyRateSecret;
+}
+
+/**
+ * Deletes spam-limit records whose window has certainly ended: a record's window ends at most
+ * RATE_WINDOW_SEC after its last write. Covers the old unsalted `_ratelimit/<sha256>.json` records too.
+ */
+async function sweepExpiredRateRecords(bucket, now) {
+  if (typeof bucket.list !== 'function' || typeof bucket.delete !== 'function') return;
+  try {
+    const listed = await bucket.list({ prefix: RATE_KEY_PREFIX, limit: 1000 });
+    const stale = [];
+    for (const obj of listed?.objects || []) {
+      const t = obj?.uploaded instanceof Date ? obj.uploaded.getTime() : Date.parse(obj?.uploaded);
+      if (typeof obj?.key === 'string' && obj.key.startsWith(RATE_KEY_PREFIX) && Number.isFinite(t) && t + RATE_WINDOW_SEC * 1000 < now) {
+        stale.push(obj.key);
+      }
+    }
+    if (stale.length) await bucket.delete(stale);
+  } catch {
+    // Cleanup is best effort; the R2 lifecycle rule for `_ratelimit/` is the backstop.
+  }
 }
 
 async function readRequestBodyBounded(request, maxBytes) {
@@ -210,7 +281,7 @@ function isRetryableR2ContentionError(err) {
  * backoff retries, and degrades cleanly to a controlled 503 fallback instead of throwing 500.
  */
 async function checkR2AtomicRateLimit(bucket, keyHash) {
-  const rlKey = `_ratelimit/${keyHash}.json`;
+  const rlKey = `${RATE_KEY_PREFIX}v2/${keyHash}.json`;
   const contentionDelaysMs = [350, 400, 450]; // spans > 1,000 ms to clear R2's 1-write/sec per-key limit
   let contentionRetries = 0;
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -267,55 +338,26 @@ async function checkR2AtomicRateLimit(bucket, keyHash) {
   return { allowed: false, unavailable: true, retryAfterSec: 2 };
 }
 
-async function checkRateLimit(request, env) {
-  const requireAtomic = String(env?.FEEDBACK_REQUIRE_ATOMIC_RATE_LIMIT ?? '').toLowerCase() === 'true';
-  // Trust only Cloudflare's edge-authenticated CF-Connecting-IP (never spoofable X-Forwarded-For)
-  const ip = (request.headers.get('CF-Connecting-IP') || '').trim();
-  if (!ip) {
-    // In strict atomic quota mode, fail closed when no verified edge client identity is present
-    return requireAtomic ? { allowed: false, unavailable: true } : { allowed: true };
+async function consumeDurableObject(ns, keyHash) {
+  try {
+    const id = ns.idFromName(keyHash);
+    const stub = ns.get(id);
+    const resp = await stub.fetch('https://rate-limit.desk2d.invalid/consume', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ maxRequests: RATE_MAX_REQUESTS, windowSec: RATE_WINDOW_SEC }),
+    });
+    if (resp.status === 429) return { allowed: false };
+    if (!resp.ok) return { allowed: false, unavailable: true, retryAfterSec: 2 };
+    const body = await resp.json();
+    return { allowed: Boolean(body?.allowed) };
+  } catch {
+    return { allowed: false, unavailable: true, retryAfterSec: 2 };
   }
-  const keyHash = (await sha256Hex(`desk2d-feedback-rl:${ip}`)).slice(0, 24);
+}
 
-  // 1) Primary strongly atomic cross-isolate quota on Cloudflare Pages: Durable Object binding
-  if (
-    env?.FEEDBACK_RATE_DO &&
-    typeof env.FEEDBACK_RATE_DO.idFromName === 'function' &&
-    typeof env.FEEDBACK_RATE_DO.get === 'function'
-  ) {
-    try {
-      const id = env.FEEDBACK_RATE_DO.idFromName(keyHash);
-      const stub = env.FEEDBACK_RATE_DO.get(id);
-      const resp = await stub.fetch('https://rate-limit.desk2d.invalid/consume', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ maxRequests: RATE_MAX_REQUESTS, windowSec: RATE_WINDOW_SEC }),
-      });
-      if (resp.status === 429) return { allowed: false };
-      if (!resp.ok) return { allowed: false, unavailable: true, retryAfterSec: 2 };
-      const body = await resp.json();
-      return { allowed: Boolean(body?.allowed) };
-    } catch {
-      return { allowed: false, unavailable: true, retryAfterSec: 2 };
-    }
-  }
-
-  // 2) Secondary strongly atomic cross-isolate quota on Cloudflare Pages: R2 conditional ETag CAS
-  //    Serialized within the isolate to avoid hitting R2's 1-write/sec per-key limit from local concurrency.
-  if (
-    env?.FEEDBACK_BUCKET &&
-    typeof env.FEEDBACK_BUCKET.get === 'function' &&
-    typeof env.FEEDBACK_BUCKET.put === 'function'
-  ) {
-    return withIsolateKeyLock(keyHash, () => checkR2AtomicRateLimit(env.FEEDBACK_BUCKET, keyHash));
-  }
-
-  // 3) Strict fail-closed mode when an operator requires atomic cross-isolate enforcement
-  if (requireAtomic) {
-    return { allowed: false, unavailable: true };
-  }
-
-  // 4) Fallback serialized per-isolate + edge-cache limiter (with leak-free lock cleanup)
+// Serialized per-isolate limiter (with leak-free lock cleanup), optionally shared through the edge cache.
+function consumeInIsolate(keyHash, useEdgeCache) {
   return withIsolateKeyLock(keyHash, async () => {
     const now = Date.now();
     // Prune expired entries occasionally to keep isolate memory bounded
@@ -327,7 +369,7 @@ async function checkRateLimit(request, env) {
     const memEntry = isolateRateWindows.get(keyHash);
     let count = memEntry && memEntry.expiresAt > now ? memEntry.count : 0;
 
-    const cache = typeof caches !== 'undefined' ? caches.default : null;
+    const cache = useEdgeCache && typeof caches !== 'undefined' ? caches.default : null;
     const cacheReq = cache ? new Request(`https://rate-limit.desk2d.invalid/${keyHash}`) : null;
     if (cache && cacheReq) {
       try {
@@ -364,6 +406,63 @@ async function checkRateLimit(request, env) {
     }
     return { allowed: true };
   });
+}
+
+async function checkRateLimit(request, env) {
+  const requireAtomic = String(env?.FEEDBACK_REQUIRE_ATOMIC_RATE_LIMIT ?? '').toLowerCase() === 'true';
+  // Trust only Cloudflare's edge-authenticated CF-Connecting-IP (never spoofable X-Forwarded-For)
+  const ip = (request.headers.get('CF-Connecting-IP') || '').trim();
+  if (!ip) {
+    // In strict atomic quota mode, fail closed when no verified edge client identity is present
+    return requireAtomic ? { allowed: false, unavailable: true } : { allowed: true };
+  }
+  const now = Date.now();
+  const secret = String(env?.[RATE_SECRET_ENV] ?? '');
+
+  // 0) No usable secret: never fall back to an unsalted, guessable key. Keep feedback open with a
+  //    per-isolate limit under a random in-memory secret, write nothing IP-derived to R2, a Durable
+  //    Object or the edge cache, and tell the operator. Strict atomic mode keeps failing closed.
+  if (secret.length < RATE_SECRET_MIN_CHARS) {
+    console.warn(
+      `[feedback] ${RATE_SECRET_ENV} is missing or shorter than ${RATE_SECRET_MIN_CHARS} characters: ` +
+        'the spam limit runs in memory per isolate only and stores nothing derived from IP addresses.',
+    );
+    if (requireAtomic) return { allowed: false, unavailable: true };
+    const keys = await rateKeysFor(isolateSecret(), ip, now);
+    return consumeAll(keys, (k) => consumeInIsolate(k, false));
+  }
+  const keys = await rateKeysFor(secret, ip, now);
+
+  // 1) Primary strongly atomic cross-isolate quota on Cloudflare Pages: Durable Object binding
+  if (
+    env?.FEEDBACK_RATE_DO &&
+    typeof env.FEEDBACK_RATE_DO.idFromName === 'function' &&
+    typeof env.FEEDBACK_RATE_DO.get === 'function'
+  ) {
+    return consumeAll(keys, (k) => consumeDurableObject(env.FEEDBACK_RATE_DO, k));
+  }
+
+  // 2) Secondary strongly atomic cross-isolate quota on Cloudflare Pages: R2 conditional ETag CAS
+  //    Serialized within the isolate to avoid hitting R2's 1-write/sec per-key limit from local concurrency.
+  //    After an accepted request, records whose window has ended are deleted.
+  if (
+    env?.FEEDBACK_BUCKET &&
+    typeof env.FEEDBACK_BUCKET.get === 'function' &&
+    typeof env.FEEDBACK_BUCKET.put === 'function'
+  ) {
+    const bucket = env.FEEDBACK_BUCKET;
+    const result = await consumeAll(keys, (k) => withIsolateKeyLock(k, () => checkR2AtomicRateLimit(bucket, k)));
+    if (result.allowed) await sweepExpiredRateRecords(bucket, Date.now());
+    return result;
+  }
+
+  // 3) Strict fail-closed mode when an operator requires atomic cross-isolate enforcement
+  if (requireAtomic) {
+    return { allowed: false, unavailable: true };
+  }
+
+  // 4) Fallback serialized per-isolate + edge-cache limiter
+  return consumeAll(keys, (k) => consumeInIsolate(k, true));
 }
 
 function truncate(s, max) {
