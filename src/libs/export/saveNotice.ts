@@ -5,6 +5,11 @@ const say2 = (english: string, lang: AppLanguage, vars: Record<string, string | 
   formatUi(tUi('app.history::' + english, lang, english), vars);
 
 export const paletteNotice = 'TrueColor mapped to indexed colors';
+/**
+ * Log-only note: colors chosen in Desk2D that have no exact DWG palette match. Desk2D keeps them exactly (DESK2D_COLOR
+ * XDATA); other programs show the nearest palette color. Not a loss.
+ */
+export const exactPaletteNotice = 'TrueColor kept for Desk2D, indexed colors for other programs';
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
 
@@ -28,7 +33,8 @@ function loweredParts(note: string): Lowered[] | null {
 }
 
 /** Object types named in the notice. Anything else is counted as "other objects". */
-const LOWERED_NAMES = new Set(['dimension', 'hatch', 'leader', 'table', 'spline']);
+const LOWERED_NAMES = new Set(['dimension', 'arclengthdimension', 'joggeddimension', 'brokendimension', 'inspectiondimension',
+  'hatch', 'leader', 'table', 'spline']);
 
 /** `3 dimensions and 1 hatch`, each type once, the named types first. */
 function loweredList(items: readonly Lowered[], lang: AppLanguage) {
@@ -101,12 +107,26 @@ export function paletteNote(layers: readonly PaletteLayer[], objects: number | r
   return parts.length ? paletteNotice + ' (' + parts.join('; ') + ')' : paletteNotice;
 }
 
+/** e.g. `TrueColor kept for Desk2D, indexed colors for other programs (layer "A" #58a6ff → ACI 4)`. */
+export function exactPaletteNote(layers: readonly PaletteLayer[], objects: readonly PaletteObjects[]): string {
+  return paletteNote(layers, objects).replace(paletteNotice, exactPaletteNotice);
+}
+
+/** True for the note of colors Desk2D keeps exactly: other programs show the nearest palette color. */
+export const isExactPaletteNote = (note: string) => note.startsWith(exactPaletteNotice + ' (');
+
 /** e.g. `TrueColor mapped to indexed colors on empty standard layers ("DIMENSIONS" #38bdf8 → ACI 4, "CENTER" #f87171 → ACI 1)`. */
 export function standardPaletteNote(layers: readonly PaletteLayer[]): string {
   return standardPaletteNotice + ' (' + layerItems(layers) + ')';
 }
 
-const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
+/** True for the palette loss note: colors from the file itself that DWG R2000 can only store as indexed colors. */
+export const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
+
+/** Said once per drawing after a DWG save that keeps Desk2D's exact colors: other programs show the nearest ones. */
+export function othersNearestNote(fileName: string, lang: AppLanguage): string {
+  return say('dwgPalette.othersNearest', lang, { file: fileName });
+}
 
 const STRING = String.raw`"(?:[^"\\]|\\.)*"`;
 const LAYER = STRING + String.raw` (?:#[0-9a-f]{3,8}|\?) → ACI \d+`;
@@ -252,6 +272,10 @@ function writerNote(note: string, lang: AppLanguage): string {
 }
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  if (isExactPaletteNote(note)) {
+    const kept = paletteParts(paletteNotice + note.slice(exactPaletteNotice.length));
+    if (kept) return say('dwgPalette.log', lang, { text: say('dwgPalette.exactKept', lang) + ' ' + describePalette(kept, lang, FULL) });
+  }
   const palette = paletteParts(note);
   if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, FULL) });
   const standard = standardParts(note);
@@ -275,6 +299,8 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   snapshot?: boolean;
   /** The copy for the command history: the palette detail lines there already list every change, so the palette sentence is left out. */
   log?: boolean;
+  /** The palette sentence was already shown for this drawing: it is said once per drawing. */
+  omitPalette?: boolean;
 } = {}): string {
   const lines: string[] = [];
   if (options.zip) {
@@ -295,7 +321,7 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     }
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
-  if (palette.length && !options.log) {
+  if (palette.length && !options.log && !options.omitPalette) {
     // Every file is named with what changes in it, e.g. "DWG files use … Plate.dwg: DWG has only 256 fixed colors, so …".
     const what = (c: Copy, room: Room) => {
       const detail = c.notices.map(paletteParts).find(Boolean);
@@ -317,6 +343,79 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   }
   if (options.closing) lines.push(say2('Tabs remain open because some changes are unsaved.', lang));
   return lines.join(' ');
+}
+
+/**
+ * The question asked the first time a drawing is saved as DWG and that loses editable content (objects written as
+ * loose lines, parametric data, other Desk2D data). Null when nothing is lost but DWG's fixed color palette: then
+ * nothing is asked.
+ */
+/** Sheet (layout) viewports in a DWG save notice: kept only as Desk2D data, or left out because they were too large. */
+function viewportParts(note: string): { kept: number; dropped: number } | null {
+  const kept = Number(/(\d+) layout viewport\(s\) are kept for reopening in Desk2D/.exec(note)?.[1] ?? 0);
+  const dropped = Number(/(\d+) layout viewport\(s\) were too large to store/.exec(note)?.[1] ?? 0);
+  return kept || dropped ? { kept, dropped } : null;
+}
+
+export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): {
+  title: string; message: string; detail: string; saveDwg: string; alsoF2d: string; cancel: string;
+} | null {
+  const lowered = notices.map(loweredParts).find(Boolean) ?? null;
+  const viewports = notices.map(viewportParts).find(Boolean) ?? null;
+  const other = notices.some(n => !isPalette(n) && !loweredParts(n) && !viewportParts(n));
+  if (!lowered && !viewports && !other) return null;
+  const sentences: string[] = [];
+  if (lowered) {
+    const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
+    sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
+  }
+  // Viewports on the sheets are named on their own (director, 24/12): other CAD programs show the sheets without them.
+  if (viewports?.kept) sentences.push(say(viewports.kept === 1 ? 'dwgAsk.viewports.one' : 'dwgAsk.viewports.many', lang, { n: viewports.kept }));
+  if (viewports?.dropped) {
+    sentences.push(say(viewports.dropped === 1 ? 'dwgAsk.viewportsDropped.one' : 'dwgAsk.viewportsDropped.many', lang, { n: viewports.dropped }));
+  }
+  if (other) sentences.push(say('dwgAsk.other', lang));
+  return {
+    title: say('dwgAsk.title', lang),
+    message: sentences.join(' '),
+    detail: say('dwgAsk.detail', lang),
+    saveDwg: say('dwgAsk.saveDwg', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
+}
+
+const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE',
+  'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'POLYLINEMESH', 'POLYLINEPFACE']);
+
+/**
+ * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
+ * (director, 24/12): the new DWG has what Desk2D shows, some AutoCAD data is not included, and the original is
+ * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
+ * objects, and tables that became lines and text.
+ */
+export function foreignDwgNote(losses: { dropped?: Record<string, number>; omitted3d?: number; tables?: number }, lang: AppLanguage): string {
+  const counts = { image: 0, pdf: 0, shape: 0, solid: losses.omitted3d ?? 0, other: 0 };
+  for (const [type, n] of Object.entries(losses.dropped ?? {})) {
+    const key = type === 'IMAGE' ? 'image' : type === 'PDFUNDERLAY' ? 'pdf' : type === 'SHAPE' ? 'shape'
+      : FOREIGN_3D.has(type.replace(/_/g, '')) ? 'solid' : 'other';
+    counts[key] += n;
+  }
+  const parts = (Object.keys(counts) as (keyof typeof counts)[]).filter(k => counts[k] > 0)
+    .map(k => say('dwgForeign.' + k + (counts[k] === 1 ? '.one' : '.many'), lang, { n: counts[k] }));
+  const tables = losses.tables ?? 0;
+  return [
+    say('dwgForeign.intro', lang),
+    ...(parts.length ? [say('dwgForeign.leftOut', lang, { list: joinAnd(parts, lang) })] : []),
+    ...(tables ? [say(tables === 1 ? 'dwgForeign.tables.one' : 'dwgForeign.tables.many', lang, { n: tables })] : []),
+    say('dwgForeign.original', lang),
+  ].join(' ');
+}
+
+/** Said after a lossy save that the browser could only download: where the file went, and why. */
+/** Where a browser download went. Says the browser cannot choose a folder only when it really has no file picker. */
+export function browserDownloadNote(fileName: string, lang: AppLanguage, canChoose = false): string {
+  return say(canChoose ? 'save.browserDownloadsHere' : 'save.browserDownloads', lang, { file: fileName });
 }
 
 export function interruptedSave(lang: AppLanguage, browser: boolean) {
