@@ -99,6 +99,9 @@ export default {
     const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
     const captureDir = process.env.NEST_EXPORT_SCREENSHOTS;
     const { page, context, guards } = await ctx.openWorkflowPage();
+    // This group writes several PDFs, so the voluntary 👍/👎 question (tested in result_feedback) could come up
+    // between two steps and cover a notice. Answer it the way a user can: "Don't ask again".
+    await page.evaluate(() => localStorage.setItem('desk2d_result_feedback_v1', JSON.stringify({ exports: 0, nextAt: 0, off: true })));
 
     const dialog = page.getByTestId('confirm-dialog');
     const lastLogs = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.join('\n'));
