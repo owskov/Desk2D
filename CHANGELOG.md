@@ -27,7 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Hatch and Quick Measure area of a closed "D" shape were slightly too small.** A closed polyline of two vertices, such as a straight side and a half circle made with PLINE and Close, was hatched as loose pieces: a half circle of radius 50 got 3920.69 instead of 3926.99 (π·50²/2), and the hatch did not follow the polyline. Now it is one outline: the exact area, and the hatch is associative.
 - TABLE, DATALINK and WORKSHEET place the table on the current layer. Before, a table always went on layer TEXT. On layer 0 (or a locked, frozen or hidden current layer) it still goes where the drawing keeps its text.
 - The "Gap" mark from a HATCH or GRADIENT click in an open outline now goes away with Esc, when the command ends or when you switch to another drawing, together with its warning. Before, it stayed on the canvas, also in a new drawing.
 - Pre-Export Check › Space them out no longer moves a dimension text onto a note, a table, a leader or into a title block, and the check counts a dimension text that lies on a text as an overlap. It only shows the item as solved when every text is clear; one Ctrl+Z still puts all texts back.

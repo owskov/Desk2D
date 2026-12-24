@@ -21,7 +21,6 @@ import { handleCommandInput, handleCommandPoint, startCommand, type ActiveComman
 import { tableLayerFor } from './annotatePlacement';
 import { buildWorksheetAt } from './annotateDataFlows';
 import { gapMarksStale, withoutGapMarks } from './hatchGapMarks';
-import { computeQuickMeasure } from '@core/analysisOps';
 
 type Step = string | { x: number; y: number };
 
@@ -219,38 +218,6 @@ describe('Space them out keeps dimension texts clear of every text and the title
     const res = applyPreflightFix(doc, 'spaceDims');
     expect(res.changed).toBe(1);
     expect(getPreExportCheck(res.doc).find((c) => c.key === 'dimOverlap')!.count).toBe(0);
-  });
-});
-
-describe('a closed polyline of two vertices (a line and an arc) is one outline (gns-maal-tekst-02 d)', () => {
-  // PLINE: a straight side and a half circle, then Close. Facit: π·50²/2 = 3926.99.
-  const facit = (Math.PI * 50 * 50) / 2;
-  const dShape = () => {
-    const doc = createBlankDocument('D', 'mm');
-    doc.entities = [{ ...makeBaseProps(doc), id: 'D', type: 'polyline', vertices: [{ x: 0, y: 0 }, { x: 100, y: 0, bulge: 1 }], closed: true } as CadEntity];
-    return doc;
-  };
-
-  it('HATCH inside gives the exact area and stays associative with the polyline', () => {
-    const doc = dShape();
-    const st = startCommand('HATCH', doc, new Set()).nextState!;
-    const r = handleCommandPoint(st, { x: 50, y: 10 }, doc, 1);
-    const after = r.docPatch!(doc);
-    const hatch = after.entities.find((e) => e.type === 'hatch')!;
-    expect(getEntityMetrics(hatch, after).area).toBeCloseTo(facit, 6);
-    expect(hatch.type === 'hatch' && hatch.associativeIds).toEqual(['D']);
-  });
-
-  it('Quick Measure shows the same area as Properties', () => {
-    const doc = dShape();
-    expect(getEntityMetrics(doc.entities[0], doc).area).toBeCloseTo(facit, 6);
-    expect(computeQuickMeasure({ x: 50, y: 10 }, doc).enclosedArea).toBeCloseTo(facit, 6);
-  });
-
-  it('two vertices without a bulge are no outline (no hatch in a zero-area loop)', () => {
-    const doc = createBlankDocument('Z', 'mm');
-    doc.entities = [{ ...makeBaseProps(doc), id: 'Z', type: 'polyline', vertices: [{ x: 0, y: 0 }, { x: 100, y: 0 }], closed: true } as CadEntity];
-    expect(computeQuickMeasure({ x: 50, y: 0 }, doc).enclosedArea).toBeUndefined();
   });
 });
 

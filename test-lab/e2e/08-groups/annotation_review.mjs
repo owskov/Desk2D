@@ -1,13 +1,12 @@
 /**
  * gns-maal-tekst-02: dimensions, text, tables and hatching in the real app, mouse-first.
  * - Every dimension type shows the expected number on the canvas; an attached dimension follows SCALE.
- * - HATCH in a closed polyline of two vertices (a "D") has the exact area and follows the polyline.
  * - TABLE goes on the current layer (L1), not TEXT, and stays there after save and reopen (.f2d).
  * - The "Gap" mark of a failed HATCH click goes away with Esc, and is not shown in a new drawing.
  * - Pre-Export Check › Space them out never moves a dimension text onto a note or into the title block, reports
  *   clear only when it is, and one Ctrl+Z puts every moved text back.
  */
-import { makeDShapeDxf, makeOpenOutlineDxf, makeSpacingNoteDxf } from '../../fixtures/annotation-review-dxf.mjs';
+import { makeOpenOutlineDxf, makeSpacingNoteDxf } from '../../fixtures/annotation-review-dxf.mjs';
 
 async function waitForCommand(page, name) {
   await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name === n, name, { timeout: 4000 });
@@ -33,7 +32,7 @@ const overlaps = (a, b) => a.maxX > b.minX && a.minX < b.maxX && a.maxY > b.minY
 
 export default {
   id: 'annotation_review',
-  title: 'Dimension facit on the canvas, table on the current layer, HATCH gap mark and D-shape area, Space them out keeps clear of notes and title block',
+  title: 'Dimension facit on the canvas, table on the current layer, HATCH gap mark, Space them out keeps clear of notes and title block',
   commands: ['DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER', 'DIMARC', 'DIMORDINATE', 'DIMCONTINUE', 'TABLE', 'HATCH', 'PREEXPORTAUDIT'],
   async run(ctx) {
     const { assert, getActiveDoc, worldToPagePoint, clickRibbonTab, clickRibbonTool, waitRaf, recordStep } = ctx;
@@ -172,33 +171,6 @@ export default {
           await ctx.startBlankViaRibbon(page);
           assert((await gapMarks()).length === 0, `The Gap mark is shown in a new drawing: ${JSON.stringify(await gapMarks())}`);
           return 'Gap marked after the failed click; Esc removes mark and warning; a new drawing shows no mark';
-        });
-
-        await recordStep('HATCH in a closed "D" polyline', 'Command line HATCH > click inside > Properties › Area', `Verb-first, mouse, ${viewport.width}`, async () => {
-          await openDxf('d-shape.dxf', makeDShapeDxf());
-          await cli('ZOOM', 'W', '-20,-20', '120,70');
-          const pl = (await getActiveDoc(page)).entities.find((e) => e.type === 'polyline');
-          assert(pl?.vertices.length === 2 && pl.closed, 'The fixture should open as a closed polyline of two vertices');
-          await ctx.submitCli(page, 'HATCH');
-          await clickWorld(50, 10);
-          await key('Enter');
-          await key('Escape');
-          const hatch = (await getActiveDoc(page)).entities.find((e) => e.type === 'hatch');
-          assert(hatch, 'HATCH made no hatch in the D');
-          assert(JSON.stringify(hatch.associativeIds) === JSON.stringify([pl.id]), `The hatch should follow the polyline (got ${JSON.stringify(hatch.associativeIds)})`);
-          await clickWorld(50, 10);
-          const row = page.locator('.prop-kv', { has: page.locator('span', { hasText: /^Area$/ }) }).first();
-          if (!(await row.isVisible())) {
-            const rail = page.locator('[data-testid="props-edge-rail"] button');
-            if (await rail.isVisible()) await rail.click();
-          }
-          await row.waitFor({ state: 'visible', timeout: 5000 });
-          const shown = (await row.locator('strong').innerText()).trim();
-          assert(/^3926\.99\s*mm²$/.test(shown), `Properties › Area of the hatch must be π·50²/2 = 3926.99 mm² (got "${shown}")`);
-          const flyoutClose = page.locator('aside.props-dock.dock-flyout > .dock-header button.dock-close').first();
-          if (await flyoutClose.isVisible()) await flyoutClose.click();
-          await key('Escape');
-          return `Hatch in the D: Properties › Area ${shown}, associative with the polyline`;
         });
 
         for (const titleBlock of [false, true]) {

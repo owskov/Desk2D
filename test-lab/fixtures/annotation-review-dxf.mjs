@@ -50,15 +50,3 @@ export function makeOpenOutlineDxf() {
   g(0, 'ENDSEC'); g(0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }
-
-/** A closed "D": one LWPOLYLINE of two vertices, a 100 mm side and a half circle of radius 50 (area π·50²/2). */
-export function makeDShapeDxf() {
-  const out = [];
-  const g = (c, v) => out.push(String(c), String(v));
-  g(0, 'SECTION'); g(2, 'ENTITIES');
-  g(0, 'LWPOLYLINE'); g(5, '40'); g(8, '0'); g(90, 2); g(70, 1);
-  g(10, 0); g(20, 0);
-  g(10, 100); g(20, 0); g(42, 1);
-  g(0, 'ENDSEC'); g(0, 'EOF');
-  return out.join('\r\n') + '\r\n';
-}

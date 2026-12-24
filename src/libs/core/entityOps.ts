@@ -7474,11 +7474,6 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
 // ---------- HATCH BOUNDARY HELPERS ----------
 
 export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
-  // A closed polyline of two vertices with a bulge (a line and an arc, a "D", or two arcs) is an outline too.
-  if (entity.type === 'polyline' && entity.closed && entity.vertices.length === 2) {
-    const loop = samplePolyline(entity.vertices, true);
-    return loop.length >= 3 ? loop : null;
-  }
   if (entity.type === 'polyline' && entity.vertices.length >= 3) {
     const isClosed =
       entity.closed ||
