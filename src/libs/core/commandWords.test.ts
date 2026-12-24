@@ -114,6 +114,25 @@ describe('command words CAD users type', () => {
     }
   });
 
+  it('names the isometric planes in the language of the message (user test round 3)', () => {
+    const doc = createBlankDocument();
+    let cur = doc;
+    for (let i = 0; i < 3; i++) {
+      const res = startCommand('ISOPLANE', cur, new Set());
+      const line = res.logs![0];
+      cur = res.docPatch!(cur);
+      for (const lang of OTHER_LANGS) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, lang).not.toBe(line);
+        expect(shown, `${lang}: ${shown}`).not.toMatch(/Top → Right → Left/);
+        // Dutch keeps the English plane code in brackets next to its own word: "bovenvlak (TOP)".
+        expect(shown.replace(/\((?:TOP|RIGHT|LEFT)\)/, ''), `${lang}: ${shown}`).not.toMatch(/\b(?:TOP|RIGHT|LEFT)\b/);
+      }
+    }
+    expect(cur.settings.isometricSnap).toBe(true);
+    expect(cur.settings.isoplane).toBe('left');
+  });
+
   it('describes what the app really does (user test round 1)', () => {
     // The textPos grip moves the dimension line with its text; there is no grip that moves the text alone.
     expect(UNAVAILABLE_TEXT.dimTextEdit).not.toMatch(/grip at its text/);
