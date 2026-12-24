@@ -331,6 +331,10 @@ export interface NestCopyTag {
   sourceIds?: readonly string[];
   /** Part only: placement number within the run (one placed part can be several objects). */
   place?: number;
+  /** Part only: the sheet of the run it lies on (0 = sheet 1). */
+  sheet?: number;
+  /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
+  left?: { unplaced: number; texts: number; lines: number };
 }
 
 export interface BaseEntity {

@@ -18,6 +18,7 @@ import {
   samplePolyline,
 } from '@geom/index';
 import { removePolylineSpikes } from './nestPrep';
+import { marksOnParts, type NestLeftOut } from './nestLeftOut';
 import {
   ArcEntity,
   CadDocument,
@@ -279,6 +280,10 @@ export interface NestSheetSummary {
   usedArea: number;
   utilizationPct: number;
   wastePct: number;
+  /** Text objects on the parts of this sheet (engraving) that its cutting file does not hold. */
+  textsLeft: number;
+  /** Open lines on the parts of this sheet (bend lines) that its cutting file does not hold. */
+  linesLeft: number;
 }
 
 export interface NestResult {
@@ -290,6 +295,8 @@ export interface NestResult {
   unplacedIds: string[];
   /** Detailed per-part unplaced reasons keyed by partId. */
   unplacedReasons: Record<string, string>;
+  /** What the cutting files leave out: parts that did not fit, and text and open lines on the placed parts. */
+  leftOut: NestLeftOut;
   placements: NestedPartPlacement[];
   sheets: NestSheetSummary[];
   addedEntities: CadEntity[];
@@ -5488,7 +5495,26 @@ export function nestParts2D(
   const base = makeBaseProps(doc);
   // One tag per run: an export can tell the packed copies (and their originals) from the rest of the drawing.
   const nestRun = createId();
-  const sheetTag: NestCopyTag = { run: nestRun, role: 'sheet' };
+  // Text (engraving) and open lines (bend lines) on a part are not cut with it: count them for every copy placed.
+  const marks = marksOnParts(doc, extraction.parts);
+  const sheetMarks = finalPlan.sheets.map((sh) => {
+    let texts = 0;
+    let lines = 0;
+    for (const item of sh.items) {
+      const m = marks.get(item.prepared.part.id);
+      if (m) {
+        texts += m.texts;
+        lines += m.lines;
+      }
+    }
+    return { texts, lines };
+  });
+  const leftOut: NestLeftOut = {
+    unplaced: finalPlan.unplaced.length,
+    texts: sheetMarks.reduce((a, m) => a + m.texts, 0),
+    lines: sheetMarks.reduce((a, m) => a + m.lines, 0),
+  };
+  const sheetTag: NestCopyTag = { run: nestRun, role: 'sheet', left: leftOut };
   const placements: NestedPartPlacement[] = [];
   const placedEntities: CadEntity[] = [];
   const frames: CadEntity[] = [];
@@ -5513,6 +5539,8 @@ export function nestParts2D(
       usedArea: sh.usedArea,
       utilizationPct: shUtil,
       wastePct: Number(Math.max(0, 100 - shUtil).toFixed(2)),
+      textsLeft: sheetMarks[sIdx].texts,
+      linesLeft: sheetMarks[sIdx].lines,
     });
 
     // A remnant needs no frame: its own outline in the drawing is the sheet boundary.
@@ -5564,6 +5592,7 @@ export function nestParts2D(
         role: 'part',
         sourceIds: item.prepared.part.sourceEntityIds,
         place: placements.length,
+        sheet: sIdx,
       };
 
       for (const ent of item.prepared.part.outerEntities) {
@@ -5681,6 +5710,7 @@ export function nestParts2D(
     placedCount: placements.length,
     unplacedIds,
     unplacedReasons,
+    leftOut,
     placements,
     sheets: sheetSummaries,
     addedEntities,

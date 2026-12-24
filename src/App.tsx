@@ -415,6 +415,7 @@ import {
   inspectNestExport,
   hasNestedParts,
   nestAppliedNotice,
+  nestAppliedSummary,
   nestExportQuestionText,
   nestExportSheetsLabel,
   nestExportWarning,
@@ -12801,8 +12802,11 @@ export const App: React.FC = () => {
                   if (zoomExtents) handleZoomExtents();
                   // The originals stay where they are: offer the cutting file of the sheets in one click.
                   const nestInfo = nestedDoc ? inspectNestExport(nestedDoc) : undefined;
+                  // How many sheets, the parts on each, and what is not on them (nesting-alle-plader-01).
+                  const sheetsSummary = nestInfo ? nestAppliedSummary(nestInfo, uiLang) : '';
+                  if (sheetsSummary) appendLogs([sheetsSummary]);
                   if (nestInfo?.ask) {
-                    const notice = nestAppliedNotice(uiLang, nestInfo.doubled);
+                    const notice = [nestAppliedNotice(uiLang, nestInfo.doubled), sheetsSummary].filter(Boolean).join(' ');
                     nestSheetsNotice.current = { notice, tabId: nestTabId };
                     setFileNotice(notice);
                   }
@@ -12812,7 +12816,7 @@ export const App: React.FC = () => {
             });
           }}
           onDownloadText={(fileName, content, mime = 'text/plain') => {
-            void downloadBlobWithUsage(new Blob([content], { type: mime }), fileName, fileName, 'nesting');
+            void downloadBlobWithUsage(new Blob([content as BlobPart], { type: mime }), fileName, fileName, 'nesting');
             appendLogs([`Exported "${fileName}".`]);
           }}
           onRepairDoc={(updater, logMsg) => {

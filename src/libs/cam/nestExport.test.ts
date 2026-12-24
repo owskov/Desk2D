@@ -195,7 +195,7 @@ describe('NEST export: the sheets only, never every part twice', () => {
   it('the question and the command-line warning are translated in all 13 languages', async () => {
     const { SUPPORTED_APP_LANGUAGES, loadAppLanguage } = await import('@core/i18n');
     await Promise.all(SUPPORTED_APP_LANGUAGES.map((l) => loadAppLanguage(l)));
-    const info = { packedParts: 4, originals: 2, doubled: true, sheetMarks: 1, ask: true, key: 'k' };
+    const info = { packedParts: 4, originals: 2, doubled: true, sheetMarks: 1, ask: true, key: 'k', sheetParts: [], left: { unplaced: 0, texts: 0, lines: 0 } };
     const en = nestExportQuestionText(info, 'en');
     expect(en.sheets).toBe('Sheets only (recommended)');
     for (const lang of SUPPORTED_APP_LANGUAGES) {
