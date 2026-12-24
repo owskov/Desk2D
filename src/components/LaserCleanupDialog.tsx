@@ -6,7 +6,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import type { CadDocument } from '@core/index';
 import { BatchFileStudio, type BatchColumn, type BatchOperation } from './batch/BatchFileStudio';
 import type { BatchItem, BatchSource } from '../libs/batch/batchModel';
-import { parseExternalCadFileForNesting } from './nestingFileLoader';
+import { importUnitsNoteLine, parseExternalCadFileForNesting } from './nestingFileLoader';
 import {
   BUILTIN_LASER_PROFILES,
   LASER_RULES,
@@ -345,7 +345,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       if (item.source.kind === 'custom') {
         const data = item.source.data as DrawingSourceData;
         const { importUnitsNote, unsupportedSourceUnits } = data.doc.settings;
-        parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNote] : [] };
+        parsed = { doc: data.doc, warnings: importUnitsNote && !unsupportedSourceUnits ? [importUnitsNoteLine(importUnitsNote)] : [] };
       } else {
         const file = item.source.file as File;
         const res = await parseExternalCadFileForNesting(file, 'mm', { keepUnsupportedUnitDeclaration: true });

@@ -119,6 +119,22 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <circle cx="21" cy="5" r="1.7" fill={accent} stroke={accent} />
         </svg>
       );
+    // Annotate › Bolt Holes: a pitch circle (drawn between the holes) with six small bolt holes and a center mark
+    case 'BOLTHOLES':
+      return (
+        <svg {...s}>
+          <path d="M9.40 4.44A8 8 0 0 0 6.75 5.96M4.15 10.47A8 8 0 0 0 4.15 13.53M6.75 18.04A8 8 0 0 0 9.40 19.56M14.60 19.56A8 8 0 0 0 17.25 18.04M19.85 13.53A8 8 0 0 0 19.85 10.47M17.25 5.96A8 8 0 0 0 14.60 4.44" stroke={accent} strokeWidth={1.4} />
+          <g strokeWidth={1.5}>
+            <circle cx="12" cy="4" r="2" />
+            <circle cx="5.07" cy="8" r="2" />
+            <circle cx="5.07" cy="16" r="2" />
+            <circle cx="12" cy="20" r="2" />
+            <circle cx="18.93" cy="16" r="2" />
+            <circle cx="18.93" cy="8" r="2" />
+          </g>
+          <path d="M10.3 12h3.4M12 10.3v3.4" stroke={accent} strokeWidth={1.2} />
+        </svg>
+      );
     case 'CIRCLE':
       return (
         <svg {...s}>
@@ -489,6 +505,14 @@ export const CadIcon: React.FC<IconProps> = ({ name, size = 18 }) => {
           <rect x="2.5" y="3.5" width="19" height="17" rx="1.5" strokeDasharray="3 1.5" />
           <polygon points="5,18 5,7 12,7 12,11 9,11 9,18" fill="rgba(56, 189, 248, 0.25)" stroke={accent} />
           <polygon points="11.5,18 11.5,13 15,13 15,7 19,7 19,18" fill="rgba(74, 222, 128, 0.25)" stroke={hi} />
+        </svg>
+      );
+    case 'FINGERBOX':
+      return (
+        <svg {...s}>
+          <path d="M3 8h3v-2h3v2h3v-2h3v2h3v12H3z" stroke={accent} />
+          <path d="M3 13h18" stroke={hi} />
+          <path d="M8 17h2M14 17h2" stroke={hi} />
         </svg>
       );
     case 'LASERCLEAN':

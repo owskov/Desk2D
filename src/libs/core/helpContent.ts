@@ -7,6 +7,7 @@ import {
 } from './powerEditCatalog';
 import { localizeCommandMeta, type CommandMeta } from './commands';
 import {
+  getRibbonTabLabel,
   getVisibleRibbonTabs,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -14,7 +15,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
-import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
+import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -67,6 +68,11 @@ export interface HelpVideoTutorial {
   langNote: string;
   keywords: readonly string[];
   relatedCommands: readonly string[];
+  /**
+   * The one command this film teaches (canonical name, e.g. 'LINE'). Academy Mode shows the film when the user
+   * starts that command. Only one-command guides set it; at most one film per command (helpVideoLinks.test.ts).
+   */
+  academyCommand?: string;
   /** Matching HelpArticle IDs that link directly to this tutorial. */
   articleIds: readonly string[];
   /** Highlight as recommended starting walkthrough. */
@@ -363,6 +369,27 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     relatedCommands: ['BLOCK', 'INSERT', 'BEDIT', 'ATTDEF', 'ATTEDIT', 'ATTSYNC', 'DYNBLOCKEDITOR', 'WBLOCK', 'XREF', 'XATTACH', 'XCLIP', 'XBIND', 'RENAMEANONBLOCKS', 'NCOPY', 'BURST'],
   },
   {
+    id: 'find-blocks',
+    requiresFeatures: ['find_blocks'],
+    category: 'layers-blocks',
+    categoryLabel: HELP_CATEGORY_LABELS['layers-blocks'],
+    title: 'Find Blocks: Turn Repeated Geometry into Blocks',
+    summary: 'Select one copy of geometry that repeats, for example an exploded block in an imported DXF or DWG. Desk2D finds every exact copy and turns them all into inserts of one new block.',
+    keywords: ['find blocks', 'findblocks', 'repeated', 'identical', 'copies', 'duplicate', 'exploded', 'explode', 'convert', 'block', 'blocks', 'insert', 'dxf', 'dwg', 'import', 'search'],
+    steps: [
+      'Insert › Find Blocks (FINDBLOCKS): select one copy of the repeated geometry first, or start Find Blocks, click the objects of one copy or drag a window around it, and press Enter.',
+      'Desk2D finds every exact copy, including moved and rotated ones, and highlights them. The command line shows how many copies were found.',
+      'Press Enter or click Create Block to use the suggested name, or type a name and press Enter. The selection and every copy become inserts of the new block, and the inserts stay selected. Undo (Ctrl+Z) restores the loose geometry in one step. Esc before that changes nothing.',
+      'Tolerance (T) sets how far points may differ, in drawing units. The default is one millionth of the size of the selection, at least 0.00001. When no copies are found, Find Blocks suggests a ten times larger tolerance.',
+    ],
+    tips: [
+      'Copies must match exactly: the same lines, polylines, arcs, circles, ellipses and points with the same size, layer, colour and linetype. Mirrored or scaled copies are not converted. Text, hatches, dimensions and blocks cannot be compared yet.',
+      'Hidden objects, objects on locked layers and objects used by constraints, associative dimensions, hatches or arrays are not changed.',
+      'Similar to Smart Blocks: Search and Convert in AutoCAD, but without AI: Desk2D compares the geometry itself.',
+    ],
+    relatedCommands: ['FINDBLOCKS', 'BLOCK', 'INSERT', 'EXPLODE', 'BEDIT'],
+  },
+  {
     id: 'symbol-library-domain-tools',
     requiresFeatures: ['symbol_library'],
     category: 'layers-blocks',
@@ -401,7 +428,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Auto uses a hole table for crowded positions and curved ends without straight reference edges. A virtual lower left is the corner of the bounding box. Confirm the machining datum separately. P rows follow a closed stepped outline. Slots show width × total length and angle from X. Clips show horizontal × vertical legs at the original corner. Update tables after edits.',
       'Working Drawing → Drawing assistant compares the model with a previous open tab. Select up to ten example tabs to suggest common presentation settings. Review them, choose Use suggested style and save a named profile for reuse. Standards are prompts for local checks. Verify specifications and datum references with the designer.',
       'Company template and references controls the frame, sheet language, note and dimension style. A chosen XY origin forces a table using signed offsets along the drawing axes. P rows follow outline vertices in order. A pair of B rows gives endpoints of a line on a bend layer. Verify bend information separately. Detail suggestions use Model coordinates.',
-      'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
+      'Annotate → Bolt Holes (BOLTHOLES) adds center marks and a pitch circle to a hole pattern in one step. On a bolt pattern, Both draws the pitch circle through the hole centers, a radial centerline through each hole and a horizontal and a vertical main centerline through the center, as on a technical drawing. Center marks puts a plain cross on each hole. Several patterns in one selection, for example two flanges, each get their own pitch circle and centerlines. Select the holes first, or start the tool and click the holes or drag a box, then press Enter. The preview shows the result: choose Both, Center marks or Pitch circle, click a hole to add or remove it, and press Enter to apply. A center bore in the middle is left out of the pitch circle. When the holes are not on one circle, the tool says which hole is off and adds no pitch circle. Everything goes on the CENTER layer, and Ctrl+Z undoes it in one step.',
       'Create associative dimensions with DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI), and DIMORDINATE (DOR).',
       'Configure text styles, dimension text height, arrow/tick style, tolerances, and precision live in the side panel with STYLE and DIMSTYLE (also reachable from Settings → Edit Dimension Styles).',
       'Check drawing annotations for typos with the live SPELL panel — click any flagged word to zoom to it on canvas, apply workshop suggestions, or add domain terms to your persistent custom dictionary.',
@@ -725,6 +752,30 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
+  },
+  {
+    id: 'finger-joint-box',
+    requiresFeatures: ['laser_box_maker'],
+    category: 'files-plot',
+    categoryLabel: HELP_CATEGORY_LABELS['files-plot'],
+    title: 'Finger-Joint Box for Laser & CNC (FINGERBOX)',
+    summary: 'Make the 5 or 6 plates of a finger-joint box from its inside or outside size, material thickness, kerf and finger width. The plates are closed, kerf-compensated outlines, laid out without overlap and ready for NEST and DXF export.',
+    keywords: ['box', 'box maker', 'finger joint', 'finger', 'fingerbox', 'boxgen', 'laserbox', 'laser', 'cnc', 'kerf', 'plywood', 'mdf', 'tab', 'slot', 'joint', 'lid'],
+    steps: [
+      'Open Output -> Box Maker (or type FINGERBOX / BOXGEN).',
+      'Choose whether the size is the inside size (the space in the box) or the outside size, and enter width (X), depth (Y) and height (Z).',
+      'Enter the material thickness, the kerf (the width your laser beam or bit removes, e.g. 0.15 mm for a CO2 laser in 3 mm plywood) and the finger width. Each edge gets an odd number of equal fingers close to that width; the summary shows the actual widths.',
+      'Tick With lid for a closed box with 6 plates, or untick it for an open box with 5 plates. The preview updates as you type; a value that does not work is marked red with a message that says what to change.',
+      'Click Place on Canvas →, move the mouse and click to place the plates (OSNAP works, or type x,y). Press R (or Rotate 90°) to turn the next copy 90°. Placement stays on: click again for another box, then press Enter, Esc or Done to finish. Esc before the first click returns to the dialog with your values. Each copy is one Undo step (Ctrl+Z).',
+      'The plates of the last copy stay selected: open NEST to nest them on your sheet, or export DXF/SVG for the laser.',
+    ],
+    tips: [
+      'The outlines already include the kerf: tabs are drawn one kerf wider and slots one kerf narrower, so both are exactly the finger width after cutting. Set the kerf offset in your laser software to 0.',
+      'Measure the kerf with a test cut: cut a 20 mm square, measure it and use 20 minus the measured size. A joint that is too loose needs a larger kerf, a joint that is too tight a smaller one.',
+      'For a CNC router, add corner reliefs with Dog-bones (DOGBONE) so the square slot corners fit.',
+      'The plates are closed polylines on the current layer.',
+    ],
+    relatedCommands: ['FINGERBOX', 'NEST', 'DOGBONE', 'DXFOUT', 'SVGOUT'],
   },
   {
     id: 'cnc-cam-workflow',
@@ -1269,10 +1320,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   /*#__PURE__*/ makeVideo({
     slug: 'engrave',
     category: 'files-plot',
-    title: 'Batch-Engrave DXF Parts: Trim Names, Batch Text & Fullscreen',
-    summary: 'Trim long shop-floor filenames into clean part codes, add shared batch text, click to place engraving inside or outside parts, and review in fullscreen zoom with ENGRAVETEXT.',
-    duration: '1:24',
-    langNote: 'Audio + subtitles in 9 languages',
+    title: 'Batch-Engrave Part Names from Filenames on DXF Parts',
+    summary: 'Strip job and year prefixes from DXF filenames with trim rules, check the auto-fitted single-line text in the fullscreen before/after slider, adjust the height per part, and export every DXF with an ENGRAVE layer using ENGRAVETEXT.',
+    duration: '0:46',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['engrave', 'engravetext', 'part name', 'filename', 'trim', 'batch', 'stroke font', 'laser', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['ENGRAVETEXT'],
     articleIds: ['engrave-file-name'],
@@ -1342,9 +1393,9 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
     slug: 'ailaser',
     category: 'files-plot',
     title: 'Fix Illustrator (.ai) Files for Laser Cutting in 1 Click',
-    summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER with gap repair, stencil bridges, arc fitting, and 5,000% zoom preview.',
-    duration: '1:24',
-    langNote: 'Audio + subtitles in 9 languages',
+    summary: 'Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER: close micro-gaps, fix overlaps, add 2 mm stencil bridges and compare before/after in fullscreen.',
+    duration: '0:51',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['ai', 'illustrator', 'aiimport', 'ailaser', 'laser', 'stencil', 'bridge', 'cut', 'score', 'engrave', 'dxf', 'svg', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['AIIMPORT', 'AILASER'],
     articleIds: ['ai-to-laser-studio'],
@@ -1389,10 +1440,10 @@ export const HELP_VIDEO_TUTORIALS: readonly HelpVideoTutorial[] = [
   /*#__PURE__*/ makeVideo({
     slug: 'laserclean',
     category: 'files-plot',
-    title: 'Clean DXF Files for Laser Cutting (Batch)',
+    title: 'Batch-Clean Customer DXF Files for Laser Cutting',
     summary: 'Strip title blocks, dimensions, bend lines, and non-cut layers across a whole batch of DXF/DWG drawings with before/after review using LASERCLEAN.',
-    duration: '1:18',
-    langNote: 'Audio + subtitles in 9 languages',
+    duration: '0:48',
+    langNote: 'Audio in 4 languages + subtitles in 19',
     keywords: ['laser', 'laserclean', 'cleanup', 'batch', 'title block', 'bend lines', 'dxf', 'video', 'youtube', 'tutorial'],
     relatedCommands: ['LASERCLEAN'],
     articleIds: ['dxf-laser-cleanup'],
@@ -1539,12 +1590,31 @@ function coreTranslatedLines(
   return translated.filter((_, i) => !helpTextMentionsHiddenFeature(adaptHelpLine(source[i], false), false));
 }
 
+const HELP_TAB_LIST_TABS = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'] as const;
+const LOCALIZED_TAB_LIST = /\((?:[^(),]+, ){4,}[^(),]+\)|（(?:[^（）、]+、){4,}[^（）、]+）/;
+
+/**
+ * The step that lists the Ribbon tabs names them as the app shows them in `lang` (getRibbonTabLabel), and only the
+ * visible ones without Preview, as adaptHelpLine does in English (Power Edit included when it is shown). A Help
+ * bundle's own list can lag behind the tab names.
+ */
+function localizeTabListStep(englishStep: string, step: string, lang: AppLanguage, showPreviewFeatures: boolean): string {
+  if (!englishStep.startsWith('Switch Ribbon tabs (')) return step;
+  const tabs = showPreviewFeatures ? HELP_TAB_LIST_TABS : getVisibleRibbonTabs(false);
+  const labels = tabs.map((t) => getRibbonTabLabel(t, lang));
+  return step.replace(LOCALIZED_TAB_LIST, (list) => (list.startsWith('（') ? `（${labels.join('、')}）` : `(${labels.join(', ')})`));
+}
+
 function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
   if (lang === 'en') return art;
   if (!showPreviewFeatures) {
     const source = HELP_ARTICLES.find((a) => a.id === art.id);
     const tr = getLoadedHelpLocale(lang)?.articles?.[art.id];
-    const steps = coreTranslatedLines(source?.steps, tr?.steps);
+    // The tab list step is localized first, while its English line still lines up with it.
+    const trSteps = source && tr?.steps?.length === source.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(source.steps[i], step, lang, false))
+      : tr?.steps;
+    const steps = coreTranslatedLines(source?.steps, trSteps);
     const tips = coreTranslatedLines(source?.tips, tr?.tips);
     if (source && tr && (steps || tips)) {
       const localized = localizeHelpArticle(art, lang, true);
@@ -1579,7 +1649,9 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
     title,
     summary,
     keywords: mergedKeywords,
-    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
+    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(art.steps[i], step, lang, showPreviewFeatures))
+      : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
     tips: tr.tips && art.tips && tr.tips.length === art.tips.length ? tr.tips : (tr.tips && showPreviewFeatures ? tr.tips : art.tips),
   };
 }
@@ -1602,17 +1674,27 @@ function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideo
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.videos?.[vid.slug];
   const catLabel = bundle?.categoryLabels?.[vid.category] ?? tr?.categoryLabel ?? vid.categoryLabel;
-  if (!tr) {
-    return catLabel !== vid.categoryLabel ? { ...vid, categoryLabel: catLabel } : vid;
-  }
+  // Films without a Help bundle entry (the YouTube guides in helpVideoCatalog.ts) take their title and
+  // language note from the UI catalog. youtube.json keeps the English YouTube titles.
+  const title = tr?.title ?? catalogVideoTitle(vid.title, lang);
+  const langNote = tr?.langNote ?? (vid.langNote ? trUi(vid.langNote, lang, 'video') : vid.langNote);
   return {
     ...vid,
     categoryLabel: catLabel,
-    title: tr.title ?? vid.title,
-    summary: tr.summary ?? vid.summary,
-    langNote: tr.langNote ?? vid.langNote,
-    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
+    title,
+    // Films without a Help bundle entry take their summary from the UI catalog too (`video::<summary>`).
+    summary: tr?.summary ?? trUi(vid.summary, lang, 'video'),
+    langNote,
+    keywords: tr?.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
   };
+}
+
+const COMMAND_FILM_TITLE = /^How to Use ([A-Z0-9]+) \(([A-Z0-9]+)\)$/;
+
+/** A film title from the UI catalog (`video::<title>`), with one template for the "How to Use LINE (L)" guides. */
+function catalogVideoTitle(title: string, lang: AppLanguage): string {
+  const m = COMMAND_FILM_TITLE.exec(title);
+  return m ? trFmt('How to Use {command} ({alias})', { command: m[1], alias: m[2] }, lang, 'video') : trUi(title, lang, 'video');
 }
 
 export function getVisibleHelpShortcuts(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpShortcut[] {

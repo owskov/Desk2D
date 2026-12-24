@@ -24,6 +24,8 @@ import {
   extendArcByAngles,
   extendSegmentByParams,
   filletPolylineVertices,
+  sharpenPolylineFilletVertices,
+  refilletPolylineVertices,
   intersectPrimitives,
   isBBoxValid,
   mergeCollinearSegments,
@@ -2007,6 +2009,22 @@ export function filletPolylineEntity(pl: PolylineEntity, radius: number): Polyli
   const copy = cloneEntity(pl);
   copy.vertices = filletPolylineVertices(pl.vertices, pl.closed, radius);
   return copy;
+}
+
+/** AutoCAD FILLET Polyline with R=0: turns every tangent corner fillet arc back into its sharp corner. */
+export function sharpenPolylineEntity(pl: PolylineEntity): { polyline: PolylineEntity; sharpened: number } {
+  const res = sharpenPolylineFilletVertices(pl.vertices, pl.closed);
+  const copy = cloneEntity(pl);
+  copy.vertices = res.vertices;
+  return { polyline: copy, sharpened: res.sharpened };
+}
+
+/** AutoCAD FILLET Polyline with R>0: rounds every corner, replacing old corner fillets with the new radius. */
+export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { polyline: PolylineEntity; replaced: number } {
+  const res = refilletPolylineVertices(pl.vertices, pl.closed, radius);
+  const copy = cloneEntity(pl);
+  copy.vertices = res.vertices;
+  return { polyline: copy, replaced: res.replaced };
 }
 
 /** AutoCAD LENGTHEN (Delta / Percent / Total) on Lines & Arcs */

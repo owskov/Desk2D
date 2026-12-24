@@ -54,6 +54,7 @@ import {
   NESTING_SUPPORTED_EXT_LABEL,
   parseExternalCadFileForNesting,
 } from './nestingFileLoader';
+import { formatUi } from '../libs/core/i18n';
 import { useUiI18n } from './UiLanguageContext';
 
 export interface NestingOpenTabOption {
@@ -2923,8 +2924,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     {previewResult?.remnant
                       ? __tr('Remnant used')
                       : activeSheetSummary
-                        ? __trFmt('Sheet {n} Yield', { n: activeSheetSummary.sheetIndex + 1 })
-                        : __tr('Total Utilization')}
+                        ? formatUi(__tr('Sheet {n} Yield', 'tekstfejl'), { n: activeSheetSummary.sheetIndex + 1 })
+                        : __tr('Total Utilization', 'tekstfejl')}
                   </span>
                   <strong className="nest-kpi-val accent">{kpiUtil.toFixed(1)}%</strong>
                 </div>
@@ -2933,7 +2934,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 </div>
               </div>
               <div className="nest-kpi">
-                <span className="nest-kpi-label">{__tr('Scrap / Waste')}</span>
+                <span className="nest-kpi-label">{__tr('Scrap / Waste', 'tekstfejl')}</span>
                 <strong className="nest-kpi-val">{kpiWaste.toFixed(1)}%</strong>
               </div>
               <div className="nest-kpi">
@@ -2942,11 +2943,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   {busy
                     ? __tr('Running…')
                     : previewInvalidReason === 'error'
-                      ? __tr('Failed')
+                      ? __tr('Failed', 'tekstfejl')
                       : previewInvalidReason === 'cancelled'
-                        ? __tr('Cancelled')
+                        ? __tr('Cancelled', 'tekstfejl')
                         : !isPreviewFresh && previewResult
-                          ? __tr('Updating…')
+                          ? __tr('Updating…', 'tekstfejl')
                           : previewResult
                             ? `${previewResult.durationMs} ms`
                             : '—'}

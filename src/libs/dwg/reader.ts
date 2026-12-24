@@ -59,6 +59,7 @@ import {
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
+  hexToClosestAci,
   InsertEntity,
   Layer,
   LayoutConfig,
@@ -67,6 +68,7 @@ import {
   TextStyle,
   translateEntity,
 } from '@core/index';
+import { DESK2D_COLOR_APPID } from './r2000Writer';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -127,6 +129,33 @@ function mapLinetype(raw?: string): LinetypeName {
   return 'CONTINUOUS';
 }
 
+/** DESK2D_COLOR XDATA on an object: the exact color Desk2D stored next to its nearest palette index. */
+function desk2dColorOf(xdata: unknown): string | undefined {
+  if (!Array.isArray(xdata)) return undefined;
+  for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+    if (normalizeXdataAppName(app?.appName) !== DESK2D_COLOR_APPID || !Array.isArray(app.value)) continue;
+    const v = String(app.value.find((x) => x?.code === 1000)?.value ?? '').trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  }
+  return undefined;
+}
+
+/**
+ * An object's color. The exact color Desk2D stored is used only while the file's own index is still the nearest
+ * to it and the file has no true color of its own, so a color changed in another program wins. A true color the
+ * file itself holds is marked (`colorTrueColor`): a DWG save then says that other programs see its nearest index.
+ */
+export function dwgEntityColor(ent: { colorIndex?: number; color?: number; xdata?: unknown }): { color: EntityColor; colorTrueColor?: true } {
+  const idx = ent.colorIndex;
+  const own = typeof ent.color === 'number' && ent.color > 0 ? dxfTrueColorToHex(ent.color & 0xffffff).toLowerCase() : undefined;
+  const indexed = idx !== undefined && Math.abs(idx) >= 1 && Math.abs(idx) <= 255 ? aciToHex(Math.abs(idx)).toLowerCase() : undefined;
+  const nativeTrue = own !== undefined && own !== indexed;
+  const saved = desk2dColorOf(ent.xdata);
+  if (saved && !nativeTrue && indexed && Math.abs(idx!) === hexToClosestAci(saved)) return { color: saved };
+  const color = mapColor(idx, ent.color);
+  return nativeTrue && color.startsWith('#') ? { color, colorTrueColor: true } : { color };
+}
+
 function mapColor(colorIndex?: number, trueColor?: number): EntityColor {
   if (trueColor !== undefined && trueColor > 0) {
     return dxfTrueColorToHex(trueColor);
@@ -179,6 +208,11 @@ function mapEntityLineweight(lw?: number, isPreR2000 = false): number {
 }
 
 /** Map LibreDWG layer `linewt` enum (`29`/`30`/`31`/absent -> `0.25` mm default, `0..23` -> standard mm table). */
+/** A layer lineweight of Default (or none, before R2000), which Desk2D shows as 0.25 mm. */
+function isDefaultLayerLineweight(lw?: number, isPreR2000 = false): boolean {
+  return lw === undefined || lw === null || lw < 0 || lw === 29 || lw === 30 || lw === 31 || (lw === 0 && isPreR2000);
+}
+
 function mapLayerLineweight(lw?: number, isPreR2000 = false): number {
   if (lw === undefined || lw === null || lw < 0 || lw === 29 || lw === 30 || lw === 31) return 0.25;
   if (lw === 0) return isPreR2000 ? 0.25 : 0;
@@ -491,7 +525,7 @@ function convertDwgEntity(
   const base = {
     id: createId(),
     layer: decodeDxfSymbolName(ent.layer || '0') || '0',
-    color: mapColor(ent.colorIndex, ent.color),
+    ...dwgEntityColor(ent as { colorIndex?: number; color?: number; xdata?: unknown }),
     linetype: mapLinetype(ent.lineType),
     lineweight: mapEntityLineweight(ent.lineweight, isPreR2000),
     ltscale: ent.lineTypeScale && ent.lineTypeScale > 0 ? ent.lineTypeScale : 1,
@@ -1947,6 +1981,73 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
 }
 
 /**
+ * Layer colors beyond the palette. A layer's own true color (R2004+) is kept and marked as the file's
+ * (`sourceTrueColor`), so a DWG save says that other programs see its nearest index. Otherwise the exact color
+ * Desk2D stored (DESK2D_COLOR on *Model_Space) is used while the layer's index is still the nearest to it.
+ */
+function applyLayerExactColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: number): void {
+  try {
+    const ld = libredwg as any;
+    const saved = new Map<string, string>();
+    const layers: Array<{ name: string; index: number; native?: string }> = [];
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      const type = obj ? ld.dwg_object_get_fixedtype(obj) : -1;
+      if (type !== 49 && type !== 51) continue; // BLOCK_HEADER, LAYER
+      const tio = ld.dwg_object_to_object_tio?.(obj);
+      if (!tio) continue;
+      const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
+      if (type === 51) {
+        // R13–R2000 store the index. R2004+ store method << 24 | value: 0xC2 a true color, 0xC3 an index (low byte).
+        const c = ld.dwg_dynapi_entity_data?.(tio, 'color') as { index?: number; rgb?: number; method?: number } | null;
+        const rgb = Number(c?.rgb) >>> 0;
+        const method = Number(c?.method) || rgb >>> 24;
+        let index = Math.abs(Number(c?.index));
+        if (method === 0xc3 && !(index >= 1 && index <= 255)) index = rgb & 0xff;
+        layers.push({ name, index, ...(method === 0xc2 ? { native: dxfTrueColorToHex(rgb & 0xffffff).toLowerCase() } : {}) });
+        continue;
+      }
+      if (name.toUpperCase() !== '*MODEL_SPACE') continue;
+      const ref = ld.dwg_dynapi_entity_data?.(tio, 'block_entity');
+      const blockObj = ref ? ld.dwg_ref_get_object?.(ref) : null;
+      const ent = blockObj ? ld.dwg_object_to_entity?.(blockObj) : null;
+      const xdata = ent ? ld.dwg_object_entity_get_xdata?.(ent) : null;
+      for (const app of (Array.isArray(xdata) ? xdata : []) as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+        if (normalizeXdataAppName(app?.appName) !== DESK2D_COLOR_APPID) continue;
+        try {
+          const meta = JSON.parse((app.value ?? []).filter((v) => v?.code === 1000).map((v) => String(v.value ?? '')).join(''));
+          if (meta?.v !== 1 || !meta.layers || typeof meta.layers !== 'object') continue;
+          for (const [key, hex] of Object.entries(meta.layers as Record<string, unknown>)) {
+            if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) saved.set(decodeDxfSymbolName(key).toUpperCase(), hex.toLowerCase());
+          }
+        } catch {
+          // Malformed or foreign payload: ignore
+        }
+      }
+    }
+    const byName = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    for (const { name, index, native } of layers) {
+      const layer = byName.get(name.toUpperCase());
+      if (!layer) continue;
+      if (native) {
+        layer.color = native;
+        layer.sourceTrueColor = native;
+        delete layer.colorAci;
+        continue;
+      }
+      if (!(index >= 1 && index <= 255)) continue;
+      // An indexed layer color. LibreDWG-web reports R2004+ indexed layers as white, so set it from the index.
+      const exact = saved.get(name.toUpperCase());
+      layer.color = exact && hexToClosestAci(exact) === index ? exact : aciToHex(index);
+      layer.colorAci = index;
+    }
+  } catch {
+    // Graceful fallback: palette colors
+  }
+}
+
+/**
  * A layer that is switched OFF stores a negative ACI color index. LibreDWG-web's `convertEx` reports such
  * layers as color 256 and `off: false`, so read the signed index via dynapi and restore color + visibility.
  */
@@ -1995,7 +2096,7 @@ export function dwgDatabaseToCadDocument(
   versionHint?: string,
   ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
-): { doc: CadDocument; droppedCount: number } {
+): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
   const verStr = String(versionHint ?? hdr?.ACADVER ?? hdr?.$ACADVER ?? '').toUpperCase();
@@ -2213,6 +2314,7 @@ export function dwgDatabaseToCadDocument(
       colorAci: Math.abs(entry.colorIndex || 7),
       linetype: lt === 'BYLAYER' ? 'CONTINUOUS' : lt,
       lineweight: mapLayerLineweight(entry.lineweight, isPreR2000),
+      ...(isDefaultLayerLineweight(entry.lineweight, isPreR2000) ? { lineweightDefault: true as const } : {}),
       visible: !entry.off && (entry.colorIndex ?? 7) >= 0,
       frozen: !!entry.frozen,
       locked: !!entry.locked,
@@ -2294,6 +2396,9 @@ export function dwgDatabaseToCadDocument(
   }
 
   let droppedCount = 0;
+  // Per type, for the note when such a drawing is saved again (see DwgSourceLosses).
+  const droppedTypes: Record<string, number> = {};
+  let tablesLowered = 0;
   const convertAndTrack = (ce: DwgEntity): CadEntity[] => {
     const out = convertDwgEntity(
       ce,
@@ -2308,7 +2413,9 @@ export function dwgDatabaseToCadDocument(
     );
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
-    }
+      const type = String(ce.type).toUpperCase();
+      droppedTypes[type] = (droppedTypes[type] ?? 0) + 1;
+    } else if (out.length && String(ce?.type).toUpperCase() === 'ACAD_TABLE') tablesLowered++;
     // Remember a height (Z) that was flattened away, so Pre-Export Check can report it (like the DXF import).
     const z = dwgRawElevation(ce);
     return z > 1e-9 ? out.map((e) => ({ ...e, importedZ: z })) : out;
@@ -2581,7 +2688,7 @@ export function dwgDatabaseToCadDocument(
   doc.blocks = blocks;
   doc.entities = entities;
   restoreDesk2dDynamicInserts(doc);
-  return { doc, droppedCount };
+  return { doc, droppedCount, droppedTypes, tablesLowered };
 }
 
 /**
@@ -2753,6 +2860,17 @@ export function validateDwgPtrBudgets(libredwg: LibreDwg, dwgPtr: number): void 
 }
 
 /**
+ * What reading a DWG from another program left out or lowered, counted while reading (R13 and later; older files are
+ * read through DXF and are not counted). `dropped` is per entity type; `omitted3d` counts 3D/ACIS objects LibreDWG
+ * leaves out; `tables` counts tables that became lines and text.
+ */
+export interface DwgSourceLosses {
+  dropped: Record<string, number>;
+  omitted3d: number;
+  tables: number;
+}
+
+/**
  * Convert an already-decoded LibreDWG pointer (R13–R2024 DWG or DXF) into a Free2dCad `CadDocument`,
  * recovering full 2-line angular dimension endpoints, rational spline weights, layout plot settings,
  * raw text strings, STYLE fixed text heights, and Inventor `ACIDBLOCKREFERENCE` views via dynapi.
@@ -2762,7 +2880,7 @@ export function convertLibreDwgPtrToCadDocument(
   dwgPtr: number,
   name: string,
   versionHint?: string,
-): { doc: CadDocument; unknownEntityCount: number } {
+): { doc: CadDocument; unknownEntityCount: number; sourceLosses: DwgSourceLosses } {
   validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
   injectInventorBlockReferences(libredwg, dwgPtr, database);
@@ -2773,7 +2891,7 @@ export function convertLibreDwgPtrToCadDocument(
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
-  const { doc, droppedCount } = dwgDatabaseToCadDocument(
+  const { doc, droppedCount, droppedTypes, tablesLowered } = dwgDatabaseToCadDocument(
     database,
     name,
     ang2lnMap,
@@ -2787,6 +2905,7 @@ export function convertLibreDwgPtrToCadDocument(
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   applyOffLayerColors(doc, libredwg, dwgPtr);
+  applyLayerExactColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
   // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
   // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.
@@ -2806,6 +2925,9 @@ export function convertLibreDwgPtrToCadDocument(
     'POLYLINE_PFACE',
     'OLE2FRAME',
   ]);
+  // Other objects LibreDWG leaves out without counting them. Only named in the note on saving (sourceLosses).
+  const OMITTED_OTHER_NAMES = new Set(['PDFUNDERLAY', 'DWFUNDERLAY', 'DGNUNDERLAY', 'LIGHT']);
+  const rawOmittedOther: Record<string, number> = {};
   let rawOmitted3d = 0;
   try {
     const ld = libredwg as any;
@@ -2835,7 +2957,7 @@ export function convertLibreDwgPtrToCadDocument(
       let cur = ld.get_first_owned_entity?.(obj);
       while (cur) {
         const dxfName = String(ld.dwg_object_get_dxfname?.(cur) ?? ld.dwg_object_get_name?.(cur) ?? '').toUpperCase();
-        if (OMITTED_NON2D_NAMES.has(dxfName)) {
+        if (OMITTED_NON2D_NAMES.has(dxfName) || OMITTED_OTHER_NAMES.has(dxfName)) {
           const norm = dxfName.replace(/_/g, '');
           rawNon2dCounts.set(norm, (rawNon2dCounts.get(norm) ?? 0) + 1);
         }
@@ -2844,14 +2966,22 @@ export function convertLibreDwgPtrToCadDocument(
     }
     for (const [normType, rawCnt] of rawNon2dCounts.entries()) {
       const convertedCnt = dbTypeCounts.get(normType) ?? 0;
-      if (rawCnt > convertedCnt) rawOmitted3d += rawCnt - convertedCnt;
+      if (rawCnt <= convertedCnt) continue;
+      if (OMITTED_OTHER_NAMES.has(normType)) rawOmittedOther[normType] = rawCnt - convertedCnt;
+      else rawOmitted3d += rawCnt - convertedCnt;
     }
   } catch {
     // Ignore optional dynapi probe failure
   }
+  const unknown = stats?.unknownEntityCount ?? 0;
   return {
     doc,
-    unknownEntityCount: (stats?.unknownEntityCount ?? 0) + droppedCount + rawOmitted3d,
+    sourceLosses: {
+      dropped: { ...droppedTypes, ...rawOmittedOther, ...(unknown ? { UNKNOWN: unknown } : {}) },
+      omitted3d: rawOmitted3d,
+      tables: tablesLowered,
+    },
+    unknownEntityCount: unknown + droppedCount + rawOmitted3d,
   };
 }
 
@@ -2902,7 +3032,7 @@ export async function parseDwg(
   fileData: ArrayBuffer | Uint8Array,
   fileName = 'Imported.dwg',
   wasmDir?: string,
-): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number }> {
+): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number; sourceLosses?: DwgSourceLosses }> {
   const bytes = fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData);
   const version = detectDwgVersion(bytes);
   if (bytes.length < 32 || !/^(AC10\d\d|MC0\.0)$/.test(version)) {
@@ -3121,7 +3251,7 @@ export async function parseDwg(
   }
 
   try {
-    const { doc, unknownEntityCount } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
+    const { doc, unknownEntityCount, sourceLosses } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
     const hasPaperEnts = doc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0);
     if (doc.entities.length === 0 && !hasPaperEnts) {
       if (recoveredWithError !== undefined) {
@@ -3141,6 +3271,7 @@ export async function parseDwg(
       doc,
       version,
       unknownEntityCount,
+      sourceLosses,
       ...(recoveredWithError !== undefined ? { recoveredWithError } : {}),
     };
   } finally {

@@ -470,6 +470,39 @@
         "Insertion › Attacher une XREF (XATTACH) permet de cliquer l'emplacement du fichier ou d'appuyer sur Enter pour 0,0. Délimiter la XREF (XCLIP) et Lier la XREF (XBIND) vous invitent à choisir une référence si rien n'est sélectionné. Dans Lier une Xref, choisissez Insérer pour fusionner ses calques dans les vôtres ou Lier pour conserver ses calques séparés. Nommer les blocs (RENAMEANONBLOCKS) permet de nommer les blocs *U… issus d'autres logiciels CAO."
       ]
     },
+    "find-blocks": {
+      "title": "Trouver les blocs : transformer une géométrie répétée en blocs",
+      "summary": "Sélectionnez une copie d'une géométrie qui se répète, par exemple un bloc décomposé dans un DXF ou DWG importé. Desk2D trouve chaque copie exacte et les transforme toutes en insertions d'un nouveau bloc.",
+      "keywords": [
+        "trouver les blocs",
+        "findblocks",
+        "répété",
+        "identique",
+        "copies",
+        "doublon",
+        "décomposé",
+        "décomposer",
+        "convertir",
+        "bloc",
+        "blocs",
+        "insertion",
+        "dxf",
+        "dwg",
+        "import",
+        "rechercher"
+      ],
+      "steps": [
+        "Insertion › Trouver les blocs (FINDBLOCKS) : sélectionnez d'abord une copie de la géométrie répétée, ou lancez Trouver les blocs, cliquez sur les objets d'une copie ou tracez une fenêtre autour, puis appuyez sur Enter.",
+        "Desk2D trouve chaque copie exacte, y compris les copies déplacées et pivotées, et les met en surbrillance. La ligne de commande indique combien de copies ont été trouvées.",
+        "Appuyez sur Enter ou cliquez sur Créer un bloc pour utiliser le nom proposé, ou saisissez un nom et appuyez sur Enter. La sélection et chaque copie deviennent des insertions du nouveau bloc, et les insertions restent sélectionnées. Annuler (Ctrl+Z) restaure la géométrie libre en une seule étape. Esc avant cela ne change rien.",
+        "Tolérance (T) définit, en unités de dessin, l'écart permis entre les points. La valeur par défaut est un millionième de la taille de la sélection, au moins 0,00001. Si aucune copie n'est trouvée, Trouver les blocs propose une tolérance dix fois plus grande."
+      ],
+      "tips": [
+        "Les copies doivent correspondre exactement : les mêmes lignes, polylignes, arcs, cercles, ellipses et points avec la même taille, le même calque, la même couleur et le même type de ligne. Les copies en miroir ou mises à l’échelle ne sont pas converties. Les textes, hachures, cotes et blocs ne peuvent pas encore être comparés.",
+        "Les objets masqués, les objets sur des calques verrouillés et les objets utilisés par des contraintes, des cotes associatives, des hachures ou des réseaux ne sont pas modifiés.",
+        "Semblable à Smart Blocks: Search and Convert dans AutoCAD, mais sans IA : Desk2D compare la géométrie elle-même."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Bibliothèque de symboles, Ouvertures de mur, Étiquettes de pièce et Fils électriques",
       "summary": "Insérez rapidement portes, fenêtres, mobilier et symboles électriques depuis la Bibliothèque de symboles ancrée, découpez des ouvertures de mur, étiquetez des pièces et tracez des fils numérotés avec nomenclature de câblage.",
@@ -555,7 +588,7 @@
         "Le mode Auto utilise un tableau de perçages pour les positions denses et les extrémités courbes dépourvues de bords de référence droits. Un coin inférieur gauche virtuel correspond au coin de la boîte englobante ; confirmez la référence d'usinage séparément. Les lignes P suivent un contour fermé en gradins. Les oblongs indiquent largeur × longueur totale et angle par rapport à X. Les découpes d'angle indiquent les branches horizontale × verticale au coin d'origine. Mettez à jour les tableaux après modification.",
         "Plan d'exécution → Assistant de mise en plan compare le modèle avec un onglet ouvert précédent. Sélectionnez jusqu'à dix onglets d'exemple pour suggérer des réglages de présentation communs. Vérifiez-les, choisissez Utiliser le style suggéré et enregistrez un profil nommé réutilisable. Les normes servent de repères pour les contrôles locaux ; validez les spécifications et références avec le concepteur.",
         "Gabarit d'entreprise et références contrôle le cadre, la langue de la feuille, la note et le style de cote. Une origine XY choisie force un tableau avec des décalages signés le long des axes du dessin. Les lignes P suivent les sommets du contour dans l'ordre. Une paire de lignes B donne les extrémités d'une ligne sur un calque de pliage ; vérifiez les informations de pliage séparément. Les suggestions de détail utilisent les coordonnées de l'Espace objet.",
-        "Annoter → Trous (BOLTHOLES) ajoute des marques centrales et un cercle de perçage à un motif de trous en une seule étape. Sélectionnez d’abord les trous, ou lancez l’outil, cliquez sur les trous ou tracez un cadre, puis appuyez sur Entrée. L’aperçu montre le résultat : choisissez Les deux, Marques centrales ou Cercle de perçage, cliquez sur un trou pour l’ajouter ou le retirer, puis appuyez sur Entrée pour appliquer. Un alésage central est exclu du cercle de perçage. Si les trous ne sont pas sur un même cercle, l’outil indique le trou décalé et n’ajoute pas de cercle. Tout est placé sur le calque CENTER, et Ctrl+Z annule l’ensemble en une seule étape.",
+        "Annoter → Trous (BOLTHOLES) ajoute des marques centrales et un cercle de perçage à un motif de trous en une seule étape. Sur un motif de boulons, Les deux trace le cercle de perçage par les centres des trous, un axe radial par chaque trou et un axe principal horizontal et un vertical par le centre, comme sur un dessin technique. Marques centrales place une simple croix sur chaque trou. Plusieurs motifs dans une même sélection, par exemple deux brides, reçoivent chacun leur propre cercle de perçage et leurs axes. Sélectionnez d’abord les trous, ou lancez l’outil, cliquez sur les trous ou tracez un cadre, puis appuyez sur Entrée. L’aperçu montre le résultat : choisissez Les deux, Marques centrales ou Cercle de perçage, cliquez sur un trou pour l’ajouter ou le retirer, puis appuyez sur Entrée pour appliquer. Un alésage central est exclu du cercle de perçage. Si les trous ne sont pas sur un même cercle, l’outil indique le trou décalé et n’ajoute pas de cercle. Tout est placé sur le calque CENTER, et Ctrl+Z annule l’ensemble en une seule étape.",
         "Créez des cotes associatives avec DIMLINEAR (DLI), DIMALIGNED (DAL), DIMANGULAR (DAN), DIMRADIUS (DRA), DIMDIAMETER (DDI) et DIMORDINATE (DOR).",
         "Configurez en direct les styles de texte, la hauteur de texte de cote, le style de flèche/marque, les tolérances et la précision dans le panneau latéral avec STYLE et DIMSTYLE (également accessible via Paramètres → Modifier les styles de cote).",
         "Vérifiez les fautes de frappe dans les annotations avec le panneau SPELL en direct : cliquez sur un mot signalé pour zoomer dessus dans le dessin, appliquez les suggestions d'atelier ou ajoutez vos termes métier à votre dictionnaire personnalisé persistant.",
@@ -1075,6 +1108,41 @@
         "La géométrie de découpe conservée n'est jamais déplacée ni mise à l'échelle ; les segments libres ne sont joints que si leurs extrémités sont plus proches que la tolérance de jonction (0,001 mm par défaut).",
         "Si un fichier affiche « Aucune géométrie de découpe restante », ajoutez le calque de la pièce dans Calques à conserver ou désactivez la règle correspondante pour ce fichier.",
         "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Boîte à assemblage à doigts pour laser et CNC (FINGERBOX)",
+      "summary": "Créez les 5 ou 6 plaques d’une boîte à doigts à partir de sa cote intérieure ou extérieure, de l’épaisseur du matériau, du trait de coupe (kerf) et de la largeur des doigts. Les plaques sont des contours fermés et compensés, disposés sans chevauchement et prêts pour NEST et l’export DXF.",
+      "keywords": [
+        "boîte",
+        "box maker",
+        "générateur boîtes",
+        "laserbox",
+        "assemblage à doigts",
+        "doigt",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "trait de coupe",
+        "contreplaqué",
+        "mdf",
+        "couvercle"
+      ],
+      "steps": [
+        "Ouvrez Sortie -> Générateur boîtes (ou tapez FINGERBOX / BOXGEN).",
+        "Choisissez si la cote est intérieure (l’espace dans la boîte) ou extérieure, puis saisissez largeur (X), profondeur (Y) et hauteur (Z).",
+        "Saisissez l’épaisseur du matériau, le trait de coupe (la largeur enlevée par le faisceau ou la fraise, p. ex. 0,15 mm pour un laser CO2 dans du contreplaqué de 3 mm) et la largeur des doigts. Chaque bord reçoit un nombre impair de doigts égaux proches de cette largeur ; le résumé indique les largeurs réelles.",
+        "Cochez Avec couvercle pour une boîte fermée de 6 plaques, ou décochez pour une boîte ouverte de 5 plaques. L’aperçu se met à jour pendant la saisie ; une valeur qui ne convient pas est marquée en rouge avec un message indiquant quoi changer.",
+        "Cliquez sur Placer sur le canevas →, déplacez la souris et cliquez pour placer les plaques (OSNAP fonctionne, ou tapez x,y). Appuyez sur R (ou Rotation 90°) pour faire pivoter la copie suivante de 90°. Le placement reste actif : cliquez encore pour une autre boîte, puis terminez avec Entrée, Échap ou Terminé. Échap avant le premier clic revient à la boîte de dialogue avec vos valeurs. Chaque copie est une étape d’annulation (Ctrl+Z).",
+        "Les plaques de la dernière copie restent sélectionnées : ouvrez NEST pour les imbriquer sur votre feuille ou exportez en DXF/SVG pour le laser."
+      ],
+      "tips": [
+        "Les contours incluent déjà le trait de coupe : les doigts sont dessinés un trait de coupe plus larges et les encoches un trait plus étroites, si bien qu’après la découpe les deux font exactement la largeur des doigts. Réglez le décalage de kerf de votre logiciel laser sur 0.",
+        "Mesurez le trait de coupe par une coupe d’essai : découpez un carré de 20 mm, mesurez-le et utilisez 20 moins la mesure. Un assemblage trop lâche demande un trait de coupe plus grand, un assemblage trop serré un plus petit.",
+        "Pour une fraiseuse CNC, ajoutez des dégagements d’angle avec Dégagements (DOGBONE) pour que les angles carrés des encoches s’emboîtent.",
+        "Les plaques sont des polylignes fermées sur le calque courant."
       ]
     },
     "cnc-cam-workflow": {
@@ -2191,9 +2259,9 @@
     },
     "engrave": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Graver des pièces DXF en lot : raccourcir les noms, texte de lot et plein écran",
-      "summary": "Raccourcissez les longs noms de fichiers d'atelier en codes de pièces nets, ajoutez un texte de lot commun, cliquez pour placer la gravure à l'intérieur ou à l'extérieur des pièces et vérifiez en zoom plein écran avec ENGRAVETEXT.",
-      "langNote": "Audio + sous-titres en 9 langues",
+      "title": "Graver en lot les références depuis le nom de fichier sur des pièces DXF",
+      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de coupe, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
+      "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "graver",
         "gravure",
@@ -2312,8 +2380,8 @@
     "ailaser": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
       "title": "Corriger des fichiers Illustrator (.ai) pour la découpe laser en 1 clic",
-      "summary": "Importez des fichiers Adobe Illustrator (.ai) avec AIIMPORT et préparez des sorties CUT, SCORE et ENGRAVE prêtes pour le laser dans AILASER avec réparation d'écarts, ponts de pochoir, lissage en arcs et aperçu zoom 5 000 %.",
-      "langNote": "Audio + sous-titres en 9 langues",
+      "summary": "Importez des fichiers Adobe Illustrator (.ai) avec AIIMPORT et préparez des sorties CUT, SCORE et ENGRAVE prêtes pour le laser dans AILASER : fermez les micro-écarts, corrigez les chevauchements, ajoutez des ponts de pochoir de 2 mm et comparez avant/après en plein écran.",
+      "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2400,7 +2468,7 @@
       "categoryLabel": "Fichiers, présentations et tracé PDF",
       "title": "Nettoyer des fichiers DXF pour la découpe laser (en lot)",
       "summary": "Supprimez les cartouches, cotes, lignes de pliage et calques hors découpe sur tout un lot de dessins DXF/DWG avec contrôle avant/après grâce à LASERCLEAN.",
-      "langNote": "Audio + sous-titres en 9 langues",
+      "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "laser",
         "laserclean",
