@@ -352,7 +352,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
     const prevDoc = prevSheetDocRef.current;
     prevSheetDocRef.current = doc;
     if (prevDoc === doc) return;
-    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, prevDoc));
+    const sheetFile = currentSheetFileRef.current;
+    setSheetSet((prev) => refreshSheetSetDocument({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, sheetFile, doc, prevDoc));
   }, [doc]);
   const [ssmOcg, setSsmOcg] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.includeLayers ?? true);
   const [ssmPdfA, setSsmPdfA] = useState(() => SHEET_SET_DRAFTS.get(doc.id)?.pdfA ?? false);
@@ -877,7 +878,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
               className="mini-btn"
               style={{ marginTop: 6 }}
               onClick={() => {
-                setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, currentSheetFileRef.current, doc, true));
+                const sheetFile = currentSheetFileRef.current;
+                setSheetSet((prev) => attachOpenDrawing({ ...prev, sheets: prev.sheets.map((s) => ({ ...s })) }, sheetFile, doc, true));
                 setStatusMsg(tss('The set now uses the open drawing and follows its edits.', 'Sættet bruger nu den åbne tegning og følger dens ændringer.'));
               }}
             >

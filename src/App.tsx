@@ -479,7 +479,7 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft, type PlotDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -1401,6 +1401,9 @@ export const App: React.FC = () => {
   const [legacyChat, setLegacyChat] = useState(false);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const [toolPanel, setToolPanel] = useState<{ id: ToolPanelId; tab?: string } | null>(null);
+  // PDF dialog choices kept while the Pre-Export Check is open from it ("Back to PDF dialog" restores them).
+  // Bound to the drawing's tab id: back on another drawing opens a fresh PDF dialog, never this drawing's choices.
+  const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
   const outcomeSeqRef = useRef(0);
@@ -2569,12 +2572,13 @@ export const App: React.FC = () => {
       setDialogTab(undefined);
       if (typeof window !== 'undefined' && window.innerWidth <= 1600) {
         // Share the single 290px right dock slot so canvas width stays identical (0px jump) on 1280px–1440px
+        const dockBefore = rightDockBeforeToolRef.current;
         setShowLayersPanel((wasLayers) => {
-          if (wasLayers) rightDockBeforeToolRef.current.layers = true;
+          if (wasLayers) dockBefore.layers = true;
           return false;
         });
         setSymbolPaletteOpen((wasSym) => {
-          if (wasSym) rightDockBeforeToolRef.current.symbols = true;
+          if (wasSym) dockBefore.symbols = true;
           return false;
         });
         if (layersHiddenForAiRef.current) {
@@ -3076,7 +3080,8 @@ export const App: React.FC = () => {
         return prev.map((t, i) => (i === targetIdx ? nextTab : t));
       });
       // Tagged in the EXACT same React lane/transition as setTabs; keeps any still-undrained IDs regardless of commit order!
-      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacksRef.current.has(id)), reqId]);
+      const pendingCallbacks = pendingCallbacksRef.current;
+      setSettledCommitIds((prev) => [...prev.filter((id) => pendingCallbacks.has(id)), reqId]);
     },
     [currentTab.tabId, uiLang],
   );
@@ -10804,13 +10809,14 @@ export const App: React.FC = () => {
             aria-haspopup="menu"
             aria-expanded={tabMenuState.open}
             onClick={() => {
+              const anchorRect = tabsMenuBtnRef.current?.getBoundingClientRect() ?? null;
               setTabMenuState((prev) =>
                 prev.open && prev.targetTabIdx === null
                   ? { open: false, position: null, anchorRect: null, targetTabIdx: null }
                   : {
                       open: true,
                       position: null,
-                      anchorRect: tabsMenuBtnRef.current?.getBoundingClientRect() ?? null,
+                      anchorRect,
                       targetTabIdx: null,
                     },
               );
@@ -11459,6 +11465,10 @@ export const App: React.FC = () => {
             onRunHostAction={(action) => {
               if (action === 'open') fileInputRef.current?.click();
               if (action === 'dxf') handleExportDxf();
+              if (action === 'plot') {
+                closeToolPanel();
+                openModal('plot', plotReturnDraft?.tabId === activeTabIdRef.current ? 'return' : undefined);
+              }
             }}
             onUxOverlayChange={setUxOverlay}
             onPublishOutcome={(out) => publishOutcome(out, doc)}
@@ -12280,7 +12290,11 @@ export const App: React.FC = () => {
             prompt: trBi("MTEXT: Click placement point on canvas (OSNAP active · Esc to cancel):", "MTEXT: Klik placeringspunkt på tegningen (OSNAP aktiv · Esc fortryd):", uiLang),
           });
         }}
-        onOpenPreExportCheck={() => openToolPanel('preflight')}
+        plotDraft={plotReturnDraft?.tabId === currentTab.tabId ? plotReturnDraft.draft : null}
+        onOpenPreExportCheck={(focusKey, draft) => {
+          setPlotReturnDraft(draft ? { tabId: currentTab.tabId, draft } : null);
+          openToolPanel('preflight', draft ? `plot:${focusKey ?? ''}` : undefined);
+        }}
         onOpenSymbolLibrary={() => runCommandByName('TOOLPALETTES')}
         onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
         onOpenCreateBlock={() => runCommandByName('BLOCK')}
