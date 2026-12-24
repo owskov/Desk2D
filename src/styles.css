@@ -5313,6 +5313,30 @@ body {
   flex-shrink: 0;
   flex-wrap: wrap;
 }
+.nest-fill-stop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  margin: 0 14px;
+  padding: 7px 10px;
+  border: 1px solid var(--amber);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-main);
+  background: var(--bg-panel-alt);
+}
+.nest-fill-stop > span {
+  flex: 1;
+  min-width: 200px;
+}
+.nest-qty-notice {
+  font-size: 11px;
+  color: var(--text-main);
+  border-left: 3px solid var(--amber);
+  padding-left: 6px;
+}
 .nest-status-text {
   font-size: 11px;
   color: var(--text-dim);

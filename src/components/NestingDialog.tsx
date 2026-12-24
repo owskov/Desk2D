@@ -17,11 +17,18 @@ import {
   disambiguateSourceFileName,
   getDefaultCamParamsForUnits,
   getSheetPresetsForUnits,
+  NEST_FILL_BASE_BUDGET_MS,
+  NEST_FILL_DEFAULT_LIMIT,
+  NEST_FILL_MAX_ROUND,
+  NEST_MAX_PART_QTY,
   NEST_PART_ROTATION_OPTIONS,
   NEST_ROTATION_PRESETS,
   nestParts2D,
+  nestTimeBudgetMs,
+  nestWorkerTimeoutMs,
   parseSpreadsheetPaste,
   parseStrictQtyToken,
+  parseTypedQty,
   prepareAppliedNestEntitiesAndLayers,
   resolveBomPasteRowTargets,
   resolveNestRemnant,
@@ -239,7 +246,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   onStartRemnantPick,
   onRepairDoc,
 }) => {
-  const { tr: __tr, lang } = useUiI18n();
+  const { tr: __tr, trFmt: __trFmt, lang } = useUiI18n();
   // Settings kept for a remnant pick on the canvas come back once, for the same drawing only.
   const restoredRef = useRef<NestDialogDraft | null | undefined>(undefined);
   if (restoredRef.current === undefined) {
@@ -423,6 +430,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [gravity, setGravity] = useState<NestGravity>(restored?.gravity ?? 'bottom-left');
   const [allowPartInHole, setAllowPartInHole] = useState(restored?.allowPartInHole ?? true);
   const [fillSheetMode, setFillSheetMode] = useState(false);
+  // "Continue filling" reruns Fill Sheet with a doubled time budget and copy limit for the same settings.
+  const [fillRound, setFillRound] = useState<{ signature: string; round: number }>({ signature: '', round: 0 });
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Output placement & export settings
@@ -489,6 +498,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [previewInvalidReason, setPreviewInvalidReason] = useState<null | 'cancelled' | 'error'>(null);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  /** Visible note when a typed or pasted quantity was above the per-part limit and was lowered to it. */
+  const [qtyNotice, setQtyNotice] = useState<string | null>(null);
   const [activeSheetIdx, setActiveSheetIdx] = useState<number | 'all'>(0);
   const [previewZoom, setPreviewZoom] = useState(1);
   const [showPartLabels, setShowPartLabels] = useState(true);
@@ -878,7 +889,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   );
 
   // Build options + deterministic config signature
-  const { nestOptions, configSignature, requestedQtyByPart } = useMemo(() => {
+  const {
+    nestOptions: baseNestOptions,
+    configSignature: baseConfigSignature,
+    requestedQtyByPart,
+  } = useMemo(() => {
     const quantities: Record<string, number> = {};
     const partRotationsDeg: Record<string, number[]> = {};
     const reqMap = new Map<string, number>();
@@ -917,7 +932,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       excludeNonCuttingLayers: excludeNonCutting,
       outputLayer: useDedicatedLayer ? 'NESTED' : undefined,
       fillSheet: fillSheetMode,
-      timeBudgetMs: quality === 'high' ? 5000 : quality === 'balanced' ? 3000 : 1500,
+      timeBudgetMs: nestTimeBudgetMs(quality),
     };
 
     const extToken = externalSources.map((s) => `${s.sourceId}:${s.fileName}`).join(',');
@@ -984,6 +999,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     sheetW,
     useDedicatedLayer,
   ]);
+
+  const fillRoundNow =
+    fillSheetMode && fillRound.signature === baseConfigSignature ? Math.min(fillRound.round, NEST_FILL_MAX_ROUND) : 0;
+  const nestOptions = useMemo<NestOptions>(
+    () =>
+      baseNestOptions.fillSheet
+        ? {
+            ...baseNestOptions,
+            fillTimeBudgetMs: NEST_FILL_BASE_BUDGET_MS * 2 ** fillRoundNow,
+            maxFillCopies: NEST_FILL_DEFAULT_LIMIT * 2 ** fillRoundNow,
+          }
+        : baseNestOptions,
+    [baseNestOptions, fillRoundNow],
+  );
+  const configSignature = fillRoundNow > 0 ? `${baseConfigSignature}#fill-round:${fillRoundNow}` : baseConfigSignature;
 
   const totalRequestedCopies = useMemo(() => {
     let sum = 0;
@@ -1058,12 +1088,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
 
     setBusy(true);
     setPreviewInvalidReason(null);
-    setStatusMsg('Computing 2D true-shape nesting in background worker...');
+    setStatusMsg(
+      nestOptions.fillSheet
+        ? __tr('Filling the sheet… Click Stop to cancel.')
+        : 'Computing 2D true-shape nesting in background worker...',
+    );
 
     void dispatchWorkerOrFallback(
       { kind: 'nest', doc: snapCompositeDoc, entityIds: composite.sourceEntityIds, options: nestOptions },
       () => nestParts2D(snapCompositeDoc, composite.sourceEntityIds, nestOptions),
-      { timeoutMs: 20000, signal: ctrl.signal, dedicatedWorker: true, allowFallbackOnError: !hw.workerSupported },
+      {
+        timeoutMs: nestWorkerTimeoutMs(nestOptions),
+        signal: ctrl.signal,
+        dedicatedWorker: true,
+        allowFallbackOnError: !hw.workerSupported,
+      },
     )
       .then(({ result: res, usedWorker }) => {
         if (!mountedRef.current || jobIdRef.current !== jobId) return;
@@ -1099,11 +1138,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           return prev >= relabeledResult.sheetsUsed ? 0 : prev;
         });
 
-        const fillNote = relabeledResult.fillCapped
-          ? relabeledResult.fillStopReason === 'max-copies'
-            ? ' · Auto-fill cap reached (500 copies)'
-            : ' · Auto-fill stopped at time budget'
-          : '';
+        // A Fill Sheet that stopped early says so in its own notice with a Continue button (see `fillStopNotice`).
+        const fillNote = '';
         const budgetNote = relabeledResult.timedOut && !relabeledResult.fillCapped ? ' · Fast-completed within budget' : '';
         const overallLabel = relabeledResult.sheetsUsed > 1 ? 'overall yield' : 'utilization';
 
@@ -1241,25 +1277,32 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     [visibleParts],
   );
 
+  const qtyLimitNotice = useCallback(
+    (typed: string) =>
+      __trFmt('Max {max} copies per part: {typed} was changed to {max}.', { max: NEST_MAX_PART_QTY, typed }),
+    [__trFmt],
+  );
+
   const applyQtyTextChange = useCallback((partId: string, raw: string) => {
-    const cleaned = raw.replace(/[^\d]/g, '').slice(0, 3);
-    if (cleaned === '') {
+    // Keep every digit the user typed: a quantity above the limit is lowered visibly, never cut short in silence.
+    const parsed = parseTypedQty(raw);
+    if (parsed.kind === 'empty') {
       setQtyDrafts((prev) => ({ ...prev, [partId]: '' }));
       return;
     }
-    const num = Number(cleaned);
-    if (!Number.isFinite(num)) return;
     setFillSheetMode(false);
-    if (num <= 0) {
+    if (parsed.value <= 0) {
+      setQtyNotice(null);
       setQtyDrafts((prev) => ({ ...prev, [partId]: '0' }));
       setPartEnabled((prev) => ({ ...prev, [partId]: false }));
     } else {
-      const clamped = Math.min(500, Math.max(1, Math.floor(num)));
+      const clamped = parsed.value;
+      setQtyNotice(parsed.capped ? qtyLimitNotice(parsed.typed) : null);
       setQtyDrafts((prev) => ({ ...prev, [partId]: String(clamped) }));
       setPartEnabled((prev) => ({ ...prev, [partId]: true }));
       setPartQty((prev) => ({ ...prev, [partId]: clamped }));
     }
-  }, []);
+  }, [qtyLimitNotice]);
 
   const commitQtyDraftOnBlur = useCallback(
     (partId: string) => {
@@ -1277,7 +1320,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       if (!Number.isFinite(num) || num <= 0) {
         setPartEnabled((prev) => ({ ...prev, [partId]: false }));
       } else {
-        const clamped = Math.min(500, Math.max(1, Math.floor(num)));
+        const clamped = Math.min(NEST_MAX_PART_QTY, Math.max(1, Math.floor(num)));
         setPartEnabled((prev) => ({ ...prev, [partId]: true }));
         setPartQty((prev) => ({ ...prev, [partId]: clamped }));
       }
@@ -1348,7 +1391,12 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const targetPart = visibleParts[startRowIdx];
         if (!targetPart) return;
         if (!parsedSingle.ok) {
-          setStatusMsg(`Ignored invalid Qty "${trimmedTrailing.slice(0, 24)}" (enter a whole number 0–500).`);
+          setQtyNotice(
+            __trFmt('Ignored invalid quantity "{value}": enter a whole number from 0 to {max}.', {
+              value: trimmedTrailing.slice(0, 24),
+              max: NEST_MAX_PART_QTY,
+            }),
+          );
           return;
         }
         setFillSheetMode(false);
@@ -1363,9 +1411,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           delete next[targetPart.id];
           return next;
         });
-        if (parsedSingle.capped) {
-          setStatusMsg('Quantity capped at maximum 500 copies.');
-        }
+        setQtyNotice(parsedSingle.capped ? qtyLimitNotice(trimmedTrailing.trim().slice(0, 24)) : null);
         return;
       }
 
@@ -1472,7 +1518,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       const what = touchedQty && touchedRot ? 'Qty + Rotation' : touchedQty ? 'Qty' : 'Rotation';
       const notes: string[] = [];
       if (parsed.hasNameColumn) notes.push('matched by filename');
-      if (parsed.cappedLines.length > 0) notes.push(`${parsed.cappedLines.length} qty capped at 500`);
+      if (parsed.cappedLines.length > 0) notes.push(`${parsed.cappedLines.length} qty capped at ${NEST_MAX_PART_QTY}`);
       if (parsed.invalidLines.length > 0) {
         notes.push(
           `${parsed.invalidLines.length} unreadable line(s): #${parsed.invalidLines.slice(0, 4).join(', #')}`,
@@ -1493,7 +1539,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
           : `No rows updated from paste${suffix}.`,
       );
     },
-    [composite.partMetaById, composite.parts, visibleParts],
+    [__trFmt, composite.partMetaById, composite.parts, qtyLimitNotice, visibleParts],
   );
 
   // Commit strictly FRESH previewed nest to CAD document with clean sanitized layers & zero mutated layer flags!
@@ -1688,6 +1734,21 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       : '+ Add Files…';
   const placedCount = previewResult?.placedCount ?? 0;
   const applyDisabled = !isPreviewFresh || !previewResult || placedCount === 0;
+  // Fill Sheet never stops early in silence: say how many parts it placed, why it stopped, and offer to go on.
+  const fillStopped = Boolean(isPreviewFresh && fillSheetMode && previewResult?.fillCapped);
+  const fillStopNotice = !fillStopped || !previewResult
+    ? null
+    : previewResult.fillStopReason === 'max-copies'
+      ? __trFmt('Fill Sheet stopped at its limit of {limit} extra copies. Parts placed: {count}. There is room for more.', {
+          limit: previewResult.fillLimit ?? NEST_FILL_DEFAULT_LIMIT,
+          count: placedCount,
+        })
+      : __trFmt('Fill Sheet stopped after {seconds} s. Parts placed: {count}. There may be room for more.', {
+          seconds: Math.max(1, Math.round((previewResult.fillTimeBudgetMs ?? NEST_FILL_BASE_BUDGET_MS) / 1000)),
+          count: placedCount,
+        });
+  const canContinueFill = fillStopped && fillRoundNow < NEST_FILL_MAX_ROUND;
+  const continueFill = () => setFillRound({ signature: baseConfigSignature, round: fillRoundNow + 1 });
   // Auto-preview alone is not an edit. Warn on close only after settings have changed.
   const initialSignature = useRef(configSignature);
   unappliedRef.current = !applyDisabled && initialSignature.current !== configSignature;
@@ -2133,7 +2194,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                     <input type="checkbox" checked={excludeNonCutting} onChange={(e) => setExcludeNonCutting(e.target.checked)} />
                     <span>{__tr("Ignore non-cutting layers")}</span>
                   </label>
-                  <label className="nest-check" title={__tr("Fill remaining sheet space with maximum copies of enabled parts (up to 500)")}>
+                  <label className="nest-check" title={__tr("Fill the remaining sheet space with copies of the enabled parts until no more fit")}>
                     <input type="checkbox" checked={fillSheetMode} onChange={(e) => setFillSheetMode(e.target.checked)} />
                     <span>{__tr("Fill sheet (max copies)")}</span>
                   </label>
@@ -2348,8 +2409,13 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 <div className="nest-sheet-toolbar-left">
                   <strong className="nest-parts-count">
                     {__tr("Parts (")}{isFiltered ? `${visibleParts.length}/${composite.parts.length}` : composite.parts.length}) ·{' '}
-                    {fillSheetMode ? 'Fill Sheet' : `${totalRequestedCopies} pcs`}
+                    {fillSheetMode ? __tr('Fill Sheet') : `${totalRequestedCopies} pcs`}
                   </strong>
+                  {qtyNotice && (
+                    <span className="nest-qty-notice" data-testid="nest-qty-notice" role="status">
+                      {qtyNotice}
+                    </span>
+                  )}
                   {composite.parts.length >= 6 && (
                     <input
                       type="search"
@@ -2462,7 +2528,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                           />
                         </th>
                         <th className="col-part">Part / File</th>
-                        <th className="col-qty" title={__tr("Whole number 0–500 (0 excludes part). ↑↓/Enter move rows; Ctrl+V pastes from Excel.")}>
+                        <th className="col-qty" title={__trFmt("Whole number 0–{max} (0 excludes part). ↑↓/Enter move rows; Ctrl+V pastes from Excel.", { max: NEST_MAX_PART_QTY })}>
                           {__tr("Qty")}
                         </th>
                         <th
@@ -2897,7 +2963,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                   onClick={() => setFillSheetMode((v) => !v)}
                   title={__tr("Fill sheet with maximum copies of enabled parts")}
                 >
-                  {fillSheetMode ? '✓ Fill Sheet' : '▦ Fill Sheet'}
+                  {fillSheetMode ? '✓ ' : '▦ '}
+                  {__tr('Fill Sheet')}
                 </button>
                 <label className="nest-check compact">
                   <input type="checkbox" checked={showPartLabels} onChange={(e) => setShowPartLabels(e.target.checked)} />
@@ -3189,6 +3256,17 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
             </div>
           </section>
         </div>
+
+        {fillStopNotice && (
+          <div className="nest-fill-stop" data-testid="nest-fill-stop" role="status">
+            <span>{fillStopNotice}</span>
+            {canContinueFill && (
+              <button type="button" className="mini-btn accent" data-testid="nest-fill-continue" onClick={continueFill}>
+                {__tr('Continue filling')}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Footer Action Bar */}
         <div className="modal-footer nest-studio-footer">
