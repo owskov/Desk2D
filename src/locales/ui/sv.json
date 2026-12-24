@@ -9041,5 +9041,10 @@
   "1 file → {file}": "1 fil → {file}",
   "{count} pages → {file}": "{count} sidor → {file}",
   "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Varning: filen innehåller både originaldelarna och deras packade kopior, så en laser skär varje del två gånger. Exportera igen för lasern och välj Bara skivor.",
-  "{count} files → {file}": "{count} filer → {file}"
+  "{count} files → {file}": "{count} filer → {file}",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Inget på det här arket skrivs ut: alla objekt ligger på ett lager där Plotta är avstängt (till exempel DEFPOINTS), på ett dolt eller fryst lager, eller är dolda. Slå på Plotta för lagret med din ritning under Lager och visa lagret. Visa alla tar fram dolda objekt igen.",
+  "Open Layers": "Öppna lager",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: inget på det här arket skrivs ut, så det har utelämnats.",
+  "No PDF was added to the package.": "Ingen PDF lades till i paketet.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Inget på det här arket skrivs ut: alla objekt ligger på ett lager där Plotta är avstängt (till exempel DEFPOINTS), på ett dolt eller fryst lager, eller är dolda. Slå på Plotta för lagret med din ritning under Lager och visa lagret. Visa alla tar fram dolda objekt igen."
 }

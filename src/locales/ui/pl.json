@@ -9041,5 +9041,10 @@
   "1 file → {file}": "1 plik → {file}",
   "{count} pages → {file}": "Strony: {count} → {file}",
   "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Ostrzeżenie: plik zawiera oryginalne części i ich rozmieszczone kopie, więc laser wytnie każdą część dwa razy. Do lasera wyeksportuj ponownie i wybierz Tylko arkusze.",
-  "{count} files → {file}": "Pliki: {count} → {file}"
+  "{count} files → {file}": "Pliki: {count} → {file}",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Nic na tym arkuszu nie zostanie wydrukowane: każdy obiekt leży na warstwie z wyłączonym drukowaniem (np. DEFPOINTS), na warstwie ukrytej lub zamrożonej albo jest ukryty. W Warstwach włącz drukowanie warstwy z rysunkiem i pokaż tę warstwę. Pokaż wszystko przywraca ukryte obiekty.",
+  "Open Layers": "Otwórz warstwy",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: na tym arkuszu nic się nie drukuje, więc został pominięty.",
+  "No PDF was added to the package.": "Do paczki nie dodano pliku PDF.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Nic na tym arkuszu nie zostanie wydrukowane: każdy obiekt leży na warstwie z wyłączonym drukowaniem (np. DEFPOINTS), na warstwie ukrytej lub zamrożonej albo jest ukryty. W Warstwach włącz drukowanie warstwy z rysunkiem i pokaż tę warstwę. Pokaż wszystko przywraca ukryte obiekty."
 }

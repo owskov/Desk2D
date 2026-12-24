@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
   DefaultDrawingFormat,
+  nothingToPrintText,
   PAPER_SIZES_MM,
   PaperSizeName,
 } from '@core/index';
 import {
+  batchPdfPrintsNothing,
   BatchExportFormat,
   BatchPdfConfig,
   deduplicateBatchFileNames,
@@ -821,6 +823,11 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const isDwgZip = format === 'dwg-zip';
   const selectedTabs = useMemo(() => tabs.filter(t => selectedIds.has(t.tabId)), [tabs, selectedIds]);
   const missing = selectedTabs.length !== selectedIds.size;
+  // Every selected sheet would be an empty page: say why before the click instead of writing an empty PDF.
+  const pdfPrintsNothing = useMemo(
+    () => isPdf && batchPdfPrintsNothing(selectedTabs.map((t) => t.source), includeAllLayouts),
+    [isPdf, selectedTabs, includeAllLayouts],
+  );
   const pdfSources = useMemo(() => isPdf ? selectedTabs.map(t => ({
     tabId: t.tabId, doc: t.source.doc, fileName: `${t.index + 1}. ${t.displayFileName}`, sheetNumber: '',
   })) : null, [isPdf, selectedTabs]);
@@ -994,6 +1001,11 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
               })}
             </div>
 
+            {pdfPrintsNothing && (
+              <div role="alert" className="file-action-notice warning" data-testid="batch-export-nothing-to-print">
+                {nothingToPrintText(uiLang)}
+              </div>
+            )}
             {(missing || failed) && (
               <div role="alert" className="file-action-notice warning">
                 {missing
@@ -1138,7 +1150,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                 lang={uiLang}
                 onExport={() => void handleExport()}
                 data-testid="batch-export-confirm-btn"
-                disabled={missing || selectedTabs.length === 0}
+                disabled={missing || selectedTabs.length === 0 || pdfPrintsNothing}
               >
                 {format === 'pdf-merged'
                   ? tr("Export Merged PDF")

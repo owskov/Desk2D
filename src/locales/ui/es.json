@@ -9041,5 +9041,10 @@
   "1 file → {file}": "1 archivo → {file}",
   "{count} pages → {file}": "{count} páginas → {file}",
   "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Advertencia: el archivo contiene las piezas originales y sus copias empaquetadas, así que un láser corta cada pieza dos veces. Para el láser, vuelva a exportar y elija Solo chapas.",
-  "{count} files → {file}": "{count} archivos → {file}"
+  "{count} files → {file}": "{count} archivos → {file}",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "No se imprime nada en esta hoja: todos los objetos están en una capa con Trazar desactivado (como DEFPOINTS), en una capa oculta o inutilizada, o están ocultos. En Capas, active Trazar para la capa de su dibujo y muestre la capa. Mostrar todo recupera los objetos ocultos.",
+  "Open Layers": "Abrir Capas",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: no se imprime nada en esta hoja, por lo que se ha omitido.",
+  "No PDF was added to the package.": "No se ha añadido ningún PDF al paquete.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "No se imprime nada en esta hoja: todos los objetos están en una capa con Trazar desactivado (como DEFPOINTS), en una capa oculta o inutilizada, o están ocultos. En Capas, active Trazar para la capa de su dibujo y muestre la capa. Mostrar todo recupera los objetos ocultos."
 }

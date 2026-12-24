@@ -262,6 +262,10 @@ import {
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
+  nothingToPrintLine,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -4447,6 +4451,8 @@ export const App: React.FC = () => {
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
+  // "Nothing on this sheet prints" replaces an empty PDF. Its Open Layers button stays until OK, Esc or another notice.
+  const nothingToPrintNotice = useRef<string | null>(null);
   const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
@@ -5035,6 +5041,14 @@ export const App: React.FC = () => {
     (layout: LayoutConfig, overrideDoc?: CadDocument) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
       const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
+      // Objects only on Plot-off (DEFPOINTS), hidden or frozen layers: say why and what to do instead of an empty sheet.
+      if (sheetPrintsNothing(targetDoc, layout)) {
+        const notice = nothingToPrintText(uiLang);
+        nothingToPrintNotice.current = notice;
+        setFileNotice(notice);
+        appendLogs([nothingToPrintLine('PLOT')]);
+        return false;
+      }
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
         pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
@@ -5722,7 +5736,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     // The one-click "Export sheets only" after NEST stays until OK, Esc, another notice or a tab switch.
     if (fileNotice && fileNoticeRef.current && !checkingSave && !pauseUpdateNotice && !verifyingDownload &&
-      fileNotice !== nestSheetsNotice.current?.notice) {
+      fileNotice !== nestSheetsNotice.current?.notice && fileNotice !== nothingToPrintNotice.current) {
       return clearNoticeAfter(fileNoticeRef.current, setFileNotice, 7000);
     }
   }, [fileNotice, pauseUpdateNotice, checkingSave, verifyingDownload]);
@@ -11762,6 +11776,13 @@ export const App: React.FC = () => {
                           setFileNotice(null);
                           void exportNestSheetsDxf();
                         }}>{nestExportSheetsLabel(uiLang)}</button>
+                    )}
+                    {fileNotice === nothingToPrintNotice.current && (
+                      <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="file-notice-open-layers"
+                        onClick={() => {
+                          setFileNotice(null);
+                          openLayersPanel();
+                        }}>{openLayersLabel(uiLang)}</button>
                     )}
                     {fileNotice === pasteOpenNoticeRef.current && (
                       <button type="button" className="sw-update-banner__btn sw-update-banner__btn--primary" data-testid="paste-open-file"

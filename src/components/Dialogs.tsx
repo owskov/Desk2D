@@ -82,6 +82,9 @@ import {
   trBi,
   trUi,
   updateAssociativeArray,
+  nothingToPrintText,
+  openLayersLabel,
+  sheetPrintsNothing,
 } from '@core/index';
 import { autoLayoutNameForPaper, clearDemoTitleFields, defaultPublishLayouts, paperLayoutsForPublishing, resolveSheetTitle, sheetHasOwnTitleArea } from '@core/paperSheet';
 import { applyLegibleDimScale, checkDimLegibility, MIN_PRINTED_DIM_TEXT_MM, parsePlotScaleText, TARGET_PRINTED_DIM_TEXT_MM } from '@core/dimLegibility';
@@ -616,6 +619,7 @@ export const Dialogs: React.FC<DialogsProps> = (props) => {
             onExportPdf={props.onExportPdf}
             onOpenPreExportCheck={props.onOpenPreExportCheck}
             onOpenPublish={props.onRunCommand ? () => props.onRunCommand?.('PUBLISH') : undefined}
+            onOpenLayers={props.onRunCommand ? () => props.onRunCommand?.('LAYER') : undefined}
             // Block editing plots the saved drawing; the fix only applies to the drawing being edited.
             onFixDimScale={
               props.exportDoc && props.exportDoc !== doc
@@ -948,7 +952,9 @@ const PlotModal: React.FC<{
   onOpenPublish?: () => void;
   /** Raise the dimension overall scale so dimensions print legibly at 1:scale (one undo step). */
   onFixDimScale?: (scale: number, log: string) => void;
-}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale }) => {
+  /** Open Layers (the way out when nothing on the sheet prints). */
+  onOpenLayers?: () => void;
+}> = ({ doc, uiLang = 'en', initialTiled = false, initialDraft, onClose, onSaveLayout, onExportPdf, onOpenPreExportCheck, onOpenPublish, onFixDimScale, onOpenLayers }) => {
   const { tr, trFmt } = useUiI18n();
   const initial =
     doc.layouts.find((l) => l.id === doc.activeSpace) ?? paperLayoutsForPublishing(doc)[0];
@@ -1008,6 +1014,12 @@ const PlotModal: React.FC<{
   const sheetFit = useMemo(
     () => checkSheetFit(doc, { paperSize: cfgPaper, orientation: cfgOrient, showTitleBlock: cfgTb, scale: cfgScale, tiledPrint: cfgTiled, viewports: cfgVps }, plotExtents),
     [doc, plotExtents, cfgPaper, cfgOrient, cfgTb, cfgScale, cfgTiled, cfgVps],
+  );
+  // Every object is on a Plot-off (DEFPOINTS), hidden or frozen layer: the PDF would be an empty sheet.
+  const { paperEntities: cfgPaperEntities } = cfg;
+  const printsNothing = useMemo(
+    () => sheetPrintsNothing(doc, { viewports: cfgVps, paperEntities: cfgPaperEntities, tiledPrint: cfgTiled }),
+    [doc, cfgVps, cfgPaperEntities, cfgTiled],
   );
   const openPreExportCheck = (focusKey?: string) => {
     if (!onOpenPreExportCheck) return;
@@ -1074,7 +1086,19 @@ const PlotModal: React.FC<{
       </div>
       <div className="modal-body plot-modal-split">
         <div className="plot-modal-controls grid-2">
-          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit)) && (
+          {printsNothing && (
+            <div className="plot-precheck-chip plot-nothing-to-print span-2 has-issues" data-testid="plot-nothing-to-print" role="alert">
+              <span>{'⚠ ' + nothingToPrintText(uiLang)}</span>
+              {onOpenLayers && (
+                <span className="plot-sheet-fit-fixes">
+                  <button type="button" className="mini-btn accent" data-testid="plot-open-layers" onClick={() => { onClose(); onOpenLayers(); }}>
+                    {openLayersLabel(uiLang)}
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+          {(precheckIssues.length > 0 || (!dimCheck && !sheetFit && !printsNothing)) && (
           <div
             className={`plot-precheck-chip span-2 ${precheckIssues.length > 0 ? 'has-issues' : 'is-clean'}`}
             data-testid="plot-precheck-chip"
@@ -1389,7 +1413,7 @@ const PlotModal: React.FC<{
         <button type="button" className="btn-secondary" data-commit="" disabled={scaleInvalid} onClick={() => { onSaveLayout(cfg); onClose(); }}>
           {doc.layouts.length ? tr('Update Layout Sheet') : tr('Add Layout Sheet')}
         </button>
-        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid} onExport={() => {
+        <PdfExportButton source={doc} lang={uiLang} disabled={scaleInvalid || printsNothing} onExport={() => {
           if (doc.layouts.length) onSaveLayout(cfg);
           onExportPdf(cfg);
           onClose();

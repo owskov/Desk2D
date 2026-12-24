@@ -9089,5 +9089,10 @@
   "1 file → {file}": "1 dosya → {file}",
   "{count} pages → {file}": "{count} sayfa → {file}",
   "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Uyarı: Dosya hem orijinal parçaları hem de yerleştirilmiş kopyalarını içeriyor, bu yüzden lazer her parçayı iki kez keser. Lazer için yeniden dışa aktarın ve Yalnızca levhalar seçeneğini seçin.",
-  "{count} files → {file}": "{count} dosya → {file}"
+  "{count} files → {file}": "{count} dosya → {file}",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Bu paftada hiçbir şey yazdırılmaz: tüm nesneler Yazdır seçeneği kapalı bir katmanda (örneğin DEFPOINTS), gizli ya da dondurulmuş bir katmanda veya gizli. Katmanlar bölümünde çiziminizin bulunduğu katman için Yazdır seçeneğini açın ve katmanı gösterin. Tümünü göster gizli nesneleri geri getirir.",
+  "Open Layers": "Katmanları aç",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: bu paftada hiçbir şey yazdırılmıyor, bu yüzden dışarıda bırakıldı.",
+  "No PDF was added to the package.": "Pakete PDF eklenmedi.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Bu paftada hiçbir şey yazdırılmaz: tüm nesneler Yazdır seçeneği kapalı bir katmanda (örneğin DEFPOINTS), gizli ya da dondurulmuş bir katmanda veya gizli. Katmanlar bölümünde çiziminizin bulunduğu katman için Yazdır seçeneğini açın ve katmanı gösterin. Tümünü göster gizli nesneleri geri getirir."
 }

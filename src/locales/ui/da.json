@@ -9081,5 +9081,10 @@
   "1 file → {file}": "1 fil → {file}",
   "{count} pages → {file}": "{count} sider → {file}",
   "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Advarsel: Filen indeholder både de oprindelige dele og deres pakkede kopier, så en laser skærer hver del to gange. Til laseren skal du eksportere igen og vælge Kun plader.",
-  "{count} files → {file}": "{count} filer → {file}"
+  "{count} files → {file}": "{count} filer → {file}",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Intet på dette ark bliver udskrevet: alle objekter ligger på et lag med Plot slået fra (fx DEFPOINTS), på et skjult eller frosset lag, eller de er skjult. Slå Plot til for laget med din tegning under Lag, og vis laget. Vis alle henter skjulte objekter frem igen.",
+  "Open Layers": "Åbn Lag",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: intet på dette ark bliver udskrevet, så det er udeladt.",
+  "No PDF was added to the package.": "Der er ikke lagt en PDF i pakken.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Intet på dette ark bliver udskrevet: alle objekter ligger på et lag med Plot slået fra (fx DEFPOINTS), på et skjult eller frosset lag, eller de er skjult. Slå Plot til for laget med din tegning under Lag, og vis laget. Vis alle henter skjulte objekter frem igen."
 }

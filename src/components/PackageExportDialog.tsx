@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { type AppLanguage, type CadDocument, trBi, trFmt } from '@core/index';
+import { type AppLanguage, type CadDocument, noPackagePdfText, nothingToPrintLine, nothingToPrintText, sheetPrintsNothing, trBi, trFmt } from '@core/index';
 import { noteFileWrite } from '@core/savedDrawing';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 import { defaultPublishLayouts, drawingBaseName, paperLayoutsForPublishing, resolveSheetTitle } from '@core/paperSheet';
@@ -175,6 +175,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
         const pkgBase = sheetsOnly ? `${base}_sheets` : base;
         const namedDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...effectiveDoc, name: pkgBase }, '') : { ...effectiveDoc, name: base };
         const extraFiles: Array<{ name: string; data: Uint8Array }> = [];
+        // The sheets would print as empty pages (all objects on Plot-off, hidden or frozen layers): no PDF, and say why.
+        let pdfLeftOut = false;
         if (includePdf) {
           // Choose the sheets first (same default as Publish), then give them real titles.
           const layouts = paperLayoutsForPublishing(namedDoc);
@@ -183,7 +185,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           // After NEST "_sheets" means the packed parts only (nest-eksport-rest-01 R3 S3): the PDF of a nested drawing is
           // named like the package, so a whole-drawing PDF is never called "…_sheets.pdf". Other drawings keep the name.
           const pdfName = nestInfo.ask ? `${pkgBase}.pdf` : `${base}_sheets.pdf`;
-          if (ids.length > 0) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
+          pdfLeftOut = ids.length > 0 && titled.layouts.filter((l) => ids.includes(l.id)).every((l) => sheetPrintsNothing(titled, l));
+          if (ids.length > 0 && !pdfLeftOut) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles, hiddenDwgMode });
         const zipName = `${pkgBase}_eTransmit.zip`;
@@ -205,6 +208,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
               ? [trFmt('DWG omits {v0} hidden object(s) (hidden-only block definitions removed).', { v0: pkg.hiddenOmittedFromDwg }, uiLang)]
               : []),
             ...dwgNotes(pkg.dwgReport, uiLang),
+            ...(pdfLeftOut ? [`${noPackagePdfText(uiLang)} ${nothingToPrintText(uiLang)}`] : []),
           ],
         });
         onLog([
@@ -215,6 +219,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             }),
           ...(sheetsOnly ? [nestSheetsExportedLog(zipName, nestInfo, uiLang)] : []),
           ...(nestInfo.doubled && !sheetsOnly ? [nestExportWarningLine('etransmit')] : []),
+          ...(pdfLeftOut ? [nothingToPrintLine('ETRANSMIT')] : []),
         ]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };

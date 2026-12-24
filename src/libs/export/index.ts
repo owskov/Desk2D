@@ -122,6 +122,7 @@ export {
   serializeDrawingForFormat,
   buildSaveAllArtifacts,
   buildSaveAllZip,
+  batchPdfPrintsNothing,
   buildBatchPdfExport,
   buildBatchFormatZip,
   cloneDocumentForDuplicateTab,

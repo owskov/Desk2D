@@ -9041,5 +9041,10 @@
   "1 file → {file}": "1 file → {file}",
   "{count} pages → {file}": "{count} pagine → {file}",
   "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the laser, export again and choose Sheets only.": "Avviso: il file contiene i pezzi originali e le loro copie disposte, quindi un laser taglia ogni pezzo due volte. Per il laser, esporta di nuovo e scegli Solo lamiere.",
-  "{count} files → {file}": "{count} file → {file}"
+  "{count} files → {file}": "{count} file → {file}",
+  "Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Su questo foglio non viene stampato nulla: ogni oggetto si trova su un layer con Stampa disattivata (come DEFPOINTS), su un layer nascosto o congelato, oppure è nascosto. In Layer, attiva Stampa per il layer del tuo disegno e mostra il layer. Mostra tutto fa riapparire gli oggetti nascosti.",
+  "Open Layers": "Apri Layer",
+  "{name}: nothing on this sheet prints, so it was left out.": "{name}: su questo foglio non viene stampato nulla, quindi è stato escluso.",
+  "No PDF was added to the package.": "Nessun PDF è stato aggiunto al pacchetto.",
+  "cmd.history::Nothing on this sheet prints: every object is on a layer with Plot turned off (such as DEFPOINTS), on a hidden or frozen layer, or is hidden. In Layers, turn on Plot for the layer with your drawing and show the layer. Show All brings back hidden objects.": "Su questo foglio non viene stampato nulla: ogni oggetto si trova su un layer con Stampa disattivata (come DEFPOINTS), su un layer nascosto o congelato, oppure è nascosto. In Layer, attiva Stampa per il layer del tuo disegno e mostra il layer. Mostra tutto fa riapparire gli oggetti nascosti."
 }
