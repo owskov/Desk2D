@@ -6663,7 +6663,9 @@ body {
 .drawing-open-notice .sw-update-banner__actions { flex-wrap: wrap; }
 /* F-040: one compact card for every file that did not open, so two problems never take half the
    canvas at 1280x800. Each line names its file; the supported types line is smaller. */
-.file-open-notice { gap: 4px; padding: 6px 10px; }
+/* bank-f-047: wider on wide windows, so a reason with its technical detail stays on one line also with wider
+   fonts (Linux): three files then still fit the compact height at 1280x800. */
+.file-open-notice { gap: 4px; padding: 6px 10px; width: min(980px, 96%); }
 .file-open-notice .sw-update-banner__text { line-height: 1.3; }
 .file-open-notice ul { padding-left: 16px; }
 .file-open-notice__more { list-style: none; margin-left: -16px; }
