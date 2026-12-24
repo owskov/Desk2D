@@ -282,7 +282,7 @@
         "CIRCLE (C) prend en charge Centre-Rayon, Diamètre, 2P, 3P et TTR ; ARC (A) trace des arcs circulaires par 3 points ou par centre.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) et SPLINE créent des profils fermés et des courbes NURBS lisses.",
         "SPLINECV trace des splines en plaçant des sommets de contrôle.",
-        "HATCH (H) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
+        "HATCH (H, BH) remplit des contours fermés avec des motifs CAO standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) et reste associatif lorsque les contours sont déplacés.",
         "GRADIENT remplit la zone dans laquelle vous cliquez avec un dégradé bicolore lisse (même détection de zone que HATCH).",
         "Utilisez MLINE pour des doubles murs parallèles, WIPEOUT (Nettoyer / Masque) pour masquer la géométrie sous-jacente et REVCLOUD pour des nuages de révision."
       ]
@@ -333,7 +333,7 @@
       "tips": [
         "Lorsque le calque 0 est actif, les remplissages utilisent le calque HATCH. Main levée, Spline CV, Arc ellip. et Spirale utilisent le calque courant s'il est visible et déverrouillé, ou basculent sur CURVES. Si CURVES est indisponible, un calque CURVES numéroté est utilisé. Blend reprend le calque de la première courbe.",
         "Un remplissage SuperHatch forme un seul groupe : cliquez sur un élément pour sélectionner tout le remplissage. En DXF, les éléments entiers restent des références de bloc et les éléments coupés sont exportés découpés.",
-        "Alias : REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias : REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1145,7 +1145,8 @@
         "Les cas incertains marquent le fichier « Vérifier » : cercles de fraisage ou arcs de filetage sans repère CSK/M8 sur le trou, ligne unique traversant un trou, formes fermées en type de ligne pointillé/axe ou sur un calque gelé. Le profil Conservateur désactive toutes les heuristiques géométriques et s'appuie uniquement sur les noms de calques/blocs, les types d'objets et les types de lignes.",
         "La géométrie de découpe conservée n'est jamais déplacée ni mise à l'échelle ; les segments libres ne sont joints que si leurs extrémités sont plus proches que la tolérance de jonction (0,001 mm par défaut).",
         "Si un fichier affiche « Aucune géométrie de découpe restante », ajoutez le calque de la pièce dans Calques à conserver ou désactivez la règle correspondante pour ce fichier.",
-        "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser."
+        "Un dessin contient plusieurs pièces ? Séparez-le d'abord avec Séparer les pièces (SPLITPARTS), enregistrez les pièces en DXF, puis déposez ces fichiers dans Nettoyage laser.",
+        "Pour garder les lignes de pliage comme marquage, décochez Lignes de pliage sous Supprimer ou ajoutez le calque de pliage à Conserver les calques. Elles ne sont jamais découpées : elles restent sur leur propre calque (BEND, ou le nom du calque) dans Après, après Appliquer au dessin et dans le DXF enregistré, afin que le programme de découpe puisse ignorer ce calque. Si un objet d’un calque de pliage n’est pas une ligne droite, Laser Clean vous demande avant l’enregistrement s’il s’agit d’une ligne de pliage ou d’une découpe."
       ]
     },
     "finger-joint-box": {

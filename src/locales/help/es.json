@@ -266,7 +266,7 @@
         "CIRCLE (C) admite Centro-Radio, Diámetro, 2P, 3P y TTR; ARC (A) dibuja arcos circulares de 3 puntos o basados en centro.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) y SPLINE crean perfiles cerrados y curvas NURBS suaves.",
         "SPLINECV dibuja splines colocando vértices de control.",
-        "HATCH (H) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos.",
+        "HATCH (H, BH) rellena contornos cerrados con patrones CAD estándar (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) y se mantiene asociativo cuando se mueven los contornos.",
         "GRADIENT rellena el área en la que haces clic con un degradado suave de dos colores (con la misma detección de áreas que HATCH).",
         "Usa MLINE para muros dobles paralelos, WIPEOUT para ocultar geometría subyacente y REVCLOUD para nubes de revisión."
       ]
@@ -311,7 +311,7 @@
       "tips": [
         "Cuando la capa 0 es la actual, los rellenos usan HATCH. Mano alzada, Spline CV, Arco elíptico y Espiral usan la capa actual visible y desbloqueada o pasan a CURVES; si CURVES no está disponible, usan una capa CURVES numerada. Fusión adopta la capa de la primera curva.",
         "Un relleno SuperHatch forma un solo grupo: haz clic en un elemento para seleccionar todo el relleno. En DXF, los elementos enteros se conservan como referencias de bloque y los elementos cortados se exportan recortados.",
-        "Alias: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1060,7 +1060,8 @@
         "Los casos dudosos marcan el archivo como «Revisar»: anillos de avellanado o arcos de rosca sin llamada CSK/M8 en ese taladro, una línea única cruzando un taladro, o formas cerradas con tipo de línea discontinuo/de eje o en una capa inutilizada. El perfil Conservador desactiva toda detección heurística y solo usa nombres de capa/bloque, tipos de objeto y tipos de línea.",
         "La geometría de corte conservada nunca se desplaza ni se escala; los segmentos sueltos solo se unen cuando sus extremos están más cerca que la tolerancia de unión (0.001 mm por defecto).",
         "Si un archivo termina con «No queda geometría de corte», añade su capa de pieza a Capas a conservar o desactiva la regla correspondiente para ese archivo.",
-        "¿Un solo dibujo con muchas piezas? Divídelo primero con Dividir piezas (SPLITPARTS), guarda las piezas como archivos DXF y suelta esos archivos en Limpieza láser."
+        "¿Un solo dibujo con muchas piezas? Divídelo primero con Dividir piezas (SPLITPARTS), guarda las piezas como archivos DXF y suelta esos archivos en Limpieza láser.",
+        "Para conservar las líneas de doblez como marcas, desmarque Líneas de doblez en Quitar o añada la capa de doblez a Conservar capas. Nunca se cortan: quedan en su propia capa (BEND o el nombre de la propia capa) en Después, después de Aplicar al dibujo y en el DXF guardado, para que el programa de corte pueda omitir esa capa. Si un objeto de una capa de doblez no es una línea recta, Laser Clean le pregunta antes de guardar si es una línea de doblez o un corte."
       ]
     },
     "finger-joint-box": {

@@ -68,11 +68,12 @@ import {
   LayoutConfig,
   LinetypeName,
   PaperViewport,
-  repeatedAttributeKey,
+  attributeKey,
   TextStyle,
   translateEntity,
 } from '@core/index';
 import { DESK2D_COLOR_APPID } from './r2000Writer';
+import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import {
   adjustMTextAnchorToTopLeft,
@@ -321,6 +322,45 @@ interface Desk2dDynamicInsertMeta {
   block: string;
   dynamicValues: NonNullable<InsertEntity['dynamicValues']>;
   attributeOverrides?: InsertEntity['attributeOverrides'];
+}
+
+/** Wire and pipe connections (FR-044) found on model-space objects, restored once the pins of the blocks are known. */
+const dwgWireMeta = new WeakMap<CadEntity, WireNetXdata>();
+const dwgWireLabelMeta = new WeakMap<CadEntity, string>();
+
+/** `DESK2D` XDATA strings (code 1000) of an object, or undefined. */
+function desk2dXdataStrings(xdata: unknown): string[] | undefined {
+  if (!Array.isArray(xdata)) return undefined;
+  for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+    if (normalizeXdataAppName(app?.appName) !== 'DESK2D' || !Array.isArray(app.value)) continue;
+    return app.value.filter((v) => v?.code === 1000).map((v) => String(v.value ?? ''));
+  }
+  return undefined;
+}
+
+function noteDwgWireXdata(ent: CadEntity, xdata: unknown): void {
+  const strings = desk2dXdataStrings(xdata);
+  if (!strings?.length) return;
+  const tag = strings[0].trim().toUpperCase();
+  if (tag === WIRE_NET_XDATA_TAG && ent.type === 'polyline') {
+    const meta = parseWireNetXdata(strings.slice(1));
+    if (meta) dwgWireMeta.set(ent, meta);
+  } else if (tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && strings[1]) {
+    dwgWireLabelMeta.set(ent, strings[1].trim());
+  }
+}
+
+/** Restores the connections whose wires still end on their pins (after the blocks got their pins back). */
+function restoreDwgWireNets(doc: CadDocument): void {
+  const wires = new Map<CadEntity, WireNetXdata>();
+  const labels = new Map<CadEntity, string>();
+  for (const e of doc.entities) {
+    const meta = dwgWireMeta.get(e);
+    if (meta) wires.set(e, meta);
+    const label = dwgWireLabelMeta.get(e);
+    if (label) labels.set(e, label);
+  }
+  restoreWireNets(doc, wires, labels);
 }
 
 /**
@@ -572,15 +612,15 @@ function convertDwgEntity(
       // In LibreDWG's DwgLWPolylineEntity, bit 0x200 (512) is CLOSED (bit 0x01 is HAS_EXTRUSION!)
       const flag = e.flag ?? 0;
       const isClosed = (flag & 512) !== 0;
-      return [
-        {
-          ...base,
-          type: 'polyline',
-          vertices,
-          closed: isClosed,
-          width: resolvedWidth && resolvedWidth > 0 ? resolvedWidth : undefined,
-        },
-      ];
+      const poly: CadEntity = {
+        ...base,
+        type: 'polyline',
+        vertices,
+        closed: isClosed,
+        width: resolvedWidth && resolvedWidth > 0 ? resolvedWidth : undefined,
+      };
+      noteDwgWireXdata(poly, (ent as { xdata?: unknown }).xdata);
+      return [poly];
     }
 
     case 'POLYLINE2D':
@@ -816,20 +856,20 @@ function convertDwgEntity(
               y: anchor.y + Math.cos(rotation) * vShift,
             }
           : anchor;
-      return [
-        {
-          ...base,
-          type: 'text',
-          position,
-          text: decodedText,
-          height,
-          rotation,
-          align,
-          ...(styleName ? { styleName } : {}),
-          ...(styleName || isAlignedOrFit || Math.abs(widthFactor - 1) > 1e-9 ? { widthFactor } : {}),
-          ...(styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
-        },
-      ];
+      const textEnt: CadEntity = {
+        ...base,
+        type: 'text',
+        position,
+        text: decodedText,
+        height,
+        rotation,
+        align,
+        ...(styleName ? { styleName } : {}),
+        ...(styleName || isAlignedOrFit || Math.abs(widthFactor - 1) > 1e-9 ? { widthFactor } : {}),
+        ...(styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
+      };
+      if (ent.type === 'TEXT') noteDwgWireXdata(textEnt, e.xdata);
+      return [textEnt];
     }
 
     case 'MTEXT': {
@@ -931,9 +971,9 @@ function convertDwgEntity(
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
           if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
-          // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
-          let key = tag;
-          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+          // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+          let key = attributeKey(tag, 1);
+          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
           if (key !== tag) (attrTags ??= {})[key] = tag;
           attrs[key] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
@@ -2972,6 +3012,7 @@ export function convertLibreDwgPtrToCadDocument(
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
+  restoreDwgWireNets(doc);
   applyOffLayerColors(doc, libredwg, dwgPtr);
   applyLayerExactColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly

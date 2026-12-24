@@ -267,7 +267,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'You can toggle drafting aids transparently mid-command by pressing F3/F7/F8/F9/F10/F11/F12 or typing \'ORTHO / \'OSNAP.',
     ],
-    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'OTRACK', 'ISOPLANE'],
+    relatedCommands: ['OSNAP', 'ORTHO', 'POLAR', 'GRID', 'SNAP', 'OTRACK', 'ISOPLANE'],
   },
   {
     id: 'drawing-geometry',
@@ -281,7 +281,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'CIRCLE (C) supports Center-Radius, Diameter, 2P, 3P, and TTR; ARC (A) draws 3-point or center-based circular arcs.',
       'RECTANG (REC), POLYGON (POL), ELLIPSE (EL), and SPLINE create closed profiles and smooth NURBS curves.',
       'SPLINECV draws splines by placing control vertices.',
-      'HATCH (H) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
+      'HATCH (H, BH) fills closed boundaries with standard CAD patterns (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, etc.) and stays associative when boundaries move.',
       'GRADIENT fills the area you click inside with a smooth two-colour gradient (same area detection as HATCH).',
       'Use MLINE for parallel double walls, WIPEOUT to mask underlying geometry, and REVCLOUD for revision markup clouds.',
     ],
@@ -309,7 +309,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
     tips: [
       'When layer 0 is current, fills use HATCH. Freehand, CV Spline, Ellip Arc and Spiral use a visible, unlocked current layer or fall back to CURVES. If CURVES is unavailable, they use a numbered CURVES layer. Blend takes the layer of the first curve.',
       'A SuperHatch fill is one group: click one item to select the whole fill. In DXF, whole items stay block references and cut items are exported clipped.',
-      'Aliases: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
+      'Aliases: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD.',
     ],
     relatedCommands: ['REGION', 'UNION', 'SUBTRACT', 'INTERSECT', 'SUPERHATCH', 'GRADIENT', 'SKETCH', 'SPLINECV', 'ELLIPSEARC', 'BLEND', 'SPIRAL'],
     requiresFeatures: ['regions_boolean_curves'],
@@ -756,6 +756,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Kept cut geometry is never moved or scaled; loose segments are only joined when their end points are closer than the join tolerance (default 0.001 mm).',
       'If a file ends with “No cut geometry left”, add its part layer to Keep layers or switch the matching rule off for that file.',
       'One drawing with many parts? Split it first with Split Parts (SPLITPARTS) and save the parts as DXF files, then drop those files into Laser Clean.',
+      'To keep bend lines as markings, clear Bend lines under Remove or add the bend layer to Keep layers. They are never cut: they stay on their own layer (BEND, or the layer’s own name) in After, after Apply to Drawing and in the saved DXF, so the cutting program can skip that layer. If an object on a bend layer is not a straight line, Laser Clean asks whether it is a bend line or a cut before you save.',
     ],
     relatedCommands: ['LASERCLEAN', 'SPLITPARTS', 'NEST', 'DXFOUT', 'OVERKILL', 'JOIN'],
   },

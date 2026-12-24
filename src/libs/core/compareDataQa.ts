@@ -563,13 +563,14 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     kept.push(e);
   }
 
+  // One column per attribute key; its heading is the field name (a repeated tag has its own key, the same name).
   const attrTags: string[] = [];
-  const tagSeen = new Set<string>();
-  const addTag = (t: string) => { if (!tagSeen.has(t)) { tagSeen.add(t); attrTags.push(t); } };
+  const tagNames = new Map<string, string>();
+  const addTag = (t: string, name: string) => { if (!tagNames.has(t)) { tagNames.set(t, name); attrTags.push(t); } };
   for (const e of kept) {
     if (e.type !== 'insert') continue;
-    for (const { key } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) addTag(key);
-    for (const row of getInsertAttributeRows(e, doc)) addTag(row.tag);
+    for (const { key, def } of attributeDefKeys(doc.blocks[e.blockName]?.attDefs)) addTag(key, def.tag);
+    for (const row of getInsertAttributeRows(e, doc)) addTag(row.tag, row.name);
   }
 
   interface Group { name: string; attrs: Record<string, string>; attrValues: Map<string, Set<string>>; layers: Set<string>; length: number; area: number; text: string; ids: string[]; isBlock: boolean }
@@ -628,7 +629,7 @@ export function buildBom(doc: CadDocument, opts: BomOptions = {}): BomResult {
     { key: 'item', label: 'Item', kind: 'standard' },
     { key: 'name', label: hasBlocks && !anyNonBlock ? 'Block' : 'Block / object', kind: 'standard' },
     { key: 'qty', label: 'Qty', kind: 'standard' },
-    ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: t, kind: 'attribute' as const })),
+    ...attrTags.map((t) => ({ key: ATTR_PREFIX + t, label: tagNames.get(t) ?? t, kind: 'attribute' as const })),
     { key: 'layer', label: 'Layer', kind: 'standard' },
     { key: 'length', label: `Total length (${unit})`, kind: 'standard' },
     { key: 'area', label: `Total area (${unit}²)`, kind: 'standard' },

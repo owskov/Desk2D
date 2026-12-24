@@ -276,7 +276,7 @@
         "CIRCLE (C) stöder Centrum-Radie, Diameter, 2P, 3P och TTR; ARC (A) ritar trepunkts- eller centrumbaserade cirkelbågar.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) och SPLINE skapar slutna profiler och mjuka NURBS-kurvor.",
         "SPLINECV ritar splines genom att placera styrpunkter (kontrollpunkter).",
-        "HATCH (H) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas.",
+        "HATCH (H, BH) fyller slutna konturer med standardiserade CAD-mönster (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX m.fl.) och förblir associativ när konturen flyttas.",
         "GRADIENT fyller ytan du klickar i med en mjuk tvåfärgad övertoning (samma ytdetektering som HATCH).",
         "Använd MLINE för parallella dubbelväggar, WIPEOUT (täckyta) för att dölja underliggande geometri och REVCLOUD för revisionsmoln."
       ]
@@ -320,7 +320,7 @@
       "tips": [
         "När lager 0 är aktivt används lagret HATCH för fyllningar. Frihand, CV-spline, Ellipsbåge och Spiral använder ett synligt, olåst aktivt lager eller faller tillbaka till CURVES. Om CURVES inte är tillgängligt används ett numrerat CURVES-lager. Blend använder den första kurvans lager.",
         "En SuperHatch-fyllning är en grupp: klicka på ett objekt för att markera hela fyllningen. I DXF förblir hela objekt blockreferenser medan kapade objekt exporteras beskurna.",
-        "Alias: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1093,7 +1093,8 @@
         "Osäkra fall markerar filen som ”Kontrollera”: försänkningsringar eller gängbågar utan CSK/M8-text vid hålet, en enkel linje över ett hål, slutna former i streckad/centrumlinjetyp eller på ett fryst lager. Profilen Försiktig stänger av all geometrigissning och använder enbart lager-/blocknamn, objekttyper och linjetyper.",
         "Behållen skärgeometri flyttas eller skalas aldrig; lösa segment sammanfogas endast när ändpunkterna ligger närmare än sammanfogningstoleransen (standard 0,001 mm).",
         "Om en fil slutar med ”Ingen skärgeometri kvar”, lägg till dess detaljlager under Behåll lager eller slå av den matchande regeln för den filen.",
-        "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning."
+        "En ritning med många detaljer? Dela upp den först med Dela upp detaljer (SPLITPARTS) och spara detaljerna som DXF-filer, släpp dem sedan i Laserrensning.",
+        "Vill du behålla bockningslinjer som markering avmarkerar du Bockningslinjer under Ta bort eller lägger till bockningslagret under Behåll lager. De skärs aldrig: de stannar på sitt eget lager (BEND eller lagrets eget namn) i Efter, efter Tillämpa på ritning och i den sparade DXF-filen, så att skärprogrammet kan hoppa över lagret. Är ett objekt på ett bockningslager inte en rak linje frågar Laser Clean om det är en bockningslinje eller ett skär innan du sparar."
       ]
     },
     "finger-joint-box": {

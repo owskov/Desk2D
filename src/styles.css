@@ -9419,6 +9419,7 @@ body {
 .laser-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--text-muted); font-size: 11px; }
 .laser-legend-item { display: inline-flex; align-items: center; gap: 4px; }
 .laser-swatch { width: 10px; height: 3px; border-radius: 1px; display: inline-block; }
+.laser-bend-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 8px; border: 1px solid #f59e0b; border-radius: 4px; }
 .laser-thumb { display: inline-block; width: 64px; height: 30px; vertical-align: middle; }
 .laser-thumb svg { width: 100%; height: 100%; display: block; }
 .laser-notes { margin: 2px 0 0; padding-left: 0; list-style: none; color: var(--text-muted); font-size: 11.5px; }
@@ -11144,6 +11145,11 @@ div.ribbon-smart-wide {
 .cad-tool-btn.large.ribbon-slideout-trigger {
   max-width: 46px;
   min-width: 30px;
+}
+/* The slide-out title is one word (Ledninger, Przewody …): never break it mid-word, widen the button instead. */
+.cad-header .ribbon-rooms .cad-tool-btn.large.ribbon-slideout-trigger {
+  max-width: 64px;
+  overflow-wrap: normal;
 }
 
 /* ---------- SCRIPT CONSOLE (Scripts & Macros dock: .scr / LISP / JavaScript) ---------- */

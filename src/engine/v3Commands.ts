@@ -2162,7 +2162,7 @@ export function tryStartV3Command(
         };
       }
       if (ent.layer === '0') {
-        return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted.'] };
+        return { nextState: null, logs: ['LAYDEL: Layer "0" cannot be deleted. Select an object on the layer you want to delete.'] };
       }
       return {
         nextState: null,
@@ -2186,6 +2186,8 @@ export function tryStartV3Command(
     case 'AUTOCONSTRAINT': {
       const targetIds =
         selectedIds.size > 0 ? [...selectedIds] : doc.entities.filter((e) => isEntityVisible(e, doc)).map((e) => e.id);
+      // An empty drawing has nothing to describe: say what to draw instead of "already described".
+      if (targetIds.length === 0) return { nextState: null, logs: [`AUTOCONSTRAINT: ${paramMsg('autoEmpty')}`] };
       const plan = planMinimalAutoConstraints(doc, targetIds);
       const floatingNote =
         plan.floatingRoundIds.length > 0
