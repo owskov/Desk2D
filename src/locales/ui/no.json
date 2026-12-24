@@ -2042,6 +2042,8 @@
   "dwgPalette.more": "{n} andre (se kommandologgen)",
   "dwgPalette.log": "DWG-fargepalett · {text}",
   "dwgPalette.file": "{file} bruker den faste DWG-fargepaletten.",
+  "dwgPalette.exactKept": "Desk2D beholder de nøyaktige fargene. Andre CAD-programmer viser nærmeste palettfarge.",
+  "dwgPalette.othersNearest": "{file} beholder de nøyaktige fargene dine i Desk2D. Andre CAD-programmer viser den nærmeste av DWGs 256 farger.",
   "dwgPalette.files": "DWG-filene bruker den faste DWG-fargepaletten.",
   "dwgPalette.mayChange": "Lag- og objektfarger kan endre seg.",
   "dwgPalette.aci.1": "rød",

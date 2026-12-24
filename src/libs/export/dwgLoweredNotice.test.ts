@@ -48,8 +48,8 @@ describe('DWG save of dimensions', () => {
     expect(en).toContain('Save as .f2d to keep it editable.');
     expect(en).not.toContain('Content was changed or omitted');
     expect(en).not.toContain('Also save as .f2d to retain Desk2D data.');
-    // The palette sentence for the DIMENSIONS layer stays, after the dimension sentence.
-    expect(en.indexOf('1 arc length dimension')).toBeLessThan(en.indexOf('palette'));
+    // The DIMENSIONS layer color is kept exactly for Desk2D: no palette sentence.
+    expect(en).not.toContain('palette');
     const da = copyWarning([copy(drawing())], 'da');
     expect(da).toContain('Drawing1.dwg: 1 buelængdemål er gemt som løse streger og kan ikke længere redigeres i DWG-filen.');
     expect(da).toContain('Gem som .f2d, så det stadig kan redigeres.');

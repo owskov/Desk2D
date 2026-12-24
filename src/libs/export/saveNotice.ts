@@ -1,6 +1,11 @@
 import { appLanguageTag, formatUi, trBi, tUi, type AppLanguage } from '@core/i18n';
 
 export const paletteNotice = 'TrueColor mapped to indexed colors';
+/**
+ * Log-only note: colors chosen in Desk2D that have no exact DWG palette match. Desk2D keeps them exactly (DESK2D_COLOR
+ * XDATA); other programs show the nearest palette color. Not a loss.
+ */
+export const exactPaletteNotice = 'TrueColor kept for Desk2D, indexed colors for other programs';
 /** Log-only note: empty layers from the default drawing template that keep their default color. Not a loss on screen. */
 export const standardPaletteNotice = 'TrueColor mapped to indexed colors on empty standard layers';
 
@@ -98,12 +103,26 @@ export function paletteNote(layers: readonly PaletteLayer[], objects: number | r
   return parts.length ? paletteNotice + ' (' + parts.join('; ') + ')' : paletteNotice;
 }
 
+/** e.g. `TrueColor kept for Desk2D, indexed colors for other programs (layer "A" #58a6ff → ACI 4)`. */
+export function exactPaletteNote(layers: readonly PaletteLayer[], objects: readonly PaletteObjects[]): string {
+  return paletteNote(layers, objects).replace(paletteNotice, exactPaletteNotice);
+}
+
+/** True for the note of colors Desk2D keeps exactly: other programs show the nearest palette color. */
+export const isExactPaletteNote = (note: string) => note.startsWith(exactPaletteNotice + ' (');
+
 /** e.g. `TrueColor mapped to indexed colors on empty standard layers ("DIMENSIONS" #38bdf8 → ACI 4, "CENTER" #f87171 → ACI 1)`. */
 export function standardPaletteNote(layers: readonly PaletteLayer[]): string {
   return standardPaletteNotice + ' (' + layerItems(layers) + ')';
 }
 
-const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
+/** True for the palette loss note: colors from the file itself that DWG R2000 can only store as indexed colors. */
+export const isPalette = (note: string) => note === paletteNotice || note.startsWith(paletteNotice + ' (');
+
+/** Said once per drawing after a DWG save that keeps Desk2D's exact colors: other programs show the nearest ones. */
+export function othersNearestNote(fileName: string, lang: AppLanguage): string {
+  return say('dwgPalette.othersNearest', lang, { file: fileName });
+}
 
 const STRING = String.raw`"(?:[^"\\]|\\.)*"`;
 const LAYER = STRING + String.raw` (?:#[0-9a-f]{3,8}|\?) → ACI \d+`;
@@ -218,6 +237,10 @@ const danishNotes: Record<string, string> = {
 };
 
 export function saveDetail(note: string, lang: AppLanguage): string {
+  if (isExactPaletteNote(note)) {
+    const kept = paletteParts(paletteNotice + note.slice(exactPaletteNotice.length));
+    if (kept) return say('dwgPalette.log', lang, { text: say('dwgPalette.exactKept', lang) + ' ' + describePalette(kept, lang, FULL) });
+  }
   const palette = paletteParts(note);
   if (palette) return say('dwgPalette.log', lang, { text: describePalette(palette, lang, FULL) });
   const standard = standardParts(note);
@@ -247,6 +270,8 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
   snapshot?: boolean;
   /** The copy for the command history: the palette detail lines there already list every change, so the palette sentence is left out. */
   log?: boolean;
+  /** The palette sentence was already shown for this drawing: it is said once per drawing. */
+  omitPalette?: boolean;
 } = {}): string {
   const da = lang === 'da';
   const lines: string[] = [];
@@ -268,7 +293,7 @@ export function copyWarning(copies: readonly Copy[], lang: AppLanguage, options:
     }
   }
   const palette = copies.filter(c => c.notices.some(isPalette));
-  if (palette.length && !options.log) {
+  if (palette.length && !options.log && !options.omitPalette) {
     // Every file is named with what changes in it, e.g. "DWG files use … Plate.dwg: DWG has only 256 fixed colors, so …".
     const what = (c: Copy, room: Room) => {
       const detail = c.notices.map(paletteParts).find(Boolean);

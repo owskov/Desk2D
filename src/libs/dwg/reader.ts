@@ -59,6 +59,7 @@ import {
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
+  hexToClosestAci,
   InsertEntity,
   Layer,
   LayoutConfig,
@@ -67,6 +68,7 @@ import {
   TextStyle,
   translateEntity,
 } from '@core/index';
+import { DESK2D_COLOR_APPID } from './r2000Writer';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -125,6 +127,33 @@ function mapLinetype(raw?: string): LinetypeName {
   if (u.includes('DASH')) return 'DASHED';
   if (u.includes('DOT')) return 'DOT';
   return 'CONTINUOUS';
+}
+
+/** DESK2D_COLOR XDATA on an object: the exact color Desk2D stored next to its nearest palette index. */
+function desk2dColorOf(xdata: unknown): string | undefined {
+  if (!Array.isArray(xdata)) return undefined;
+  for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+    if (normalizeXdataAppName(app?.appName) !== DESK2D_COLOR_APPID || !Array.isArray(app.value)) continue;
+    const v = String(app.value.find((x) => x?.code === 1000)?.value ?? '').trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(v)) return v;
+  }
+  return undefined;
+}
+
+/**
+ * An object's color. The exact color Desk2D stored is used only while the file's own index is still the nearest
+ * to it and the file has no true color of its own, so a color changed in another program wins. A true color the
+ * file itself holds is marked (`colorTrueColor`): a DWG save then says that other programs see its nearest index.
+ */
+export function dwgEntityColor(ent: { colorIndex?: number; color?: number; xdata?: unknown }): { color: EntityColor; colorTrueColor?: true } {
+  const idx = ent.colorIndex;
+  const own = typeof ent.color === 'number' && ent.color > 0 ? dxfTrueColorToHex(ent.color & 0xffffff).toLowerCase() : undefined;
+  const indexed = idx !== undefined && Math.abs(idx) >= 1 && Math.abs(idx) <= 255 ? aciToHex(Math.abs(idx)).toLowerCase() : undefined;
+  const nativeTrue = own !== undefined && own !== indexed;
+  const saved = desk2dColorOf(ent.xdata);
+  if (saved && !nativeTrue && indexed && Math.abs(idx!) === hexToClosestAci(saved)) return { color: saved };
+  const color = mapColor(idx, ent.color);
+  return nativeTrue && color.startsWith('#') ? { color, colorTrueColor: true } : { color };
 }
 
 function mapColor(colorIndex?: number, trueColor?: number): EntityColor {
@@ -491,7 +520,7 @@ function convertDwgEntity(
   const base = {
     id: createId(),
     layer: decodeDxfSymbolName(ent.layer || '0') || '0',
-    color: mapColor(ent.colorIndex, ent.color),
+    ...dwgEntityColor(ent as { colorIndex?: number; color?: number; xdata?: unknown }),
     linetype: mapLinetype(ent.lineType),
     lineweight: mapEntityLineweight(ent.lineweight, isPreR2000),
     ltscale: ent.lineTypeScale && ent.lineTypeScale > 0 ? ent.lineTypeScale : 1,
@@ -1932,6 +1961,73 @@ function applyDesk2dBlockMetadata(doc: CadDocument, metaMap: Map<string, Record<
 }
 
 /**
+ * Layer colors beyond the palette. A layer's own true color (R2004+) is kept and marked as the file's
+ * (`sourceTrueColor`), so a DWG save says that other programs see its nearest index. Otherwise the exact color
+ * Desk2D stored (DESK2D_COLOR on *Model_Space) is used while the layer's index is still the nearest to it.
+ */
+function applyLayerExactColors(doc: CadDocument, libredwg: LibreDwg, dwgPtr: number): void {
+  try {
+    const ld = libredwg as any;
+    const saved = new Map<string, string>();
+    const layers: Array<{ name: string; index: number; native?: string }> = [];
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      const type = obj ? ld.dwg_object_get_fixedtype(obj) : -1;
+      if (type !== 49 && type !== 51) continue; // BLOCK_HEADER, LAYER
+      const tio = ld.dwg_object_to_object_tio?.(obj);
+      if (!tio) continue;
+      const name = decodeDxfSymbolName(String(ld.dwg_dynapi_entity_data?.(tio, 'name') ?? '').trim());
+      if (type === 51) {
+        // R13–R2000 store the index. R2004+ store method << 24 | value: 0xC2 a true color, 0xC3 an index (low byte).
+        const c = ld.dwg_dynapi_entity_data?.(tio, 'color') as { index?: number; rgb?: number; method?: number } | null;
+        const rgb = Number(c?.rgb) >>> 0;
+        const method = Number(c?.method) || rgb >>> 24;
+        let index = Math.abs(Number(c?.index));
+        if (method === 0xc3 && !(index >= 1 && index <= 255)) index = rgb & 0xff;
+        layers.push({ name, index, ...(method === 0xc2 ? { native: dxfTrueColorToHex(rgb & 0xffffff).toLowerCase() } : {}) });
+        continue;
+      }
+      if (name.toUpperCase() !== '*MODEL_SPACE') continue;
+      const ref = ld.dwg_dynapi_entity_data?.(tio, 'block_entity');
+      const blockObj = ref ? ld.dwg_ref_get_object?.(ref) : null;
+      const ent = blockObj ? ld.dwg_object_to_entity?.(blockObj) : null;
+      const xdata = ent ? ld.dwg_object_entity_get_xdata?.(ent) : null;
+      for (const app of (Array.isArray(xdata) ? xdata : []) as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+        if (normalizeXdataAppName(app?.appName) !== DESK2D_COLOR_APPID) continue;
+        try {
+          const meta = JSON.parse((app.value ?? []).filter((v) => v?.code === 1000).map((v) => String(v.value ?? '')).join(''));
+          if (meta?.v !== 1 || !meta.layers || typeof meta.layers !== 'object') continue;
+          for (const [key, hex] of Object.entries(meta.layers as Record<string, unknown>)) {
+            if (typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex)) saved.set(decodeDxfSymbolName(key).toUpperCase(), hex.toLowerCase());
+          }
+        } catch {
+          // Malformed or foreign payload: ignore
+        }
+      }
+    }
+    const byName = new Map(doc.layers.map((l) => [l.name.toUpperCase(), l]));
+    for (const { name, index, native } of layers) {
+      const layer = byName.get(name.toUpperCase());
+      if (!layer) continue;
+      if (native) {
+        layer.color = native;
+        layer.sourceTrueColor = native;
+        delete layer.colorAci;
+        continue;
+      }
+      if (!(index >= 1 && index <= 255)) continue;
+      // An indexed layer color. LibreDWG-web reports R2004+ indexed layers as white, so set it from the index.
+      const exact = saved.get(name.toUpperCase());
+      layer.color = exact && hexToClosestAci(exact) === index ? exact : aciToHex(index);
+      layer.colorAci = index;
+    }
+  } catch {
+    // Graceful fallback: palette colors
+  }
+}
+
+/**
  * A layer that is switched OFF stores a negative ACI color index. LibreDWG-web's `convertEx` reports such
  * layers as color 256 and `off: false`, so read the signed index via dynapi and restore color + visibility.
  */
@@ -2769,6 +2865,7 @@ export function convertLibreDwgPtrToCadDocument(
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   applyOffLayerColors(doc, libredwg, dwgPtr);
+  applyLayerExactColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly
   // by *Model_Space or *Paper_Space* that LibreDWG's convertEx omits from both database.entities and stats.unknownEntityCount.
   // Note: LibreDWG's raw POLYLINE_3D converts to POLYLINE3D and IS imported by Desk2D, so it is intentionally excluded here.

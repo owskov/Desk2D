@@ -2042,6 +2042,8 @@
   "dwgPalette.more": "{n} autres (voir l’historique des commandes)",
   "dwgPalette.log": "Palette DWG · {text}",
   "dwgPalette.file": "{file} utilise la palette de couleurs fixe du DWG.",
+  "dwgPalette.exactKept": "Desk2D conserve les couleurs exactes. Les autres logiciels de CAO affichent la couleur de palette la plus proche.",
+  "dwgPalette.othersNearest": "{file} conserve vos couleurs exactes dans Desk2D. Les autres logiciels de CAO affichent la plus proche des 256 couleurs DWG.",
   "dwgPalette.files": "Les fichiers DWG utilisent la palette de couleurs fixe du DWG.",
   "dwgPalette.mayChange": "Les couleurs des calques et des objets peuvent changer.",
   "dwgPalette.aci.1": "rouge",

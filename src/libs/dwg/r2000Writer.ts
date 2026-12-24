@@ -51,6 +51,7 @@ import {
   explodeEntity,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
+  aciToHex,
   hexToClosestAci,
   layerColorAci,
   InsertEntity,
@@ -80,6 +81,13 @@ export interface WriteDwgR2000Options {
 
 /** XDATA application name used for Desk2D block metadata. */
 export const DESK2D_DWG_APPID = 'DESK2D';
+/**
+ * Registered application for Desk2D's exact colors. R2000 stores only the 255 indexed colors, so a color with no
+ * exact index gets the nearest one, and its exact value goes in this XDATA: a 1000 string `#rrggbb` on the object,
+ * and `{"v":1,"layers":{name:"#rrggbb"}}` on the *Model_Space block for layers. Desk2D uses it only while the
+ * file's index is still the nearest to it, so a color changed in another program wins.
+ */
+export const DESK2D_COLOR_APPID = 'DESK2D_COLOR';
 
 // ============================================================================
 // CRC-16 (reflected polynomial 0xA001) as used by every DWG R13–R15 section
@@ -548,6 +556,8 @@ function guidFromSeed(seed: string): string {
 interface Sty {
   layer: number;
   color: number;
+  /** The exact color (`#rrggbb`) when `color` is only its nearest index. */
+  rgb?: string;
   /** 0 = ByLayer, 1 = ByBlock, 3 = explicit linetype handle */
   ltFlag: number;
   ltype: number;
@@ -611,6 +621,13 @@ interface EedBlock {
 }
 
 /** Build an R2000 EED payload of 1000-group strings (each ≤255 chars, code page ANSI_1252). */
+/** `#rrggbb` when the color is stored as the nearest index `aci` and differs from it, so its exact value is kept. */
+function exactColor(color: string, aci: number): string | undefined {
+  const hex = color.trim().toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(hex) || aci !== hexToClosestAci(hex)) return undefined;
+  return aciToHex(aci).toLowerCase() === hex ? undefined : hex;
+}
+
 function eedStrings(app: number, strings: readonly string[]): EedBlock {
   const data: number[] = [];
   for (const s of strings) {
@@ -882,6 +899,7 @@ class R2000Builder {
   private H_VPORT_ACTIVE = 0;
   private H_APPID_ACAD = 0;
   private H_APPID_DESK2D = 0;
+  private H_APPID_COLOR = 0;
   private H_LT_BYBLOCK = 0;
   private H_LT_BYLAYER = 0;
   private H_LT_CONTINUOUS = 0;
@@ -950,6 +968,7 @@ class R2000Builder {
   build(): Uint8Array {
     this.allocateTables();
     this.allocateBlocks();
+    this.attachLayerColors();
     this.lowerAllSpaces();
 
     this.writeControls();
@@ -1046,6 +1065,7 @@ class R2000Builder {
     // APPIDs
     this.H_APPID_ACAD = this.alloc();
     this.H_APPID_DESK2D = this.alloc();
+    this.H_APPID_COLOR = this.alloc();
 
     // DIMSTYLEs: Standard + active + named document styles
     const usedDim = new Set<string>();
@@ -1091,6 +1111,18 @@ class R2000Builder {
       description: '',
       eed: [],
     };
+  }
+
+  /** Exact layer colors that have no palette index of their own, as DESK2D_COLOR XDATA on the *Model_Space block. */
+  private attachLayerColors(): void {
+    const layers: Record<string, string> = {};
+    for (const { name, layer } of this.layers) {
+      const rgb = exactColor(layer.color, layerColorAci(layer));
+      if (rgb) layers[name] = rgb;
+    }
+    if (!Object.keys(layers).length) return;
+    const chunks = jsonEedChunks({ v: 1, layers });
+    if (chunks) this.modelSpace.eed.push(eedStrings(this.H_APPID_COLOR, chunks));
   }
 
   private allocateBlocks(): void {
@@ -1265,9 +1297,11 @@ class R2000Builder {
   private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number }): Sty {
     const layer = this.layerByKey.get((e.layer || '0').toLowerCase()) ?? this.layer0;
     let color = 256;
+    let rgb: string | undefined;
     if (e.color === 'BYBLOCK') color = 0;
     else if (e.color && e.color !== 'BYLAYER') {
       color = e.colorAci && e.colorAci >= 1 && e.colorAci <= 255 ? e.colorAci : hexToClosestAci(e.color);
+      rgb = exactColor(e.color, color);
     }
     let ltFlag = 0;
     let ltype = 0;
@@ -1284,6 +1318,7 @@ class R2000Builder {
       ltype,
       lw: lineweightIndex(e.lineweight),
       ltscale: e.ltscale && e.ltscale > 0 ? e.ltscale : 1,
+      ...(rgb ? { rgb } : {}),
     };
   }
 
@@ -2011,7 +2046,7 @@ class R2000Builder {
     this.writeControl(T.VIEW_CONTROL, this.H_VIEW_CONTROL, []);
     this.writeControl(T.UCS_CONTROL, this.H_UCS_CONTROL, []);
     this.writeControl(T.VPORT_CONTROL, this.H_VPORT_CONTROL, [this.H_VPORT_ACTIVE]);
-    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D]);
+    this.writeControl(T.APPID_CONTROL, this.H_APPID_CONTROL, [this.H_APPID_ACAD, this.H_APPID_DESK2D, this.H_APPID_COLOR]);
     this.writeControl(
       T.DIMSTYLE_CONTROL,
       this.H_DIMSTYLE_CONTROL,
@@ -2097,6 +2132,7 @@ class R2000Builder {
     for (const [handle, name] of [
       [this.H_APPID_ACAD, 'ACAD'],
       [this.H_APPID_DESK2D, DESK2D_DWG_APPID],
+      [this.H_APPID_COLOR, DESK2D_COLOR_APPID],
     ] as const) {
       const { w, sizePos } = this.beginObject(T.APPID, handle, []);
       this.tableCommon(w, name);
@@ -2447,7 +2483,8 @@ class R2000Builder {
   }
 
   private beginEntity(type: number, handle: number, sty: Sty, entmode: number, eed?: readonly EedBlock[]) {
-    const ctx = this.begin(type, handle, eed);
+    const own = sty.rgb && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND;
+    const ctx = this.begin(type, handle, own ? [...(eed ?? []), eedStrings(this.H_APPID_COLOR, [sty.rgb!])] : eed);
     const w = ctx.w;
     w.B(0); // no graphic preview
     w.BB(entmode);

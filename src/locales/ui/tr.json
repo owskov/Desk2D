@@ -1999,6 +1999,8 @@
   "dwgPalette.more": "{n} tane daha (komut geçmişine bakın)",
   "dwgPalette.log": "DWG paleti · {text}",
   "dwgPalette.file": "{file} sabit DWG renk paletini kullanıyor.",
+  "dwgPalette.exactKept": "Desk2D renkleri tam olarak korur. Diğer CAD programları en yakın palet rengini gösterir.",
+  "dwgPalette.othersNearest": "{file} tam renklerinizi Desk2D'de korur. Diğer CAD programları 256 DWG renginden en yakınını gösterir.",
   "dwgPalette.files": "DWG dosyaları sabit DWG renk paletini kullanıyor.",
   "dwgPalette.mayChange": "Katman ve nesne renkleri değişebilir.",
   "dwgPalette.aci.1": "kırmızı",

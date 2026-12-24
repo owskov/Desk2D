@@ -2042,6 +2042,8 @@
   "dwgPalette.more": "mais {n} (veja o histórico de comandos)",
   "dwgPalette.log": "Paleta DWG · {text}",
   "dwgPalette.file": "{file} usa a paleta de cores fixa do DWG.",
+  "dwgPalette.exactKept": "O Desk2D mantém as cores exatas. Outros programas CAD mostram a cor de paleta mais próxima.",
+  "dwgPalette.othersNearest": "{file} mantém suas cores exatas no Desk2D. Outros programas CAD mostram a mais próxima das 256 cores DWG.",
   "dwgPalette.files": "Os ficheiros DWG usam a paleta de cores fixa do DWG.",
   "dwgPalette.mayChange": "As cores das camadas e dos objetos podem mudar.",
   "dwgPalette.aci.1": "vermelho",

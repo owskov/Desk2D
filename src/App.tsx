@@ -425,7 +425,7 @@ import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/Comma
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { browserDownloadNote, copyWarning, dwgLossQuestion, interruptedSave, saveDetail } from './libs/export/saveNotice';
+import { browserDownloadNote, copyWarning, dwgLossQuestion, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { drawingCounts, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -4312,6 +4312,8 @@ export const App: React.FC = () => {
   const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
   /** Tabs whose user already answered the DWG loss question: it is asked once per drawing. */
   const askedDwgLoss = useRef(new Set<string>());
+  /** Tabs already told that other programs show the nearest DWG colors: said once per drawing. */
+  const paletteTold = useRef(new Set<string>());
   const saveProjectRef = useRef<((overrideDoc?: CadDocument, keepDirty?: boolean, forceFormat?: DefaultDrawingFormat,
     target?: DocTabState) => Promise<boolean>) | null>(null);
   /**
@@ -4484,20 +4486,30 @@ export const App: React.FC = () => {
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       const copy = [{ fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty }];
-      const warning = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing });
+      const told = paletteTold.current.has(target.tabId);
+      const warning = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, omitPalette: told });
+      // Colors chosen in Desk2D are kept exactly; other programs show the nearest DWG color. Said once per drawing.
+      const colorsLine = !told && info.some(isExactPaletteNote) ? othersNearestNote(confirmedName, uiLang) : '';
+      if (warning && notes.some(isPalette)) paletteTold.current.add(target.tabId);
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
       if (warning) {
         const where = saveRes.via === 'browser' ? browserDownloadNote(confirmedName, uiLang) + ' ' : '';
-        const notice = where + warning + ' ' + trBi("The tab stays marked * until you save as .f2d.",
+        if (colorsLine) paletteTold.current.add(target.tabId);
+        const notice = where + warning + (colorsLine ? ' ' + colorsLine : '') + ' ' + trBi("The tab stays marked * until you save as .f2d.",
           "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang);
         editableCopy.current = { notice, tabId: target.tabId, formats: saveFormat === 'dwg' ? editableCopyFormats(targetDoc, notes) : [] };
         setFileNotice(notice);
       }
       else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
       else if (settled && direct && origin.destination?.key) {
-        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName);
+        if (colorsLine) paletteTold.current.add(target.tabId);
+        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName + (colorsLine ? '. ' + colorsLine : ''));
+      }
+      else if (settled && colorsLine && saveRes.via !== 'browser') {
+        paletteTold.current.add(target.tabId);
+        setFileNotice(colorsLine);
       }
       if (alsoF2d) saveF2dAfter(target.tabId);
       return settled;
@@ -4960,7 +4972,8 @@ export const App: React.FC = () => {
         const confirmed = res.via !== 'browser' || (associate && await checkDownload(serialized.fileName, false, true));
         if (confirmed && res.via==='browser') progress(targetTab.example?'exercise':'result');
         const copy = [{ fileName: confirmedName, notices: serialized.notices, pendingBlock: !!targetTab.beditSession?.dirty }];
-        const lossy = copyWarning(copy, uiLang);
+        const lossy = copyWarning(copy, uiLang, { omitPalette: paletteTold.current.has(savedTabId) });
+        if (lossy && serialized.notices.some(isPalette)) paletteTold.current.add(savedTabId);
         // A lossy copy never takes over the tab, even when "Update this tab" was ticked: say which tab keeps everything.
         const keptTab = lossy && renameActiveTab && !associate
           ? ' ' + trFmt("This tab stays \"{v0}\", so nothing is lost. {v1} is a copy.", {

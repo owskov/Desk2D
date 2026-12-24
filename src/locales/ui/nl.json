@@ -2042,6 +2042,8 @@
   "dwgPalette.more": "{n} andere (zie de opdrachtgeschiedenis)",
   "dwgPalette.log": "DWG-kleurenpalet · {text}",
   "dwgPalette.file": "{file} gebruikt het vaste DWG-kleurenpalet.",
+  "dwgPalette.exactKept": "Desk2D bewaart de exacte kleuren. Andere CAD-programma’s tonen de dichtstbijzijnde paletkleur.",
+  "dwgPalette.othersNearest": "{file} bewaart je exacte kleuren in Desk2D. Andere CAD-programma’s tonen de dichtstbijzijnde van de 256 DWG-kleuren.",
   "dwgPalette.files": "De DWG-bestanden gebruiken het vaste DWG-kleurenpalet.",
   "dwgPalette.mayChange": "Laag- en objectkleuren kunnen veranderen.",
   "dwgPalette.aci.1": "rood",
