@@ -490,6 +490,101 @@ export default {
         return `Standard open ${std.open} → Conservative ${cons.open} → Standard ${back.open}; Apply reported 3 open + 1 overlap, selected 3, Show zoomed, Undo restored ${nLeft}`;
       });
 
+      // 3c — Bend lines the user keeps are never cut (finde-ux-20261224-1600 K1): they stay on their own layer in
+      //      After, in the count, in the drawing after Apply and in the saved DXF. An object on the bend layer that is
+      //      not a straight line is asked about before Save/Apply.
+      const bendDxf = buildDxf({
+        layers: [{ name: 'KONTUR' }, { name: 'BEND', color: 3 }, { name: 'TEKST' }],
+        entities: [
+          { t: 'LINE', layer: 'KONTUR', a: [0, 0], b: [200, 0] },
+          { t: 'LINE', layer: 'KONTUR', a: [200, 0], b: [200, 100] },
+          { t: 'LINE', layer: 'KONTUR', a: [200, 100], b: [0, 100] },
+          { t: 'LINE', layer: 'KONTUR', a: [0, 100], b: [0, 0] },
+          { t: 'CIRCLE', layer: 'KONTUR', c: [30, 50], r: 5 },
+          { t: 'CIRCLE', layer: 'KONTUR', c: [105, 50], r: 4 },
+          { t: 'LINE', layer: 'BEND', a: [70, 0], b: [70, 100] },
+          { t: 'LINE', layer: 'BEND', a: [140, 0], b: [140, 100] },
+          { t: 'CIRCLE', layer: 'BEND', c: [170, 50], r: 8 },
+          { t: 'TEXT', layer: 'TEKST', p: [5, 90], h: 3, text: 'POS 12' },
+          { t: 'TEXT', layer: 'TEKST', p: [72, 90], h: 3, text: 'UP 90' },
+        ],
+      });
+      const nBend = await loadDrawing('synthetic_bends.dxf', bendDxf);
+      await recordStep('DXF Laser Cleanup', 'Studio > Remove: Bend lines off / Keep layers BEND', 'Kept bend lines stay on their own layer, never on CUT; an unclear object asks first', async () => {
+        await ctx.submitCli(page, 'ZE');
+        await waitRaf(page);
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const row = rows.first();
+        const kept = async () => Number(await cell(row, 'kept').innerText());
+        assert(Number(await cell(row, 'bend').innerText()) === 3 && await kept() === 3, 'default: bend layer removed, 3 cut contours');
+        assert(await page.locator('[data-testid="laser-bend-choice"]').count() === 0, 'no question while the bend rule removes the layer');
+        // Keep the bend lines: clear »Bend lines« under Remove with the mouse.
+        await page.locator('[data-testid="laser-rule-bend"]').click();
+        await page.locator('[data-testid="laser-bend-choice"][role="alert"]').waitFor({ timeout: 5000 });
+        await waitAllProcessed(1);
+        assert(await kept() === 3 && Number(await cell(row, 'open').innerText()) === 0, `bend lines are not cut objects or open contours: kept ${await kept()}`);
+        const count = await page.locator('[data-testid="laser-bend-count"]').innerText();
+        assert(count.includes('2 bend lines, not cut (layer BEND)'), `count: ${count}`);
+        assert(await page.locator('[data-testid="laser-legend-bend-kept"]').isVisible(), 'legend names the kept bend lines');
+        const afterCats = await page.locator('[data-testid="bfs-after"] path[data-cat]').evaluateAll((ps) => ps.map((p) => p.getAttribute('data-cat')));
+        assert(afterCats.includes('bend') && afterCats.includes('keep'), `After shows bend lines apart from the cut: ${afterCats}`);
+        assert(await page.locator('[data-testid="laser-uncertain-bend"]').count() === 1, 'the unclear circle is highlighted in After');
+        const apply = page.locator('[data-testid="bfs-apply-drawing"]');
+        assert(await apply.isDisabled(), 'Apply waits for the choice');
+        assert(((await apply.getAttribute('title')) ?? '').includes('bend lines or cuts'), `Apply says why: ${await apply.getAttribute('title')}`);
+        await capture('bend-question');
+        await page.locator('[data-testid="laser-bend-choice-bend"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="laser-bend-choice-bend"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5000 });
+        await waitAllProcessed(1);
+        assert(await page.locator('[data-testid="laser-bend-choice"][role="alert"]').count() === 0, 'question answered');
+        assert((await page.locator('[data-testid="laser-bend-count"]').innerText()).includes('3 bend lines'), 'the circle now counts as a bend line');
+        assert(await apply.isEnabled(), 'Apply enabled after the choice');
+        await capture('bend-kept');
+        await apply.click();
+        await studio.waitFor({ state: 'detached', timeout: 4000 });
+        await waitRaf(page);
+        const doc = await ctx.getActiveDoc(page);
+        const onBend = doc.entities.filter((e) => e.layer === 'BEND');
+        assert(onBend.length === 3 && onBend.filter((e) => e.type === 'line').length === 2, `bend lines stay on BEND: ${onBend.map((e) => e.type)}`);
+        assert(doc.entities.some((e) => e.type === 'polyline' && e.closed && e.vertices.length === 4 && e.layer === 'KONTUR'), 'outline joined without the bend lines');
+        const s = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+        const line = s.lastLogs[s.lastLogs.length - 1] ?? '';
+        assert(line.includes('Kept 3 bend line(s) on their own layer — not cut.'), `log line: ${line}`);
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, nBend, { timeout: 4000 });
+
+        // »Keep layers: BEND« with the bend rule on, the circle cut on purpose, then Save the DXF.
+        await openStudioViaRibbon();
+        await waitAllProcessed(1);
+        const keep = page.locator('[data-testid="laser-keep-layers"]');
+        await keep.click();
+        await keep.fill('BEND');
+        await page.keyboard.press('Enter');
+        await page.locator('[data-testid="laser-bend-choice"][role="alert"]').waitFor({ timeout: 5000 });
+        await page.locator('[data-testid="laser-bend-choice-cut"]').click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="laser-bend-choice-cut"]')?.getAttribute('aria-pressed') === 'true', null, { timeout: 5000 });
+        await waitAllProcessed(1);
+        assert(await kept() === 4, `the circle is cut by choice: kept ${await kept()}`);
+        const bendZip = path.join(tmp, 'bends.zip');
+        await clickedDownload(bendZip);
+        const dxfFiles = [...readStoredZip(fs.readFileSync(bendZip))].filter(([n]) => n.endsWith('.dxf'));
+        assert(dxfFiles.length === 1, `one DXF saved: ${dxfFiles.map(([n]) => n)}`);
+        const text = dxfFiles[0][1].toString('utf8');
+        const ents = text.split(/\r?\nENTITIES\r?\n/)[1].split(/\r?\n\s*0\r?\nENDSEC/)[0];
+        const records = [...ents.matchAll(/(?:^|\r?\n)\s*0\r?\n(\w+)\r?\n\s*8\r?\n([^\r\n]+)\r?\n\s*62\r?\n-?\d+\r?\n\s*10\r?\n([^\r\n]+)/g)].map((m) => ({ type: m[1], layer: m[2], x: Number(m[3]) }));
+        const bendLines = records.filter((r) => r.layer === 'BEND');
+        assert(bendLines.length === 2 && bendLines.every((r) => r.type === 'LINE' && (r.x === 70 || r.x === 140)), `BEND layer in the file: ${JSON.stringify(bendLines)}`);
+        assert(!records.some((r) => r.layer === 'CUT' && r.type === 'LINE'), `no bend line on CUT: ${JSON.stringify(records)}`);
+        assert(records.some((r) => r.layer === 'CUT' && r.type === 'CIRCLE' && r.x === 170), 'the circle the user chose to cut is on CUT');
+        assert(new Set(records.map((r) => r.layer)).size === 2, `exactly CUT and BEND: ${[...new Set(records.map((r) => r.layer))]}`);
+        await capture('bend-saved');
+        await page.keyboard.press('Escape');
+        if (await page.locator('[data-testid="bfs-confirm-close"]').isVisible().catch(() => false)) await page.locator('[data-testid="bfs-confirm-discard"]').click();
+        await studio.waitFor({ state: 'detached', timeout: 3000 });
+        return 'Bend lines off: 3 cut + 2 bend lines in After/count, circle asked first, Apply kept 3 on BEND (one Undo); Keep layers BEND + »Cut them«: DXF with 2 LINEs on BEND, circle on CUT';
+      });
+
       // 4 — 100-file batch: list, keyboard browsing, before/after, notes, search/filter/sort, exception, exclude, Save.
       const batch = makeSyntheticBatch(100);
       const batchDir = path.join(tmp, 'batch');

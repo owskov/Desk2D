@@ -1050,7 +1050,8 @@
         "I casi incerti contrassegnano il file come \"Verifica\": anelli di svasatura o archi di filettatura privi di richiamo CSK/M8 sul foro, una linea singola che attraversa un foro, forme chiuse con tipo di linea tratteggiato/asse o su layer congelato. Il profilo Conservativo disattiva tutte le stime geometriche e utilizza solo nomi layer/blocchi, tipi di oggetto e tipi di linea.",
         "La geometria di taglio mantenuta non viene mai spostata né scalata; i segmenti sciolti vengono uniti solo quando le loro estremità sono più vicine della tolleranza di unione (predefinita 0.001 mm).",
         "Se un file termina con \"Nessuna geometria di taglio rimasta\", aggiungi il layer delle parti a Mantieni layer oppure disattiva la regola corrispondente per quel file.",
-        "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser."
+        "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser.",
+        "Per mantenere le linee di piega come marcature, togli la spunta a Linee di piega in Rimuovi oppure aggiungi il layer di piega a Mantieni layer. Non vengono mai tagliate: restano sul loro layer (BEND o il nome del layer stesso) in Dopo, dopo Applica al disegno e nel DXF salvato, così il programma di taglio può saltare quel layer. Se un oggetto su un layer di piega non è una linea retta, Laser Clean ti chiede prima di salvare se è una linea di piega o un taglio."
       ]
     },
     "finger-joint-box": {

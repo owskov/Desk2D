@@ -1117,7 +1117,8 @@
         "Twijfelgevallen markeren het bestand als “Controleren”: verzinkringen of schroefdraadbogen zonder CSK/M8-aanduiding bij dat gat, een enkele lijn door een gat, of gesloten vormen met een stippel-/hartlijntype of op een bevroren laag. Het profiel Conservatief schakelt alle geometrische gissingen uit en gebruikt alleen laag-/bloknamen, objecttypen en lijntypen.",
         "Behouden snijgeometrie wordt nooit verplaatst of geschaald; losse segmenten worden alleen samengevoegd wanneer hun eindpunten dichter bij elkaar liggen dan de samenvoegtolerantie (standaard 0,001 mm).",
         "Eindigt een bestand met “Geen snijgeometrie over”, voeg dan de onderdeellaag toe aan Lagen behouden of schakel de betreffende regel voor dat bestand uit.",
-        "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning."
+        "Eén tekening met veel onderdelen? Splits deze eerst met Onderdelen splitsen (SPLITPARTS), sla de onderdelen op als DXF-bestanden en sleep die bestanden daarna in Laser-opschoning.",
+        "Wil je buiglijnen als markering houden, vink dan Buiglijnen uit onder Verwijderen of zet de buiglaag bij Lagen behouden. Ze worden nooit gesneden: ze blijven op een eigen laag (BEND of de eigen naam van de laag) in Na, na Toepassen op tekening en in de opgeslagen DXF, zodat het snijprogramma die laag kan overslaan. Is een object op een buiglaag geen rechte lijn, dan vraagt Laser Clean voordat je opslaat of het een buiglijn of een snede is."
       ]
     },
     "finger-joint-box": {
