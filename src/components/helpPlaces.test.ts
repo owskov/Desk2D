@@ -1,9 +1,9 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { APP_LANGUAGES, type AppLanguage, loadAppLanguage, trUi } from '@core/i18n';
 import { HELP_PLACES, type HelpPlace, type HelpPlaceField, type HelpPlacesData, placeText } from '@core/helpButtons';
+import placesOnDisk from '@core/helpPlaces.json';
 import { collectButtons, contextMenuFromSource, type SeenButton } from './ribbonInventory';
+import canvasSource from './CadCanvas.tsx?raw';
 
 /**
  * F1 Help shows each function's button and where it sits. Its data (src/libs/core/helpPlaces.json) is
@@ -11,8 +11,10 @@ import { collectButtons, contextMenuFromSource, type SeenButton } from './ribbon
  * 13 languages, Preview off and on, wide and narrow. If the Ribbon changes, this test fails until the
  * data is regenerated: UPDATE_HELP_PLACES=1 npx vitest run src/components/helpPlaces.test.ts
  */
-const ROOT = path.resolve(__dirname, '..', '..');
-const DATA = path.join(ROOT, 'src/libs/core/helpPlaces.json');
+/** Relative to the repository root, where Vitest runs. */
+const DATA = 'src/libs/core/helpPlaces.json';
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const nodeFs = 'node:fs'; // node-only module, kept out of the browser type set
 const LANGS = APP_LANGUAGES.map((l) => l.code) as AppLanguage[];
 const FIELDS: HelpPlaceField[] = ['group', 'slide', 'narrowSlide', 'label'];
 
@@ -34,9 +36,8 @@ function withNarrow(wide: SeenButton[], narrow: SeenButton[]): Array<SeenButton 
   });
 }
 
-function contextPlaces(): Array<SeenButton & { label: string }> {
-  const src = fs.readFileSync(path.join(ROOT, 'src/components/CadCanvas.tsx'), 'utf8');
-  return contextMenuFromSource(src).map((x) => ({ cmd: x.cmd, at: 'context' as never, label: x.label }));
+function contextPlaces(): SeenButton[] {
+  return contextMenuFromSource(canvasSource).map((x) => ({ cmd: x.cmd, at: 'context' as never, label: x.label }));
 }
 
 function drafts(preview: boolean): Draft[] {
@@ -45,7 +46,7 @@ function drafts(preview: boolean): Draft[] {
   const base: Draft[] = [...en, ...ctx].map((b) => {
     const d: Draft = { cmd: b.cmd, at: b.at as HelpPlace['at'], label: b.label };
     for (const k of ['tab', 'group', 'slide', 'slideId', 'narrowSlide', 'narrowSlideId', 'icon', 'large'] as const) {
-      const v = (b as Record<string, unknown>)[k];
+      const v = (b as unknown as Record<string, unknown>)[k];
       if (v !== undefined && v !== '') (d as Record<string, unknown>)[k] = v;
     }
     return d;
@@ -58,7 +59,7 @@ function drafts(preview: boolean): Draft[] {
     seen.forEach((b, i) => {
       const d = base[i];
       for (const f of FIELDS) {
-        const shown = (b as Record<string, unknown>)[f] as string | undefined;
+        const shown = (b as unknown as Record<string, unknown>)[f] as string | undefined;
         if (!d[f] && !shown) continue;
         if (placeText({ ...d, mode: 'both', order: [0, 0] }, f, lang, {}) === (shown ?? '')) continue;
         d.l10n = d.l10n ?? {};
@@ -118,13 +119,16 @@ describe('F1 Help button places match the real Ribbon, menus and status bar', ()
   beforeAll(async () => {
     for (const l of LANGS) await loadAppLanguage(l);
     built = build();
-    if (process.env.UPDATE_HELP_PLACES) fs.writeFileSync(DATA, JSON.stringify(built, null, 1) + '\n');
+    if (env.UPDATE_HELP_PLACES) {
+      const fs = (await import(/* @vite-ignore */ nodeFs)) as { writeFileSync: (p: string, d: string) => void };
+      fs.writeFileSync(DATA, JSON.stringify(built, null, 1) + '\n');
+    }
   }, 120_000);
 
   it('helpPlaces.json is what the Ribbon shows today (regenerate with UPDATE_HELP_PLACES=1)', () => {
     expect(HELP_PLACES.length, 'helpPlaces.json is empty').toBeGreaterThan(200);
-    const onDisk = JSON.parse(fs.readFileSync(DATA, 'utf8'));
-    expect(onDisk).toEqual(JSON.parse(JSON.stringify(built)));
+    if (env.UPDATE_HELP_PLACES) return;
+    expect(JSON.parse(JSON.stringify(placesOnDisk))).toEqual(JSON.parse(JSON.stringify(built)));
   });
 
   it('every place resolves to the text on the button in all 13 languages', () => {
@@ -133,7 +137,7 @@ describe('F1 Help button places match the real Ribbon, menus and status bar', ()
     }
   });
 
-  it('knows the places Ole asked about', () => {
+  it('knows where Fillet, Save As, OSNAP, Move and Sketch sit', () => {
     const find = (cmd: string, at: HelpPlace['at']) => built.places.find((p) => p.cmd === cmd && p.at === at);
     const fillet = find('FILLET', 'ribbon')!;
     expect([fillet.tab, placeText(fillet, 'group', 'da', built.text), placeText(fillet, 'label', 'da', built.text)]).toEqual(['home', 'Redigér', 'Afrunding']);

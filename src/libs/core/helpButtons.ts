@@ -52,7 +52,7 @@ export interface HelpPlacesData {
   places: HelpPlace[];
 }
 
-const PLACES_DATA = placesJson as HelpPlacesData;
+const PLACES_DATA = placesJson as unknown as HelpPlacesData;
 export const HELP_PLACES: readonly HelpPlace[] = PLACES_DATA.places;
 
 const AT_RANK: Record<HelpPlaceAt, number> = { ribbon: 0, qat: 1, file: 2, status: 3, context: 4 };

@@ -2586,6 +2586,94 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       assert(failures.length === 0, `CAM Studio step 4 select clips its text:\n${failures.join('\n')}`);
       return `widest option / room (px): ${notes.join(', ')}`;
     });
+
+    // 7.32 F1 Help shows each function's button and where it sits the moment it opens (no search needed).
+    await runner.test('7.32 F1 Help opens on the functions with button & place (da, dark+light, 1280 & 1920): keyboard never starts a tool, live answer, contrast, Escape', async () => {
+      const notes = [];
+      for (const viewport of [{ width: 1280, height: 720 }, { width: 1920, height: 1080 }]) {
+        const { context, page, guards } = await openUiPage(browser, srv.baseUrl, viewport);
+        try {
+          await submitCli(page, 'LANGUAGE da');
+          await page.waitForFunction(() => (document.querySelector('[data-testid="lang-toggle-btn"]')?.textContent || '').trim().startsWith('DA'), null, { timeout: 5000 });
+          for (const theme of ['dark', 'light']) {
+            const isLight = await page.evaluate(() => document.querySelector('.cad-app')?.getAttribute('data-theme') === 'light');
+            if ((theme === 'light') !== isLight) {
+              await page.locator('.cad-topbar-right .qat-btn', { hasText: /Lys|Mørk|Light|Dark/ }).first().click();
+              await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+            }
+            const tag = `${viewport.width}/${theme}`;
+            const t0 = Date.now();
+            await page.keyboard.press('F1');
+            await page.waitForSelector('.modal-help .help-fn-row', { timeout: 5000 });
+            const openMs = Date.now() - t0;
+            const first = await page.evaluate(() => {
+              const card = document.querySelector('.modal-card');
+              const r = card.getBoundingClientRect();
+              const tab = document.querySelector('.help-tabs [role="tab"][aria-selected="true"]');
+              const row = document.querySelector('.help-fn-row');
+              return {
+                tab: tab?.textContent ?? '',
+                section: document.querySelector('.help-fn-section-title')?.textContent ?? '',
+                rowPath: row?.querySelector('.help-fn-path')?.textContent ?? '',
+                rowFace: Boolean(row?.querySelector('.help-face')),
+                cardWhere: document.querySelector('[data-testid="help-card"] .help-card-where')?.textContent ?? '',
+                map: Boolean(document.querySelector('[data-testid="help-card"] [data-testid="help-map"] .help-map-btn.on')),
+                fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
+                hOverflow: document.documentElement.scrollWidth > innerWidth,
+              };
+            });
+            assert(/^Knapper & funktioner/.test(first.tab), `${tag}: F1 must open on »Knapper & funktioner«, got ${first.tab}`);
+            assert(first.section === 'Start › Tegn', `${tag}: first section should be »Start › Tegn«, got ${first.section}`);
+            assert(first.rowFace && /Start › Tegn › Linje/.test(first.rowPath), `${tag}: the first row must show the button and its place: ${JSON.stringify(first)}`);
+            assert(/Hvor:\s*Start › Tegn › Linje/.test(first.cardWhere) && first.map, `${tag}: the card must show where the button sits and mark it on the map: ${JSON.stringify(first)}`);
+            assert(first.fits && !first.hOverflow, `${tag}: Help must fit the window: ${JSON.stringify(first)}`);
+
+            const contrast = await auditModalContrast(page, `help-${tag}`, [
+              { name: 'help_fn_name', sel: '.modal-help .help-fn-name', min: 4.5 },
+              { name: 'help_fn_desc', sel: '.modal-help .help-fn-desc', min: 4.5 },
+              { name: 'help_fn_path', sel: '.modal-help .help-fn-path', min: 4.5 },
+              { name: 'help_card_where', sel: '.modal-help .help-card-where', min: 4.5 },
+              { name: 'help_card_show', sel: '.modal-help .help-card-show', min: 4.5 },
+              { name: 'help_section_title', sel: '.modal-help .help-fn-section-title', min: 4.5 },
+            ]);
+            assert(contrast.failures.length === 0, `${tag}: Help contrast: ${contrast.failures.join('; ')}`);
+
+            // Keyboard: type, ↓ to the best answer, Enter only shows where it is — nothing starts.
+            const search = page.locator('.modal-help .help-search');
+            await search.focus();
+            await search.fill('runde hjørner');
+            await page.waitForFunction(() => /Bedste svar: Afrunding\. Start › Redigér › Afrunding/.test(document.querySelector('[data-testid="help-live"]')?.textContent || ''), null, { timeout: 3000 });
+            await page.keyboard.press('Enter');
+            // Focus moves on the next frame; wait for it instead of reading it at once.
+            await page.waitForFunction(() => document.activeElement?.classList.contains('help-fn-row'), null, { timeout: 2000 }).catch(() => {});
+            const afterEnter = await page.evaluate(() => ({
+              focus: document.activeElement?.getAttribute('data-cmd') || document.activeElement?.className || '',
+              cmd: window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null,
+              modal: window.__DESK2D_TEST__.getStateSummary().openModal,
+            }));
+            assert(afterEnter.cmd === null && afterEnter.modal === 'help', `${tag}: Enter in the search must not start a tool: ${JSON.stringify(afterEnter)}`);
+            assert(afterEnter.focus === 'FILLET', `${tag}: Enter in the search should move to the best answer: ${JSON.stringify(afterEnter)}`);
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'help-show-on-ribbon', null, { timeout: 2000 }).catch(() => {});
+            const onShow = await page.evaluate(() => ({
+              testid: document.activeElement?.getAttribute('data-testid') ?? '',
+              cmd: window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null,
+            }));
+            assert(onShow.testid === 'help-show-on-ribbon' && onShow.cmd === null, `${tag}: Enter on the answer must focus »Vis på båndet« without starting it: ${JSON.stringify(onShow)}`);
+            await page.keyboard.press('Escape');
+            await page.waitForFunction(() => !document.querySelector('.modal-help'), null, { timeout: 3000 });
+            const afterEsc = await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.name ?? null);
+            assert(afterEsc === null, `${tag}: closing Help must not leave a tool running (${afterEsc})`);
+            notes.push(`${tag}: F1 ${openMs} ms, ${contrast.elementsChecked} contrast checks`);
+          }
+          assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+            `Unexpected browser errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ')}`);
+        } finally {
+          await context.close();
+        }
+      }
+      return notes.join('; ');
+    });
   } finally {
     await browser.close();
     await srv.close();
