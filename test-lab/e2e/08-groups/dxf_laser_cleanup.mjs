@@ -348,7 +348,7 @@ export default {
         const icon = await inspectRibbonIcon(page, 'LASERCLEAN');
         assert(!icon.missing && icon.w >= 14 && icon.w <= 21 && icon.h === icon.w, 'Icon size: ' + JSON.stringify({ w: icon.w, h: icon.h }));
         for (const [name, sig] of Object.entries(BORROWED_ICON_SIGNATURES)) assert(!icon.html.includes(sig), `Laser Clean must not use the ${name} icon: ${icon.html}`);
-        assert(/stroke="#f87171"[^>]*stroke-dasharray="2.4 2"/.test(icon.html) && icon.html.includes('rotate(-45'), 'Expected a red dashed bend line being wiped off: ' + icon.html);
+        assert(/stroke="#f87171"[^>]*stroke-dasharray="3 2"/.test(icon.html) && icon.html.includes('rotate(-45'), 'Expected red dashed bend lines being wiped off: ' + icon.html);
         assert(icon.colourPixels >= 12, `The laser-ready part outline must be visible at ${icon.w} px: ${icon.colourPixels} orange of ${icon.inkPixels} pixels`);
         await openStudioViaRibbon();
         await page.locator('[data-testid="bfs-empty"]').waitFor({ state: 'visible', timeout: 3000 });
@@ -360,7 +360,7 @@ export default {
         await page.keyboard.press('Escape');
         await studio.waitFor({ state: 'detached', timeout: 3000 });
         assert((await page.locator('.modal-card').count()) === 0, 'Esc must close the studio without orphans');
-        return `own icon (bend line wiped off a laser-ready part, ${icon.w} px), empty state + enabled Add Files escape hatch, Save disabled, Esc closes`;
+        return `own icon (bend lines wiped off a laser-ready part, ${icon.w} px), empty state + enabled Add Files escape hatch, Save disabled, Esc closes`;
       });
 
       // 2 — Verb-first on a populated drawing: whole drawing listed, before/after, Apply = one Undo step.

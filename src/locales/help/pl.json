@@ -965,7 +965,7 @@
         "r12"
       ],
       "steps": [
-        "Otwórz Wyjście -> Oczyść laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek.",
+        "Otwórz Wyjście -> Czyść pod laser (lub wpisz LASERCLEAN / DXFCLEAN). Przy zaznaczonych obiektach czyszczone jest tylko zaznaczenie; bez zaznaczenia wczytywany jest cały otwarty rysunek.",
         "Kliknij + Dodaj pliki… lub + Dodaj folder… (albo upuść pliki/foldery na okno), aby wyczyścić wiele plików DXF/DWG naraz — nic jeszcze nie jest zapisywane.",
         "Przeglądaj listę strzałkami ↑/↓ (lub Poprzedni/Następny) i porównuj Przed/Po obok siebie lub suwakiem; usunięte obiekty są pokazane przerywaną linią w kolorze kategorii, a czerwone kropki oznaczają otwarte kontury.",
         "Wpisz uwagę w kolumnie Notatka, odznacz Zapisz dla plików do pominięcia i użyj Wyjątków, aby wyłączyć lub włączyć regułę tylko dla jednego pliku.",
@@ -1102,7 +1102,7 @@
         "Użyj Zapisz jako profil klienta oraz Eksportuj/Importuj JSON, aby ustandaryzować reguły podziału dla różnych klientów.",
         "Przeciągnij rozdzielacz między mapą a listą części (lub zaznacz go i użyj ←/→), aby dać mapie więcej miejsca; kliknij go dwukrotnie, aby zresetować. Odznacz Zbliżenie, aby ukryć panel podglądu detalu.",
         "Część oznaczona „Kontur nie jest zamknięty (szczelina …)” ma linie kończące się do 0,5 mm przed domknięciem, więc otwory w środku wydzielają się jako osobne części. Kliknij Pokaż, aby zbliżyć szczelinę, a potem Zamknij szczelinę (lub Zamknij wszystkie szczeliny u góry), aby narysować odcinek dokładnie w tej szczelinie: otwory połączą się z płytą, a linia zostanie wyeksportowana. Cofnij (lub Ctrl+Z) usuwa ją z powrotem. Nic nie jest zamykane bez Twojego kliknięcia.",
-        "Pod cięcie laserowe wrzuć wyeksportowane pliki DXF części do narzędzia Oczyść laser (LASERCLEAN), aby usunąć tabelki rysunkowe, wymiary, linie gięcia i symbole — z listą, notatkami i przeglądem przed/po dla wszystkich części naraz."
+        "Pod cięcie laserowe wrzuć wyeksportowane pliki DXF części do narzędzia Czyść pod laser (LASERCLEAN), aby usunąć tabelki rysunkowe, wymiary, linie gięcia i symbole — z listą, notatkami i przeglądem przed/po dla wszystkich części naraz."
       ]
     },
     "power-edit-tools": {

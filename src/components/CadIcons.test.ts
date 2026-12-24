@@ -1,5 +1,5 @@
+import ribbonSource from './Ribbon.tsx?raw';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { CadIcon } from './CadIcons';
@@ -34,11 +34,12 @@ describe('laser and engraving icons', () => {
     expect(svg).not.toContain('stroke="#f87171"');
   });
 
-  it('Laser Clean shows a laser-ready part in a batch whose dashed bend line is wiped off', () => {
+  it('Laser Clean shows a laser-ready part in a batch whose dashed bend lines are being wiped off', () => {
     const svg = icon('LASERCLEAN');
     expect(svg).toContain(`<rect x="1.7" y="5.5" width="17.3" height="16" rx="1.5" stroke="${LASER}"`);
-    expect(svg).toMatch(/stroke="#f87171"[^>]*stroke-dasharray="2.4 2"/);
-    expect(svg).toContain('transform="rotate(-45 14.3 14.1)"');
+    expect(svg).toContain('d="M1.7 10h17.3M1.7 16.5h8" stroke="#f87171"');
+    expect(svg).toMatch(/stroke="#f87171"[^>]*stroke-dasharray="3 2"/);
+    expect(svg).toContain('transform="rotate(-45 13.4 16.9)"');
     expect(svg).toContain('opacity="0.55"');
   });
 
@@ -49,7 +50,7 @@ describe('laser and engraving icons', () => {
   });
 
   it('the Ribbon uses the own icons instead of borrowing Text and Trim', () => {
-    const ribbon = readFileSync(new URL('./Ribbon.tsx', import.meta.url), 'utf8');
+    const ribbon = ribbonSource;
     const engrave = ribbon.match(/<ToolBtn cmd="ENGRAVETEXT"[^>]*>/)?.[0] ?? '';
     const ai = ribbon.match(/<ToolBtn\s+cmd="AILASER"[\s\S]*?\/>/)?.[0] ?? '';
     const clean = ribbon.match(/<ToolBtn cmd="LASERCLEAN"[^>]*>/)?.[0] ?? '';

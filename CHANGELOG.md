@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Engrave Name, AI → Laser and Laser Clean (Preview) have their own Ribbon icons. Engrave Name shows a name tag with a number and the laser writing it (it used to borrow the Text icon), AI → Laser shows an artwork file being cut by the laser (it used to borrow the Trim icon), and Laser Clean shows a laser-ready part in a batch whose dashed bend lines are wiped off. Their tooltips now say that Engrave Name can engrave the part number in the file name, that Laser Clean removes bend lines first of all, and that AI → Laser takes one or many files, in all 13 languages. The Polish name of Laser Clean is now »Czyść pod laser«.
+
 ### Fixed
 
 - Academy Mode (Preview): closing the column with ✕ or Esc now turns Academy Mode off. View → Academy no longer looks pressed afterwards, and one click on it opens the column again (before, that click turned the mode off).
