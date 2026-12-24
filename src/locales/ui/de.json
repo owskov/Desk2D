@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Noch nicht gewählt. Desk2D fragt beim ersten Mal, wenn Sie eine Zahl wie 12,5 eingeben, wo eine einzelne Zahl erwartet wird.",
   "{v0} was read as the number {v1}.": "{v0} wurde als Zahl {v1} gelesen.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} wurde als Punkt {v1} gelesen. Geben Sie {v2} für die Zahl ein.",
-  "{v0} was read as the point {v1}.": "{v0} wurde als Punkt {v1} gelesen."
+  "{v0} was read as the point {v1}.": "{v0} wurde als Punkt {v1} gelesen.",
+  "Decimal Mark": "Dezimalzeichen",
+  "Period (12.5)": "Punkt (12.5)",
+  "Comma (12,5)": "Komma (12,5)",
+  "Dimension Text": "Bemaßungstext",
+  "Set Current": "Aktuell setzen",
+  "Apply to selection": "Auf Auswahl anwenden",
+  "Apply to {v0} selected": "Auf {v0} ausgewählte anwenden",
+  "Saved & activated \"{v0}\".": "„{v0}“ gespeichert und aktiviert.",
+  "Applied \"{v0}\" to {v1} dimension(s).": "„{v0}“ auf {v1} Bemaßung(en) angewendet.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Speichern ändert den Stil; Bemaßungen mit diesem Stil folgen, außer Werten, die eine Bemaßung selbst hat. Anwenden bei einem Stil unten gibt den ausgewählten Bemaßungen diesen gespeicherten Stil, samt Dezimalzeichen.",
+  "e.g. mm": "z. B. mm",
+  "e.g. in": "z. B. in"
 }

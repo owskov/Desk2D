@@ -48,10 +48,12 @@ import {
   DimensionEntity,
   DimStyle,
   DimStyleOverrides,
+  dimDecimalSeparatorFromFile,
   DrawingSettings,
   dxfTrueColorToHex,
   EntityColor,
   GdtSymbol,
+  keepStyleDecimalSeparator,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -904,8 +906,11 @@ function extractDxfDimPostSuffix(raw: string): string {
   return trimmed;
 }
 
+/** Numeric DimStyle fields a DSTYLE entry can override (DIMDSEP is read on its own). */
+type NumericDimOverride = Exclude<keyof DimStyleOverrides, 'decimalSeparator'>;
+
 /** DSTYLE dimvar code → DimStyle field Desk2D applies per dimension. */
-const DSTYLE_OVERRIDE_FIELDS: Record<number, keyof DimStyleOverrides> = {
+const DSTYLE_OVERRIDE_FIELDS: Record<number, NumericDimOverride> = {
   140: 'textHeight', // DIMTXT
   41: 'arrowSize', // DIMASZ
   42: 'extOffset', // DIMEXO
@@ -917,7 +922,7 @@ const DSTYLE_OVERRIDE_FIELDS: Record<number, keyof DimStyleOverrides> = {
   78: 'zeroSuppression', // DIMZIN
 };
 
-function dstyleOverrideValue(field: keyof DimStyleOverrides, raw: string): number | undefined {
+function dstyleOverrideValue(field: NumericDimOverride, raw: string): number | undefined {
   const v = Number(raw);
   if (!Number.isFinite(v)) return undefined;
   switch (field) {
@@ -972,6 +977,11 @@ export function parseDxfDimensionDstyle(pairs: readonly DxfPair[]): Pick<Dimensi
     if (dimvar === 40) {
       const sc = parseFloat(next.value);
       if (Number.isFinite(sc) && sc > 0 && out.dimScale === undefined) out.dimScale = sc;
+      continue;
+    }
+    const sep = dimvar === 278 ? dimDecimalSeparatorFromFile(next.value) : undefined;
+    if (sep) {
+      (out.styleOverrides ??= {}).decimalSeparator = sep; // DIMDSEP
       continue;
     }
     const field = DSTYLE_OVERRIDE_FIELDS[dimvar];
@@ -3229,6 +3239,9 @@ function* parseDxfCore(
           } else if (varName === '$DIMZIN') {
             const v = parseInt(valStr, 10);
             if (Number.isFinite(v) && v >= 0) headerDimPatch.zeroSuppression = v;
+          } else if (varName === '$DIMDSEP') {
+            const sep = dimDecimalSeparatorFromFile(valStr);
+            if (sep) headerDimPatch.decimalSeparator = sep;
           } else if (varName === '$DIMTSZ') {
             const v = parseFloat(valStr);
             if (v > 0) headerDimPatch.tickStyle = 'archtick';
@@ -3405,6 +3418,9 @@ function* parseDxfCore(
               } else if (p.code === 277) {
                 const v = parseInt(p.value, 10);
                 if (Number.isFinite(v) && v >= 1 && v <= 6) ds.unitFormat = v;
+              } else if (p.code === 278) {
+                const sep = dimDecimalSeparatorFromFile(p.value);
+                if (sep) ds.decimalSeparator = sep;
               }
             }
             if (dsName) {
@@ -3838,6 +3854,8 @@ function* parseDxfCore(
     dimStylesMap.get(activeKey) ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
     defaultUnitDim;
+  // DIMDSEP the active style's own record carries (absent in DXF = '.'), before the header value is applied.
+  const activeRecordSep = baseActive === defaultUnitDim ? headerDimPatch.decimalSeparator : baseActive.decimalSeparator;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
   dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
@@ -3871,6 +3889,7 @@ function* parseDxfCore(
   }
   doc.blocks = blocks;
   doc.entities = entities;
+  keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimPatch.decimalSeparator);
   // Supply missing annotation sizes only. Preserve authored styles, overrides and existing dimensions.
   if (entities.length && (headerSettingsPatch.textHeight === undefined || !hasDimStyles)) {
     // Avoid constructing the scene index during streaming import.

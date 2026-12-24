@@ -9,6 +9,8 @@ import {
   CadUnit,
   CameraState,
   DimStyle,
+  type DimDecimalSeparator,
+  withoutOwnDecimalMark,
   NamedView,
   TextStyle,
   addCustomSpellWord,
@@ -39,6 +41,10 @@ import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
 import { purgeRemovedText } from '@core/commandDisplay';
 import { evaluateQuickCalc, MM_PER_UNIT } from '@core/quickCalcExpr';
+
+/** The Dim Styles form's own labels, shown on the style cards in the UI language. */
+const DIM_TICK_LABEL: Record<string, string> = { arrow: 'Closed Arrow', archtick: 'Architectural Tick', dot: 'Dot' };
+const DIM_TOL_LABEL: Record<string, string> = { symmetrical: 'Symmetrical (±)', deviation: 'Deviation (+ / -)', limits: 'Limits (Max / Min)' };
 
 export interface FindMatchItem {
   key: string;
@@ -1484,6 +1490,7 @@ const StylesPanel: React.FC<{
   const [dsTextH, setDsTextH] = useState(doc.dimStyle.textHeight);
   const [dsArrow, setDsArrow] = useState(doc.dimStyle.arrowSize);
   const [dsPrec, setDsPrec] = useState(doc.dimStyle.precision);
+  const [dsSep, setDsSep] = useState<DimDecimalSeparator>(doc.dimStyle.decimalSeparator ?? '.');
   const [dsTick, setDsTick] = useState<DimStyle['tickStyle']>(doc.dimStyle.tickStyle);
   const [dsSuffix, setDsSuffix] = useState(doc.dimStyle.unitSuffix ?? '');
   const [dsScale, setDsScale] = useState(doc.dimStyle.scale ?? 1);
@@ -1497,6 +1504,7 @@ const StylesPanel: React.FC<{
     setDsTextH(ds.textHeight);
     setDsArrow(ds.arrowSize);
     setDsPrec(ds.precision);
+    setDsSep(ds.decimalSeparator ?? '.');
     setDsTick(ds.tickStyle);
     setDsSuffix(ds.unitSuffix ?? '');
     setDsScale(ds.scale ?? 1);
@@ -1735,12 +1743,19 @@ const StylesPanel: React.FC<{
               <NumberInput min={0} max={8} value={dsPrec} onChange={(e) => { const v = Number(e.target.value); setDsPrec(Number.isFinite(v) ? Math.max(0, Math.min(8, Math.round(v))) : 0); }} />
             </label>
             <label>
+              {__tr("Decimal Mark")}
+              <select value={dsSep} onChange={(e) => setDsSep(e.target.value === ',' ? ',' : '.')}>
+                <option value=".">{__tr("Period (12.5)")}</option>
+                <option value=",">{__tr("Comma (12,5)")}</option>
+              </select>
+            </label>
+            <label>
               {__tr("Overall Scale")}
               <NumberInput min={0.001} max={1000000} step="any" value={dsScale} onChange={(e) => { const v = Number(e.target.value); setDsScale(Number.isFinite(v) && v > 0 ? Math.max(0.001, Math.min(1e6, v)) : 1); }} />
             </label>
             <label>
               {__tr("Unit Suffix")}
-              <input type="text" placeholder={doc.settings.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
+              <input type="text" placeholder={__tr(doc.settings.units === 'in' ? 'e.g. in' : 'e.g. mm')} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
               {__tr("Tolerance Mode")}
@@ -1783,6 +1798,8 @@ const StylesPanel: React.FC<{
                   textHeight: Number.isFinite(dsTextH) ? Math.max(0.001, Math.min(1e9, dsTextH)) : doc.dimStyle.textHeight,
                   arrowSize: Number.isFinite(dsArrow) ? Math.max(0, Math.min(1e9, dsArrow)) : doc.dimStyle.arrowSize,
                   precision: Number.isFinite(dsPrec) ? Math.max(0, Math.min(8, Math.round(dsPrec))) : 2,
+                  // '.' is the default: a style that never chose a comma stays as it was.
+                  decimalSeparator: dsSep === ',' ? ',' : undefined,
                   tickStyle: dsTick,
                   unitSuffix: dsSuffix,
                   scale: Number.isFinite(dsScale) ? Math.max(0.001, Math.min(1e6, dsScale)) : 1,
@@ -1795,11 +1812,14 @@ const StylesPanel: React.FC<{
                 };
                 onCommitDoc((d) => setCurrentDimStyle(d, nextStyle), true, { undoLabel: `Dim Style: ${nextStyle.name}` });
                 onLog([`DIMSTYLE: Saved & activated "${nextStyle.name}".`]);
-                setApplyMsg(`Saved & activated "${nextStyle.name}".`);
+                setApplyMsg(trFmt("Saved & activated \"{v0}\".", { v0: nextStyle.name }, uiLang));
               }}
             >
               {__tr("Save & Set Current DimStyle")}
             </button>
+            <p className="span-2" data-testid="dimstyle-save-apply-hint" style={{ fontSize: 11.5, opacity: 0.8, margin: '2px 0 4px' }}>
+              {__tr("Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.")}
+            </p>
             <div className="span-2">
               {dimStyles.map((ds: DimStyle) => (
                 <div key={ds.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
@@ -1807,11 +1827,11 @@ const StylesPanel: React.FC<{
                     <button
                       type="button"
                       className="mini-btn"
-                      style={{ textAlign: 'left', flex: 1, background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
+                      style={{ textAlign: 'left', flex: 1, height: 'auto', minHeight: 20, lineHeight: 1.35, whiteSpace: 'normal', background: 'transparent', border: 'none', padding: 0, color: 'inherit', cursor: 'pointer', fontSize: 12 }}
                       title={__tr("Load this style's parameters into the form above")}
                       onClick={() => loadDimStyleIntoForm(ds)}
                     >
-                      <strong>{ds.name}</strong> · H={ds.textHeight} · {ds.tickStyle} {__tr("· Prec=")}{ds.precision}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${ds.toleranceMode}` : ''}
+                      <strong>{ds.name}</strong> · H={ds.textHeight} · {__tr(DIM_TICK_LABEL[ds.tickStyle] ?? ds.tickStyle)} {__tr("· Prec=")}{ds.precision}{ds.decimalSeparator === ',' ? ' · 12,5' : ''}{ds.toleranceMode && ds.toleranceMode !== 'none' ? ` · ${__tr(DIM_TOL_LABEL[ds.toleranceMode] ?? ds.toleranceMode)}` : ''}
                     </button>
                     <button
                       type="button"
@@ -1823,7 +1843,7 @@ const StylesPanel: React.FC<{
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                       }}
                     >
-                      {doc.dimStyle.name === ds.name ? 'Active' : 'Set Current'}
+                      {doc.dimStyle.name === ds.name ? __tr("Active") : __tr("Set Current")}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1837,13 +1857,15 @@ const StylesPanel: React.FC<{
                         onCommitDoc(
                           (d) => ({
                             ...(d.dimStyles?.some((x) => x.name === ds.name) ? d : upsertDimStyle(d, ds, false)),
-                            entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name } : e)),
+                            // Applying a style gives the dimensions its decimal mark, as DIMSTYLE Apply in AutoCAD drops the
+                            // dimension's own DIMDSEP. Other own values stay.
+                            entities: d.entities.map((e) => (ids.has(e.id) && e.type === 'dimension' ? { ...e, styleName: ds.name, styleOverrides: withoutOwnDecimalMark(e.styleOverrides) } : e)),
                           }),
                           true,
                           { undoLabel: `Apply Dim Style: ${ds.name}` },
                         );
                         onLog([`DIMSTYLE: Applied "${ds.name}" to ${ids.size} existing dimension(s).`]);
-                        setApplyMsg(`Applied "${ds.name}" to ${ids.size} dimension(s).`);
+                        setApplyMsg(trFmt("Applied \"{v0}\" to {v1} dimension(s).", { v0: ds.name, v1: ids.size }, uiLang));
                         onPublishOutcome({
                           cmd: 'DIMSTYLE',
                           summary: `Applied dim style "${ds.name}" to ${ids.size} dimension${ids.size === 1 ? '' : 's'}`,
@@ -1852,7 +1874,7 @@ const StylesPanel: React.FC<{
                         });
                       }}
                     >
-                      {dimTargets.length ? `Apply to ${dimTargets.length} selected` : 'Apply to selection'}
+                      {dimTargets.length ? trFmt("Apply to {v0} selected", { v0: dimTargets.length }, uiLang) : __tr("Apply to selection")}
                     </button>
                   </div>
                 </div>

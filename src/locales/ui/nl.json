@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Nog niet gekozen. Desk2D vraagt het de eerste keer dat u een getal als 12,5 typt waar één getal wordt verwacht.",
   "{v0} was read as the number {v1}.": "{v0} is gelezen als het getal {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} is gelezen als het punt {v1}. Typ {v2} voor het getal.",
-  "{v0} was read as the point {v1}.": "{v0} is gelezen als het punt {v1}."
+  "{v0} was read as the point {v1}.": "{v0} is gelezen als het punt {v1}.",
+  "Decimal Mark": "Decimaalteken",
+  "Period (12.5)": "Punt (12.5)",
+  "Comma (12,5)": "Komma (12,5)",
+  "Dimension Text": "Maattekst",
+  "Set Current": "Huidig maken",
+  "Apply to selection": "Toepassen op selectie",
+  "Apply to {v0} selected": "Toepassen op {v0} geselecteerde",
+  "Saved & activated \"{v0}\".": "\"{v0}\" opgeslagen en actief gemaakt.",
+  "Applied \"{v0}\" to {v1} dimension(s).": "\"{v0}\" toegepast op {v1} maat/maten.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Opslaan wijzigt de stijl; maten die hem gebruiken volgen, behalve waarden die een maat zelf heeft. Toepassen bij een stijl hieronder geeft de geselecteerde maten die opgeslagen stijl, decimaalteken inbegrepen.",
+  "e.g. mm": "bijv. mm",
+  "e.g. in": "bijv. in"
 }

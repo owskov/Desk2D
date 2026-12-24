@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ikke valgt ennå. Desk2D spør første gang du skriver et tall som 12,5 der det ventes ett tall.",
   "{v0} was read as the number {v1}.": "{v0} ble lest som tallet {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} ble lest som punktet {v1}. Skriv {v2} for tallet.",
-  "{v0} was read as the point {v1}.": "{v0} ble lest som punktet {v1}."
+  "{v0} was read as the point {v1}.": "{v0} ble lest som punktet {v1}.",
+  "Decimal Mark": "Desimaltegn",
+  "Period (12.5)": "Punktum (12.5)",
+  "Comma (12,5)": "Komma (12,5)",
+  "Dimension Text": "Måltekst",
+  "Set Current": "Gjør aktiv",
+  "Apply to selection": "Bruk på merking",
+  "Apply to {v0} selected": "Bruk på {v0} merkede",
+  "Saved & activated \"{v0}\".": "Lagret og aktiverte «{v0}».",
+  "Applied \"{v0}\" to {v1} dimension(s).": "Brukte «{v0}» på {v1} mål.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Lagre endrer stilen; mål som bruker den, følger med, unntatt verdier et mål har for seg selv. Bruk på en stil nedenfor gir de merkede målene den lagrede stilen, også desimaltegnet.",
+  "e.g. mm": "f.eks. mm",
+  "e.g. in": "f.eks. in"
 }

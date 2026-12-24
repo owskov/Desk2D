@@ -46,6 +46,7 @@ import {
   ordinateMeasurement,
   computeDimensionTicks,
   DimensionEntity,
+  dimDecimalSeparatorCode,
   DimStyle,
   documentBBox,
   effectiveLinearRotation,
@@ -2272,7 +2273,7 @@ class R2000Builder {
     w.BS(0); // DIMAUNIT
     w.BS(0); // DIMFRAC
     w.BS(ds.unitFormat ?? 2); // DIMLUNIT
-    w.BS(46); // DIMDSEP: '.', as Desk2D shows every dimension
+    w.BS(dimDecimalSeparatorCode(ds.decimalSeparator)); // DIMDSEP: 44 ',' or 46 '.', as Desk2D shows the dimensions
     w.BS(0); // DIMTMOVE
     w.BS(0); // DIMJUST
     w.B(0); // DIMSD1

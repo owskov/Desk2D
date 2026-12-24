@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Pas encore choisi. Desk2D demande la première fois que vous tapez un nombre comme 12,5 là où un seul nombre est attendu.",
   "{v0} was read as the number {v1}.": "{v0} a été lu comme le nombre {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} a été lu comme le point {v1}. Tapez {v2} pour le nombre.",
-  "{v0} was read as the point {v1}.": "{v0} a été lu comme le point {v1}."
+  "{v0} was read as the point {v1}.": "{v0} a été lu comme le point {v1}.",
+  "Decimal Mark": "Séparateur décimal",
+  "Period (12.5)": "Point (12.5)",
+  "Comma (12,5)": "Virgule (12,5)",
+  "Dimension Text": "Texte de cote",
+  "Set Current": "Définir courant",
+  "Apply to selection": "Appliquer à la sélection",
+  "Apply to {v0} selected": "Appliquer aux {v0} sélectionnées",
+  "Saved & activated \"{v0}\".": "« {v0} » enregistré et activé.",
+  "Applied \"{v0}\" to {v1} dimension(s).": "« {v0} » appliqué à {v1} cote(s).",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Enregistrer modifie le style ; les cotes qui l’utilisent suivent, sauf les valeurs propres à une cote. Appliquer sur un style ci-dessous donne aux cotes sélectionnées ce style enregistré, séparateur décimal compris.",
+  "e.g. mm": "p. ex. mm",
+  "e.g. in": "p. ex. in"
 }

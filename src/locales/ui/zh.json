@@ -8888,5 +8888,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "尚未选择。当您第一次在需要一个数字的位置输入 12,5 这样的数字时，Desk2D 会询问。",
   "{v0} was read as the number {v1}.": "{v0} 已读作数 {v1}。",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。",
-  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。"
+  "{v0} was read as the point {v1}.": "{v0} 已读作点 {v1}。",
+  "Decimal Mark": "小数点",
+  "Period (12.5)": "句点 (12.5)",
+  "Comma (12,5)": "逗号 (12,5)",
+  "Dimension Text": "标注文字",
+  "Set Current": "置为当前",
+  "Apply to selection": "应用到选择集",
+  "Apply to {v0} selected": "应用到 {v0} 个选定对象",
+  "Saved & activated \"{v0}\".": "已保存并启用“{v0}”。",
+  "Applied \"{v0}\" to {v1} dimension(s).": "已将“{v0}”应用到 {v1} 个标注。",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "保存会更改样式；使用该样式的标注随之更新，但标注自身的值除外。在下方样式上点“应用”，会把这个已保存的样式（包括小数点）赋给选定的标注。",
+  "e.g. mm": "例如 mm",
+  "e.g. in": "例如 in"
 }

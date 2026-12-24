@@ -8887,5 +8887,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Henüz seçilmedi. Desk2D, tek bir sayı beklenen yerde 12,5 gibi bir sayıyı ilk yazdığınızda sorar.",
   "{v0} was read as the number {v1}.": "{v0}, {v1} sayısı olarak okundu.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0}, {v1} noktası olarak okundu. Sayı için {v2} yazın.",
-  "{v0} was read as the point {v1}.": "{v0}, {v1} noktası olarak okundu."
+  "{v0} was read as the point {v1}.": "{v0}, {v1} noktası olarak okundu.",
+  "Decimal Mark": "Ondalık işareti",
+  "Period (12.5)": "Nokta (12.5)",
+  "Comma (12,5)": "Virgül (12,5)",
+  "Dimension Text": "Ölçü metni",
+  "Set Current": "Geçerli yap",
+  "Apply to selection": "Seçime uygula",
+  "Apply to {v0} selected": "Seçili {v0} ölçüye uygula",
+  "Saved & activated \"{v0}\".": "\"{v0}\" kaydedildi ve etkinleştirildi.",
+  "Applied \"{v0}\" to {v1} dimension(s).": "\"{v0}\", {v1} ölçüye uygulandı.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Kaydet stili değiştirir; onu kullanan ölçüler, ölçünün kendine ait değerleri dışında, buna uyar. Aşağıdaki bir stilde Uygula, seçili ölçülere ondalık işareti dahil o kayıtlı stili verir.",
+  "e.g. mm": "örn. mm",
+  "e.g. in": "örn. in"
 }

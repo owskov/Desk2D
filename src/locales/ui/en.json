@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.",
   "{v0} was read as the number {v1}.": "{v0} was read as the number {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} was read as the point {v1}. Type {v2} for the number.",
-  "{v0} was read as the point {v1}.": "{v0} was read as the point {v1}."
+  "{v0} was read as the point {v1}.": "{v0} was read as the point {v1}.",
+  "Decimal Mark": "Decimal Mark",
+  "Period (12.5)": "Period (12.5)",
+  "Comma (12,5)": "Comma (12,5)",
+  "Dimension Text": "Dimension Text",
+  "Set Current": "Set Current",
+  "Apply to selection": "Apply to selection",
+  "Apply to {v0} selected": "Apply to {v0} selected",
+  "Saved & activated \"{v0}\".": "Saved & activated \"{v0}\".",
+  "Applied \"{v0}\" to {v1} dimension(s).": "Applied \"{v0}\" to {v1} dimension(s).",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.",
+  "e.g. mm": "e.g. mm",
+  "e.g. in": "e.g. in"
 }

@@ -1,4 +1,5 @@
 export * from './types';
+export * from './dimDecimalSeparator';
 export * from './colors';
 export * from './coords';
 export * from './commandComma';

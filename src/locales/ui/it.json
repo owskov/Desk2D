@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Non ancora scelto. Desk2D lo chiede la prima volta che digiti un numero come 12,5 dove è atteso un solo numero.",
   "{v0} was read as the number {v1}.": "{v0} è stato letto come il numero {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} è stato letto come il punto {v1}. Digita {v2} per il numero.",
-  "{v0} was read as the point {v1}.": "{v0} è stato letto come il punto {v1}."
+  "{v0} was read as the point {v1}.": "{v0} è stato letto come il punto {v1}.",
+  "Decimal Mark": "Separatore decimale",
+  "Period (12.5)": "Punto (12.5)",
+  "Comma (12,5)": "Virgola (12,5)",
+  "Dimension Text": "Testo quota",
+  "Set Current": "Imposta corrente",
+  "Apply to selection": "Applica alla selezione",
+  "Apply to {v0} selected": "Applica a {v0} selezionate",
+  "Saved & activated \"{v0}\".": "«{v0}» salvato e attivato.",
+  "Applied \"{v0}\" to {v1} dimension(s).": "«{v0}» applicato a {v1} quota/e.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Salva modifica lo stile; le quote che lo usano lo seguono, tranne i valori propri di una quota. Applica su uno stile qui sotto dà alle quote selezionate quello stile salvato, separatore decimale incluso.",
+  "e.g. mm": "es. mm",
+  "e.g. in": "es. in"
 }

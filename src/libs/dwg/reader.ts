@@ -58,9 +58,11 @@ import {
   DimStyle,
   DrawingSettings,
   dxfTrueColorToHex,
+  dimDecimalSeparatorFromFile,
   EntityColor,
   hexToClosestAci,
   InsertEntity,
+  keepStyleDecimalSeparator,
   Layer,
   LayoutConfig,
   LinetypeName,
@@ -2165,6 +2167,8 @@ export function dwgDatabaseToCadDocument(
     if (Number.isFinite(rawDs.DIMRND) && rawDs.DIMRND >= 0) ds.roundOff = rawDs.DIMRND;
     if (Number.isFinite(rawDs.DIMLUNIT) && rawDs.DIMLUNIT >= 1 && rawDs.DIMLUNIT <= 6) ds.unitFormat = rawDs.DIMLUNIT;
     if (Number.isFinite(rawDs.DIMZIN) && rawDs.DIMZIN >= 0) ds.zeroSuppression = rawDs.DIMZIN;
+    const dsSep = dimDecimalSeparatorFromFile(rawDs.DIMDSEP);
+    if (dsSep) ds.decimalSeparator = dsSep;
     if (rawDs.DIMTSZ > 0) ds.tickStyle = 'archtick';
     const blkName = String(rawDs.DIMBLK ?? '').toUpperCase();
     if (blkName.includes('DOT')) ds.tickStyle = 'dot';
@@ -2236,6 +2240,10 @@ export function dwgDatabaseToCadDocument(
     if (hdr?.DIMALT === 1) doc.dimStyle.altUnits = true;
     if (hdr?.DIMALTF > 0) doc.dimStyle.altScale = hdr.DIMALTF;
   }
+  // DIMDSEP: the header value is the current setting for new dimensions, also when the style says otherwise.
+  const headerDimSep = dimDecimalSeparatorFromFile(hdr?.DIMDSEP);
+  const activeRecordSep = matchedTableStyle ? matchedTableStyle.decimalSeparator : headerDimSep;
+  if (headerDimSep) doc.dimStyle.decimalSeparator = headerDimSep;
   dimStylesMap.set((doc.dimStyle.name || 'ISO-25').toUpperCase(), doc.dimStyle);
   doc.dimStyles = Array.from(dimStylesMap.values());
 
@@ -2687,6 +2695,7 @@ export function dwgDatabaseToCadDocument(
   doc.layers = Array.from(layerMap.values());
   doc.blocks = blocks;
   doc.entities = entities;
+  keepStyleDecimalSeparator(doc, doc.dimStyle.name, activeRecordSep, headerDimSep);
   restoreDesk2dDynamicInserts(doc);
   return { doc, droppedCount, droppedTypes, tablesLowered };
 }

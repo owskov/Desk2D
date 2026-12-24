@@ -1,4 +1,5 @@
 import { HatchPatternName, Point2D, PolylineVertex } from '@geom/index';
+import type { DimDecimalSeparator } from './dimDecimalSeparator';
 
 export type LinetypeName =
   | 'BYLAYER'
@@ -139,6 +140,8 @@ export interface DimStyle {
   unitFormat?: number;
   /** Zero suppression bitmask ($DIMZIN / DXF 78: 4=leading, 8=trailing) */
   zeroSuppression?: number;
+  /** Decimal separator in the dimension text ($DIMDSEP / DXF 278: 44=',', 46='.'). Missing = '.'. */
+  decimalSeparator?: DimDecimalSeparator;
   /** Architectural tick mark extension beyond extension line (FR-024) */
   tickExtend?: number;
   /** Auto-wrap width for multiline dimension text (0 = single line) (FR-024) */
@@ -146,7 +149,7 @@ export interface DimStyle {
   annotative?: boolean;
 }
 
-/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN). */
+/** DimStyle fields a single dimension may override (DIMTXT, DIMASZ, DIMEXO, DIMEXE, DIMDEC, DIMLFAC, DIMRND, DIMLUNIT, DIMZIN, DIMDSEP). */
 export type DimStyleOverrides = Partial<
   Pick<
     DimStyle,
@@ -159,6 +162,7 @@ export type DimStyleOverrides = Partial<
     | 'roundOff'
     | 'unitFormat'
     | 'zeroSuppression'
+    | 'decimalSeparator'
   >
 >;
 

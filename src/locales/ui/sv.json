@@ -8839,5 +8839,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Inte valt än. Desk2D frågar första gången du skriver ett tal som 12,5 där ett tal väntas.",
   "{v0} was read as the number {v1}.": "{v0} lästes som talet {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} lästes som punkten {v1}. Skriv {v2} för talet.",
-  "{v0} was read as the point {v1}.": "{v0} lästes som punkten {v1}."
+  "{v0} was read as the point {v1}.": "{v0} lästes som punkten {v1}.",
+  "Decimal Mark": "Decimaltecken",
+  "Period (12.5)": "Punkt (12.5)",
+  "Comma (12,5)": "Kommatecken (12,5)",
+  "Dimension Text": "Måttext",
+  "Set Current": "Gör aktuell",
+  "Apply to selection": "Använd på markering",
+  "Apply to {v0} selected": "Använd på {v0} markerade",
+  "Saved & activated \"{v0}\".": "Sparade och aktiverade \"{v0}\".",
+  "Applied \"{v0}\" to {v1} dimension(s).": "Använde \"{v0}\" på {v1} mått.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Spara ändrar stilen; mått som använder den följer med, utom värden ett mått har för sig självt. Använd på en stil nedan ger de markerade måtten den sparade stilen, även dess decimaltecken.",
+  "e.g. mm": "t.ex. mm",
+  "e.g. in": "t.ex. in"
 }

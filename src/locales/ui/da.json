@@ -5534,7 +5534,7 @@
   "this turn only": "kun dette svar",
   "Thk": "Tyk.",
   "Threshold (": "Tærskel (",
-  "Tick Style": "Stregstil",
+  "Tick Style": "Pilform",
   "Tile Overlap (mm)": "Fliseoverlap (mm)",
   "Tiled 1:1": "Fordelt 1:1",
   "Tiled Poster Grid:": "Flise-plakatgitter:",
@@ -8879,5 +8879,17 @@
   "Not chosen yet. Desk2D asks the first time you type a number such as 12,5 where one number is expected.": "Ikke valgt endnu. Desk2D spørger første gang, du skriver et tal som 12,5, hvor der ventes ét tal.",
   "{v0} was read as the number {v1}.": "{v0} blev læst som tallet {v1}.",
   "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} blev læst som punktet {v1}. Skriv {v2} for tallet.",
-  "{v0} was read as the point {v1}.": "{v0} blev læst som punktet {v1}."
+  "{v0} was read as the point {v1}.": "{v0} blev læst som punktet {v1}.",
+  "Decimal Mark": "Decimaltegn",
+  "Period (12.5)": "Punktum (12.5)",
+  "Comma (12,5)": "Komma (12,5)",
+  "Dimension Text": "Måltekst",
+  "Set Current": "Gør aktiv",
+  "Apply to selection": "Brug på markering",
+  "Apply to {v0} selected": "Brug på {v0} markerede",
+  "Saved & activated \"{v0}\".": "Gemte og aktiverede »{v0}«.",
+  "Applied \"{v0}\" to {v1} dimension(s).": "Brugte »{v0}« på {v1} mål.",
+  "Save changes the style; dimensions that use it follow, except values a dimension has of its own. Apply on a style below gives the selected dimensions that saved style, its decimal mark included.": "Gem ændrer stilen; mål, der bruger den, følger med, undtagen værdier, et mål har for sig selv. Brug på en stil herunder giver de markerede mål den gemte stil, også dens decimaltegn.",
+  "e.g. mm": "fx mm",
+  "e.g. in": "fx in"
 }
