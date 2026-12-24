@@ -31,7 +31,8 @@ export default {
     const props = page.locator('[data-side-panel="props"]');
     /** The Properties field that holds `shown`: rows are labelled in the UI language, so it is found by its value. */
     const radiusField = async (shown) => {
-      const pos = await worldToPagePoint(page, 100 + shown, 50); // on the circle's right edge
+      // On the circle at 30°: away from the quadrant grips, so a click on the selected circle never starts a grip edit.
+      const pos = await worldToPagePoint(page, 100 + shown * Math.cos(Math.PI / 6), 50 + shown * Math.sin(Math.PI / 6));
       await page.mouse.click(pos.x, pos.y);
       await waitRaf(page);
       if (!(await props.isVisible().catch(() => false))) {
