@@ -155,6 +155,11 @@ export interface UxOutcomeFlash {
 }
 
 export interface UxCanvasOverlay {
+  /**
+   * The space the marks belong to ('model' or a layout id). Set: drawn only while that space is shown, also on a
+   * layout sheet. Unset: Model Space only, as before.
+   */
+  space?: string;
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;
@@ -1187,7 +1192,9 @@ function renderCadInternal(
       renderPaperSpaceLayout(ctx, width, height, doc, activeLayout, overlay.paperView);
     }
     const hasSelection = overlay.selectedIds.size > 0 && (activeLayout.paperEntities?.length ?? 0) > 0;
-    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection)) {
+    // Marks set for this sheet (e.g. the copy ATTEDIT is editing on a title block).
+    const sheetUx = overlay.uxOverlay?.space === activeLayout.id ? overlay.uxOverlay : null;
+    if (pass !== 'scene' && (overlay.previewEntities.length > 0 || hasSelection || sheetUx)) {
       const pl = paperSheetPlacement(width, height, activeLayout, overlay.paperView);
       const paperToScreen = (p: Point2D) => ({ x: pl.sx + p.x * pl.pxPerMm, y: pl.sy + pl.sheetH - p.y * pl.pxPerMm });
       // Selected objects on the sheet (e.g. a title block clicked before ATTEDIT / WBLOCK) are highlighted.
@@ -1216,6 +1223,10 @@ function renderCadInternal(
           ghost: true,
           viewDiagWorld: Math.hypot(pl.pw, pl.ph) * 2,
         });
+      }
+      if (sheetUx) {
+        const sheetDoc = { ...doc, entities: activeLayout.paperEntities ?? [] };
+        drawUxCanvasOverlay(ctx, sheetDoc, sheetUx, paperToScreen, pl.pxPerMm, 'light', Math.hypot(pl.pw, pl.ph) * 2, width, height);
       }
     }
     return;
@@ -1563,7 +1574,7 @@ function renderModelPaneOverlay(
   }
 
   // 3c. Wave 1A non-mutating UX inspection markers, highlights, and post-action flashes (PASS 2 only)
-  if (overlay.uxOverlay) {
+  if (overlay.uxOverlay && (overlay.uxOverlay.space ?? 'model') === 'model') {
     drawUxCanvasOverlay(ctx, doc, overlay.uxOverlay, toScreen, camera.zoom, overlay.theme, viewDiagWorld, width, height);
   }
 

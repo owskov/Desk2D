@@ -7890,7 +7890,7 @@ export const App: React.FC = () => {
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
       const saved = chosen ?? commandComma;
-      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand) || /^['(]/.test(typed)) {
+      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand, typed) || /^['(]/.test(typed)) {
         handleCliSubmit(rawInput, inputMeta);
         return;
       }
@@ -7939,7 +7939,7 @@ export const App: React.FC = () => {
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
-      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!) && promptExpectsNumber(activeCommand!.prompt);
+      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!, rawInput) && promptExpectsNumber(activeCommand!.prompt);
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
@@ -9922,9 +9922,9 @@ export const App: React.FC = () => {
           return;
         }
         // Skip Enter/Space when inside CLI since CommandBar's own onKeyDown submits them directly.
-        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL), a space belongs to the text:
+        // While a command waits for typed text (TEXT / ARCTEXT / GOTOURL, a field value after NAME=), a space belongs to the text:
         // move focus to the command line and let the space be typed there instead of acting as Enter.
-        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current)) {
+        if (e.key === ' ' && !onInteractiveControl && !inCli && isCommandTextStep(activeCommandRef.current, cliInputRef.current?.value ?? '')) {
           cliInputRef.current?.focus();
           return;
         }

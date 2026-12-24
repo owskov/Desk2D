@@ -12931,3 +12931,62 @@ div.ribbon-smart-wide {
   .fbox-body { grid-template-columns: 1fr; }
   .fbox-preview { height: 220px; }
 }
+
+/* ATTEDIT with several copies selected: the dialog stands beside the drawing, so the copy it marks stays visible. */
+.modal-backdrop:has(.attr-copy-nav) {
+  background: transparent;
+  backdrop-filter: none;
+}
+.attr-copy-nav {
+  border: 1px solid var(--border-bright);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 2px 0 8px;
+}
+.attr-copy-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.modal-body .attr-copy-scope label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-main);
+}
+.attr-copy-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.attr-copy-step select {
+  flex: 1;
+  min-width: 0;
+}
+.attr-copy-step .mini-btn {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+@media (min-width: 760px) {
+  .cad-app:has(.attr-copy-nav) {
+    --attr-copy-width: 420px;
+  }
+  .modal-backdrop:has(.attr-copy-nav) {
+    justify-content: flex-end;
+    padding-right: 10px;
+  }
+  .modal-card:has(.attr-copy-nav) {
+    width: var(--attr-copy-width);
+  }
+  .cad-app:has(.attr-copy-nav) .cad-workspace > :not(.cad-viewport) {
+    visibility: hidden;
+  }
+  .cad-app:has(.attr-copy-nav) .cad-workspace > .cad-viewport {
+    position: absolute;
+    inset: 0 calc(var(--attr-copy-width) + 20px) 0 0;
+  }
+}

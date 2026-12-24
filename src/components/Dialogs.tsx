@@ -328,7 +328,7 @@ interface DialogsProps {
   onSetCompareOverlay: (res: DwgCompareResult | null) => void;
   onSetCompareSession?: (session: CompareSession | null) => void;
   onStartPlaceTable?: (table: TableEntity, label: string) => void;
-  onZoomWindow?: (p1: Point2D, p2: Point2D) => void;
+  onZoomWindow?: (p1: Point2D, p2: Point2D, options?: { onlyIfClipped?: boolean }) => void;
   onStartDialogPick?: (dialog: 'extract' | 'count' | 'workingDrawing') => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunHostAction?: (action: string, overrideDoc?: CadDocument, keepDirty?: boolean) => void;
