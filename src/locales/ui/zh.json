@@ -5730,5 +5730,8 @@
   "openDuplicate.openCopy": "打开第二个副本",
   "openDuplicate.differs": "\"{file}\" 已打开，但此文件内容不同（同名的另一个文件，或文件已更改）。将在新选项卡中打开：\"{tab}\"。",
   "openDuplicate.unknown": "\"{file}\" 已打开，但 Desk2D 无法确定是否为同一文件。将在新选项卡中打开：\"{tab}\"。",
-  "Already open: {file}. Switched to its tab.": "已打开：{file}。已切换到其选项卡。"
+  "Already open: {file}. Switched to its tab.": "已打开：{file}。已切换到其选项卡。",
+  "Report this problem…": "报告此问题…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "已关闭关于“{v0}”的提示。它仍列在命令历史记录中。",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "已关闭关于 {v0} 个无法打开的文件的提示。它们仍列在命令历史记录中。"
 }

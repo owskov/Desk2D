@@ -5684,5 +5684,8 @@
   "openDuplicate.openCopy": "Abrir una segunda copia",
   "openDuplicate.differs": "«{file}» ya está abierto, pero este archivo tiene otro contenido (otro archivo con el mismo nombre, o el archivo ha cambiado). Se abre en una pestaña nueva: «{tab}».",
   "openDuplicate.unknown": "«{file}» ya está abierto, pero Desk2D no puede saber si es el mismo archivo. Se abre en una pestaña nueva: «{tab}».",
-  "Already open: {file}. Switched to its tab.": "Ya abierto: {file}. Se cambió a su pestaña."
+  "Already open: {file}. Switched to its tab.": "Ya abierto: {file}. Se cambió a su pestaña.",
+  "Report this problem…": "Informar de este problema…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "Se cerró el aviso sobre «{v0}». Sigue en el historial de comandos.",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Se cerró el aviso sobre {v0} archivos que no se pudieron abrir. Siguen en el historial de comandos."
 }

@@ -5721,5 +5721,8 @@
   "openDuplicate.openCopy": "Åbn en kopi i ny fane",
   "openDuplicate.differs": "\"{file}\" er allerede åben, men denne fil har et andet indhold (en anden fil med samme navn, eller filen er ændret siden). Den åbnes i en ny fane: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" er allerede åben, men Desk2D kan ikke afgøre, om det er den samme fil. Den åbnes i en ny fane: \"{tab}\".",
-  "Already open: {file}. Switched to its tab.": "Allerede åben: {file}. Skiftede til fanen."
+  "Already open: {file}. Switched to its tab.": "Allerede åben: {file}. Skiftede til fanen.",
+  "Report this problem…": "Rapportér problemet…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "Beskeden om “{v0}” er lukket. Filen står stadig i kommandohistorikken.",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Beskeden om {v0} filer, der ikke kunne åbnes, er lukket. De står stadig i kommandohistorikken."
 }

@@ -6648,6 +6648,8 @@ body {
 }
 .file-open-notice__name { font-weight: 600; }
 .file-open-notice__types { font-size: 12px; }
+/* bank-f-047: the technical category stays on the line, quieter than the advice. */
+.file-open-notice__detail { font-size: 12px; }
 .file-open-notice .sw-update-banner__btn { padding: 3px 10px; }
 
 /* The drawing error stays a full-width card above the history. The F2 drawer and the

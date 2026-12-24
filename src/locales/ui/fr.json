@@ -5684,5 +5684,8 @@
   "openDuplicate.openCopy": "Ouvrir une deuxième copie",
   "openDuplicate.differs": "« {file} » est déjà ouvert, mais ce fichier a un contenu différent (un autre fichier du même nom, ou le fichier a été modifié). Il s'ouvre dans un nouvel onglet : « {tab} ».",
   "openDuplicate.unknown": "« {file} » est déjà ouvert, mais Desk2D ne peut pas savoir s'il s'agit du même fichier. Il s'ouvre dans un nouvel onglet : « {tab} ».",
-  "Already open: {file}. Switched to its tab.": "Déjà ouvert : {file}. Son onglet est affiché."
+  "Already open: {file}. Switched to its tab.": "Déjà ouvert : {file}. Son onglet est affiché.",
+  "Report this problem…": "Signaler ce problème…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "Le message sur « {v0} » a été fermé. Le fichier figure toujours dans l'historique des commandes.",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Le message sur {v0} fichiers qui n'ont pas pu être ouverts a été fermé. Ils figurent toujours dans l'historique des commandes."
 }

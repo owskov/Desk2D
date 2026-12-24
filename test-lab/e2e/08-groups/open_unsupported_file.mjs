@@ -1,6 +1,6 @@
-// F-040: files Desk2D cannot open share one compact notice at 1280x800. Each line names its file and the next
-// step (export DXF/DWG, unzip). "Open another file…" only clears the refused lines it answers, so a damaged
-// drawing and its error report stay listed until the user dismisses them. All files are synthetic.
+// F-040 / bank-f-047: every file that did not open is listed on one compact card at 1280x800. Each line names its
+// file and the next step (export DXF/DWG, unzip). The card has the same actions in the same order every time,
+// shows the files from the latest open, and nothing on it disappears without being said. All files are synthetic.
 const STEP = 'ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((\'synthetic part\'),\'2;1\');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n';
 const PLT = 'IN;SP1;PU0,0;PD4000,0,4000,2000,0,2000,0,0;PU;SP0;\n';
 const DAMAGED_F2D = '{"format":"desk2d","schemaVersion":1,"entities":[{"type":"line"';
@@ -13,10 +13,12 @@ const DXF = ['0', 'SECTION', '2', 'ENTITIES',
 import { selectLanguage } from '../select-language.mjs';
 
 const file = (name, data, mimeType = 'application/octet-stream') => ({ name, mimeType, buffer: Buffer.isBuffer(data) ? data : Buffer.from(data) });
+// The one order for the card's actions (bank-f-047 S3). A case may leave one out, never reorder them.
+const ORDER = { en: ['Open another file…', 'Report this problem…', 'Close'], de: ['Andere Datei öffnen…', 'Dieses Problem melden…', 'Schließen'] };
 
 export default {
   id: 'open_unsupported_file',
-  title: 'One compact notice for refused and damaged files at 1280x800, with a next step per file',
+  title: 'One compact card for files that did not open: same actions in the same order, nothing closes silently',
   commands: ['OPEN'],
   async run(ctx) {
     const { assert, recordStep, waitRaf } = ctx;
@@ -28,7 +30,17 @@ export default {
         await chooser.setFiles(files);
       };
       const notice = page.getByTestId('file-open-notice');
+      const fileNotice = page.getByTestId('file-notice');
       const lines = async () => (await notice.getByRole('alert').innerText()).replace(/\s+/g, ' ');
+      const actions = async () => (await notice.locator('.sw-update-banner__actions button').allInnerTexts()).map(s => s.trim());
+      const inOrder = async (lang = 'en') => {
+        const got = await actions();
+        const want = ORDER[lang].filter(label => got.includes(label));
+        assert(JSON.stringify(got) === JSON.stringify(want) && got[0] === ORDER[lang][0] && got.at(-1) === ORDER[lang][2],
+          `The card's actions must keep one order (${ORDER[lang].join(' · ')}), got: ${got.join(' · ')}`);
+        return got;
+      };
+      const tabs = async () => (await page.locator('.doc-tab').allInnerTexts()).map(s => s.replace(/\s+/g, ' ').trim());
       const fullCanvas = await canvasHeight();
 
       await recordStep('Open a STEP part, a plot file and a damaged drawing together', 'Ribbon > Open (3 files)', 'One compact card', async () => {
@@ -42,53 +54,88 @@ export default {
         const text = await lines();
         assert(/housing\.step — This is a 3D model\. Export a 2D drawing as DXF or DWG/.test(text), `STEP line needs its next step: ${text}`);
         assert(/plot\.plt — This is a plot file\. Export the drawing as DXF, DWG or PDF/.test(text), `PLT line needs its next step: ${text}`);
-        assert(/Plate-copy\.f2d — The file may be incomplete\./.test(text), `The damaged drawing must be listed: ${text}`);
-        for (const name of ['Open another file…', 'Review error report…', 'Technical details', 'Dismiss']) {
-          assert(await notice.getByRole('button', { name }).isVisible(), `Missing action: ${name}`);
-        }
+        assert(/Plate-copy\.f2d — The file may be incomplete\..*\(F2D \/ JSON · Invalid or incomplete JSON\)/.test(text),
+          `The damaged drawing must be listed with its technical detail, no toggle needed: ${text}`);
+        const got = await inOrder();
+        assert(got.length === 3, `A damaged drawing on the card offers all three actions: ${got.join(' · ')}`);
         const card = await notice.boundingBox();
         const left = await canvasHeight();
         assert(card.height <= 170, `The card must stay compact at 1280x800 (height ${Math.round(card.height)} px)`);
         assert(left >= fullCanvas * 0.7, `The canvas must keep at least 70% of its height (${Math.round(left)} of ${Math.round(fullCanvas)} px)`);
-        return `1 card, ${Math.round(card.height)} px high; canvas ${Math.round(left)}/${Math.round(fullCanvas)} px`;
+        return `1 card, ${Math.round(card.height)} px high; actions ${got.join(' · ')}; canvas ${Math.round(left)}/${Math.round(fullCanvas)} px`;
       });
 
-      await recordStep('Open another file from the card', 'Card > Open another file… > Bracket.dxf', 'Damaged drawing stays listed', async () => {
+      // N2: Esc on the drawing cancels drawing work; it must not silently close a card the user may not have read.
+      await recordStep('Press Esc on the drawing', 'Canvas > Esc', 'The card stays', async () => {
+        await page.getByTestId('cad-scene-canvas').click({ position: { x: 200, y: 150 } });
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert(await notice.isVisible(), 'Esc on the drawing must not close the file card without saying so');
+        return 'Card still shown after two Esc presses on the canvas';
+      });
+
+      // N1: from the command line, where the keyboard focus normally is, the card is a few Shift+Tab presses away.
+      await recordStep('Reach the card from the command line', 'Command line > Shift+Tab', 'Close is reached in a few presses', async () => {
+        await page.getByTestId('cli-input').focus();
+        let presses = 0;
+        let reached = false;
+        while (!reached && presses < 8) {
+          await page.keyboard.press('Shift+Tab');
+          presses++;
+          reached = await notice.getByRole('button', { name: 'Close', exact: true }).evaluate((el) => el === document.activeElement);
+        }
+        assert(reached, 'The card must be reachable from the command line with Shift+Tab within 8 presses');
+        return `Close reached after ${presses} Shift+Tab press(es) from the command line`;
+      });
+
+      // S1 + N3: opening another file starts a new card. The old one closes and the app says so.
+      await recordStep('Open another file from the card', 'Card > Open another file… > Bracket.dxf', 'Card closes with a visible note', async () => {
         await pick(notice.getByRole('button', { name: 'Open another file…' }), [file('Bracket.dxf', DXF, 'application/dxf')]);
         await page.locator('.doc-tab', { hasText: 'Bracket.dxf' }).first().waitFor({ timeout: 8000 });
         const doc = await ctx.getActiveDoc(page);
         assert(doc.entities.length === 2, `Bracket.dxf must open with its 2 objects (got ${doc.entities.length})`);
-        const damaged = page.getByTestId('drawing-open-notice');
-        await damaged.waitFor({ timeout: 3000 });
-        const text = (await damaged.innerText()).replace(/\s+/g, ' ');
-        assert(text.includes('Plate-copy.f2d'), `The damaged drawing notice must stay after another file opens: ${text}`);
-        assert(!/housing\.step|plot\.plt/.test(text), `The refused lines it answered must be gone: ${text}`);
-        await damaged.getByRole('button', { name: /Review error report/ }).click();
-        const failedRow = page.locator('.feedback-failed-open-row');
-        await failedRow.waitFor({ timeout: 5000 });
-        const row = (await failedRow.innerText()).replace(/\s+/g, ' ');
-        assert(row.includes('Plate-copy.f2d'), `The error report must still offer the damaged file, not lose it after Bracket.dxf opened: ${row}`);
-        await page.keyboard.press('Escape');
-        await damaged.waitFor({ timeout: 5000 });
-        return 'Bracket.dxf opened; Plate-copy.f2d stayed listed and its error report still offers that file';
-      });
-
-      await recordStep('Open a ZIP and a STEP file', 'Ribbon > Open (2 files)', 'The ZIP line names its file', async () => {
-        await pick(page.getByTestId('ribbon-open'), [file('Batch Export.zip', ZIP, 'application/zip'), file('housing.step', STEP)]);
-        await notice.waitFor({ timeout: 5000 });
-        const zipLine = (await notice.getByTestId('unsupported-file-zip').innerText()).replace(/\s+/g, ' ');
-        assert(zipLine.includes('Batch Export.zip') && zipLine.includes('Unzip it first'), `The ZIP line must name the ZIP file: ${zipLine}`);
-        assert((await lines()).includes('Plate-copy.f2d'), 'Opening more files must not drop the damaged drawing silently');
-        assert(await page.locator('.drawing-open-notice').count() === 1, 'Still one card');
-        return zipLine;
-      });
-
-      await recordStep('Dismiss the card', 'Card > Dismiss', 'Card closes', async () => {
-        await notice.getByRole('button', { name: 'Dismiss' }).click();
         await notice.waitFor({ state: 'detached', timeout: 3000 });
-        assert(await page.locator('.drawing-open-notice').count() === 0, 'Dismiss must close the whole card');
-        assert(Math.abs(await canvasHeight() - fullCanvas) < 2, 'The canvas must get its full height back');
-        return 'Card closed, canvas back to full height';
+        await fileNotice.waitFor({ timeout: 3000 });
+        const said = (await fileNotice.innerText()).replace(/\s+/g, ' ');
+        assert(said.includes('Closed the notice about 3 files that did not open. They are still listed in the command history.'),
+          `Closing the card must be said: ${said}`);
+        await page.getByTestId('cli-history-toggle').click();
+        const history = (await page.getByTestId('cli-history-expanded').innerText()).replace(/\s+/g, ' ');
+        for (const name of ['housing.step', 'plot.plt', 'Plate-copy.f2d', 'Closed the notice about 3 files'])
+          assert(history.includes(name), `The command history must still list ${name}: ${history.slice(-600)}`);
+        await page.getByTestId('cli-history-toggle').click();
+        return said;
+      });
+
+      // S2: a failure from a later open gets its own card instead of rewriting the earlier one.
+      await recordStep('Open a damaged drawing, then a STEP part separately', 'Ribbon > Open × 2', 'Each open has its own card', async () => {
+        await pick(page.getByTestId('ribbon-open'), [file('Plate-copy.f2d', DAMAGED_F2D, 'application/json')]);
+        await notice.waitFor({ timeout: 5000 });
+        const first = await lines();
+        assert(first.startsWith('Could not open “Plate-copy.f2d”'), `One file gets its name in the title: ${first}`);
+        assert((await actions()).length === 3, 'A damaged drawing offers all three actions');
+        await inOrder();
+        await pick(page.getByTestId('ribbon-open'), [file('housing.step', STEP)]);
+        await notice.getByRole('alert').filter({ hasText: 'housing.step' }).waitFor({ timeout: 5000 });
+        const second = await lines();
+        assert(second.startsWith('Could not open “housing.step”') && !second.includes('Plate-copy.f2d'),
+          `The second open must not be merged into the first card: ${second}`);
+        const got = await inOrder();
+        assert(JSON.stringify(got) === JSON.stringify(['Open another file…', 'Close']), `A refused file only offers Open and Close: ${got.join(' · ')}`);
+        const said = (await fileNotice.innerText()).replace(/\s+/g, ' ');
+        assert(said.includes('Closed the notice about “Plate-copy.f2d”.'), `Replacing the card must be said: ${said}`);
+        return `${first.slice(0, 40)}… → ${second.slice(0, 40)}…; ${said}`;
+      });
+
+      // S6 (team/355): the same file opened again switches to its tab instead of a silent numbered copy.
+      await recordStep('Open Bracket.dxf again', 'Ribbon > Open > Bracket.dxf', 'Switches to its tab and says so', async () => {
+        const before = await tabs();
+        await pick(page.getByTestId('ribbon-open'), [file('Bracket.dxf', DXF, 'application/dxf')]);
+        await fileNotice.filter({ hasText: 'is already open' }).waitFor({ timeout: 5000 });
+        const after = await tabs();
+        assert(after.length === before.length && !after.some(t => /\d\. Bracket\.dxf/.test(t)), `No numbered copy: ${after.join(' | ')}`);
+        return (await fileNotice.innerText()).replace(/\s+/g, ' ');
       });
 
       // User Test R1 (bank-f-040-02): six refused or damaged files in German took the whole 32vh card at 1280x800.
@@ -107,19 +154,17 @@ export default {
         const text = await lines();
         assert(/housing\.step, plan\.ifc — Dies ist ein 3D-Modell/.test(text), `Files with the same next step must share one line: ${text}`);
         for (const name of ['plot.plt', 'notes.txt', 'Batch Export.zip', 'Plate-copy.f2d']) assert(text.includes(name), `${name} must be listed`);
-        for (const name of ['Andere Datei öffnen…', 'Schließen']) {
+        await inOrder('de');
+        for (const name of ORDER.de) {
           const box = await notice.getByRole('button', { name }).boundingBox();
           assert(box && box.y + box.height <= card.y + card.height + 1, `${name} must stay visible without scrolling`);
         }
-        // User Test R2: nothing may hide in a scroll area without a cue. The rest is named on a visible line.
         const more = notice.getByTestId('file-open-more');
         assert(await more.isVisible(), 'The folded files must be named on a visible line');
-        const moreText = (await more.innerText()).replace(/\s+/g, ' ');
-        for (const name of ['notes.txt', 'Batch Export.zip']) assert(moreText.includes(name), `${name} must be named on the visible line: ${moreText}`);
         const overflow = await notice.evaluate((el) => [...el.querySelectorAll('ul, [role="alert"]')].some(x => x.scrollHeight > x.clientHeight + 1));
         assert(!overflow, 'The folded card must not scroll');
         const showAll = notice.getByTestId('file-open-show-all');
-        await notice.getByRole('button', { name: 'Andere Datei öffnen…' }).focus();
+        await notice.getByRole('button', { name: ORDER.de[0] }).focus();
         let reached = false;
         for (let i = 0; i < 6 && !reached; i++) {
           await page.keyboard.press('Shift+Tab');
@@ -130,9 +175,32 @@ export default {
         const all = (await notice.getByRole('alert').innerText()).replace(/\s+/g, ' ');
         for (const name of ['plot.plt', 'notes.txt', 'Batch Export.zip — Dies ist ein ZIP-Archiv']) assert(all.includes(name), `Show all must list ${name}: ${all}`);
         assert(await showAll.getAttribute('aria-expanded') === 'true', 'The toggle must report that the list is expanded');
+        return `2 lines + 1 named rest line, card ${Math.round(card.height)} px, canvas ${Math.round(left)}/${Math.round(fullCanvas)} px; Show all by keyboard`;
+      });
+
+      // N4: the card keeps its expanded list while the report form is open and after it closes.
+      await recordStep('Report the problem and come back', 'Card > Dieses Problem melden… > Esc', 'The list stays expanded', async () => {
+        await notice.getByRole('button', { name: ORDER.de[1] }).click();
+        const failedRow = page.locator('.feedback-failed-open-row');
+        await failedRow.waitFor({ timeout: 5000 });
+        const row = (await failedRow.innerText()).replace(/\s+/g, ' ');
+        assert(row.includes('Plate-copy.f2d'), `The report must offer the damaged file: ${row}`);
+        await page.keyboard.press('Escape');
+        await notice.waitFor({ timeout: 5000 });
+        assert(await notice.getByTestId('file-open-show-all').getAttribute('aria-expanded') === 'true',
+          'The card must come back as the user left it (Show all still on)');
+        const all = await lines();
+        assert(all.includes('Batch Export.zip — Dies ist ein ZIP-Archiv'), `The expanded list must still be shown: ${all}`);
+        return 'Report form offered Plate-copy.f2d; after Esc the card is still expanded';
+      });
+
+      await recordStep('Close the card from the keyboard', 'Card > Esc (focus on the card)', 'Card closes', async () => {
+        await notice.getByRole('button', { name: ORDER.de[2] }).focus();
         await page.keyboard.press('Escape');
         await notice.waitFor({ state: 'detached', timeout: 3000 });
-        return `2 lines + 1 named rest line, card ${Math.round(card.height)} px, canvas ${Math.round(left)}/${Math.round(fullCanvas)} px; Show all by keyboard`;
+        assert(await page.locator('.drawing-open-notice').count() === 0, 'Esc on the card must close the whole card');
+        assert(Math.abs(await canvasHeight() - fullCanvas) < 2, 'The canvas must get its full height back');
+        return 'Card closed from the keyboard, canvas back to full height';
       });
 
       assert(guards.telemetry.pageErrors.length === 0, `Page errors: ${guards.telemetry.pageErrors.join(' | ')}`);

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Files that cannot be opened: one card lists every file from the latest open with the next step for each, and it always offers the same actions in the same order (Open another file… · Report this problem… for a damaged drawing · Close). The technical reason sits on the line itself, so the extra Technical details button is gone. A new open closes the earlier card and says so on the command line, Esc on the drawing no longer closes it unannounced, and the card keeps Show all after the report form. Its texts are in all 13 UI languages.
+
 ## [1.0.0-beta.37] - 2026-12-24
 
 1.0.0-beta.36 was stopped before it was published. Its changes (listed under 1.0.0-beta.36 below) ship in this release.

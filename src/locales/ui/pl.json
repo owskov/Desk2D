@@ -5684,5 +5684,8 @@
   "openDuplicate.openCopy": "Otwórz drugą kopię",
   "openDuplicate.differs": "„{file}” jest już otwarty, ale ten plik ma inną zawartość (inny plik o tej samej nazwie albo plik został zmieniony). Zostanie otwarty w nowej karcie: „{tab}”.",
   "openDuplicate.unknown": "„{file}” jest już otwarty, ale Desk2D nie może ustalić, czy to ten sam plik. Zostanie otwarty w nowej karcie: „{tab}”.",
-  "Already open: {file}. Switched to its tab.": "Już otwarty: {file}. Przełączono na jego kartę."
+  "Already open: {file}. Switched to its tab.": "Już otwarty: {file}. Przełączono na jego kartę.",
+  "Report this problem…": "Zgłoś ten problem…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "Zamknięto komunikat o „{v0}”. Plik nadal jest w historii poleceń.",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Zamknięto komunikat o plikach, których nie udało się otworzyć (liczba: {v0}). Nadal są w historii poleceń."
 }

@@ -5729,5 +5729,8 @@
   "openDuplicate.openCopy": "İkinci bir kopya aç",
   "openDuplicate.differs": "\"{file}\" zaten açık, ancak bu dosyanın içeriği farklı (aynı adlı başka bir dosya veya dosya değişmiş). Yeni bir sekmede açılıyor: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" zaten açık, ancak Desk2D bunun aynı dosya olup olmadığını belirleyemiyor. Yeni bir sekmede açılıyor: \"{tab}\".",
-  "Already open: {file}. Switched to its tab.": "Zaten açık: {file}. Sekmesine geçildi."
+  "Already open: {file}. Switched to its tab.": "Zaten açık: {file}. Sekmesine geçildi.",
+  "Report this problem…": "Bu sorunu bildir…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "“{v0}” ile ilgili bildirim kapatıldı. Dosya komut geçmişinde duruyor.",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "Açılamayan {v0} dosyayla ilgili bildirim kapatıldı. Dosyalar komut geçmişinde duruyor."
 }

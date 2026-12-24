@@ -5684,5 +5684,8 @@
   "openDuplicate.openCopy": "Tweede kopie openen",
   "openDuplicate.differs": "\"{file}\" is al geopend, maar dit bestand heeft een andere inhoud (een ander bestand met dezelfde naam, of het bestand is gewijzigd). Het wordt geopend in een nieuw tabblad: \"{tab}\".",
   "openDuplicate.unknown": "\"{file}\" is al geopend, maar Desk2D kan niet bepalen of dit hetzelfde bestand is. Het wordt geopend in een nieuw tabblad: \"{tab}\".",
-  "Already open: {file}. Switched to its tab.": "Al geopend: {file}. Overgeschakeld naar het tabblad."
+  "Already open: {file}. Switched to its tab.": "Al geopend: {file}. Overgeschakeld naar het tabblad.",
+  "Report this problem…": "Dit probleem melden…",
+  "Closed the notice about “{v0}”. It is still listed in the command history.": "De melding over \"{v0}\" is gesloten. Het bestand staat nog in de opdrachtgeschiedenis.",
+  "Closed the notice about {v0} files that did not open. They are still listed in the command history.": "De melding over {v0} bestanden die niet konden worden geopend is gesloten. Ze staan nog in de opdrachtgeschiedenis."
 }
