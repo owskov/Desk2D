@@ -13,6 +13,9 @@ import {
   Point2D,
   PolylineVertex,
   polygonBooleanArea,
+  compactExactLoops,
+  fillLoopsArea,
+  type ExactLoopArea,
   reversePolylineVertices,
   reverseSpline,
   sampleArc,
@@ -55,6 +58,9 @@ import {
   describeFillLoops,
   ensureLayer,
   entityFillLoops,
+  exactFillLoopTags,
+  exactTagFromEntity,
+  fillExactTags,
   fillTargetLayer,
   formatFillArea,
   formatSuperHatchSummary,
@@ -147,6 +153,12 @@ function entityToClosedLoops(ent: CadEntity): Point2D[][] | null {
   if (ent.type === 'hatch' || ent.type === 'gradient') return null;
   // Regions keep their holes; closed splines, full ellipses and wipeouts use the shared sampler.
   return entityFillLoops(ent);
+}
+
+/** Exact-area tags of an operand's loops: its own curve (a closed polyline, circle, …) or a region's stored tags. */
+function operandExactTags(ent: CadEntity, loops: readonly Point2D[][]): (ExactLoopArea | null)[] | undefined {
+  if (ent.type === 'region') return ent.exactLoops;
+  return loops.length === 1 ? compactExactLoops([exactTagFromEntity(loops[0], ent)]) : undefined;
 }
 
 function isRegionOperand(entity: CadEntity): boolean {
@@ -249,7 +261,11 @@ function runRegion(doc: CadDocument, ids: readonly string[], keep: boolean): Com
     const loops = entityToClosedLoops(e);
     if (!loops) continue;
     rmIds.add(e.id);
-    created.push({ ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops, fillOpacity: 0.16 });
+    const exactLoops = operandExactTags(e, loops);
+    created.push({
+      ...makeBaseProps(doc), layer: e.layer, color: e.color, type: 'region', loops, fillOpacity: 0.16,
+      ...(exactLoops ? { exactLoops } : {}),
+    });
   }
   if (created.length === 0) {
     return {
@@ -317,7 +333,10 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     }
     return { nextState: null, logs: [historyLine('{cmd}: The result is empty. Nothing was changed.', { cmd })], selection: new Set() };
   }
-  const resultArea = polygonBooleanArea(resultLoops);
+  // Result loops that are an operand's loop unchanged keep its exact area (area-polylinjebuer-01).
+  const operandTags = loopEntities.flatMap((x) => operandExactTags(x.entity, x.loops) ?? []);
+  const exactLoops = exactFillLoopTags(null, resultLoops, undefined, operandTags);
+  const resultArea = exactLoops ? fillLoopsArea(resultLoops, exactLoops) : polygonBooleanArea(resultLoops);
   // "Nothing cut away" only when no cutter overlaps the base at all (a relative area test would refuse a
   // Ø10 mm bolt hole in a 10 m slab).
   if (
@@ -338,6 +357,7 @@ function runBoolean(cmd: 'UNION' | 'SUBTRACT' | 'INTERSECT', doc: CadDocument, o
     type: 'region',
     loops: resultLoops,
     fillOpacity: 0.18,
+    ...(exactLoops ? { exactLoops } : {}),
   };
   // Boolean output: CCW outer loops (positive area) each followed by their CW holes.
   const pieces = resultLoops.filter((l) => polygonSignedArea(l) > 0).length;
@@ -1280,6 +1300,10 @@ function makeGradient(
     opacity: g.opacity,
     ...(hasAssoc ? { associativeIds } : {}),
   };
+  // Exact loop areas from the source curves (area-polylinjebuer-01).
+  const byId = new Map(doc.entities.map((e) => [e.id, e] as const));
+  const exactLoops = exactFillLoopTags(doc, loops, associativeIds.map((id) => (id ? byId.get(id) ?? null : null)), fillExactTags(doc.entities));
+  if (exactLoops) ent.exactLoops = exactLoops;
   return {
     nextState: null,
     docPatch: (d) => {

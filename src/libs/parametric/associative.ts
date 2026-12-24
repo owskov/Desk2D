@@ -1,8 +1,8 @@
 import type { CadDocument, CadEntity, DimensionEntity, ParametricConstraint } from '../core/types';
 import { isEntityLocked } from '../core/colors';
-import { extractClosedLoop } from '../core/entityOps';
+import { exactFillLoopTags, exactTagFromEntity, extractClosedLoop } from '../core/entityOps';
 import { clipEditedFill, updateCircleFillBoundary } from '../core/fillArea';
-import { add, angleBetweenPoints, arcEndpoints, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type Point2D } from '../geom/index';
+import { add, angleBetweenPoints, arcEndpoints, bulgeToArc, dist, eqPt, polarPoint, scale, sub, type ExactLoopArea, type Point2D } from '../geom/index';
 import { polylineSegmentBulge, polylineSegmentEnd, polylineSegmentStart } from './bulgeSegment';
 
 type Ref = NonNullable<DimensionEntity['assocRef1']>;
@@ -625,6 +625,8 @@ export function syncAssociativeHatches(
     // Keep index alignment with source IDs even if a previous edit clipped away part of a hole.
     const original = entity.associativeBoundary?.loops ?? entity.loops;
     const loops = original.slice();
+    // Exact-area tags of the boundary loops that now follow their source (area-polylinjebuer-01).
+    const followed: ExactLoopArea[] = [];
     let changed = false;
     for (const [i, id] of entity.associativeIds.entries()) {
       if (!id) continue;
@@ -641,8 +643,15 @@ export function syncAssociativeHatches(
         return rest as CadEntity;
       }
       loops[i] = loop;
+      const tag = exactTagFromEntity(loop, source);
+      if (tag) followed.push(tag);
       changed = true;
     }
-    return changed ? { ...entity, ...clipEditedFill(original, loops, entity.associativeBoundary) } : entity;
+    if (!changed) return entity;
+    const next = { ...entity, ...clipEditedFill(original, loops, entity.associativeBoundary) };
+    const exactLoops = exactFillLoopTags(null, next.loops, undefined, [...followed, ...(entity.exactLoops ?? [])]);
+    const { exactLoops: _stale, ...plain } = next;
+    void _stale;
+    return exactLoops ? { ...plain, exactLoops } : plain;
   }, prev);
 }
