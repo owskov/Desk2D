@@ -1916,7 +1916,7 @@ export function startCommand(
           selection: new Set(),
           erasedEntities: erased,
           erasedConstraints: erasedCons,
-          logs: [`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`],
+          logs: [`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`],
         };
       }
       return {
@@ -2656,6 +2656,7 @@ function polygonCenter(state: ActiveCommandState, sides: number): ActiveCommandS
 }
 
 // Update both command surfaces together after a point, a mode change or Undo.
+// Other languages build the prompt from these options, so each choice shows the key that works (commandDisplay).
 function polylineGuidance(count: number, mode: string | undefined) {
   const arc = mode === 'arc';
   const canClose = count >= 3;
@@ -2664,7 +2665,7 @@ function polylineGuidance(count: number, mode: string | undefined) {
   return {
     step: count,
     prompt: `PLINE ${arc ? 'Specify arc endpoint' : 'Specify next point'} [${toggle.label}${canClose ? '/Close' : ''}/Undo]${finish ? ' (Enter to finish)' : ''}:`,
-    promptDa: `PLINE Angiv ${arc ? 'buens endepunkt' : 'næste punkt'}, ${toggle.labelDa} [${toggle.keyword}]${canClose ? ', Luk [C]' : ''} eller Fortryd [U]${finish ? ' (Enter afslutter)' : ''}:`,
+    promptDa: undefined,
     options: [
       toggle,
       ...(canClose ? [{ label: 'Close', labelDa: 'Luk', keyword: 'C' }] : []),

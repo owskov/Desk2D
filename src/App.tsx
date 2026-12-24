@@ -430,7 +430,7 @@ import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDi
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts, purgeFoundText } from '@core/commandDisplay';
+import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -5739,7 +5739,7 @@ export const App: React.FC = () => {
   const handleSelectLanguage = useCallback(
     (language: AppLanguage) => {
       void loadAppLanguage(language).then(() => {
-        appendLogs([tUi('lang.switched', language)]);
+        appendLogs([languageSwitchedLine(language)]);
       });
       if (dialog === 'help') {
         void loadHelpLocale(language);
@@ -7592,7 +7592,7 @@ export const App: React.FC = () => {
       { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
-    appendLogs([`ERASE: Deleted ${rm.size} object(s). (Type OOPS to restore.)`]);
+    appendLogs([`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`]);
   }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
 
   const handleUpdateConstraint = useCallback(
@@ -9451,7 +9451,7 @@ export const App: React.FC = () => {
       // The name exactly as the tab shows it, with its extension (and number when two tabs share a name).
       const tabName = tabLabels[idx] ?? targetTab?.sourceFileName ?? formatDrawingFileName(targetTab?.doc.name ?? '', defaultDrawingFormat);
       const label = targetTab?.beditSession
-        ? `block "${targetTab.beditSession.blockName}" in "${tabName}"`
+        ? trFmt('block "{block}" in "{drawing}"', { block: targetTab.beditSession.blockName, drawing: tabName }, uiLang, 'tekstfejl')
         : `"${tabName}"`;
       setConfirmRequest({
         title: trBi("Close drawing with unsaved changes?", "Luk tegning med ugemte ændringer?", uiLang),

@@ -32,6 +32,16 @@ import { parseExternalCadFileForNesting } from './nestingFileLoader';
 import type { EngravePlacePayload } from '../engine/engraveCommands';
 import { takeLastEngravePlacement } from '../engine/engraveCommands';
 import { useUiI18n } from './UiLanguageContext';
+import {
+  ADDS_ANOTHER, APPLY_TO_DRAWING, CLICK_TO_PLACE, COL_FIT, COL_FIT_TITLE, COL_SUB, COL_SUB_ARIA, COL_SUB_PLACEHOLDER, COL_SUB_TITLE,
+  COL_TEXT, COL_TEXT_TITLE, ENGRAVE_PLACEMENTS, ENGRAVE_SUBTITLE, ENGRAVE_TITLE, EXAMPLE_EXTRA_ERROR, EXAMPLE_SUB_ERROR,
+  EXAMPLE_TEXT_ERROR, FRAME_ENGRAVE_INSIDE, FRAME_FIND_INSIDE, FRAME_INNER_NOTE, FRAME_OUTER_QUESTION, FRAME_OUTER_USED,
+  FRAME_SHAPE_USED, KEEPS_EXISTING, LOAD_PRESET, MAX_RULES, NO_PRESETS, OUTSIDE_PART, OVERLAPS_EDGE, PREVIEW_AFTER,
+  PREVIEW_BEFORE, PREVIEW_CLICK, PREVIEW_CLICK_DRAG, REPLACES_IN_PART, REPLACES_ROW, RULE_COUNT, RULE_DELIMITER,
+  RULE_DIRECTION, RULE_DOWN, RULE_FIND, RULE_OCCURRENCE, RULE_REMOVE, RULE_REPLACE, RULE_REPLACE_WITH, RULE_TRIM_LEFT,
+  RULE_TRIM_RIGHT, RULE_TYPE, RULE_UP, engraveAlreadyHasText, engraveFitLabel, engraveHolesAvoidedText, engravePlaceAtLabel,
+  engravePlacementLabel, engraveReadError, engraveTemplateError, engraveText, engraveWarning, unitsAssumedWarning,
+} from '../libs/cam/engraveStudioText';
 
 export interface EngraveResult {
   plan: EngravePlan;
@@ -82,19 +92,6 @@ function saveJson(key: string, value: unknown): void {
     /* storage blocked — presets just are not remembered */
   }
 }
-
-const FIT_LABEL: Record<EngravePlan['status'], string> = {
-  ok: 'Fits',
-  scaled: 'Shrunk',
-  manual: 'Moved',
-  'no-fit': "Doesn't fit",
-  'no-contour': 'No contour',
-  empty: 'No text',
-  unsupported: 'Bad chars',
-  'unsupported-units': 'Unsupported units',
-  'layer-conflict': 'Layer clash',
-  'template-error': 'Template error',
-};
 
 /** Rows that cannot be placed until the text / template / layer is fixed (moving them would not help). */
 const BLOCKED_STATUSES: ReadonlySet<EngravePlan['status']> = new Set(['empty', 'layer-conflict', 'unsupported', 'unsupported-units', 'template-error']);
@@ -185,18 +182,6 @@ function manualField(m: ManualField): Record<string, string> {
   };
 }
 
-const PLACEMENT_LABELS: Record<EngravePlacement, string> = {
-  auto: 'Auto (best space)',
-  'top-left': 'Top-Left',
-  'top-center': 'Top-Center',
-  'top-right': 'Top-Right',
-  'middle-left': 'Middle-Left',
-  center: 'Center',
-  'middle-right': 'Middle-Right',
-  'bottom-left': 'Bottom-Left',
-  'bottom-center': 'Bottom-Center',
-  'bottom-right': 'Bottom-Right',
-};
 
 const PLACEMENT_GRID: readonly Exclude<EngravePlacement, 'auto'>[] = [
   'top-left',
@@ -342,6 +327,7 @@ const EngravePreview: React.FC<{
   profile: EngraveProfile;
   viewport?: BatchPreviewViewport;
 }> = ({ item, side, api, doc, profile, viewport }) => {
+  const { lang } = useUiI18n();
   const res = item.result!;
   const plan = res.plan;
   // "After" shows the file as saved: the engraving layer turned on, old engraving replaced.
@@ -408,7 +394,7 @@ const EngravePreview: React.FC<{
       viewBox={vb}
       preserveAspectRatio="xMidYMid meet"
       role="img"
-      aria-label={`${side === 'before' ? 'Before' : 'After'}: ${item.fileName}`}
+      aria-label={engraveText(side === 'before' ? PREVIEW_BEFORE : PREVIEW_AFTER, lang, { file: item.fileName })}
       data-testid={`eng-preview-${side}`}
       style={{
         cursor: interactive ? (canDrag && drag?.moved ? 'grabbing' : 'crosshair') : undefined,
@@ -461,8 +447,8 @@ const EngravePreview: React.FC<{
       {interactive && (
         <title>
           {side === 'after'
-            ? 'Click anywhere to place engraving, or drag to adjust'
-            : 'Click anywhere to place engraving at this spot'}
+            ? engraveText(PREVIEW_CLICK_DRAG, lang)
+            : engraveText(PREVIEW_CLICK, lang)}
         </title>
       )}
       <g transform="scale(1,-1)">
@@ -557,7 +543,8 @@ const DraftInput = React.forwardRef<
 });
 
 export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
+  const et = (k: string, vars?: Record<string, string | number>) => engraveText(k, lang, vars);
   const [profile, setProfileState] = useState<EngraveProfile>(() => sanitizeEngraveProfile(loadJson(PROFILE_KEY, DEFAULT_ENGRAVE_PROFILE)));
   const [presetRevision, setPresetRevision] = useState(0);
   const [presets, setPresets] = useState<EngraveProfile[]>(() => {
@@ -741,9 +728,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
   const exampleCtx = { fileName: sampleFileName, index: selectedSample?.index ?? 1, date: sessionDate };
   const exampleCheck = resolveEngraveProfileTexts(profile, exampleCtx);
   const templateErrors = [
-    ...exampleCheck.mainErrors.map((e) => `Text: ${e}`),
-    ...exampleCheck.subErrors.map((e) => `Sub line: ${e}`),
-    ...exampleCheck.extraErrors.map((e) => `Extra text: ${e}`),
+    ...exampleCheck.mainErrors.map((e) => et(EXAMPLE_TEXT_ERROR, { error: engraveTemplateError(e, lang) })),
+    ...exampleCheck.subErrors.map((e) => et(EXAMPLE_SUB_ERROR, { error: engraveTemplateError(e, lang) })),
+    ...exampleCheck.extraErrors.map((e) => et(EXAMPLE_EXTRA_ERROR, { error: engraveTemplateError(e, lang) })),
   ];
 
   const insertToken = (token: string) => {
@@ -830,7 +817,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               }
             }}
           >
-            <option value="">{presets.length ? 'Load preset…' : 'No saved presets'}</option>
+            <option value="">{et(presets.length ? LOAD_PRESET : NO_PRESETS)}</option>
             {presets.map((p) => (
               <option key={p.name} value={p.name}>
                 {p.name}
@@ -942,9 +929,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             value={profile.placement}
             onChange={(e) => setProfile({ placement: e.target.value as EngravePlacement })}
           >
-            {(Object.keys(PLACEMENT_LABELS) as EngravePlacement[]).map((pos) => (
+            {ENGRAVE_PLACEMENTS.map((pos) => (
               <option key={pos} value={pos}>
-                {PLACEMENT_LABELS[pos]}
+                {engravePlacementLabel(pos, lang)}
               </option>
             ))}
           </select>
@@ -955,9 +942,9 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               key={pos}
               type="button"
               className={`eng-pos-cell ${profile.placement === pos ? 'active' : ''}`}
-              aria-label={`Place at ${PLACEMENT_LABELS[pos]}`}
+              aria-label={engravePlaceAtLabel(pos, lang)}
               aria-pressed={profile.placement === pos}
-              title={PLACEMENT_LABELS[pos]}
+              title={engravePlacementLabel(pos, lang)}
               data-testid={`eng-place-${pos}`}
               onClick={() => setProfile({ placement: pos })}
             />
@@ -1041,8 +1028,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           disabled={profile.nameRules.length >= 16}
           title={
             profile.nameRules.length >= 16
-              ? 'Maximum 16 filename rules reached'
-              : 'Trim left side of filename up to the Nth delimiter (from left or right)'
+              ? et(MAX_RULES)
+              : et(RULE_TRIM_LEFT)
           }
           onClick={() => addNameRule({ kind: 'trim-left-delim', delim: '_', count: 1, from: 'left', includeDelim: true })}
         >
@@ -1055,8 +1042,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           disabled={profile.nameRules.length >= 16}
           title={
             profile.nameRules.length >= 16
-              ? 'Maximum 16 filename rules reached'
-              : 'Trim right side of filename from the Nth delimiter (from right or left)'
+              ? et(MAX_RULES)
+              : et(RULE_TRIM_RIGHT)
           }
           onClick={() => addNameRule({ kind: 'trim-right-delim', delim: '_', count: 1, from: 'right', includeDelim: true })}
         >
@@ -1069,8 +1056,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           disabled={profile.nameRules.length >= 16}
           title={
             profile.nameRules.length >= 16
-              ? 'Maximum 16 filename rules reached'
-              : 'Find and replace text (or regex) inside the extracted filename'
+              ? et(MAX_RULES)
+              : et(RULE_REPLACE)
           }
           onClick={() => addNameRule({ kind: 'replace', find: '_', replaceWith: ' ', regex: false, ignoreCase: false })}
         >
@@ -1119,7 +1106,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
               <span className="bfs-dim eng-rule-num">{idx + 1}.</span>
               <select
                 data-testid="eng-rule-kind"
-                aria-label={`Rule ${idx + 1} type`}
+                aria-label={et(RULE_TYPE, { n: idx + 1 })}
                 value={rule.kind}
                 onChange={(e) => changeNameRuleKind(idx, e.target.value as EngraveNameRule['kind'])}
               >
@@ -1139,7 +1126,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       min={1}
                       max={50}
                       data-testid="eng-rule-count"
-                      aria-label={`Rule ${idx + 1} occurrence number`}
+                      aria-label={et(RULE_OCCURRENCE, { n: idx + 1 })}
                       debounceMs={250}
                       value={rule.count}
                       onCommit={(v) => {
@@ -1150,7 +1137,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   </label>
                   <select
                     data-testid="eng-rule-from"
-                    aria-label={`Rule ${idx + 1} search direction`}
+                    aria-label={et(RULE_DIRECTION, { n: idx + 1 })}
                     value={rule.from}
                     onChange={(e) => updateNameRule(idx, { ...rule, from: e.target.value === 'right' ? 'right' : 'left' })}
                   >
@@ -1163,7 +1150,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       type="text"
                       className="eng-w-xs eng-mono"
                       data-testid="eng-rule-delim"
-                      aria-label={`Rule ${idx + 1} delimiter`}
+                      aria-label={et(RULE_DELIMITER, { n: idx + 1 })}
                       placeholder="_"
                       debounceMs={250}
                       value={rule.delim}
@@ -1189,7 +1176,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     min={0}
                     max={500}
                     data-testid="eng-rule-count"
-                    aria-label={`Rule ${idx + 1} character count`}
+                    aria-label={et(RULE_COUNT, { n: idx + 1 })}
                     debounceMs={250}
                     value={rule.count}
                     onCommit={(v) => {
@@ -1206,7 +1193,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     type="text"
                     className="eng-w-sm eng-mono"
                     data-testid="eng-rule-find"
-                    aria-label={`Rule ${idx + 1} find`}
+                    aria-label={et(RULE_FIND, { n: idx + 1 })}
                     placeholder={tr("find…")}
                     debounceMs={250}
                     value={rule.find}
@@ -1217,7 +1204,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     type="text"
                     className="eng-w-sm eng-mono"
                     data-testid="eng-rule-replace"
-                    aria-label={`Rule ${idx + 1} replace with`}
+                    aria-label={et(RULE_REPLACE_WITH, { n: idx + 1 })}
                     placeholder={tr("replace…")}
                     debounceMs={250}
                     value={rule.replaceWith}
@@ -1249,7 +1236,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     <button
                       type="button"
                       className="bfs-remove"
-                      aria-label={`Move rule ${idx + 1} up`}
+                      aria-label={et(RULE_UP, { n: idx + 1 })}
                       title={tr("Move up")}
                       disabled={idx === 0}
                       onClick={() => moveNameRule(idx, -1)}
@@ -1259,7 +1246,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                     <button
                       type="button"
                       className="bfs-remove"
-                      aria-label={`Move rule ${idx + 1} down`}
+                      aria-label={et(RULE_DOWN, { n: idx + 1 })}
                       title={tr("Move down")}
                       disabled={idx === profile.nameRules.length - 1}
                       onClick={() => moveNameRule(idx, 1)}
@@ -1272,7 +1259,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                   type="button"
                   className="bfs-remove"
                   data-testid="eng-rule-remove"
-                  aria-label={`Remove rule ${idx + 1}`}
+                  aria-label={et(RULE_REMOVE, { n: idx + 1 })}
                   title={tr("Remove rule")}
                   onClick={() => removeNameRule(idx)}
                 >
@@ -1324,8 +1311,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
 
   const operation: BatchOperation<EngraveResult> = {
     id: 'engrave',
-    title: 'Engrave File Name / Text',
-    subtitle: 'Single-line text inside each part on its own layer & pen',
+    title: et(ENGRAVE_TITLE),
+    subtitle: et(ENGRAVE_SUBTITLE),
     accept: '.dxf,.dwg',
     acceptLabel: '.DXF / .DWG',
     outputExt: '.dxf',
@@ -1359,16 +1346,16 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       let doc: CadDocument | null = docFor(item);
       if (!doc && item.source.kind === 'file') {
         const parsed = await parseExternalCadFileForNesting(item.source.file as File, props.doc.settings.units);
-        if (!parsed.ok) return { error: `Could not read ${item.fileName}: ${parsed.error}` };
+        if (!parsed.ok) return { error: engraveReadError(item.fileName, parsed.error, lang) };
         doc = parsed.doc;
         // The planner reports the actual units in use. The loader can also report its earlier inference.
         const warnings = doc.settings.importUnitsNote
           ? parsed.warnings.filter((warning) => !/^units not declared by \$INSUNITS/i.test(warning))
           : parsed.warnings;
-        if (parsed.unitAssumed && !doc.settings.importUnitsNote) warnings.push(`The file does not declare units — assumed ${doc.settings.units}.`);
+        if (parsed.unitAssumed && !doc.settings.importUnitsNote) warnings.push(unitsAssumedWarning(doc.settings.units));
         docCache.set(item.id, { doc, warnings });
       }
-      if (!doc) return { error: `Could not read ${item.fileName}.` };
+      if (!doc) return { error: engraveReadError(item.fileName, undefined, lang) };
       const cached = docCache.get(item.id);
       const plan = planEngraving(doc, inputFor(item, seq), profile, { date: sessionDate });
       const ctx = { fileName: item.fileName, index: seq, date: sessionDate };
@@ -1382,38 +1369,39 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           seq,
           units: doc.settings.units,
         },
-        warnings,
+        // The cache and the plan keep English (lossyWarning, reports); the studio shows the UI language.
+        warnings: warnings.map((w) => engraveWarning(w, lang)),
       };
     },
     columns: [
       {
         id: 'text',
-        header: 'Engrave text',
-        title: 'The text that is engraved. Edit it for one file; ↺ goes back to the template.',
+        header: et(COL_TEXT),
+        title: et(COL_TEXT_TITLE),
         value: (it) => it.result?.autoText ?? '',
-        editable: { ariaLabel: 'Engrave text', maxLength: 200 },
+        editable: { ariaLabel: et(COL_TEXT), maxLength: 200 },
       },
       {
         id: 'sub',
-        header: 'Sub line (free text)',
-        title: 'Optional second line, e.g. material or order number',
+        header: et(COL_SUB),
+        title: et(COL_SUB_TITLE),
         value: (it) => it.result?.autoSub ?? '',
-        editable: { ariaLabel: 'Sub line', placeholder: 'free text…', maxLength: 200 },
+        editable: { ariaLabel: et(COL_SUB_ARIA), placeholder: et(COL_SUB_PLACEHOLDER), maxLength: 200 },
       },
       {
         id: 'fit',
-        header: 'Fit · height',
-        title: 'Whether the text fits inside the part, and the engraved cap height',
+        header: et(COL_FIT),
+        title: et(COL_FIT_TITLE),
         value: ({ result }) => {
           if (!result) return '';
-          const label = FIT_LABEL[result.plan.status];
+          const label = engraveFitLabel(result.plan.status, lang);
           return result.plan.status === 'unsupported-units' ? label : `${label} ${(result.plan.height * unitToMm(result.units)).toFixed(1)}`;
         },
         render: (it) =>
           it.result ? (
             <span className="eng-fit-cell">
               <span className={`eng-fit eng-fit-${it.result.plan.fits ? 'ok' : 'bad'}`} data-testid="eng-fit" data-fit={it.result.plan.status}>
-                {FIT_LABEL[it.result.plan.status]}
+                {engraveFitLabel(it.result.plan.status, lang)}
               </span>
               {it.result.plan.status !== 'unsupported-units' && (
                 <> <span className="bfs-dim">{(it.result.plan.height * unitToMm(it.result.units)).toFixed(1)}</span></>
@@ -1443,8 +1431,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       const existing = doc ? doc.entities.filter((e) => e.layer.toUpperCase() === profile.layer.toUpperCase()).length : 0;
       const blockPlacement = placementBlocked(p);
       const unknownUnits = p.status === 'unsupported-units';
-      const replacementNote = p.outer ? 'Apply replaces the engraving inside this part.' : p.removeIds.length > 0
-        ? 'Apply replaces the engraving added by this row.' : 'Existing engraving is kept because there is no closed part boundary.';
+      const replacementNote = et(p.outer ? REPLACES_IN_PART : p.removeIds.length > 0 ? REPLACES_ROW : KEEPS_EXISTING);
       return (
         <div className="eng-details" data-testid="eng-details" key={item.id}>
           {unknownUnits ? (
@@ -1587,17 +1574,17 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           )}
           {!unknownUnits && (
             <div className="bfs-dim">
-              {FIT_LABEL[p.status]} {tr("· height")} {(p.height * toMm).toFixed(1)} {tr("mm · rotation")} {Number(p.rotationDeg.toFixed(1))}{tr("° · clearance")}{' '}
+              {engraveFitLabel(p.status, lang)} {tr("· height")} {(p.height * toMm).toFixed(1)} {tr("mm · rotation")} {Number(p.rotationDeg.toFixed(1))}{tr("° · clearance")}{' '}
               {p.outsidePart
-                ? 'outside part / in hole'
+                ? et(OUTSIDE_PART)
                 : p.clearance === Infinity
                   ? '—'
                   : p.clearance < 0
-                    ? 'overlaps an edge/hole'
+                    ? et(OVERLAPS_EDGE)
                     : `${(p.clearance * toMm).toFixed(1)} mm`}{' '}
               {tr("· layer")} <b>{profile.layer}</b> {tr("pen")} <b>{profile.aci}</b>
-              {p.holeCount > 0 ? ` · ${p.holeCount} hole(s) avoided` : ''}
-              {!blockPlacement ? ' · click or drag preview to place' : ''}
+              {p.holeCount > 0 ? ` ${engraveHolesAvoidedText(p.holeCount, lang)}` : ''}
+              {!blockPlacement ? ` ${et(CLICK_TO_PLACE)}` : ''}
             </div>
           )}
           {(p.status === 'layer-conflict' || p.marksConfirmed) && p.conflictIds.length > 0 && (
@@ -1631,11 +1618,11 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
             <div className={p.frameLayer ? 'bfs-err-text' : 'bfs-dim'} data-testid="eng-frame">
               {p.frameLayer
                 ? p.outerFrame
-                  ? 'The highlighted outer contour looks like a drawing frame. Which contour should be used? '
-                  : `The text only fits inside a closed shape on layer ${p.frameLayer} — large, or around the part's holes, so it is treated as a cut-out. `
+                  ? `${et(FRAME_OUTER_QUESTION)} `
+                  : `${et(FRAME_INNER_NOTE, { layer: p.frameLayer })} `
                 : readMarks(item, FRAME_OK_KEY)?.keepOuter
-                  ? '✓ The outer contour is used as the part boundary. '
-                  : `✓ The closed shape on layer ${readMarks(item, FRAME_OK_KEY)?.layer ?? '?'} is treated as a reference frame (this shape only). `}
+                  ? `${et(FRAME_OUTER_USED)} `
+                  : `${et(FRAME_SHAPE_USED, { layer: readMarks(item, FRAME_OK_KEY)?.layer ?? '?' })} `}
               {p.frameLayer ? (
                 <>
                   <button
@@ -1648,7 +1635,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
                       ...(p.outerFrame ? { [MANUAL_KEY]: undefined } : {}),
                     })}
                   >
-                    {p.outerFrame ? 'Only a frame — find part inside' : 'Only a frame — engrave inside'}
+                    {et(p.outerFrame ? FRAME_FIND_INSIDE : FRAME_ENGRAVE_INSIDE)}
                   </button>{' '}
                   {p.outerFrame && (
                     <button
@@ -1704,8 +1691,8 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
           )}
           {isDrawing && existing > 0 && (profile.replaceExisting || liveOwnIds().length === 0) && (
             <div className="bfs-dim" data-testid="eng-already">
-              {tr("✓ The drawing already has")} {existing} {tr("object(s) on layer")} {profile.layer} (shown in Before).{' '}
-              {profile.replaceExisting ? replacementNote : 'Apply adds another engraving (Replace old engraving is off).'}
+              {engraveAlreadyHasText(existing, profile.layer, lang)}{' '}
+              {profile.replaceExisting ? replacementNote : et(ADDS_ANOTHER)}
             </div>
           )}
           {lossy && (
@@ -1764,7 +1751,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
       return {
         engraved: r.plan.text,
         subLine: r.plan.subText,
-        fit: FIT_LABEL[r.plan.status],
+        fit: engraveFitLabel(r.plan.status, 'en'),
         heightMm: unsupportedUnits ? '' : Number((r.plan.height * unitToMm(r.units)).toFixed(2)),
         rotationDeg: unsupportedUnits ? '' : Number(r.plan.rotationDeg.toFixed(2)),
         centerX: unsupportedUnits ? '' : Number(r.plan.center.x.toFixed(3)),
@@ -1776,7 +1763,7 @@ export function EngraveDialog(props: EngraveDialogProps): React.ReactElement {
     reportMeta: () => ({ profile }),
     settingsPanel: <PresetRevision.Provider value={presetRevision}>{settingsPanel}</PresetRevision.Provider>,
     applyToDrawing: {
-      label: 'Apply to Drawing',
+      label: et(APPLY_TO_DRAWING),
       // With Replace off, a second Apply would add a duplicate engraving next to the one just made.
       canApply: (item) =>
         item.source.kind === 'custom' &&

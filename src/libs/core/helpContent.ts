@@ -7,6 +7,7 @@ import {
 } from './powerEditCatalog';
 import { localizeCommandMeta, type CommandMeta } from './commands';
 import {
+  getRibbonTabLabel,
   getVisibleRibbonTabs,
   isCommandVisibleInUi,
   isFeatureEnabled,
@@ -14,7 +15,7 @@ import {
 } from './featureRegistry';
 import { SCRIPTING_HELP_ARTICLES } from './helpScripting';
 import { HELP_COMMAND_VIDEO_SPECS, HELP_TASK_VIDEO_SPECS, HELP_WORKFLOW_VIDEO_SPECS } from './helpVideoCatalog';
-import { type AppLanguage, getLoadedHelpLocale, trUi } from './i18n';
+import { type AppLanguage, getLoadedHelpLocale, trFmt, trUi } from './i18n';
 
 export type HelpArticleCategory =
   | 'getting-started'
@@ -1583,12 +1584,31 @@ function coreTranslatedLines(
   return translated.filter((_, i) => !helpTextMentionsHiddenFeature(adaptHelpLine(source[i], false), false));
 }
 
+const HELP_TAB_LIST_TABS = ['home', 'insert', 'annotate', 'parametric', 'view', 'tools', 'poweredit', 'output'] as const;
+const LOCALIZED_TAB_LIST = /\((?:[^(),]+, ){4,}[^(),]+\)|（(?:[^（）、]+、){4,}[^（）、]+）/;
+
+/**
+ * The step that lists the Ribbon tabs names them as the app shows them in `lang` (getRibbonTabLabel), and only the
+ * visible ones without Preview, as adaptHelpLine does in English (Power Edit included when it is shown). A Help
+ * bundle's own list can lag behind the tab names.
+ */
+function localizeTabListStep(englishStep: string, step: string, lang: AppLanguage, showPreviewFeatures: boolean): string {
+  if (!englishStep.startsWith('Switch Ribbon tabs (')) return step;
+  const tabs = showPreviewFeatures ? HELP_TAB_LIST_TABS : getVisibleRibbonTabs(false);
+  const labels = tabs.map((t) => getRibbonTabLabel(t, lang));
+  return step.replace(LOCALIZED_TAB_LIST, (list) => (list.startsWith('（') ? `（${labels.join('、')}）` : `(${labels.join(', ')})`));
+}
+
 function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFeatures: boolean): HelpArticle {
   if (lang === 'en') return art;
   if (!showPreviewFeatures) {
     const source = HELP_ARTICLES.find((a) => a.id === art.id);
     const tr = getLoadedHelpLocale(lang)?.articles?.[art.id];
-    const steps = coreTranslatedLines(source?.steps, tr?.steps);
+    // The tab list step is localized first, while its English line still lines up with it.
+    const trSteps = source && tr?.steps?.length === source.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(source.steps[i], step, lang, false))
+      : tr?.steps;
+    const steps = coreTranslatedLines(source?.steps, trSteps);
     const tips = coreTranslatedLines(source?.tips, tr?.tips);
     if (source && tr && (steps || tips)) {
       const localized = localizeHelpArticle(art, lang, true);
@@ -1623,7 +1643,9 @@ function localizeHelpArticle(art: HelpArticle, lang: AppLanguage, showPreviewFea
     title,
     summary,
     keywords: mergedKeywords,
-    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length ? tr.steps : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
+    steps: derivedSteps ?? (tr.steps && tr.steps.length === art.steps.length
+      ? tr.steps.map((step, i) => localizeTabListStep(art.steps[i], step, lang, showPreviewFeatures))
+      : (tr.steps && showPreviewFeatures ? tr.steps : art.steps)),
     tips: tr.tips && art.tips && tr.tips.length === art.tips.length ? tr.tips : (tr.tips && showPreviewFeatures ? tr.tips : art.tips),
   };
 }
@@ -1646,17 +1668,27 @@ function localizeHelpVideo(vid: HelpVideoTutorial, lang: AppLanguage): HelpVideo
   const bundle = getLoadedHelpLocale(lang);
   const tr = bundle?.videos?.[vid.slug];
   const catLabel = bundle?.categoryLabels?.[vid.category] ?? tr?.categoryLabel ?? vid.categoryLabel;
-  if (!tr) {
-    return catLabel !== vid.categoryLabel ? { ...vid, categoryLabel: catLabel } : vid;
-  }
+  // Films without a Help bundle entry (the YouTube guides in helpVideoCatalog.ts) take their title and
+  // language note from the UI catalog. youtube.json keeps the English YouTube titles.
+  const title = tr?.title ?? catalogVideoTitle(vid.title, lang);
+  const langNote = tr?.langNote ?? (vid.langNote ? trUi(vid.langNote, lang, 'video') : vid.langNote);
   return {
     ...vid,
     categoryLabel: catLabel,
-    title: tr.title ?? vid.title,
-    summary: tr.summary ?? vid.summary,
-    langNote: tr.langNote ?? vid.langNote,
-    keywords: tr.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
+    title,
+    // Films without a Help bundle entry take their summary from the UI catalog too (`video::<summary>`).
+    summary: tr?.summary ?? trUi(vid.summary, lang, 'video'),
+    langNote,
+    keywords: tr?.keywords && tr.keywords.length > 0 ? [...tr.keywords, ...vid.keywords] : vid.keywords,
   };
+}
+
+const COMMAND_FILM_TITLE = /^How to Use ([A-Z0-9]+) \(([A-Z0-9]+)\)$/;
+
+/** A film title from the UI catalog (`video::<title>`), with one template for the "How to Use LINE (L)" guides. */
+function catalogVideoTitle(title: string, lang: AppLanguage): string {
+  const m = COMMAND_FILM_TITLE.exec(title);
+  return m ? trFmt('How to Use {command} ({alias})', { command: m[1], alias: m[2] }, lang, 'video') : trUi(title, lang, 'video');
 }
 
 export function getVisibleHelpShortcuts(showPreviewFeatures: boolean, lang: AppLanguage = 'en'): HelpShortcut[] {
