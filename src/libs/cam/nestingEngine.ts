@@ -5654,11 +5654,18 @@ export function nestParts2D(
   const addedEntities = [...frames, ...labels, ...placedEntities];
 
   let nextLayers = doc.layers;
+  // Sheet frames and labels go on DEFPOINTS (never printed). An opened file may not have that layer (gns-lag-blokke-01).
+  if ([...frames, ...labels].some((e) => e.layer === 'DEFPOINTS') && !doc.layers.some((l) => l.name.toUpperCase() === 'DEFPOINTS')) {
+    nextLayers = [
+      ...nextLayers,
+      { name: 'DEFPOINTS', color: '#64748b', linetype: 'CONTINUOUS', lineweight: 0.13, visible: true, frozen: false, locked: false, printable: false },
+    ];
+  }
   if (options.outputLayer && options.outputLayer.trim()) {
     const layerName = options.outputLayer.trim();
-    if (!doc.layers.some((l) => l.name.toLowerCase() === layerName.toLowerCase())) {
+    if (!nextLayers.some((l) => l.name.toLowerCase() === layerName.toLowerCase())) {
       nextLayers = [
-        ...doc.layers,
+        ...nextLayers,
         {
           name: layerName,
           color: '#38bdf8',

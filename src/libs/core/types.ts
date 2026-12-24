@@ -985,6 +985,11 @@ export interface BlockDefinition {
   entities: CadEntity[];
   description?: string;
   attDefs?: BlockAttributeDef[];
+  /**
+   * An external reference read from DXF (BLOCK group 70 bit 4, path in group 1, bit 8 = overlay). Kept so a save
+   * writes the reference back instead of an empty ordinary block (gns-lag-blokke-01).
+   */
+  xref?: { path: string; overlay?: boolean };
   dynamicParams?: DynamicBlockParam[];
   /** Auto-generated background wipeout mask behind block (FR-026) */
   autoWipeout?: boolean;
@@ -1453,12 +1458,13 @@ export function createDefaultLayers(): Layer[] {
   ];
 }
 
-/** The layers a new Desk2D drawing has besides 0 and DEFPOINTS. Tools that need one create it when it is missing. */
-const STARTER_LAYERS = new Set(['DIMENSIONS', 'CENTER', 'HIDDEN', 'HATCH', 'TEXT']);
+/** The layers a new Desk2D drawing has besides 0. Tools that need one create it when it is missing. */
+const STARTER_LAYERS = new Set(['DIMENSIONS', 'CENTER', 'HIDDEN', 'HATCH', 'TEXT', 'DEFPOINTS']);
 
 /**
  * An opened DXF or DWG is read into a blank drawing. Leave out the starter layers the file did not have and nothing
- * uses, so the drawing keeps the layers it came with. Layer 0 and DEFPOINTS stay. `sourceLayers` are upper case.
+ * uses, so the drawing keeps the layers it came with (also DEFPOINTS, gns-lag-blokke-01). Layer 0 stays.
+ * `sourceLayers` are upper case.
  */
 export function withoutUnusedStarterLayers(doc: CadDocument, sourceLayers: ReadonlySet<string>): Layer[] {
   const candidates = doc.layers.filter((l) => STARTER_LAYERS.has(l.name) && !sourceLayers.has(l.name.toUpperCase()));

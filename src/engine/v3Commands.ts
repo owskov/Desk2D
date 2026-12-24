@@ -83,6 +83,7 @@ import {
   getLayerMap,
   isEntityLocked,
   isEntityVisible,
+  FREEZE_CURRENT_REFUSED,
   layerDeleteForce,
   layerFreezeByEntity,
   layerMakeCurrent,
@@ -2182,6 +2183,9 @@ export function tryStartV3Command(
       // The layer as the table spells it: a file may name it "Walls" for the layer WALLS (laymrg-retning-01).
       const layer = getLayer(doc, ent.layer).name;
       if (cmd === 'LAYFRZ') {
+        if (ent.layer.toLowerCase() === doc.currentLayer.toLowerCase()) {
+          return { nextState: null, logs: [historyLine(FREEZE_CURRENT_REFUSED, { cmd, layer: doc.currentLayer })] };
+        }
         return {
           nextState: null,
           docPatch: (d) => layerFreezeByEntity(d, layer),

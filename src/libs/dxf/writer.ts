@@ -2296,11 +2296,14 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(8, '0');
     userBlocksBuilder.pair(100, 'AcDbBlockBegin');
     userBlocksBuilder.pair(2, encBlkName);
-    userBlocksBuilder.pair(70, blk.name.startsWith('*') ? 1 : 0);
+    // An external reference read from a DXF keeps its flag and path (gns-lag-blokke-01).
+    const xref = !blk.name.startsWith('*') && blk.xref?.path ? blk.xref : undefined;
+    userBlocksBuilder.pair(70, blk.name.startsWith('*') ? 1 : xref ? 4 | (xref.overlay ? 8 : 0) : 0);
     userBlocksBuilder.pair(10, blk.basePoint.x);
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
+    if (xref) userBlocksBuilder.pair(1, xref.path);
     // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
     emitDesk2dBlockData(userBlocksBuilder, blk);
     for (const child of blk.entities) {

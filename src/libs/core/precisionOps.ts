@@ -36,6 +36,7 @@ import {
 import type { SnapResult } from './snap';
 import { MIN_CAMERA_ZOOM } from './types';
 import type { CadDocument, CadEntity, Layer, LineEntity } from './types';
+import { historyLine } from './historyMessage';
 
 export type ExtendedSnapKind = 'extension' | 'parallel' | 'insertion';
 export type ExtendedSnapResult = Omit<SnapResult, 'kind'> & { kind: ExtendedSnapKind };
@@ -465,6 +466,33 @@ export function restoreLayerState(doc: CadDocument, stateIdOrName: string): CadD
     };
   });
   return { ...doc, layers };
+}
+
+/** History line when someone tries to freeze the current layer (gns-lag-blokke-01). Values: cmd, layer. */
+export const FREEZE_CURRENT_REFUSED =
+  '{cmd}: The current layer "{layer}" cannot be frozen: new objects on it would not be shown. Make another layer current first.';
+
+/** History line when new objects land on a current layer that is off or frozen (gns-lag-blokke-01). Value: layer. */
+export const DRAWN_ON_HIDDEN_LAYER =
+  'The current layer "{layer}" is turned off or frozen: new objects on it are drawn but not shown. Turn it on or thaw it in the Layers panel.';
+
+/**
+ * The line to show when an edit adds model objects to a current layer that is off or frozen, once per `scope`
+ * (the drawing tab) and layer until the layer is shown again. `warned` keeps that state between edits.
+ */
+export function hiddenCurrentLayerNote(prev: CadDocument, next: CadDocument, scope: string, warned: Set<string>): string | null {
+  const name = next.currentLayer.toLowerCase();
+  const key = scope + '\u0000' + name;
+  const layer = next.layers.find((l) => l.name.toLowerCase() === name);
+  if (!layer || (layer.visible !== false && !layer.frozen)) {
+    warned.delete(key);
+    return null;
+  }
+  if (warned.has(key) || next.entities === prev.entities || next.activeSpace !== 'model') return null;
+  const before = new Set(prev.entities.map((e) => e.id));
+  if (!next.entities.some((e) => !before.has(e.id) && (e.layer || '0').toLowerCase() === name)) return null;
+  warned.add(key);
+  return historyLine(DRAWN_ON_HIDDEN_LAYER, { layer: layer.name });
 }
 
 export function layerFreezeByEntity(doc: CadDocument, layerName: string): CadDocument {
