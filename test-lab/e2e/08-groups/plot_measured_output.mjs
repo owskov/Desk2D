@@ -7,6 +7,7 @@ import fs from 'node:fs';
 // sheet has the chosen paper size; Cyrillic and Chinese text keep their characters; importing the PDF again gives
 // the same 100 mm and the same text. Loose line ends in a wiring diagram are not a reason to check the drawing
 // before a PDF (K3, finde-ux-20261224-1626); on a laser sheet they are, and the check shows where they are.
+// The Pre-Export Check and Clean & prepare prepare for cutting, so they list them even on layer 0 (gns-pdf-plot-02).
 
 const PT_PER_MM = 72 / 25.4;
 const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
@@ -196,7 +197,7 @@ export default {
         return `Chip: ${chip.trim()}`;
       });
 
-      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are listed, said to matter only for laser and hatching, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
+      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are an item to check, said to matter only for laser and hatching, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
         await ctx.submitCli(page, 'PREEXPORTAUDIT');
         await waitRaf(page);
         const item = page.getByTestId('preflight-openEnds');
@@ -204,7 +205,7 @@ export default {
         const words = await item.innerText();
         assert.match(words, /laser/i, `The explanation does not say it is about laser cutting: ${words}`);
         assert.match(words, /hatch/i, `The explanation does not say it is about hatching: ${words}`);
-        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), false, 'Loose line ends in a wiring diagram are still counted as an issue');
+        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'The Pre-Export Check no longer asks to check loose line ends');
         await item.getByRole('button', { name: /Select & zoom/ }).click();
         await waitRaf(page);
         const sel = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds;
@@ -228,9 +229,30 @@ export default {
         assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'On a laser plate loose line ends are not flagged');
         await page.keyboard.press('Escape');
         await waitRaf(page);
+        return `Chip item: ${label}`;
+      });
+
+      // Many laser drawings have no cut layer: the whole plate is on layer 0.
+      await openDrawing('Plate on layer 0', {
+        entities: [{ ...base, id: 'open', type: 'polyline', layer: '0', closed: false, vertices: [{ x: 0, y: 0 }, { x: 80, y: 0 }, { x: 80, y: 50 }, { x: 0, y: 50 }, { x: 0, y: 2 }] }],
+      });
+      await recordStep('Laser plate on layer 0: the Pre-Export Check flags the open contour, offers no direct DXF export, and Clean & prepare lists it under Still to review', 'Command PREEXPORTAUDIT › Clean & prepare…', 'Dialog', async () => {
+        await ctx.submitCli(page, 'PREEXPORTAUDIT');
+        await waitRaf(page);
+        const item = page.getByTestId('preflight-openEnds');
+        await item.waitFor({ state: 'visible', timeout: 4000 });
+        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'The open contour of a plate on layer 0 is not flagged before DXF export');
+        const panel = page.locator('.export-cleanup');
+        assert.equal(await panel.getByRole('button', { name: 'Export DXF' }).count(), 0, 'The check offers DXF export with an open contour');
+        await panel.getByRole('button', { name: /Clean & prepare/ }).click();
+        await waitRaf(page);
+        const words = (await panel.innerText()).replace(/\s+/g, ' ');
+        assert.match(words, /Still to review: [^.]*Loose line ends \(2\)/, `Clean & prepare does not list the open ends: ${words}`);
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
         assert.deepEqual(guards.telemetry.pageErrors, []);
         assert.deepEqual(guards.telemetry.consoleErrors, []);
-        return `Chip item: ${label}`;
+        return words.slice(words.indexOf('Still to review'), words.indexOf('Still to review') + 80);
       });
     } finally {
       await page.close().catch(() => {});

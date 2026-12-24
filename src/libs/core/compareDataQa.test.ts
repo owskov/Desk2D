@@ -28,6 +28,7 @@ import {
   pickDefaultCompareTarget,
   resolveDynamicInsertEntities,
   runPreExportCheck,
+  isPlotPrecheckIssue,
   isPreExportIssue,
 } from '@core/index';
 import { compareResultToCsv, deserializeProject, filterCompareResult, serializeProject } from '@export/index';
@@ -2315,7 +2316,7 @@ describe('Post round 10 fixes', () => {
   });
 });
 
-describe('Loose line ends only ask for a check in laser work (K3, finde-ux-20261224-1626)', () => {
+describe('Loose line ends: the PDF dialog asks only in laser work, the Pre-Export Check always lists them (K3, gns-pdf-plot-02)', () => {
   const wiring = () => {
     const d = createBlankDocument('Wiring', 'mm');
     d.entities = [line(d, 'w1', 0, 0, 120, 0), line(d, 'w2', 0, 20, 120, 20), line(d, 'drop', 60, 0, 60, 40)];
@@ -2323,24 +2324,34 @@ describe('Loose line ends only ask for a check in laser work (K3, finde-ux-20261
   };
   const ends = (d: CadDocument) => getPreExportCheck(d).find((c) => c.key === 'openEnds')!;
 
-  it('a wiring diagram lists its open ends with places, but they are not an item to check before export', () => {
-    const c = ends(wiring());
+  it('a wiring diagram: the PDF dialog does not ask about its open ends; the check lists them with places', () => {
+    const d = wiring();
+    const c = ends(d);
     expect(c.count).toBeGreaterThan(0);
     expect(c.points.length).toBe(c.count);
-    expect(c.informational).toBe(true);
-    expect(isPreExportIssue(c)).toBe(false);
+    expect(isPlotPrecheckIssue(c, d)).toBe(false);
+    expect(isPreExportIssue(c)).toBe(true);
     expect(c.explanation).toMatch(/laser\/CNC cutting and for hatching/);
     expect(c.explanation).toMatch(/Select & zoom shows where the ends are/);
   });
 
-  it('on a cut layer or after nesting they are an item to check', () => {
+  it('on a cut layer or after nesting the PDF dialog asks too', () => {
     const cut = wiring();
     cut.layers = [...cut.layers, { ...cut.layers[0], name: 'LASER_CUT' }];
     cut.entities = cut.entities.map((e) => ({ ...e, layer: 'LASER_CUT' }));
-    expect(isPreExportIssue(ends(cut))).toBe(true);
+    expect(isPlotPrecheckIssue(ends(cut), cut)).toBe(true);
     const nested = wiring();
     nested.entities = nested.entities.map((e) => ({ ...e, nestCopy: { role: 'part', run: 'r1' } }) as CadEntity);
-    expect(isPreExportIssue(ends(nested))).toBe(true);
+    expect(isPlotPrecheckIssue(ends(nested), nested)).toBe(true);
+  });
+
+  it('a laser plate drawn on layer 0 keeps its open ends as an item to check before DXF export', () => {
+    const plate = createBlankDocument('Plate', 'mm');
+    plate.entities = [line(plate, 'a', 0, 0, 200, 0), line(plate, 'b', 200, 0, 200, 100), line(plate, 'c', 200, 100, 0, 100), line(plate, 'd', 0, 100, 0, 0.5)];
+    const c = ends(plate);
+    expect(c.count).toBe(2);
+    expect(c.informational).toBeFalsy();
+    expect(isPreExportIssue(c)).toBe(true);
   });
 
   it('the explanation is in the UI language', () => {

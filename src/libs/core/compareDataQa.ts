@@ -208,6 +208,15 @@ export function isPreExportIssue(category: PreflightCategory): boolean {
   return category.count > 0 && !category.informational;
 }
 
+/**
+ * What the PDF dialog asks to check. Loose line ends are normal in wiring and piping diagrams and plans
+ * (K3, finde-ux-20261224-1626), so printing asks about them only in visible laser work. The Pre-Export Check,
+ * DXF export and Clean & prepare always list them: they prepare the drawing for cutting.
+ */
+export function isPlotPrecheckIssue(category: PreflightCategory, doc: CadDocument): boolean {
+  return isPreExportIssue(category) && (category.key !== 'openEnds' || openEndsMatter(doc));
+}
+
 function hasNonZeroZ(obj: unknown, depth = 0): boolean {
   if (!obj || typeof obj !== 'object' || depth > 6) return false;
   if (Array.isArray(obj)) return obj.some((v) => hasNonZeroZ(v, depth + 1));
@@ -301,8 +310,8 @@ function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], to
 }
 
 /**
- * Loose line ends are a reason to check the drawing only for laser/CNC work: a drawing with nested parts, or with
- * objects on a cut layer (CUT, KONTUR, LASER…). Everywhere else the check lists them without asking.
+ * Laser/CNC work that is plain to see: a drawing with nested parts, or with objects on a cut layer (CUT, KONTUR,
+ * LASER…). Many laser drawings are on layer 0 with no such sign, so only the PDF dialog uses this (K3).
  */
 export function openEndsMatter(doc: CadDocument): boolean {
   const cutLayers = new Set(doc.layers.filter((l) => hasCutWord(l.name)).map((l) => l.name.toLowerCase()));
@@ -397,8 +406,6 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
     },
     {
       key: 'openEnds',
-      // K3 (finde-ux-20261224-1626): open ends are normal in wiring and piping diagrams and plans. Only laser work asks.
-      informational: !openEndsMatter(doc),
       title: trUi('Loose line ends', lang),
       explanation: trUi('Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.', lang),
       count: leakPts.length,

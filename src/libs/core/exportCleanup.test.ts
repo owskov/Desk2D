@@ -25,8 +25,7 @@ describe('Clean & prepare', () => {
     expect(doc).toEqual(before);
     expect(plan.after).toBe(2);
     expect(plan.counts).toMatchObject({duplicates:1,overlaps:1,joined:0});
-    // Open ends outside laser work are listed in the check, not left to review (K3).
-    expect(plan.remaining.some(c=>c.key==='openEnds')).toBe(false);
+    expect(plan.remaining.some(c=>c.key==='openEnds')).toBe(true);
     expect(planExportCleanup(plan.doc).changed).toBe(false);
     expect(planExportCleanup(doc,true).after).toBe(1);
   });

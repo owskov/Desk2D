@@ -120,7 +120,7 @@ export function planExportCleanup(source: CadDocument, join = false) {
       doc = {...doc, entities:doc.entities.filter(e => !removed.has(e.id) || additions.has(e.id)).map(e=>additions.get(e.id) ?? e)};
     }
   }
-  const remaining = getPreExportCheck(doc).filter(c => c.count > 0 && c.key !== 'hidden' && !c.informational)
+  const remaining = getPreExportCheck(doc).filter(c => c.count > 0 && c.key !== 'hidden')
     .map(c => ({key:c.key, title:c.title, count:c.count}));
   const after = new Map(doc.entities.map(e => [e.id,e]));
   const affected = source.entities.filter(e => after.get(e.id) !== e).map(e => e.id);

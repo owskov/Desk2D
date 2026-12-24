@@ -22,7 +22,7 @@ import {
   Layer,
   LinetypeName,
 } from '@core/index';
-import { PDF_SYMBOL_MAP } from './pdfUnicodeAndImages';
+import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP } from './pdfUnicodeAndImages';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -943,6 +943,18 @@ function symbolCodeToUnicode(): Map<number, string> {
     for (const [char, { code }] of Object.entries(PDF_SYMBOL_MAP)) if (!symbolCodes.has(code)) symbolCodes.set(code, char);
   }
   return symbolCodes;
+}
+
+/** The letters Desk2D's PDF writer shows for a text whose accents or strokes it draws as lines (έ → ε, Ł → L). */
+function writerBaseLetters(text: string): string {
+  let out = '';
+  for (const ch of text) out += decomposeAccentedGreek(ch)?.base ?? decomposeLatinDiacritic(ch, (c) => helveticaAdvanceEm(c))?.base ?? ch;
+  return out;
+}
+
+/** A soft hyphen in /ActualText marks a word broken at the line end: keep it as a visible hyphen there, drop it elsewhere. */
+function visibleSoftHyphens(text: string): string {
+  return text.replace(/\u00AD(?=\s|$)/g, '-').replace(/\u00AD/g, '');
 }
 
 // ---------- TEXT & LAYER UTILITIES ----------
@@ -2824,11 +2836,21 @@ class ContentInterpreter {
     const stack: GraphicsState[] = [];
     const mcStack: Array<string | null> = [];
     // Marked content with /ActualText (one entry per BMC/BDC). Desk2D's PDF writes scripts without a PDF font
-    // (Cyrillic, Arabic, Hebrew, Indic, Thai) as invisible text in such a span and draws the letters as strokes.
-    const spanStack: Array<{ text: string; emitted: boolean } | null> = [];
+    // (Cyrillic, Arabic, Hebrew, Indic, Thai) as invisible text in such a span and draws the letters as strokes,
+    // and accented Greek as a visible base letter with the accent drawn as a stroke. Only those strokes are letters.
+    // Paths painted before the span's text is known wait in `held`; every other path in a span is real geometry.
+    type HeldPaint = { paths: VectorSubPath[]; gs: GraphicsState; stroke: boolean; fill: boolean; close: boolean; layer: string | null; fillRule: 'nonzero' | 'evenodd' };
+    type ActualSpan = { text: string; emitted: boolean; strokes: 'unknown' | 'letters' | 'geometry'; held: HeldPaint[] };
+    const spanStack: Array<ActualSpan | null> = [];
     const actualSpan = () => {
       for (let i = spanStack.length - 1; i >= 0; i--) if (spanStack[i]) return spanStack[i];
       return null;
+    };
+    const settleSpan = (span: ActualSpan, strokes: 'letters' | 'geometry') => {
+      if (span.strokes !== 'unknown') return;
+      span.strokes = strokes;
+      if (strokes === 'geometry') for (const h of span.held) this.paint(h.paths, h.gs, h.stroke, h.fill, h.close, h.layer, h.fillRule);
+      span.held = [];
     };
     const lexer = new PdfLexer(content);
     let operands: PdfValue[] = [];
@@ -2889,7 +2911,9 @@ class ContentInterpreter {
     };
     const endPath = (stroke: boolean, fill: boolean, close = false, fillRule: 'nonzero' | 'evenodd' = 'nonzero') => {
       // The drawn letters and accents of a span whose text was imported from its /ActualText are not geometry.
-      if (actualSpan()?.emitted && pendingClip === null) {
+      const span = pendingClip === null ? actualSpan() : null;
+      if (span && span.strokes !== 'geometry') {
+        if (span.strokes === 'unknown' && (stroke || fill)) span.held.push({ paths, gs: { ...gs }, stroke, fill, close, layer: activeLayer(), fillRule });
         paths = [];
         current = null;
         return;
@@ -2972,12 +2996,19 @@ class ContentInterpreter {
 
       let fromSpan = false;
       if (span) {
-        // The span's /ActualText is the text, once, at the first run inside it.
-        if (span.emitted) return;
-        span.emitted = true;
-        this.file.chargeTextChars(span.text.length);
-        text = span.text;
-        fromSpan = true;
+        const shown = text.replace(/[\x00-\x1f\uFFFD]/g, '').trim();
+        // Invisible text (Desk2D's scripts drawn as strokes) and a visible base letter whose accent Desk2D drew
+        // (έ shown as ε) take the span's /ActualText, once. So does a visible run the font cannot decode.
+        // Any other visible text keeps its own decoding, and the span's paths stay geometry.
+        const letters = gs.renderMode === 3 || (shown !== '' && text !== span.text && writerBaseLetters(span.text) === text);
+        settleSpan(span, letters ? 'letters' : 'geometry');
+        if (letters || shown === '') {
+          if (span.emitted) return;
+          span.emitted = true;
+          this.file.chargeTextChars(span.text.length);
+          text = span.text;
+          fromSpan = gs.renderMode === 3;
+        }
       }
       const clean = text.replace(/[\x00-\x1f]/g, ' ').trimEnd();
       if (clean.trim() && this.rawTexts.length < 4096) {
@@ -3087,12 +3118,15 @@ class ContentInterpreter {
           mcStack.push(pushedLayer);
           const propDict = prop instanceof PdfName ? this.file.dictOf(this.file.dictOf(resources?.get('Properties'))?.get(prop.name)) : this.file.dictOf(prop);
           const actual = propDict?.get('ActualText');
-          spanStack.push(actual instanceof PdfString ? { text: decodePdfTextString(actual.value), emitted: false } : null);
+          spanStack.push(actual instanceof PdfString ? { text: visibleSoftHyphens(decodePdfTextString(actual.value)), emitted: false, strokes: 'unknown', held: [] } : null);
           break;
         }
         case 'EMC':
           if (mcStack.length > 0) mcStack.pop();
-          if (spanStack.length > 0) spanStack.pop();
+          if (spanStack.length > 0) {
+            const ended = spanStack.pop();
+            if (ended) settleSpan(ended, 'geometry');
+          }
           break;
 
         // Clipping path operators — applied at path termination (`n`, `S`, `f`, etc.); never emit cut lines on `n`
@@ -3278,6 +3312,8 @@ class ContentInterpreter {
       }
       operands = [];
     }
+    // A span left open at the end of the stream: its held paths are geometry.
+    for (const span of spanStack) if (span) settleSpan(span, 'geometry');
   }
 }
 
