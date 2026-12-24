@@ -318,6 +318,11 @@ export const FindReplacePanel: React.FC<FindReplacePanelProps> = ({
           </p>
         )}
 
+        {activeMatch?.locked && (
+          <p className="prop-hint" data-testid="find-locked-match">
+            {tr("This match is on a locked layer. Unlock the layer to replace it.")}
+          </p>
+        )}
         <div className="tool-dock-nav-bar" data-testid="find-match-nav">
           <span className="tool-dock-nav-count" data-testid="find-match-count">
             {matches.length === 0

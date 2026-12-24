@@ -137,6 +137,7 @@ export default {
         const lockedIdx = texts.findIndex((r) => r.includes('LOCKED'));
         await rows.nth(lockedIdx).click();
         assert(await page.getByTestId('find-replace-one').isDisabled(), 'Replace must be off for a match on a locked layer');
+        assert(await page.getByTestId('find-locked-match').isVisible(), 'The reason must be on screen, not only in a tooltip');
         const sheetIdx = texts.findIndex((r) => r.includes('Sheet A') && !r.includes('LOCKED'));
         await rows.nth(sheetIdx).click();
         await page.waitForFunction((id) => window.__DESK2D_TEST__.getStateSummary().activeSpace === id, LAYOUT_ID, { timeout: 4000 }).catch(() => undefined);
@@ -197,7 +198,10 @@ export default {
         assert(label.endsWith('(0)'), `Replace All must count only real changes, got "${label}"`);
         const undoAfter = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).undoDepth;
         assert(undoAfter === undoBefore, 'No Undo step for nothing');
-        await closePanel();
+        // One Esc in a Find field closes the panel, as its close button says (User Test R1).
+        await page.getByTestId('find-query-input').press('Escape');
+        await page.getByTestId('find-query-input').waitFor({ state: 'detached', timeout: 2000 }).catch(() => undefined);
+        assert(await page.getByTestId('find-query-input').count() === 0, 'One Esc in the Find field must close the panel');
         return `kept ${JSON.stringify(kept)} · ${label}`;
       });
 

@@ -764,8 +764,7 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
       await page.keyboard.press('Control+f');
       await page.waitForSelector('[data-tool-panel="find"]', { timeout: 3000 });
       assert(/Find/i.test(await page.locator('[data-tool-panel="find"]').innerText()), 'Ctrl+F on canvas did not open Find & Replace panel');
-      await page.keyboard.press('Escape'); // 1st Esc moves focus from search input to panel
-      await page.keyboard.press('Escape'); // 2nd Esc closes panel
+      await page.keyboard.press('Escape'); // One Esc in the search field closes Find (it keeps what was typed)
       await page.waitForFunction(() => !document.querySelector('[data-tool-panel="find"]'), null, { timeout: 3000 });
 
       await page.mouse.click(canvasBox.x + 30, canvasBox.y + 30);

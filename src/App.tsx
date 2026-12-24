@@ -9851,10 +9851,12 @@ export const App: React.FC = () => {
       const inArrayToolDock = Boolean(target?.closest('[data-tool-panel="array"]'));
       // QuickCalc keeps its entries while closed, so one Esc in any of its fields closes it, as its ✕ promises.
       const inQuickCalcDock = Boolean(target?.closest('[data-tool-panel="calc"]'));
+      // Find & Replace keeps what was typed for the session too, so one Esc closes it as well.
+      const inFindDock = Boolean(target?.closest('[data-tool-panel="find"]'));
       const inDockedPanelWithText = Boolean(
         target?.closest('.modal-docked') && isTextInput && (target as HTMLElement).dataset.d2dTyped === '1',
       );
-      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock) || inDockedPanelWithText) && e.key === 'Escape') {
+      if ((inAiDock || (inSideDock && isTextInput && !inCli && !inArrayToolDock && !inQuickCalcDock && !inFindDock) || inDockedPanelWithText) && e.key === 'Escape') {
         if (target instanceof HTMLElement && (isTextInput || isSelectInput)) {
           e.preventDefault();
           const toolDockHost = target.closest<HTMLElement>('.tool-dock');
@@ -9941,7 +9943,7 @@ export const App: React.FC = () => {
           cliInputRef.current?.focus({ preventScroll: true });
           return;
         }
-        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock)) {
+        if (!activeCommand && target?.closest('.tool-dock') && ((!isTextInput && !isSelectInput) || inArrayToolDock || inFindDock)) {
           e.preventDefault();
           closeToolPanel();
           return;
