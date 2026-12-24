@@ -2258,9 +2258,9 @@
     },
     "engrave": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
-      "title": "Graver des pièces DXF en lot : raccourcir les noms, texte de lot et plein écran",
-      "summary": "Raccourcissez les longs noms de fichiers d'atelier en codes de pièces nets, ajoutez un texte de lot commun, cliquez pour placer la gravure à l'intérieur ou à l'extérieur des pièces et vérifiez en zoom plein écran avec ENGRAVETEXT.",
-      "langNote": "Audio + sous-titres en 9 langues",
+      "title": "Graver en lot les références depuis le nom de fichier sur des pièces DXF",
+      "summary": "Supprimez les préfixes de commande et d'année des noms de fichiers DXF avec des règles de coupe, vérifiez le texte monotrait ajusté automatiquement avec le curseur avant/après en plein écran, ajustez la hauteur par pièce et exportez chaque DXF avec un calque ENGRAVE via ENGRAVETEXT.",
+      "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "graver",
         "gravure",
@@ -2379,8 +2379,8 @@
     "ailaser": {
       "categoryLabel": "Fichiers, présentations et tracé PDF",
       "title": "Corriger des fichiers Illustrator (.ai) pour la découpe laser en 1 clic",
-      "summary": "Importez des fichiers Adobe Illustrator (.ai) avec AIIMPORT et préparez des sorties CUT, SCORE et ENGRAVE prêtes pour le laser dans AILASER avec réparation d'écarts, ponts de pochoir, lissage en arcs et aperçu zoom 5 000 %.",
-      "langNote": "Audio + sous-titres en 9 langues",
+      "summary": "Importez des fichiers Adobe Illustrator (.ai) avec AIIMPORT et préparez des sorties CUT, SCORE et ENGRAVE prêtes pour le laser dans AILASER : fermez les micro-écarts, corrigez les chevauchements, ajoutez des ponts de pochoir de 2 mm et comparez avant/après en plein écran.",
+      "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2467,7 +2467,7 @@
       "categoryLabel": "Fichiers, présentations et tracé PDF",
       "title": "Nettoyer des fichiers DXF pour la découpe laser (en lot)",
       "summary": "Supprimez les cartouches, cotes, lignes de pliage et calques hors découpe sur tout un lot de dessins DXF/DWG avec contrôle avant/après grâce à LASERCLEAN.",
-      "langNote": "Audio + sous-titres en 9 langues",
+      "langNote": "Audio en 4 langues + sous-titres en 19",
       "keywords": [
         "laser",
         "laserclean",

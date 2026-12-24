@@ -2126,9 +2126,9 @@
     },
     "engrave": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
-      "title": "DXF parçalarına toplu gravür: adları kısaltma, toplu metin ve tam ekran",
-      "summary": "Uzun atölye dosya adlarını temiz parça kodlarına kısaltın, ortak toplu metin ekleyin, tıklayarak gravürü parçaların içine veya dışına yerleştirin ve ENGRAVETEXT ile tam ekran yakınlaştırmada inceleyin.",
-      "langNote": "9 dilde ses + altyazı",
+      "title": "DXF parçalarına dosya adından parça numarasını toplu kazıyın",
+      "summary": "Kırpma kurallarıyla DXF dosya adlarından iş ve yıl öneklerini kaldırın, otomatik sığdırılan tek çizgili metni tam ekran önce/sonra kaydırıcısıyla kontrol edin, yüksekliği parça başına ayarlayın ve ENGRAVETEXT ile her DXF'i ENGRAVE katmanıyla dışa aktarın.",
+      "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "gravür",
         "engravetext",
@@ -2242,8 +2242,8 @@
     "ailaser": {
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
       "title": "Illustrator (.ai) dosyalarını lazer kesim için 1 tıkla düzeltin",
-      "summary": "Adobe Illustrator (.ai) dosyalarını AIIMPORT ile içe aktarın ve AILASER'da boşluk onarımı, şablon köprüleri, yay uydurma ve %5.000 yakınlaştırma önizlemesiyle lazere hazır CUT, SCORE ve ENGRAVE çıktısı hazırlayın.",
-      "langNote": "9 dilde ses + altyazı",
+      "summary": "Adobe Illustrator (.ai) dosyalarını AIIMPORT ile içe aktarın ve AILASER'da lazere hazır CUT, SCORE ve ENGRAVE çıktısı hazırlayın: mikro boşlukları kapatın, çakışmaları düzeltin, 2 mm şablon köprüleri ekleyin ve önce/sonra görünümünü tam ekranda karşılaştırın.",
+      "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "ai",
         "illustrator",
@@ -2326,7 +2326,7 @@
       "categoryLabel": "Dosyalar, sayfa düzenleri ve PDF yazdırma",
       "title": "DXF dosyalarını lazer kesim için temizleyin (toplu)",
       "summary": "LASERCLEAN ile bütün bir DXF/DWG çizim grubunda antetleri, ölçüleri, büküm çizgilerini ve kesim dışı katmanları önce/sonra incelemesiyle kaldırın.",
-      "langNote": "9 dilde ses + altyazı",
+      "langNote": "4 dilde ses + 19 dilde altyazı",
       "keywords": [
         "lazer",
         "laserclean",

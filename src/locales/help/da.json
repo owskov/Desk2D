@@ -2200,9 +2200,9 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouts & PDF-plot",
-      "title": "Batch-gravér DXF-emner: trim navne, batchtekst & fuldskærm",
-      "summary": "Trim lange produktionsfilnavne til rene emnekoder, tilføj fælles batchtekst, klik for at placere gravering inde i eller uden for emner, og gennemgå i fuldskærmszoom med ENGRAVETEXT.",
-      "langNote": "Lyd + undertekster på 9 sprog",
+      "title": "Batch-gravér varenumre ud fra filnavnet på DXF-emner",
+      "summary": "Fjern job- og årspræfikser fra DXF-filnavne med trim-regler, tjek den automatisk tilpassede enkeltstregstekst med før/efter-skyderen i fuldskærm, ret højden pr. emne, og eksportér alle DXF-filer med et ENGRAVE-lag med ENGRAVETEXT.",
+      "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [
         "gravér",
         "engrave",
@@ -2322,8 +2322,8 @@
     "ailaser": {
       "categoryLabel": "Filer, layouts & PDF-plot",
       "title": "Gør Illustrator (.ai)-filer laserklare med 1 klik",
-      "summary": "Importér Adobe Illustrator (.ai)-filer med AIIMPORT og klargør laserklar CUT-, SCORE- og ENGRAVE-output i AILASER med gabreparation, stencilbroer, buetilpasning og 5.000 % zoom-forhåndsvisning.",
-      "langNote": "Lyd + undertekster på 9 sprog",
+      "summary": "Importér Adobe Illustrator (.ai)-filer med AIIMPORT og klargør laserklar CUT-, SCORE- og ENGRAVE-output i AILASER: luk mikrogab, ret overlap, tilføj 2 mm stencilbroer, og sammenlign før/efter i fuldskærm.",
+      "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2407,9 +2407,9 @@
     },
     "laserclean": {
       "categoryLabel": "Filer, layouts & PDF-plot",
-      "title": "Rens DXF-filer til laserskæring (batch)",
+      "title": "Batchrens kunders DXF-filer til laserskæring",
       "summary": "Fjern tegnehoveder, målsætninger, bukkelinjer og ikke-skærende lag i en hel batch af DXF/DWG-tegninger med før/efter-gennemgang ved hjælp af LASERCLEAN.",
-      "langNote": "Lyd + undertekster på 9 sprog",
+      "langNote": "Lyd på 4 sprog + undertekster på 19",
       "keywords": [
         "laser",
         "laserclean",

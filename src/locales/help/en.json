@@ -2129,9 +2129,9 @@
     },
     "engrave": {
       "categoryLabel": "Files, Layouts & PDF Plot",
-      "title": "Batch-Engrave DXF Parts: Trim Names, Batch Text & Fullscreen",
-      "summary": "Trim long shop-floor filenames into clean part codes, add shared batch text, click to place engraving inside or outside parts, and review in fullscreen zoom with ENGRAVETEXT.",
-      "langNote": "Audio + subtitles in 9 languages",
+      "title": "Batch-Engrave Part Names from Filenames on DXF Parts",
+      "summary": "Strip job and year prefixes from DXF filenames with trim rules, check the auto-fitted single-line text in the fullscreen before/after slider, adjust the height per part, and export every DXF with an ENGRAVE layer using ENGRAVETEXT.",
+      "langNote": "Audio in 4 languages + subtitles in 19",
       "keywords": [
         "engrave",
         "engravetext",
@@ -2245,8 +2245,8 @@
     "ailaser": {
       "categoryLabel": "Files, Layouts & PDF Plot",
       "title": "Fix Illustrator (.ai) Files for Laser Cutting in 1 Click",
-      "summary": "Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER with gap repair, stencil bridges, arc fitting, and 5,000% zoom preview.",
-      "langNote": "Audio + subtitles in 9 languages",
+      "summary": "Import Adobe Illustrator (.ai) files with AIIMPORT and prepare laser-ready CUT, SCORE and ENGRAVE output in AILASER: close micro-gaps, fix overlaps, add 2 mm stencil bridges and compare before/after in fullscreen.",
+      "langNote": "Audio in 4 languages + subtitles in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2327,9 +2327,9 @@
     },
     "laserclean": {
       "categoryLabel": "Files, Layouts & PDF Plot",
-      "title": "Clean DXF Files for Laser Cutting (Batch)",
+      "title": "Batch-Clean Customer DXF Files for Laser Cutting",
       "summary": "Strip title blocks, dimensions, bend lines, and non-cut layers across a whole batch of DXF/DWG drawings with before/after review using LASERCLEAN.",
-      "langNote": "Audio + subtitles in 9 languages",
+      "langNote": "Audio in 4 languages + subtitles in 19",
       "keywords": [
         "laser",
         "laserclean",

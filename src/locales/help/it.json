@@ -2143,9 +2143,9 @@
     },
     "engrave": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Incisione batch su parti DXF: accorcia nomi, testo batch e schermo intero",
-      "summary": "Accorcia i nomi file lunghi d'officina in codici parte puliti, aggiungi un testo di lotto condiviso, fai clic per posizionare l'incisione dentro o fuori le parti e verifica con zoom a schermo intero tramite ENGRAVETEXT.",
-      "langNote": "Audio + sottotitoli in 9 lingue",
+      "title": "Incidere in batch i codici pezzo dal nome file su parti DXF",
+      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di taglio, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
+      "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "incidi",
         "incisione",
@@ -2261,8 +2261,8 @@
     "ailaser": {
       "categoryLabel": "File, layout e stampa PDF",
       "title": "Preparare file Illustrator (.ai) per il taglio laser in 1 clic",
-      "summary": "Importa file Adobe Illustrator (.ai) con AIIMPORT e prepara output pronti per il laser CUT, SCORE ed ENGRAVE in AILASER con chiusura aperture, ponticelli stencil, adattamento archi e anteprima zoom 5.000%.",
-      "langNote": "Audio + sottotitoli in 9 lingue",
+      "summary": "Importa file Adobe Illustrator (.ai) con AIIMPORT e prepara output CUT, SCORE ed ENGRAVE pronti per il laser in AILASER: chiudi i micro-gap, correggi le sovrapposizioni, aggiungi ponti stencil da 2 mm e confronta prima/dopo a schermo intero.",
+      "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2346,7 +2346,7 @@
       "categoryLabel": "File, layout e stampa PDF",
       "title": "Ripulire file DXF per il taglio laser (batch)",
       "summary": "Rimuovi cartigli, quote, linee di piega e layer non di taglio su un intero lotto di disegni DXF/DWG con verifica prima/dopo tramite LASERCLEAN.",
-      "langNote": "Audio + sottotitoli in 9 lingue",
+      "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "laser",
         "laserclean",
