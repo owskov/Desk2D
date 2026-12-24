@@ -7450,6 +7450,11 @@ export function applyEntityGripMove(entity: CadEntity, gripId: string, newPos: P
 // ---------- HATCH BOUNDARY HELPERS ----------
 
 export function extractClosedLoop(entity: CadEntity): Point2D[] | null {
+  // A closed polyline of two vertices with a bulge (a line and an arc, a "D", or two arcs) is an outline too.
+  if (entity.type === 'polyline' && entity.closed && entity.vertices.length === 2) {
+    const loop = samplePolyline(entity.vertices, true);
+    return loop.length >= 3 ? loop : null;
+  }
   if (entity.type === 'polyline' && entity.vertices.length >= 3) {
     const isClosed =
       entity.closed ||
@@ -7886,6 +7891,18 @@ export function formatEntityListReport(entity: CadEntity, doc: CadDocument): str
   } else if (entity.type === 'polyline') {
     lines.push(
       `    Vertices=${entity.vertices.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'spline') {
+    // Same exact length as Properties (gns-maal-tekst-02 d).
+    lines.push(
+      `    Points=${entity.points.length}  Closed=${entity.closed}  Length=${m.length?.toFixed(p)}${m.area !== undefined ? `  Area=${m.area.toFixed(p)}` : ''}`,
+    );
+  } else if (entity.type === 'ellipse') {
+    lines.push(
+      `    Center (${entity.center.x.toFixed(p)}, ${entity.center.y.toFixed(p)})  ` +
+        (m.perimeter !== undefined
+          ? `Circumference=${m.perimeter.toFixed(p)}  Area=${m.area?.toFixed(p)}`
+          : `ArcLen=${m.length?.toFixed(p)}`),
     );
   } else if (entity.type === 'text' || entity.type === 'mtext') {
     lines.push(`    At (${entity.position.x.toFixed(p)}, ${entity.position.y.toFixed(p)})  Height=${entity.height.toFixed(p)}  "${entity.text}"`);

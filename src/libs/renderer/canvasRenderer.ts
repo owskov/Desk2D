@@ -161,6 +161,11 @@ export interface UxCanvasOverlay {
    * layout sheet. Unset: Model Space only, as before.
    */
   space?: string;
+  /**
+   * Set when the marks show the open gap of a failed HATCH / GRADIENT click: they belong to that command in that
+   * drawing tab, and go away when the command ends (Esc) or another drawing is shown.
+   */
+  gapFor?: { command: string; tabId: string };
   markers?: readonly UxInspectMarker[];
   activeIndex?: number;
   highlightIds?: ReadonlySet<string>;

@@ -435,7 +435,8 @@ import {
   DIRECT_GEOM_CONSTRAINT_NAMES,
   refreshGradientState,
 } from './engine/v3Commands';
-import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD } from './engine/annotatePlacement';
+import { annotationLayerFor, cancelPlaceEntities, createVerbFirstPickState, PLACE_ENTITIES_CMD, tableLayerFor } from './engine/annotatePlacement';
+import { gapMarksStale, withoutGapMarks } from './engine/hatchGapMarks';
 import { clearDialogDraft } from './components/dialogDrafts';
 import { createXrefPlaceState, type WBlockRequest } from './engine/blockXrefCommands';
 import { createPlaceEntitiesState, sheetCommandCancelResult, SHEET_PAPER_SPACE_SAFE_COMMANDS } from './engine/sheetCommands';
@@ -6758,6 +6759,15 @@ export const App: React.FC = () => {
     setUxOverlay((prev) => (prev?.flash ? { ...prev, flash: null } : prev));
   }, [commandOutcome?.cmd, activeCommand?.name]);
 
+  // The open-gap marks of a failed HATCH / GRADIENT click, and their warning, go with that command in that drawing:
+  // Esc (or any other end of the command) and showing another drawing remove them (gns-maal-tekst-02 b).
+  const gapFor = uxOverlay?.gapFor;
+  useEffect(() => {
+    if (!gapFor || !gapMarksStale(gapFor, activeCommand?.name, currentTab.tabId)) return;
+    setUxOverlay(withoutGapMarks);
+    setCommandOutcome((prev) => (prev && prev.zero && prev.cmd === gapFor.command ? null : prev));
+  }, [gapFor, activeCommand?.name, currentTab.tabId]);
+
   // Clear stale outcome banners & transient flashes when switching tabs
   useEffect(() => {
     setCommandOutcome((prev) => (prev && prev.tabId && prev.tabId !== currentTab.tabId ? null : prev));
@@ -6910,6 +6920,7 @@ export const App: React.FC = () => {
                 ? `${trBi("Gap", "Gab", uiLang)} ~${Number(hatchOffer.measuredGap.toFixed(2))} ${unit}`
                 : trBi("Gap", "Gab", uiLang);
             setUxOverlay({
+              gapFor: { command: hatchOffer.command, tabId: currentTab.tabId },
               markers: res.outcome.gapPoints.slice(0, 12).map((p, idx) => ({
                 point: p,
                 kind: 'gap' as const,
@@ -6917,6 +6928,9 @@ export const App: React.FC = () => {
               })),
               activeIndex: 0,
             });
+          } else if (res.outcome.cmd === 'HATCH' || res.outcome.cmd === 'GRADIENT') {
+            // A later click of the same command (filled, or another message): the old gap marks are stale.
+            setUxOverlay(withoutGapMarks);
           }
           const hatchExtraAction =
             hatchOffer && hatchOffer.canAutoBridge && hatchOffer.suggestedTol != null
@@ -10458,6 +10472,7 @@ export const App: React.FC = () => {
             : currentTab.redoStack.length,
           camera: { ...doc.camera },
           lastLogs: logs.slice(-10),
+          uxMarkers: (uxOverlay?.markers ?? []).map((m) => ({ kind: m.kind, ...(m.label ? { label: m.label } : {}) })),
         };
       },
       getEntityGeometry: (id: string) => doc.entities.find((e) => e.id === id) ?? null,
@@ -12660,7 +12675,7 @@ export const App: React.FC = () => {
         onCreateTable={(tableProps: Omit<TableEntity, 'id' | 'type' | 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'>) => {
           const ent: TableEntity = {
             ...makeBaseProps(doc),
-            layer: annotationLayerFor(doc, 'text'),
+            layer: tableLayerFor(doc),
             type: 'table',
             ...tableProps,
           };

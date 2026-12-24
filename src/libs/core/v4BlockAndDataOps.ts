@@ -1,4 +1,4 @@
-import { bboxExpand, bboxUnion, emptyBBox, intersectSegments, isBBoxValid, Point2D, pt } from '@geom/index';
+import { bboxExpand, bboxUnion, emptyBBox, intersectSegments, isBBoxValid, Point2D, pt, type BBox } from '@geom/index';
 import {
   BlockAttrParamLink,
   BlockDefinition,
@@ -15,11 +15,69 @@ import {
   WipeoutEntity,
   XrefEntity,
 } from './types';
-import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, scaleEntity, transformAttributeOverrides } from './entityOps';
+import { computeDimensionGeometry, computeDimensionTextPos, createId, entityBBox, getEntityMetrics, makeBaseProps, resolveDimStyle, resolveInsertEntities, scaleEntity, transformAttributeOverrides } from './entityOps';
 
 // ============================================================================
 // FR-020: Intelligent Collision-Free Dimensioning (DIMAUTOSPACE)
 // ============================================================================
+
+const OBSTACLE_TYPES = new Set<CadEntity['type']>(['text', 'mtext', 'table', 'arctext', 'tolerance']);
+
+/**
+ * What a dimension text must also keep clear of besides other dimensions: every shown text, note, table, leader and
+ * GD&T frame, the texts and attributes inside blocks, and each block as a whole (a title block) — the whole block
+ * only for dimensions that do not measure something inside it, so a sheet frame drawn as one block does not
+ * block every dimension on the sheet.
+ */
+function dimensionTextObstacles(doc: CadDocument, shown: (layer: string) => boolean): {
+  texts: BBox[]; blocks: BBox[]; segments: Array<[Point2D, Point2D]>;
+} {
+  const texts: BBox[] = [];
+  const blocks: BBox[] = [];
+  const segments: Array<[Point2D, Point2D]> = [];
+  const add = (e: CadEntity) => {
+    if (e.type === 'leader') {
+      // A leader is its lines and its note, not the whole box around them (same note size as entityBBox).
+      for (const branch of [e.points, ...(e.extraLeaders ?? [])]) {
+        for (let i = 1; i < branch.length; i++) segments.push([branch[i - 1], branch[i]]);
+      }
+      const last = e.points[e.points.length - 1];
+      if (e.text && last) {
+        const th = Math.max(0.1, e.textHeight || 2.5);
+        texts.push({ minX: last.x, minY: last.y - th * 0.5, maxX: last.x + Math.max(th, e.text.length * th * 0.65), maxY: last.y + th * 1.1 });
+      }
+    } else if (OBSTACLE_TYPES.has(e.type)) {
+      const b = entityBBox(e, doc);
+      if (isBBoxValid(b)) texts.push(b);
+    }
+  };
+  for (const e of doc.entities) {
+    if (e.visible === false || !shown(e.layer)) continue;
+    if (e.type === 'insert') {
+      const whole = entityBBox(e, doc);
+      if (isBBoxValid(whole)) blocks.push(whole);
+      for (const c of resolveInsertEntities(e, doc)) if (c.visible !== false) add(c);
+    } else {
+      add(e);
+    }
+  }
+  return { texts, blocks, segments };
+}
+
+const insideBox = (p: Point2D, b: BBox) => p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY;
+
+/** Does the segment a–b touch the box (clipped against it, Liang–Barsky)? */
+function segmentTouchesBox(a: Point2D, b: Point2D, box: BBox): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - box.minX], [dx, box.maxX - a.x], [-dy, a.y - box.minY], [dy, box.maxY - a.y]]) {
+    if (Math.abs(p) < 1e-12) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+    else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return true;
+}
 
 export function resolveDimensionCollisions(
   doc: CadDocument,
@@ -40,7 +98,12 @@ export function resolveDimensionCollisions(
     const fixedB = movable && !movable(b) ? 1 : 0;
     return fixedB - fixedA || computeDimensionGeometry(a, doc).value - computeDimensionGeometry(b, doc).value;
   });
-  if (dims.length < 2) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
+  if (dims.length === 0) return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
+  // Texts, tables, leaders and blocks never move; a dimension text is only placed where it is clear of them too.
+  const obstacles = dimensionTextObstacles(doc, shown);
+  if (dims.length < 2 && obstacles.texts.length === 0 && obstacles.blocks.length === 0 && obstacles.segments.length === 0) {
+    return { doc, adjustedCount: 0, unresolvedCount: 0, unresolvedIds: [] };
+  }
 
   const placed: Array<{ x: number; y: number; w: number; h: number }> = [];
   const placedLines: Array<{ geometry: ReturnType<typeof computeDimensionGeometry>; direction: Point2D }> = [];
@@ -68,8 +131,24 @@ export function resolveDimensionCollisions(
     let tx = d.textPos.x;
     let ty = d.textPos.y;
     let box = drawnBox(tx, ty);
+    // Obstacles this dimension can reach (all candidate positions lie within 32 steps of its text).
+    const reach = step * 33 + Math.max(box.w, box.h);
+    const near = (o: BBox) => o.maxX >= d.textPos.x - reach && o.minX <= d.textPos.x + reach && o.maxY >= d.textPos.y - reach && o.minY <= d.textPos.y + reach;
+    const fixedBoxes = [
+      ...obstacles.texts.filter(near),
+      ...obstacles.blocks.filter((o) => near(o) && !insideBox(d.p1, o) && !insideBox(d.p2, o)),
+    ];
+    const fixedSegments = obstacles.segments.filter(([a, b]) => near({ minX: Math.min(a.x, b.x), minY: Math.min(a.y, b.y), maxX: Math.max(a.x, b.x), maxY: Math.max(a.y, b.y) }));
+    const hitsFixed = (b: { x: number; y: number; w: number; h: number }) => {
+      const lb = { minX: b.x - b.w * 0.5, minY: b.y - b.h * 0.5, maxX: b.x + b.w * 0.5, maxY: b.y + b.h * 0.5 };
+      return fixedBoxes.some((o) => lb.maxX > o.minX && lb.minX < o.maxX && lb.maxY > o.minY && lb.minY < o.maxY) ||
+        fixedSegments.some(([p, q]) => segmentTouchesBox(p, q, lb));
+    };
     const collidesAt = (b: { x: number; y: number; w: number; h: number }) =>
-      placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
+      hitsFixed(b) || placed.some((p) => Math.abs(b.x - p.x) < (b.w + p.w) * 0.5 && Math.abs(b.y - p.y) < (b.h + p.h) * 0.5);
+    // A moved dimension line must not run through a text either (the label alone is not enough).
+    const lineHitsFixed = (g: ReturnType<typeof computeDimensionGeometry>) =>
+      !g.arc && fixedBoxes.some((o) => segmentTouchesBox(g.dimLineStart, g.dimLineEnd, o));
 
     // Move direction: away from the measured object — the normal of the dimension line (linear/aligned) or
     // radially (angular/arc). The text point also decides what is measured (auto horizontal/vertical, the
@@ -120,7 +199,7 @@ export function resolveDimensionCollisions(
       const g = computeDimensionGeometry({ ...d, textPos: pt(cx, cy) }, doc);
       if (g.label !== g0.label || Math.abs(g.value - g0.value) > 1e-9 * Math.max(1, Math.abs(g0.value))) continue;
       const b = drawnBox(cx, cy);
-      if (collidesAt(b) || crosses(g)) continue;
+      if (collidesAt(b) || crosses(g) || lineHitsFixed(g)) continue;
       tx = cx;
       ty = cy;
       box = b;
