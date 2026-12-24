@@ -1,4 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
+import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
@@ -812,6 +813,8 @@ export interface DwgR2000WriteReport {
    * and is NOT in the file: the geometry and fields are written, the grips are not.
    */
   blockMetaDropped: string[];
+  /** Page Setup fields the file cannot keep the way the user sees them (named per sheet and field). */
+  titleFields: TitleFieldIssue[];
 }
 
 /** One sentence for the user about layout viewports in an R2000 file, or '' when there were none. */
@@ -839,7 +842,9 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
  * the user what will not come back as an editable object in other CAD programs.
  */
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
-  const builder = new R2000Builder(doc, opts);
+  // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
+  const fileDoc = withFileTitleBlocks(doc);
+  const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
     bytes,
@@ -848,7 +853,25 @@ export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Opt
     simplified: builder.simplified,
     layoutViewports: { ...builder.layoutViewports },
     blockMetaDropped: [...builder.blockMetaDropped],
+    titleFields: titleFieldReport(doc, fileDoc, builder.sheetFieldsDropped),
   };
+}
+
+/**
+ * The title-block fields a DWG cannot keep the way the user sees them. When a sheet's fields did not fit in the Desk2D
+ * data and no title block on the sheet carries them (title block off, or the sheet's own objects in its place), they
+ * are lost: that is said instead of the other notes for that sheet.
+ */
+function titleFieldReport(doc: CadDocument, fileDoc: CadDocument, dropped: readonly LayoutConfig[]): TitleFieldIssue[] {
+  const lost = dropped
+    .filter((l) => {
+      const written = fileDoc.layouts?.find((f) => f.id === l.id);
+      return !written?.paperEntities?.some((e) => isDesk2dTitleBlock(e, fileDoc));
+    })
+    .map((l) => ({ sheet: l.name, kind: 'tooLong' as const, fields: filledTitleFields(l, doc.name) }))
+    .filter((i) => i.fields.length > 0);
+  const lostSheets = new Set(lost.map((i) => i.sheet));
+  return [...titleFieldIssues(doc).filter((i) => !lostSheets.has(i.sheet)), ...lost];
 }
 
 interface BlockOut {
@@ -945,6 +968,8 @@ class R2000Builder {
   readonly skippedByType: Record<string, number> = {};
   readonly simplified: Record<string, number> = {};
   readonly layoutViewports = { kept: 0, trimmed: 0, dropped: 0 };
+  /** Sheets whose Page Setup fields were too large for the Desk2D XDATA. */
+  readonly sheetFieldsDropped: LayoutConfig[] = [];
   readonly blockMetaDropped: string[] = [];
   private readonly blockRefs = new Map<string, Set<string>>();
   private layouts: LayoutOut[] = [];
@@ -1176,11 +1201,14 @@ class R2000Builder {
       out.layout = lyt.handle;
       this.layouts.push(lyt);
       this.paperSizeByLayout.set(lyt.handle, this.paperSizeOf(src));
+      // Page Setup fields (title block on/off, title, drawing number …) that the reader's defaults would lose.
+      const sheet = src ? sheetFieldsForFile(src, this.doc.name) : null;
+      const base = { v: 1, layoutName: lyt.name, ...(sheet ? { sheet } : {}) };
       // MVIEW viewports are not written as native VIEWPORT entities yet: keep them as DESK2D XDATA on the
       // layout's paper block so Desk2D restores them on reopen (other programs show the sheet without them).
       if (src?.viewports?.length) {
         const n = src.viewports.length;
-        let chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: src.viewports });
+        let chunks = jsonEedChunks({ ...base, layoutViewports: src.viewports });
         if (chunks) {
           this.layoutViewports.kept += n;
         } else {
@@ -1193,16 +1221,22 @@ class R2000Builder {
             const { layerOverrides: _o, ...rest } = vp;
             return { ...rest, frozenLayers: [] as string[] };
           });
-          chunks = jsonEedChunks({ v: 1, layoutName: lyt.name, layoutViewports: lean });
+          chunks = jsonEedChunks({ ...base, layoutViewports: lean });
           if (chunks) {
             this.layoutViewports.kept += n;
             this.layoutViewports.trimmed += src.viewports.filter(hasLists).length;
           } else {
             // Reported once, via layoutViewports.dropped (not also as "skipped" objects).
             this.layoutViewports.dropped += n;
+            if (sheet) chunks = jsonEedChunks(base);
           }
         }
         if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+        else if (sheet) this.sheetFieldsDropped.push(src);
+      } else if (sheet) {
+        const chunks = jsonEedChunks(base);
+        if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
+        else this.sheetFieldsDropped.push(src!);
       }
     }
 
@@ -1313,7 +1347,6 @@ class R2000Builder {
     this.skippedByType[type] = (this.skippedByType[type] ?? 0) + 1;
   }
 
-  /** Count a top-level object that is written as plain geometry rather than its own editable object. */
   /**
    * Half length of the finite line an XLINE or RAY becomes: at least 5000, and always long enough to cross the whole
    * drawing from `origin`, so a construction line in a drawing drawn in large units does not shrink to a dot.
@@ -1326,6 +1359,7 @@ class R2000Builder {
     return Number.isFinite(reach) ? Math.max(5000, reach) : 5000;
   }
 
+  /** Count a top-level object that is written as plain geometry rather than its own editable object. */
   private noteSimplified(type: string, depth: number): void {
     if (depth !== 0) return;
     this.simplified[type] = (this.simplified[type] ?? 0) + 1;

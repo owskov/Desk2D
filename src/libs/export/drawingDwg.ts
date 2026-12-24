@@ -3,6 +3,7 @@ import { inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { tUi, type AppLanguage } from '@core/i18n';
+import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 
@@ -37,6 +38,8 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
     if (note) notices.push(note);
   }
   if (hasMultilineAttributes(doc)) notices.push('Multi-line attribute values saved on one line');
+  // Title-block fields other programs will not show as the user sees them, named per sheet and field.
+  for (const issue of report.titleFields) notices.push(describeTitleFieldIssue(issue));
   if (doc.constraints?.length || doc.parameters?.length) notices.push('Parametric data omitted');
   if (Object.keys(doc.customProperties ?? {}).length) notices.push('Custom properties omitted');
   if (doc.traces?.length || doc.layerStates?.length || Object.keys(doc.groups ?? {}).length) notices.push('Drawing metadata omitted');

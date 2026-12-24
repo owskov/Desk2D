@@ -3,7 +3,7 @@ import { createBlankDocument, type CadDocument, type CadEntity } from '@core/ind
 import { serializeDrawingDwg } from '@export/drawingDwg';
 import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
-import { parseDwg } from './reader';
+import { getLibreDwg, parseDwg } from './reader';
 
 /**
  * Hidden objects are written to DWG with the entity invisibility flag (DXF 60), as DXF does. Facit checked with
@@ -103,4 +103,40 @@ describe('hidden objects in DWG', () => {
     const cross = (line.p2.x - line.p1.x) * (xl.origin.y - line.p1.y) - (line.p2.y - line.p1.y) * (xl.origin.x - line.p1.x);
     expect(Math.abs(cross) / Math.hypot(line.p2.x - line.p1.x, line.p2.y - line.p1.y)).toBeLessThan(1e-3);
   });
+});
+
+describe('hidden objects next to the title block in DWG', () => {
+  /** Desk2D title-block INSERTs in paper space, read the way other programs read the file. */
+  async function titleBlocksInFile(bytes: Uint8Array) {
+    const ld = await getLibreDwg();
+    const ptr = ld.dwg_read_data(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, 0);
+    const { database } = ld.convertEx(ptr!);
+    ld.dwg_free(ptr!);
+    const recs = database.tables.BLOCK_RECORD.entries as unknown as Array<{ name: string; handle: number | string }>;
+    const paper = new Set(recs.filter(r => /^\*Paper_Space/i.test(r.name)).map(r => String(r.handle)));
+    return (database.entities as unknown as Array<{ type: string; name?: string; ownerBlockRecordSoftId?: number | string }>)
+      .filter(e => e.type === 'INSERT' && /^DESK2D_TITLEBLOCK/.test(e.name ?? '') && paper.has(String(e.ownerBlockRecordSoftId))).length;
+  }
+
+  it('a filled-in title block and a hidden object on the sheet, saved as DWG twice: one title block, the object still hidden', async () => {
+    const d = createBlankDocument('Titel', 'mm');
+    Object.assign(d.layouts[0], { title: 'Lagerhal 3 æøå', drawingNumber: 'TG-4711', revision: 'B', author: 'Søren', showTitleBlock: true });
+    d.layouts[0].paperEntities = [
+      { ...base, id: 'pv', type: 'line', p1: { x: 20, y: 150 }, p2: { x: 120, y: 150 } },
+      { ...base, ...H, id: 'ph', type: 'circle', center: { x: 60, y: 120 }, radius: 8 },
+    ] as CadEntity[];
+    let doc: CadDocument = d;
+    for (const round of [1, 2]) {
+      const bytes = serializeDrawingDwg(doc).bytes;
+      expect(await titleBlocksInFile(bytes), `round ${round}: title blocks in the file`).toBe(1);
+      doc = (await parseDwg(bytes, 'Titel.dwg')).doc;
+      const sheet = doc.layouts[0];
+      expect(sheet.showTitleBlock).toBe(true);
+      expect([sheet.title, sheet.drawingNumber, sheet.revision, sheet.author]).toEqual(['Lagerhal 3 æøå', 'TG-4711', 'B', 'Søren']);
+      // Desk2D's title block comes back as the sheet's own fields, not as a copy on the paper.
+      const paper = sheet.paperEntities ?? [];
+      expect(paper.map(e => [e.type, e.visible !== false])).toEqual([['line', true], ['circle', false]]);
+      expect(Object.keys(doc.blocks).filter(n => /DESK2D_TITLEBLOCK/i.test(n))).toEqual([]);
+    }
+  }, 30000);
 });
