@@ -132,6 +132,9 @@ import {
   evalParamExpr,
   resolveParameters,
   dimensionValueMustBePositive,
+  addRuleKeepingCorners,
+  updateRuleKeepingCorners,
+  polylineSegmentArc,
 } from '@parametric/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { annotationLayerFor, createDimInspectOptionsState, createQdimPlaceState, createVerbFirstPickState, qdimHasChain, unusableLayerMessage } from './annotatePlacement';
@@ -952,6 +955,19 @@ function applyDirectConstraintPatch(
   return { doc: solved.doc, rolledBack: false };
 }
 
+/**
+ * One new dimensional rule (DC commands) with the sketch-dimension corner plan (`addRuleKeepingCorners`); the
+ * constraint badges are switched on as for every other direct constraint.
+ */
+function applyDimensionalKeepingCorners(
+  doc: CadDocument,
+  c: ParametricConstraint,
+): { ok: true; doc: CadDocument; note?: string } | { ok: false; reason: string; message: string; removableIds?: string[] } {
+  const res = addRuleKeepingCorners(doc, c);
+  if (!res.ok) return res.reason === 'redundant' ? { ...res, message: paramMsg('redundantSkip') } : res;
+  return { ...res, doc: { ...res.doc, settings: { ...res.doc.settings, showConstraints: true } } };
+}
+
 function delConstraintPickState(total: number, entityIds: string[] = [], affected = 0): ActiveCommandState {
   const da = paramLang() === 'da';
   return {
@@ -1145,6 +1161,11 @@ function deriveDimPointIndices(
     if (e.type === 'polyline' && (kind === 'distance' || kind === 'horizontalDist' || kind === 'verticalDist' || kind === 'angle')) {
       return closestPolylineEdgeIndices(e, clicks[0]);
     }
+    // A radius / diameter on the curved segment of a polyline (a polyline fillet), as SKETCHDIM measures it.
+    if (e.type === 'polyline' && (kind === 'radius' || kind === 'diameter')) {
+      const pair = closestPolylineEdgeIndices(e, clicks[0]);
+      return pair && polylineSegmentArc(e, pair[0]) ? pair : undefined;
+    }
     return undefined;
   }
   if (entities.length === 2 && clicks.length >= 2) {
@@ -1153,6 +1174,7 @@ function deriveDimPointIndices(
       const i2 = closestEndpointIndex(entities[1], clicks[1], true);
       if (i1 !== undefined && i2 !== undefined) return [i1, i2];
     } else if (kind === 'angle' && (entities[0].type === 'polyline' || entities[1].type === 'polyline')) {
+      // Two edges of one polyline are two entries of the same object, each with its own clicked segment.
       const i1 = entities[0].type === 'polyline' ? (closestPolylineEdgeIndices(entities[0], clicks[0])?.[0] ?? 0) : 0;
       const i2 = entities[1].type === 'polyline' ? (closestPolylineEdgeIndices(entities[1], clicks[1])?.[0] ?? 0) : 0;
       return [i1, i2];
@@ -3211,12 +3233,39 @@ export function tryHandleV3CommandPoint(
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
         const slotIdx = prevEnts.length;
+        const radial = dcSpec.kind === 'radius' || dcSpec.kind === 'diameter';
+        const hasArcSegment = (e: CadEntity) => e.type === 'polyline' && e.vertices.some((_, k) => polylineSegmentArc(e, k) !== null);
         const hit = pickBestEntity(
           doc,
           pt,
           pickTol,
-          (e) => !isEntityLocked(e, doc) && isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts),
+          (e) => !isEntityLocked(e, doc) &&
+            (isEntityCompatibleForConstraint(dcSpec.kind, e, slotIdx, prevEnts) || (radial && hasArcSegment(e))),
         );
+        if (hit && radial && hit.type === 'polyline') {
+          // Only the curved segment of a polyline has a radius: a straight one gets a clear way on, nothing else.
+          const pair = closestPolylineEdgeIndices(hit, pt);
+          const arc = pair ? polylineSegmentArc(hit, pair[0]) : null;
+          if (!arc) {
+            return {
+              nextState: state,
+              logs: [paramMsg('dcCurvedSegment', { cmd: state.name, label: constraintKindName(dcSpec.kind) })],
+            };
+          }
+          const val = dcSpec.kind === 'diameter' ? arc.radius * 2 : arc.radius;
+          return {
+            nextState: {
+              ...state,
+              step: 2,
+              mode: 'VALUE',
+              entityIds: [hit.id],
+              clickPoints: [pt],
+              numbers: [val],
+              prompt: paramMsg('dcValue', { cmd: state.name, label: constraintKindName(dcSpec.kind), val: val.toFixed(prec) }),
+              options: [{ label: paramMsg('lockChip', { val: val.toFixed(prec) }), keyword: exactValueText(val) }],
+            },
+          };
+        }
         if (!hit) {
           return {
             nextState: state,
@@ -3272,7 +3321,11 @@ export function tryHandleV3CommandPoint(
           };
         }
         if (prevIds.length === 1 && dcSpec.allowTwo) {
-          if (prevIds[0] === hit.id) {
+          // An angle between two edges of one polyline: the second click picks another segment of the same object.
+          const firstClick = state.clickPoints?.[0];
+          const otherEdge = dcSpec.kind === 'angle' && hit.type === 'polyline' && firstClick &&
+            closestPolylineEdgeIndices(hit, firstClick)?.[0] !== closestPolylineEdgeIndices(hit, pt)?.[0];
+          if (prevIds[0] === hit.id && !otherEdge) {
             return { nextState: state, logs: [paramMsg('dcOtherSecond', { cmd: state.name })] };
           }
           const e1 = doc.entities.find((e) => e.id === prevIds[0]);
@@ -3445,6 +3498,13 @@ export function tryHandleV3CommandInput(
           ...doc,
           constraints: (doc.constraints ?? []).filter((c) => c.id !== removeId).map((c) => (c.id === id ? patched : c)),
         };
+        if (patched.category === 'dimensional') {
+          // A new value on a dimensional rule keeps corners together, as when it was placed.
+          const kept = updateRuleKeepingCorners(trial, id, {});
+          if (!kept.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${kept.message}`] };
+          const keptDoc = kept.doc;
+          return { nextState: pending.next ?? null, docPatch: () => keptDoc, preSolved: true, pushUndo: true, logs: [doneLog, ...(kept.note ? [kept.note] : [])] };
+        }
         // Only the edited rule's sketch is re-solved: an independent sketch elsewhere never moves or blocks the fix.
         const solved = solveConstraintsSafe(trial, {
           scopeEntityIds: new Set(patched.entityIds),
@@ -3461,6 +3521,12 @@ export function tryHandleV3CommandInput(
         ...d,
         constraints: (d.constraints ?? []).filter((c) => c.id !== removeId),
       });
+      if (constraints.length === 1 && constraints[0].category === 'dimensional') {
+        const kept = applyDimensionalKeepingCorners(withoutBlocking(doc), constraints[0]);
+        if (!kept.ok) return { nextState: pending.next ?? null, logs: [`${cmd}: ${kept.message}`] };
+        const keptDoc = kept.doc;
+        return { nextState: pending.next ?? null, docPatch: () => keptDoc, preSolved: true, pushUndo: true, logs: [doneLog, ...(kept.note ? [kept.note] : [])] };
+      }
       const res = applyDirectConstraintPatch(withoutBlocking(doc), constraints);
       if (res.rolledBack) {
         return { nextState: pending.next ?? null, logs: [`${cmd}: ${res.warning ?? ''}`] };
@@ -3932,7 +3998,7 @@ export function tryHandleV3CommandInput(
           .map((id) => doc.entities.find((e) => e.id === id))
           .filter((e): e is CadEntity => Boolean(e));
         const pointIndices = deriveDimPointIndices(dcSpec.kind, pickedEnts, state.clickPoints);
-        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated);
+        const angleReference = joinedAngleReference(dcSpec.kind, pickedEnts, evaluated, pointIndices);
         const c: ParametricConstraint = {
           id: createId('con'),
           category: 'dimensional',
@@ -3943,20 +4009,26 @@ export function tryHandleV3CommandInput(
           ...(pointIndices ? { pointIndices } : {}),
           ...(angleReference ? { angleReference } : {}),
         };
-        const res = applyDirectConstraintPatch(doc, [c]);
-        if (res.rolledBack) {
-          const resolve = conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state });
+        // The same corner plan as a sketch dimension (dc-maal-hjoerner-01): ends that meet keep meeting, other edges
+        // keep their length and direction where they can, and a value that cannot be met changes nothing.
+        const res = applyDimensionalKeepingCorners(doc, c);
+        if (!res.ok) {
+          const resolve = res.reason === 'failed' ? conflictResolveState(state.name, doc, { constraints: [c] }, res.removableIds, { back: state }) : null;
           return {
             nextState: resolve ?? state,
-            logs: [`${state.name}: ${res.warning ?? paramMsg('dcBadOrConflict')}`],
+            logs: [`${state.name}: ${res.message || paramMsg('dcBadOrConflict')}`],
           };
         }
+        const solvedDoc = res.doc;
         return {
           nextState: null,
-          docPatch: (d) => applyDirectConstraintPatch(d, [c]).doc,
+          docPatch: (d) => (d === doc ? solvedDoc : (() => {
+            const again = applyDimensionalKeepingCorners(d, c);
+            return again.ok ? again.doc : d;
+          })()),
           preSolved: true,
           pushUndo: true,
-          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr })],
+          logs: [paramMsg('dcApplied', { cmd: state.name, label: constraintKindName(dcSpec.kind), v: expr }), ...(res.note ? [res.note] : [])],
         };
       }
 

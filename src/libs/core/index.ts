@@ -14,6 +14,7 @@ export * from './compareDataQa';
 export * from './expressTools';
 export * from './blockOps';
 export * from './findBlocks';
+export * from './tableNames';
 export * from './isoFasteners';
 export * from './symbolLibrary';
 export * from './precisionOps';

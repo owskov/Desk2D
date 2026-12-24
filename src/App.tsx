@@ -263,6 +263,8 @@ import {
   readAcademyMode,
   writeAcademyMode,
   writeAcademyPanelCollapsed,
+  findTableName,
+  sameTableName,
   type HelpVideoTutorial,
   nothingToPrintLine,
   nothingToPrintText,
@@ -381,6 +383,7 @@ import {
   makeDimensionDriving,
   normalizeSketchExpression,
   trySketchDimensionValue,
+  updateRuleKeepingCorners,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchGripAnchor,
@@ -7419,6 +7422,13 @@ export const App: React.FC = () => {
         appendLogs(['> PURGE', 'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.']);
         return;
       }
+      if (resolved === 'RENAME' && currentTab.beditSession) {
+        recordUsageFriction('command_rejected');
+        clearCliHint();
+        clearRibbonHighlight();
+        appendLogs(['> RENAME', 'RENAME: Save or close the Block Editor (BEDIT) first, then rename.']);
+        return;
+      }
       if (resolved === 'PURGE' && currentTab.beditSession) {
         recordUsageFriction('command_rejected');
         clearCliHint();
@@ -8371,6 +8381,43 @@ export const App: React.FC = () => {
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
         }
+      }
+      // A dimensional value uses the same corner plan as placing it (dc-maal-hjoerner-01): ends that meet keep meeting,
+      // and a value that would pull a corner apart or a radius that does not fit changes nothing and says why.
+      if (existing.category === 'dimensional') {
+        const kept = updateRuleKeepingCorners(doc, constraintId, patch, uiLang);
+        if (!kept.ok) {
+          appendLogs([`CONSTRAINT: ${kept.message}`]);
+          if (kept.reason === 'failed') {
+            const storedPatch: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(patch)) storedPatch[k] = v === undefined ? null : v;
+            const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch: storedPatch } }, kept.removableIds);
+            const cur = activeCommandRef.current;
+            if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
+          }
+          return kept.message;
+        }
+        commitDocChange(
+          (d) => {
+            if (d === doc) return kept.doc;
+            const again = updateRuleKeepingCorners(d, constraintId, patch, uiLang);
+            return again.ok ? again.doc : d;
+          },
+          true,
+          {
+            skipConstraintSolve: true,
+            onOutcome: (applied) => {
+              if (applied) {
+                appendLogs([
+                  `CONSTRAINT: ${paramMsg('valueUpdated', { what: kindLabel, v: patch.expression ?? patch.targetValue ?? '' }, uiLang)}`,
+                  ...(kept.note ? [kept.note] : []),
+                ]);
+              }
+            },
+          },
+        );
+        setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+        return true;
       }
       // Validate synchronously against current doc so solver conflicts immediately return `false` and keep the badge editor open!
       const prepare = (d: CadDocument, target: ParametricConstraint) => {
@@ -12283,7 +12330,9 @@ export const App: React.FC = () => {
           );
           appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
         }}
-        onCreateBlock={(name, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+          // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
+          const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
             appendLogs(['TRACE mode active: exit Trace before creating or redefining blocks (BLOCK).']);
             return;
@@ -12522,7 +12571,7 @@ export const App: React.FC = () => {
             appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
             return;
           }
-          if (oldName !== nextBlock.name && doc.blocks[nextBlock.name]) {
+          if (oldName !== nextBlock.name && Object.keys(doc.blocks).some((n) => n !== oldName && sameTableName(n, nextBlock.name))) {
             appendLogs([`BEDIT: Block "${nextBlock.name}" already exists. Choose a unique name to avoid overwriting it.`]);
             return;
           }

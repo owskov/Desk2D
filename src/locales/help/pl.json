@@ -382,7 +382,8 @@
         "Używaj przełączników warstw, aby włączać/wyłączać warstwy (☀), zamrażać/odmrażać (❄), blokować/odblokowywać (🔒) lub izolować jedną warstwę (◎ / LAYISO). Przywracaj odizolowane warstwy za pomocą LAYUNISO lub Włącz wszystkie.",
         "Pozostawiaj kolor, rodzaj linii i szerokość linii obiektów ustawione na BYLAYER, aby zmiana warstwy spójnie aktualizowała wszystkie jej obiekty.",
         "Przełącz LWT na Pasku stanu, aby podglądać rzeczywiste milimetrowe szerokości linii na ekranie.",
-        "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków."
+        "Uruchom PURGE, aby usunąć nieużywane warstwy, bloki i style z ciężkich zaimportowanych rysunków.",
+        "Wstaw › Zmień nazwę (RENAME) nadaje nową nazwę blokowi, warstwie, stylowi tekstu lub stylowi wymiarowania, a wszystko, co go używa, podąża za nim w jednym kroku cofania. Nazwy zachowują litery, które wpisujesz: Ściany pozostają Ściany, a Ściany i ŚCIANY to ta sama nazwa."
       ]
     },
     "blocks-xrefs": {

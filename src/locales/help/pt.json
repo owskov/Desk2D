@@ -396,7 +396,8 @@
         "Use os controles da camada para Ligar/Desligar (☀), Congelar/Descongelar (❄), Bloquear/Desbloquear (🔒) ou Isolar uma única camada (◎ / LAYISO). Restaure camadas isoladas com LAYUNISO ou Ligar todas.",
         "Mantenha a cor, o tipo de linha e a espessura de linha das entidades definidos como BYLAYER para que alterar uma camada atualize todos os objetos nela de forma consistente.",
         "Ative LWT na Barra de status para visualizar na tela as espessuras reais de linha em milímetros.",
-        "Execute PURGE para remover camadas, blocos e estilos não utilizados de desenhos importados pesados."
+        "Execute PURGE para remover camadas, blocos e estilos não utilizados de desenhos importados pesados.",
+        "Inserir › Renomear (RENAME) dá um novo nome a um bloco, camada, estilo de texto ou estilo de cota, e tudo o que o usa acompanha em uma única etapa de desfazer. Os nomes mantêm as letras que você digita: Paredes continua Paredes, e Paredes e PAREDES são o mesmo nome."
       ]
     },
     "blocks-xrefs": {

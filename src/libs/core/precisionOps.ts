@@ -21,6 +21,7 @@ import {
 import type { CurvePrimitive, Point2D } from '@geom/index';
 import { freezeNonDefaultTableHandles, isEntityVisible, LAYER_HANDLE_PREFIX } from './colors';
 import { remapDynamicVisibilityIndices } from './blockOps';
+import { tableNameKey } from './tableNames';
 import {
   clipEntitiesToPolygon,
   computeDimensionGeometry,
@@ -412,7 +413,7 @@ export function getEntitiesAtPointOrdered(doc: CadDocument, worldPt: Point2D, to
 }
 
 function layerKey(name: string): string {
-  return name.toLowerCase();
+  return tableNameKey(name);
 }
 
 export function saveLayerState(doc: CadDocument, name: string): CadDocument {
@@ -420,7 +421,8 @@ export function saveLayerState(doc: CadDocument, name: string): CadDocument {
   if (!label) return doc;
   const states = doc.layerStates ?? [];
   const existing = states.find((state) => layerKey(state.name) === layerKey(label));
-  const state = { id: existing?.id ?? createId('layerstate'), name: label, layers: doc.layers.map((layer) => ({ ...layer })), createdAt: new Date().toISOString() };
+  // Saving under an existing name in another spelling updates that state and keeps its name.
+  const state = { id: existing?.id ?? createId('layerstate'), name: existing?.name ?? label, layers: doc.layers.map((layer) => ({ ...layer })), createdAt: new Date().toISOString() };
   return { ...doc, layerStates: existing ? states.map((item) => item === existing ? state : item) : [...states, state] };
 }
 

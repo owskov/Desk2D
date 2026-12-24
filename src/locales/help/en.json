@@ -379,7 +379,8 @@
         "Use the layer toggles to turn layers On/Off (☀), Freeze/Thaw (❄), Lock/Unlock (🔒), or Isolate a single layer (◎ / LAYISO). Restore isolated layers with LAYUNISO or All On.",
         "Keep entity color, linetype, and lineweight set to BYLAYER so changing a layer updates all objects on it consistently.",
         "Toggle LWT on the Status Bar to preview real millimeter lineweights on screen.",
-        "Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings."
+        "Run PURGE to remove unused layers, blocks, and styles from heavy imported drawings.",
+        "Insert › Rename (RENAME) gives a block, layer, text style or dimension style a new name, and everything that uses it follows in one Undo step. Names keep the letters you type: Walls stays Walls, and Walls and WALLS count as the same name."
       ]
     },
     "blocks-xrefs": {

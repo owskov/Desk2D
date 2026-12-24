@@ -419,7 +419,8 @@
         "Nutzen Sie die Layer-Schalter zum Ein-/Ausschalten (☀), Frieren/Tauen (❄), Sperren/Entsperren (🔒) oder Isolieren eines einzelnen Layers (◎ / LAYISO). Stellen Sie isolierte Layer mit LAYUNISO oder „Alle ein“ wieder her.",
         "Belassen Sie Farbe, Linientyp und Linienstärke der Objekte auf BYLAYER (VonLayer), damit Änderungen am Layer alle zugehörigen Objekte konsistent aktualisieren.",
         "Aktivieren Sie LWT in der Statusleiste, um echte Millimeter-Linienstärken direkt am Bildschirm anzuzeigen.",
-        "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen."
+        "Führen Sie PURGE aus, um unbenutzte Layer, Blöcke und Stile aus großen importierten Zeichnungen zu bereinigen.",
+        "Einfügen › Umbenennen (RENAME) gibt einem Block, Layer, Textstil oder Bemaßungsstil einen neuen Namen, und alles, was ihn verwendet, folgt in einem Rückgängig-Schritt. Namen behalten die Buchstaben, die Sie eingeben: Wände bleibt Wände, und Wände und WÄNDE gelten als derselbe Name."
       ]
     },
     "blocks-xrefs": {
