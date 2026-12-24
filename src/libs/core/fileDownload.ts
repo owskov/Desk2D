@@ -18,6 +18,12 @@ export interface SaveOrigin {
    * Never set for a protected original, which always goes to a new file.
    */
   replaceOwn?: boolean;
+  /**
+   * The drawing was opened from a DWG another program may have written (anything not saved by Desk2D in this
+   * session). Its original is never replaced, and the first DWG save says what the new file lacks. Counts come from
+   * reading the file (R13 and later): `dropped` per entity type, 3D objects left out, tables that became lines and text.
+   */
+  foreignDwg?: { dropped?: Record<string, number>; omitted3d?: number; tables?: number };
 }
 
 type PickerWindow = {
@@ -356,13 +362,13 @@ async function writeBlobFile(
         }
       }
       const checkUnchanged = async () => {
-        if (origin?.copy && origin.protectExisting && (await picked.getFile()).size > 0) {
-          throw new Error('Choose a new file name for the copy. Existing drawings are protected.');
-        }
-        // A protected original (its version or contents cannot be kept, such as a DWG 2004 or later saved as
-        // R2000) is never replaced, not even by a save that loses nothing Desk2D shows.
-        if (origin?.protectExisting && startIn?.kind === 'file' && await picked.isSameEntry?.(startIn).catch(() => false)) {
-          throw new Error('Choose a new file name. The original drawing is protected.');
+        // A protected original (an opened DWG, or one whose version or contents cannot be kept) is never replaced,
+        // not even by a save that loses nothing Desk2D shows. Without a file handle the original cannot be told
+        // apart from any other file, so a protected save only goes to a new (empty) file, as on the desktop.
+        if (origin?.protectExisting && (await picked.getFile()).size > 0) {
+          throw new Error(origin.copy && !origin.replaceOwn
+            ? 'Choose a new file name for the copy. Existing drawings are protected.'
+            : 'Choose a new file name. The original drawing is protected.');
         }
         if (!direct?.file) return;
         const disk = await picked.getFile();

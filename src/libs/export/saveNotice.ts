@@ -358,6 +358,33 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   };
 }
 
+const FOREIGN_3D = new Set(['3DSOLID', 'REGION', 'BODY', 'MESH', 'HELIX', 'LIGHT', 'SURFACE', 'PLANESURFACE', 'EXTRUDEDSURFACE',
+  'LOFTEDSURFACE', 'REVOLVEDSURFACE', 'SWEPTSURFACE', 'POLYLINEMESH', 'POLYLINEPFACE']);
+
+/**
+ * Said once per drawing, on its first DWG save, when it was opened from a DWG another program may have written
+ * (director, 24/12): the new DWG has what Desk2D shows, some AutoCAD data is not included, and the original is
+ * unchanged. What reading the file left out is named with counts: images, PDF underlays, shapes, 3D objects, other
+ * objects, and tables that became lines and text.
+ */
+export function foreignDwgNote(losses: { dropped?: Record<string, number>; omitted3d?: number; tables?: number }, lang: AppLanguage): string {
+  const counts = { image: 0, pdf: 0, shape: 0, solid: losses.omitted3d ?? 0, other: 0 };
+  for (const [type, n] of Object.entries(losses.dropped ?? {})) {
+    const key = type === 'IMAGE' ? 'image' : type === 'PDFUNDERLAY' ? 'pdf' : type === 'SHAPE' ? 'shape'
+      : FOREIGN_3D.has(type.replace(/_/g, '')) ? 'solid' : 'other';
+    counts[key] += n;
+  }
+  const parts = (Object.keys(counts) as (keyof typeof counts)[]).filter(k => counts[k] > 0)
+    .map(k => say('dwgForeign.' + k + (counts[k] === 1 ? '.one' : '.many'), lang, { n: counts[k] }));
+  const tables = losses.tables ?? 0;
+  return [
+    say('dwgForeign.intro', lang),
+    ...(parts.length ? [say('dwgForeign.leftOut', lang, { list: joinAnd(parts, lang) })] : []),
+    ...(tables ? [say(tables === 1 ? 'dwgForeign.tables.one' : 'dwgForeign.tables.many', lang, { n: tables })] : []),
+    say('dwgForeign.original', lang),
+  ].join(' ');
+}
+
 /** Said after a lossy save that the browser could only download: where the file went, and why. */
 /** Where a browser download went. Says the browser cannot choose a folder only when it really has no file picker. */
 export function browserDownloadNote(fileName: string, lang: AppLanguage, canChoose = false): string {

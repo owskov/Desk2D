@@ -1,12 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { paperPoint } from './mview_position.mjs';
+
+const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+const FOREIGN = /Some AutoCAD data is not included, such as groups, named views and styles\./;
+const ORIGINAL_KEPT = /Your original file is not changed\./;
 
 // Saving as DWG never loses editable content without the user knowing. A Desk2D drawing with linear dimensions and
 // its own colors saves as DWG without loss, so Ctrl+S saves it directly. The first Ctrl+S that would turn content into
 // loose lines asks once: "Also save a .f2d" (recommended), "Save as DWG" or Cancel. The command line never asks.
-// In a browser with a file picker, Ctrl+S in a .dwg tab uses the picker like other formats. Only synthetic drawings.
+// In a browser with a file picker, Ctrl+S in a .dwg tab uses the picker like other formats. A DWG opened from a file
+// (another program's, or one Desk2D cannot tell is its own) is never replaced, in the browser or on the desktop: the
+// first Ctrl+S goes to a new file, says once what the new DWG lacks, and the next Ctrl+S updates that file. The desktop
+// path runs against a stand-in for the desktop host that follows its save rules. Only synthetic drawings.
 export default {
   id: 'dwg_save_question',
   title: 'DWG save asks once before losing editable content; Ctrl+S in a DWG tab uses the file picker',
@@ -41,6 +49,16 @@ export default {
         await clickWorld(60, y);
         await clickWorld(30, y - 12);
         await page.keyboard.press('Escape');
+      };
+      // An opened drawing is zoomed to its extents: scroll out first, then draw a linear dimension and check it is there.
+      const addDimensionToOpened = async (y) => {
+        const canvas = await page.locator('canvas').first().boundingBox();
+        await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
+        for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, 240); await waitRaf(page); }
+        const before = (await entities('dimension')).length;
+        await drawLinearDimension(y);
+        const after = (await entities('dimension')).length;
+        assert(after === before + 1, `Dim with three clicks must add a dimension (${before} → ${after})`);
       };
       const drawArcLengthDimension = async () => {
         // An opened drawing is zoomed to its extents; scroll out with the mouse wheel to make room for the arc.
@@ -106,7 +124,7 @@ export default {
       const question = page.getByTestId('confirm-dialog');
       const ctrlS = () => page.getByTestId('cli-input').press('Control+s');
       const title = () => page.locator('.doc-tab.active').getAttribute('title');
-      return { downloads, noticesSince, noticeCount, clickWorld, entities, drawLinearDimension, drawArcLengthDimension, openFile, takeDownloads, question, ctrlS, title };
+      return { downloads, noticesSince, noticeCount, clickWorld, entities, drawLinearDimension, addDimensionToOpened, drawArcLengthDimension, openFile, takeDownloads, question, ctrlS, title };
     };
 
     let bracketDwg = '';
@@ -156,6 +174,8 @@ export default {
           await h.question.waitFor({ timeout: 6000 });
           const text = await h.question.innerText();
           assert(/Save as DWG\?/.test(text) && /1 arc length dimension/.test(text) && /loose lines/.test(text), `The question must name the lost arc length dimension, got "${text.slice(0, 400)}"`);
+          // The tab came from a DWG file, so the same question says what the new DWG lacks (no second dialog).
+          assert(FOREIGN.test(text) && ORIGINAL_KEPT.test(text), `The question must say what the new DWG lacks and that the original stays, got "${text.slice(0, 600)}"`);
           assert(h.downloads.length === from, 'Nothing may be saved before the user answers');
           const primary = page.getByTestId('confirm-dialog-confirm');
           assert(/Also save a \.f2d/.test(await primary.innerText()), 'The recommended answer must be the primary button');
@@ -190,6 +210,7 @@ export default {
           assert(!/Save as DWG\?/.test(await h.question.innerText().catch(() => '')), 'The question must be asked only once per drawing');
           const notice = await h.noticesSince(seen);
           assert(/arc length/i.test(notice), `The loss must still be named in the notice, got "${notice.slice(0, 300)}"`);
+          assert(!FOREIGN.test(notice), `What the new DWG lacks is said once per drawing, got "${notice.slice(0, 400)}"`);
           return 'The second Ctrl+S saved directly and still named the arc length dimension in the notice';
         });
 
@@ -276,12 +297,14 @@ export default {
         const page = picker.page;
         await page.evaluate(() => {
           window.__pickerCalls = [];
+          // The user keeps the suggested name, or types the next name queued in __pickNames.
+          window.__pickNames = [];
           Object.defineProperty(window, 'showSaveFilePicker', {
             configurable: true,
             value: async ({ suggestedName }) => {
               window.__pickerCalls.push(suggestedName);
               const root = await navigator.storage.getDirectory();
-              return root.getFileHandle(suggestedName, { create: true });
+              return root.getFileHandle(window.__pickNames.shift() ?? suggestedName, { create: true });
             },
           });
         });
@@ -291,6 +314,11 @@ export default {
           return (await (await root.getFileHandle(n)).getFile()).size;
         }, name);
         const pickerCalls = () => page.evaluate(() => window.__pickerCalls.slice());
+        const pickedHash = (name) => page.evaluate(async (n) => {
+          const root = await navigator.storage.getDirectory();
+          const buf = await (await (await root.getFileHandle(n)).getFile()).arrayBuffer();
+          return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)), (b) => b.toString(16).padStart(2, '0')).join('');
+        }, name);
 
         await recordStep('Ctrl+S in a new DWG tab uses the file picker', 'Settings > DWG > + New > Dim > Ctrl+S', 'Browser with a file picker', async () => {
           // The user made DWG the default type for new drawings, so the new tab is a .dwg tab.
@@ -356,8 +384,168 @@ export default {
           assert(!picker.guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
           return `After Save as DWG, ${name} was updated in place (${size} → ${lossy} → ${await pickedSize(name)} bytes) with no picker or download; the tab kept its *`;
         });
+
+        await recordStep('A DWG from a file is never replaced; Ctrl+S goes to a new file, which the next Ctrl+S updates', 'Open DWG > Dim > Ctrl+S > keep name > Ctrl+S > new name > Dim > Ctrl+S', 'Browser with a file picker', async () => {
+          // The original sits where the picker opens; the browser cannot tell it is the opened file (Open button).
+          const original = fs.readFileSync(bracketDwg);
+          await page.evaluate(async (bytes) => {
+            const root = await navigator.storage.getDirectory();
+            const w = await (await root.getFileHandle('Bracket.dwg', { create: true })).createWritable();
+            await w.write(new Uint8Array(bytes));
+            await w.close();
+          }, Array.from(original));
+          assert(await pickedHash('Bracket.dwg') === sha256(original), 'The original must be in place before the test');
+          assert(original.subarray(0, 6).toString() === 'AC1015', 'The original is an R2000 (AC1015) DWG');
+          await h.openFile(bracketDwg);
+          await h.addDimensionToOpened(-30);
+          const calls = (await pickerCalls()).length;
+          let seen = await h.noticeCount();
+          await h.ctrlS();
+          await page.waitForFunction((n) => window.__pickerCalls.length === n + 1, calls, { timeout: 8000 });
+          await page.waitForTimeout(1200);
+          let notice = await h.noticesSince(seen);
+          assert(/Original protected/.test(notice) && /Choose a new name/.test(notice), `Ctrl+S must say the original is protected, got "${notice.slice(0, 400)}"`);
+          assert(await pickedHash('Bracket.dwg') === sha256(original), 'Keeping the suggested name must leave the original byte for byte unchanged');
+          assert((await h.title()).includes('*'), 'Picker: nothing was saved, so the tab stays marked *');
+          // The user picks a new name: the drawing is saved there and the tab shows that file.
+          seen = await h.noticeCount();
+          await page.evaluate(() => window.__pickNames.push('Bracket-new.dwg'));
+          await h.ctrlS();
+          await page.waitForFunction(() => {
+            const t = document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '';
+            return t.startsWith('Bracket-new.dwg') && !t.includes('*');
+          }, null, { timeout: 8000 });
+          await page.waitForTimeout(600);
+          notice = await h.noticesSince(seen);
+          assert(FOREIGN.test(notice) && ORIGINAL_KEPT.test(notice), `The first save must say what the new DWG lacks, got "${notice.slice(0, 500)}"`);
+          const first = await pickedSize('Bracket-new.dwg');
+          assert(first > 1000, `Bracket-new.dwg must hold the drawing, got ${first} bytes`);
+          // The new file is the drawing's own file now: the next Ctrl+S updates it without asking.
+          seen = await h.noticeCount();
+          await h.addDimensionToOpened(-60);
+          await h.ctrlS();
+          await page.waitForFunction(async (s) => {
+            const root = await navigator.storage.getDirectory();
+            return (await (await root.getFileHandle('Bracket-new.dwg')).getFile()).size !== s;
+          }, first, { timeout: 8000 });
+          await page.waitForFunction(() => !(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('*'), null, { timeout: 6000 });
+          assert((await pickerCalls()).length === calls + 2, 'The next Ctrl+S must update Bracket-new.dwg without the file picker');
+          assert(!FOREIGN.test(await h.noticesSince(seen)), 'What the new DWG lacks is said once per drawing');
+          assert(await pickedHash('Bracket.dwg') === sha256(original), 'The original must still be byte for byte unchanged');
+          assert(!picker.guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
+          return `Bracket.dwg (AC1015, ${original.length} bytes) stayed byte for byte unchanged; the new name got ${first} bytes, the tab became Bracket-new.dwg, and the next Ctrl+S updated it (${await pickedSize('Bracket-new.dwg')} bytes) with no picker`;
+        });
       } finally {
         await picker.context.close();
+      }
+
+      // ---- Desktop app (a stand-in for the desktop host with the same save rules as drawing_sink) ----
+      const desk = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+      try {
+        const page = desk.page;
+        await page.evaluate(() => {
+          const files = window.__deskFiles = new Map();
+          const remembered = new Map();
+          const origins = new Map();
+          window.__deskDialogs = [];
+          window.__deskDialogPaths = [];
+          window.__deskOpenPath = '';
+          // The desktop app learns where an opened file lives (WebView2 hands the file to the host).
+          window.chrome = { webview: { postMessageWithAdditionalObjects: (msg) => origins.set(msg.split(':')[1], window.__deskOpenPath) } };
+          const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          window.__TAURI_INTERNALS__ = {
+            invoke: async (cmd, args = {}) => {
+              if (cmd !== 'save_exported_file') return null;
+              let path;
+              if (args.directKey && !args.saveCopy) {
+                path = remembered.get(args.directKey);
+                if (!path || !files.has(path)) throw new Error('The file changed outside Desk2D. Use Save As to save a separate copy.');
+              } else {
+                // The Save dialog opens in the original's folder with the suggested name; the user may type another.
+                const dir = (origins.get(args.originId) || 'C:/Drawings/x').replace(/[^/]*$/, '');
+                window.__deskDialogs.push(args.filename);
+                path = window.__deskDialogPaths.shift() ?? dir + args.filename;
+              }
+              if (files.has(path) && (args.saveCopy || args.newFileOnly)) {
+                throw new Error('Choose a new file name for the copy. Existing drawings are protected.');
+              }
+              files.set(path, bytes(args.dataBase64));
+              if (args.rememberKey && !args.saveCopy) remembered.set(args.rememberKey, path);
+              return { saved: true, path };
+            },
+          };
+        });
+        const h = helpers(page);
+        const deskHash = (p) => page.evaluate(async (path) => {
+          const f = window.__deskFiles.get(path);
+          return f ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', f)), (b) => b.toString(16).padStart(2, '0')).join('') : '';
+        }, p);
+        const deskSize = (p) => page.evaluate((path) => window.__deskFiles.get(path)?.length ?? 0, p);
+        const dialogs = () => page.evaluate(() => window.__deskDialogs.length);
+
+        await recordStep('Desktop: a DWG from another program stays byte for byte unchanged; the new file is updated', 'Open DWG > Dim > Ctrl+S > keep name > Ctrl+S > new name > Dim > Ctrl+S', 'Desktop app', async () => {
+          const original = fs.readFileSync(bracketDwg);
+          const at = 'C:/Drawings/Bracket.dwg';
+          await page.evaluate(([p, b]) => { window.__deskFiles.set(p, new Uint8Array(b)); window.__deskOpenPath = p; }, [at, Array.from(original)]);
+          await h.openFile(bracketDwg);
+          await h.addDimensionToOpened(-30);
+          let seen = await h.noticeCount();
+          await h.ctrlS();
+          await page.waitForFunction(() => window.__deskDialogs.length === 1, null, { timeout: 8000 });
+          await page.waitForTimeout(1200);
+          let notice = await h.noticesSince(seen);
+          assert(/Original protected/.test(notice), `Ctrl+S must say the original is protected, got "${notice.slice(0, 400)}"`);
+          assert(/Existing drawings are protected|new file name/i.test(notice), `Keeping the name must be refused, got "${notice.slice(0, 400)}"`);
+          assert(await deskHash(at) === sha256(original), 'Keeping the suggested name must leave the original byte for byte unchanged');
+          assert((await h.title()).includes('*'), 'Desktop: nothing was saved, so the tab stays marked *');
+          seen = await h.noticeCount();
+          await page.evaluate(() => window.__deskDialogPaths.push('C:/Drawings/Bracket-2.dwg'));
+          await h.ctrlS();
+          await page.waitForFunction(() => {
+            const t = document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '';
+            return t.startsWith('Bracket-2.dwg') && !t.includes('*');
+          }, null, { timeout: 8000 });
+          await page.waitForTimeout(600);
+          notice = await h.noticesSince(seen);
+          assert(FOREIGN.test(notice) && ORIGINAL_KEPT.test(notice), `The first save must say what the new DWG lacks, got "${notice.slice(0, 500)}"`);
+          const first = await deskSize('C:/Drawings/Bracket-2.dwg');
+          assert(first > 1000, `Bracket-2.dwg must hold the drawing, got ${first} bytes`);
+          await h.addDimensionToOpened(-60);
+          await h.ctrlS();
+          await page.waitForFunction(([p, s]) => (window.__deskFiles.get(p)?.length ?? 0) !== s, ['C:/Drawings/Bracket-2.dwg', first], { timeout: 8000 });
+          await page.waitForFunction(() => !(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('*'), null, { timeout: 6000 });
+          assert(await dialogs() === 2, 'The next Ctrl+S must update Bracket-2.dwg without a Save dialog');
+          assert(await deskHash(at) === sha256(original), 'The original must still be byte for byte unchanged');
+          return `Bracket.dwg (AC1015) stayed byte for byte unchanged; Bracket-2.dwg got ${first} bytes and the next Ctrl+S updated it (${await deskSize('C:/Drawings/Bracket-2.dwg')} bytes) without a dialog`;
+        });
+
+        await recordStep('Desktop: a DWG Desk2D saved itself is updated by the next Ctrl+S', 'Settings > DWG > + New > Dim > Ctrl+S > Dim > Ctrl+S', 'Desktop app', async () => {
+          await page.locator('[data-testid="ribbon-settings"]').click();
+          const select = page.locator('label', { hasText: 'Default New Drawing File Type' }).locator('select');
+          await select.waitFor({ timeout: 4000 });
+          await select.selectOption('dwg');
+          await page.locator('.modal-footer .btn-primary').click();
+          await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+          await page.getByTestId('ribbon-new').click();
+          const tab = (await h.title()).match(/^[^\s*]+\.dwg/)?.[0] ?? '';
+          assert(/^Drawing\d+\.dwg$/.test(tab), `The new tab must be a .dwg tab, got "${await h.title()}"`);
+          await h.drawLinearDimension();
+          const before = await dialogs();
+          await h.ctrlS();
+          await page.waitForFunction((n) => window.__deskDialogs.length === n + 1, before, { timeout: 8000 });
+          await page.waitForFunction(() => !(document.querySelector('.doc-tab.active')?.getAttribute('title') ?? '').includes('*'), null, { timeout: 8000 });
+          const at = 'C:/Drawings/' + tab;
+          const size = await deskSize(at);
+          assert(size > 1000, `Ctrl+S must write ${at}, got ${size} bytes`);
+          await h.drawLinearDimension(-30);
+          await h.ctrlS();
+          await page.waitForFunction(([p, s]) => (window.__deskFiles.get(p)?.length ?? 0) !== s, [at, size], { timeout: 8000 });
+          assert(await dialogs() === before + 1, 'The second Ctrl+S must update the same file without a Save dialog');
+          assert(!desk.guards.telemetry.pageErrors.length, 'Unexpected runtime errors');
+          return `Ctrl+S wrote ${tab} (${size} bytes) and the next Ctrl+S updated it (${await deskSize(at)} bytes) without a dialog`;
+        });
+      } finally {
+        await desk.context.close();
       }
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

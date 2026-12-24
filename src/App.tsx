@@ -425,7 +425,7 @@ import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/Comma
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { browserDownloadNote, copyWarning, dwgLossQuestion, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveDetail } from './libs/export/saveNotice';
+import { browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { drawingCounts, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -4317,6 +4317,12 @@ export const App: React.FC = () => {
   const askedDwgLoss = useRef(new Set<string>());
   /** Tabs already told that other programs show the nearest DWG colors: said once per drawing. */
   const paletteTold = useRef(new Set<string>());
+  /** Tabs opened from another program's DWG that were told what the new DWG lacks: said once per drawing. */
+  const foreignDwgTold = useRef(new Set<string>());
+  /** What a DWG save of a drawing opened from another program's DWG lacks, until said once (director, 24/12). */
+  const foreignDwgLine = useCallback((tab: { tabId: string; saveOrigin?: SaveOrigin }) =>
+    tab.saveOrigin?.foreignDwg && !foreignDwgTold.current.has(tab.tabId) ? foreignDwgNote(tab.saveOrigin.foreignDwg, uiLang) : '',
+  [uiLang]);
   const saveProjectRef = useRef<((overrideDoc?: CadDocument, keepDirty?: boolean, forceFormat?: DefaultDrawingFormat,
     target?: DocTabState) => Promise<boolean>) | null>(null);
   /**
@@ -4324,17 +4330,19 @@ export const App: React.FC = () => {
    * save a .f2d (recommended), or cancel. Never when only DWG's palette changes colors, and never for the command
    * line, scripts or host actions (they log the warning instead).
    */
-  const askDwgLoss = useCallback((tabId: string, notices: readonly string[]) => {
+  const askDwgLoss = useCallback((tabId: string, notices: readonly string[], foreign = '') => {
     if (askedDwgLoss.current.has(tabId)) return Promise.resolve('dwg' as const);
     const q = dwgLossQuestion(notices, uiLang);
     if (!q) return Promise.resolve('dwg' as const);
+    // What the new DWG lacks from another program's original goes in the same question, never a second dialog.
     return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
-      title: q.title, message: q.message, detail: q.detail,
+      title: q.title, message: foreign ? q.message + ' ' + foreign : q.message, detail: q.detail,
       confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
       secondaryLabel: q.saveDwg, cancelLabel: q.cancel,
       onConfirm: () => resolve('both'), onSecondary: () => resolve('dwg'), onCancel: () => resolve('cancel'),
     })).then(choice => {
       if (choice !== 'cancel') askedDwgLoss.current.add(tabId);
+      if (choice !== 'cancel' && foreign) foreignDwgTold.current.add(tabId);
       return choice;
     });
   }, [uiLang]);
@@ -4429,7 +4437,7 @@ export const App: React.FC = () => {
 
       let alsoF2d = false;
       if (interactive && saveFormat === 'dwg') {
-        const choice = await askDwgLoss(target.tabId, notes);
+        const choice = await askDwgLoss(target.tabId, notes, foreignDwgLine(target));
         if (choice === 'cancel') {
           setFileNotice(null);
           appendLogs([`Save cancelled ("${savedName}").`]);
@@ -4443,8 +4451,9 @@ export const App: React.FC = () => {
       // save or a safe open and never a protected original, takes what DWG loses; with no such file yet the DWG goes to
       // a new file, and the drawing is bound to it. The tab keeps its * until it is saved as .f2d.
       const consented = !lossless && interactive && saveFormat === 'dwg' && askedDwgLoss.current.has(target.tabId) &&
-        !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty && !origin.protectExisting;
-      const replaceOwn = consented && !!(origin.destination?.key || origin.destination?.file) && origin.destination?.name === savedName;
+        !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty;
+      const replaceOwn = consented && !origin.protectExisting && !!(origin.destination?.key || origin.destination?.file) &&
+        origin.destination?.name === savedName;
       if (consented) {
         origin.replaceOwn = true;
         if (!replaceOwn) Object.assign(origin, { choose: true, protectExisting: true });
@@ -4452,6 +4461,8 @@ export const App: React.FC = () => {
       // Any other save that loses content is a copy. In a browser with a file picker the user chooses where it goes,
       // as on the desktop, and the copy never replaces an existing drawing. Scripts and host actions keep the download.
       else if (!lossless && interactive && !getTauriInvoke()) Object.assign(origin, { choose: true, protectExisting: true });
+      // A protected original (an opened DWG) is saved to a new file the user picks, also when nothing is lost.
+      else if (interactive && !getTauriInvoke() && origin.protectExisting) origin.choose = true;
       const direct = (lossless || replaceOwn) && !forceFormat && !overrideDoc && !origin.protectExisting;
       if (direct && !replaceOwn && origin.destination?.key && origin.destination.name === savedName) {
         if (!await verifyDrawingSave(targetDoc, blobToSave, savedName)) {
@@ -4461,7 +4472,8 @@ export const App: React.FC = () => {
           target.saveOrigin!.protectExisting = true;
           return false;
         }
-      } else if (getTauriInvoke() ? !consented && (origin.protectExisting || !lossless) : lossless && origin.protectExisting && !!origin.handle) {
+      } else if (getTauriInvoke() ? origin.protectExisting || (!lossless && !consented)
+        : !!origin.choose && !!origin.protectExisting && lossless && typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
@@ -4502,6 +4514,11 @@ export const App: React.FC = () => {
           if (target.saveOrigin && live?.saveOrigin === target.saveOrigin && live.sourceFileName === target.sourceFileName &&
               origin.destination?.name === confirmedName) {
             Object.assign(target.saveOrigin, { ...written, copy: false, protectExisting: false });
+            // The tab shows the file that is now open; it keeps its * until saved as .f2d.
+            if (confirmedName !== target.sourceFileName) {
+              setTabs(prev => prev.map(t => t.tabId === target.tabId && t.sourceFileName === target.sourceFileName
+                ? { ...t, sourceFileName: confirmedName } : t));
+            }
           }
         } else refreshSaveBinding(target, live, origin, settled, direct, confirmedName);
       }
@@ -4512,6 +4529,9 @@ export const App: React.FC = () => {
       // Colors chosen in Desk2D are kept exactly; other programs show the nearest DWG color. Said once per drawing.
       const colorsLine = !told && info.some(isExactPaletteNote) ? othersNearestNote(confirmedName, uiLang) : '';
       if (warning && notes.some(isPalette)) paletteTold.current.add(target.tabId);
+      // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
+      const foreignLine = interactive && saveFormat === 'dwg' ? foreignDwgLine(target) : '';
+      if (foreignLine) foreignDwgTold.current.add(target.tabId);
       const logged = lossless ? '' : copyWarning(copy, uiLang, { snapshot: keepDirty, closing, log: true });
       appendLogs([...saveLogs, ...[...notes, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
       // fane-stjerne-fortryd: a lossy copy never clears the *; say so with the copy warning (User Test r2 B1).
@@ -4519,24 +4539,27 @@ export const App: React.FC = () => {
         const where = saveRes.via === 'browser' ? browserDownloadNote(confirmedName, uiLang,
           typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') + ' ' : '';
         if (colorsLine) paletteTold.current.add(target.tabId);
-        const notice = where + warning + (colorsLine ? ' ' + colorsLine : '') + ' ' + trBi("The tab stays marked * until you save as .f2d.",
+        const notice = where + warning + (colorsLine ? ' ' + colorsLine : '') + (foreignLine ? ' ' + foreignLine : '') + ' ' + trBi("The tab stays marked * until you save as .f2d.",
           "Fanen forbliver markeret *, indtil du gemmer som .f2d.", uiLang);
         editableCopy.current = { notice, tabId: target.tabId, formats: saveFormat === 'dwg' ? editableCopyFormats(targetDoc, notes) : [] };
         setFileNotice(notice);
       }
-      else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang));
-      else if (settled && direct && origin.destination?.key) {
+      else if (confirmed && !settled) setFileNotice(trBi("Drawing changed while saving. Save again.", "Tegningen blev ændret under gemning. Gem igen.", uiLang) +
+        (foreignLine ? ' ' + foreignLine : ''));
+      else if (settled && (direct && origin.destination?.key || foreignLine && saveRes.via !== 'browser')) {
         if (colorsLine) paletteTold.current.add(target.tabId);
-        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName + (colorsLine ? '. ' + colorsLine : ''));
+        setFileNotice((trBi("Saved · ", "Gemt · ", uiLang)) + confirmedName + (colorsLine ? '. ' + colorsLine : '') +
+          (foreignLine ? '. ' + foreignLine : ''));
       }
       else if (settled && colorsLine && saveRes.via !== 'browser') {
         paletteTold.current.add(target.tabId);
         setFileNotice(colorsLine);
       }
+      else if (foreignLine) setFileNotice(prev => (prev ? prev + ' ' : '') + foreignLine);
       if (alsoF2d) saveF2dAfter(target.tabId);
       return settled;
     }),
-    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, askDwgLoss, saveF2dAfter],
+    [runSave, currentTab, defaultDrawingFormat, appendLogs, uiLang, checkDownload, settleDrawingSaves, renewActivation, copyRequiredNotice, openSaveAsFor, stopHiddenDwgSave, askDwgLoss, saveF2dAfter, foreignDwgLine],
   );
   saveProjectRef.current = handleSaveProject;
 
@@ -4955,7 +4978,7 @@ export const App: React.FC = () => {
       // Asked before the file is written. Cancel keeps this dialog open with the user's choices.
       let alsoF2d = false;
       if (format === 'dwg' && !copy2018) {
-        const choice = await askDwgLoss(savedTabId, serialized.notices);
+        const choice = await askDwgLoss(savedTabId, serialized.notices, foreignDwgLine(targetTab));
         if (choice === 'cancel') return;
         alsoF2d = choice === 'both';
       }
@@ -5004,7 +5027,10 @@ export const App: React.FC = () => {
         // A plain browser download says where the file went.
         const where = res.via === 'browser' ? browserDownloadNote(serialized.fileName, uiLang,
           typeof (window as { showSaveFilePicker?: unknown }).showSaveFilePicker === 'function') : '';
-        const warning = lossy ? (where ? where + ' ' : '') + lossy + keptTab : '';
+        // Opened from another program's DWG: once per drawing, what the new DWG lacks (unless the question said it).
+        const foreignLine = format === 'dwg' && !copy2018 ? foreignDwgLine(targetTab) : '';
+        if (foreignLine) foreignDwgTold.current.add(savedTabId);
+        const warning = lossy ? (where ? where + ' ' : '') + lossy + keptTab + (foreignLine ? ' ' + foreignLine : '') : '';
         if (arrayNotice) setFileNotice(arrayNotice);
         else if (warning) {
           editableCopy.current = { notice: warning, tabId: savedTabId, formats: format === 'dwg' ? editableCopyFormats(targetDoc, serialized.notices) : [] };
@@ -5014,7 +5040,9 @@ export const App: React.FC = () => {
           if (res.via === 'browser') await checkDownload(serialized.fileName, false);
           else setFileNotice(trBi("Copy saved · ", "Kopi gemt · ", uiLang) + (pickedBase || confirmedName));
         }
-        else if (where && !associate) setFileNotice(where);
+        else if (where && !associate) setFileNotice(where + (foreignLine ? ' ' + foreignLine : ''));
+        else if (foreignLine) setFileNotice(res.via === 'browser' ? foreignLine
+          : trBi("Saved · ", "Gemt · ", uiLang) + confirmedName + '. ' + foreignLine);
         if (associate && confirmed) {
           const nextTabs = tabsRef.current.map((t) => {
             // A tab edited (or renamed) while the save ran keeps its state: what was written is older.
@@ -5047,7 +5075,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter],
+    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -8040,8 +8068,12 @@ export const App: React.FC = () => {
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
-          await bindOpenedDrawing(origin, file.name, buf, !result.recoveredWithError && !result.unknownEntityCount &&
-            !opened.settings.unsupportedSourceUnits && new TextDecoder().decode(buf.slice(0, 6)) === 'AC1015');
+          // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
+          // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
+          // save goes to a new file; that file is the drawing's own file from then on.
+          origin ??= {};
+          origin.foreignDwg = result.sourceLosses ?? {};
+          await bindOpenedDrawing(origin, file.name, buf, false);
           const blockCount = Object.keys(opened.blocks).length;
           const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
           if (result.recoveredWithError) {

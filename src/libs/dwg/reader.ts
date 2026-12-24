@@ -2091,7 +2091,7 @@ export function dwgDatabaseToCadDocument(
   versionHint?: string,
   ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
-): { doc: CadDocument; droppedCount: number } {
+): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
   const verStr = String(versionHint ?? hdr?.ACADVER ?? hdr?.$ACADVER ?? '').toUpperCase();
@@ -2390,6 +2390,9 @@ export function dwgDatabaseToCadDocument(
   }
 
   let droppedCount = 0;
+  // Per type, for the note when such a drawing is saved again (see DwgSourceLosses).
+  const droppedTypes: Record<string, number> = {};
+  let tablesLowered = 0;
   const convertAndTrack = (ce: DwgEntity): CadEntity[] => {
     const out = convertDwgEntity(
       ce,
@@ -2404,7 +2407,9 @@ export function dwgDatabaseToCadDocument(
     );
     if (out.length === 0 && ce?.type && !DWG_AUX_ENTITY_TYPES.has(String(ce.type).toUpperCase())) {
       droppedCount++;
-    }
+      const type = String(ce.type).toUpperCase();
+      droppedTypes[type] = (droppedTypes[type] ?? 0) + 1;
+    } else if (out.length && String(ce?.type).toUpperCase() === 'ACAD_TABLE') tablesLowered++;
     // Remember a height (Z) that was flattened away, so Pre-Export Check can report it (like the DXF import).
     const z = dwgRawElevation(ce);
     return z > 1e-9 ? out.map((e) => ({ ...e, importedZ: z })) : out;
@@ -2677,7 +2682,7 @@ export function dwgDatabaseToCadDocument(
   doc.blocks = blocks;
   doc.entities = entities;
   restoreDesk2dDynamicInserts(doc);
-  return { doc, droppedCount };
+  return { doc, droppedCount, droppedTypes, tablesLowered };
 }
 
 /**
@@ -2849,6 +2854,17 @@ export function validateDwgPtrBudgets(libredwg: LibreDwg, dwgPtr: number): void 
 }
 
 /**
+ * What reading a DWG from another program left out or lowered, counted while reading (R13 and later; older files are
+ * read through DXF and are not counted). `dropped` is per entity type; `omitted3d` counts 3D/ACIS objects LibreDWG
+ * leaves out; `tables` counts tables that became lines and text.
+ */
+export interface DwgSourceLosses {
+  dropped: Record<string, number>;
+  omitted3d: number;
+  tables: number;
+}
+
+/**
  * Convert an already-decoded LibreDWG pointer (R13–R2024 DWG or DXF) into a Free2dCad `CadDocument`,
  * recovering full 2-line angular dimension endpoints, rational spline weights, layout plot settings,
  * raw text strings, STYLE fixed text heights, and Inventor `ACIDBLOCKREFERENCE` views via dynapi.
@@ -2858,7 +2874,7 @@ export function convertLibreDwgPtrToCadDocument(
   dwgPtr: number,
   name: string,
   versionHint?: string,
-): { doc: CadDocument; unknownEntityCount: number } {
+): { doc: CadDocument; unknownEntityCount: number; sourceLosses: DwgSourceLosses } {
   validateDwgPtrBudgets(libredwg, dwgPtr);
   const { database, stats } = libredwg.convertEx(dwgPtr);
   injectInventorBlockReferences(libredwg, dwgPtr, database);
@@ -2869,7 +2885,7 @@ export function convertLibreDwgPtrToCadDocument(
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
   const ordinateHorizDirMap = new Map<string, number>();
   const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
-  const { doc, droppedCount } = dwgDatabaseToCadDocument(
+  const { doc, droppedCount, droppedTypes, tablesLowered } = dwgDatabaseToCadDocument(
     database,
     name,
     ang2lnMap,
@@ -2903,6 +2919,9 @@ export function convertLibreDwgPtrToCadDocument(
     'POLYLINE_PFACE',
     'OLE2FRAME',
   ]);
+  // Other objects LibreDWG leaves out without counting them. Only named in the note on saving (sourceLosses).
+  const OMITTED_OTHER_NAMES = new Set(['PDFUNDERLAY', 'DWFUNDERLAY', 'DGNUNDERLAY', 'LIGHT']);
+  const rawOmittedOther: Record<string, number> = {};
   let rawOmitted3d = 0;
   try {
     const ld = libredwg as any;
@@ -2932,7 +2951,7 @@ export function convertLibreDwgPtrToCadDocument(
       let cur = ld.get_first_owned_entity?.(obj);
       while (cur) {
         const dxfName = String(ld.dwg_object_get_dxfname?.(cur) ?? ld.dwg_object_get_name?.(cur) ?? '').toUpperCase();
-        if (OMITTED_NON2D_NAMES.has(dxfName)) {
+        if (OMITTED_NON2D_NAMES.has(dxfName) || OMITTED_OTHER_NAMES.has(dxfName)) {
           const norm = dxfName.replace(/_/g, '');
           rawNon2dCounts.set(norm, (rawNon2dCounts.get(norm) ?? 0) + 1);
         }
@@ -2941,14 +2960,22 @@ export function convertLibreDwgPtrToCadDocument(
     }
     for (const [normType, rawCnt] of rawNon2dCounts.entries()) {
       const convertedCnt = dbTypeCounts.get(normType) ?? 0;
-      if (rawCnt > convertedCnt) rawOmitted3d += rawCnt - convertedCnt;
+      if (rawCnt <= convertedCnt) continue;
+      if (OMITTED_OTHER_NAMES.has(normType)) rawOmittedOther[normType] = rawCnt - convertedCnt;
+      else rawOmitted3d += rawCnt - convertedCnt;
     }
   } catch {
     // Ignore optional dynapi probe failure
   }
+  const unknown = stats?.unknownEntityCount ?? 0;
   return {
     doc,
-    unknownEntityCount: (stats?.unknownEntityCount ?? 0) + droppedCount + rawOmitted3d,
+    sourceLosses: {
+      dropped: { ...droppedTypes, ...rawOmittedOther, ...(unknown ? { UNKNOWN: unknown } : {}) },
+      omitted3d: rawOmitted3d,
+      tables: tablesLowered,
+    },
+    unknownEntityCount: unknown + droppedCount + rawOmitted3d,
   };
 }
 
@@ -2999,7 +3026,7 @@ export async function parseDwg(
   fileData: ArrayBuffer | Uint8Array,
   fileName = 'Imported.dwg',
   wasmDir?: string,
-): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number }> {
+): Promise<{ doc: CadDocument; version: string; unknownEntityCount: number; recoveredWithError?: number; sourceLosses?: DwgSourceLosses }> {
   const bytes = fileData instanceof Uint8Array ? fileData : new Uint8Array(fileData);
   const version = detectDwgVersion(bytes);
   if (bytes.length < 32 || !/^(AC10\d\d|MC0\.0)$/.test(version)) {
@@ -3218,7 +3245,7 @@ export async function parseDwg(
   }
 
   try {
-    const { doc, unknownEntityCount } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
+    const { doc, unknownEntityCount, sourceLosses } = convertLibreDwgPtrToCadDocument(libredwg, dwgPtr, cleanName, version);
     const hasPaperEnts = doc.layouts.some((l) => (l.paperEntities?.length ?? 0) > 0);
     if (doc.entities.length === 0 && !hasPaperEnts) {
       if (recoveredWithError !== undefined) {
@@ -3238,6 +3265,7 @@ export async function parseDwg(
       doc,
       version,
       unknownEntityCount,
+      sourceLosses,
       ...(recoveredWithError !== undefined ? { recoveredWithError } : {}),
     };
   } finally {
