@@ -602,7 +602,7 @@
       "steps": [
         "Passa da Modello a una scheda Layout (es. Layout1 / Layout2) nella Barra di stato in basso per visualizzare l'anteprima del foglio con squadratura e cartiglio.",
         "Usa LAYOUT e MVIEW per configurare formato carta (A4–A0, ANSI/Arch), orientamento, scala (1:1, 1:50, 1:100, Adatta), stile di stampa monocromatico e più finestre di layout in scala.",
-        "Premi Ctrl+P o esegui PLOT per esportare un PDF vettoriale nitido e ricercabile direttamente dal browser o dall'app desktop.",
+        "Premi Ctrl+P o esegui PLOT per esportare un PDF vettoriale nitido e ricercabile direttamente dal browser o dall'app desktop. Con una scala fissa la finestra avvisa se il disegno uscirebbe dal foglio o finirebbe sotto il cartiglio e lo corregge con un clic: ruota il foglio, foglio più grande o scala più piccola. Ogni voce del controllo pre-esportazione che nomina apre il controllo su quella voce; ‹ Torna alla finestra PDF ritorna con le scelte invariate.",
         "Usa PUBLISH per esportare più layout insieme, oppure ETRANSMIT per raccogliere DWG, DXF, F2D, sottoposti raster e manifesto in un unico archivio ZIP."
       ]
     },
@@ -702,7 +702,7 @@
         "Strumenti › Confronto DWG: apri entrambe le revisioni e fai clic su Confronta; la finestra deduce quale disegno è il più vecchio dai nomi (modificalo se necessario). Rosso = rimosso, verde = aggiunto, blu = spostato, conteggiati dal disegno più vecchio a quello più recente. La scheda dei risultati resta accanto al disegno con filtri, Esporta CSV e \"Copia oggetti aggiunti\" (salta i duplicati e le linee di lunghezza zero).",
         "Strumenti › Conteggio: conta l'intero disegno o la selezione, segnala i blocchi sovrapposti uno sull'altro (\"Seleziona le copie extra\" poi Canc) e posiziona una tabella di conteggio dove fai clic.",
         "Strumenti › Distinta parti (BOM): una riga per blocco con Qtà e una colonna per attributo (es. codice articolo). Scegli righe, tipi di blocco e colonne, quindi Scarica CSV (usa \";\" per Excel europeo) oppure posiziona la tabella sull'area grafica con anteprima fantasma e snap ad oggetto.",
-        "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla).",
+        "Strumenti › Controllo pre-esportazione → Pulisci e prepara mostra in anteprima le riparazioni, le linee sovrapposte e l'eventuale Unisci sullo stesso layer (0.001 mm). Applica in un solo passaggio, annulla con Ctrl+Z. Esamina eventuali problemi residui prima di esportare in DXF. Il controllo elenca errori del disegno, oggetti di lunghezza zero, valori quota Z, estremità aperte, quote sovrapposte e copie impilate — ciascuno con \"Seleziona e zoom\" e correzione. Verifica e ripara chiede conferma prima di eliminare qualsiasi oggetto (Ctrl+Z annulla). Aperto dalla finestra PDF, indica la voce da controllare e offre ‹ Torna alla finestra PDF con le scelte invariate.",
         "Vista › Traccia di revisione: un layer di commenti rosso sopra il disegno; il disegno originale non viene mai modificato. Strumenti › Condividi per revisione salva una pagina HTML offline per il cliente; il suo file .json salvato viene reimportato con Importa revisioni come nuovo layer di revisione (inattivo)."
       ]
     },
@@ -2112,8 +2112,8 @@
     },
     "poweredit": {
       "categoryLabel": "Disegno e modifica",
-      "title": "Ripulire un DXF fornitore con gli strumenti Power Edit",
-      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF ricevuto. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per asole di montaggio mancanti.",
+      "title": "Ripulire un DXF del fornitore con gli strumenti Modifica Pro",
+      "summary": "Usa Inizio → Modifica → PowerScale (CALIBRATE) per impostare una distanza nota in un DXF del fornitore. La scheda Modifica Pro offre anche SIMPLIFYCURVES per curve PDF seghettate e SLOT per un'asola di montaggio mancante.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "power edit",
@@ -2150,8 +2150,8 @@
     },
     "engrave": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Incidere in batch i codici pezzo dal nome file su parti DXF",
-      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di taglio, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
+      "title": "Incidere in batch i nomi dei pezzi dai nomi file delle parti DXF",
+      "summary": "Rimuovi i prefissi di commessa e anno dai nomi file DXF con regole di rimozione, controlla il testo a tratto singolo adattato automaticamente con il cursore prima/dopo a schermo intero, regola l'altezza per pezzo ed esporta ogni DXF con un layer ENGRAVE tramite ENGRAVETEXT.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [
         "incidi",
@@ -2208,7 +2208,7 @@
     },
     "compare": {
       "categoryLabel": "Layer, blocchi e annotazioni",
-      "title": "Confrontare revisioni ed estrarre distinta parti",
+      "title": "Confrontare revisioni ed estrarre la distinta parti",
       "summary": "Individua geometrie rimosse, aggiunte e spostate tra revisioni con DWGCOMPARE, conta i blocchi con COUNT ed esporta una distinta parti / BOM con DATAEXTRACTION.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2246,7 +2246,7 @@
     },
     "regions": {
       "categoryLabel": "Precisione e disegno tecnico",
-      "title": "Operazioni booleane 2D, SuperHatch e Blend",
+      "title": "Operazioni booleane 2D, SuperHatch e Raccordo curva",
       "summary": "Unisci e sottrai forme con REGION e SUBTRACT, conta le piastrelle di pavimentazione con SUPERHATCH, aggiungi sfumature con GRADIENT e raccorda percorsi curvi con BLEND.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
@@ -2309,8 +2309,8 @@
     },
     "cam": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Scarichi d'angolo CNC, compensazione taglio, lista tagli e G-Code",
-      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una lista tagli pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
+      "title": "Scarichi d'angolo CNC, offset larghezza taglio, distinta di taglio e G-Code",
+      "summary": "Aggiungi scarichi sugli spigoli interni con DOGBONE, applica offset ai contorni con KERFCOMP, genera una distinta di taglio dei pannelli con CUTLIST ed esporta G-code 2D GRBL con ponticelli di tenuta tramite GCODEOUT.",
       "langNote": "Audio + sottotitoli in 9 lingue",
       "keywords": [
         "cam",
@@ -2351,7 +2351,7 @@
     },
     "laserclean": {
       "categoryLabel": "File, layout e stampa PDF",
-      "title": "Ripulire file DXF per il taglio laser (batch)",
+      "title": "Ripulire in batch i file DXF dei clienti per il taglio laser",
       "summary": "Rimuovi cartigli, quote, linee di piega e layer non di taglio su un intero lotto di disegni DXF/DWG con verifica prima/dopo tramite LASERCLEAN.",
       "langNote": "Audio in 4 lingue + sottotitoli in 19",
       "keywords": [

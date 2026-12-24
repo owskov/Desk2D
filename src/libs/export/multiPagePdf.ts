@@ -25,6 +25,10 @@ import {
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
+  dimensionDisplayGeometry,
+  dimensionInspectionFrame,
+  dimensionJogLine,
+  openJogGap,
   dimensionStrokeBreaks,
   dimensionStrokeSegments,
   sampleDimensionStrokes,
@@ -2157,11 +2161,13 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'dimension': {
       const ds = resolveDimStyle(entity, doc);
-      const g = computeDimensionGeometry(entity, doc);
+      // The screen's own geometry (dimensionDisplay.ts): radial leaders, jog lines and inspection frames.
+      const g = dimensionDisplayGeometry(entity, doc);
       const sc = entity.dimScale ?? ds.scale ?? 1;
       const th = ds.textHeight * sc;
       solid();
       const hasBreaks = !!entity.breaks?.length;
+      const jogLine = dimensionJogLine(entity, g, doc);
       const basePos = computeDimensionTextPos(g, th);
       const wrapW = ds.multilineWrapWidth && ds.multilineWrapWidth > 0 ? ds.multilineWrapWidth * sc : undefined;
       const wrapped = wrapDimLabel(g.label, wrapW, th);
@@ -2184,14 +2190,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         }
         for (const line of sampleDimensionStrokes(cuts.filter(c => c.stroke.kind === 'segment'))) stroke(line);
       } else if (hasBreaks) {
-        for (const segment of dimensionStrokeSegments(entity, g, doc)) stroke(segment);
+        for (const segment of openJogGap(dimensionStrokeSegments(entity, g, doc), jogLine)) stroke(segment);
       } else if (g.jogPath && g.jogPath.length >= 2) {
         stroke(g.jogPath);
       } else if (g.arc) {
         stroke(sampleArc(g.arc, undefined, 24));
       } else {
-        stroke([g.dimLineStart, g.dimLineEnd]);
+        for (const segment of openJogGap([[g.dimLineStart, g.dimLineEnd]], jogLine)) stroke(segment);
       }
+      if (jogLine) stroke(jogLine.zigzag);
       for (const tk of computeDimensionTicks(entity, g, doc)) {
         if (tk.kind === 'archtick') {
           stroke([tk.p1, tk.p2]);
@@ -2214,6 +2221,12 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
           g.textAngle,
           'center',
         );
+      }
+      // DIMINSPECT: the screen's frame; label and rate in the same lettering as the value.
+      const inspection = dimensionInspectionFrame(entity, g, doc);
+      if (inspection) {
+        for (const path of inspection.strokes) stroke(path);
+        for (const t of inspection.texts) text(t.text, t.pos, inspection.fontHeight / 1.05, inspection.angle, 'center');
       }
       break;
     }
@@ -2502,6 +2515,41 @@ function multilineArcPlotBounds(entity: CadEntity, doc: CadDocument) {
 }
 
 /**
+ * Extents of what a model window plots: visible entities outside frozen layers, without XLINE/RAY.
+ * The PDF centres a fixed-scale sheet on this box, and the PDF dialog checks it against the sheet.
+ */
+export function modelPlotExtents(doc: CadDocument, frozenLayers: readonly string[] = []): ReturnType<typeof emptyBBox> | null {
+  const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
+  let bb = emptyBBox();
+  for (const e of doc.entities) {
+    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
+    if (e.type === 'xline' || e.type === 'ray') continue;
+    const eb = entityBBox(e, doc);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+  }
+  return isBBoxValid(bb) ? bb : null;
+}
+
+/** The model window of a sheet without viewports, in PDF points: inside the border, above the title block. */
+export function layoutModelWindowPt(layout: Pick<LayoutConfig, 'paperSize' | 'orientation' | 'showTitleBlock'>): { x: number; y: number; width: number; height: number } {
+  const paper = PAPER_SIZES_MM[layout.paperSize] ?? PAPER_SIZES_MM.A3;
+  const long = Math.max(paper.width, paper.height);
+  const short = Math.min(paper.width, paper.height);
+  const pageW = (layout.orientation === 'landscape' ? long : short) * MM_TO_PT;
+  const pageH = (layout.orientation === 'landscape' ? short : long) * MM_TO_PT;
+  const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
+  return {
+    x: MARGIN_PT + 4,
+    y: MARGIN_PT + titleH + 4,
+    width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
+    height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
+  };
+}
+
+/** Points per millimetre on a PDF page. */
+export const PDF_PT_PER_MM = MM_TO_PT;
+
+/**
  * Render model space into a page rectangle (points). `scale` 1:N is centered on `center`;
  * 0 fits the extents of the entities visible in this window.
  */
@@ -2519,18 +2567,23 @@ function renderModelWindow(
   const { doc } = ctx;
   const frozen = new Set(frozenLayers.map((l) => l.toLowerCase()));
 
-  let bb = emptyBBox();
+  // The same extents the PDF dialog checks against the sheet (modelPlotExtents).
+  let bb = modelPlotExtents(doc, frozenLayers) ?? emptyBBox();
   let painted: typeof bb | undefined;
   const fitSheet = scale === 0 && !center && !clipPolygonPt;
-  for (const e of doc.entities) {
-    if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
-    if (e.type === 'xline' || e.type === 'ray') continue;
-    const eb = entityBBox(e, doc);
-    if (fitSheet) {
+  if (fitSheet) {
+    // A multiline DIMARC paints its own bounds instead of the generic entity box.
+    let union = emptyBBox();
+    let anyArc = false;
+    for (const e of doc.entities) {
+      if (!isEntityVisible(e, doc) || frozen.has(e.layer.toLowerCase())) continue;
+      if (e.type === 'xline' || e.type === 'ray') continue;
       const arc = multilineArcPlotBounds(e, doc);
-      if (arc || painted) painted = bboxUnion(painted ?? bb, arc ?? eb);
+      anyArc ||= !!arc;
+      const eb = arc ?? entityBBox(e, doc);
+      if (isBBoxValid(eb)) union = bboxUnion(union, eb);
     }
-    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
+    if (anyArc) painted = union;
   }
   if (!isBBoxValid(bb)) bb = { minX: -50, minY: -50, maxX: 50, maxY: 50 };
 
@@ -2699,13 +2752,7 @@ function renderLayoutPage(
       );
     }
   } else {
-    const titleH = layout.showTitleBlock ? TITLE_BLOCK_PT : 0;
-    const rect = {
-      x: MARGIN_PT + 4,
-      y: MARGIN_PT + titleH + 4,
-      width: Math.max(20, pageW - 2 * MARGIN_PT - 8),
-      height: Math.max(20, pageH - 2 * MARGIN_PT - titleH - 8),
-    };
+    const rect = layoutModelWindowPt(layout);
     renderModelWindow(ctx, ops, rect, layout.scale, null, [], undefined, imageRegistry, ocgByLayer);
   }
 

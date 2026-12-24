@@ -37,6 +37,8 @@ export {
   type TiledPdfOptions,
   type TiledPdfGrid,
 } from './multiPagePdf';
+export { checkSheetFit, sheetFreeAreaMm, type SheetFitIssue } from './sheetFit';
+export { modelPlotExtents } from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';
 export {
   serializeTemplate,

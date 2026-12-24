@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import {
   createBlankDocument,
   type ArcEntity,
@@ -137,26 +138,38 @@ describe('Parametric solver & Jacobian DOF hardening', () => {
   });
 
   it('handles 200 small components with full Jacobian analysis and falls back cleanly on oversized single components', () => {
-    // 1. 200 small independent 2-line sketches + 1 redundant parallel triangle -> full Jacobian catches redundancy fast
-    const entities: LineEntity[] = [];
-    const constraints: ParametricConstraint[] = [];
-    for (let i = 0; i < 200; i++) {
-      const id = `L${i}`;
-      entities.push(makeLine(id, i * 10, 0, i * 10 + 8, 0));
-      constraints.push({ id: `H${i}`, category: 'geometric', kind: 'horizontal', entityIds: [id] });
-    }
-    entities.push(makeLine('TA', 0, 50, 10, 50), makeLine('TB', 0, 60, 10, 60), makeLine('TC', 0, 70, 10, 70));
-    constraints.push(
-      { id: 'TP1', category: 'geometric', kind: 'parallel', entityIds: ['TA', 'TB'] },
-      { id: 'TP2', category: 'geometric', kind: 'parallel', entityIds: ['TB', 'TC'] },
-      { id: 'TP3', category: 'geometric', kind: 'parallel', entityIds: ['TA', 'TC'] },
-    );
-    const t0 = performance.now();
-    const analysis = analyzeParametricDof({ ...createBlankDocument(), entities, constraints });
-    expect(performance.now() - t0).toBeLessThan(250);
-    expect(analysis.analysisMode).toBe('full-jacobian');
-    expect(analysis.skippedComponentCount).toBe(0);
-    expect(analysis.redundantConstraintIds).toContain('TP3');
+    // 1. n small independent 1-line sketches + 1 redundant parallel triangle -> full Jacobian catches redundancy fast
+    const sketches = (n: number) => {
+      const entities: LineEntity[] = [];
+      const constraints: ParametricConstraint[] = [];
+      for (let i = 0; i < n; i++) {
+        const id = `L${i}`;
+        entities.push(makeLine(id, i * 10, 0, i * 10 + 8, 0));
+        constraints.push({ id: `H${i}`, category: 'geometric', kind: 'horizontal', entityIds: [id] });
+      }
+      entities.push(makeLine('TA', 0, 50, 10, 50), makeLine('TB', 0, 60, 10, 60), makeLine('TC', 0, 70, 10, 70));
+      constraints.push(
+        { id: 'TP1', category: 'geometric', kind: 'parallel', entityIds: ['TA', 'TB'] },
+        { id: 'TP2', category: 'geometric', kind: 'parallel', entityIds: ['TB', 'TC'] },
+        { id: 'TP3', category: 'geometric', kind: 'parallel', entityIds: ['TA', 'TC'] },
+      );
+      return { ...createBlankDocument(), entities, constraints };
+    };
+    const checkAnalysis = (analysis: ReturnType<typeof analyzeParametricDof>) => {
+      expect(analysis.analysisMode).toBe('full-jacobian');
+      expect(analysis.skippedComponentCount).toBe(0);
+      expect(analysis.redundantConstraintIds).toContain('TP3');
+    };
+    checkAnalysis(analyzeParametricDof(sketches(200)));
+    // One Jacobian per component grows linearly with the components; one Jacobian over all of them would grow with
+    // the cube of the variables (#203: a ratio, not a time limit). Sizes are components (50 and 200).
+    expectGrowth({
+      label: 'DOF analysis over many small components',
+      sizes: [50, 200],
+      prepare: sketches,
+      measure: (doc) => analyzeParametricDof(doc),
+      check: checkAnalysis,
+    });
 
     // 2. Single oversized connected chain (80 lines = 320 vars > MAX_COMPONENT_JACOBIAN_VARS=256) -> structural fallback
     const bigEnts: LineEntity[] = [];
