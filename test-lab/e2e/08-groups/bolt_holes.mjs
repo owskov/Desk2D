@@ -9,6 +9,16 @@ const circle = (x, y, r) => [0, 'CIRCLE', 8, '0', 10, x.toFixed(6), 20, y.toFixe
 const fixture = ['0', 'SECTION', 2, 'ENTITIES',
   ...circle(0, 0, 100), ...circle(0, 0, 30), ...HOLES.flatMap((h) => circle(h.x, h.y, 7)),
   0, 'ENDSEC', 0, 'EOF', ''].join('\n');
+// Two flanges side by side on one axis, both with a bore, like the reference (own check r2 bank-f-060):
+// Ø220/Ø140 with 12 holes Ø14 on Ø180 (first at 15°) and Ø160/Ø60 with 6 holes Ø12 on Ø120 (first at 30°).
+const ring = (cx, n, start, pr, r) => Array.from({ length: n }, (_, i) => {
+  const a = ((start + (360 / n) * i) * Math.PI) / 180;
+  return circle(cx + pr * Math.cos(a), pr * Math.sin(a), r);
+}).flat();
+const twoFlanges = ['0', 'SECTION', 2, 'ENTITIES',
+  ...circle(0, 0, 110), ...circle(0, 0, 70), ...ring(0, 12, 15, 90, 7),
+  ...circle(300, 0, 80), ...circle(300, 0, 30), ...ring(300, 6, 30, 60, 6),
+  0, 'ENDSEC', 0, 'EOF', ''].join('\n');
 
 /** Entities of a DXF text as {type, codes}. */
 function dxfEntities(text) {
@@ -273,6 +283,38 @@ export default {
             await page.keyboard.press('Control+Z');
             await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 10, null, { timeout: 3000 });
             return '2 holes: reason shown, Apply blocked for the pitch circle, 2 crosses with Center marks, Undo';
+          });
+
+          await recordStep('BOLTHOLES', 'Annotate > Bolt Holes', 'Two flanges with bores in one selection: a pattern each, Center marks counts holes' + tag, async () => {
+            await page.keyboard.press('Escape');
+            await page.setInputFiles('[data-testid="file-open-input"]', { name: 'Flanges.dxf', buffer: Buffer.from(twoFlanges), mimeType: 'application/octet-stream' });
+            await page.locator('.doc-tab.active[title^="Flanges.dxf"]').waitFor();
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 22);
+            await submitCli(page, 'ZE');
+            await page.keyboard.press('Escape');
+            await dragBox({ x: -125, y: 125 }, { x: 395, y: -125 });
+            assert((await summary()).selectionIds.length === 22, 'The box must pick all 22 circles');
+            await openRibbonTool();
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 3000 });
+            await chip('Center marks').click();
+            await waitRaf(page);
+            const marks = await prompt();
+            assert(marks.includes('· 18 holes · Center marks · the circles in the middle also get center marks') && !marks.includes('same center'),
+              'Center marks must count the 18 holes, not the bores and outlines: ' + marks);
+            await chip('Both').click();
+            await waitRaf(page);
+            const both = await prompt();
+            assert(both.includes('· 18 holes · Radial centerlines + 2 pitch circles Ø180 through 12 holes (12 × 30°) + Ø120 through 6 holes (6 × 60°)'),
+              'Each flange needs its own pitch circle: ' + both);
+            await chip('Apply').click();
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
+            const doc = await getActiveDoc(page);
+            const pcds = doc.entities.filter((e) => e.type === 'circle' && e.layer === 'CENTER').map((e) => [Math.round(e.center.x), Math.round(e.radius)]).sort((x, y) => x[0] - y[0]);
+            assert(JSON.stringify(pcds) === '[[0,90],[300,60]]', 'Pitch circles: ' + JSON.stringify(pcds));
+            const crosses = doc.entities.filter((e) => e.type === 'line' && e.layer === 'CENTER' && Math.abs(e.p1.y - e.p2.y) < 1e-6 &&
+              Math.abs(e.p1.y) > 1 && Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) < 40);
+            assert(!crosses.length, 'No horizontal cross arm on a hole off the axis: ' + crosses.length);
+            return 'Center marks: 18 holes; Both: Ø180 × 12 and Ø120 × 6 pitch circles, no crosses on the holes';
           });
         }
         assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,
