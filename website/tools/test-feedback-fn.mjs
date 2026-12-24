@@ -6,6 +6,9 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { getActiveRateLockCount, onRequestOptions, onRequestPost } from '../functions/api/feedback.js';
 
+// Random per run: the R2 and Durable Object spam limits are only used with a secret (FEEDBACK_RATE_SECRET).
+const TEST_RATE_SECRET = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.append(k, v);
@@ -365,7 +368,7 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
       Array.from({ length: 10 }, () =>
         onRequestPost({
           request: makeIpReq('203.0.113.77', ''),
-          env: { FEEDBACK_BUCKET: casBucket },
+          env: { FEEDBACK_BUCKET: casBucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
         }),
       ),
     );
@@ -393,7 +396,7 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
       Array.from({ length: 4 }, () =>
         onRequestPost({
           request: makeIpReq('203.0.113.9', ''),
-          env: { FEEDBACK_BUCKET: { put: async () => {} }, FEEDBACK_RATE_DO: fakeDoNamespace },
+          env: { FEEDBACK_BUCKET: { put: async () => {} }, FEEDBACK_RATE_DO: fakeDoNamespace, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
         }),
       ),
     );
@@ -434,7 +437,7 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
     };
     const recovered = await onRequestPost({
       request: makeIpReq('203.0.113.88', ''),
-      env: { FEEDBACK_BUCKET: transient10058Bucket },
+      env: { FEEDBACK_BUCKET: transient10058Bucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
     });
     assert.equal(recovered.status, 200);
     assert.equal(attempts, 2);
@@ -449,7 +452,7 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
     };
     const controlled503 = await onRequestPost({
       request: makeIpReq('203.0.113.89', ''),
-      env: { FEEDBACK_BUCKET: persistent10058Bucket },
+      env: { FEEDBACK_BUCKET: persistent10058Bucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
     });
     assert.equal(controlled503.status, 503);
     assert.equal(controlled503.headers.get('Access-Control-Allow-Origin'), 'https://desk2d.com');
@@ -657,11 +660,11 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
     const [rA, rB] = await Promise.all([
       onRequestPost({
         request: makeIpReq('203.0.113.200', ''),
-        env: { FEEDBACK_BUCKET: onePerSecBucket },
+        env: { FEEDBACK_BUCKET: onePerSecBucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
       }),
       onRequestPost({
         request: makeIpReq('203.0.113.200', ''),
-        env: { FEEDBACK_BUCKET: onePerSecBucket },
+        env: { FEEDBACK_BUCKET: onePerSecBucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
       }),
     ]);
     assert.equal(rA.status, 200);
@@ -683,7 +686,7 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
     };
     const resUnreadable = await onRequestPost({
       request: makeIpReq('203.0.113.201', ''),
-      env: { FEEDBACK_BUCKET: unreadableBucket },
+      env: { FEEDBACK_BUCKET: unreadableBucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
     });
     assert.equal(resUnreadable.status, 503);
     assert.equal(putCalled, false);
@@ -705,7 +708,7 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
       };
       const resBad = await onRequestPost({
         request: makeIpReq('203.0.113.202', ''),
-        env: { FEEDBACK_BUCKET: badDomainBucket },
+        env: { FEEDBACK_BUCKET: badDomainBucket, FEEDBACK_RATE_SECRET: TEST_RATE_SECRET },
       });
       assert.equal(resBad.status, 503);
       assert.equal(wroteBad, false);
@@ -1240,4 +1243,188 @@ function makeFormReq(fields, files = [], origin = 'https://desk2d.com') {
   assert.match(daLocale.feedbackPage.dropHint, /Ctrl\+V/);
 }
 
-console.log('✔ functions/api/feedback.js and website feedback client passed all 22 tests');
+// 23) Spam-limit keys cannot be traced back to an IP address (feedback-ip-aftryk-01).
+//     Addresses come from the documentation range 192.0.2.0/24 (RFC 5737). The secret is random per run.
+{
+  const { createHash, createHmac, randomBytes } = await import('node:crypto');
+  const secret = randomBytes(32).toString('hex');
+  const realNow = Date.now;
+  const at = (iso) => { Date.now = () => Date.parse(iso); };
+  const jsonReq = (ip) => new Request('https://desk2d.com/api/feedback', {
+    method: 'POST',
+    headers: { Origin: 'https://desk2d.com', 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+    body: JSON.stringify({ kind: 'bug', description: 'rate key privacy test' }),
+  });
+  // R2 double with conditional writes, list and delete, recording every rate-limit key it stores.
+  const makeBucket = (seed = []) => {
+    const store = new Map(seed.map((o) => [o.key, { etag: 'seed', value: o.value ?? '{}', uploaded: o.uploaded }]));
+    let seq = 0;
+    const rateKeys = [];
+    return {
+      store,
+      rateKeys,
+      async get(key) {
+        const cur = store.get(key);
+        return cur ? { etag: cur.etag, text: async () => cur.value } : null;
+      },
+      async put(key, value, opts = {}) {
+        const cur = store.get(key);
+        if (opts?.onlyIf?.etagDoesNotMatch === '*' && cur) return null;
+        if (opts?.onlyIf?.etagMatches && (!cur || cur.etag !== opts.onlyIf.etagMatches)) return null;
+        if (String(key).startsWith('_ratelimit/')) rateKeys.push(String(key));
+        const etag = `e-${++seq}`;
+        store.set(key, { etag, value: typeof value === 'string' ? value : '', uploaded: new Date(Date.now()) });
+        return { key, etag };
+      },
+      async list({ prefix = '', limit = 1000 } = {}) {
+        const objects = [...store.entries()]
+          .filter(([k]) => k.startsWith(prefix))
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .slice(0, limit)
+          .map(([key, v]) => ({ key, uploaded: v.uploaded }));
+        return { objects, truncated: false };
+      },
+      async delete(keys) {
+        for (const k of [].concat(keys)) store.delete(k);
+      },
+    };
+  };
+  // Every way to derive the key that is public in this repository, old and new, without the secret.
+  const publicCandidates = (ip) => {
+    const days = ['2026-12-24', '2026-12-23', new Date(Date.now()).toISOString().slice(0, 10)];
+    const msgs = [`desk2d-feedback-rl:${ip}`, ip, ...days.map((d) => `desk2d-feedback-rl:v2:${d}:${ip}`)];
+    const out = [];
+    for (const m of msgs) {
+      out.push(createHash('sha256').update(m).digest('hex'));
+      out.push(createHmac('sha256', '').update(m).digest('hex'));
+    }
+    return out;
+  };
+  const traceBack = (storedKeys) => {
+    for (let host = 0; host < 256; host++) {
+      const ip = `192.0.2.${host}`;
+      for (const cand of publicCandidates(ip)) {
+        for (const k of storedKeys) {
+          const hex = (k.match(/([a-f0-9]{16,})\.json$/) || [])[1];
+          if (hex && cand.startsWith(hex)) return ip;
+        }
+      }
+    }
+    return null;
+  };
+  const origWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => { warnings.push(args.join(' ')); };
+  try {
+    // (a) With the secret: the stored key is not found by trying the documentation range.
+    at('2026-12-24T12:00:00.000Z');
+    const bucketA = makeBucket();
+    const resA = await onRequestPost({ request: jsonReq('192.0.2.77'), env: { FEEDBACK_BUCKET: bucketA, FEEDBACK_RATE_SECRET: secret } });
+    assert.equal(resA.status, 200);
+    assert.ok(bucketA.rateKeys.length >= 1, 'the secret-keyed R2 spam limit must still store a counter');
+    for (const k of bucketA.rateKeys) assert.equal(k.includes('192.0.2.77'), false);
+    const found = traceBack(bucketA.rateKeys);
+    assert.equal(found, null, `stored spam-limit key leads back to ${found} without the secret`);
+    // ...whereas whoever holds the secret gets the same key again (the limit really is per address).
+    const bucketA2 = makeBucket();
+    await onRequestPost({ request: jsonReq('192.0.2.77'), env: { FEEDBACK_BUCKET: bucketA2, FEEDBACK_RATE_SECRET: secret } });
+    assert.deepEqual(bucketA2.rateKeys, bucketA.rateKeys);
+
+    // (b) The key changes every UTC day and with the secret.
+    at('2026-12-25T12:00:00.000Z');
+    const bucketB = makeBucket();
+    await onRequestPost({ request: jsonReq('192.0.2.77'), env: { FEEDBACK_BUCKET: bucketB, FEEDBACK_RATE_SECRET: secret } });
+    assert.equal(bucketB.rateKeys.length, 1);
+    assert.notEqual(bucketB.rateKeys[0], bucketA.rateKeys[0], 'key must change with the UTC date');
+    const bucketB2 = makeBucket();
+    await onRequestPost({ request: jsonReq('192.0.2.77'), env: { FEEDBACK_BUCKET: bucketB2, FEEDBACK_RATE_SECRET: randomBytes(32).toString('hex') } });
+    assert.notEqual(bucketB2.rateKeys[0], bucketB.rateKeys[0], 'key must change with the secret');
+
+    // (c) Without a secret (or with a short one): feedback stays open, nothing IP-derived is stored,
+    //     the limit still works inside the isolate, and the operator is warned instead of silently
+    //     falling back to the old unsalted key.
+    for (const [label, env, ip] of [
+      ['missing', {}, '192.0.2.10'],
+      ['too short', { FEEDBACK_RATE_SECRET: 'short' }, '192.0.2.11'],
+    ]) {
+      warnings.length = 0;
+      let doCalls = 0;
+      const bucketC = makeBucket();
+      const envC = {
+        FEEDBACK_BUCKET: bucketC,
+        FEEDBACK_RATE_DO: { idFromName: () => { doCalls++; return {}; }, get: () => ({ fetch: async () => new Response('{"allowed":true}') }) },
+        ...env,
+      };
+      const statuses = [];
+      for (let i = 0; i < 6; i++) statuses.push((await onRequestPost({ request: jsonReq(ip), env: envC })).status);
+      assert.deepEqual(statuses, [200, 200, 200, 200, 200, 429], `${label} secret: limit must still apply per isolate`);
+      assert.deepEqual(bucketC.rateKeys, [], `${label} secret: no IP-derived key may be written to R2`);
+      assert.equal(doCalls, 0, `${label} secret: no IP-derived name may be sent to a Durable Object`);
+      assert.ok(warnings.some((w) => w.includes('FEEDBACK_RATE_SECRET')), `${label} secret: operator must be warned`);
+      assert.equal(warnings.some((w) => w.includes(ip)), false, 'the warning must not contain the address');
+    }
+    // Strict atomic mode cannot be honoured without a stable secret: it keeps failing closed as configured.
+    const strict = await onRequestPost({ request: jsonReq('192.0.2.12'), env: { FEEDBACK_BUCKET: makeBucket(), FEEDBACK_REQUIRE_ATOMIC_RATE_LIMIT: 'true' } });
+    assert.equal(strict.status, 503);
+
+    // (d) The limit holds across UTC midnight (R2, Durable Object and in-isolate paths).
+    const fakeDo = () => {
+      const counters = new Map();
+      return {
+        names: counters,
+        idFromName: (name) => ({ name }),
+        get: ({ name }) => ({
+          async fetch(_url, init) {
+            const { maxRequests, windowSec } = JSON.parse(init.body);
+            const now = Date.now();
+            const c = counters.get(name);
+            const live = c && c.expiresAt > now ? c : { count: 0, expiresAt: now + windowSec * 1000 };
+            if (live.count >= maxRequests) return new Response('{"allowed":false}', { status: 429 });
+            counters.set(name, { count: live.count + 1, expiresAt: live.expiresAt });
+            return new Response('{"allowed":true}', { status: 200 });
+          },
+        }),
+      };
+    };
+    for (const [label, makeEnv, ip] of [
+      ['R2', () => ({ FEEDBACK_BUCKET: makeBucket(), FEEDBACK_RATE_SECRET: secret }), '192.0.2.20'],
+      ['Durable Object', () => ({ FEEDBACK_RATE_DO: fakeDo(), FEEDBACK_BUCKET: { put: async () => {} }, FEEDBACK_RATE_SECRET: secret }), '192.0.2.21'],
+      ['in-isolate', () => ({ FEEDBACK_BUCKET: { put: async () => {} }, FEEDBACK_RATE_SECRET: secret }), '192.0.2.22'],
+      ['in-isolate without secret', () => ({ FEEDBACK_BUCKET: { put: async () => {} } }), '192.0.2.23'],
+    ]) {
+      const envD = makeEnv();
+      const send = async (iso) => { at(iso); return (await onRequestPost({ request: jsonReq(ip), env: envD })).status; };
+      const before = [];
+      for (let i = 0; i < 5; i++) before.push(await send('2026-12-24T23:58:00.000Z'));
+      assert.deepEqual(before, [200, 200, 200, 200, 200], `${label}: five allowed before midnight`);
+      assert.equal(await send('2026-12-25T00:02:00.000Z'), 429, `${label}: limit must survive midnight`);
+      assert.equal(await send('2026-12-25T00:07:59.000Z'), 429, `${label}: still limited inside the window`);
+      assert.equal(await send('2026-12-25T00:08:30.000Z'), 200, `${label}: allowed again after the window`);
+    }
+
+    // (e) Expired rate-limit records are deleted by the code itself (old unsalted ones included);
+    //     live counters and reports are kept.
+    at('2026-12-24T12:00:00.000Z');
+    const old = new Date(Date.parse('2026-12-13T09:00:00.000Z'));
+    const fresh = new Date(Date.now() - 60_000);
+    const bucketE = makeBucket([
+      { key: `_ratelimit/${'a'.repeat(24)}.json`, uploaded: old },
+      { key: `_ratelimit/v2/${'b'.repeat(32)}.json`, uploaded: new Date(Date.now() - 11 * 60_000) },
+      { key: `_ratelimit/v2/${'c'.repeat(32)}.json`, uploaded: fresh },
+      { key: 'reports/2026-12-13/D2D-20261213-ABCDEF/report.json', uploaded: old },
+    ]);
+    const resE = await onRequestPost({ request: jsonReq('192.0.2.30'), env: { FEEDBACK_BUCKET: bucketE, FEEDBACK_RATE_SECRET: secret } });
+    assert.equal(resE.status, 200);
+    assert.equal(bucketE.store.has(`_ratelimit/${'a'.repeat(24)}.json`), false, 'expired old-format key must be deleted');
+    assert.equal(bucketE.store.has(`_ratelimit/v2/${'b'.repeat(32)}.json`), false, 'expired key must be deleted');
+    assert.equal(bucketE.store.has(`_ratelimit/v2/${'c'.repeat(32)}.json`), true, 'live counter must be kept');
+    assert.equal(bucketE.store.has('reports/2026-12-13/D2D-20261213-ABCDEF/report.json'), true, 'reports are never touched');
+    assert.equal(bucketE.rateKeys.every((k) => bucketE.store.has(k)), true, 'the counter just written must be kept');
+    assert.equal(getActiveRateLockCount(), 0);
+  } finally {
+    Date.now = realNow;
+    console.warn = origWarn;
+  }
+}
+
+console.log('✔ functions/api/feedback.js and website feedback client passed all 23 tests');
