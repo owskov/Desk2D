@@ -68,11 +68,13 @@ import {
   LayoutConfig,
   LinetypeName,
   PaperViewport,
-  repeatedAttributeKey,
+  attributeKey,
   TextStyle,
   translateEntity,
 } from '@core/index';
-import { DESK2D_COLOR_APPID } from './r2000Writer';
+import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID } from './r2000Writer';
+import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
+import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import {
   adjustMTextAnchorToTopLeft,
@@ -321,6 +323,45 @@ interface Desk2dDynamicInsertMeta {
   block: string;
   dynamicValues: NonNullable<InsertEntity['dynamicValues']>;
   attributeOverrides?: InsertEntity['attributeOverrides'];
+}
+
+/** Wire and pipe connections (FR-044) found on model-space objects, restored once the pins of the blocks are known. */
+const dwgWireMeta = new WeakMap<CadEntity, WireNetXdata>();
+const dwgWireLabelMeta = new WeakMap<CadEntity, string>();
+
+/** `DESK2D` XDATA strings (code 1000) of an object, or undefined. */
+function desk2dXdataStrings(xdata: unknown): string[] | undefined {
+  if (!Array.isArray(xdata)) return undefined;
+  for (const app of xdata as Array<{ appName?: unknown; value?: Array<{ code?: number; value?: unknown }> }>) {
+    if (normalizeXdataAppName(app?.appName) !== 'DESK2D' || !Array.isArray(app.value)) continue;
+    return app.value.filter((v) => v?.code === 1000).map((v) => String(v.value ?? ''));
+  }
+  return undefined;
+}
+
+function noteDwgWireXdata(ent: CadEntity, xdata: unknown): void {
+  const strings = desk2dXdataStrings(xdata);
+  if (!strings?.length) return;
+  const tag = strings[0].trim().toUpperCase();
+  if (tag === WIRE_NET_XDATA_TAG && ent.type === 'polyline') {
+    const meta = parseWireNetXdata(strings.slice(1));
+    if (meta) dwgWireMeta.set(ent, meta);
+  } else if (tag === WIRE_LABEL_XDATA_TAG && ent.type === 'text' && strings[1]) {
+    dwgWireLabelMeta.set(ent, strings[1].trim());
+  }
+}
+
+/** Restores the connections whose wires still end on their pins (after the blocks got their pins back). */
+function restoreDwgWireNets(doc: CadDocument): void {
+  const wires = new Map<CadEntity, WireNetXdata>();
+  const labels = new Map<CadEntity, string>();
+  for (const e of doc.entities) {
+    const meta = dwgWireMeta.get(e);
+    if (meta) wires.set(e, meta);
+    const label = dwgWireLabelMeta.get(e);
+    if (label) labels.set(e, label);
+  }
+  restoreWireNets(doc, wires, labels);
 }
 
 /**
@@ -572,15 +613,15 @@ function convertDwgEntity(
       // In LibreDWG's DwgLWPolylineEntity, bit 0x200 (512) is CLOSED (bit 0x01 is HAS_EXTRUSION!)
       const flag = e.flag ?? 0;
       const isClosed = (flag & 512) !== 0;
-      return [
-        {
-          ...base,
-          type: 'polyline',
-          vertices,
-          closed: isClosed,
-          width: resolvedWidth && resolvedWidth > 0 ? resolvedWidth : undefined,
-        },
-      ];
+      const poly: CadEntity = {
+        ...base,
+        type: 'polyline',
+        vertices,
+        closed: isClosed,
+        width: resolvedWidth && resolvedWidth > 0 ? resolvedWidth : undefined,
+      };
+      noteDwgWireXdata(poly, (ent as { xdata?: unknown }).xdata);
+      return [poly];
     }
 
     case 'POLYLINE2D':
@@ -816,20 +857,20 @@ function convertDwgEntity(
               y: anchor.y + Math.cos(rotation) * vShift,
             }
           : anchor;
-      return [
-        {
-          ...base,
-          type: 'text',
-          position,
-          text: decodedText,
-          height,
-          rotation,
-          align,
-          ...(styleName ? { styleName } : {}),
-          ...(styleName || isAlignedOrFit || Math.abs(widthFactor - 1) > 1e-9 ? { widthFactor } : {}),
-          ...(styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
-        },
-      ];
+      const textEnt: CadEntity = {
+        ...base,
+        type: 'text',
+        position,
+        text: decodedText,
+        height,
+        rotation,
+        align,
+        ...(styleName ? { styleName } : {}),
+        ...(styleName || isAlignedOrFit || Math.abs(widthFactor - 1) > 1e-9 ? { widthFactor } : {}),
+        ...(styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
+      };
+      if (ent.type === 'TEXT') noteDwgWireXdata(textEnt, e.xdata);
+      return [textEnt];
     }
 
     case 'MTEXT': {
@@ -931,9 +972,9 @@ function convertDwgEntity(
                 : '');
           const tag = decodeDxfSymbolName(a?.tag || 'ATTR') || 'ATTR';
           if (tag === '__proto__' || tag === 'constructor' || tag === 'prototype') continue;
-          // A second ATTRIB with the same tag is kept under the key `TAG (2)` and written back as `TAG`.
-          let key = tag;
-          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = repeatedAttributeKey(tag, n);
+          // A second ATTRIB with the same tag is kept under its own key (attributeKey) and written back as `TAG`.
+          let key = attributeKey(tag, 1);
+          for (let n = 2; Object.prototype.hasOwnProperty.call(attrs, key); n++) key = attributeKey(tag, n);
           if (key !== tag) (attrTags ??= {})[key] = tag;
           attrs[key] = decodeAutoCadText(val);
           const ov: NonNullable<typeof attrOverrides>[string] = {};
@@ -1750,6 +1791,9 @@ interface LayoutPlotSettings {
   paperHeight: number;
   plotPaperUnit?: number;
   plotRotation: number;
+  /** Plot scale 142/143 (paper units = drawing units). */
+  scaleNum?: number;
+  scaleDen?: number;
 }
 
 function extractLayoutPlotSettingsMap(
@@ -1784,7 +1828,11 @@ function extractLayoutPlotSettingsMap(
       const paperHeight = phRes?.success ? Number(phRes.data) || 0 : 0;
       const plotPaperUnit = puRes?.success ? Number(puRes.data) : undefined;
       const plotRotation = rotRes?.success ? Number(rotRes.data) || 0 : 0;
-      map.set(handleKey, { paperWidth, paperHeight, plotPaperUnit, plotRotation });
+      const numRes = wasm.dwg_dynapi_subclass_value(psPtr, 'Dwg_Object_PLOTSETTINGS', 'paper_units');
+      const denRes = wasm.dwg_dynapi_subclass_value(psPtr, 'Dwg_Object_PLOTSETTINGS', 'drawing_units');
+      const scaleNum = numRes?.success ? Number(numRes.data) : undefined;
+      const scaleDen = denRes?.success ? Number(denRes.data) : undefined;
+      map.set(handleKey, { paperWidth, paperHeight, plotPaperUnit, plotRotation, scaleNum, scaleDen });
     }
   } catch {
     // Graceful fallback if LibreDWG version lacks subclass dynapi access
@@ -2367,8 +2415,7 @@ function convertDwgDatabase(
   // Blocks & Space separation (`*Model_Space` vs `*Paper_Space*` so Paper Space entities NEVER merge into Model Space!)
   const unitMm =
     detectedUnits === 'in' ? 25.4 : detectedUnits === 'ft' ? 304.8 : detectedUnits === 'cm' ? 10 : detectedUnits === 'm' ? 1000 : 1;
-  const convertDwgViewports = (rawVps: any[], plotPaperUnit?: number): PaperViewport[] => {
-    const paperScaleToMm = plotPaperUnit === 0 ? 25.4 : 1;
+  const convertDwgViewports = (rawVps: any[], paperScaleToMm = 1): PaperViewport[] => {
     const out: PaperViewport[] = [];
     for (const rv of rawVps) {
       const vpId = Number(rv?.viewportId ?? 0);
@@ -2638,6 +2685,9 @@ function convertDwgDatabase(
     return nm.length > 0 || Boolean(matched);
   });
 
+  const writtenByDesk2d = (((db.tables as any)?.APPID?.entries ?? []) as Array<{ name?: unknown }>).some(
+    (a) => String(a?.name ?? '').trim().toUpperCase() === DESK2D_DWG_APPID,
+  );
   if (rawNativeLayouts.length > 0) {
     const ordered = [...rawNativeLayouts].sort(
       (a, b) => Number(a?.tabOrder ?? 999) - Number(b?.tabOrder ?? 999),
@@ -2668,6 +2718,11 @@ function convertDwgDatabase(
         h = limH * factor;
       }
       const sheet = makeDwgSheet(idx, sheetName, w, h);
+      // ark-tommer-forkert-01: objects, viewports and sheet size in the same unit (mm), as for DXF.
+      const fromPlot = plotW > 10 && plotH > 10;
+      // Desk2D keeps sheets in mm; until 1.0.0-beta.38 its DWG writer still stamped inch paper units on the sheets of an
+      // inch drawing, so a DWG written by Desk2D (DESK2D application id) is never converted again.
+      const sheetUnitMm = writtenByDesk2d ? 1 : paperUnitMm({ plotPaperUnits: plotPaperUnit, scaleNum: ps?.scaleNum, scaleDen: ps?.scaleDen, paperW: fromPlot ? w : 0, paperH: fromPlot ? h : 0, limW, limH });
       const psId = String(lyt?.paperSpaceTableId ?? '').toUpperCase();
       let matched = psId ? paperByHandle.get(psId) : undefined;
       if (!matched && lytHandle) {
@@ -2681,12 +2736,12 @@ function convertDwgDatabase(
       if (!matched) {
         const fallbackBlkName = idx === 0 ? '*PAPER_SPACE' : `*PAPER_SPACE${idx - 1}`;
         const ents = paperByName.get(fallbackBlkName);
-        if (ents && ents.length > 0) sheet.paperEntities = [...ents];
-        const vps = convertDwgViewports(paperVpsByName.get(fallbackBlkName) ?? [], plotPaperUnit);
+        if (ents && ents.length > 0) sheet.paperEntities = paperEntitiesToMm([...ents], sheetUnitMm, doc);
+        const vps = convertDwgViewports(paperVpsByName.get(fallbackBlkName) ?? [], sheetUnitMm);
         if (vps.length > 0) sheet.viewports = vps;
       } else {
-        if (matched.entities.length > 0) sheet.paperEntities = [...matched.entities];
-        const vps = convertDwgViewports(matched.rawViewports, plotPaperUnit);
+        if (matched.entities.length > 0) sheet.paperEntities = paperEntitiesToMm([...matched.entities], sheetUnitMm, doc);
+        const vps = convertDwgViewports(matched.rawViewports, sheetUnitMm);
         if (vps.length > 0) sheet.viewports = vps;
       }
       return sheet;
@@ -2972,6 +3027,7 @@ export function convertLibreDwgPtrToCadDocument(
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
+  restoreDwgWireNets(doc);
   applyOffLayerColors(doc, libredwg, dwgPtr);
   applyLayerExactColors(doc, libredwg, dwgPtr);
   // Count 3D/ACIS/proxy entities (such as HELIX, 3DSOLID, REGION, BODY, SURFACE, MESH, OLE2FRAME) owned directly

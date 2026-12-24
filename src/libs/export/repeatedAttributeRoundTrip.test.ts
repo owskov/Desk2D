@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CadDocument, CadEntity, InsertEntity } from '@core/index';
 import {
   applyInsertAttributeValues,
+  attributeKey,
   buildBom,
   cloneEntity,
   cloneEntitySetWithRemap,
@@ -27,6 +28,9 @@ import { deserializeProject, serializeProject } from './projectIO';
  */
 
 const enc = new TextEncoder();
+/** Keys of the second PART and the second POS on one copy. */
+const PART2 = attributeKey('PART', 2);
+const POS2 = attributeKey('POS', 2);
 type Pair = [number, string | number];
 const dxf = (...sections: Pair[][]) =>
   [...sections.flat(), [0, 'EOF'] as Pair].map(([c, v]) => `${c}\n${v}`).join('\n') + '\n';
@@ -105,12 +109,12 @@ describe('block attributes through open, show, edit, save and reopen', () => {
 
   it('F1/F2: the same tag twice on one copy keeps both values, in file order', () => {
     const [a] = inserts(opened.entities, 'PART');
-    expect(a.attributes).toEqual({ PART: 'A', 'PART (2)': 'B', NOTE: 'Kontrol 24-12' });
-    expect(a.attributeTags).toEqual({ 'PART (2)': 'PART' });
+    expect(a.attributes).toEqual({ PART: 'A', [PART2]: 'B', NOTE: 'Kontrol 24-12' });
+    expect(a.attributeTags).toEqual({ [PART2]: 'PART' });
     expect(before['model:PART#0'].map(r => r[1])).toEqual(['A', 'Desk2D A/S', 'B', 'Kontrol 24-12']);
     const [twin] = inserts(opened.entities, 'TWIN');
-    expect(before['model:TWIN#0']).toEqual([['POS', 'left', 400, 52], ['POS (2)', 'right', 400, 48]]);
-    expect(twin.attributeTags).toEqual({ 'POS (2)': 'POS' });
+    expect(before['model:TWIN#0']).toEqual([['POS', 'left', 400, 52], [POS2, 'right', 400, 48]]);
+    expect(twin.attributeTags).toEqual({ [POS2]: 'POS' });
     expect(before['OUTER:PART#0'].map(r => r[1])).toEqual(['inner-1', 'Desk2D A/S', 'inner-2']);
   });
 
@@ -176,12 +180,12 @@ describe('block attributes through open, show, edit, save and reopen', () => {
     const [a] = inserts(opened.entities, 'PART');
     const rows = getInsertAttributeRows(a, opened);
     expect(rows.map(r => [r.tag, r.value, !!r.extra, !!r.constant])).toEqual([
-      ['PART', 'A', false, false], ['MAKER', 'Desk2D A/S', false, true], ['TYPE', '', false, false], ['PART (2)', 'B', true, false], ['NOTE', 'Kontrol 24-12', true, false],
+      ['PART', 'A', false, false], ['MAKER', 'Desk2D A/S', false, true], ['TYPE', '', false, false], [PART2, 'B', true, false], ['NOTE', 'Kontrol 24-12', true, false],
     ]);
     // Edit the second PART and the extra NOTE: nothing else changes and no empty field is added.
-    const edited = applyInsertAttributeValues(a, opened.blocks.PART, { 'PART (2)': 'B2', NOTE: 'OK', MAKER: 'x' });
-    expect(edited.attributes).toEqual({ PART: 'A', 'PART (2)': 'B2', NOTE: 'OK' });
-    expect(a.attributes?.['PART (2)']).toBe('B'); // the original (undo state) is untouched
+    const edited = applyInsertAttributeValues(a, opened.blocks.PART, { [PART2]: 'B2', NOTE: 'OK', MAKER: 'x' });
+    expect(edited.attributes).toEqual({ PART: 'A', [PART2]: 'B2', NOTE: 'OK' });
+    expect(a.attributes?.[PART2]).toBe('B'); // the original (undo state) is untouched
     const editedDoc = { ...opened, entities: opened.entities.map(e => (e.id === a.id ? edited : e)) };
     const reopened = viaDxf(editedDoc);
     expect(shown(reopened)['model:PART#0'].map(r => r[1])).toEqual(['A', 'Desk2D A/S', 'B2', 'OK']);
@@ -200,17 +204,17 @@ describe('block attributes through open, show, edit, save and reopen', () => {
 
     // Find finds the shown values (also the second PART and NOTE), not the constant one.
     const found = findTextMatches(opened, 'B', true).filter(m => m.entityId === a.id);
-    expect(found.map(m => m.attrTag)).toEqual(['PART (2)']);
+    expect(found.map(m => m.attrTag)).toEqual([PART2]);
     expect(findTextMatches(opened, 'Desk2D A/S', true)).toHaveLength(0);
     const one = replaceSingleTextMatch(opened, found[0], 'Z').doc;
-    expect(inserts(one.entities, 'PART')[0].attributes?.['PART (2)']).toBe('Z');
+    expect(inserts(one.entities, 'PART')[0].attributes?.[PART2]).toBe('Z');
     const all = replaceAllTextMatches(opened, 'Kontrol', 'Check', true).doc;
     expect(shown(all)['model:PART#0'].map(r => r[1])).toEqual(['A', 'Desk2D A/S', 'B', 'Check 24-12']);
 
     // Parts list: the values on the drawing, also the constant one, and nothing for a field the copy does not show.
     const bom = buildBom(opened, { blockNames: new Set(['PART']) });
     const rowOf = (id: string) => bom.rows.find(r => r.entityIds.includes(id))!.values;
-    expect(rowOf(a.id)).toMatchObject({ 'attr:PART': 'A', 'attr:PART (2)': 'B', 'attr:NOTE': 'Kontrol 24-12', 'attr:MAKER': 'Desk2D A/S', 'attr:TYPE': '' });
+    expect(rowOf(a.id)).toMatchObject({ 'attr:PART': 'A', [`attr:${PART2}`]: 'B', 'attr:NOTE': 'Kontrol 24-12', 'attr:MAKER': 'Desk2D A/S', 'attr:TYPE': '' });
     expect(rowOf(empty.id)).toMatchObject({ 'attr:PART': '', 'attr:MAKER': 'Desk2D A/S', 'attr:TYPE': '' });
 
     // Copy and paste keeps both values and saves them the same way.
@@ -223,12 +227,12 @@ describe('block attributes through open, show, edit, save and reopen', () => {
 
   it('ATTSYNC gives a copy every field except the constant one and keeps the second key', () => {
     const [twin] = inserts(opened.entities, 'TWIN');
-    expect(syncInsertAttributes(twin, opened.blocks.TWIN).attributes).toEqual({ POS: 'left', 'POS (2)': 'right' });
+    expect(syncInsertAttributes(twin, opened.blocks.TWIN).attributes).toEqual({ POS: 'left', [POS2]: 'right' });
     const [a] = inserts(opened.entities, 'PART');
     const synced = syncInsertAttributes(a, opened.blocks.PART);
     // An opened copy's own values without a field are shown, so ATTSYNC keeps them (user test R1 B1).
-    expect(synced.attributes).toEqual({ PART: 'A', TYPE: 'std', 'PART (2)': 'B', NOTE: 'Kontrol 24-12' });
-    expect(synced.attributeTags).toEqual({ 'PART (2)': 'PART' });
+    expect(synced.attributes).toEqual({ PART: 'A', TYPE: 'std', [PART2]: 'B', NOTE: 'Kontrol 24-12' });
+    expect(synced.attributeTags).toEqual({ [PART2]: 'PART' });
     // Removing a field in Desk2D removes its values too, also the second one with that tag.
     const noPart = { ...opened.blocks.PART, attDefs: opened.blocks.PART.attDefs!.filter(d => d.tag !== 'PART') };
     expect(syncInsertAttributes(a, noPart, ['PART']).attributes).toEqual({ TYPE: 'std', NOTE: 'Kontrol 24-12' });

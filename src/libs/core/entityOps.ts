@@ -98,6 +98,7 @@ import {
   PolylineEntity,
   RegionEntity,
   TextEntity,
+  TextStyle,
   UcsState,
   XrefEntity,
 } from './types';
@@ -1072,24 +1073,123 @@ export function clipEntitiesToPolygon(
 /** Text height of an extra attribute whose ATTRIB had none (only for values set without a source record). */
 const EXTRA_ATTRIBUTE_HEIGHT = 2.5;
 
-/** Key of the n-th (n ≥ 2) attribute with the same tag on one copy, in `InsertEntity.attributes`. */
-export function repeatedAttributeKey(tag: string, n: number): string {
-  return `${tag} (${n})`;
+/**
+ * Separates the tag from the number in the key of a repeated field. A control character, so no field name from a
+ * drawing can look like a key (a tag such as `POS (2)` is just a tag). A tag that holds it gets a number too.
+ */
+const ATTRIBUTE_KEY_MARK = '\u0001';
+
+/**
+ * Key of the n-th attribute with the tag `tag` on one copy, in `InsertEntity.attributes`: the tag itself for the first,
+ * `TAG␁n` for the n-th (n ≥ 2). It depends only on the tag and n, and two different fields never share a key.
+ */
+export function attributeKey(tag: string, n: number): string {
+  return n === 1 && !tag.includes(ATTRIBUTE_KEY_MARK) ? tag : `${tag}${ATTRIBUTE_KEY_MARK}${n}`;
 }
 
-/** The key of each block field in `InsertEntity.attributes`: the tag, or `TAG (n)` for the n-th field with that tag. */
+/** The tag a key stands for (see attributeKey), when the copy's `attributeTags` does not name it. */
+export function attributeKeyTag(key: string): string {
+  const at = key.lastIndexOf(ATTRIBUTE_KEY_MARK);
+  return at >= 0 && /^\d+$/.test(key.slice(at + 1)) ? key.slice(0, at) : key;
+}
+
+/** The key of each block field in `InsertEntity.attributes` (see attributeKey), the same key the DXF and DWG readers give. */
 export function attributeDefKeys(defs: readonly BlockAttributeDef[] | undefined): Array<{ key: string; def: BlockAttributeDef }> {
   const seen = new Map<string, number>();
   return (defs ?? []).map(def => {
     const n = (seen.get(def.tag) ?? 0) + 1;
     seen.set(def.tag, n);
-    return { key: n === 1 ? def.tag : repeatedAttributeKey(def.tag, n), def };
+    return { key: attributeKey(def.tag, n), def };
   });
+}
+
+/**
+ * Development builds after beta.38 keyed the n-th field with the same tag `TAG (n)` in .f2d files, which a real field
+ * name can equal.
+ * Give such a copy the keys of attributeKey. A key the DXF/DWG reader made is named in `attributeTags`; a value typed
+ * in Desk2D for the n-th field of the block had no entry there and no ATTRIB of its own (an opened copy keeps the
+ * position of each ATTRIB in `attributeOverrides`). Every other key is a real tag and is kept.
+ */
+function upgradeInsertAttributeKeys(ins: InsertEntity, defs: readonly BlockAttributeDef[] | undefined): InsertEntity {
+  const values = ins.attributes;
+  if (!values) return ins;
+  const own = (obj: Record<string, unknown> | undefined, k: string) => !!obj && Object.prototype.hasOwnProperty.call(obj, k);
+  const tags = ins.attributeTags;
+  const defTags = new Set((defs ?? []).map(d => d.tag));
+  const oldDefKeys = new Map<string, { tag: string; n: number }>();
+  const count = new Map<string, number>();
+  for (const d of defs ?? []) {
+    const n = (count.get(d.tag) ?? 0) + 1;
+    count.set(d.tag, n);
+    if (n > 1 && !oldDefKeys.has(`${d.tag} (${n})`)) oldDefKeys.set(`${d.tag} (${n})`, { tag: d.tag, n });
+  }
+  const plan: Array<{ k: string; tag: string; key?: string }> = Object.keys(values).map(k => {
+    if (k.includes(ATTRIBUTE_KEY_MARK)) return { k, tag: own(tags, k) ? tags![k] : attributeKeyTag(k), key: k };
+    if (own(tags, k) && tags![k] !== k) return { k, tag: tags![k] };
+    const def = !defTags.has(k) && (!ins.exactAttributes || !own(ins.attributeOverrides, k)) ? oldDefKeys.get(k) : undefined;
+    return def ? { k, tag: def.tag, key: attributeKey(def.tag, def.n) } : { k, tag: k, key: k };
+  });
+  if (plan.every(p => p.key === p.k)) return ins;
+  // Kept keys and the typed values' keys first; the reader's keys then take the next free number in file order.
+  const used = new Set(plan.flatMap(p => (p.key ? [p.key] : [])));
+  const next = new Map<string, number>();
+  const renamed = plan.map(p => {
+    if (p.key) return { ...p, key: p.key };
+    let n = (next.get(p.tag) ?? 0) + 1;
+    while (used.has(attributeKey(p.tag, n))) n++;
+    next.set(p.tag, n);
+    const key = attributeKey(p.tag, n);
+    used.add(key);
+    return { ...p, key };
+  });
+  const attributes: Record<string, string> = {};
+  const attributeTags: Record<string, string> = {};
+  const overrides: NonNullable<InsertEntity['attributeOverrides']> = {};
+  for (const { k, tag, key } of renamed) {
+    attributes[key] = values[k];
+    if (key !== tag) attributeTags[key] = tag;
+    if (own(ins.attributeOverrides, k)) overrides[key] = ins.attributeOverrides![k];
+  }
+  for (const [k, ov] of Object.entries(ins.attributeOverrides ?? {})) if (!own(values, k) && !own(overrides, k)) overrides[k] = ov;
+  const out: InsertEntity = { ...ins, attributes };
+  if (Object.keys(attributeTags).length > 0) out.attributeTags = attributeTags;
+  else delete out.attributeTags;
+  if (ins.attributeOverrides) out.attributeOverrides = overrides;
+  return out;
+}
+
+/** upgradeInsertAttributeKeys for every copy of a document read from an .f2d file (model, paper space and blocks). */
+export function upgradeLegacyAttributeKeys(doc: CadDocument): CadDocument {
+  let changed = false;
+  const upgrade = <T extends CadEntity>(ents: T[]): T[] => {
+    let any = false;
+    const out = ents.map(e => {
+      if (e.type !== 'insert' || !e.attributes) return e;
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks ?? {}, e.blockName) ? doc.blocks[e.blockName] : undefined;
+      const up = upgradeInsertAttributeKeys(e, blk?.attDefs);
+      if (up !== e) any = true;
+      return up as T;
+    });
+    if (any) changed = true;
+    return any ? out : ents;
+  };
+  const entities = upgrade(doc.entities);
+  const layouts = doc.layouts.map(l => {
+    const paper = l.paperEntities ? upgrade(l.paperEntities) : undefined;
+    return paper && paper !== l.paperEntities ? { ...l, paperEntities: paper } : l;
+  });
+  const blocks = Object.fromEntries(
+    Object.entries(doc.blocks ?? {}).map(([name, b]) => {
+      const ents = Array.isArray(b?.entities) ? upgrade(b.entities) : b?.entities;
+      return [name, ents !== b?.entities ? { ...b, entities: ents } : b];
+    }),
+  ) as CadDocument['blocks'];
+  return changed ? { ...doc, entities, layouts, blocks } : doc;
 }
 
 /** One attribute of a copy, as the drawing shows it. */
 export interface InsertAttributeSlot {
-  /** Key in `attributes` / `attributeOverrides` (the tag, or `TAG (2)` for a repeated tag). */
+  /** Key in `attributes` / `attributeOverrides` (see attributeKey). */
   key: string;
   /** Tag written to DXF/DWG. */
   tag: string;
@@ -1109,7 +1209,7 @@ export interface InsertAttributeSlot {
 
 /**
  * The attributes a copy carries, in file order: the block's fields, then every value without a field. The n-th field
- * with the same tag uses the key `TAG (n)`. On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
+ * with the same tag uses the key attributeKey(tag, n). On an opened DXF/DWG copy (`exactAttributes`) a field without a value has
  * no text, as in AutoCAD; otherwise it shows its default. AutoCAD keeps an ATTRIB on existing copies when its field is
  * removed from or renamed in the block (no ATTSYNC), and writes a multi-line attribute in older formats under a new tag
  * such as `NOTE_001`: such an attribute is described by its own ATTRIB values (`attributeOverrides`) and is shown on an
@@ -1134,7 +1234,7 @@ export function insertAttributeSlots(insert: InsertEntity, blockDef: BlockDefini
   const start = out.length;
   for (const key of Object.keys(values)) {
     if (used.has(key)) continue;
-    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : key;
+    const tag = own(insert.attributeTags, key) ? insert.attributeTags![key] : attributeKeyTag(key);
     const ov = own(insert.attributeOverrides, key) ? insert.attributeOverrides![key] : undefined;
     out.push({
       key,
@@ -1190,6 +1290,8 @@ export function resolveBlockAttributeTexts(
   const mLocal = matBlockTransform(insert.position, totalRot, effSx, effSy, { x: 0, y: 0 });
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
   const absScale = (Math.hypot(m.a, m.b) + Math.hypot(m.c, m.d)) * 0.5 || 1;
+  const mConformal = isConformalLinear(m.a, m.b, m.c, m.d);
+  const parentConformal = !parentMatrix || isConformalLinear(parentMatrix.a, parentMatrix.b, parentMatrix.c, parentMatrix.d);
 
   const out: TextEntity[] = [];
   for (const { key, def, value: rawVal } of slots) {
@@ -1205,10 +1307,12 @@ export function resolveBlockAttributeTexts(
     const rotationMatrix = ov?.rotation === undefined ? m : parentMatrix;
     let textRot = normalizeAngle(localRot);
     let align = ov?.align ?? def.align ?? 'left';
+    const cosRot = Math.cos(localRot);
+    const sinRot = Math.sin(localRot);
     if (rotationMatrix) {
       const { a, b, c, d } = rotationMatrix;
-      const dx = a * Math.cos(localRot) + c * Math.sin(localRot);
-      const dy = b * Math.cos(localRot) + d * Math.sin(localRot);
+      const dx = a * cosRot + c * sinRot;
+      const dy = b * cosRot + d * sinRot;
       textRot = normalizeAngle(Math.atan2(dy, dx));
       if (a * d - b * c < 0 && textRot > Math.PI * 0.5 + 1e-4 && textRot <= Math.PI * 1.5 + 1e-4) {
         textRot = normalizeAngle(textRot + Math.PI);
@@ -1216,9 +1320,21 @@ export function resolveBlockAttributeTexts(
       }
     }
     const effStyleName = ov?.styleName ?? def.styleName;
-    const effWf = ov?.widthFactor ?? def.widthFactor;
-    const effObl = ov?.obliqueDeg ?? def.obliqueDeg;
-    const effHeight = ov?.height !== undefined ? ov.height * (parentMatrix ? absScale : 1) : def.height * absScale;
+    let effWf = ov?.widthFactor ?? def.widthFactor;
+    let effObl = ov?.obliqueDeg ?? def.obliqueDeg;
+    let effHeight = ov?.height !== undefined ? ov.height * (parentMatrix ? absScale : 1) : def.height * absScale;
+    // Different X and Y scales: height across the text direction, width factor along it (as TEXT, `mapTextFrame`).
+    const frameMatrix = ov?.height !== undefined ? parentMatrix : m;
+    if (
+      frameMatrix &&
+      !(frameMatrix === m ? mConformal : parentConformal) &&
+      frameMatrix === rotationMatrix &&
+      mapTextFrame(frameMatrix.a, frameMatrix.b, frameMatrix.c, frameMatrix.d, cosRot, sinRot, ov?.height ?? def.height, effWf ?? 1, effObl ?? 0)
+    ) {
+      effHeight = textFrame.height;
+      effWf = textFrame.widthFactor;
+      effObl = textFrame.obliqueDeg;
+    }
     const finalHeight = Math.max(1e-4, effHeight);
 
     const lines = def.multiline || rawVal.includes('\n') ? rawVal.split(/\r?\n/) : [rawVal];
@@ -1655,9 +1771,20 @@ export function resolveInsertEntities(
     block.basePoint,
   );
   const m = parentMatrix ? matMultiply(parentMatrix, mLocal) : mLocal;
+  const conformal = isConformalLinear(m.a, m.b, m.c, m.d);
 
   const out: CadEntity[] = [];
   for (const child of localEntities) {
+    // With different X and Y scales MTEXT is drawn (and exploded) as TEXT lines with a width factor, as in AutoCAD.
+    const lines = !conformal && child.type === 'mtext' ? mtextAsTextLines(child) : undefined;
+    if (lines) {
+      for (const line of lines) {
+        const t = inheritInsertStyle(transformOwnEntityByMatrix(line, m, doc), ins, effParentLayer, doc);
+        if (t.layer === '0') t.layer = effParentLayer;
+        out.push(t);
+      }
+      continue;
+    }
     if (child.type === 'insert') {
       const effChildLayer = child.layer === '0' ? effParentLayer : child.layer;
       const nestedHidden =
@@ -1673,7 +1800,7 @@ export function resolveInsertEntities(
       out.push(...nested);
       continue;
     }
-    const transformed = inheritInsertStyle(transformEntityByMatrix(child, m), ins, effParentLayer, doc);
+    const transformed = inheritInsertStyle(transformEntityByMatrix(child, m, doc), ins, effParentLayer, doc);
     if (transformed.type === 'xref' && nextAncestors.size > 0) {
       transformed.entities = stripAncestorBlockRefs(transformed.entities, nextAncestors);
     }
@@ -5057,8 +5184,135 @@ export function mirrorEntity<T extends CadEntity>(
   return e;
 }
 
-export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEntity {
-  const e = cloneEntity(entity);
+/** True when the linear part `a b c d` is a rotation, mirror and uniform scale (a circle stays a circle). */
+function isConformalLinear(a: number, b: number, c: number, d: number): boolean {
+  const sx = Math.sqrt(a * a + b * b);
+  const sy = Math.sqrt(c * c + d * d);
+  const maxS = Math.max(sx, sy);
+  return maxS < 1e-12 || (Math.abs(sx - sy) <= 1e-6 * maxS && Math.abs(a * c + b * d) <= 1e-6 * sx * sy);
+}
+
+/** Result of `mapTextFrame`. One shared object, so mapping a text allocates nothing (block drawing is a hot loop). */
+const textFrame = { height: 0, widthFactor: 1, obliqueDeg: 0 };
+
+/**
+ * Height, width factor and obliquing of a single-line text after the linear part `a b c d` of a block transform with
+ * different X and Y scales, as AutoCAD's EXPLODE computes them (AutoCAD LT 2027): the height is the part of the
+ * transformed, slanted up-vector across the new text direction, so it follows the Y scale and the width factor the
+ * X scale, seen in the text's own direction. Scale 2,1 keeps height 2.5 and gives width factor 2. A mirror keeps the
+ * obliquing. `cu`, `su`: cosine and sine of the text rotation; the new direction is its image, as for any other
+ * transform. False when degenerate.
+ */
+function mapTextFrame(
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  cu: number,
+  su: number,
+  height: number,
+  widthFactor: number,
+  obliqueDeg: number,
+): boolean {
+  const lux = a * cu + c * su;
+  const luy = b * cu + d * su;
+  const ru = Math.sqrt(lux * lux + luy * luy);
+  const det = a * d - b * c;
+  const phi = (obliqueDeg * Math.PI) / 180;
+  const cp = obliqueDeg === 0 ? 1 : Math.cos(phi);
+  const sp = obliqueDeg === 0 ? 0 : Math.sin(phi);
+  if (ru < 1e-12 || Math.abs(det) < 1e-12 || cp < 1e-9 || !(height > 0)) return false;
+  const h = (height * Math.abs(det) * cp) / ru;
+  textFrame.height = h;
+  textFrame.widthFactor = (widthFactor * height * ru) / h;
+  if (det > 0) {
+    // Slanted up-vector cos φ·v + sin φ·u, mapped, measured against the new direction u' and its normal v'.
+    const yx = cu * sp - su * cp;
+    const yy = su * sp + cu * cp;
+    const lyx = a * yx + c * yy;
+    const lyy = b * yx + d * yy;
+    const ux = lux / ru;
+    const uy = luy / ru;
+    textFrame.obliqueDeg = Math.atan2(lyx * ux + lyy * uy, lyy * ux - lyx * uy) * RAD2DEG;
+  } else {
+    textFrame.obliqueDeg = obliqueDeg;
+  }
+  return true;
+}
+
+const textStyleMaps = new WeakMap<readonly TextStyle[], Map<string, TextStyle>>();
+
+/** The named text style, case-insensitive like the renderers, from a map built once per style table. */
+function findTextStyle(doc: Pick<CadDocument, 'textStyles'> | undefined, name: string | undefined): TextStyle | undefined {
+  const styles = doc?.textStyles;
+  if (!styles || !name) return undefined;
+  let map = textStyleMaps.get(styles);
+  if (!map) {
+    map = new Map();
+    for (let i = styles.length - 1; i >= 0; i--) map.set(styles[i].name.toLowerCase(), styles[i]);
+    for (let i = styles.length - 1; i >= 0; i--) map.set(styles[i].name, styles[i]);
+    textStyleMaps.set(styles, map);
+  }
+  return map.get(name) ?? map.get(name.toLowerCase());
+}
+
+/**
+ * The lines of a plain MTEXT as TEXT, placed as Desk2D draws them (`mtextLineBaselines`). AutoCAD's EXPLODE does the
+ * same in a block with different X and Y scales, where a paragraph cannot carry a width factor. Undefined for MTEXT
+ * that a TEXT cannot hold: formatting codes, a field or a background mask.
+ */
+function mtextAsTextLines(e: MTextEntity): TextEntity[] | undefined {
+  if (e.fieldExpr || e.backgroundMask) return undefined;
+  // Every copy of the block has the same lines: parse them once per block entity. The checked fields guard against
+  // a block entity changed in place.
+  let hit = mtextLineCache.get(e);
+  if (
+    !hit ||
+    hit.text !== e.text ||
+    hit.height !== e.height ||
+    hit.rotation !== e.rotation ||
+    hit.lineSpacing !== e.lineSpacing ||
+    hit.x !== e.position.x ||
+    hit.y !== e.position.y
+  ) {
+    hit = {
+      text: e.text,
+      height: e.height,
+      rotation: e.rotation,
+      lineSpacing: e.lineSpacing,
+      x: e.position.x,
+      y: e.position.y,
+      lines: /[\\{}]/.test(e.text) ? undefined : mtextLineBaselines(e),
+    };
+    mtextLineCache.set(e, hit);
+  }
+  if (!hit.lines) return undefined;
+  const { type: _t, position: _p, text: _x, width: _w, lineSpacing: _l, backgroundMask: _b, maskColor: _m, fieldExpr: _f, ...rest } = e;
+  return hit.lines.map((line, i) => ({
+    ...rest,
+    id: i === 0 ? e.id : `${e.id}_L${i}`,
+    type: 'text',
+    position: line.pos,
+    text: line.text,
+    align: 'left',
+  }));
+}
+
+const mtextLineCache = new WeakMap<
+  MTextEntity,
+  { text: string; height: number; rotation: number; lineSpacing: number; x: number; y: number; lines: Array<{ text: string; pos: Point2D }> | undefined }
+>();
+
+/**
+ * `doc` (optional) gives the text styles: a text without its own width factor or obliquing uses its style's, as it is
+ * drawn, when a block with different X and Y scales gives it a width factor of its own.
+ */
+export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D, doc?: Pick<CadDocument, 'textStyles'>): CadEntity {
+  return transformOwnEntityByMatrix(cloneEntity(entity), m, doc);
+}
+
+/** `transformEntityByMatrix` on an entity the caller owns (a new object nobody else holds): it may be changed. */
+function transformOwnEntityByMatrix(e: CadEntity, m: Matrix2D, doc?: Pick<CadDocument, 'textStyles'>): CadEntity {
   const tx = (p: Point2D) => matApply(m, p);
   const sx = Math.hypot(m.a, m.b);
   const sy = Math.hypot(m.c, m.d);
@@ -5308,9 +5562,20 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       break;
     case 'text': {
       e.position = tx(e.position);
-      e.height *= avgScale;
       const dx = Math.cos(e.rotation);
       const dy = Math.sin(e.rotation);
+      const style =
+        isConformal || (e.widthFactor !== undefined && e.obliqueDeg !== undefined) ? undefined : findTextStyle(doc, e.styleName);
+      if (
+        !isConformal &&
+        mapTextFrame(m.a, m.b, m.c, m.d, dx, dy, e.height, e.widthFactor ?? style?.widthFactor ?? 1, e.obliqueDeg ?? style?.obliqueDeg ?? 0)
+      ) {
+        e.height = textFrame.height;
+        e.widthFactor = textFrame.widthFactor;
+        if (e.obliqueDeg !== undefined || Math.abs(textFrame.obliqueDeg) > 1e-9) e.obliqueDeg = textFrame.obliqueDeg;
+      } else {
+        e.height *= avgScale;
+      }
       let newRot = normalizeAngle(Math.atan2(m.b * dx + m.d * dy, m.a * dx + m.c * dy));
       // AutoCAD MIRRTEXT=0 readable-orientation rule: mirrored text stays upright and flips horizontal alignment!
       if (flipped && newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
@@ -5330,10 +5595,13 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       const q00 = tx(p00);
       const q10 = tx(p10);
       const q01 = tx(p01);
-      e.height *= avgScale;
-      e.width = Math.max(1e-3, dist(q00, q10));
+      // A paragraph has no width factor: with different scales its height follows the scale across its lines (a block
+      // draws such MTEXT as TEXT lines, see `resolveInsertEntities`).
       const dx = Math.cos(e.rotation);
       const dy = Math.sin(e.rotation);
+      if (!isConformal && mapTextFrame(m.a, m.b, m.c, m.d, dx, dy, e.height, 1, 0)) e.height = textFrame.height;
+      else e.height *= avgScale;
+      e.width = Math.max(1e-3, dist(q00, q10));
       let newRot = normalizeAngle(Math.atan2(m.b * dx + m.d * dy, m.a * dx + m.c * dy));
       if (flipped) {
         if (newRot > Math.PI * 0.5 + 1e-4 && newRot <= Math.PI * 1.5 + 1e-4) {
@@ -5350,6 +5618,9 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
     }
     case 'hatch': {
       transformFillLoops(e, tx);
+      // One pattern scale and angle cannot show a pattern stretched by different X and Y scales. As AutoCAD's EXPLODE,
+      // the pattern then keeps its scale and angle; only the boundary follows the block.
+      if (!isConformal) break;
       e.scale *= avgScale;
       const ha = (e.angle * Math.PI) / 180;
       const hx = Math.cos(ha);
@@ -5414,7 +5685,7 @@ export function transformEntityByMatrix(entity: CadEntity, m: Matrix2D): CadEnti
       // Compose full 2x3 affine matrix m * mInner directly onto child geometry so mirrored & non-uniformly scaled nested XREFs are exact!
       const mInner = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
       const mTotal = matMultiply(m, mInner);
-      e.entities = e.entities.map((ch) => transformEntityByMatrix(ch, mTotal));
+      e.entities = e.entities.map((ch) => transformEntityByMatrix(ch, mTotal, doc));
       if (e.clipPolygon) e.clipPolygon = e.clipPolygon.map(tx);
       e.position = { x: 0, y: 0 };
       e.rotation = 0;

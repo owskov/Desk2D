@@ -694,7 +694,7 @@ export interface InsertEntity extends BaseEntity {
   rotation: number; // radians CCW
   /**
    * Attribute values by key. The key is the tag, except for a second (third, ...) attribute with the same tag on one
-   * copy: it gets the key `TAG (2)` (see `attributeTags`).
+   * copy: it gets its own key, never a field name (see `attributeKey` and `attributeTags`).
    */
   attributes?: Record<string, string>;
   /** The tag written to DXF/DWG for a key that is not the tag itself (a repeated tag on one copy). */
@@ -1074,7 +1074,7 @@ export interface TraceOverlay {
   entities: CadEntity[];
 }
 
-export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ArchD';
+export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
 export interface LayoutConfig {
   id: string;
@@ -1207,6 +1207,10 @@ export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: numb
   A1: { width: 594, height: 841 },
   A0: { width: 841, height: 1189 },
   Letter: { width: 215.9, height: 279.4 },
+  // ark-tommer-forkert-01: US sheets keep their size (ANSI B is not A3, ANSI D is not A1).
+  'ANSI B': { width: 279.4, height: 431.8 },
+  'ANSI C': { width: 431.8, height: 558.8 },
+  'ANSI D': { width: 558.8, height: 863.6 },
   ArchD: { width: 609.6, height: 914.4 },
 };
 

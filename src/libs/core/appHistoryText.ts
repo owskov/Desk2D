@@ -33,7 +33,7 @@ const LINES: ReadonlySet<string> = new Set([
   // F8: PURGE from the Ribbon.
   'PURGE: No unused layers or block definitions found.',
   'PURGE is not available inside Block Editor (BEDIT). Save or close the block first.',
-  'TRACE mode active: exit Trace before running PURGE on the base drawing.',
+  'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.',
   // F4: save and export.
   'SAVEAS cancelled. The drawing was closed.',
   'SAVEAS cancelled. No drawing was chosen, so nothing was saved.',

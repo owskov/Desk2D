@@ -1,8 +1,9 @@
-import { type AppLanguage } from '@core/i18n';
+import { formatUi, tUi, type AppLanguage } from '@core/i18n';
 import { describeTitleFieldIssue, titleFieldIssues, withFileTitleBlocks } from '@core/titleBlockFile';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
+import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import {
   angleBetweenPoints,
   arcSweepCCW,
@@ -630,6 +631,14 @@ function emitDesk2dXdata(b: DxfBuilder, tag: string, reals: readonly number[] = 
   for (const r of reals) b.pair(1040, r);
 }
 
+/** Desk2D block data (`{v:1,connectionPins}`, as the DWG writer stores it) on a BLOCK_RECORD or BLOCK. */
+function emitDesk2dBlockData(b: DxfBuilder, block: BlockDefinition): void {
+  const chunks = blockPinsXdataStrings(block);
+  if (!chunks) return;
+  b.pair(1001, DESK2D_APPID);
+  for (const c of chunks) b.pair(1000, c);
+}
+
 const GRADIENT_DXF_NAMES: Record<string, string> = {
   linear: 'LINEAR',
   radial: 'SPHERICAL',
@@ -983,6 +992,11 @@ function* writeEntity(
         }
       }
       if (e.engravingStroke) emitDesk2dXdata(b, 'ENGRAVING_STROKE');
+      else if (!isClipped) {
+        // A wire or pipe connection (FR-044): the wire keeps it, so Desk2D can restore it on open.
+        const net = wireNetRoles(doc).wires.get(e.id);
+        if (net) emitDesk2dXdata(b, WIRE_NET_XDATA_TAG, [], wireNetXdataStrings(net, e.vertices));
+      }
       break;
 
     case 'circle':
@@ -1267,6 +1281,9 @@ function* writeEntity(
         forceWf,
         forceObl,
       );
+      // The wire number of a connection (written only when emitDxfText wrote the TEXT whole).
+      const labelOf = !isClipped && resolved ? wireNetRoles(doc).labels.get(e.id) : undefined;
+      if (labelOf) emitDesk2dXdata(b, WIRE_LABEL_XDATA_TAG, [], [labelOf.id]);
       break;
     }
 
@@ -1317,17 +1334,7 @@ function* writeEntity(
 
     case 'insert': {
       const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-      const dyn = e.dynamicValues;
-      const hasDynamicState = Boolean(
-        dyn &&
-          (dyn.visibilityState !== undefined ||
-            Math.abs(dyn.stretchX ?? 0) > 1e-6 ||
-            Math.abs(dyn.stretchY ?? 0) > 1e-6 ||
-            dyn.flipX ||
-            dyn.flipY ||
-            Math.abs(dyn.extraRotation ?? 0) > 1e-6),
-      );
-      if (hasClip || isClipped || hasDynamicState) {
+      if (isClipped || dxfWritesInsertAsGeometry(e)) {
         const children = resolveDynamicInsertEntities(e, doc, { applyLayerVisibility: false });
         if (hasClip) activeClips.push(e.clipPolygon!);
         try {
@@ -1996,12 +2003,37 @@ function* writeEntity(
 
 export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 
+/** An INSERT the DXF writer explodes into its geometry: a clipped or dynamic (stretched, flipped, …) copy. */
+/** Objects marked Annotative: DWG and DXF from Desk2D do not carry the setting (User Test, ledning-dwg-forbindelse-01). */
+export function annotativeObjectCount(doc: CadDocument): number {
+  let n = 0;
+  for (const e of doc.entities) if (e.annotative) n++;
+  for (const l of doc.layouts ?? []) for (const e of l.paperEntities ?? []) if (e.annotative) n++;
+  return n;
+}
+
+function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>): boolean {
+  if (e.clipPolygon && e.clipPolygon.length >= 3) return true;
+  const dyn = e.dynamicValues;
+  return Boolean(
+    dyn &&
+      (dyn.visibilityState !== undefined ||
+        Math.abs(dyn.stretchX ?? 0) > 1e-6 ||
+        Math.abs(dyn.stretchY ?? 0) > 1e-6 ||
+        dyn.flipX ||
+        dyn.flipY ||
+        Math.abs(dyn.extraRotation ?? 0) > 1e-6),
+  );
+}
+
 /** One standalone model-space record, with handles allocated by the source file. */
 export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, version: DxfExportVersion,
   owner: string, handle: string): string | undefined {
   if (!['line', 'circle', 'arc', 'polyline'].includes(entity.type) || entity.groupId || entity.arrayMeta ||
       entity.url || entity.importedZ || entity.annotative || entity.camKerf || entity.sectionStyleId ||
       entity.plotStyleName || entity.cutListMeta || (entity.type === 'polyline' && (entity.engravingStroke || entity.slotMeta)) ||
+      // A wire carries DESK2D XDATA, which the source file may not have registered.
+      (entity.type === 'polyline' && wireNetRoles(doc).wires.has(entity.id)) ||
       (entity.type === 'line' && entity.wallJamb) || (entity.type === 'arc' && entity.clockwise)) return;
   const b = new DxfBuilder({version, next: 1n, maxIssued: 0n, reserved: new Set(), used: new Set()});
   for (const _ of writeEntity(b, {...entity, dxfHandle: handle}, doc, owner)) { /* one record */ }
@@ -2140,6 +2172,8 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
+    // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
+    emitDesk2dBlockData(userBlocksBuilder, blk);
     for (const child of blk.entities) {
       yield* writeEntity(userBlocksBuilder, child, doc, blkRecHandle, [], anonDimBlocks, false, styleTable);
       if (++processed % 256 === 0) yield;
@@ -2715,6 +2749,8 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbSymbolTableRecord');
     b.pair(100, 'AcDbBlockTableRecord');
     b.pair(2, names.block(blockList[bi].name));
+    // Connection pins of a symbol (FR-044), so its wires and pipes can be connected again after opening.
+    emitDesk2dBlockData(b, blockList[bi]);
   }
   for (const ad of anonDimBlocks) {
     b.pair(0, 'BLOCK_RECORD');
@@ -2876,7 +2912,8 @@ function* buildDxfSteps(
     b.pair(5, ls.layoutHandle);
     b.pair(330, layoutDictHandle);
     b.pair(100, 'AcDbPlotSettings');
-    b.pair(4, `ISO_${lyt?.paperSize ?? 'A3'}_(${pw.toFixed(2)}_x_${ph.toFixed(2)}_MM)`);
+    const media = lyt?.paperSize?.startsWith('ANSI ') ? lyt.paperSize.replace(' ', '_') : `ISO_${lyt?.paperSize ?? 'A3'}`;
+    b.pair(4, `${media}_(${pw.toFixed(2)}_x_${ph.toFixed(2)}_MM)`);
     b.pair(44, pw);
     b.pair(45, ph);
     b.pair(72, 1); // 1 = millimeters
@@ -2949,12 +2986,20 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (doc.constraints?.length || doc.parameters?.length) {
     notes.push(trBi("DXF contains the solved geometry. Constraints and variables are saved in .f2d", "DXF indeholder den beregnede geometri. Bindinger og variabler gemmes i .f2d", lang));
   }
-  const arrayNotice = hasArrays ? trBi(
+  const arrayText = hasArrays ? trBi(
     "DXF saves array members as separate objects. After reopening, you can only edit them individually. Save as .f2d to keep the array editable.",
     "DXF gemmer mønstre som separate objekter. Når du åbner filen igen, kan du kun redigere objekterne enkeltvis. Gem som .f2d for at kunne redigere mønstret samlet.",
     lang,
   ) : undefined;
+  // Wire and pipe connections the DXF cannot bring back (ledning-dwg-forbindelse-01) stop a plain Save the same way.
+  const lostWires = wireConnectionsLostOnSave(doc, dxfWritesInsertAsGeometry);
+  const wireText = lostWires
+    ? formatUi(tUi(lostWires === 1 ? 'wireExchange.dxf.one' : 'wireExchange.dxf.many', lang), { n: lostWires }) : undefined;
+  const annotative = annotativeObjectCount(doc);
+  const annotativeText = annotative
+    ? formatUi(tUi(annotative === 1 ? 'annotativeLoss.dxf.one' : 'annotativeLoss.dxf.many', lang), { n: annotative }) : undefined;
+  const arrayNotice = [arrayText, wireText, annotativeText].filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
-  if (arrayNotice) notes.push(arrayNotice.replace(/[.。]$/, ''));
+  for (const text of [arrayText, wireText, annotativeText]) if (text) notes.push(text.replace(/[.。]$/, ''));
   return { notes, arrayNotice };
 }

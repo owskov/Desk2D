@@ -11147,6 +11147,11 @@ div.ribbon-smart-wide {
   max-width: 46px;
   min-width: 30px;
 }
+/* The slide-out title is one word (Ledninger, Przewody …): never break it mid-word, widen the button instead. */
+.cad-header .ribbon-rooms .cad-tool-btn.large.ribbon-slideout-trigger {
+  max-width: 64px;
+  overflow-wrap: normal;
+}
 
 /* ---------- SCRIPT CONSOLE (Scripts & Macros dock: .scr / LISP / JavaScript) ---------- */
 .script-dock {

@@ -263,7 +263,7 @@
         "CIRCLE (C) Merkez-Yarıçap, Çap, 2P, 3P ve TTR seçeneklerini destekler; ARC (A) 3 noktalı veya merkez tabanlı dairesel yaylar çizer.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",
-        "HATCH (H) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
+        "HATCH (H, BH) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",
         "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın."
       ]
@@ -307,7 +307,7 @@
       "tips": [
         "Katman 0 etkin olduğunda dolgular HATCH katmanını kullanır. Serbest el, CV spline, Elips yayı ve Spiral görünür ve kilitsiz bir etkin katmanı kullanır, aksi halde CURVES katmanına geçer. CURVES kullanılamıyorsa numaralandırılmış bir CURVES katmanı kullanılır. Geçiş, ilk eğrinin katmanını alır.",
         "Bir SuperHatch dolgusu tek bir gruptur: tüm dolguyu seçmek için bir öğeye tıklayın. DXF'te tam öğeler blok referansı olarak kalır, kesik öğeler kırpılmış olarak dışa aktarılır.",
-        "Kısaltmalar: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Kısaltmalar: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
