@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Opening a DWG no longer turns X ordinate dimensions into Y ordinates. Before, an X ordinate showed the wrong value, for example "Y=0" instead of "X=100", and saving kept the wrong axis. All earlier versions were affected. Open the original DWG again to get the correct dimensions.
+- Ordinate dimensions measure from their own zero point, as in AutoCAD. Before, Desk2D always measured from 0,0, so ordinate dimensions in an opened DXF or DWG could show wrong values, for example "X=666.57" instead of "X=353.38", and saving wrote the wrong value back. Ordinates also follow a rotated UCS, show the distance without a minus sign, and keep their value when you move, copy, rotate or mirror them (scaling scales the value). Ordinates you place with a 2D UCS measure from the UCS origin. Files already saved by an earlier version measure from 0,0: open the original file again, or place those ordinates again with the 2D UCS on the zero point.
 
 ## [1.0.0-beta.37] - 2026-12-23
 

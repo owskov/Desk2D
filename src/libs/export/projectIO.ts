@@ -505,6 +505,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isValidPoint(e.textPos) &&
         (e.p3 === undefined || isValidPoint(e.p3)) &&
         (e.jogPoint === undefined || isValidPoint(e.jogPoint)) &&
+        (e.ordinateOrigin === undefined || isValidPoint(e.ordinateOrigin)) &&
+        (e.ordinateRotation === undefined || isFiniteNum(e.ordinateRotation)) &&
         (e.rotation === undefined || isFiniteNum(e.rotation)) &&
         (e.dimScale === undefined || (isFiniteNum(e.dimScale) && e.dimScale > 0)) &&
         (e.styleName === undefined || typeof e.styleName === 'string') &&

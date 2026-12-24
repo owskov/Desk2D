@@ -514,7 +514,7 @@ function convertDwgEntity(
   isPreR2000 = false,
   anonTableBlocks?: ReadonlyMap<string, CadEntity[]>,
   isPreR2007 = false,
-  dimCtx?: { dimStyles?: Map<string, DimStyle>; defaultDimStyle?: DimStyle; ordinateAxis?: ReadonlyMap<string, 'x' | 'y'> },
+  dimCtx?: { dimStyles?: Map<string, DimStyle>; defaultDimStyle?: DimStyle; ordinateAxis?: ReadonlyMap<string, 'x' | 'y'>; ordinateHorizDir?: ReadonlyMap<string, number> },
   budget?: DwgExpansionBudget,
 ): CadEntity[] {
   const base = {
@@ -1288,8 +1288,13 @@ function convertDwgEntity(
       }
       if (dimKind === 6) {
         const feat = { x: e.subDefinitionPoint1?.x ?? 0, y: e.subDefinitionPoint1?.y ?? 0 };
-        const isXType = ordinateIsX(e, feat, dimCtx?.ordinateAxis?.get(String(e.handle ?? '').toUpperCase()));
+        const handleKey = String(e.handle ?? '').toUpperCase();
+        // def_pt = origin (the UCS origin when the dimension was made); horiz_dir = minus the UCS X axis angle.
+        const horizDir = dimCtx?.ordinateHorizDir?.get(handleKey) ?? 0;
+        const isXType = ordinateIsX(e, feat, dimCtx?.ordinateAxis?.get(handleKey), horizDir);
         const leaderEnd = e.subDefinitionPoint2 ? { x: e.subDefinitionPoint2.x, y: e.subDefinitionPoint2.y } : textPos;
+        const origin = { x: Number(e.definitionPoint?.x) || 0, y: Number(e.definitionPoint?.y) || 0 };
+        const axisRot = normalizeAngle(-horizDir);
         return [
           {
             ...base,
@@ -1300,6 +1305,8 @@ function convertDwgEntity(
             p2: leaderEnd,
             textPos: leaderEnd,
             ordinateAxis: isXType ? 'x' : 'y',
+            ...(origin.x !== 0 || origin.y !== 0 ? { ordinateOrigin: origin } : {}),
+            ...(axisRot > 1e-12 && Math.PI * 2 - axisRot > 1e-12 ? { ordinateRotation: axisRot } : {}),
             textOverride,
           },
         ];
@@ -1589,8 +1596,9 @@ function convertDwgEntity(
  * The axis of each ordinate DIMENSION (DWG type 20), from its own "Flags 2" field (bit 0 set = X datum), by handle.
  * libredwg-web reports that bit as 128 in `dimensionType`, where 128 also means "text moved by the user", so the
  * converted type cannot tell an X ordinate from a Y ordinate with moved text.
+ * Also fills `horizDir` with the ordinate's `horiz_dir` (DXF 51, radians), which libredwg-web does not convert.
  */
-function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number): Map<string, 'x' | 'y'> {
+function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number, horizDir?: Map<string, number>): Map<string, 'x' | 'y'> {
   const map = new Map<string, 'x' | 'y'>();
   try {
     const ld = libredwg as any;
@@ -1603,6 +1611,8 @@ function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number): Map<string,
       const tio = handleKey ? ld.dwg_object_to_entity_tio(obj) : null;
       const flag2 = tio ? ld.dwg_dynapi_entity_value(tio, 'flag2') : null;
       if (flag2?.success && typeof flag2.data === 'number') map.set(handleKey, flag2.data & 1 ? 'x' : 'y');
+      const hd = horizDir && tio ? ld.dwg_dynapi_entity_value(tio, 'horiz_dir') : null;
+      if (hd?.success && typeof hd.data === 'number' && Number.isFinite(hd.data) && hd.data !== 0) horizDir!.set(handleKey, hd.data);
     }
   } catch {
     // Older libredwg-web without dynapi: the measurement decides (see ordinateIsX).
@@ -1612,15 +1622,20 @@ function extractOrdinateAxisMap(libredwg: LibreDwg, dwgPtr: number): Map<string,
 
 /**
  * True for an X-datum ordinate. Its own flag decides when known. Otherwise the stored measurement does when it fits
- * only one axis (X: feature.x − origin.x, Y: feature.y − origin.y), and only then the converted type bit 64.
+ * only one axis, measured from the origin along the dimension's UCS axes (`horizDir` = DXF 51 in radians, minus the
+ * UCS X angle), and only then the converted type bit 64.
  */
 export function ordinateIsX(e: { measurement?: unknown; definitionPoint?: { x?: number; y?: number }; dimensionType?: number },
-  feat: Point2D, axis: 'x' | 'y' | undefined): boolean {
+  feat: Point2D, axis: 'x' | 'y' | undefined, horizDir = 0): boolean {
   if (axis) return axis === 'x';
   const m = Number(e.measurement);
   if (Number.isFinite(m)) {
-    const dx = Math.abs(Math.abs(feat.x - (e.definitionPoint?.x ?? 0)) - Math.abs(m));
-    const dy = Math.abs(Math.abs(feat.y - (e.definitionPoint?.y ?? 0)) - Math.abs(m));
+    const c = Math.cos(-horizDir);
+    const s = Math.sin(-horizDir);
+    const fx = feat.x - (e.definitionPoint?.x ?? 0);
+    const fy = feat.y - (e.definitionPoint?.y ?? 0);
+    const dx = Math.abs(Math.abs(fx * c + fy * s) - Math.abs(m));
+    const dy = Math.abs(Math.abs(-fx * s + fy * c) - Math.abs(m));
     const tol = 1e-6 * Math.max(1, Math.abs(m));
     if (dx <= tol && dy > tol) return true;
     if (dy <= tol && dx > tol) return false;
@@ -2075,6 +2090,7 @@ export function dwgDatabaseToCadDocument(
   styleExtrasMap?: ReadonlyMap<string, StyleExtraData>,
   versionHint?: string,
   ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
+  ordinateHorizDirMap?: ReadonlyMap<string, number>,
 ): { doc: CadDocument; droppedCount: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2354,7 +2370,7 @@ export function dwgDatabaseToCadDocument(
   const pushAll = <T>(target: T[], items: readonly T[]): void => {
     for (let i = 0; i < items.length; i++) target.push(items[i]);
   };
-  const dimCtx = { dimStyles: dimStylesMap, defaultDimStyle: doc.dimStyle, ordinateAxis: ordinateAxisMap };
+  const dimCtx = { dimStyles: dimStylesMap, defaultDimStyle: doc.dimStyle, ordinateAxis: ordinateAxisMap, ordinateHorizDir: ordinateHorizDirMap };
   const dwgBudget = createDwgExpansionBudget();
   const anonTableBlocks = new Map<string, CadEntity[]>();
   const allBlockRecs = (db.tables?.BLOCK_RECORD?.entries ?? []) as DwgBlockRecordTableEntry[];
@@ -2851,7 +2867,8 @@ export function convertLibreDwgPtrToCadDocument(
   const layoutPlotMap = extractLayoutPlotSettingsMap(libredwg, dwgPtr);
   const rawTextMap = extractRawTextMap(libredwg, dwgPtr);
   const styleExtrasMap = extractStyleExtrasMap(libredwg, dwgPtr);
-  const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr);
+  const ordinateHorizDirMap = new Map<string, number>();
+  const ordinateAxisMap = extractOrdinateAxisMap(libredwg, dwgPtr, ordinateHorizDirMap);
   const { doc, droppedCount } = dwgDatabaseToCadDocument(
     database,
     name,
@@ -2862,6 +2879,7 @@ export function convertLibreDwgPtrToCadDocument(
     styleExtrasMap,
     versionHint,
     ordinateAxisMap,
+    ordinateHorizDirMap,
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   applyOffLayerColors(doc, libredwg, dwgPtr);
