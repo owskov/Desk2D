@@ -895,7 +895,9 @@ function solveKeepingCorners(
   }
   let opened = false;
   for (const { d, anchors } of attempts) {
-    const solved = solveConstraintsSafe(d, { scopeEntityIds: plan.scope, minimalChange: anchors });
+    // Edges the plan keeps in their direction (where the lengths allow it) apply to every attempt.
+    const keep = plan.keepDirections ? { ...anchors, keepDirections: plan.keepDirections } : anchors;
+    const solved = solveConstraintsSafe(d, { scopeEntityIds: plan.scope, minimalChange: keep });
     if (solved.rolledBack) continue;
     if (!cornersHold(doc, solved.doc)) {
       opened = true;

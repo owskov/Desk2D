@@ -489,7 +489,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
     sdFilletTooBig:
       'Med denne radius kan buen ikke længere være mellem sine linjer, så intet er ændret. Prøv en mindre værdi, eller behold målet som drevet (i parentes).',
     sdOtherEdgesChanged:
-      'For at holde hjørnerne samlet har kanter, du ikke har målsat, også ændret længde. Tryk Ctrl+Z for at fortryde.',
+      'Hjørnerne er holdt samlet, men derfor har andre kanter også fået ny længde, selv om du ikke har målsat dem. Tryk Ctrl+Z for at fortryde.',
     sdBoxLength: 'Længde',
     sdBoxRadius: 'Radius',
     sdBoxDiameter: 'Diameter',

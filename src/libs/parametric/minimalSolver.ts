@@ -34,6 +34,11 @@ export interface MinimalChangeAnchors {
    * e.g. the edges next to an arc whose radius changes.
    */
   freeLengths?: Iterable<string>;
+  /**
+   * Straight edges (same keys) that keep their direction where the lengths allow it, held after the lengths and
+   * rank-tested like them: an edge next to a sketch angle moves along instead of turning.
+   */
+  keepDirections?: Iterable<string>;
 }
 
 export interface MinimalChangeResult {
@@ -439,7 +444,11 @@ export function solveMinimalChange(
   };
 
   const freeLengths = new Set(anchors?.freeLengths ?? []);
-  const keepRows = n <= MAX_KEEP_VARS ? lengthKeepingRows(rows, layout, participating, entityMap, colsOf, jacobianOf, freeLengths) : [];
+  const keepDirections = new Set(anchors?.keepDirections ?? []);
+  const keepRows = n <= MAX_KEEP_VARS
+    ? lengthKeepingRows(rows, layout, participating, entityMap, colsOf, jacobianOf, freeLengths, keepDirections,
+      keepDirections.size ? [...colWeight.keys()].filter((j) => colWeight[j] >= ANCHOR_WEIGHT) : [])
+    : [];
   const useKeep = keepRows.length > 0 && rows.length + keepRows.length <= MAX_ROWS;
   const hasAnchors = Boolean(anchors?.entityIds || anchors?.points);
   let solvedVars: { vars: number[]; iter: number } | null = null;
@@ -472,6 +481,8 @@ function lengthKeepingRows(
   colsOf: (r: Row) => number[],
   jacobianOf: (r: Row, cols: readonly number[], x: number[], base: readonly number[]) => Float64Array[] | null,
   freeLengths: ReadonlySet<string> = new Set(),
+  keepDirections: ReadonlySet<string> = new Set(),
+  anchoredCols: readonly number[] = [],
 ): Row[] {
   const n = layout.values.length;
   const x = layout.values.slice();
@@ -545,15 +556,46 @@ function lengthKeepingRows(
       }
     }
   }
+  // Then the directions asked for (after the lengths, so a closed outline still keeps its edge lengths first).
+  const directions: Row[] = [];
+  for (const id of participating) {
+    const slot = layout.entityOffsets.get(id);
+    const e = slot?.entity;
+    if (!e || (e.type !== 'line' && e.type !== 'polyline')) continue;
+    const o = slot!.start;
+    const count = e.type === 'line' ? 2 : e.vertices.length;
+    const segments = e.type === 'line' ? 1 : e.closed ? count : count - 1;
+    for (let k = 0; k < segments; k++) {
+      const key = e.type === 'line' ? id : `${id}:${k}`;
+      if (!keepDirections.has(key) || (e.type === 'polyline' && Math.abs(e.vertices[k].bulge ?? 0) > 1e-9)) continue;
+      const m = (k + 1) % count;
+      const dx = x[o + 2 * m] - x[o + 2 * k];
+      const dy = x[o + 2 * m + 1] - x[o + 2 * k + 1];
+      if (Math.hypot(dx, dy) <= 1e-9) continue;
+      directions.push({
+        c: { id: `keep_a_${key}`, kind: 'angle', category: 'dimensional', entityIds: [id], pointIndices: [k, m] } as ParametricConstraint,
+        target: (Math.atan2(dy, dx) * 180) / Math.PI,
+      });
+    }
+  }
   const out: Row[] = [];
-  for (const r of candidates) {
-    if (basis.length >= n) break;
-    const base = evalRow(r, layout, x, entityMap);
-    if (!base) continue;
-    const cols = colsOf(r);
-    const derivs = jacobianOf(r, cols, x, base);
-    if (!derivs || derivs.length !== 1) continue;
-    if (addIndependent(cols, derivs[0])) out.push(r);
+  const select = (list: readonly Row[]) => {
+    for (const r of list) {
+      if (basis.length >= n) break;
+      const base = evalRow(r, layout, x, entityMap);
+      if (!base) continue;
+      const cols = colsOf(r);
+      const derivs = jacobianOf(r, cols, x, base);
+      if (!derivs || derivs.length !== 1) continue;
+      if (addIndependent(cols, derivs[0])) out.push(r);
+    }
+  };
+  select(candidates);
+  if (directions.length) {
+    // A kept direction must not take the place of an anchor (it would turn the anchored reference instead): the
+    // anchored variables count as held before any direction is.
+    for (const col of anchoredCols) addIndependent([col], Float64Array.of(1));
+    select(directions);
   }
   return out;
 }

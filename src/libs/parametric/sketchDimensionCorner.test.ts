@@ -267,6 +267,29 @@ describe('SKETCHDIM keeps corners together', () => {
     expect(second.message).toMatch(/edges you did not dimension changed length too/);
   });
 
+  it('an angle moves the next edge along without turning it (loose lines and a polyline)', () => {
+    // User Test R3: LINE 0,0 → 50,0 → 50,40 → 90,40, angle 60° at 50,0 left the third edge at 7,67° instead of level.
+    const lines = docWith(L('a', [0, 0], [50, 0]), L('b', [50, 0], [50, 40]), L('c', [50, 40], [90, 40]));
+    const res = applySketchTarget(lines, angleTarget(lines, 'a', { x: 25, y: 0 }, 'b', { x: 50, y: 20 }, { x: 45, y: 5 }), { x: 45, y: 5 }, '60', { dimId: 'da' });
+    expect(res.status).toBe('driving');
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => get<'line'>(res.doc, id));
+    expect(near(a.p1, { x: 0, y: 0 }) && near(a.p2, { x: 50, y: 0 })).toBe(true);
+    expect(near(b.p2, c.p1)).toBe(true);
+    expect(lineLen(res.doc, 'b')).toBeCloseTo(40, 6);
+    expect(lineLen(res.doc, 'c')).toBeCloseTo(40, 6);
+    expect(c.p2.y - c.p1.y).toBeCloseTo(0, 6);
+    expect(c.p2.x - c.p1.x).toBeCloseTo(40, 6);
+    expect(res.message).toBeUndefined();
+
+    const pl = docWith(P('pl', [[0, 0], [50, 0], [50, 40], [90, 40]]));
+    const res2 = applySketchTarget(pl, angleTarget(pl, 'pl', { x: 25, y: 0 }, 'pl', { x: 50, y: 20 }, { x: 45, y: 5 }), { x: 45, y: 5 }, '60', { dimId: 'da' });
+    expect(res2.status).toBe('driving');
+    const v = get<'polyline'>(res2.doc, 'pl').vertices;
+    expect(near(v[0], { x: 0, y: 0 }) && near(v[1], { x: 50, y: 0 })).toBe(true);
+    expect(v[3].y - v[2].y).toBeCloseTo(0, 6);
+    expect(v[3].x - v[2].x).toBeCloseTo(40, 6);
+  });
+
   it('is one Undo step in the command, and saves and reopens as the same drawing', () => {
     const doc = corner();
     const pick = startCommand('SKETCHDIM', doc, new Set()).nextState!;

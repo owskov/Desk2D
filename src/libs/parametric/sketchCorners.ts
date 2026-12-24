@@ -9,7 +9,8 @@
  *  - joins them with ordinary Join points rules, which stay in the drawing so later edits keep the corner,
  *  - for the solve only, keeps a tangent join tangent and, when a radius changes, keeps the neighbouring straight edges
  *    on their lines (their far ends stay, their near ends follow the arc, as a fillet with a new radius), and when a
- *    length changes, keeps every straight edge of the sketch in its direction (edges move, they do not turn),
+ *    length changes, keeps every straight edge of the sketch in its direction (edges move, they do not turn); for an
+ *    angle the other edges keep their direction where their lengths allow it (a soft, rank-tested preference),
  * and afterwards `cornersHold` checks that every end that met before still meets, and `otherEdgesStretched` tells
  * whether an edge nobody dimensioned had to change length (the user is told).
  */
@@ -203,6 +204,8 @@ export interface CornerSolvePlan {
   tooBig?: boolean;
   /** Straight edges whose length the rule itself changes (the measured edge, a fillet's lines): `id` or `id:segment`. */
   ownEdges: Set<string>;
+  /** Straight edges that keep their direction where the lengths allow it (an angle: every edge but its own two). */
+  keepDirections?: string[];
 }
 
 /** Where the line through `p1`,`p2` crosses the line through `q1`,`q2` (null when they are parallel). */
@@ -330,6 +333,7 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
   let seed: Map<string, CadEntity> | undefined;
   let tooBig = false;
   const ownEdges = new Set<string>();
+  const keepDirections: string[] = [];
   const measured = c.entityIds.length === 1 ? byId.get(c.entityIds[0]) : undefined;
   if (c.kind === 'distance' || c.kind === 'horizontalDist' || c.kind === 'verticalDist') {
     // A length moves the edges that meet it but never turns them: every straight edge of the sketch keeps its
@@ -345,6 +349,23 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
       for (const [, i, j, p, q] of straightEdges(e)) {
         if (Math.hypot(q.x - p.x, q.y - p.y) > 1e-9) temporary.push(keepDirection(id, i, j, p, q));
       }
+    }
+  } else if (c.kind === 'angle') {
+    // The two edges of the angle turn; every other edge of the sketch moves along instead of turning where its length
+    // allows it (User Test R3: the edge after the corner used to tilt by a few degrees).
+    const turning = new Set<string>();
+    c.entityIds.forEach((id, k) => {
+      const e = byId.get(id);
+      if (e?.type === 'line') turning.add(id);
+      else if (e?.type === 'polyline') {
+        const s = polylineSegmentStart(e, c.pointIndices?.[k]);
+        if (s >= 0) turning.add(`${id}:${s}`);
+      }
+    });
+    for (const id of new Set([...c.entityIds, ...ids])) {
+      const e = byId.get(id);
+      if (!e || fixed.has(id)) continue;
+      for (const [key] of straightEdges(e)) if (!turning.has(key)) keepDirections.push(key);
     }
   } else if (c.kind === 'radius' || c.kind === 'diameter') {
     // A new radius next to straight edges works like a new fillet: the edges stay on their lines, their far ends stay
@@ -404,7 +425,8 @@ export function planCornerSolve(doc: CadDocument, c: ParametricConstraint): Corn
     if (points.length) anchors = { entityIds: [], points, freeLengths };
     for (const key of freeLengths) ownEdges.add(key);
   }
-  return { joins, temporary, scope: new Set([...c.entityIds, ...ids]), anchors, seed, ...(tooBig ? { tooBig } : {}), ownEdges };
+  return { joins, temporary, scope: new Set([...c.entityIds, ...ids]), anchors, seed, ...(tooBig ? { tooBig } : {}), ownEdges,
+    ...(keepDirections.length ? { keepDirections } : {}) };
 }
 
 /**

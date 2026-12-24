@@ -612,10 +612,10 @@ export default {
       });
 
       // skitsemaal-hjoerne-01: ends that meet keep meeting (finde-fejl-20261224-1445 K1).
-      await recordStep('Sketch Dim', 'Corners stay together', 'Angle on LINE 0,0 → 50,0 → 50,40, radius on its fillet arc and a length on the corner, one Ctrl+Z each', async () => {
+      await recordStep('Sketch Dim', 'Corners stay together', 'Angle on LINE 0,0 → 50,0 → 50,40 → 90,40, radius on its fillet arc and a length on the corner, one Ctrl+Z each', async () => {
         await key('Escape');
         for (const input of ['ZOOM', 'W', '-30,-290', '110,-130']) await submitCli(page, input);
-        for (const input of ['LINE', '0,-200', '50,-200', '50,-160']) await submitCli(page, input);
+        for (const input of ['LINE', '0,-200', '50,-200', '50,-160', '90,-160']) await submitCli(page, input);
         await key('Escape');
         for (const input of ['LINE', '0,-280', '40,-280']) await submitCli(page, input);
         await key('Escape');
@@ -626,7 +626,7 @@ export default {
         await key('Escape');
         const doc0 = await getActiveDoc(page);
         const ls = doc0.entities.filter((e) => e.type === 'line');
-        const [ca, cb, fa, fb] = ls.slice(-4).map((e) => e.id);
+        const [ca, cb, cc, fa, fb] = ls.slice(-5).map((e) => e.id);
         const arc = doc0.entities.filter((e) => e.type === 'arc').at(-1);
         const meets = (p, q) => near(p.x, q.x, 1e-5) && near(p.y, q.y, 1e-5);
         const arcEnd = (a, t) => ({ x: a.center.x + a.radius * Math.cos(t), y: a.center.y + a.radius * Math.sin(t) });
@@ -651,6 +651,9 @@ export default {
         assert(meets(a1.p1, { x: 0, y: -200 }) && meets(a1.p2, { x: 50, y: -200 }), 'The first line must stay where it was');
         assert(near(lineLen(b1), 40, 1e-5), 'The second line must keep its length 40, got ' + lineLen(b1));
         assert(near(Math.abs(lineDeg(b1) - lineDeg(a1)), 120, 1e-4), 'The corner must be 60°');
+        // The edge after the corner moves along, level and 40 long (User Test R3: it used to tilt by 7,67°).
+        const c1 = entity(doc, cc);
+        assert(meets(b1.p2, c1.p1) && near(c1.p1.y, c1.p2.y, 1e-5) && near(lineLen(c1), 40, 1e-5), 'The next edge must stay level and 40 long, got ' + JSON.stringify([c1.p1, c1.p2]));
         assert((await state()).undoDepth === depth + 1, 'One angle = one Undo step');
         await capture('18-corner-angle-60');
 
