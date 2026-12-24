@@ -181,6 +181,8 @@ import {
   readCommandCommaMode,
   withTypedCommaMode,
   writeCommandCommaMode,
+  setActiveInputUnits,
+  spaceSplitFraction,
   type CommaReading,
   type TypedCommaMode,
   readDefaultDrawingFormat,
@@ -475,11 +477,12 @@ import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, dwgLossQuestionFiles, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
+import { dwgLossQuestionWithLinks } from './libs/export/saveNotice';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -1323,6 +1326,9 @@ export const App: React.FC = () => {
   // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
   const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
   const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
+  // broek-indtastning-01: a whole number just ended with Space ("6" of "6 3/4"), so a fraction typed next is not
+  // used as a second point.
+  const spaceWholeRef = useRef<{ text: string; command: string } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -1938,6 +1944,10 @@ export const App: React.FC = () => {
   const currentTabIdRef = useRef(currentTab.tabId);
   currentTabIdRef.current = currentTab.tabId;
   const doc = currentTab.doc;
+  // Number fields, the field at the cursor and previews read 6-3/4 in the units of the drawing on screen.
+  useLayoutEffect(() => {
+    setActiveInputUnits(doc.settings.units);
+  }, [doc.settings.units]);
   // Live drawing for async handlers (a file can finish loading after the user switched space or edited).
   const liveDocRef = useRef(doc);
   liveDocRef.current = doc;
@@ -4650,7 +4660,7 @@ export const App: React.FC = () => {
    */
   const askDwgLoss = useCallback((tabId: string, notices: readonly string[], foreign = '') => {
     if (askedDwgLoss.current.has(tabId)) return Promise.resolve('dwg' as const);
-    const q = dwgLossQuestion(notices, uiLang);
+    const q = dwgLossQuestionWithLinks(notices, uiLang);
     if (!q) return Promise.resolve('dwg' as const);
     // What the new DWG lacks from another program's original goes in the same question, never a second dialog.
     return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
@@ -4663,6 +4673,20 @@ export const App: React.FC = () => {
       if (choice !== 'cancel' && foreign) foreignDwgTold.current.add(tabId);
       return choice;
     });
+  }, [uiLang]);
+  /**
+   * Batch export to DWG asks the same question for all its drawings at once, before the archive is saved: what each
+   * file loses, and whether the .f2d files go in the ZIP too (dwg-xref-tab-01). Asked every time: it is a new archive.
+   */
+  const askDwgLossFiles = useCallback((files: readonly { fileName: string; notices: readonly string[] }[]) => {
+    const q = dwgLossQuestionFiles(files, uiLang);
+    if (!q) return Promise.resolve('dwg' as const);
+    return new Promise<'dwg' | 'both' | 'cancel'>(resolve => setDownloadQuestion({
+      title: q.title, message: q.message, detail: q.detail,
+      confirmLabel: q.alsoF2d, confirmTone: 'primary', defaultFocus: 'confirm',
+      secondaryLabel: q.saveDwg, cancelLabel: q.cancel,
+      onConfirm: () => resolve('both'), onSecondary: () => resolve('dwg'), onCancel: () => resolve('cancel'),
+    }));
   }, [uiLang]);
   /** After the DWG save the user asked for: the .f2d copy, once the DWG save has finished. */
   const saveF2dAfter = useCallback((tabId: string) => {
@@ -5541,7 +5565,7 @@ export const App: React.FC = () => {
         }
       }
       try {
-        const result =
+        let result =
           format === 'pdf-merged'
             ? buildBatchPdfExport(sources, 'merged', { ...pdfConfig, archiveBaseName, lang: uiLang })
             : format === 'pdf-zip'
@@ -5552,6 +5576,16 @@ export const App: React.FC = () => {
                   archiveBaseName,
                   uiLang,
                 );
+        // What the DWG files lose is said before the archive is saved, with the choice to add the .f2d files.
+        if (format === 'dwg-zip') {
+          const choice = await askDwgLossFiles(result.files ?? []);
+          if (choice === 'cancel') {
+            appendLogs([`Save cancelled ("${result.fileName}").`]);
+            return true;
+          }
+          if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+          if (choice === 'both') result = buildBatchFormatZip(sources, 'dwg', archiveBaseName, uiLang, { alsoF2d: true });
+        }
         void downloadBlobWithUsage(
           new Blob([result.bytes as unknown as BlobPart], { type: result.mimeType }),
           result.fileName,
@@ -5580,7 +5614,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, chooseNestExport, askDwgLossFiles],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -8044,6 +8078,21 @@ export const App: React.FC = () => {
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
+      // "6 3/4" typed with a space: Space ended the input after 6, so 3/4 would be a second point. Refuse it and
+      // show how to write it (broek-indtastning-01).
+      const spaceWhole = spaceWholeRef.current;
+      spaceWholeRef.current = null;
+      if (spaceWhole && activeCommand && activeCommand.name === spaceWhole.command && !origin?.pasted && !isCommandTextStep(activeCommand)) {
+        const split = spaceSplitFraction(spaceWhole.text, rawInput, doc.settings.units);
+        if (split) {
+          appendLogs([trFmt('{v0} was not used: a space ends the input like Enter, so {v1} was entered on its own. Type {v2} without a space. Ctrl+Z undoes a point that was placed.',
+            { v0: split.rest, v1: split.whole, v2: split.suggestion }, uiLang)]);
+          return;
+        }
+      }
+      if (origin?.space && activeCommand && !isCommandTextStep(activeCommand)) {
+        spaceWholeRef.current = { text: rawInput.trim(), command: activeCommand.name };
+      }
       // Typed text, and a pasted single value such as 12,5 (also with a line break from a spreadsheet cell), use the choice.
       if (!origin?.pasted || isSinglePastedValue(rawInput)) { submitTypedInput(origin?.pasted ? rawInput.trim() : rawInput, inputMeta, false); return; }
       // A pasted command list is always read as x,y, whatever the choice (#252), and the history says so where one number was asked.
@@ -8051,10 +8100,13 @@ export const App: React.FC = () => {
       const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
       noteCommaReadings(readings, expectsNumber);
     },
-    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings],
+    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings, doc.settings.units, appendLogs, uiLang],
   );
   const handleTypedCanvasInput = useCallback(
-    (rawInput: string, inputMeta?: CommandPointMeta) => submitTypedInput(rawInput, inputMeta, true),
+    (rawInput: string, inputMeta?: CommandPointMeta) => {
+      spaceWholeRef.current = null;
+      submitTypedInput(rawInput, inputMeta, true);
+    },
     [submitTypedInput],
   );
   const handleCommaChoice = useCallback(
@@ -8075,6 +8127,7 @@ export const App: React.FC = () => {
 
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
+      spaceWholeRef.current = null;
       if (!activeCommand) return;
       if (activeCommand.name === 'UX_PICK') {
         if (activeCommand.mode === 'array-center') {
@@ -10131,7 +10184,7 @@ export const App: React.FC = () => {
           if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
           else if (onPointerFocusedCommandBtn) cliInputRef.current?.focus({ preventScroll: true });
           e.preventDefault();
-          if (cliInputRef.current?.value) cliActions.current?.submit();
+          if (cliInputRef.current?.value) cliActions.current?.submit(e.key === ' ');
           else handleCliSubmit('');
           return;
         }

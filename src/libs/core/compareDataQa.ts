@@ -17,6 +17,7 @@ import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEnti
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCenterPattern } from './partCenters';
+import { hasCutWord } from './cutLayerNames';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
@@ -207,6 +208,15 @@ export function isPreExportIssue(category: PreflightCategory): boolean {
   return category.count > 0 && !category.informational;
 }
 
+/**
+ * What the PDF dialog asks to check. Loose line ends are normal in wiring and piping diagrams and plans
+ * (K3, finde-ux-20261224-1626), so printing asks about them only in visible laser work. The Pre-Export Check,
+ * DXF export and Clean & prepare always list them: they prepare the drawing for cutting.
+ */
+export function isPlotPrecheckIssue(category: PreflightCategory, doc: CadDocument): boolean {
+  return isPreExportIssue(category) && (category.key !== 'openEnds' || openEndsMatter(doc));
+}
+
 function hasNonZeroZ(obj: unknown, depth = 0): boolean {
   if (!obj || typeof obj !== 'object' || depth > 6) return false;
   if (Array.isArray(obj)) return obj.some((v) => hasNonZeroZ(v, depth + 1));
@@ -300,6 +310,15 @@ function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], to
 }
 
 /**
+ * Laser/CNC work that is plain to see: a drawing with nested parts, or with objects on a cut layer (CUT, KONTUR,
+ * LASER…). Many laser drawings are on layer 0 with no such sign, so only the PDF dialog uses this (K3).
+ */
+export function openEndsMatter(doc: CadDocument): boolean {
+  const cutLayers = new Set(doc.layers.filter((l) => hasCutWord(l.name)).map((l) => l.name.toLowerCase()));
+  return doc.entities.some((e) => e.nestCopy?.role === 'part' || (cutLayers.size > 0 && cutLayers.has(e.layer.toLowerCase())));
+}
+
+/**
  * PREEXPORTAUDIT: check the drawing before sending/exporting it. Read-only; every finding names its objects.
  * `lang` only changes the wording of titles, explanations and fix buttons (English by default); the findings,
  * counts, objects and fixes are the same in every language.
@@ -388,7 +407,7 @@ export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): P
     {
       key: 'openEnds',
       title: trUi('Loose line ends', lang),
-      explanation: trUi('Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.', lang),
+      explanation: trUi('Places where a line ends without meeting another (gap larger than 0.001 mm). This only matters for laser/CNC cutting and for hatching an area, where every outline must be closed. In diagrams and plans it is normal. Select & zoom shows where the ends are.', lang),
       count: leakPts.length,
       entityIds: leakIds,
       points: leakPts,
