@@ -2502,6 +2502,9 @@ const UnitsModal: React.FC<{
   const [stagedHiddenTabs, setStagedHiddenTabs] = useState<RibbonTabId[]>(() => [...hiddenRibbonTabs]);
   const [hintsEnabled, setHintsEnabled] = useState<boolean>(commandLearningHints);
   const [commaDraft, setCommaDraft] = useState<TypedCommaMode>(commandComma ?? 'separator');
+  // Nothing chosen yet shows the x,y default; picking it here (even unchanged) is a choice and stops the one-time question.
+  const [commaPicked, setCommaPicked] = useState(false);
+  const pickComma = (mode: TypedCommaMode) => { setCommaDraft(mode); setCommaPicked(true); };
   const [academyEnabled, setAcademyEnabled] = useState<boolean>(academyMode);
   const [updateMode, setUpdateMode] = useState<AppUpdateMode>(appUpdate?.mode ?? 'auto');
   const [telemetryConsent, setTelemetryConsent] = useState<boolean>(updateTelemetryConsent);
@@ -2620,7 +2623,7 @@ const UnitsModal: React.FC<{
     if (hintsEnabled !== commandLearningHints) {
       onSaveCommandLearningHints(hintsEnabled);
     }
-    if (commaDraft !== (commandComma ?? 'separator')) {
+    if (commaDraft !== (commandComma ?? 'separator') || (commaPicked && commandComma == null)) {
       onSaveCommandComma?.(commaDraft);
     }
     // Academy Mode belongs to Preview: it can only be changed while Preview features are being shown.
@@ -2697,7 +2700,8 @@ const UnitsModal: React.FC<{
                 value="separator"
                 data-testid="settings-command-comma-separator"
                 checked={commaDraft === 'separator'}
-                onChange={() => setCommaDraft('separator')}
+                onChange={() => pickComma('separator')}
+                onClick={() => pickComma('separator')}
               />
               <span>{__tr("Separates x and y (as in most CAD programs)")}</span>
             </label>
@@ -2708,7 +2712,7 @@ const UnitsModal: React.FC<{
                 value="decimal"
                 data-testid="settings-command-comma-decimal"
                 checked={commaDraft === 'decimal'}
-                onChange={() => setCommaDraft('decimal')}
+                onChange={() => pickComma('decimal')}
               />
               <span>{__tr("Decimal mark (12,5)")}</span>
             </label>

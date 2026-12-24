@@ -88,6 +88,11 @@ export default {
         assert(/Settings/.test(text), 'Dialog must say the choice can be changed in Settings');
         assert((await circles()).length === 0, 'Nothing is drawn while the dialog asks');
         await capture('dialog-en-light', dialog.locator('xpath=..'));
+        for (let i = 0; i < 4; i++) {
+          await page.keyboard.press(i % 2 ? 'Shift+Tab' : 'Tab');
+          await page.keyboard.press('Tab');
+          assert(await dialog.evaluate((el) => el.contains(document.activeElement)), 'Tab must stay inside the question dialog');
+        }
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden', timeout: 3000 });
         assert((await cli.inputValue()) === '12,5', `Esc must put 12,5 back on the line, got "${await cli.inputValue()}"`);
@@ -161,6 +166,7 @@ export default {
         await waitRaf(page);
         assert(!(await dialog.isVisible()), 'Pasted text never asks');
         assert(near((await circles())[0]?.radius, POINT_RADIUS), `Pasted 12,5 must be the point (12,5), got radius ${(await circles())[0]?.radius}`);
+        assert(await logsHave(/12,5 was read as the point \(12, 5\)\. Type 12\.5 for the number/), 'History must say the pasted 12,5 was read as a point');
         await typeCli('(command "CIRCLE" "100,100" "12,5")');
         const r = (await circles())[1]?.radius;
         assert(near(r, POINT_RADIUS), `LISP must read 12,5 as a point, got radius ${r}`);
@@ -180,6 +186,7 @@ export default {
         await waitRaf(page);
         const r = (await circles())[0]?.radius;
         assert(near(r, 12.5), `DYN 12,5 with the decimal mark must give radius 12.5, got ${r}`);
+        assert(await logsHave(/12,5 was read as the number 12\.5/), 'History must say how the field at the cursor read 12,5');
         return 'DYN gave radius 12.5 like the command line';
       });
 
@@ -213,6 +220,23 @@ export default {
         await typeCli('12.5');
         assert(near((await circles())[2]?.radius, 12.5), '12.5 is always the number');
         return 'Settings switched to x,y; 12,5 gave the point with a history note in both the command line and DYN; 12.5 gave 12.5';
+      });
+
+      await recordStep('Settings, nothing chosen yet', 'Fresh profile > Settings > pick Separates x and y > Save', 'Picking the shown default is a choice', async () => {
+        await page.evaluate(() => localStorage.removeItem('desk2d_command_comma_v1'));
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForFunction(() => !!window.__DESK2D_TEST__?.getStateSummary, null, { timeout: 30000 });
+        await ctx.startBlankViaRibbon(page);
+        await openSettings();
+        assert(await page.getByTestId('settings-command-comma-separator').isChecked(), 'Nothing chosen shows the x,y default');
+        await page.getByTestId('settings-command-comma-separator').click();
+        await saveSettings();
+        assert((await stored()) === 'separator', `Picking the shown default must save it, got ${await stored()}`);
+        await circleAt100();
+        await typeCli('12,5');
+        assert(!(await dialog.isVisible()), 'No question once x,y is picked in Settings');
+        assert(near((await circles())[0]?.radius, POINT_RADIUS), '12,5 is the point with x,y');
+        return 'Picking Separates x and y in a fresh profile saved it; no question afterwards';
       });
 
       // Screenshots of the dialog and the setting in Danish and English, light and dark (#252 delivery).

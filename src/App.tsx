@@ -7355,6 +7355,21 @@ export const App: React.FC = () => {
    * "Comma on the command line" choice; the first 12,5 where one number is expected asks once. Scripts, LISP,
    * AI tools, option clicks and pasted text do not come through here and keep the AutoCAD x,y reading.
    */
+  /** History lines saying how each comma was read, so a number never changes value unseen (#252). */
+  const noteCommaReadings = useCallback(
+    (readings: readonly CommaReading[], pointNoteWanted: boolean) => {
+      const notes: string[] = [];
+      for (const r of readings) {
+        if (r.as === 'number') {
+          notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
+        } else if (r.as === 'point' && r.ambiguous && pointNoteWanted) {
+          notes.push(trFmt('{v0} was read as the point {v1}. Type {v2} for the number.', { v0: r.raw, v1: formatCommaPoint(r.point), v2: r.raw.replace(',', '.') }, uiLang));
+        }
+      }
+      if (notes.length) appendLogs(notes);
+    },
+    [appendLogs, uiLang],
+  );
   const submitTypedInput = useCallback(
     (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
       const typed = rawInput.trim();
@@ -7389,24 +7404,19 @@ export const App: React.FC = () => {
         return;
       }
       const { readings } = withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
-      const notes: string[] = [];
-      for (const r of readings) {
-        if (r.as === 'number') {
-          notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
-        } else if (r.as === 'point' && r.ambiguous && (expectsNumber || fromCursorField)) {
-          notes.push(trFmt('{v0} was read as the point {v1}. Type {v2} for the number.', { v0: r.raw, v1: formatCommaPoint(r.point), v2: r.raw.replace(',', '.') }, uiLang));
-        }
-      }
-      if (notes.length) appendLogs(notes);
+      noteCommaReadings(readings, expectsNumber || fromCursorField);
     },
-    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, appendLogs, uiLang],
+    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, noteCommaReadings],
   );
   const handleTypedCliSubmit = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
-      if (origin?.pasted) handleCliSubmit(rawInput, inputMeta);
-      else submitTypedInput(rawInput, inputMeta, false);
+      if (!origin?.pasted) { submitTypedInput(rawInput, inputMeta, false); return; }
+      // Pasted text is always read as x,y, whatever the choice (#252), but the history says so where one number was asked.
+      const expectsNumber = Boolean(activeCommand) && !isCommandTextStep(activeCommand!) && promptExpectsNumber(activeCommand!.prompt);
+      const { readings } = withTypedCommaMode('separator', () => handleCliSubmit(rawInput, inputMeta));
+      noteCommaReadings(readings, expectsNumber);
     },
-    [handleCliSubmit, submitTypedInput],
+    [activeCommand, handleCliSubmit, submitTypedInput, noteCommaReadings],
   );
   const handleTypedCanvasInput = useCallback(
     (rawInput: string, inputMeta?: CommandPointMeta) => submitTypedInput(rawInput, inputMeta, true),
@@ -9271,7 +9281,8 @@ export const App: React.FC = () => {
         }
         if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
         if (k === 'x' && !blockedByInput) { e.preventDefault(); handleCutClip(); return; }
-        if (k === 'v' && !blockedByInput) {
+        // While a command waits for an answer, Ctrl+V on the command line pastes the text into it (not drawing objects).
+        if (k === 'v' && !blockedByInput && !(inCli && activeCommand)) {
           const hasOwn = Boolean(clipboard && clipboard.entities.length > 0);
           if (doc.activeSpace === 'model' && (!hasOwn || ownCopyTextRef.current !== null)) {
             // Let the browser fire its paste event so the system clipboard can be read (no permission prompt).
@@ -10424,7 +10435,7 @@ export const App: React.FC = () => {
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
           onCommandInput={handleTypedCanvasInput}
-          commandCommaMode={commandComma}
+         
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
           onGripCommit={(gripEntityId, gripHandleId, newPos) => {

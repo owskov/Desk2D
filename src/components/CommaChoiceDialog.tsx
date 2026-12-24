@@ -22,6 +22,7 @@ interface CommaChoiceDialogProps {
 export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, onChoose, onCancel }) => {
   const { tr } = useUiI18n();
   const firstRef = useRef<HTMLButtonElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (request) firstRef.current?.focus();
@@ -30,6 +31,17 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
   useEffect(() => {
     if (!request) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        // Keep Tab inside the question: the two choices and the close button.
+        const items = Array.from(cardRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []);
+        if (!items.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const at = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next = at < 0 ? 0 : (at + (e.shiftKey ? items.length - 1 : 1)) % items.length;
+        items[next].focus();
+        return;
+      }
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopPropagation();
@@ -49,6 +61,7 @@ export const CommaChoiceDialog: React.FC<CommaChoiceDialogProps> = ({ request, o
   return (
     <div className="modal-backdrop" role="presentation">
       <div
+        ref={cardRef}
         className="modal-card comma-choice-card"
         role="dialog"
         aria-modal="true"
