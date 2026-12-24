@@ -47,6 +47,25 @@ export interface LayerState {
   name: string;
   layers: Layer[];
   createdAt: string;
+  /** Description read from a DXF/DWG layer state. */
+  description?: string;
+  /**
+   * Which layer properties a restore sets, as in a DXF/DWG layer state (1 on, 2 frozen, 4 locked, 8 plot, 32 color,
+   * 64 linetype, 128 lineweight, 256 plot style, 1024 transparency). Missing: all of them (a Desk2D layer state).
+   */
+  mask?: number;
+}
+
+/** Name and details of a group (GROUP). Its objects are the ones whose `groupId` is the key of this record. */
+export interface GroupInfo {
+  name: string;
+  description?: string;
+  /** False: picking one object of the group does not pick the whole group (DXF/DWG GROUP flag 71 = 0). */
+  selectable?: boolean;
+  /** An unnamed group (`*A1` in DXF/DWG). */
+  unnamed?: boolean;
+  /** Order of the objects in the group as read from a file, when it differs from the drawing order (object ids). */
+  members?: string[];
 }
 
 export interface TextStyle {
@@ -1074,7 +1093,7 @@ export interface TraceOverlay {
   entities: CadEntity[];
 }
 
-export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ArchD';
+export type PaperSizeName = 'A4' | 'A3' | 'A2' | 'A1' | 'A0' | 'Letter' | 'ANSI B' | 'ANSI C' | 'ANSI D' | 'ArchD';
 
 export interface LayoutConfig {
   id: string;
@@ -1142,7 +1161,7 @@ export interface CadDocument {
   textStyles?: TextStyle[];
   currentTextStyle?: string;
   layerStates?: LayerState[];
-  groups?: Record<string, { name: string; description?: string }>;
+  groups?: Record<string, GroupInfo>;
   constraints?: ParametricConstraint[];
   parameters?: UserParameter[];
   traces?: TraceOverlay[];
@@ -1207,6 +1226,10 @@ export const PAPER_SIZES_MM: Record<PaperSizeName, { width: number; height: numb
   A1: { width: 594, height: 841 },
   A0: { width: 841, height: 1189 },
   Letter: { width: 215.9, height: 279.4 },
+  // ark-tommer-forkert-01: US sheets keep their size (ANSI B is not A3, ANSI D is not A1).
+  'ANSI B': { width: 279.4, height: 431.8 },
+  'ANSI C': { width: 431.8, height: 558.8 },
+  'ANSI D': { width: 558.8, height: 863.6 },
   ArchD: { width: 609.6, height: 914.4 },
 };
 

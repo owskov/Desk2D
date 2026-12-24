@@ -33,6 +33,7 @@ interface Facit {
 const MM: Record<CadUnit, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 const PAPER_MM: Record<PaperSizeName, [number, number]> = {
   A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841], Letter: [279.4, 215.9], ArchD: [914.4, 609.6],
+  'ANSI B': [431.8, 279.4], 'ANSI C': [558.8, 431.8], 'ANSI D': [863.6, 558.8],
 };
 
 const FACIT: Facit[] = [

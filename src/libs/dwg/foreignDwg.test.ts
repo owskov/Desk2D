@@ -25,15 +25,15 @@ describe('a DWG from another program', () => {
     expect(r2004.sourceLosses).toEqual({ dropped: { '3DSOLID': 1, LIGHT: 1 }, omitted3d: 3, tables: 1 });
     // The counts the command history already showed are unchanged.
     expect([r2018.unknownEntityCount, r2004.unknownEntityCount]).toEqual([8, 4]);
-    expect(foreignDwgNote(r2018.sourceLosses!, 'en')).toBe('The new DWG has what you see in Desk2D. Some AutoCAD data is not ' +
-      'included, such as groups, named views and styles. Left out when the original was opened: 1 image, 1 PDF underlay, ' +
+    expect(foreignDwgNote(r2018.sourceLosses!, 'en')).toBe('The new DWG has what you see in Desk2D. Some DWG-specific data is not ' +
+      'included, such as named views and styles. Left out when the original was opened: 1 image, 1 PDF underlay, ' +
       '1 shape (SHAPE), and 6 3D objects. 2 tables became lines and text. Your original file is not changed.');
-    expect(foreignDwgNote(r2004.sourceLosses!, 'da')).toBe('Den nye DWG har det, du ser i Desk2D. Nogle AutoCAD-data kommer ' +
-      'ikke med, fx grupper, navngivne visninger og stilarter. Udeladt, da originalen blev åbnet: 5 3D-objekter. ' +
+    expect(foreignDwgNote(r2004.sourceLosses!, 'da')).toBe('Den nye DWG har det, du ser i Desk2D. Nogle DWG-specifikke data kommer ' +
+      'ikke med, fx navngivne visninger og stilarter. Udeladt, da originalen blev åbnet: 5 3D-objekter. ' +
       '1 tabel blev til streger og tekst. Din originale fil er ikke ændret.');
     // Older files (read through DXF) and Desk2D's own losses have no counts: only the general sentences.
-    expect(foreignDwgNote({}, 'en')).toBe('The new DWG has what you see in Desk2D. Some AutoCAD data is not included, ' +
-      'such as groups, named views and styles. Your original file is not changed.');
+    expect(foreignDwgNote({}, 'en')).toBe('The new DWG has what you see in Desk2D. Some DWG-specific data is not included, ' +
+      'such as named views and styles. Your original file is not changed.');
     expect(foreignDwgNote({ dropped: { OLE2FRAME: 2, UNKNOWN: 1 } }, 'en')).toContain('opened: 3 other objects.');
   });
 

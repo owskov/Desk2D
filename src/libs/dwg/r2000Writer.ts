@@ -1,6 +1,7 @@
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
+import { groupsToWrite, orderGroupHandles } from '@core/drawingGroups';
 /**
  * Native AutoCAD 2000 (`AC1015`) binary DWG writer — pure TypeScript, zero runtime dependencies.
  *
@@ -398,6 +399,7 @@ const T = {
   DIMENSION_DIAMETER: 26,
   ELLIPSE: 35,
   DICTIONARY: 42,
+  GROUP: 72,
   MTEXT: 44,
   BLOCK_CONTROL: 48,
   BLOCK_HEADER: 49,
@@ -625,7 +627,8 @@ type PrimBody =
       eed?: EedBlock[];
     };
 
-type Prim = PrimBody & { sty: Sty };
+/** `group`: the Desk2D group id of the model-space or sheet object this was written for (grupper-lagtilstande-gem-01). */
+type Prim = PrimBody & { sty: Sty; group?: string; groupMember?: string };
 
 interface EedBlock {
   app: number;
@@ -977,6 +980,9 @@ class R2000Builder {
 
   private readonly bbox: BBox | null;
   private readonly isMetric: boolean;
+  /** GROUP handle per Desk2D group id, and the GROUP the entity being written points back to. */
+  private readonly groupHandles = new Map<string, number>();
+  private pendingReactor = 0;
 
   constructor(doc: CadDocument, opts: WriteDwgR2000Options) {
     this.doc = doc;
@@ -1021,6 +1027,7 @@ class R2000Builder {
         if (prim.k === 'insert') byHeader.get(prim.block)?.inserts.push(b.handles[i]);
       }
     }
+    this.writeGroups();
     for (const b of all) this.writeBlock(b);
 
     return this.assembleFile();
@@ -1266,7 +1273,7 @@ class R2000Builder {
     const landscape = l?.orientation !== 'portrait';
     const w = landscape ? Math.max(sz.width, sz.height) : Math.min(sz.width, sz.height);
     const h = landscape ? Math.min(sz.width, sz.height) : Math.max(sz.width, sz.height);
-    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize;
+    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize.replace(' ', '_');
     return { w, h, name };
   }
 
@@ -1289,12 +1296,23 @@ class R2000Builder {
   // Lowering Desk2D entities to native R2000 primitives
   // --------------------------------------------------------------------------
 
+  /** A model-space or sheet object: everything it is written as belongs to its group. */
+  private lowerTop(out: Prim[], e: CadEntity): void {
+    const start = out.length;
+    this.lowerSource(out, e, null);
+    if (!e.groupId) return;
+    for (let i = start; i < out.length; i++) {
+      out[i].group = e.groupId;
+      out[i].groupMember = e.id;
+    }
+  }
+
   private lowerAllSpaces(): void {
     const doc = this.doc;
     const roles = wireNetRoles(doc);
     for (const e of doc.entities) {
       const start = this.modelSpace.prims.length;
-      this.lowerSource(this.modelSpace.prims, e, null);
+      this.lowerTop(this.modelSpace.prims, e);
       // A wire or pipe connection (FR-044) is kept on the wire and its number, so Desk2D can restore it on open.
       const net = roles.wires.get(e.id), label = roles.labels.get(e.id);
       const prim = this.modelSpace.prims.length === start + 1 ? this.modelSpace.prims[start] : undefined;
@@ -1308,9 +1326,9 @@ class R2000Builder {
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSource(this.paperSpace.prims, e, null);
+    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerTop(this.paperSpace.prims, e);
     for (const { out, layout } of this.extraPaper) {
-      for (const e of layout?.paperEntities ?? []) this.lowerSource(out.prims, e, null);
+      for (const e of layout?.paperEntities ?? []) this.lowerTop(out.prims, e);
     }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
@@ -2400,6 +2418,42 @@ class R2000Builder {
     this.finish(handle, w);
   }
 
+  /**
+   * ACAD_GROUP with one GROUP object per Desk2D group that has objects in model space or on a sheet. Each written
+   * entity points back to its GROUP (reactor), as other CAD programs require. Entity handles are allocated already.
+   */
+  private writeGroups(): void {
+    const plan = groupsToWrite(this.doc);
+    const written = new Map<string, Array<{ id: string; handle: number }>>();
+    for (const b of [this.modelSpace, this.paperSpace, ...this.extraPaper.map((p) => p.out)]) {
+      b.prims.forEach((prim, i) => {
+        if (!prim.group) return;
+        const list = written.get(prim.group) ?? [];
+        list.push({ id: prim.groupMember ?? '', handle: b.handles[i] });
+        written.set(prim.group, list);
+      });
+    }
+    const entries: [string, number][] = [];
+    for (const g of plan) {
+      const members = written.get(g.id);
+      if (!members?.length) continue;
+      const handle = this.alloc();
+      this.groupHandles.set(g.id, handle);
+      entries.push([toUnicodeEscapes(g.name), handle]);
+      const order = orderGroupHandles(g, members.map((m) => ({ id: m.id, handle: String(m.handle) }))).map(Number);
+      const reactors = [this.H_GROUP_DICT];
+      const { w, sizePos } = this.beginObject(T.GROUP, handle, reactors);
+      w.TV(encodeText(g.description));
+      w.BS(g.unnamed ? 1 : 0);
+      w.BS(g.selectable ? 1 : 0);
+      w.BL(order.length);
+      this.objectHandles(w, sizePos, this.H_GROUP_DICT, reactors);
+      for (const h of order) w.H(5, h);
+      this.finish(handle, w);
+    }
+    this.writeDictionary(this.H_GROUP_DICT, this.H_NOD, entries);
+  }
+
   private writeDictionariesAndLayouts(): void {
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
@@ -2409,7 +2463,6 @@ class R2000Builder {
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
     ]);
-    this.writeDictionary(this.H_GROUP_DICT, this.H_NOD, []);
     this.writeDictionary(this.H_PLOTSETTINGS_DICT, this.H_NOD, []);
     this.writeDictionary(
       this.H_LAYOUT_DICT,
@@ -2472,7 +2525,8 @@ class R2000Builder {
       w.TV(paperMm.name);
       w.BD(0);
       w.BD(0); // plot origin
-      w.BS(this.isMetric ? 1 : 0); // paper units (1 = mm)
+      // ark-tommer-forkert-01: sheets are written in mm (as in DXF), so their paper units are mm whatever the drawing units.
+      w.BS(lyt.isModel && !this.isMetric ? 0 : 1); // paper units (1 = mm)
       w.BS(0); // plot rotation
       w.BS(lyt.isModel ? 0 : 5); // plot type (display / layout)
       w.BD(0);
@@ -2496,9 +2550,8 @@ class R2000Builder {
         w.P2RD({ x: 0, y: 0 });
         w.P2RD(this.isMetric ? { x: 420, y: 297 } : { x: 12, y: 9 });
       } else {
-        const f = this.isMetric ? 1 : 1 / 25.4; // limits are in paper units
         w.P2RD({ x: 0, y: 0 });
-        w.P2RD({ x: paperMm.w * f, y: paperMm.h * f });
+        w.P2RD({ x: paperMm.w, y: paperMm.h }); // limits are in paper units (mm)
       }
       w.P3BD(0, 0, 0); // UCS origin
       w.P3BD(1, 0, 0); // UCS X axis
@@ -2581,9 +2634,12 @@ class R2000Builder {
     const own = sty.rgb && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND;
     const ctx = this.begin(type, handle, own ? [...(eed ?? []), eedStrings(this.H_APPID_COLOR, [sty.rgb!])] : eed);
     const w = ctx.w;
+    // Only the entity itself points to its GROUP, never the ATTRIBs and SEQEND that follow it.
+    const reactors = this.pendingReactor && type !== T.BLOCK && type !== T.ENDBLK ? [this.pendingReactor] : [];
+    this.pendingReactor = 0;
     w.B(0); // no graphic preview
     w.BB(entmode);
-    w.BL(0); // reactors
+    w.BL(reactors.length); // reactors
     w.B(0); // nolinks = 0 -> explicit prev/next links follow
     w.CMC(sty.color);
     w.BD(sty.ltscale);
@@ -2591,11 +2647,11 @@ class R2000Builder {
     w.BB(0); // plot style ByLayer
     w.BS(sty.invisible && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND ? 1 : 0); // invisibility (DXF 60)
     w.RC(sty.lw);
-    return ctx;
+    return { ...ctx, reactors };
   }
 
   private entityHandles(
-    ctx: { w: BitWriter; sizePos: number },
+    ctx: { w: BitWriter; sizePos: number; reactors?: readonly number[] },
     sty: Sty,
     entmode: number,
     owner: number,
@@ -2605,6 +2661,7 @@ class R2000Builder {
     const w = ctx.w;
     w.patchRL(ctx.sizePos, w.bit);
     if (entmode === 0) w.H(4, owner);
+    for (const r of ctx.reactors ?? []) w.H(4, r);
     w.H(3, 0); // xdictionary
     w.H(4, prev);
     w.H(4, next);
@@ -2637,6 +2694,7 @@ class R2000Builder {
   }
 
   private writeEntity(prim: Prim, handle: number, b: BlockOut, prev: number, next: number): void {
+    this.pendingReactor = prim.group ? this.groupHandles.get(prim.group) ?? 0 : 0;
     const entmode = b.entmode;
     const owner = b.header;
     const sty = prim.sty;
@@ -2971,7 +3029,7 @@ class R2000Builder {
     w.P3BD(1e20, 1e20, 1e20); // PEXTMIN
     w.P3BD(-1e20, -1e20, -1e20); // PEXTMAX
     w.P2RD({ x: 0, y: 0 }); // PLIMMIN
-    w.P2RD(this.isMetric ? { x: 297, y: 210 } : { x: 12, y: 9 }); // PLIMMAX
+    w.P2RD(this.isMetric ? { x: 297, y: 210 } : { x: 279.4, y: 215.9 }); // PLIMMAX (paper space is in mm)
     w.BD(0); // PELEVATION
     w.P3BD(0, 0, 0); // PUCSORG
     w.P3BD(1, 0, 0); // PUCSXDIR
