@@ -31,6 +31,20 @@ describe('Danish LIST report and file messages in the command history', () => {
     expect(rows.map(r => commandHistoryLine(r, 'en'))).toEqual(rows);
   });
 
+  it('translates the dimension row and keeps the dimension text as shown, also with inch marks and an override', () => {
+    expect(danishHistoryLine('    DimType=linear  Measured=12.50  Text="12,50"'))
+      .toBe('    Måltype=linear  Målt=12.50  Måltekst="12,50"');
+    expect(danishHistoryLine('    DimType=linear  Measured=12.50  Text="1\'-0 1/2""  Override="<> MAX"'))
+      .toBe('    Måltype=linear  Målt=12.50  Måltekst="1\'-0 1/2""  Erstatningstekst="<> MAX"');
+    expect(danishHistoryLine('    DimType=linear  Measured=12.50')).toBe('    Måltype=linear  Målt=12.50');
+  });
+
+  it('translates the Dim Styles results and keeps the style name', () => {
+    expect(danishHistoryLine('DIMSTYLE: Saved & activated "ISO-25".')).toBe('DIMSTYLE: Gemte og aktiverede "ISO-25".');
+    expect(danishHistoryLine('DIMSTYLE: Applied "ISO 25 \"A\"" to 3 existing dimension(s).')).toBe('DIMSTYLE: Brugte "ISO 25 \"A\"" på 3 eksisterende mål.');
+    expect(danishHistoryLine('DIMSTYLE: Active dimension style set to "MECH".')).toBe('DIMSTYLE: Aktuel målstil er nu "MECH".');
+  });
+
   it('translates save, batch export and export notices without touching file names', () => {
     // beta.33 wording (saveNotice.test.ts) is kept for lines both branches translate.
     expect(danishHistoryLine('Save cancelled ("bracket.dxf").')).toBe('Gemning afbrudt ("bracket.dxf").');
