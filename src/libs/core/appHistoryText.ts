@@ -67,9 +67,8 @@ const LINES: ReadonlySet<string> = new Set([
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
   'Opened Desk2D Software Update dialog and checked for updates.',
-  // Only editions with the AI agent connection write this line; the browser edition leaves it out (AGENTS.md §2.2).
-  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true)
-    ? ['Opened Connect AI Agent. Check connection options for this edition.'] : []),
+  // Connect AI Agent exists only in builds with MCP; the browser build must not carry its text (verify-release-frontend clean).
+  ...((typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true) ? ['Opened Connect AI Agent. Check connection options for this edition.'] : []),
   'Autosave warning: the open drawings together are too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
   'Autosave warning: this drawing is too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
   'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
