@@ -380,6 +380,7 @@ import {
   makeDimensionDriving,
   normalizeSketchExpression,
   trySketchDimensionValue,
+  updateRuleKeepingCorners,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchGripAnchor,
@@ -8367,6 +8368,43 @@ export const App: React.FC = () => {
           appendLogs([`CONSTRAINT: ${msg}`]);
           return msg;
         }
+      }
+      // A dimensional value uses the same corner plan as placing it (dc-maal-hjoerner-01): ends that meet keep meeting,
+      // and a value that would pull a corner apart or a radius that does not fit changes nothing and says why.
+      if (existing.category === 'dimensional') {
+        const kept = updateRuleKeepingCorners(doc, constraintId, patch, uiLang);
+        if (!kept.ok) {
+          appendLogs([`CONSTRAINT: ${kept.message}`]);
+          if (kept.reason === 'failed') {
+            const storedPatch: Record<string, unknown> = {};
+            for (const [k, v] of Object.entries(patch)) storedPatch[k] = v === undefined ? null : v;
+            const resolve = conflictResolveState(kindLabel, doc, { update: { id: constraintId, patch: storedPatch } }, kept.removableIds);
+            const cur = activeCommandRef.current;
+            if (resolve && (!cur || cur.name === 'CONSTRAINT_RESOLVE')) setActiveCommand(resolve);
+          }
+          return kept.message;
+        }
+        commitDocChange(
+          (d) => {
+            if (d === doc) return kept.doc;
+            const again = updateRuleKeepingCorners(d, constraintId, patch, uiLang);
+            return again.ok ? again.doc : d;
+          },
+          true,
+          {
+            skipConstraintSolve: true,
+            onOutcome: (applied) => {
+              if (applied) {
+                appendLogs([
+                  `CONSTRAINT: ${paramMsg('valueUpdated', { what: kindLabel, v: patch.expression ?? patch.targetValue ?? '' }, uiLang)}`,
+                  ...(kept.note ? [kept.note] : []),
+                ]);
+              }
+            },
+          },
+        );
+        setActiveCommand((cur) => (cur?.name === 'CONSTRAINT_RESOLVE' ? null : cur));
+        return true;
       }
       // Validate synchronously against current doc so solver conflicts immediately return `false` and keep the badge editor open!
       const prepare = (d: CadDocument, target: ParametricConstraint) => {
