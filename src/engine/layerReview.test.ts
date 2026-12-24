@@ -12,6 +12,7 @@ import { parseDxf } from '@dxf/parser';
 import { writeDxf } from '@dxf/writer';
 import { serializeProject, deserializeProject } from '@export/projectIO';
 import { serializeDrawingDwg } from '@export/drawingDwg';
+import { dwgLossQuestion, dwgLossQuestionFiles } from '@export/saveNotice';
 import { parseDwg } from '@dwg/reader';
 import { nestParts2D } from '../libs/cam/nestingEngine';
 import { handleCommandInput, handleCommandPoint, startCommand } from './commandRunner';
@@ -190,15 +191,15 @@ describe('the current layer is never frozen (gns-lag-blokke-01, fault a)', () =>
 });
 
 describe('an external reference in a received DXF (gns-lag-blokke-01, facit B9)', () => {
-  it('keeps its flag and path after open and save, also with the file missing', () => {
-    const text = [
+  const xrefDxf = () => [
       P([[0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1015'], [0, 'ENDSEC']]),
       P([[0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [8, '0'], [2, 'GRUND'], [70, 4], [10, 0], [20, 0], [3, 'GRUND'], [1, 'grund.dwg'], [0, 'ENDBLK'],
         [0, 'BLOCK'], [8, '0'], [2, 'OVERLAY'], [70, 12], [10, 0], [20, 0], [3, 'OVERLAY'], [1, 'ref/overlay.dxf'], [0, 'ENDBLK'], [0, 'ENDSEC']]),
       P([[0, 'SECTION'], [2, 'ENTITIES'], [0, 'INSERT'], [8, '0'], [2, 'GRUND'], [10, 0], [20, 0], [0, 'INSERT'], [8, '0'], [2, 'OVERLAY'], [10, 5], [20, 5],
         [0, 'ENDSEC'], [0, 'EOF']]),
     ].join('\n') + '\n';
-    const opened = parseDxf(text, 'XR');
+  it('keeps its flag and path after open and save, also with the file missing', () => {
+    const opened = parseDxf(xrefDxf(), 'XR');
     expect(opened.blocks.GRUND.xref).toEqual({ path: 'grund.dwg' });
     expect(opened.blocks.OVERLAY.xref).toEqual({ path: 'ref/overlay.dxf', overlay: true });
     for (const round of [parseDxf(writeDxf(opened), 'XR'), deserializeProject(serializeProject(opened))]) {
@@ -211,5 +212,21 @@ describe('an external reference in a received DXF (gns-lag-blokke-01, facit B9)'
     plain.blocks.B = { name: 'B', basePoint: { x: 0, y: 0 }, entities: [] };
     plain.entities.push({ ...makeBaseProps(plain), type: 'insert', blockName: 'B', position: { x: 0, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 } as CadEntity);
     expect(parseDxf(writeDxf(plain), 'P').blocks.B?.xref).toBeUndefined();
+  });
+
+  it('names the lost links, by file name only, in the question before saving as DWG', () => {
+    const opened = parseDxf(xrefDxf(), 'XR');
+    const { notices } = serializeDrawingDwg(opened);
+    expect(notices).toContain('External references saved as empty blocks (2: grund.dwg, overlay.dxf)');
+    const en = dwgLossQuestion(notices, 'en');
+    expect(en?.message).toContain('2 external references (grund.dwg, overlay.dxf) are saved as empty blocks');
+    expect(en?.message).not.toContain('ref/');
+    const files = dwgLossQuestionFiles([{ fileName: 'a.dxf', notices }, { fileName: 'b.dxf', notices }], 'en');
+    expect(files?.message).toContain('a.dxf (2 external references as empty blocks)');
+    for (const lang of SUPPORTED_APP_LANGUAGES) {
+      expect(dwgLossQuestion(notices, lang)?.message, lang).toContain('grund.dwg, overlay.dxf');
+    }
+    // A drawing without references asks nothing about them.
+    expect(serializeDrawingDwg(createBlankDocument()).notices.join(' ')).not.toMatch(/External references/);
   });
 });
