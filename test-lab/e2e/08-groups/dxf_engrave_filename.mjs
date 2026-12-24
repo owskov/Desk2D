@@ -6,6 +6,7 @@
 
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { inspectRibbonIcon, BORROWED_ICON_SIGNATURES } from '../../harness/ribbonIcon.mjs';
 
 const PEN = 3;
 const LAYER = 'GRAVUR';
@@ -248,6 +249,16 @@ export default {
       await submitCli(page, 'ZE');
       await waitRaf(page);
       const cleanScenePixels = await canvasColourPixels(page);
+
+      await recordStep('Engrave Name', 'Ribbon > Output > Engrave Name', 'Own Ribbon icon: a name tag with a number and the laser writing it, not the Text icon', async () => {
+        await clickRibbonTab(page, 'Output');
+        const icon = await inspectRibbonIcon(page, 'ENGRAVETEXT');
+        assert(!icon.missing && icon.w >= 14 && icon.w <= 21 && icon.h === icon.w, 'Icon size: ' + JSON.stringify({ w: icon.w, h: icon.h }));
+        for (const [name, sig] of Object.entries(BORROWED_ICON_SIGNATURES)) assert(!icon.html.includes(sig), `Engrave Name must not use the ${name} icon: ${icon.html}`);
+        assert(icon.html.includes('M6.5 8.5h13a2 2 0 0 1 2 2v9') && /M8\.2 13\.4l1\.5-1\.2v6\.6/.test(icon.html), 'Expected a name tag with the number 12: ' + icon.html);
+        assert(icon.colourPixels >= 6, `The laser beam must be visible at ${icon.w} px: ${icon.colourPixels} orange of ${icon.inkPixels} pixels`);
+        return `icon: name tag + 12 + laser (${icon.w} px, ${icon.colourPixels} laser pixels)`;
+      });
 
       await recordStep('Engrave Name', 'Ribbon > Output > Engrave Name', 'Verb-First (0 selection) → studio, no dead end', async () => {
         await openStudio();

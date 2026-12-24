@@ -4,6 +4,7 @@
 // Floating Islands -> 0), stencil bridge markers, per-layer role override, 1-click DXF R12 & SVG 1:1 mm ZIP export
 // verified on disk, noun-first Apply to Drawing with visible canvas pixels & 1-step Undo, and Escape close.
 import fs from 'node:fs';
+import { inspectRibbonIcon, BORROWED_ICON_SIGNATURES } from '../../harness/ribbonIcon.mjs';
 
 function readStoredZip(buf) {
   const files = new Map();
@@ -166,6 +167,11 @@ export default {
         await ctx.clickRibbonTab(page, 'Tools');
         const btn = page.locator('.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="AILASER"]').first();
         assert((await btn.count()) === 1, 'Tools tab missing AILASER button when Preview features are enabled');
+        const icon = await inspectRibbonIcon(page, 'AILASER');
+        assert(!icon.missing && icon.w === 20 && icon.h === 20, 'Large-button icon size: ' + JSON.stringify({ w: icon.w, h: icon.h }));
+        for (const [name, sig] of Object.entries(BORROWED_ICON_SIGNATURES)) assert(!icon.html.includes(sig), `AI -> Laser must not use the ${name} icon: ${icon.html}`);
+        assert(icon.html.includes('M3 7h10l4 4v11H3z') && icon.html.includes('stroke-dasharray="1.4 1.5"'), 'Expected an artwork file whose curve is being cut: ' + icon.html);
+        assert(icon.colourPixels >= 8, `The laser beam must be visible at 20 px: ${icon.colourPixels} orange of ${icon.inkPixels} pixels`);
         await btn.click();
 
         const studio = page.locator('[data-testid="batch-file-studio"]');
