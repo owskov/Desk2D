@@ -6,8 +6,10 @@
  *    The golden table holds SHA-256 hashes of the whole `AiLaserResult` (entity ids left out, since they are random)
  *    produced by beta.35 for every fixture and option set — Core AI → Laser (auto, auto with one bridge per island)
  *    and Laser-Heal rule 8 at kerf 0.25 mm (bridge 3 mm, gap closing 0.85 mm, smoothing 0.05 mm).
- * 2. Time: the heavy fixtures took 32–607 s in beta.35 (column `beta35Ms`); the budgets below catch a return of the
- *    quadratic behaviour while leaving room for slow CI machines.
+ * 2. Time: the heavy fixtures took 32–607 s in beta.35 (column `beta35Ms`). A return of the quadratic behaviour is
+ *    caught by the growth check at the end (islands 16 → 64), which does not depend on how busy the PC is (#203).
+ *    Every fixture keeps its test timeout as a hang guard only: a fixed time limit failed whenever the PC was busy
+ *    (a 5 s limit on the ordinary and medium fixtures, which take 2–1000 ms, reached 6–10 s under full load).
  *
  * 3. laser-broer-indre-oeer: "Hold inner islands via neighbours" (`holdInnerIslands`, on in every preset) bridges
  *    islands that cannot reach the hole edge to a held neighbour. Table 1 runs with the option removed and must give
@@ -19,6 +21,7 @@
  * one (about 6 minutes).
  */
 import { describe, expect, it } from 'vitest';
+import { expectGrowth } from '../../test-support/growth';
 import { getAiLaserPreset, prepareAiForLaser, type AiLaserOptions } from './aiToLaser';
 import {
   buildStencilFixture,
@@ -99,8 +102,8 @@ const GOLDEN: ReadonlyArray<readonly [string, string, string, number, number]> =
   ["grid-400", "laserheal-r8-k025", "05808d336e4ef1b1cdb547aaec3a1ebd627be084cc9820d40bbebde4e785d10b", 132, 471606],
 ];
 
-/** Time budgets (ms) for the heavy fixtures with the new code (measured 5–27 s on a desktop PC; see RAPPORT). */
-const BUDGET_MS: Record<string, number> = { 'rows-60': 20_000, 'grid-260': 40_000, 'ring-150': 60_000, 'grid-400': 90_000 };
+/** Test timeouts (ms) for the heavy fixtures, which take 5–27 s on a desktop PC (see RAPPORT): a hang guard only. */
+const HEAVY_TIMEOUT_MS: Record<string, number> = { 'rows-60': 20_000, 'grid-260': 40_000, 'ring-150': 60_000, 'grid-400': 90_000 };
 
 /** Table 2 marker: the result with the option on is byte-identical to the beta.35 hash in `GOLDEN`. */
 const BETA35 = 'beta.35';
@@ -270,38 +273,30 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
   for (const [fixture, set, hash, bridges, beta35Ms] of GOLDEN) {
     const heavy = heavyNames.has(fixture);
     const run = !heavy || heavyAll || defaultHeavy.has(fixture + '|' + set);
-    const budget = heavy ? BUDGET_MS[fixture] : 5_000;
     it.skipIf(!run)(`${fixture} · ${set} · inner islands off (beta.35: ${beta35Ms} ms)`, async () => {
       const fx = buildStencilFixture(specByName.get(fixture)!);
-      const t0 = performance.now();
       const res = prepareAiForLaser(fx.doc, withoutHold(OPTION_SETS[set]()));
-      const ms = performance.now() - t0;
       expect(res.preview.bridgePoints.length).toBe(bridges);
       expect(res.stats.islandsBridged).toBe(res.stats.floatingIslandsBefore - res.stats.floatingIslandsAfter);
       const h = await sha256(canon(res));
       expect(h).toBe(GOLDEN_OFF_NEW[fixture + '|' + set] ?? hash);
       expect(await sha256(canon(asBeta35Count(res, fx.islands)))).toBe(hash);
-      expect(ms).toBeLessThan(budget);
-    }, (heavy ? BUDGET_MS[fixture] : 5_000) * 3 + 30_000);
+    }, (heavy ? HEAVY_TIMEOUT_MS[fixture] : 5_000) * 3 + 30_000);
   }
 
   const goldenHash = new Map(GOLDEN.map(([f, s2, h]) => [f + '|' + s2, h]));
   for (const [fixture, set, hashOn, bridges] of GOLDEN_ON) {
     const heavy = heavyNames.has(fixture);
     const run = !heavy || heavyAll || defaultHeavy.has(fixture + '|' + set);
-    const budget = heavy ? BUDGET_MS[fixture] : 5_000;
     const label = hashOn === BETA35 ? 'same as beta.35' : 'new result';
     it.skipIf(!run)(`${fixture} · ${set} · inner islands on (${label})`, async () => {
       const fx = buildStencilFixture(specByName.get(fixture)!);
-      const t0 = performance.now();
       const res = prepareAiForLaser(fx.doc, OPTION_SETS[set]());
-      const ms = performance.now() - t0;
       expect(res.options.holdInnerIslands).toBe(true);
       expect(res.stats.floatingIslandsAfter).toBe(0);
       expect(res.preview.bridgePoints.length).toBe(bridges);
       expect(await sha256(canon(res))).toBe(hashOn === BETA35 ? goldenHash.get(fixture + '|' + set) : hashOn);
-      expect(ms).toBeLessThan(budget);
-    }, (heavy ? BUDGET_MS[fixture] : 5_000) * 3 + 30_000);
+    }, (heavy ? HEAVY_TIMEOUT_MS[fixture] : 5_000) * 3 + 30_000);
   }
 
   it('both tables cover the same 54 runs, and only drawings that had loose islands change', () => {
@@ -326,6 +321,20 @@ describe('AI → Laser stencil bridges (F-031): same output as beta.35, within t
     const off = prepareAiForLaser(fx.doc, { ...OPTION_SETS['ailaser-auto'](), floatingIslands: 'warn' });
     expect(off.warnings.some((x) => x.includes('enable "Auto stencil bridges"'))).toBe(true);
   });
+
+  it('the bridge stage grows near-linearly with the islands (16 -> 64), as the heavy fixtures need', () => {
+    // The rows-60 shape class (two rows of dense smooth islands in one hole) at 200 vertices per island. beta.35 grew
+    // with the square of the islands (rows-60: 54 s); a growth check catches that on any load, unlike a budget.
+    const rows = (islands: number) =>
+      buildStencilFixture({ name: `rows-${islands}`, seed: 31, cols: islands / 2, rows: 2, islandVertices: 200, pitchMm: 9, gapMm: 1.4, marginMm: 3 });
+    expectGrowth({
+      label: 'AI -> Laser bridges, rows of islands',
+      sizes: [16, 64],
+      prepare: (islands) => rows(islands).doc,
+      measure: (doc) => prepareAiForLaser(doc, getAiLaserPreset('auto')),
+      check: (res) => expect(res.stats.floatingIslandsAfter).toBe(0),
+    });
+  }, 60_000);
 
   it('reports progress up to the end, with most of the range in the bridge step', () => {
     const fx = buildStencilFixture(specByName.get('m-grid-16')!);
