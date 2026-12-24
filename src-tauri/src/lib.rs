@@ -13,6 +13,7 @@ mod history;
 mod pending_dxf;
 mod dwg_convert;
 mod save_target;
+mod video_window;
 use save_target::{SavedDrawings, Target as SaveTarget};
 use std::hash::Hasher as _;
 
@@ -3047,6 +3048,26 @@ mod win_assoc {
         is_windows_installer_active()
     }
 
+    /// The `shell\open\command` of the browser the user chose for https links (Academy film windows, F-061).
+    /// Windows 11 keeps the current choice in `UserChoiceLatest\ProgId`; older versions in `UserChoice`.
+    pub fn default_https_open_command() -> Option<String> {
+        const ASSOC: &str = "Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https";
+        let prog_id = reg_read_string(HKEY_CURRENT_USER, &format!("{ASSOC}\\UserChoiceLatest\\ProgId"), Some("ProgId"))
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                reg_read_string(HKEY_CURRENT_USER, &format!("{ASSOC}\\UserChoice"), Some("ProgId"))
+                    .filter(|s| !s.trim().is_empty())
+            })?;
+        let prog_id = prog_id.trim();
+        if prog_id.contains('\\') || prog_id.len() > 128 {
+            return None;
+        }
+        let cmd_key = format!("Software\\Classes\\{prog_id}\\shell\\open\\command");
+        reg_read_string(HKEY_CURRENT_USER, &cmd_key, None)
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| reg_read_string(HKEY_LOCAL_MACHINE, &cmd_key, None).filter(|s| !s.trim().is_empty()))
+    }
+
     pub fn open_external_url_shell(url: &str) -> bool {
         let open_w = to_wide("open");
         let url_w = to_wide(url);
@@ -3494,6 +3515,11 @@ mod win_assoc {
 
     pub fn has_nsis_scope_mismatch() -> bool {
         false
+    }
+
+    #[allow(dead_code)]
+    pub fn default_https_open_command() -> Option<String> {
+        None
     }
 
     pub fn open_external_url_shell(url: &str) -> bool {
@@ -4301,6 +4327,15 @@ fn open_external_url(url: String) -> bool {
     win_assoc::open_external_url_shell(trimmed)
 }
 
+/// Academy film in a separate browser window (F-061): `window`, `browser` (the usual default-browser open, for an
+/// unknown browser) or `failed`. Only Desk2D film addresses are accepted; see video_window.rs.
+#[tauri::command]
+async fn open_video_window(url: String) -> String {
+    tauri::async_runtime::spawn_blocking(move || video_window::open(&url).to_string())
+        .await
+        .unwrap_or_else(|_| "failed".to_string())
+}
+
 #[tauri::command]
 fn get_updater_capabilities(state: State<'_, DesktopUpdaterState>) -> DesktopUpdaterCapabilities {
     let mut caps = state.capabilities.clone();
@@ -5029,6 +5064,7 @@ pub fn run() {
             set_file_associations,
             open_windows_default_apps,
             open_external_url,
+            open_video_window,
             #[cfg(windows)]
             store_update::store_update,
             #[cfg(windows)]

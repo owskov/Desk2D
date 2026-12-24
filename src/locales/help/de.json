@@ -1045,6 +1045,36 @@
         "Das Abzeichen zeigt nur dann „✓ Laserfertig“, wenn keinerlei Prüfung (Import- oder Bereinigungswarnungen) nötig ist; andernfalls lautet es „⚠ Laserfertig — Warnungen prüfen“, passend zum Prüfstatus in der Dateiliste."
       ]
     },
+    "academy-mode": {
+      "title": "Academy-Modus — das kurze Video zum Befehl, den Sie starten (ACADEMY)",
+      "summary": "Eine Lernhilfe in der Vorschau: Solange sie eingeschaltet ist, zeigt jeder Befehl, den Sie über die Multifunktionsleiste oder die Befehlszeile starten, sein kurzes Anleitungsvideo in einer schmalen Spalte neben der Zeichnung, z. B. das LINE-Video, wenn Sie LINE starten.",
+      "keywords": [
+        "academy",
+        "academy-modus",
+        "lernen",
+        "lernmodus",
+        "schulung",
+        "kurs",
+        "video",
+        "film",
+        "anleitung",
+        "tutorial",
+        "youtube"
+      ],
+      "steps": [
+        "Schalten Sie Einstellungen → Vorschau- / Experimentelle Funktionen anzeigen ein, setzen Sie darunter das Häkchen bei Academy-Modus und klicken Sie auf Speichern. Sie können ihn auch mit Ansicht → Academy oder durch Eingabe von ACADEMY ein- und ausschalten.",
+        "Starten Sie einen Befehl wie gewohnt, über eine Schaltfläche der Multifunktionsleiste oder durch Eingabe (z. B. L für LINE). Der Befehl läuft normal; eine schmale Spalte neben der Zeichnung (nie darüber) zeigt das Vorschaubild und den Titel seines kurzen Anleitungsvideos.",
+        "Klicken Sie auf das Vorschaubild, um das Video anzusehen. Es öffnet sich auf YouTube in einem eigenen Browserfenster; lässt Ihr Browser das nicht zu, öffnet es sich wie bisher in einem neuen Tab. Vor Ihrem Klick wird nichts von YouTube geladen.",
+        "Wählen Sie unten in der Spalte, wie sie angezeigt wird. Von selbst ausklappen (Standard): Sie wartet als schmaler Streifen am Rand, öffnet sich von selbst, wenn Sie einen Befehl mit Video starten, und klappt bei einem Befehl ohne Video wieder ein. Sie öffnet sich nie unter dem Mauszeiger oder während Sie eine Maustaste gedrückt halten; sie wartet, bis Sie die Maus wegbewegen. Immer: Sie bleibt offen. Manuell: Sie bleibt ein Streifen, bis Sie darauf klicken.",
+        "Ziehen Sie den linken Rand der offenen Spalte, um sie breiter oder schmaler zu machen, oder verwenden Sie − und + unten. Mit der Tastatur: Mit Tab zum Rand und dann ← und →. Die Zeichnung bleibt, wo sie ist, und die Breite wird gespeichert.",
+        "Klicken Sie auf ›, um die Spalte zum schmalen Streifen einzuklappen; klicken Sie auf den Streifen, um sie auszuklappen. Esc bricht zuerst einen laufenden Befehl ab oder hebt die Auswahl auf; das nächste Esc in der Zeichnung klappt die offene Spalte ein (bei Immer bleibt sie offen). ✕ oder Esc in der Spalte schließt sie und schaltet den Academy-Modus aus, sodass Ansicht → Academy nicht mehr gedrückt aussieht; klicken Sie auf Ansicht → Academy, um sie wieder zu öffnen.",
+        "Befehle ohne eigenes kurzes Video zeigen statt eines Videos einen neutralen Hinweis. Schalten Sie den Academy-Modus mit Ansicht → Academy oder in den Einstellungen wieder aus."
+      ],
+      "tips": [
+        "Das Panel übernimmt nie die Tastatur: Esc in der Zeichnung bricht zuerst den laufenden Befehl ab, und zuvor ausgewählte Objekte bleiben ausgewählt.",
+        "Die Videos sind dieselben wie in der F1-Hilfe unter Videos, daher findet eine Suche dort auch jedes Befehlsvideo."
+      ]
+    },
     "dxf-laser-cleanup": {
       "title": "DXF-Laser-Bereinigung — Einzelzeichnung oder Stapel (LASERCLEAN)",
       "summary": "Entfernen Sie Schriftfeld, Texte, Bemaßungen, Biegelinien, Senkungs- und Gewindesymbole, Mittellinien und Schraffuren, sodass nur reine Schneidgeometrie übrig bleibt — für die offene Zeichnung oder 100+ DXF-/DWG-Dateien mit Liste, Notizen und Vorher/Nachher-Prüfung vor dem Speichern.",
