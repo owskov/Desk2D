@@ -2395,8 +2395,12 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
             await quickSetup.waitFor({ state: 'detached', timeout: 5000 });
           }
           await panel.waitFor({ state: 'visible', timeout: 15000 });
-          if (await page.getByTestId('academy-expand').count()) {
-            failures.push(`${theme}: the panel opened folded, so the Esc below cannot be judged`);
+          // "Pop out by itself" (the standard view) starts folded after a reload and opens by itself only when Academy
+          // is turned on or a command has a film (F-061). Open it from its strip, as a user would; the strip click does
+          // not take the keyboard focus, so the Esc below still comes from outside the panel.
+          if (await page.getByTestId('academy-expand').count()) await page.getByTestId('academy-expand').click();
+          if (!(await page.getByTestId('academy-collapse').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) {
+            failures.push(`${theme}: the panel did not open from its strip, so the Esc below cannot be judged`);
             continue;
           }
           await page.keyboard.press('Escape');
