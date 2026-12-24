@@ -179,7 +179,9 @@
         "wcs",
         "początek układu",
         "wprowadzanie dynamiczne",
-        "f12"
+        "f12",
+        "ułamek",
+        "cal"
       ],
       "steps": [
         "Współrzędne bezwzględne: wpisz X,Y (na przykład 100,50), aby wstawić punkt względem początku układu (0,0).",
@@ -187,6 +189,7 @@
         "Współrzędne biegunowe: wpisz @odległość<kąt w stopniach przeciwnie do ruchu wskazówek zegara (na przykład @120<45).",
         "Bezpośrednie wprowadzanie odległości: skieruj kursor wzdłuż linii pomocniczej Orto lub Biegunowej, wpisz pojedynczą liczbę (na przykład 250) i naciśnij Enter.",
         "Przecinek w wierszu poleceń: domyślnie przecinek oddziela x i y, więc 12,5 to punkt x=12, y=5 (wpisz 12.5, aby podać liczbę). W Ustawieniach możesz zamiast tego wybrać Separator dziesiętny (12,5): wtedy 12,5 to liczba, a punkt wpisuje się jako 10,5;20. Gdy po raz pierwszy wpiszesz 12,5 tam, gdzie oczekiwana jest jedna liczba, Desk2D zapyta. @ i < działają w obu przypadkach; skrypty, LISP i polecenia AI zawsze czytają przecinek jako x,y.",
+        "Ułamki w rysunkach w calach i stopach: 6-3/4 i 6 3/4 to 6,75, a 3/4 to 0,75, także w @6-3/4<0, @1-1/2,2-1/4 i w polach liczbowych we Właściwościach i oknach dialogowych. W rysunkach w milimetrach 100-3/4 to 100 minus 3/4 (wpisz 100+3/4, aby uzyskać 100,75). Historia poleceń pokazuje, jakiej liczby użyto. W wierszu poleceń spacja kończy wpisywanie jak Enter, więc wpisz 6-3/4 bez spacji.",
         "Użyj UCS, aby przesunąć lub obrócić roboczy układ współrzędnych dla ukośnych skrzydeł albo obróconych podzespołów; kliknij przycisk UCS na Pasku stanu, aby wrócić do WCS."
       ],
       "tips": [
@@ -452,8 +455,7 @@
       ],
       "tips": [
         "Kopie muszą pasować dokładnie: te same linie, polilinie, łuki, okręgi, elipsy i punkty o tym samym rozmiarze, warstwie, kolorze i rodzaju linii. Kopie lustrzane lub przeskalowane nie są zamieniane. Teksty, kreskowania, wymiary i bloki nie mogą jeszcze być porównywane.",
-        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane.",
-        "Podobne do Smart Blocks: Search and Convert w AutoCAD, ale bez AI: Desk2D porównuje samą geometrię."
+        "Obiekty ukryte, obiekty na zablokowanych warstwach oraz obiekty używane przez wiązania, wymiary skojarzone, kreskowania lub szyki nie są zmieniane."
       ]
     },
     "symbol-library-domain-tools": {

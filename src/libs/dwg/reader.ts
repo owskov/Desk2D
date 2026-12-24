@@ -75,11 +75,13 @@ import {
   TextStyle,
   translateEntity,
 } from '@core/index';
-import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID } from './r2000Writer';
+import { DESK2D_COLOR_APPID, DESK2D_DWG_APPID, XREF_LAYER_SEPARATOR } from './r2000Writer';
+import { parseXrefFileMeta, restoreXrefsFromBlocks, type XrefFileMeta } from '@core/xrefExchange';
 import { paperEntitiesToMm, paperUnitMm } from '../dxf/paperUnits';
 import { parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
 import {
   adjustMTextAnchorToTopLeft,
   cleanAutoCadMText,
@@ -410,6 +412,14 @@ function parseDesk2dDynamicInsertXdata(xdata: unknown): Desk2dDynamicInsertMeta 
     }
   }
   return undefined;
+}
+
+/** INSERTs of XREFs saved by Desk2D (dwg-xref-tab-01), turned back into XREFs by `restoreXrefsFromBlocks`. */
+const desk2dXrefMeta = new WeakMap<InsertEntity, XrefFileMeta>();
+
+function parseDesk2dXrefXdata(xdata: unknown): XrefFileMeta | undefined {
+  const strings = desk2dXdataStrings(xdata);
+  return strings?.length && strings[0].startsWith('{') ? parseXrefFileMeta(strings.join('')) : undefined;
 }
 
 /**
@@ -1058,6 +1068,8 @@ function convertDwgEntity(
         }
       }
       if (dynMeta && out.length === 1) desk2dDynamicInsertMeta.set(out[0] as InsertEntity, dynMeta);
+      const xrefMeta = rows === 1 && cols === 1 ? parseDesk2dXrefXdata((e as { xdata?: unknown }).xdata) : undefined;
+      if (xrefMeta && out.length === 1) desk2dXrefMeta.set(out[0] as InsertEntity, xrefMeta);
       return out;
     }
 
@@ -1727,6 +1739,64 @@ export function ordinateIsX(e: { measurement?: unknown; definitionPoint?: { x?: 
   return ((e.dimensionType ?? 0) & 64) !== 0;
 }
 
+/**
+ * maal-kobling-dxf-dwg-01: the DIMASSOC objects (DWG fixed type 627) by the handle of their dimension. libredwg-web
+ * does not convert them, so they are read with dynapi. A ref with more than one main object, an intersection object
+ * or an external reference path is marked unclear (its dimension then stays a fixed dimension).
+ */
+function extractDimAssocs(libredwg: LibreDwg, dwgPtr: number): Array<{ dimension: string; assoc: FileDimAssoc }> {
+  const out: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
+  try {
+    const ld = libredwg as any;
+    const w = ld.wasmInstance;
+    const size = Number(w?.dwg_dynapi_subclass_size?.('DIMASSOC_Ref') ?? 0);
+    if (!size) return out;
+    const numObjs = Number(ld.dwg_get_num_objects?.(dwgPtr) ?? 0);
+    const field = (p: number, f: string) => {
+      const v = w.dwg_dynapi_subclass_value(p, 'DIMASSOC_Ref', f);
+      return v?.success ? v.data : undefined;
+    };
+    for (let i = 0; i < numObjs; i++) {
+      const obj = ld.dwg_get_object(dwgPtr, i);
+      if (!obj || ld.dwg_object_get_fixedtype(obj) !== 627) continue;
+      const tio = ld.dwg_object_to_object_tio(obj);
+      const value = (f: string) => {
+        const v = tio ? ld.dwg_dynapi_entity_value(tio, f) : null;
+        return v?.success ? v.data : undefined;
+      };
+      const dimRef = value('dimensionobj');
+      const dimension = dimRef ? dwgHandleText(ld.dwg_ref_get_absref(dimRef)) : '';
+      const associativity = Number(value('associativity') ?? 0);
+      const refsPtr = Number(value('ref') ?? 0);
+      if (!dimension || !refsPtr) continue;
+      const refs: FileDimAssocRef[] = [];
+      let n = 0;
+      for (let bit = 1; bit <= 8; bit <<= 1) if (associativity & bit) n++;
+      for (let k = 0; k < n; k++) {
+        const p = refsPtr + k * size;
+        const mains = Number(field(p, 'num_xrefs') ?? 0);
+        const xrefs = field(p, 'xrefs');
+        const handles: string[] = mains > 0 && xrefs
+          ? ld.dwg_ptr_to_object_ref_ptr_array(xrefs, mains).map((x: unknown) => dwgHandleText(ld.dwg_ref_get_absref(x)))
+          : [];
+        const pt = field(p, 'osnap_pt') as { x?: number; y?: number } | undefined;
+        refs.push({
+          osnap: Number(field(p, 'osnap_type') ?? 0),
+          geometry: handles[0] ?? '',
+          gsMarker: Number(field(p, 'main_gsmarker') ?? 0),
+          param: Number(field(p, 'osnap_dist') ?? 0),
+          point: { x: Number(pt?.x ?? NaN), y: Number(pt?.y ?? NaN) },
+          unclear: handles.length !== 1 || Number(field(p, 'num_intsectobj') ?? 0) > 0 || undefined,
+        });
+      }
+      out.push({ dimension, assoc: { associativity, transSpace: Number(value('trans_space_flag') ?? 0) !== 0, refs } });
+    }
+  } catch {
+    // Older libredwg-web without dynapi: dimensions are read as fixed dimensions.
+  }
+  return out;
+}
+
 function extractAng2LnMap(libredwg: LibreDwg, dwgPtr: number): Map<string, Ang2LnRawData> {
   const map = new Map<string, Ang2LnRawData>();
   try {
@@ -2197,6 +2267,7 @@ function convertDwgDatabase(
   versionHint?: string,
   ordinateAxisMap?: ReadonlyMap<string, 'x' | 'y'>,
   ordinateHorizDirMap?: ReadonlyMap<string, number>,
+  dimAssocs?: ReadonlyArray<{ dimension: string; assoc: FileDimAssoc }>,
 ): { doc: CadDocument; droppedCount: number; droppedTypes: Record<string, number>; tablesLowered: number } {
   // Header units & drafting defaults (rebuilt from createDefaultSettings(units) so Imperial DWGs get inch defaults!)
   const hdr = db.header as any;
@@ -2831,9 +2902,28 @@ function convertDwgDatabase(
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayers);
   restoreDesk2dDynamicInserts(doc);
   applyDwgGroupsAndLayerStates(doc, db, sourceHandle, layerHandleToName);
+  // After the groups: an XREF keeps the group of the INSERT it was written as.
+  restoreXrefsFromBlocks(doc, (ins) => desk2dXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
   // A sheet with its own title block never gets Desk2D's printed on top of it.
   applyOwnTitleBlockDefault(doc, doc.layouts);
+  // maal-kobling-dxf-dwg-01: after the groups, which find their objects by the objects read.
+  if (dimAssocs?.length) applyFileDimensionAssociations(doc, dimAssocs, dwgObjectsByHandle(doc, sourceHandle));
   return { doc, droppedCount, droppedTypes, tablesLowered };
+}
+
+/** The drawing objects (model space and sheets) by the file handle they came from. */
+function dwgObjectsByHandle(doc: CadDocument, sourceHandle: WeakMap<CadEntity, string>): Map<string, CadEntity[]> {
+  const byHandle = new Map<string, CadEntity[]>();
+  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
+    for (const e of list) {
+      const h = sourceHandle.get(e);
+      if (!h) continue;
+      const at = byHandle.get(h);
+      if (at) at.push(e);
+      else byHandle.set(h, [e]);
+    }
+  }
+  return byHandle;
 }
 
 /** A handle as upper-case hex without leading zeros (LibreDWG gives strings, numbers or bigints). */
@@ -2873,16 +2963,7 @@ function applyDwgGroupsAndLayerStates(doc: CadDocument, db: DwgDatabase, sourceH
     }));
   }
   if (!groups.size && !xrecords.size) return;
-  const byHandle = new Map<string, CadEntity[]>();
-  for (const list of [doc.entities, ...(doc.layouts ?? []).map((l) => l.paperEntities ?? [])]) {
-    for (const e of list) {
-      const h = sourceHandle.get(e);
-      if (!h) continue;
-      const at = byHandle.get(h);
-      if (at) at.push(e);
-      else byHandle.set(h, [e]);
-    }
-  }
+  const byHandle = dwgObjectsByHandle(doc, sourceHandle);
   const layerName = new Map([...layerHandleToName].map(([h, n]) => [dwgHandleText(h), n]));
   const ltypes = new Map<string, string>();
   for (const t of ((db as { tables?: { LTYPE?: { entries?: Array<{ handle?: unknown; name?: unknown }> } } }).tables?.LTYPE?.entries ?? [])) {
@@ -3112,6 +3193,7 @@ export function convertLibreDwgPtrToCadDocument(
     versionHint,
     ordinateAxisMap,
     ordinateHorizDirMap,
+    extractDimAssocs(libredwg, dwgPtr),
   );
   applyDesk2dBlockMetadata(doc, extractDesk2dBlockMetaMap(libredwg, dwgPtr));
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
