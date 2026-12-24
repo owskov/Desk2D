@@ -5682,5 +5682,6 @@
   "Cut the sheets only": "Nur die Platten schneiden",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Neben den gepackten Teilen enthält die Zeichnung die Plattenrahmen und Beschriftungen. Mit einer Datei der gesamten Zeichnung schneidet der Laser auch diese.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Verschachtelung fertig. Exportieren Sie für den Laser nur die Platten, ohne Plattenrahmen und Beschriftungen.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Die gesamte Zeichnung wurde exportiert, wie Sie es zuvor für diese Verschachtelung gewählt haben. Exportieren Sie für den Laser nur die Platten."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Die gesamte Zeichnung wurde exportiert, wie Sie es zuvor für diese Verschachtelung gewählt haben. Exportieren Sie für den Laser nur die Platten.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Nach dem 2D-Nesting: Plattenrahmen, Beschriftungen und gepackte Kopien von Teilen, die noch in der Zeichnung liegen, werden weggelassen, damit jedes Teil nur einmal gespeichert wird."
 }

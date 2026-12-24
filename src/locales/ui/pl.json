@@ -5682,5 +5682,6 @@
   "Cut the sheets only": "Wytnij tylko arkusze",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Oprócz rozmieszczonych części rysunek zawiera ramki i etykiety arkuszy. Z plikiem całego rysunku laser wytnie także je.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting zakończony. Do lasera wyeksportuj tylko arkusze, bez ramek i etykiet arkuszy.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Wyeksportowano cały rysunek, tak jak wybrano wcześniej dla tego nestingu. Do lasera wyeksportuj tylko arkusze.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Po nestingu 2D: ramki arkuszy, etykiety i rozmieszczone kopie części, które nadal są w rysunku, są pomijane, więc każda część zostaje zapisana tylko raz."
 }

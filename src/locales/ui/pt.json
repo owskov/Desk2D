@@ -5682,5 +5682,6 @@
   "Cut the sheets only": "Cortar só as chapas",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Além das peças encaixadas, o desenho contém as molduras e as etiquetas das chapas. Com um ficheiro do desenho completo, o laser também as corta.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Encaixe concluído. Para o laser, exporte só as chapas, sem molduras nem etiquetas.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "O desenho completo foi exportado, como escolheu antes para este encaixe. Para o laser, exporte só as chapas."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "O desenho completo foi exportado, como escolheu antes para este encaixe. Para o laser, exporte só as chapas.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Depois do aninhamento 2D: as molduras das chapas, as etiquetas e as cópias encaixadas de peças que ainda estão no desenho são omitidas, por isso cada peça é guardada uma só vez."
 }

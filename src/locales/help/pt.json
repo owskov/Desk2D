@@ -854,13 +854,15 @@
         "laser",
         "plasma",
         "compensado",
-        "planilha"
+        "planilha",
+        "só chapas"
       ],
       "steps": [
         "Abra Saída -> Aninhamento 2D (ou digite NEST / NESTING na Linha de comando).",
         "Use geometria do desenho atual ou importe vários arquivos de peças .dxf, .dwg, .svg ou .f2d de uma vez em lote diretamente no Estúdio de Aninhamento.",
         "Edite quantidades, rotações permitidas, trava de sentido da fibra, prioridade e dimensões/margens da chapa na tabela de peças estilo Excel.",
-        "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Apply to Drawing (Aplicar ao desenho)."
+        "Execute o aninhamento de forma real (true-shape) em segundo plano (os furos internos permanecem travados à peça principal) e depois clique em Exportar DXF da chapa por folha ou em Apply to Drawing (Aplicar ao desenho).",
+        "Depois de Apply to Drawing (Aplicar ao desenho) os originais ficam onde estão, por isso um ficheiro do desenho inteiro cortaria cada peça duas vezes. Para o laser escolha Só chapas: o botão depois de aplicar, Exportar DXF/DWG/SVG, DWG + DXF, Exportação em lote, WBLOCK e Plotar (PDF) oferecem-no. Guardar e Guardar como continuam a guardar o desenho inteiro."
       ]
     },
     "nesting-remnant": {

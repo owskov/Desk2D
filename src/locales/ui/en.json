@@ -5682,5 +5682,6 @@
   "Cut the sheets only": "Cut the sheets only",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once."
 }

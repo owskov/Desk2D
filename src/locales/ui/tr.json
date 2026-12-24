@@ -5727,5 +5727,6 @@
   "Cut the sheets only": "Yalnızca levhaları kes",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Çizim, yerleştirilmiş parçaların yanı sıra levha çerçevelerini ve etiketlerini de içeriyor. Çizimin tamamını içeren bir dosyayla lazer bunları da keser.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Yerleştirme tamamlandı. Lazer için yalnızca levhaları, levha çerçeveleri ve etiketler olmadan dışa aktarın.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Bu yerleştirme için daha önce seçtiğiniz gibi çizimin tamamı dışa aktarıldı. Lazer için yalnızca levhaları dışa aktarın."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Bu yerleştirme için daha önce seçtiğiniz gibi çizimin tamamı dışa aktarıldı. Lazer için yalnızca levhaları dışa aktarın.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "2D yerleştirmeden sonra: Levha çerçeveleri, etiketler ve hâlâ çizimde bulunan parçaların yerleştirilmiş kopyaları dışarıda bırakılır; böylece her parça bir kez kaydedilir."
 }

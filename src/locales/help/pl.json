@@ -831,13 +831,15 @@
         "laser",
         "plazma",
         "sklejka",
-        "arkusz kalkulacyjny"
+        "arkusz kalkulacyjny",
+        "tylko arkusze"
       ],
       "steps": [
         "Otwórz Wyjście -> Nesting 2D (lub wpisz NEST / NESTING w Wierszu poleceń).",
         "Użyj geometrii z bieżącego rysunku lub zaimportuj wiele plików części .dxf, .dwg, .svg bądź .f2d w jednej partii bezpośrednio w Studio Nestingu.",
         "Edytuj ilości, dozwolone obroty, blokadę kierunku słojów, priorytet oraz wymiary/marginesy arkusza w tabeli części w stylu Excela.",
-        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku)."
+        "Uruchom w tle prawdziwy nesting kształtów (wewnętrzne otwory montażowe pozostają zablokowane względem swojej części), a następnie wybierz Eksportuj arkusz DXF dla każdego arkusza lub kliknij Apply to Drawing (Zastosuj do rysunku).",
+        "Po Apply to Drawing (Zastosuj do rysunku) oryginały zostają na miejscu, więc plik całego rysunku sprawiłby, że każda część zostałaby wycięta dwa razy. Do lasera wybierz Tylko arkusze: oferują to przycisk po zastosowaniu, Eksport DXF/DWG/SVG, DWG + DXF, Eksport wsadowy, WBLOCK i Drukuj (PDF). Zapisz i Zapisz jako nadal zapisują cały rysunek."
       ]
     },
     "nesting-remnant": {

@@ -859,13 +859,15 @@
         "laser",
         "plasma",
         "kryssfiner",
-        "regneark"
+        "regneark",
+        "bare plater"
       ],
       "steps": [
         "Åpne Utdata -> 2D-nesting (eller skriv NEST / NESTING på kommandolinjen).",
         "Bruk geometri fra gjeldende tegning, eller importer flere .dxf-, .dwg-, .svg- eller .f2d-delfiler i én operasjon rett inne i Nesting Studio.",
         "Rediger antall, tillatte rotasjoner, låst fiberretning, prioritet og platemål/marginer i den Excel-lignende deletabellen.",
-        "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning)."
+        "Kjør ekte form-nesting i bakgrunnen (innvendige boltehull forblir låst til sin hoveddel), og velg deretter Eksporter plate-DXF per ark eller klikk Apply to Drawing (Bruk på tegning).",
+        "Etter Apply to Drawing (Bruk på tegning) blir originalene liggende, så en fil med hele tegningen ville skjære hver del to ganger. Velg Bare plater til laseren: Knappen etter at du har brukt resultatet, Eksporter DXF/DWG/SVG, DWG + DXF, Satseksport, WBLOCK og Plott (PDF) tilbyr det. Lagre og Lagre som lagrer fortsatt hele tegningen."
       ]
     },
     "nesting-remnant": {

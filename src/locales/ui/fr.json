@@ -5682,5 +5682,6 @@
   "Cut the sheets only": "Découper uniquement les tôles",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "En plus des pièces imbriquées, le dessin contient les cadres et les étiquettes des tôles. Avec un fichier du dessin entier, le laser les découpe aussi.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Imbrication terminée. Pour le laser, exportez uniquement les tôles, sans cadres ni étiquettes de tôle.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Le dessin entier a été exporté, comme vous l’avez choisi pour cette imbrication. Pour le laser, exportez uniquement les tôles."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Le dessin entier a été exporté, comme vous l’avez choisi pour cette imbrication. Pour le laser, exportez uniquement les tôles.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Après l’imbrication 2D : les cadres de tôle, les étiquettes et les copies imbriquées des pièces encore présentes dans le dessin sont omis, chaque pièce n’est donc enregistrée qu’une fois."
 }

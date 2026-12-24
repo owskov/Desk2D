@@ -5728,5 +5728,6 @@
   "Cut the sheets only": "只切割板材",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "除排好的零件外，图纸还包含板材边框和标签。导出整张图纸会让激光把它们也切割出来。",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "排样完成。激光加工请只导出板材，不含板材边框和标签。",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "已按您之前为此排样所做的选择导出整张图纸。激光加工请只导出板材。"
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "已按您之前为此排样所做的选择导出整张图纸。激光加工请只导出板材。",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "2D 排样之后：板材边框、标签以及原件仍在图纸中的零件的排样副本都会被略去，因此每个零件只保存一次。"
 }

@@ -5719,5 +5719,6 @@
   "Cut the sheets only": "Skær kun pladerne",
   "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Ud over de pakkede dele indeholder tegningen pladerammerne og etiketterne. En fil med hele tegningen får laseren til også at skære dem.",
   "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nesting er færdig. Eksportér kun pladerne til laseren, uden pladerammer og etiketter.",
-  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hele tegningen er eksporteret, som du valgte tidligere for denne nesting. Eksportér kun pladerne til laseren."
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hele tegningen er eksporteret, som du valgte tidligere for denne nesting. Eksportér kun pladerne til laseren.",
+  "After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.": "Efter 2D Nesting: Pladerammer, etiketter og pakkede kopier af dele, der stadig ligger i tegningen, er udeladt, så hver del gemmes én gang."
 }

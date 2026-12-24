@@ -392,6 +392,8 @@ import {
   nestSavedWholeNotice,
   nestSheetsExportedLog,
   nestSheetsOnlyDoc,
+  resolveNestBatchSources,
+  type NestBatchAnswer,
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
@@ -4319,13 +4321,14 @@ export const App: React.FC = () => {
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
-  const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo): Promise<NestExportChoice> => {
+  const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
     const text = nestExportQuestionText(info, uiLang);
     const choice = await new Promise<NestExportChoice>(resolve => setDownloadQuestion({
       title: text.title,
-      message: text.message,
+      // Batch export asks per drawing: name it, so the user knows which one the question is about.
+      message: drawingName ? `“${drawingName}”: ${text.message}` : text.message,
       detail: text.detail,
       confirmTone: 'primary',
       defaultFocus: 'confirm',
@@ -4756,8 +4759,21 @@ export const App: React.FC = () => {
    * Export with the mouse (Ribbon, File menu). When the drawing holds both the nested originals and their packed
    * copies, ask once: Sheets only (recommended) writes a separate file of the packed parts; the drawing is unchanged.
    */
+  /** A remembered "Whole drawing" is used without asking again, but never silently (User Test R1 B1/B2). */
+  const noteRememberedWhole = useCallback((tabId: string, info: NestExportInfo) => {
+    if (info.doubled) appendLogs([nestExportWarning(uiLang)]);
+    const notice = nestRememberedWholeNotice(uiLang);
+    nestSheetsNotice.current = { notice, tabId };
+    setFileNotice(notice);
+  }, [appendLogs, uiLang]);
+
+  /**
+   * Export with the mouse (Ribbon, File menu, Plot, WBLOCK of the whole drawing). When the drawing holds both the
+   * nested originals and their packed copies, ask once: Sheets only (recommended) writes a separate file of the packed
+   * parts; the drawing is unchanged. `run` returns false when nothing was written, or the written file name.
+   */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg', run: (sheetsDoc?: CadDocument) => unknown) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown) => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
@@ -4767,26 +4783,22 @@ export const App: React.FC = () => {
       const remembered = nestExportAnswers.current.get(tab.tabId);
       const choice = await chooseNestExport(tab.tabId, info);
       if (choice === 'cancel') return;
+      // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
-      if (!live || live.doc !== tab.doc) {
+      if (!live || live.doc.entities !== tab.doc.entities || live.beditSession) {
         setFileNotice(trBi("Drawing changed. Check it before saving.", "Tegningen er ændret. Kontrollér den før gemning.", uiLang));
         return;
       }
       if (choice === 'whole') {
         await run();
-        // The earlier answer is used without asking again, but never silently (User Test R1 B1/B2).
-        if (remembered?.key === info.key) {
-          if (info.doubled) appendLogs([nestExportWarning(uiLang)]);
-          const notice = nestRememberedWholeNotice(uiLang);
-          nestSheetsNotice.current = { notice, tabId: tab.tabId };
-          setFileNotice(notice);
-        }
+        if (remembered?.key === info.key) noteRememberedWhole(tab.tabId, info);
         return;
       }
-      const sheets = nestSheetsOnlyDoc(tab.doc);
-      if ((await run(sheets)) !== false) appendLogs([nestSheetsExportedLog(`${sheets.name}.${ext}`, info, uiLang)]);
+      const sheets = nestSheetsOnlyDoc(live.doc);
+      const written = await run(sheets);
+      if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
-    [currentTab, chooseNestExport, appendLogs, uiLang],
+    [currentTab, chooseNestExport, appendLogs, uiLang, noteRememberedWhole],
   );
 
   /** One click after NEST: the packed parts only, as DXF. No question: the choice is the button. */
@@ -4800,28 +4812,36 @@ export const App: React.FC = () => {
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
+      const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(exportableDoc, layout);
+        pdfBytes = exportDocumentToPdf(targetDoc, layout);
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
       }
-      const pdfNotices = summarizePdfExportSimplifications(exportableDoc);
+      const pdfNotices = summarizePdfExportSimplifications(targetDoc);
+      const fileName = `${targetDoc.name}_${layout.paperSize}.pdf`;
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
-        `${exportableDoc.name}_${layout.paperSize}.pdf`,
+        fileName,
         'pdf',
         'plot',
       );
       appendLogs([
-        `Plotted Vector PDF "${exportableDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
+        `Plotted Vector PDF "${fileName}" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
+      return fileName;
     },
     [exportableDoc, appendLogs],
+  );
+  // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
+  const handleExportPdfWithNestChoice = useCallback(
+    (layout: LayoutConfig) => void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets)),
+    [exportWithNestChoice, handleExportPdf],
   );
 
   const handleExportPng = useCallback(() => {
@@ -5192,13 +5212,27 @@ export const App: React.FC = () => {
       hiddenDwgMode?: HiddenDwgExportMode,
     ) => {
       if (!batchSelectionIsCurrent(sources, tabsRef.current)) return false;
+      // bank-f-054 rest: each nested drawing gets the Export DXF question (never for .f2d, which only keeps the nest).
+      const selected = sources;
+      let nestAnswers: NestBatchAnswer<BatchSource>[] = [];
+      if (format !== 'f2d-zip') {
+        const rememberedBefore = new Map(selected.map((s) => [s.tabId, nestExportAnswers.current.get(s.tabId)?.key]));
+        const resolved = await resolveNestBatchSources(selected, (s, info) =>
+          chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined));
+        if (!resolved) return true;
+        if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+        sources = resolved.sources;
+        nestAnswers = resolved.answers;
+        const remembered = nestAnswers.find((a) => a.choice === 'whole' && rememberedBefore.get(a.source.tabId) === a.info.key);
+        if (remembered) noteRememberedWhole(remembered.source.tabId, remembered.info);
+      }
       if (format === 'dxf-zip') {
         for (const { doc } of sources) {
           const { arrayNotice } = inspectDxfExport(doc, uiLang);
           if (!arrayNotice) continue;
           // Declining the static-copy warning is the user's choice, not a failed export.
           if (!await confirmArrayCopy(arrayNotice)) return true;
-          if (!batchSelectionIsCurrent(sources, tabsRef.current)) return false;
+          if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
           break;
         }
       }
@@ -5232,9 +5266,14 @@ export const App: React.FC = () => {
         });
         setDialog(null);
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip' ? 'sheet(s)' : 'drawing(s)';
+        const batchExt = format.startsWith('pdf') ? 'pdf' : format.replace('-zip', '');
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${n.replace(/\.+$/, '')}.`),
+          ...nestAnswers.filter((a) => a.choice === 'sheets')
+            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(nestSheetsOnlyDoc(a.source.doc).name)}.${batchExt}`, a.info, uiLang)),
+          ...nestAnswers.filter((a) => a.choice === 'whole' && a.info.doubled)
+            .map((a) => `${a.source.sourceFileName ?? a.source.doc.name} · ${nestExportWarning(uiLang)}`),
         ]);
         return true;
       } catch (err) {
@@ -5243,7 +5282,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, restoreHiddenObjectsForTabs],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, restoreHiddenObjectsForTabs, chooseNestExport, noteRememberedWhole],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -5391,7 +5430,7 @@ export const App: React.FC = () => {
     if (noticeTab.current !== null && noticeTab.current !== currentTab.tabId) setFileNotice(null);
   }, [currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- runs on a tab switch only
 
-  const handleExportWBlock = useCallback((req?: WBlockRequest) => {
+  const handleExportWBlock = useCallback((req?: WBlockRequest, nestSheets?: boolean): string | false | undefined | Promise<string | false> => {
     const snapshotTab = currentTab;
     try {
       // Command-line / legacy path without a request: a selected block insert, else the selection at 0,0, else the drawing.
@@ -5403,6 +5442,11 @@ export const App: React.FC = () => {
           : selectedIds.size > 0
             ? { source: 'selection', entityIds: [...selectedIds], basePoint: { x: 0, y: 0 } }
             : { source: 'drawing' });
+      // bank-f-054 rest: the whole drawing after NEST asks like Export DXF; Sheets only writes "<name>_sheets.dwg".
+      if (request.source === 'drawing' && nestSheets === undefined && !snapshotTab.beditSession && inspectNestExport(doc).ask) {
+        void exportWithNestChoice('dwg', (sheets) => wblockRef.current?.(request, Boolean(sheets)) ?? false);
+        return undefined;
+      }
       const base = request.basePoint ?? { x: 0, y: 0 };
       // A block export never falls back to "the whole drawing": that would share far more than the user picked.
       if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(doc.blocks, request.blockName))) {
@@ -5434,10 +5478,16 @@ export const App: React.FC = () => {
       } else {
         wdoc = doc;
       }
-      const writeWBlock = (finalWdoc: CadDocument, omittedCount = 0) => {
+      // Sheets only: the packed parts at their place on the sheets, nothing else (the drawing is not changed).
+      const sheetsOnly = request.source === 'drawing' && nestSheets === true;
+      if (sheetsOnly) wdoc = nestSheetsOnlyDoc(wdoc);
+      const requestedName = request.fileName ? request.fileName.replace(/\.dwg$/i, '') + (sheetsOnly ? '_sheets' : '') : '';
+      // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
+      const fileBaseOf = (finalWdoc: CadDocument) =>
+        (requestedName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
+      const writeWBlock = (finalWdoc: CadDocument, omittedCount = 0): string | false => {
         try {
-          // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
-          const fileBase = (request.fileName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
+          const fileBase = fileBaseOf(finalWdoc);
           // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
           const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs });
           void downloadBlobWithUsage(
@@ -5468,15 +5518,17 @@ export const App: React.FC = () => {
           const msg = `Saved "${fileBase}.dwg" (${finalWdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${hiddenNote}${vpNote}${metaNote}) to your Downloads folder.`;
           setFileNotice(msg);
           appendLogs([`WBLOCK: ${msg}`]);
+          return `${fileBase}.dwg`;
         } catch (err) {
           setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
           appendLogs([`WBLOCK error: ${(err as Error).message}`]);
+          return false;
         }
       };
 
       const hiddenCount = request.source === 'drawing' ? hiddenDwgObjects(wdoc) : 0;
       if (hiddenCount > 0) {
-        void runSave(async () => {
+        return runSave(async () => {
           const choice = await askHiddenDwgExport([{ name: snapshotTab.sourceFileName || doc.name, count: hiddenCount }], 'dwg');
           if (choice === 'cancel') {
             appendLogs([`WBLOCK: Cancelled — "${doc.name}" has ${hiddenCount} hidden object(s).`]);
@@ -5496,16 +5548,18 @@ export const App: React.FC = () => {
           }
           writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), hiddenCount);
           return true;
-        });
-        return;
+        }).then((saved) => (saved ? `${fileBaseOf(wdoc)}.dwg` : false));
       }
 
-      writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), 0);
+      return writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), 0);
     } catch (err) {
       setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
+      return false;
     }
-  }, [doc, currentTab, selectedIds, appendLogs, runSave, askHiddenDwgExport, restoreHiddenObjectsForTabs, uiLang]);
+  }, [doc, currentTab, selectedIds, appendLogs, runSave, askHiddenDwgExport, restoreHiddenObjectsForTabs, uiLang, exportWithNestChoice]);
+  const wblockRef = useRef(handleExportWBlock);
+  wblockRef.current = handleExportWBlock;
 
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
@@ -11234,7 +11288,7 @@ export const App: React.FC = () => {
           setDialog(null);
           setDialogTab(undefined);
         }}
-        onExportPdf={handleExportPdf}
+        onExportPdf={handleExportPdfWithNestChoice}
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;

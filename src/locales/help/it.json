@@ -829,13 +829,15 @@
         "laser",
         "plasma",
         "compensato",
-        "tabella"
+        "tabella",
+        "solo lamiere"
       ],
       "steps": [
         "Apri Output -> Nesting 2D (oppure digita NEST / NESTING nella Riga di comando).",
         "Usa la geometria del disegno corrente oppure importa più file parte .dxf, .dwg, .svg o .f2d in un solo lotto direttamente dentro Studio Nesting.",
         "Modifica quantità, rotazioni consentite, blocco venatura, priorità e dimensioni/margini del foglio nella tabella parti in stile Excel.",
-        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno)."
+        "Avvia il nesting a forma reale in background (i fori bullone interni restano solidali alla parte madre), quindi usa Esporta foglio DXF per ogni foglio oppure fai clic su Apply to Drawing (Applica al disegno).",
+        "Dopo Apply to Drawing (Applica al disegno) gli originali restano dove sono, quindi un file dell’intero disegno taglierebbe ogni pezzo due volte. Per il laser scegli Solo lamiere: lo offrono il pulsante dopo l’applicazione, Esporta DXF/DWG/SVG, DWG + DXF, Esportazione in batch, WBLOCK e Stampa (PDF). Salva e Salva con nome salvano sempre l’intero disegno."
       ]
     },
     "nesting-remnant": {

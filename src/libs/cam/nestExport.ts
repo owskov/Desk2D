@@ -146,3 +146,62 @@ export function nestSheetsExportedLog(fileName: string, info: NestExportInfo, la
 /** CLI and AI agents (English, never a question): the file is written as before, with this warning. */
 export const NEST_EXPORT_AGENT_WARNING =
   'Warning: the drawing holds both the original parts and their packed nesting copies, so a laser cuts every part twice. Delete the originals first, or export from the Desk2D app and choose Sheets only.';
+
+/** A remembered or given answer for one drawing of a batch export. */
+export interface NestBatchAnswer<T> {
+  source: T;
+  info: NestExportInfo;
+  choice: Exclude<NestExportChoice, 'cancel'>;
+}
+
+/**
+ * Batch export of several open drawings (DXF, DWG, SVG or PDF): every drawing that a laser would cut twice gets the
+ * same question as Export DXF, one drawing at a time. "Sheets only" puts the cutting file of that drawing in its place
+ * (named `<name>_sheets`); the drawings themselves are not changed. Returns null when the user cancels, and nothing
+ * is written then. Drawings without a nest are passed through unchanged and never asked about.
+ */
+export async function resolveNestBatchSources<T extends { doc: CadDocument }>(
+  sources: readonly T[],
+  choose: (source: T, info: NestExportInfo) => Promise<NestExportChoice>,
+): Promise<{ sources: T[]; answers: NestBatchAnswer<T>[] } | null> {
+  const out: T[] = [];
+  const answers: NestBatchAnswer<T>[] = [];
+  for (const source of sources) {
+    const info = inspectNestExport(source.doc);
+    if (!info.ask) {
+      out.push(source);
+      continue;
+    }
+    const choice = await choose(source, info);
+    if (choice === 'cancel') return null;
+    answers.push({ source, info, choice });
+    out.push(choice === 'sheets' ? { ...source, doc: nestSheetsOnlyDoc(source.doc) } : source);
+  }
+  return { sources: out, answers };
+}
+
+/**
+ * Split Parts on the whole drawing after NEST: leave out the sheet frames and labels, and the packed copies whose
+ * original is still in the drawing, so every part becomes one file and is cut once. Without a nest the scope is the
+ * whole drawing as before (undefined). A selection is the user's own choice and is never changed.
+ */
+export function nestSplitPartsScope(doc: Pick<CadDocument, 'entities'>): string[] | undefined {
+  if (!doc.entities.some((e) => e.nestCopy)) return undefined;
+  const ids = new Set(doc.entities.map((e) => e.id));
+  return doc.entities
+    .filter((e) => {
+      const tag = e.nestCopy;
+      if (!tag) return true;
+      if (tag.role === 'sheet') return false;
+      return !(tag.sourceIds ?? []).some((id) => ids.has(id));
+    })
+    .map((e) => e.id);
+}
+
+/** Shown in Split Parts when the whole drawing holds a nest. */
+export function nestSplitPartsNotice(lang: AppLanguage): string {
+  return trUi(
+    'After 2D Nesting: sheet frames, labels and packed copies of parts still in the drawing are left out, so every part is saved once.',
+    lang,
+  );
+}

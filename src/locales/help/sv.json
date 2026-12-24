@@ -867,13 +867,15 @@
         "laser",
         "plasma",
         "plywood",
-        "kalkylblad"
+        "kalkylblad",
+        "bara skivor"
       ],
       "steps": [
         "Öppna Utdata → 2D-nästling (eller skriv NEST / NESTING i kommandoraden).",
         "Använd geometri från den aktuella ritningen eller importera flera .dxf-, .dwg-, .svg- eller .f2d-detaljfiler i en batch direkt i 2D-nästlingsstudion.",
         "Redigera antal, tillåtna rotationer, låsning av fiberriktning, prioritet samt arkstorlek och marginaler i den Excel-liknande detaljtabellen.",
-        "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och klicka sedan på Exportera ark som DXF per ark eller på Apply to Drawing (Tillämpa på ritning)."
+        "Kör sannforms-nästling i bakgrunden (invändiga skruvhål förblir låsta till sin moderdetalj) och klicka sedan på Exportera ark som DXF per ark eller på Apply to Drawing (Tillämpa på ritning).",
+        "Efter Apply to Drawing (Tillämpa på ritning) ligger originalen kvar, så en fil med hela ritningen skulle skära varje del två gånger. Välj Bara skivor för lasern: knappen efter tillämpningen, Exportera DXF/DWG/SVG, DWG + DXF, Batchexport, WBLOCK och Plotta (PDF) erbjuder det. Spara och Spara som sparar fortfarande hela ritningen."
       ]
     },
     "nesting-remnant": {
