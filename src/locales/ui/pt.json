@@ -44,6 +44,8 @@
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: As cotas de esboço funcionam em linhas, polilinhas, círculos e arcos. Clique em um deles.",
   "param::SKETCHDIM: The dimension is now driven (in parentheses). It shows the value but no longer changes the geometry.": "SKETCHDIM: A cota agora é controlada (entre parênteses). Ela mostra o valor, mas não altera mais a geometria.",
   "param::SKETCHDIM: The dimension was not added. Click another object, or press Esc to finish.": "SKETCHDIM: A cota não foi adicionada. Clique em outro objeto ou pressione Esc para terminar.",
+  "param::SKETCHDIM: In that direction this edge measures 0, so the dimension stays ({orient}).": "SKETCHDIM: Nessa direção esta aresta mede 0, por isso a cota fica ({orient}).",
+  "param::SKETCHDIM: Parallel lines have no angle, so this is a length dimension on the first line. Esc goes back.": "SKETCHDIM: Linhas paralelas não têm ângulo, por isso é cotado o comprimento da primeira linha. Esc volta atrás.",
   "param::SKETCHDIM: There is no line, circle or arc here. Click directly on a line, a polyline edge, a circle or an arc.": "SKETCHDIM: Não há linha, círculo nem arco aqui. Clique diretamente em uma linha, um lado de polilinha, um círculo ou um arco.",
   "param::SKETCHDIM: Type the angle in degrees in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Digite o ângulo em graus na caixa e pressione Enter <{val}>. Enter o mantém, Esc volta:",
   "param::SKETCHDIM: Type the diameter in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Digite o diâmetro na caixa e pressione Enter <{val}>. Enter o mantém, Esc volta:",

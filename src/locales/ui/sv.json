@@ -44,6 +44,8 @@
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Skissmått fungerar på linjer, polylinjer, cirklar och bågar. Klicka på något av dem.",
   "param::SKETCHDIM: The dimension is now driven (in parentheses). It shows the value but no longer changes the geometry.": "SKETCHDIM: Måttet är nu drivet (inom parentes). Det visar värdet men ändrar inte längre geometrin.",
   "param::SKETCHDIM: The dimension was not added. Click another object, or press Esc to finish.": "SKETCHDIM: Måttet lades inte till. Klicka på ett annat objekt, eller tryck Esc för att avsluta.",
+  "param::SKETCHDIM: In that direction this edge measures 0, so the dimension stays ({orient}).": "SKETCHDIM: I den riktningen mäter kanten 0, så måttet förblir ({orient}).",
+  "param::SKETCHDIM: Parallel lines have no angle, so this is a length dimension on the first line. Esc goes back.": "SKETCHDIM: Parallella linjer har ingen vinkel, så det blir ett längdmått på den första linjen. Esc går tillbaka.",
   "param::SKETCHDIM: There is no line, circle or arc here. Click directly on a line, a polyline edge, a circle or an arc.": "SKETCHDIM: Här finns ingen linje, cirkel eller båge. Klicka direkt på en linje, polylinjekant, cirkel eller båge.",
   "param::SKETCHDIM: Type the angle in degrees in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Skriv vinkeln i grader i rutan och tryck Enter <{val}>. Enter behåller den, Esc går tillbaka:",
   "param::SKETCHDIM: Type the diameter in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Skriv diametern i rutan och tryck Enter <{val}>. Enter behåller den, Esc går tillbaka:",

@@ -44,6 +44,8 @@
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Schetsmaten werken op lijnen, polylijnen, cirkels en bogen. Klik op een van die objecten.",
   "param::SKETCHDIM: The dimension is now driven (in parentheses). It shows the value but no longer changes the geometry.": "SKETCHDIM: De maat is nu gestuurd (tussen haakjes). Hij toont de waarde, maar verandert de geometrie niet meer.",
   "param::SKETCHDIM: The dimension was not added. Click another object, or press Esc to finish.": "SKETCHDIM: De maat is niet toegevoegd. Klik op een ander object of druk op Esc om te stoppen.",
+  "param::SKETCHDIM: In that direction this edge measures 0, so the dimension stays ({orient}).": "SKETCHDIM: In die richting is deze rand 0 lang, dus de maat blijft ({orient}).",
+  "param::SKETCHDIM: Parallel lines have no angle, so this is a length dimension on the first line. Esc goes back.": "SKETCHDIM: Parallelle lijnen hebben geen hoek, dus krijgt de eerste lijn een lengtemaat. Esc gaat terug.",
   "param::SKETCHDIM: There is no line, circle or arc here. Click directly on a line, a polyline edge, a circle or an arc.": "SKETCHDIM: Hier is geen lijn, cirkel of boog. Klik direct op een lijn, polylijnzijde, cirkel of boog.",
   "param::SKETCHDIM: Type the angle in degrees in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Typ de hoek in graden in het vak en druk op Enter <{val}>. Enter behoudt hem, Esc gaat terug:",
   "param::SKETCHDIM: Type the diameter in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Typ de diameter in het vak en druk op Enter <{val}>. Enter behoudt hem, Esc gaat terug:",

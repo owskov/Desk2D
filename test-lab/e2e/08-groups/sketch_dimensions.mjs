@@ -642,8 +642,13 @@ export default {
             for (const input of ['CIRCLE', '140,0', '10']) await submitCli(p, input);
             await p.keyboard.press('Escape');
             await waitRaf(p);
-            await submitCli(p, 'SKETCHDIM');
+            // Start from the Ribbon like a user (User Test R2): the Ribbon adds its "SketchDim · SDIM" chip to the row.
+            await p.locator('.ribbon-tab-btn[data-ribbon-tab="parametric"]').first().click();
+            await waitRaf(p);
+            await p.locator('.cad-ribbon-strip [data-ribbon-cmd="SKETCHDIM"]').first().click();
+            await waitRaf(p);
             const base = await canvasH();
+            if (!(await p.getByTestId('cli-command-hint').isVisible())) problems.push(`${lang}: the Ribbon command chip is missing`);
             const check = async (label) => {
               const h = await canvasH();
               const prompt = (await p.getByTestId('cli-prompt').innerText()).trim();
@@ -652,6 +657,14 @@ export default {
             if ((await mode()) !== 'PICK') { problems.push(`${lang}: SKETCHDIM did not start`); continue; }
             await at(25, 0);
             await check('length placement');
+            if (lang === 'en') {
+              // Vertical on a flat line is never a silent no-op (User Test R2 bug 2).
+              await p.locator('.cli-opt-chip', { hasText: /^Vertical$/ }).first().click();
+              await waitRaf(p);
+              const said = await p.getByTestId('cli-history').innerText();
+              if (!/measures 0, so the dimension stays \(aligned\)/.test(said)) problems.push(`en: Vertical on a flat line gave no explanation`);
+              if (!/\(aligned\)/.test(await p.getByTestId('cli-prompt').innerText())) problems.push('en: Vertical on a flat line must stay Aligned');
+            }
             await at(25, 12);
             await check('length value');
             await p.keyboard.press('Escape');

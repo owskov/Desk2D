@@ -44,6 +44,8 @@
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Wymiary szkicu działają na liniach, poliliniach, okręgach i łukach. Kliknij jeden z nich.",
   "param::SKETCHDIM: The dimension is now driven (in parentheses). It shows the value but no longer changes the geometry.": "SKETCHDIM: Wymiar jest teraz sterowany (w nawiasach). Pokazuje wartość, ale nie zmienia już geometrii.",
   "param::SKETCHDIM: The dimension was not added. Click another object, or press Esc to finish.": "SKETCHDIM: Wymiaru nie dodano. Kliknij inny obiekt lub naciśnij Esc, aby zakończyć.",
+  "param::SKETCHDIM: In that direction this edge measures 0, so the dimension stays ({orient}).": "SKETCHDIM: W tym kierunku ta krawędź ma długość 0, więc wymiar pozostaje ({orient}).",
+  "param::SKETCHDIM: Parallel lines have no angle, so this is a length dimension on the first line. Esc goes back.": "SKETCHDIM: Linie równoległe nie tworzą kąta, więc zostanie zwymiarowana długość pierwszej linii. Esc cofa.",
   "param::SKETCHDIM: There is no line, circle or arc here. Click directly on a line, a polyline edge, a circle or an arc.": "SKETCHDIM: Tu nie ma linii, okręgu ani łuku. Kliknij bezpośrednio linię, krawędź polilinii, okrąg lub łuk.",
   "param::SKETCHDIM: Type the angle in degrees in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Wpisz kąt w stopniach w polu i naciśnij Enter <{val}>. Enter go zachowuje, Esc wraca:",
   "param::SKETCHDIM: Type the diameter in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Wpisz średnicę w polu i naciśnij Enter <{val}>. Enter ją zachowuje, Esc wraca:",

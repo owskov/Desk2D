@@ -130,11 +130,24 @@ function pickState(only?: string[], orient: SketchDimOrientation = 'aligned'): A
   };
 }
 
-function placeState(edge: SketchEdge, requested: SketchDimOrientation, only?: string[]): ActiveCommandState {
-  // A horizontal or vertical dimension that would measure 0 on this edge (e.g. Vertical on a flat edge) falls back
-  // to Aligned, so the box never proposes a length the tool then refuses.
+/** False when a horizontal or vertical dimension would measure 0 on this edge (e.g. Vertical on a flat edge). */
+function orientFits(edge: SketchEdge, orient: SketchDimOrientation): boolean {
   const length = Math.hypot(edge.q.x - edge.p.x, edge.q.y - edge.p.y);
-  const orient = requested !== 'aligned' && measureSketchEdge(edge, requested) <= length * 1e-6 ? 'aligned' : requested;
+  return orient === 'aligned' || measureSketchEdge(edge, orient) > length * 1e-6;
+}
+
+/** PLACE for an edge, with the log that explains a direction falling back to Aligned (never a silent no-op). */
+function placeEdge(edge: SketchEdge, requested: SketchDimOrientation, only?: string[]): CommandActionResult {
+  const nextState = placeState(edge, requested, only);
+  return orientFits(edge, requested)
+    ? { nextState }
+    : { nextState, logs: [paramMsg('sdOrientZero', { orient: orientName(nextState.sketchDim?.orient ?? 'aligned') })] };
+}
+
+function placeState(edge: SketchEdge, requested: SketchDimOrientation, only?: string[]): ActiveCommandState {
+  // A direction that would measure 0 on this edge falls back to Aligned, so the box never proposes a length the
+  // tool then refuses (placeEdge logs why).
+  const orient = orientFits(edge, requested) ? requested : 'aligned';
   return {
     name: SKETCHDIM,
     step: 1,
@@ -258,11 +271,16 @@ function pickFailure(reason: string): string {
 
 const sameEdge = (a: SketchEdge, b: SketchEdge) => a.entityId === b.entityId && a.i === b.i && a.j === b.j;
 
-/** A second straight edge under the cursor that makes an angle with `first` (PLACE step of an edge), or null. */
-function secondEdgeAt(doc: CadDocument, first: SketchEdge, pt: Point2D, pickTol: number, only?: string[]): SketchEdge | null {
+/**
+ * The other straight edge under the cursor in the PLACE step of an edge: `edge` when it makes an angle with `first`,
+ * `parallel` when it is parallel (no angle, the click places the length), or null when there is none.
+ */
+function secondEdgeAt(
+  doc: CadDocument, first: SketchEdge, pt: Point2D, pickTol: number, only?: string[],
+): { edge: SketchEdge } | { parallel: true } | null {
   const picked = pickSketchEdge(doc, pt, pickTol, only?.length ? new Set(only) : undefined);
   if (!picked.edge || sameEdge(picked.edge, first)) return null;
-  return sketchEdgesMakeAngle(first, picked.edge) ? picked.edge : null;
+  return sketchEdgesMakeAngle(first, picked.edge) ? { edge: picked.edge } : { parallel: true };
 }
 
 export function tryHandleSketchDimPoint(
@@ -278,12 +296,14 @@ export function tryHandleSketchDimPoint(
     const picked = pickSketchTarget(doc, pt, pickTol, only);
     if (picked.round) return { nextState: roundPlaceState(picked.round, defaultRadial(picked.round), payload.only) };
     if (!picked.edge) return { nextState: state, logs: [pickFailure(picked.reason)] };
-    return { nextState: placeState(picked.edge, payload.orient, payload.only) };
+    return placeEdge(picked.edge, payload.orient, payload.only);
   }
   if (state.step === 1) {
+    let parallelNote = false;
     if (payload.edge && !payload.edge2) {
       const second = secondEdgeAt(doc, payload.edge, pt, pickTol, payload.only);
-      if (second) return { nextState: anglePlaceState(payload.edge, second, payload.only) };
+      if (second && 'edge' in second) return { nextState: anglePlaceState(payload.edge, second.edge, payload.only) };
+      parallelNote = !!second;
     }
     if (payload.edge && payload.edge2) {
       const signs = sketchAngleSigns(payload.edge, payload.edge2, pt);
@@ -293,7 +313,8 @@ export function tryHandleSketchDimPoint(
     }
     if (payload.edge || payload.round) {
       const next = valueState(doc, payload, pt);
-      return next ? { nextState: next } : { nextState: pickState(payload.only), logs: [paramMsg('sdFailed', { msg: paramMsg('sdEdgeGone') })] };
+      if (!next) return { nextState: pickState(payload.only), logs: [paramMsg('sdFailed', { msg: paramMsg('sdEdgeGone') })] };
+      return parallelNote ? { nextState: next, logs: [paramMsg('sdParallelLength')] } : { nextState: next };
     }
   }
   return { nextState: state, logs: [paramMsg('sdValueWait')] };
@@ -375,7 +396,7 @@ export function tryHandleSketchDimInput(
       return { nextState: state, logs: [paramMsg('sdPlaceAngle')] };
     }
     const orient = ORIENT_KEYWORDS[kw];
-    if (orient && payload.edge) return { nextState: placeState(payload.edge, orient, payload.only) };
+    if (orient && payload.edge) return placeEdge(payload.edge, orient, payload.only);
     if (kw === '' || kw === 'BACK') return { nextState: pickState(payload.only, payload.orient) };
     return { nextState: state, logs: [paramMsg('sdPlace', { orient: orientName(payload.orient) })] };
   }
@@ -427,8 +448,8 @@ export function tryComputeSketchDimPreview(
   const second = state.step === 1 && cursor && payload?.edge && !payload.edge2
     ? secondEdgeAt(doc, payload.edge, cursor, pickTol, payload.only)
     : null;
-  if (second) {
-    preview.rubberBands.push({ p1: second.p, p2: second.q, color: SECOND_EDGE_COLOR });
+  if (second && 'edge' in second) {
+    preview.rubberBands.push({ p1: second.edge.p, p2: second.edge.q, color: SECOND_EDGE_COLOR });
   } else {
     const ghost = ghostDimension(state, doc, cursor);
     if (ghost) preview.entities.push(ghost);

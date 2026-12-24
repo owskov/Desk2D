@@ -692,6 +692,8 @@
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Eskiz ölçüleri çizgilerde, çoklu çizgilerde, dairelerde ve yaylarda çalışır. Bunlardan birine tıklayın.",
   "param::SKETCHDIM: The dimension is now driven (in parentheses). It shows the value but no longer changes the geometry.": "SKETCHDIM: Ölçü artık sürülen ölçü (parantez içinde). Değeri gösterir ama geometriyi artık değiştirmez.",
   "param::SKETCHDIM: The dimension was not added. Click another object, or press Esc to finish.": "SKETCHDIM: Ölçü eklenmedi. Başka bir nesneye tıklayın veya bitirmek için Esc tuşuna basın.",
+  "param::SKETCHDIM: In that direction this edge measures 0, so the dimension stays ({orient}).": "SKETCHDIM: Bu yönde kenar 0 ölçüyor, bu yüzden ölçü ({orient}) kalıyor.",
+  "param::SKETCHDIM: Parallel lines have no angle, so this is a length dimension on the first line. Esc goes back.": "SKETCHDIM: Paralel çizgilerin açısı yoktur; bu yüzden ilk çizginin uzunluğu ölçülendirilir. Esc geri gider.",
   "param::SKETCHDIM: There is no line, circle or arc here. Click directly on a line, a polyline edge, a circle or an arc.": "SKETCHDIM: Burada çizgi, daire veya yay yok. Doğrudan bir çizgiye, çoklu çizgi kenarına, daireye veya yaya tıklayın.",
   "param::SKETCHDIM: Type the angle in degrees in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Açıyı derece olarak kutuya yazıp Enter tuşuna basın <{val}>. Enter korur, Esc geri döner:",
   "param::SKETCHDIM: Type the diameter in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Çapı kutuya yazıp Enter tuşuna basın <{val}>. Enter korur, Esc geri döner:",

@@ -315,7 +315,30 @@ describe('SKETCHDIM command, phase 2', () => {
     // Parallel lines are not an angle: the click places the length dimension instead.
     const par = docWith(L('a', [0, 0], [50, 0]), L('p', [0, 5], [50, 5]));
     const parPlace = handleCommandPoint(startCommand('SKETCHDIM', par, new Set()).nextState!, { x: 25, y: 0 }, par, 0.5).nextState!;
-    expect(handleCommandPoint(parPlace, { x: 25, y: 5 }, par, 0.5).nextState).toMatchObject({ step: 2, mode: 'VALUE' });
+    const parValue = handleCommandPoint(parPlace, { x: 25, y: 5 }, par, 0.5);
+    expect(parValue.nextState).toMatchObject({ step: 2, mode: 'VALUE' });
+    // …and says so instead of silently turning into a length (User Test R2 suggestion 3).
+    expect(parValue.logs?.join(' ')).toMatch(/Parallel lines have no angle/);
+    expect(handleCommandPoint(parPlace, { x: 25, y: 12 }, par, 0.5).logs ?? []).toEqual([]);
+  });
+
+  it('Vertical on a flat edge explains why the dimension stays Aligned (User Test R2 bug 2)', () => {
+    const doc = docWith(L('h', [0, 0], [50, 0]), L('s', [60, 0], [90, 30]));
+    const pick = startCommand('SKETCHDIM', doc, new Set()).nextState!;
+    const place = handleCommandPoint(pick, { x: 25, y: 0 }, doc, 0.5).nextState!;
+    const vertical = handleCommandInput(place, 'VERTICAL', doc, null, 2);
+    expect(vertical.nextState).toMatchObject({ step: 1, mode: 'PLACE', sketchDim: { orient: 'aligned' } });
+    expect(vertical.logs?.join(' ')).toMatch(/measures 0, so the dimension stays \(aligned\)/);
+    // Horizontal fits a flat edge: no message, and the direction is taken.
+    const horizontal = handleCommandInput(place, 'HORIZONTAL', doc, null, 2);
+    expect(horizontal.nextState?.sketchDim?.orient).toBe('horizontal');
+    expect(horizontal.logs ?? []).toEqual([]);
+    // A direction chosen before the pick is explained the same way.
+    const preset = handleCommandInput(pick, 'V', doc, null, 2).nextState!;
+    const presetPlace = handleCommandPoint(preset, { x: 25, y: 0 }, doc, 0.5);
+    expect(presetPlace.nextState?.sketchDim?.orient).toBe('aligned');
+    expect(presetPlace.logs?.join(' ')).toMatch(/measures 0/);
+    expect(handleCommandPoint(preset, { x: 75, y: 15 }, doc, 0.5).nextState?.sketchDim?.orient).toBe('vertical');
   });
 
   it('Esc in the value box goes back to picking, and Esc again ends the tool', () => {

@@ -44,6 +44,8 @@
   "param::SKETCHDIM: Sketch dimensions work on lines, polylines, circles and arcs. Click one of those.": "SKETCHDIM: Skitsemål virker på linjer, polylinjer, cirkler og buer. Klik på en af dem.",
   "param::SKETCHDIM: The dimension is now driven (in parentheses). It shows the value but no longer changes the geometry.": "SKETCHDIM: Målet er nu drevet (i parentes). Det viser værdien, men ændrer ikke længere geometrien.",
   "param::SKETCHDIM: The dimension was not added. Click another object, or press Esc to finish.": "SKETCHDIM: Målet blev ikke sat på. Klik på et andet objekt, eller tryk Esc for at afslutte.",
+  "param::SKETCHDIM: In that direction this edge measures 0, so the dimension stays ({orient}).": "SKETCHDIM: I den retning måler kanten 0, så målet forbliver ({orient}).",
+  "param::SKETCHDIM: Parallel lines have no angle, so this is a length dimension on the first line. Esc goes back.": "SKETCHDIM: Parallelle linjer har ingen vinkel, så det bliver et længdemål på den første linje. Esc går tilbage.",
   "param::SKETCHDIM: There is no line, circle or arc here. Click directly on a line, a polyline edge, a circle or an arc.": "SKETCHDIM: Der er ingen linje, cirkel eller bue her. Klik direkte på en linje, en polylinjekant, en cirkel eller en bue.",
   "param::SKETCHDIM: Type the angle in degrees in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Skriv vinklen i grader i feltet, og tryk Enter <{val}>. Enter beholder den, Esc går tilbage:",
   "param::SKETCHDIM: Type the diameter in the box and press Enter <{val}>. Enter keeps it, Esc goes back:": "SKETCHDIM: Skriv diameteren i feltet, og tryk Enter <{val}>. Enter beholder den, Esc går tilbage:",
