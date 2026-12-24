@@ -107,6 +107,10 @@ interface NestDialogDraft {
   sheetSource: SheetSource;
   remnantId: string | null;
   scope: SourceScope;
+  /** The stock sheet (preset and size), so a round trip to the drawing keeps it. */
+  presetId?: string;
+  sheetWStr?: string;
+  sheetHStr?: string;
   spacingStr: string;
   marginStr: string;
   kerfStr: string;
@@ -316,6 +320,8 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const [importNotices, setImportNotices] = useState<ImportNotice[]>([]);
   const [removedUndo, setRemovedUndo] = useState<RemovedSourceUndo | null>(null);
   const [confirmClosePending, setConfirmClosePending] = useState(false);
+  /** Remove duplicates changed the drawing in this session: closing keeps that change (Ctrl+Z undoes it). */
+  const [drawingCleaned, setDrawingCleaned] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
 
   const activeImportBatchesRef = useRef(0);
@@ -483,10 +489,10 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
   const initialPreset = useMemo(() => pickBestPresetForParts(composite.parts), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sheet & spacing settings
-  const sheetTouchedRef = useRef(false);
-  const [presetId, setPresetId] = useState<string>(initialPreset.id);
-  const [sheetWStr, setSheetWStr] = useState<string>(String(initialPreset.width));
-  const [sheetHStr, setSheetHStr] = useState<string>(String(initialPreset.height));
+  const sheetTouchedRef = useRef(restored?.sheetWStr !== undefined);
+  const [presetId, setPresetId] = useState<string>(restored?.presetId ?? initialPreset.id);
+  const [sheetWStr, setSheetWStr] = useState<string>(restored?.sheetWStr ?? String(initialPreset.width));
+  const [sheetHStr, setSheetHStr] = useState<string>(restored?.sheetHStr ?? String(initialPreset.height));
   const [spacingStr, setSpacingStr] = useState<string>(restored?.spacingStr ?? String(camDefaults.partSpacing));
   const [marginStr, setMarginStr] = useState<string>(restored?.marginStr ?? String(camDefaults.partSpacing));
   const [kerfStr, setKerfStr] = useState<string>(restored?.kerfStr ?? '0');
@@ -1876,6 +1882,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       sheetSource: sheet,
       remnantId,
       scope,
+      presetId,
+      sheetWStr,
+      sheetHStr,
       spacingStr,
       marginStr,
       kerfStr,
@@ -1922,6 +1931,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     setPrepFailed(tried.length ? { kind: 'duplicates', ids: tried } : null);
     prepDocRef.current = doc;
     setPrepNotice(prepCount(c.total, 'Removed 1 duplicate. Ctrl+Z undoes it.', 'Removed {count} duplicates. Ctrl+Z undoes it.'));
+    setDrawingCleaned(true);
   };
   const bridgeGaps = (tol: number, o: NestOpenOutline) => {
     setBridgeTol((prev) => Math.max(prev ?? 0, tol));
@@ -2095,6 +2105,9 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                 : externalSources.length > 0
                   ? __trFmt('Discard {count} added file(s) and your Qty/Rotation changes?', { count: externalSources.length })
                   : __tr('Discard your Qty/Rotation changes?')}
+              {drawingCleaned && (
+                <> {__tr('The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.', 'nestPrep')}</>
+              )}
             </span>
             <div className="nest-confirm-close-actions">
               {!applyDisabled && <button type="button" className="mini-btn accent" onClick={handleApplyToDrawing}>{lang === 'da' ? 'Overfør til tegning' : __tr("Apply to Drawing")}</button>}

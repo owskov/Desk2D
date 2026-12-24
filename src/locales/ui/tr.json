@@ -8406,5 +8406,6 @@
   "cmd.history::1 circle": "1 daire",
   "cmd.history::{count} circles": "{count} daire",
   "cmd.history::1 other object": "1 diğer nesne",
-  "cmd.history::{count} other objects": "{count} diğer nesne"
+  "cmd.history::{count} other objects": "{count} diğer nesne",
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Silinen yinelenenler çizimden silinmiş olarak kalır; kapattıktan sonra Ctrl+Z onları geri getirir."
 }

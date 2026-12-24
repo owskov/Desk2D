@@ -137,6 +137,11 @@ export default {
 
       await recordStep('Show on Drawing', '2D Nesting › Show on Drawing', 'Window closes, outline selected', async () => {
         await openNesting();
+        // A custom sheet must survive the round trip (User Test R1: it fell back to the preset).
+        for (const [id, v] of [['nest-sheet-w', '500'], ['nest-sheet-h', '400']]) {
+          await page.getByTestId(id).fill(v);
+          await page.getByTestId(id).press('Tab');
+        }
         await page.getByTestId('nest-prep-show').click();
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 10000 });
         const s = await summary();
@@ -144,8 +149,10 @@ export default {
         assert(/does not close/.test(await lastLogs()), 'the command line says why');
         await openNesting();
         assert(await page.getByTestId('nest-prep-open').isVisible(), 'reopened: the outline is still explained');
+        const kept = [await page.getByTestId('nest-sheet-w').inputValue(), await page.getByTestId('nest-sheet-h').inputValue()];
+        assert(kept[0] === '500' && kept[1] === '400', `reopened: the sheet is kept, got ${kept.join(' × ')}`);
         await closeNesting();
-        return '6 objects selected and zoomed; reopening explains it again';
+        return '6 objects selected and zoomed; reopening explains it again and keeps the 500 × 400 sheet';
       });
 
       await recordStep('Frame and gaps', 'File › Open › 2D Nesting › Close gaps up to … mm', 'Frame left out, 3 plates with holes', async () => {

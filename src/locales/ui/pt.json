@@ -8358,5 +8358,6 @@
   "cmd.history::1 circle": "1 círculo",
   "cmd.history::{count} circles": "{count} círculos",
   "cmd.history::1 other object": "1 outro objeto",
-  "cmd.history::{count} other objects": "{count} outros objetos"
+  "cmd.history::{count} other objects": "{count} outros objetos",
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "Os duplicados removidos continuam fora do desenho; Ctrl+Z depois de fechar recupera-os."
 }

@@ -122,6 +122,43 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
         </div>
       )}
 
+      {suspects.map(({ suspect: s, state, label }) => {
+        const w = fmt(s.width, dimPrec);
+        const h = fmt(s.height, dimPrec);
+        const looks = s.kind === 'frame'
+          ? state === 'left-out'
+            ? __trFmt('Left out: {label} ({w} × {h} {units}) looks like a drawing frame.', { label, w, h, units: u }, 'nestPrep')
+            : __trFmt('{label} ({w} × {h} {units}) may be a drawing frame.', { label, w, h, units: u }, 'nestPrep')
+          : state === 'left-out'
+            ? __trFmt('Left out: {label} ({w} × {h} {units}) looks like a title block.', { label, w, h, units: u }, 'nestPrep')
+            : __trFmt('{label} ({w} × {h} {units}) may be a title block.', { label, w, h, units: u }, 'nestPrep');
+        const why = [
+          s.name ? __trFmt('Name: {name}.', { name: s.name }, 'nestPrep') : '',
+          s.enclosedParts > 0 ? n(s.enclosedParts, '1 part lies inside it.', '{count} parts lie inside it.') : '',
+          s.texts > 0 ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
+        ].filter(Boolean).join(' ');
+        return (
+          <div
+            key={s.key}
+            className={`nest-prep-item ${state === 'left-out' ? '' : 'warn'}`}
+            data-testid="nest-prep-suspect"
+            data-state={state}
+            data-kind={s.kind}
+            role="status"
+          >
+            <span>{looks} {why}</span>
+            <button
+              type="button"
+              className="mini-btn"
+              data-testid="nest-prep-suspect-toggle"
+              onClick={() => onSuspect(s, state === 'left-out' ? 'included' : 'left-out')}
+            >
+              {state === 'left-out' ? __tr('Nest it as a part', 'nestPrep') : __tr('Leave it out', 'nestPrep')}
+            </button>
+          </div>
+        );
+      })}
+
       {shown.map((o) => {
         const w = fmt(o.bbox.maxX - o.bbox.minX, dimPrec);
         const h = fmt(o.bbox.maxY - o.bbox.minY, dimPrec);
@@ -207,43 +244,6 @@ export const NestPrepPanel: React.FC<NestPrepPanelProps> = ({
           </button>
         </div>
       )}
-
-      {suspects.map(({ suspect: s, state, label }) => {
-        const w = fmt(s.width, dimPrec);
-        const h = fmt(s.height, dimPrec);
-        const looks = s.kind === 'frame'
-          ? state === 'left-out'
-            ? __trFmt('Left out: {label} ({w} × {h} {units}) looks like a drawing frame.', { label, w, h, units: u }, 'nestPrep')
-            : __trFmt('{label} ({w} × {h} {units}) may be a drawing frame.', { label, w, h, units: u }, 'nestPrep')
-          : state === 'left-out'
-            ? __trFmt('Left out: {label} ({w} × {h} {units}) looks like a title block.', { label, w, h, units: u }, 'nestPrep')
-            : __trFmt('{label} ({w} × {h} {units}) may be a title block.', { label, w, h, units: u }, 'nestPrep');
-        const why = [
-          s.name ? __trFmt('Name: {name}.', { name: s.name }, 'nestPrep') : '',
-          s.enclosedParts > 0 ? n(s.enclosedParts, '1 part lies inside it.', '{count} parts lie inside it.') : '',
-          s.texts > 0 ? n(s.texts, '1 text inside.', '{count} texts inside.') : '',
-        ].filter(Boolean).join(' ');
-        return (
-          <div
-            key={s.key}
-            className={`nest-prep-item ${state === 'left-out' ? '' : 'warn'}`}
-            data-testid="nest-prep-suspect"
-            data-state={state}
-            data-kind={s.kind}
-            role="status"
-          >
-            <span>{looks} {why}</span>
-            <button
-              type="button"
-              className="mini-btn"
-              data-testid="nest-prep-suspect-toggle"
-              onClick={() => onSuspect(s, state === 'left-out' ? 'included' : 'left-out')}
-            >
-              {state === 'left-out' ? __tr('Nest it as a part', 'nestPrep') : __tr('Leave it out', 'nestPrep')}
-            </button>
-          </div>
-        );
-      })}
 
       {notice && (
         <div className="nest-prep-item ok" data-testid="nest-prep-notice" role="status">

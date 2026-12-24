@@ -8398,5 +8398,6 @@
   "cmd.history::1 circle": "1 cirkel",
   "cmd.history::{count} circles": "{count} cirkler",
   "cmd.history::1 other object": "1 andet objekt",
-  "cmd.history::{count} other objects": "{count} andre objekter"
+  "cmd.history::{count} other objects": "{count} andre objekter",
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "De fjernede dubletter forbliver fjernet fra tegningen; Ctrl+Z efter lukning henter dem tilbage."
 }

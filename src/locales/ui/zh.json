@@ -8407,5 +8407,6 @@
   "cmd.history::1 circle": "1 个圆",
   "cmd.history::{count} circles": "{count} 个圆",
   "cmd.history::1 other object": "1 个其他对象",
-  "cmd.history::{count} other objects": "{count} 个其他对象"
+  "cmd.history::{count} other objects": "{count} 个其他对象",
+  "nestPrep::The removed duplicates stay removed from the drawing; Ctrl+Z after closing brings them back.": "已删除的重复对象仍从图纸中移除；关闭后按 Ctrl+Z 可恢复。"
 }
