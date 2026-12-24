@@ -438,6 +438,39 @@
         "Sett inn › Tilknytt XREF (XATTACH) lar deg klikke der filen skal plasseres eller trykke Enter for 0,0. Beskjær Xref (XCLIP) og Bind XREF (XBIND) ber deg velge en referanse når ingenting er valgt. I Bind XREF velger du Sett inn for å slå lagene sammen med dine, eller Bind for å holde lagene atskilt. Navngi blokker (RENAMEANONBLOCKS) lar deg navngi *U…-blokker fra andre CAD-programmer."
       ]
     },
+    "find-blocks": {
+      "title": "Finn blokker: gjør gjentatt geometri om til blokker",
+      "summary": "Velg én kopi av geometri som gjentas, for eksempel en oppløst blokk i en importert DXF eller DWG. Desk2D finner hver nøyaktige kopi og gjør alle om til innsettinger av én ny blokk.",
+      "keywords": [
+        "finn blokker",
+        "findblocks",
+        "gjentatt",
+        "identisk",
+        "kopier",
+        "duplikat",
+        "oppløst",
+        "oppløs",
+        "konverter",
+        "blokk",
+        "blokker",
+        "sett inn",
+        "dxf",
+        "dwg",
+        "import",
+        "søk"
+      ],
+      "steps": [
+        "Sett inn › Finn blokker (FINDBLOCKS): velg først én kopi av den gjentatte geometrien, eller start Finn blokker, klikk på objektene i én kopi eller dra et vindu rundt den, og trykk Enter.",
+        "Desk2D finner hver nøyaktige kopi, også flyttede og roterte, og uthever dem. Kommandolinjen viser hvor mange kopier som ble funnet.",
+        "Trykk Enter eller klikk på Opprett blokk for å bruke det foreslåtte navnet, eller skriv et navn og trykk Enter. Utvalget og hver kopi blir innsettinger av den nye blokken, og innsettingene forblir valgt. Angre (Ctrl+Z) gjenoppretter den løse geometrien i ett trinn. Esc før det endrer ingenting.",
+        "Toleranse (T) angir i tegningsenheter hvor mye punkter kan avvike. Standard er en milliondel av størrelsen på utvalget, minst 0,00001. Hvis ingen kopier blir funnet, foreslår Finn blokker en ti ganger større toleranse."
+      ],
+      "tips": [
+        "Kopier må stemme nøyaktig: de samme linjene, polylinjene, buene, sirklene, ellipsene og punktene med samme størrelse, lag, farge og linjetype. Speilvendte eller skalerte kopier blir ikke konvertert. Tekst, skraveringer, målsettinger og blokker kan ennå ikke sammenlignes.",
+        "Skjulte objekter, objekter på låste lag og objekter som brukes av betingelser, assosiative målsettinger, skraveringer eller matriser, blir ikke endret.",
+        "Ligner på Smart Blocks: Search and Convert i AutoCAD, men uten AI: Desk2D sammenligner selve geometrien."
+      ]
+    },
     "symbol-library-domain-tools": {
       "title": "Symbolbibliotek, veggåpninger, rommerker og elektriske ledninger",
       "summary": "Stemple dører, vinduer, møbler og elektrosymboler raskt fra det forankrede Symbolbiblioteket, skjær veggåpninger, merk rom og tegn nummererte ledninger med ledningsliste.",
@@ -1011,6 +1044,42 @@
         "Skjæregeometri som beholdes blir aldri flyttet eller skalert; løse segmenter slås bare sammen når endepunktene ligger nærmere enn sammenslåingstoleransen (standard 0,001 mm).",
         "Hvis en fil ender med «Ingen skjæregeometri igjen», legger du dellaget til i Behold lag eller slår av den aktuelle regelen for den filen.",
         "Én tegning med mange deler? Del den først med Del opp deler (SPLITPARTS) og lagre delene som DXF-filer, og slipp deretter filene inn i Laseropprydding."
+      ]
+    },
+    "finger-joint-box": {
+      "title": "Eske med fingerskjøter for laser og CNC (FINGERBOX)",
+      "summary": "Lag de 5 eller 6 platene til en eske med fingerskjøter ut fra innvendig eller utvendig mål, materialtykkelse, snittbredde (kerf) og fingerbredde. Platene er lukkede, kompenserte konturer, lagt ut uten overlapp og klare for NEST og DXF-eksport.",
+      "keywords": [
+        "eske",
+        "box maker",
+        "eskegenerator",
+        "laserbox",
+        "kasse",
+        "fingerskjøt",
+        "finger",
+        "fingerbox",
+        "boxgen",
+        "laser",
+        "cnc",
+        "kerf",
+        "snittbredde",
+        "kryssfiner",
+        "mdf",
+        "lokk"
+      ],
+      "steps": [
+        "Åpne Utdata -> Eskegenerator (eller skriv FINGERBOX / BOXGEN).",
+        "Velg om målet er innvendig mål (plassen i esken) eller utvendig mål, og skriv inn bredde (X), dybde (Y) og høyde (Z).",
+        "Skriv inn materialtykkelse, snittbredde (bredden laserstrålen eller fresen fjerner, f.eks. 0,15 mm for en CO2-laser i 3 mm kryssfiner) og fingerbredde. Hver kant får et odde antall like store fingre nær den bredden; oversikten viser de faktiske breddene.",
+        "Huk av Med lokk for en lukket eske med 6 plater, eller fjern haken for en åpen eske med 5 plater. Forhåndsvisningen oppdateres mens du skriver; en verdi som ikke fungerer, blir rød med en melding om hva som må endres.",
+        "Klikk Plasser på tegneflaten →, flytt musen og klikk for å plassere platene (OSNAP virker, eller skriv x,y). Trykk R (eller Roter 90°) for å rotere neste kopi 90°. Plasseringen fortsetter: klikk igjen for en eske til, og avslutt med Enter, Esc eller Ferdig. Esc før første klikk fører deg tilbake til dialogen med verdiene dine. Hver kopi er ett Angre-trinn (Ctrl+Z).",
+        "Platene fra den siste kopien forblir markert: åpne NEST for å neste dem på platen din, eller eksporter DXF/SVG til laseren."
+      ],
+      "tips": [
+        "Konturene inkluderer allerede snittbredden: fingre tegnes én snittbredde bredere og spor én snittbredde smalere, så begge blir nøyaktig fingerbredden etter skjæring. Sett kerf-forskyvningen i laserprogrammet til 0.",
+        "Mål snittbredden med et prøvekutt: skjær et kvadrat på 20 mm, mål det og bruk 20 minus det målte. En skjøt som er for løs, trenger større snittbredde; en som er for stram, mindre.",
+        "For en CNC-fres legger du til hjørneavlastninger med Hjørneavlastninger (DOGBONE), slik at de firkantede sporhjørnene passer.",
+        "Platene er lukkede polylinjer på det gjeldende laget."
       ]
     },
     "cnc-cam-workflow": {
@@ -2139,9 +2208,9 @@
     },
     "engrave": {
       "categoryLabel": "Filer, layouter og PDF-plott",
-      "title": "Batch-graver DXF-deler: trim navn, batchtekst og fullskjerm",
-      "summary": "Trim lange verkstedfilnavn til rene delkoder, legg til felles batchtekst, klikk for å plassere gravering inni eller utenfor deler og gå gjennom i fullskjermszoom med ENGRAVETEXT.",
-      "langNote": "Lyd + undertekster på 9 språk",
+      "title": "Batchgraver delenummer fra filnavnet på DXF-deler",
+      "summary": "Fjern jobb- og årsprefikser fra DXF-filnavn med trimmeregler, sjekk den automatisk tilpassede enkeltstrekteksten med før/etter-glideren i fullskjerm, juster høyden per del, og eksporter alle DXF-filer med et ENGRAVE-lag med ENGRAVETEXT.",
+      "langNote": "Lyd på 4 språk + undertekster på 19",
       "keywords": [
         "graver",
         "gravering",
@@ -2264,8 +2333,8 @@
     "ailaser": {
       "categoryLabel": "Filer, layouter og PDF-plott",
       "title": "Klargjør Illustrator-filer (.ai) for laserskjæring med 1 klikk",
-      "summary": "Importer Adobe Illustrator-filer (.ai) med AIIMPORT og klargjør laserklar CUT-, SCORE- og ENGRAVE-utdata i AILASER med åpningsreparasjon, sjablongbroer, buetilpasning og 5 000 % zoomforhåndsvisning.",
-      "langNote": "Lyd + undertekster på 9 språk",
+      "summary": "Importer Adobe Illustrator-filer (.ai) med AIIMPORT og klargjør laserklar CUT-, SCORE- og ENGRAVE-utdata i AILASER: lukk mikrogap, rett overlapp, legg til 2 mm stensilbroer og sammenlign før/etter i fullskjerm.",
+      "langNote": "Lyd på 4 språk + undertekster på 19",
       "keywords": [
         "ai",
         "illustrator",
@@ -2354,7 +2423,7 @@
       "categoryLabel": "Filer, layouter og PDF-plott",
       "title": "Rydd opp i DXF-filer for laserskjæring (batch)",
       "summary": "Fjern tittelblokker, målsettinger, knekklinjer og lag som ikke skal skjæres på tvers av en hel bunke DXF/DWG-tegninger med før/etter-gjennomgang ved hjelp av LASERCLEAN.",
-      "langNote": "Lyd + undertekster på 9 språk",
+      "langNote": "Lyd på 4 språk + undertekster på 19",
       "keywords": [
         "laser",
         "laseropprydding",

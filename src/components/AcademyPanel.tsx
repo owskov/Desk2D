@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { openExternalHelpUrl, trBi, type AppLanguage, type HelpVideoTutorial } from '@core/index';
-import { openHelpVideoWindow, trFmt, type AcademyView, type HelpVideoOpenResult } from '@core/index';
+import { openExternalHelpUrl, trBi, trFmt, type AppLanguage, type HelpVideoTutorial } from '@core/index';
+import { openHelpVideoWindow, type AcademyView, type HelpVideoOpenResult } from '@core/index';
 import { AcademyResizeHandle, AcademyViewPicker, AcademyWidthButtons, keepFocus } from './AcademyControls';
 
 type PosterMap = Readonly<Record<string, { readonly src: string; readonly ratio: number }>>;
@@ -134,7 +134,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
           aria-expanded={false}
           title={
             cmd
-              ? L(`Show the Academy panel for ${cmd}`, `Vis Academy-panelet for ${cmd}`)
+              ? trFmt('Show the Academy panel for {v0}', { v0: cmd }, uiLang)
               : L('Show the Academy panel', 'Vis Academy-panelet')
           }
           onClick={onToggleCollapsed}
@@ -199,10 +199,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
         {!film ? (
           <p className="academy-empty" data-testid="academy-empty" role="status">
             {cmd
-              ? L(
-                  `No short guide video for ${cmd} yet. F1 Help → Videos lists all guides.`,
-                  `Der er endnu ingen kort film om ${cmd}. F1-hjælpen → Videoer viser alle film.`,
-                )
+              ? trFmt('No short guide video for {v0} yet. F1 Help → Videos lists all guides.', { v0: cmd }, uiLang)
               : L(
                   'Start a command, for example LINE, to see its short guide video here.',
                   'Start en kommando, fx LINE, for at se dens korte film her.',
@@ -215,10 +212,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
               className="academy-poster"
               data-testid="academy-play"
               style={{ aspectRatio: poster ? `${1 / poster.ratio}` : '16 / 9' }}
-              aria-label={L(
-                `Play “${film.title}” (${film.duration}) on YouTube. Opens in your browser.`,
-                `Afspil “${film.title}” (${film.duration}) på YouTube. Åbner i din browser.`,
-              )}
+              aria-label={trFmt('Play “{v0}” ({v1}) on YouTube. Opens in your browser.', { v0: film.title, v1: film.duration }, uiLang)}
               // User Test F-061 R1-3: a mouse click on Play must not move the keyboard away from the running command.
               onMouseDown={keepFocus}
               onClick={() => void play(film.url)}
@@ -246,10 +240,7 @@ export const AcademyPanel: React.FC<AcademyPanelProps> = ({
               {playStatus === 'opened' && !tabFallback
                 ? L('Opened in your browser.', 'Åbnet i din browser.')
                 : playStatus === 'failed'
-                  ? L(
-                      `Could not open the browser. The video is at ${film.url.replace(/^https:\/\//, '')}`,
-                      `Browseren kunne ikke åbnes. Filmen ligger på ${film.url.replace(/^https:\/\//, '')}`,
-                    )
+                  ? trFmt('Could not open the browser. The video is at {v0}', { v0: film.url.replace(/^https:\/\//, '') }, uiLang)
                   : ''}
             </p>
 

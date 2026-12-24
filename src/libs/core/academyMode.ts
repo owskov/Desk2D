@@ -13,7 +13,6 @@
 import type { AppLanguage } from './i18n';
 import { getVisibleHelpVideos, type HelpVideoTutorial } from './helpContent';
 import { isFeatureEnabled } from './featureRegistry';
-import { HELP_COMMAND_VIDEO_SPECS } from './helpVideoCatalog';
 import type { PreferenceStorageLike } from './appPreferences';
 
 export const ACADEMY_MODE_STORAGE_KEY = 'desk2d_academy_mode_v1';
@@ -21,9 +20,6 @@ export const ACADEMY_PANEL_COLLAPSED_STORAGE_KEY = 'desk2d_academy_panel_collaps
 
 /** The command that turns Academy Mode on and off (Ribbon → View → Academy). */
 export const ACADEMY_COMMAND = 'ACADEMY';
-
-/** The one-command guides ("How to Use LINE (L)"): the only films Academy Mode shows. */
-const COMMAND_GUIDE_SLUGS: ReadonlySet<string> = new Set(HELP_COMMAND_VIDEO_SPECS.map((spec) => spec.slug));
 
 /**
  * Commands that never change the film: Academy itself, Help, history, settings and screen toggles.
@@ -105,19 +101,14 @@ export function isAcademyModeActive(showPreviewFeatures: boolean, academyMode: b
   return academyMode && isFeatureEnabled('academy_mode', showPreviewFeatures);
 }
 
-function durationSeconds(duration: string): number {
-  const parts = duration.split(':').map((p) => Number(p));
-  if (parts.some((p) => !Number.isFinite(p))) return Number.POSITIVE_INFINITY;
-  return parts.reduce((total, p) => total * 60 + p, 0);
-}
-
 /**
  * The short guide for a command (LINE → "How to Use LINE (L)"), or `null` when the catalog has no guide for it.
  *
- * Only the one-command guides count: a task film that merely uses the command (a bolt-circle flange for CIRCLE,
- * an inch-to-mm conversion for DIST) would teach something else, so the panel shows its neutral empty state
- * instead. Films for hidden Preview tools stay hidden in the same way as in F1 Help, and titles follow the app
- * language like F1 Help. When two guides share a command, the shorter one wins.
+ * A film is picked only by its explicit `academyCommand` field, never by the order of `relatedCommands`: a film
+ * that merely uses the command (a working drawing for SMARTDIM, a bolt-circle flange for CIRCLE) would teach
+ * something else, so the panel shows its neutral empty state instead. helpVideoLinks.test.ts keeps one film per
+ * command and checks each one against YouTube. Films for hidden Preview tools stay hidden in the same way as in
+ * F1 Help, and titles follow the app language like F1 Help.
  */
 export function pickAcademyFilm(
   command: string,
@@ -126,17 +117,7 @@ export function pickAcademyFilm(
 ): HelpVideoTutorial | null {
   const cmd = command.trim().toUpperCase();
   if (!cmd || ACADEMY_IGNORED_COMMANDS.has(cmd)) return null;
-  let best: HelpVideoTutorial | null = null;
-  let bestSeconds = Number.POSITIVE_INFINITY;
-  for (const film of getVisibleHelpVideos(showPreviewFeatures, lang)) {
-    if (!COMMAND_GUIDE_SLUGS.has(film.slug) || film.relatedCommands[0]?.toUpperCase() !== cmd) continue;
-    const seconds = durationSeconds(film.duration);
-    if (seconds < bestSeconds) {
-      best = film;
-      bestSeconds = seconds;
-    }
-  }
-  return best;
+  return getVisibleHelpVideos(showPreviewFeatures, lang).find((film) => film.academyCommand === cmd) ?? null;
 }
 
 /** True when starting `command` should leave the panel as it is (Academy, Help, Undo and similar). */

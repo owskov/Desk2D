@@ -738,7 +738,7 @@ export default {
         await page.locator('.cad-ribbon-strip').getByRole('button', { name: 'CNC/CAM-studie', exact: true }).click();
         await page.getByTestId('cam-border-to-defpoints').click();
         await page.waitForFunction(() => /Pladerammen er flyttet til DEFPOINTS/.test(document.querySelector('[data-testid="cam-status"]')?.textContent ?? ''), null, { timeout: 4000 });
-        const cutDepth = page.getByRole('spinbutton', { name: /Skæredybde/ });
+        const cutDepth = page.getByRole('textbox', { name: /Skæredybde/ });
         const originalDepth = await cutDepth.inputValue();
         await cutDepth.fill('0');
         const fieldError = page.locator('#cam-cut-depth-error');

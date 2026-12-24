@@ -39,6 +39,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:56',
     keywords: ['offset', 'o', 'parallel', 'concentric', 'distance', 'forskyd', 'forskydning', 'parallel linje'],
     relatedCommands: ['OFFSET'],
+    academyCommand: 'OFFSET',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -49,6 +50,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '1:00',
     keywords: ['chamfer', 'cha', 'bevel', 'corner', '45', 'affas', 'affasning', 'fas', 'skråfas', 'hjørne'],
     relatedCommands: ['CHAMFER'],
+    academyCommand: 'CHAMFER',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -59,6 +61,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:56',
     keywords: ['mirror', 'mi', 'symmetric', 'flip', 'axis', 'spejl', 'spejling', 'spejlvend', 'symmetrisk'],
     relatedCommands: ['MIRROR'],
+    academyCommand: 'MIRROR',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -69,6 +72,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '1:00',
     keywords: ['array', 'ar', 'rectangular', 'polar', 'path', 'bolt circle', 'grid', 'pattern', 'mønster', 'boltcirkel', 'gitter', 'række'],
     relatedCommands: ['ARRAY'],
+    academyCommand: 'ARRAY',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -79,6 +83,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '1:00',
     keywords: ['extend', 'ex', 'boundary', 'lengthen', 'forlæng', 'forlænge', 'forlængelse', 'grænsekant'],
     relatedCommands: ['EXTEND'],
+    academyCommand: 'EXTEND',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -89,6 +94,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:50',
     keywords: ['osnap', 'object snap', 'snap', 'f3', 'endpoint', 'midpoint', 'center', 'quadrant', 'intersection', 'perpendicular', 'fang', 'fangepunkt', 'objektsnap'],
     relatedCommands: ['OSNAP'],
+    academyCommand: 'OSNAP',
     articleIds: ['osnap-precision'],
   }),
   commandFilm({
@@ -99,6 +105,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:49',
     keywords: ['smartdim', 'smart dimension', 'autodim', 'dimension', 'dimensions', 'chain', 'datum', 'mål', 'målsætning', 'automatiske mål'],
     relatedCommands: ['SMARTDIM'],
+    academyCommand: 'SMARTDIM',
     articleIds: ['dimensions-annotation'],
   }),
   commandFilm({
@@ -119,6 +126,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:52',
     keywords: ['dimlinear', 'dli', 'linear dimension', 'dimension', 'width', 'height', 'mål', 'målsæt', 'lineært mål', 'bredde', 'højde'],
     relatedCommands: ['DIMLINEAR'],
+    academyCommand: 'DIMLINEAR',
     articleIds: ['dimensions-annotation'],
   }),
   commandFilm({
@@ -129,6 +137,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:53',
     keywords: ['copy', 'co', 'cp', 'duplicate', 'multiple', 'kopi', 'kopier', 'kopiér', 'dupliker'],
     relatedCommands: ['COPY'],
+    academyCommand: 'COPY',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -139,6 +148,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:50',
     keywords: ['move', 'm', 'displace', 'relocate', 'ortho', 'concentric', 'flyt', 'flytte', 'flytning', 'centrér'],
     relatedCommands: ['MOVE'],
+    academyCommand: 'MOVE',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -149,6 +159,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '1:01',
     keywords: ['scale', 'sc', 'resize', 'factor', 'reference', 'skalér', 'skaler', 'skalering', 'størrelse', 'faktor'],
     relatedCommands: ['SCALE'],
+    academyCommand: 'SCALE',
     articleIds: ['editing-modifying'],
   }),
   commandFilm({
@@ -159,6 +170,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:49',
     keywords: ['hatch', 'h', 'fill', 'pattern', 'island', 'section', 'skravér', 'skravering', 'udfyld', 'snit'],
     relatedCommands: ['HATCH'],
+    academyCommand: 'HATCH',
     articleIds: ['drawing-geometry'],
   }),
   commandFilm({
@@ -169,6 +181,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:59',
     keywords: ['line', 'l', 'length', 'angle', 'polar', 'ortho', 'f8', 'linje', 'streg', 'vinkel', 'længde', 'tegn'],
     relatedCommands: ['LINE', 'ORTHO'],
+    academyCommand: 'LINE',
     articleIds: ['drawing-geometry', 'coordinates-input'],
   }),
   commandFilm({
@@ -179,6 +192,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '1:00',
     keywords: ['rectang', 'rectangle', 'rec', 'box', 'plate', 'fillet', 'chamfer', 'rektangel', 'firkant', 'plade'],
     relatedCommands: ['RECTANG'],
+    academyCommand: 'RECTANG',
     articleIds: ['drawing-geometry'],
   }),
   commandFilm({
@@ -189,6 +203,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:57',
     keywords: ['qselect', 'qs', 'quick select', 'select', 'filter', 'object type', 'layer', 'hurtigvalg', 'markér', 'vælg', 'filtrér'],
     relatedCommands: ['QSELECT'],
+    academyCommand: 'QSELECT',
     articleIds: ['selection-modes'],
   }),
   commandFilm({
@@ -199,6 +214,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:54',
     keywords: ['ellipse', 'el', 'oval', 'axis', 'semi-axis', 'halvakse'],
     relatedCommands: ['ELLIPSE'],
+    academyCommand: 'ELLIPSE',
     articleIds: ['drawing-geometry'],
   }),
   commandFilm({
@@ -209,6 +225,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '1:00',
     keywords: ['text', 'dt', 'dtext', 'label', 'single-line', 'justify', 'tekst', 'påskrift', 'etiket'],
     relatedCommands: ['TEXT'],
+    academyCommand: 'TEXT',
     articleIds: ['dimensions-annotation'],
   }),
   commandFilm({
@@ -219,6 +236,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:50',
     keywords: ['centermark', 'cm', 'center mark', 'crosshair', 'bore', 'hole', 'centerkryds', 'centermærke', 'hul', 'boring'],
     relatedCommands: ['CENTERMARK'],
+    academyCommand: 'CENTERMARK',
     articleIds: ['dimensions-annotation'],
   }),
   commandFilm({
@@ -229,6 +247,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:51',
     keywords: ['revcloud', 'rc', 'revision cloud', 'cloud', 'markup', 'revision', 'revisionssky', 'sky', 'rettelse'],
     relatedCommands: ['REVCLOUD'],
+    academyCommand: 'REVCLOUD',
     articleIds: ['dimensions-annotation'],
   }),
   commandFilm({
@@ -239,6 +258,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:47',
     keywords: ['dwgout', 'dwg', 'export', 'save as', 'binary', 'eksport', 'eksportér', 'gem som'],
     relatedCommands: ['DWGOUT'],
+    academyCommand: 'DWGOUT',
     articleIds: ['new-open-save'],
   }),
   commandFilm({
@@ -249,6 +269,7 @@ export const HELP_COMMAND_VIDEO_SPECS: readonly HelpVideoSpec[] = [
     duration: '0:48',
     keywords: ['dxfout', 'dxf', 'export', 'cnc', 'laser', '1:1', 'eksport', 'eksportér', 'laserskæring'],
     relatedCommands: ['DXFOUT'],
+    academyCommand: 'DXFOUT',
     articleIds: ['new-open-save'],
   }),
 ];

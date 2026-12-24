@@ -38,6 +38,12 @@ import {
 } from '@export/index';
 import { parseDxf } from '@dxf/index';
 import { drawingBaseName } from '@core/paperSheet';
+import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+
+// IMPORTPOINTS: how the points were imported, as the history line says it.
+const POINT_MODE_TEXT: Record<AsciiPointImportMode, string> = {
+  points: 'points', polyline: 'a polyline', 'closed-polyline': 'a closed polyline', 'points-and-labels': 'points with labels',
+};
 import {
   buildStandardPartBlock,
   insertStandardPartInDocument,
@@ -912,7 +918,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   if (!tracePreview || tracePreview.contourCount === 0) return;
                   const applied = onApplyDoc(
                     () => tracePreview.doc,
-                    `IMAGETRACE: Traced ${tracePreview.contourCount} vector polyline(s) onto layer ${traceLayer}.`,
+                    historyLineCount(tracePreview.contourCount, 'IMAGETRACE: Traced 1 vector polyline onto layer {layer}.',
+                      'IMAGETRACE: Traced {count} vector polylines onto layer {layer}.', { layer: traceLayer }),
                     new Set(tracePreview.createdIds),
                   );
                   if (applied) onClose();
@@ -932,7 +939,8 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                 const res = importAsciiPointsToDocument(doc, parsedPts.points, { mode: ptsMode, layer: ptsLayer });
                 const applied = onApplyDoc(
                   () => res.doc,
-                  `IMPORTPOINTS: Imported ${res.pointCount} point(s) as ${ptsMode} on layer ${ptsLayer}.`,
+                  historyLineCount(res.pointCount, 'IMPORTPOINTS: Imported 1 point as {mode} on layer {layer}.',
+                    'IMPORTPOINTS: Imported {count} points as {mode} on layer {layer}.', { mode: historyPart(POINT_MODE_TEXT[ptsMode]), layer: ptsLayer }),
                   new Set(res.createdIds),
                 );
                 if (applied) onClose();
@@ -1082,7 +1090,7 @@ export const V5StudioDialog: React.FC<V5StudioDialogProps> = ({
                   );
                   const applied = onApplyDoc(
                     () => res.doc,
-                    `STDPART: Inserted ${res.blockName} at (${partX}, ${partY}).`,
+                    historyLine('STDPART: Inserted {block} at ({x}, {y}).', { block: res.blockName, x: partX, y: partY }),
                     new Set([res.insertId]),
                   );
                   if (applied) onClose();
