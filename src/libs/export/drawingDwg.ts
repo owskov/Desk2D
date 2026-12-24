@@ -1,5 +1,5 @@
-import { exactPaletteNote, hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote, wireLossNote } from './saveNotice';
-import { inspectDxfExport } from '@dxf/writer';
+import { annotativeLossNote, exactPaletteNote, hasLoweredObjects, loweredNote, paletteNote, standardPaletteNote, wireLossNote } from './saveNotice';
+import { annotativeObjectCount, inspectDxfExport } from '@dxf/writer';
 import { aciToHex, createDefaultLayers, hasMultilineAttributeValue, hexToClosestAci, type CadDocument, type CadEntity, type Layer } from '@core/index';
 import type { TauriInvokeFn } from '@core/appPreferences';
 import { tUi, type AppLanguage } from '@core/i18n';
@@ -51,6 +51,8 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   const lostWires = wireConnectionsLostOnSave(safeDoc, ins => Boolean(ins.clipPolygon && ins.clipPolygon.length >= 3) ||
     !Object.prototype.hasOwnProperty.call(safeDoc.blocks, ins.blockName) || report.blockMetaDropped.includes(ins.blockName));
   if (lostWires) notices.push(wireLossNote(lostWires));
+  const annotative = annotativeObjectCount(safeDoc);
+  if (annotative) notices.push(annotativeLossNote(annotative));
   // Name the actual cause: the layers, and the objects with their own color (counted per color), with their colors before
   // and after, whose color has no exact DWG palette match. The user's own empty layers are named too. Empty standard layers that keep their default
   // color are only logged: the user never chose those colors and nothing in the drawing changes appearance.

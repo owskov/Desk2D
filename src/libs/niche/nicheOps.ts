@@ -2794,6 +2794,7 @@ export function rerouteConnectedWires(
   let reroutedCount = 0;
   let prunedCount = 0;
   let removedWithComponentCount = 0; // wires that still existed but lost a component (not erased wires)
+  let renamedCount = 0;
 
   for (const net of nets) {
     const wireExists = entitiesById.has(net.entityId);
@@ -2809,16 +2810,21 @@ export function rerouteConnectedWires(
       }
       continue;
     }
-    keptNets.push(net);
+    // The number written on the drawing is the wire's number (as when the drawing is opened again): an edited label
+    // renames the wire in the wire list at once.
+    const label = net.labelEntityId ? entitiesById.get(net.labelEntityId) : undefined;
+    const shown = label?.type === 'text' ? label.text.trim() : '';
+    if (shown && shown !== net.wireNumber) renamedCount++;
+    keptNets.push(shown && shown !== net.wireNumber ? { ...net, wireNumber: shown } : net);
     if (movedInsertIds && !movedInsertIds.has(net.from.insertId) && !movedInsertIds.has(net.to.insertId)) continue;
     const route = buildOrthogonalRoute(rA.point, rB.point, rA.direction, rB.direction, doc.settings.units);
     routeMap.set(net.entityId, route);
     reroutedCount++;
   }
 
-  if (reroutedCount === 0 && prunedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
+  if (reroutedCount === 0 && prunedCount === 0 && renamedCount === 0) return { doc, reroutedCount: 0, prunedCount: 0, removedWithComponentCount: 0 };
   const entities: CadEntity[] = [];
-  let changed = prunedCount > 0;
+  let changed = prunedCount > 0 || renamedCount > 0;
   for (const e of doc.entities) {
     if (removeLabels.has(e.id)) {
       changed = true;
@@ -2835,7 +2841,7 @@ export function rerouteConnectedWires(
     }
     entities.push(e);
   }
-  const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 ? keptNets : nets } : doc;
+  const rerouted = changed ? { ...doc, entities, wireNets: prunedCount > 0 || renamedCount > 0 ? keptNets : nets } : doc;
   return { doc: layoutWireLabels(rerouted), reroutedCount, prunedCount, removedWithComponentCount };
 }
 

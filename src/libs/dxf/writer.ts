@@ -2002,6 +2002,14 @@ function* writeEntity(
 export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 
 /** An INSERT the DXF writer explodes into its geometry: a clipped or dynamic (stretched, flipped, …) copy. */
+/** Objects marked Annotative: DWG and DXF from Desk2D do not carry the setting (User Test, ledning-dwg-forbindelse-01). */
+export function annotativeObjectCount(doc: CadDocument): number {
+  let n = 0;
+  for (const e of doc.entities) if (e.annotative) n++;
+  for (const l of doc.layouts ?? []) for (const e of l.paperEntities ?? []) if (e.annotative) n++;
+  return n;
+}
+
 function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>): boolean {
   if (e.clipPolygon && e.clipPolygon.length >= 3) return true;
   const dyn = e.dynamicValues;
@@ -2981,9 +2989,11 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const lostWires = wireConnectionsLostOnSave(doc, dxfWritesInsertAsGeometry);
   const wireText = lostWires
     ? formatUi(tUi(lostWires === 1 ? 'wireExchange.dxf.one' : 'wireExchange.dxf.many', lang), { n: lostWires }) : undefined;
-  const arrayNotice = arrayText && wireText ? arrayText + ' ' + wireText : arrayText ?? wireText;
+  const annotative = annotativeObjectCount(doc);
+  const annotativeText = annotative
+    ? formatUi(tUi(annotative === 1 ? 'annotativeLoss.dxf.one' : 'annotativeLoss.dxf.many', lang), { n: annotative }) : undefined;
+  const arrayNotice = [arrayText, wireText, annotativeText].filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
-  if (arrayText) notes.push(arrayText.replace(/[.。]$/, ''));
-  if (wireText) notes.push(wireText.replace(/[.。]$/, ''));
+  for (const text of [arrayText, wireText, annotativeText]) if (text) notes.push(text.replace(/[.。]$/, ''));
   return { notes, arrayNotice };
 }

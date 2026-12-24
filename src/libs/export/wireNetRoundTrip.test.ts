@@ -321,3 +321,31 @@ describe('after a connection was released (User Test R1)', () => {
     expect(wire.vertices.at(-1)!.y).toBeCloseTo(end.y, 6);
   });
 });
+
+describe('User Test R2', () => {
+  it('a wire number edited on the drawing is the wire list name at once, as after reopening', async () => {
+    const doc = schematic();
+    const pipe = doc.wireNets!.find((n) => n.signalName?.startsWith('Tur'))!;
+    const edited: CadDocument = {
+      ...doc,
+      entities: doc.entities.map((e) => (e.id === pipe.labelEntityId && e.type === 'text' ? { ...e, text: 'Tur fremløb æøå' } : e)),
+    };
+    const now = rerouteConnectedWires(edited).doc;
+    const names = (d: CadDocument) => generateElectricalCrossRefReport(d).wires.map((w) => w.wireNumber).sort();
+    expect(names(now)).toContain('Tur fremløb æøå');
+    for (const reopen of [byDxf, byDwg]) expect(names(await reopen(now))).toEqual(names(now));
+  });
+
+  it('says before saving that the Annotative setting of a symbol is not kept in DWG and DXF', async () => {
+    await loadAppLanguage('da');
+    const doc = schematic();
+    const lamp = doc.entities.find((e) => e.type === 'insert' && e.blockName === 'ELEC-LAMP-PILOT')!;
+    lamp.annotative = true;
+    const { notices } = serializeDrawingDwg(doc);
+    expect(notices).toContain('Annotative setting not kept (1)');
+    expect(dwgLossQuestion(notices, 'da')!.message).toContain('Indstillingen Annotativ for 1 objekt gemmes ikke i DWG-filen');
+    expect(saveDetail('Annotative setting not kept (1)', 'da')).toBe('Indstillingen Annotativ er ikke gemt for 1 objekt (størrelsen er uændret)');
+    expect(inspectDxfExport(doc, 'da').arrayNotice).toContain('DXF kan ikke gemme indstillingen Annotativ for 1 objekt');
+    expect(inspectDxfExport(schematic(), 'da').arrayNotice).toBeUndefined();
+  });
+});
