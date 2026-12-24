@@ -42,12 +42,13 @@ Local AI is optional. Your selected provider can receive prompts, images and dra
 
 ## Known issues
 
-All four are also in 1.0.0-beta.37 and will be fixed in the next beta.
+All five are also in 1.0.0-beta.37 and will be fixed in the next beta.
 
 - **REVERSE can change the shape of a spline from a DWG or DXF file.** Undo with Ctrl+Z, or use SPLINEDIT → Reverse instead.
 - **OVERKILL can delete a visible object and keep a hidden one.** Undo with Ctrl+Z, or run UNISOLATEOBJECTS before OVERKILL.
 - **The "Architectural Floor Plan (mm)" template and the Studio_FloorPlan sample are drawn 10 times too small.** They are drawn in centimetres but marked as millimetres. Scale the drawing by 10 before you use its dimensions.
 - **A block with two attributes of the same name keeps only one of them when you open the file.** The other value is not shown and is not saved again. Check such blocks in files from other CAD programs.
+- **Layouts set up in inches in a DWG or DXF file open at the wrong size.** The frame, title block and text on the sheet, or in some files the viewport, are off by a factor of 25.4, so prints and PDFs of the sheet are wrong too. Saving over the original DXF with Ctrl+S also writes the sheet wrong. Model space is not affected. Until this is fixed, keep your original file and use Save As with a new name.
 
 ## Installation (Windows x64)
 - [Microsoft Store](https://apps.microsoft.com/detail/9PDX50LBDZB5) manages updates to the Store edition. The Store may still offer an earlier version during rollout.
