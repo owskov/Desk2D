@@ -816,7 +816,7 @@
     },
     "sketch-dimensions": {
       "title": "Eskiz ölçüleri: kabaca çizin, sonra ölçülendirin (SKETCHDIM)",
-      "summary": "Kaba bir kontur çizin, bir kenara tıklayın, ölçüyü yerleştirin ve uzunluğu yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
+      "summary": "Kaba bir kontur çizin, bir kenara, daireye, yaya veya iki çizgiye tıklayın, ölçüyü yerleştirin ve değeri yazın: ölçü geometriyi yönlendirir. Sürülen ölçüler parantez içinde gösterilir.",
       "keywords": [
         "eskiz",
         "eskiz ölçüsü",
@@ -827,18 +827,24 @@
         "inventor",
         "parametrik",
         "uzunluk",
+        "yarıçap",
+        "çap",
+        "açı",
         "referans"
       ],
       "steps": [
         "Ayarlar'da Önizleme / Deneysel özellikleri göster seçeneğini açın, Parametrik sekmesini açın ve Eskiz ölçüsü'ne tıklayın (veya SKETCHDIM yazın).",
-        "Önce şekli LINE, PLINE veya RECTANG ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
-        "Bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
-        "Uzunluğu ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Yeni değer olmadan Enter geçerli uzunluğu korur. Esc yapılmakta olan ölçüyü iptal eder.",
-        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır.",
-        "Başka kurallar bir uzunluğu zaten belirliyorsa ölçü sürülen ölçü olur: parantez içinde gösterilir ve yalnızca uzunluğu bildirir. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
+        "Önce şekli LINE, PLINE, RECTANG, CIRCLE veya ARC ile kabaca çizin. Ölçülerin doğru olması gerekmez.",
+        "Uzunluk: bir çizgiye veya düz bir çoklu çizgi kenarına tıklayın. Bir ölçü imleci izler: ölçü çizgisinin olacağı yere tıklayın (OSNAP çalışır). Komut satırındaki Hizalı, Yatay ve Dikey neyin ölçüleceğini değiştirir.",
+        "Yarıçap veya çap: bir daireye, yaya ya da eğri bir çoklu çizgi parçasına tıklayın. Ölçünün olacağı yere tıklayın. Komut satırındaki Yarıçap ve Çap, R ile Ø arasında geçiş yapar.",
+        "Açı: bir çizgiye, sonra paralel olmayan ikinci bir çizgiye veya düz kenara tıklayın. Fareyi istediğiniz açının içine getirin (ölçü hangisi olduğunu gösterir) ve yerleştirmek için tıklayın.",
+        "Değeri ölçüdeki kutuya yazıp Enter tuşuna basın: geometri hemen değişir. Hem 12,5 hem 12.5 çalışır. Yeni değer olmadan Enter geçerli değeri korur. Kutudaki Esc geri döner, böylece başka bir nesneye tıklayabilirsiniz; bir kez daha Esc aracı bitirir.",
+        "Başka ölçüler veya kurallar engel oluyorsa kutu bunları sade sözlerle belirtir ve çizimde kırmızıyla çerçeveler. Önce onu değiştirin veya silin ya da yeni ölçüyü parantez içinde tutmak için Sürülen ölçü olarak ekle'ye tıklayın.",
+        "Yeni bir değer yazmak için daha sonra ölçüye çift tıklayın. Ctrl+Z her seferinde bir ölçüyü veya bir değişikliği geri alır. Bir ölçüyü kuralıyla birlikte kaldırmak için ölçüyü seçip Delete tuşuna basın."
       ],
       "tips": [
-        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi seçin. Yalnızca kenarlarını seçebilmek için bir çoklu çizgi seçin.",
+        "Doğrudan ölçüsünü yerleştirmek için Eskiz ölçüsü'ne tıklamadan önce bir çizgi, daire veya yay seçin. Aralarındaki açıyı ölçülendirmek için iki çizgi seçin. Yalnızca kenarlarını ve yaylarını seçebilmek için bir çoklu çizgi seçin.",
+        "Eğri bir çoklu çizgi parçasındaki yarıçap, parçanın eğimini korur: yay yeni yarıçapı alsın diye iki uç nokta hareket eder.",
         "DWG ve DXF dosyaları hesaplanan geometriyi ve ölçüleri normal ölçüler olarak alır. Yönlendiren kurallar .f2d dosyasına kaydedilir."
       ]
     },

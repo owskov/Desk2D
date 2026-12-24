@@ -871,7 +871,7 @@
     },
     "sketch-dimensions": {
       "title": "Skizzenmaße: grob zeichnen, dann bemaßen (SKETCHDIM)",
-      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, platzieren Sie das Maß und geben Sie die Länge ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
+      "summary": "Zeichnen Sie eine grobe Kontur, klicken Sie auf eine Kante, einen Kreis, einen Bogen oder zwei Linien, platzieren Sie das Maß und geben Sie den Wert ein: Das Maß steuert die Geometrie. Getriebene Maße stehen in Klammern.",
       "keywords": [
         "skizze",
         "skizzenmaß",
@@ -882,18 +882,25 @@
         "bemaßung",
         "inventor",
         "parametrisch",
-        "länge"
+        "länge",
+        "radius",
+        "durchmesser",
+        "winkel",
+        "referenz"
       ],
       "steps": [
         "Aktivieren Sie in den Einstellungen „Vorschau- / Experimentelle Funktionen anzeigen“, öffnen Sie die Registerkarte Parametrisch und klicken Sie auf Skizzenmaß (oder geben Sie SKETCHDIM ein).",
-        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE oder RECTANG. Die Größen müssen noch nicht stimmen.",
-        "Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
-        "Geben Sie die Länge in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Enter ohne neuen Wert behält die aktuelle Länge. Esc bricht das begonnene Maß ab.",
-        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig.",
-        "Wenn andere Regeln eine Länge bereits festlegen, wird das Maß getrieben: Es steht in Klammern und zeigt nur die Länge. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
+        "Zeichnen Sie die Form zuerst grob mit LINE, PLINE, RECTANG, CIRCLE oder ARC. Die Größen müssen noch nicht stimmen.",
+        "Länge: Klicken Sie auf eine Linie oder eine gerade Polylinienkante. Ein Maß folgt dem Cursor: Klicken Sie dort, wo die Maßlinie liegen soll (OSNAP funktioniert). Ausgerichtet, Horizontal und Vertikal in der Befehlszeile wechseln, was gemessen wird.",
+        "Radius oder Durchmesser: Klicken Sie auf einen Kreis, einen Bogen oder ein gebogenes Polylinien-Segment. Klicken Sie dorthin, wo das Maß liegen soll. Radius und Durchmesser in der Befehlszeile wechseln zwischen R und Ø.",
+        "Winkel: Klicken Sie auf eine Linie und dann auf eine zweite Linie oder gerade Kante, die nicht parallel ist. Bewegen Sie die Maus in den gewünschten Winkel (das Maß zeigt, welcher es ist) und klicken Sie, um ihn zu platzieren.",
+        "Geben Sie den Wert in das Feld im Maß ein und drücken Sie Enter: Die Geometrie ändert sich sofort. Sowohl 12,5 als auch 12.5 funktionieren. Enter ohne neuen Wert behält den aktuellen Wert. Esc im Feld geht zurück, damit Sie ein anderes Objekt anklicken können; ein weiteres Esc beendet das Werkzeug.",
+        "Stehen andere Maße oder Regeln im Weg, nennt das Feld sie in einfachen Worten und umrandet sie in der Zeichnung rot. Ändern oder löschen Sie diese zuerst, oder klicken Sie auf Als getriebenes Maß, um das neue Maß in Klammern zu behalten.",
+        "Doppelklicken Sie später auf ein Maß, um einen neuen Wert einzugeben. Strg+Z macht jeweils ein Maß oder eine Änderung rückgängig. Wählen Sie ein Maß und drücken Sie Entf, um es zusammen mit seiner Regel zu entfernen."
       ],
       "tips": [
-        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, um direkt ihr Maß zu platzieren. Wählen Sie eine Polylinie, um nur ihre Kanten anklicken zu können.",
+        "Wählen Sie vor dem Klick auf Skizzenmaß eine Linie, einen Kreis oder einen Bogen, um direkt dessen Maß zu platzieren. Wählen Sie zwei Linien, um den Winkel zwischen ihnen zu bemaßen. Wählen Sie eine Polylinie, um nur ihre Kanten und Bögen anklicken zu können.",
+        "Ein Radius an einem gebogenen Polylinien-Segment behält die Krümmung des Segments: Die beiden Endpunkte verschieben sich, sodass der Bogen den neuen Radius erhält.",
         "DWG- und DXF-Dateien erhalten die berechnete Geometrie und die Maße als normale Bemaßungen. Die steuernden Regeln werden in .f2d gespeichert."
       ]
     },

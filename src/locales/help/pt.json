@@ -841,7 +841,7 @@
     },
     "sketch-dimensions": {
       "title": "Cotas de esboço: desenhe à mão livre e cote depois (SKETCHDIM)",
-      "summary": "Desenhe um contorno aproximado, clique em um lado, posicione a cota e digite o comprimento: a cota controla a geometria. Cotas controladas aparecem entre parênteses.",
+      "summary": "Desenhe um contorno aproximado, clique em um lado, um círculo, um arco ou duas linhas, posicione a cota e digite o valor: a cota controla a geometria. Cotas controladas aparecem entre parênteses.",
       "keywords": [
         "esboço",
         "cota de esboço",
@@ -852,18 +852,24 @@
         "inventor",
         "paramétrico",
         "comprimento",
+        "raio",
+        "diâmetro",
+        "ângulo",
         "referência"
       ],
       "steps": [
         "Ative Mostrar recursos de prévia / experimentais nas Configurações, abra a guia Paramétrico e clique em Cota esboço (ou digite SKETCHDIM).",
-        "Desenhe primeiro a forma de modo aproximado com LINE, PLINE ou RECTANG. As medidas não precisam estar certas.",
-        "Clique em uma linha ou em um lado reto de polilinha. Uma cota acompanha o cursor: clique onde ficará a linha de cota (o OSNAP funciona). Alinhada, Horizontal e Vertical na linha de comando mudam o que é medido.",
-        "Digite o comprimento na caixa da cota e pressione Enter: a geometria muda na hora. Enter sem um novo valor mantém o comprimento atual. Esc cancela a cota em andamento.",
-        "Clique duas vezes em uma cota depois para digitar um novo valor. Ctrl+Z desfaz uma cota ou uma alteração de cada vez.",
-        "Quando outras regras já fixam um comprimento, a cota é controlada: aparece entre parênteses e apenas informa o comprimento. Selecione uma cota e pressione Delete para removê-la junto com sua regra."
+        "Desenhe primeiro a forma de modo aproximado com LINE, PLINE, RECTANG, CIRCLE ou ARC. As medidas não precisam estar certas.",
+        "Comprimento: clique em uma linha ou em um lado reto de polilinha. Uma cota acompanha o cursor: clique onde ficará a linha de cota (o OSNAP funciona). Alinhada, Horizontal e Vertical na linha de comando mudam o que é medido.",
+        "Raio ou diâmetro: clique em um círculo, um arco ou um trecho curvo de polilinha. Clique onde ficará a cota. Raio e Diâmetro na linha de comando alternam entre R e Ø.",
+        "Ângulo: clique em uma linha e depois em uma segunda linha ou lado reto que não seja paralelo. Mova o mouse para dentro do ângulo desejado (a cota mostra qual) e clique para posicioná-la.",
+        "Digite o valor na caixa da cota e pressione Enter: a geometria muda na hora. Tanto 12,5 quanto 12.5 funcionam. Enter sem um novo valor mantém o valor atual. Esc na caixa volta para que você possa clicar em outro objeto; um segundo Esc encerra a ferramenta.",
+        "Se outras cotas ou regras atrapalharem, a caixa as nomeia em palavras simples e as destaca em vermelho no desenho. Altere ou exclua primeiro essa, ou clique em Adicionar como controlada para manter a nova cota entre parênteses.",
+        "Clique duas vezes em uma cota depois para digitar um novo valor. Ctrl+Z desfaz uma cota ou uma alteração de cada vez. Selecione uma cota e pressione Delete para removê-la junto com sua regra."
       ],
       "tips": [
-        "Selecione uma linha antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione uma polilinha para escolher apenas os lados dela.",
+        "Selecione uma linha, um círculo ou um arco antes de clicar em Cota esboço para ir direto ao posicionamento da cota. Selecione duas linhas para cotar o ângulo entre elas. Selecione uma polilinha para escolher apenas seus lados e arcos.",
+        "Um raio em um trecho curvo de polilinha mantém a curvatura do trecho: as duas extremidades se movem para que o arco tenha o novo raio.",
         "Arquivos DWG e DXF recebem a geometria calculada e as cotas como cotas comuns. As regras de controle são salvas no .f2d."
       ]
     },

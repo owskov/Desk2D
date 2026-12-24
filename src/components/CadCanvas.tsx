@@ -59,14 +59,15 @@ import {
   exactValueText,
   dimensionValueMustBePositive,
   isDrivenDimension,
-  measureSketchEdge,
-  refreshSketchEdge,
+  measureSketchTarget,
+  sketchConflictBands,
   sketchDimensionConstraint,
   sketchDimensionGripTarget,
   sketchDimensionTextPoint,
-  sketchEdgeFromDimension,
+  sketchTargetAwayPoint,
+  sketchTargetFromDimension,
 } from '@parametric/index';
-import { sketchDimValueAnchor } from '../engine/sketchDimCommands';
+import { sketchDimBoxLabelKey, sketchDimValueBoxInfo } from '../engine/sketchDimCommands';
 import { SketchDimValueBox } from './SketchDimValueBox';
 import {
   BADGE_FONT_SANS,
@@ -186,7 +187,9 @@ interface CadCanvasProps {
    * SKETCHDIM (Preview, parametric group on): a double-clicked dimension on one line / polyline edge gets a value box
    * in its text; Enter calls this. `true` = applied, a string = the reason it could not be applied.
    */
-  onSketchDimValue?: (dimId: string, expression: string) => boolean | string;
+  onSketchDimValue?: (dimId: string, expression: string) => boolean | string | { message: string; blockers?: string[] };
+  /** SKETCHDIM: make the dimension in the value box a driven one in parentheses (offered on a conflict). */
+  onSketchDimMakeDriven?: (dimId: string) => void;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -257,6 +260,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onUpdateConstraint,
   onDeleteConstraint,
   onSketchDimValue,
+  onSketchDimMakeDriven,
   constraintFocusRequest,
   onSelectedConstraintChange,
   onShowHiddenConstraints,
@@ -365,9 +369,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [quickDimPending, setQuickDimPending] = useState<{ kind: ConstraintKind; label: string; value: string; error?: string | null; shown?: string; exact?: string } | null>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
   /** SKETCHDIM: the dimension whose value box is open after a double-click. */
-  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null } | null>(null);
+  const [sketchDimEdit, setSketchDimEdit] = useState<{ dimId: string; error: string | null; blockers?: string[] } | null>(null);
   // The double-click that opened the edit selected the dimension. Closing the edit ends that selection too, so the
   // next plain click does not add to it (User Test R3).
+  /** Screen box of the rules in a SKETCHDIM conflict (outlined in red), so the value box does not cover them. */
+  const sketchConflictScreenRect = (ids: readonly string[] | undefined) => {
+    if (!ids?.length) return null;
+    const bands = sketchConflictBands(doc, ids);
+    if (!bands.length) return null;
+    const pane = getActivePane();
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const b of bands) {
+      for (const p of [b.p1, b.p2]) {
+        const sp = paneWorldToScreen(p, pane);
+        minX = Math.min(minX, sp.x); maxX = Math.max(maxX, sp.x);
+        minY = Math.min(minY, sp.y); maxY = Math.max(maxY, sp.y);
+      }
+    }
+    return { minX, minY, maxX, maxY };
+  };
   const closeSketchDimEdit = () => {
     setSketchDimEdit(null);
     onSelectChange(new Set());
@@ -1190,6 +1210,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         typedFactor !== null ? { scaleFactor: typedFactor } : undefined);
       previewEntities = prev.entities;
       rubberBands = prev.rubberBands;
+    } else if (sketchDimEdit?.blockers?.length && doc.activeSpace === 'model') {
+      // SKETCHDIM value box on a placed dimension: outline the dimension or rule in the way in red.
+      rubberBands = sketchConflictBands(doc, sketchDimEdit.blockers);
     }
 
     const qmOverlay =
@@ -1540,6 +1563,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     selectedConstraintHit,
     uxOverlay,
     wireOverlay,
+    sketchDimEdit,
   ]);
 
   // Smooth fade repaint loop ONLY while a transient post-action flash is active (< 1.5 s)
@@ -2133,7 +2157,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const gripDim = doc.entities.find((x) => x.id === activeGrip.entityId);
         const gripSp = paneWorldToScreen(activeGrip.point, targetPane);
         if (gripDim?.type === 'dimension' && Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 &&
-            sketchEdgeFromDimension(doc, gripDim)) {
+            sketchTargetFromDimension(doc, gripDim)) {
           blockGripPress.current = null;
           setActiveGrip(null);
           setSnap(null);
@@ -2286,7 +2310,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (e.detail >= 2 && onSketchDimValue && doc.activeSpace === 'model') {
       const tol = 8 / Math.max(paneCam.zoom, MIN_CAMERA_ZOOM);
       const dimHit = pickBestEntity(doc, wp, tol, (x) => x.type === 'dimension' && isEntityVisible(x, doc));
-      if (dimHit?.type === 'dimension' && sketchEdgeFromDimension(doc, dimHit)) {
+      if (dimHit?.type === 'dimension' && sketchTargetFromDimension(doc, dimHit)) {
         setSelectedConstraintHit(null);
         setSketchDimEdit({ dimId: dimHit.id, error: null });
         onSelectChange(new Set([dimHit.id]));
@@ -3451,36 +3475,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       )}
 
-      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc cancels. */}
+      {/* SKETCHDIM value box while placing a new sketch dimension (VALUE step): Enter applies, Esc goes back to picking. */}
       {doc.activeSpace === 'model' && activeCommand?.name === 'SKETCHDIM' && activeCommand.step === 2 && (() => {
         const sd = activeCommand.sketchDim;
-        const anchor = sketchDimValueAnchor(activeCommand, doc);
-        if (!sd || !anchor) return null;
-        const s = paneWorldToScreen(anchor, getActivePane());
-        const placedEdge = sd.edge ? refreshSketchEdge(doc, sd.edge) ?? sd.edge : null;
-        const edgeSp = placedEdge
-          ? paneWorldToScreen({ x: (placedEdge.p.x + placedEdge.q.x) / 2, y: (placedEdge.p.y + placedEdge.q.y) / 2 }, getActivePane())
-          : null;
-        const label = paramMsg(
-          sd.orient === 'horizontal' ? 'sdChipHorizontal' : sd.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
-          undefined,
-          uiLang,
-        );
+        const info = sketchDimValueBoxInfo(activeCommand, doc);
+        if (!sd || !info) return null;
+        const s = paneWorldToScreen(info.anchor, getActivePane());
         return (
           <SketchDimValueBox
-            key={`place:${sd.edge?.entityId}:${sd.place?.x}:${sd.place?.y}:${sd.orient}`}
+            key={info.key}
             x={s.x}
             y={s.y}
             width={size.width}
             height={size.height}
-            awayFrom={edgeSp}
+            awayFrom={paneWorldToScreen(info.away, getActivePane())}
             initialValue={(sd.measured ?? 0).toFixed(doc.settings.precision)}
-            label={label}
+            label={paramMsg(info.labelKey, undefined, uiLang)}
             hint={paramMsg('sdBoxHintPlace', undefined, uiLang)}
             error={sd.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
             onSubmit={(v, edited) => onCommandInput?.(edited ? v : '')}
-            onCancel={onCancelCommand}
+            onCancel={() => onCommandInput?.('REPICK')}
+            action={sd.error ? { label: paramMsg('sdChipDriven', undefined, uiLang), onClick: () => onCommandInput?.('DRIVEN') } : undefined}
+            avoid={sketchConflictScreenRect(sd.blockers)}
             testId="sketch-dim-place-box"
           />
         );
@@ -3490,24 +3507,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {sketchDimEdit && onSketchDimValue && !activeCommand && doc.activeSpace === 'model' && (() => {
         const dim = doc.entities.find((x) => x.id === sketchDimEdit.dimId);
         if (!dim || dim.type !== 'dimension') return null;
-        const source = sketchEdgeFromDimension(doc, dim);
+        const source = sketchTargetFromDimension(doc, dim);
         if (!source) return null;
         const link = sketchDimensionConstraint(doc, dim.id);
-        const measured = measureSketchEdge(source.edge, source.orient).toFixed(doc.settings.precision);
+        const measured = measureSketchTarget(source).toFixed(doc.settings.precision);
         const initial = link
           ? link.expression?.trim() || link.parameterName?.trim() || (link.targetValue !== undefined ? String(link.targetValue) : measured)
           : measured;
         const s = paneWorldToScreen(sketchDimensionTextPoint(dim), getActivePane());
-        const edgeSp = paneWorldToScreen(
-          { x: (source.edge.p.x + source.edge.q.x) / 2, y: (source.edge.p.y + source.edge.q.y) / 2 },
-          getActivePane(),
-        );
-        const hintKey = link ? 'sdBoxHintDriving' : isDrivenDimension(dim) ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
-        const label = paramMsg(
-          source.orient === 'horizontal' ? 'sdChipHorizontal' : source.orient === 'vertical' ? 'sdChipVertical' : 'sdBoxLength',
-          undefined,
-          uiLang,
-        );
+        const edgeSp = paneWorldToScreen(sketchTargetAwayPoint(source), getActivePane());
+        const driven = isDrivenDimension(dim);
+        const hintKey = link ? 'sdBoxHintDriving' : driven ? 'sdBoxHintDriven' : 'sdBoxHintPlain';
+        // A conflict offers to keep the dimension as a driven one (in parentheses) right in the box.
+        const action = sketchDimEdit.error && !driven && onSketchDimMakeDriven
+          ? {
+              label: paramMsg(link ? 'sdMakeDriven' : 'sdChipDriven', undefined, uiLang),
+              onClick: () => {
+                onSketchDimMakeDriven(dim.id);
+                closeSketchDimEdit();
+              },
+            }
+          : undefined;
         return (
           <SketchDimValueBox
             key={`edit:${dim.id}`}
@@ -3517,7 +3537,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             height={size.height}
             awayFrom={edgeSp}
             initialValue={initial}
-            label={label}
+            label={paramMsg(sketchDimBoxLabelKey(source), undefined, uiLang)}
             hint={paramMsg(hintKey, undefined, uiLang)}
             error={sketchDimEdit.error}
             ariaLabel={paramMsg('sdBoxAria', undefined, uiLang)}
@@ -3528,9 +3548,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               }
               const res = onSketchDimValue(dim.id, v || initial);
               if (res === true) closeSketchDimEdit();
+              else if (typeof res === 'object') setSketchDimEdit({ dimId: dim.id, error: res.message, blockers: res.blockers });
               else setSketchDimEdit({ dimId: dim.id, error: typeof res === 'string' ? res : paramMsg('dcBadOrConflict', undefined, uiLang) });
             }}
             onCancel={closeSketchDimEdit}
+            action={action}
+            avoid={sketchConflictScreenRect(sketchDimEdit.blockers)}
             testId="sketch-dim-edit-box"
           />
         );
