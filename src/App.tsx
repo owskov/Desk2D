@@ -462,7 +462,7 @@ import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
 import { DesktopAppNudge } from './components/DesktopAppNudge';
 import { ResultFeedbackPrompt, type ResultFeedbackCloseReason } from './components/ResultFeedbackPrompt';
-import { ActiveDialog, type BlockCreateDraft, Dialogs, type MTextDraft } from './components/Dialogs';
+import { ActiveDialog, type BlockCreateDraft, Dialogs, type ModalDialog, type MTextDraft } from './components/Dialogs';
 import { ContextFeedbackHost } from './components/ContextFeedback';
 import { interceptFeedbackDismiss } from './components/feedbackDismissGuard';
 import {
@@ -2563,8 +2563,22 @@ export const App: React.FC = () => {
     }
   }, [stopArrayPick]);
 
+  // Save As always knows the tab it saves (#176): this is the only place that opens it, and it takes the tab.
+  // openModal cannot open it (see its type); command results go through openDialog below, which picks the active tab.
+  const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
+  const saveAsOpenSeqRef = useRef(0);
+  const [saveAsError, setSaveAsError] = useState<string | null>(null);
+  const openSaveAsFor = useCallback((tabId: string) => {
+    saveAsOpenSeqRef.current += 1;
+    setSaveAsError(null);
+    setSaveAsTabId(tabId);
+    recordUsageWorkflowOpen('saveAs');
+    setDialogTab(undefined);
+    setDialog('saveAs');
+  }, []);
+
   const openModal = useCallback(
-    (dlg: ActiveDialog, initialSubTab?: string) => {
+    (dlg: ModalDialog, initialSubTab?: string) => {
       if (dlg === 'trace' && currentTab.beditSession) {
         clearCliHint();
         clearRibbonHighlight();
@@ -2629,6 +2643,11 @@ export const App: React.FC = () => {
     },
     [currentTab.beditSession, appendLogs, doc.activeSpace, openScriptConsole, openToolPanel, openLayersPanel],
   );
+  /** Opens any dialog a command, script, palette or Ribbon asks for. Save As goes to the tab the user works in. */
+  const openDialog = useCallback((dlg: Exclude<ActiveDialog, null>, initialSubTab?: string) => {
+    if (dlg === 'saveAs') openSaveAsFor(activeTabIdRef.current);
+    else openModal(dlg, initialSubTab);
+  }, [openSaveAsFor, openModal]);
 
   // The QuickCalc Ribbon buttons, the panel's ✕ and Esc share one state (toolPanel): a click opens QuickCalc,
   // the next click closes it, and the button is released whichever way it was closed.
@@ -4392,15 +4411,6 @@ export const App: React.FC = () => {
     return true;
   }, [appendLogs, uiLang]);
 
-  const [saveAsTabId, setSaveAsTabId] = useState<string | null>(null);
-  const saveAsOpenSeqRef = useRef(0);
-  const [saveAsError, setSaveAsError] = useState<string | null>(null);
-  const openSaveAsFor = useCallback((tabId: string) => {
-    saveAsOpenSeqRef.current += 1;
-    setSaveAsError(null);
-    setSaveAsTabId(tabId);
-    openModal('saveAs');
-  }, [openModal]);
   const copyRequiredNotice = trBi("Original unchanged. This edit cannot be safely saved in the original DXF. Save a copy with a new name.", "Originalen er urørt. Denne rettelse kan ikke gemmes sikkert i den oprindelige DXF. Gem en kopi med et nyt navn.", uiLang);
   /** Tabs whose user already answered the DWG loss question: it is asked once per drawing. */
   const askedDwgLoss = useRef(new Set<string>());
@@ -5056,10 +5066,11 @@ export const App: React.FC = () => {
 
   const handleSaveAsConfirm = useCallback(
     async (baseName: string, format: SaveAsFormat, renameActiveTab: boolean, copy2018 = false) => runSave(async () => {
-      const targetTab = saveAsTab ? tabsRef.current.find((t) => t.tabId === saveAsTab.tabId) : undefined;
+      const targetTab = saveAsTabId ? tabsRef.current.find((t) => t.tabId === saveAsTabId) : undefined;
       if (!targetTab) {
         setDialog(null);
-        appendLogs(['SAVEAS cancelled. The drawing was closed.']);
+        // Only a tab that was there and is gone now was closed; anything else saved nothing for another reason.
+        appendLogs([saveAsTabId ? 'SAVEAS cancelled. The drawing was closed.' : 'SAVEAS cancelled. No drawing was chosen, so nothing was saved.']);
         return;
       }
       const targetDoc = targetTab.beditSession ? targetTab.beditSession.savedDoc : targetTab.doc;
@@ -5230,7 +5241,7 @@ export const App: React.FC = () => {
         tooLargeFailure(err);
       }
     }),
-    [runSave, saveAsTab, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
+    [runSave, saveAsTabId, checkDownload, downloadBlobWithUsage, reconcileInstanceAutosaveForTabs, appendLogs, uiLang, confirmArrayCopy, defaultDrawingFormat, askDwgLoss, saveF2dAfter, foreignDwgLine, noteNestSavedWhole],
   );
 
   const handleSaveAll = useCallback(async (options?: {
@@ -6883,7 +6894,7 @@ export const App: React.FC = () => {
       if (res.clearDialogDraft) clearDialogDraft(res.clearDialogDraft);
       if (res.openDialog) {
         if (res.openDialog === 'layers') openLayersPanel();
-        else openModal(res.openDialog, res.dialogTab);
+        else openDialog(res.openDialog, res.dialogTab);
       }
 
       if (!preserveActiveCommand) {
@@ -7850,7 +7861,7 @@ export const App: React.FC = () => {
         const back = cancelPlaceEntities(activeCommand);
         pendingWorkflowDoneRef.current = null;
         setActiveCommand(null);
-        if (back.openDialog && back.openDialog !== 'layers') openModal(back.openDialog, back.dialogTab);
+        if (back.openDialog && back.openDialog !== 'layers') openDialog(back.openDialog, back.dialogTab);
         appendLogs(back.logs ?? []);
         return;
       }
@@ -10438,7 +10449,7 @@ export const App: React.FC = () => {
           setQuickMeasureActive(next);
           appendLogs([`MEASUREGEOM (Quick Measure): ${next ? 'ON' : 'OFF'}.`]);
         }}
-        onOpenDialog={(dlg, tab) => openModal(dlg, tab)}
+        onOpenDialog={(dlg, tab) => openDialog(dlg, tab)}
         onUpdateSettings={updateSettings}
         onSetCurrentLayer={(layerName) => {
           commitDocChange((d) => ({ ...d, currentLayer: layerName }), false);

@@ -147,6 +147,9 @@ export type ActiveDialog =
   | 'update'
   | V3DialogName;
 
+/** Every dialog except Save As, which only opens with the tab it saves (App.tsx openSaveAsFor, #176). */
+export type ModalDialog = Exclude<ActiveDialog, 'saveAs'>;
+
 const V3_DIALOG_SET = new Set<string>([
   'parameters', 'constraints', 'scripting', 'compare', 'count', 'extract',
   'palettes', 'tolerance', 'styles', 'xref', 'trace', 'layouts',
