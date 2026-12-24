@@ -7,6 +7,8 @@ import {
   Layer,
   LinetypeName,
   STANDARD_LINEWEIGHTS,
+  findTableName,
+  isValidTableName,
 } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
@@ -56,6 +58,7 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
   const { tr } = useUiI18n();
   const [layerFilter, setLayerFilter] = useState('');
   const [newName, setNewName] = useState('');
+  const [addError, setAddError] = useState('');
   const layerStates = doc.layerStates ?? [];
   const [lsName, setLsName] = useState(`State_${layerStates.length + 1}`);
   const [localStatesOpen, setLocalStatesOpen] = useState(false);
@@ -65,8 +68,18 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = newName.trim().toUpperCase() || `LAYER_${doc.layers.length}`;
-    if (doc.layers.some((l) => l.name.toLowerCase() === clean.toLowerCase())) return;
+    // The name is kept as typed ("Walls"). A name that exists in any letter case is refused with a message.
+    const clean = newName.trim() || `LAYER_${doc.layers.length}`;
+    const existing = findTableName(doc.layers.map((l) => l.name), clean);
+    if (existing !== undefined) {
+      setAddError(trFmt('Layer "{name}" already exists.', { name: existing }, uiLang));
+      return;
+    }
+    if (!isValidTableName(clean)) {
+      setAddError(tr('A name cannot start with * or contain < > / \\ " : ; ? * | , = or `.'));
+      return;
+    }
+    setAddError('');
     const color = CAD_SWATCH_PALETTE[doc.layers.length % CAD_SWATCH_PALETTE.length].hex;
     onAddLayer({
       name: clean,
@@ -201,13 +214,23 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
             data-testid="layer-add-input"
             placeholder={tr("New layer name...")}
             value={newName}
-            onChange={(e) => setNewName(e.target.value)}
+            aria-invalid={addError ? true : undefined}
+            aria-describedby={addError ? 'layer-add-error' : undefined}
+            onChange={(e) => {
+              setNewName(e.target.value);
+              setAddError('');
+            }}
           />
           <button type="submit" data-testid="layer-add-btn" className="mini-btn accent">{tr("+ Add")}</button>
           <button type="button" className="mini-btn" onClick={onShowAllLayers} title={tr("Turn On & Thaw All Layers")}>
             {tr("All On")}
           </button>
         </form>
+        {addError && (
+          <p id="layer-add-error" role="alert" className="prop-hint" data-testid="layer-add-error" style={{ color: 'var(--red)', margin: '4px 0' }}>
+            {addError}
+          </p>
+        )}
 
         {(doc.layers.length > 6 || layerFilter) && (
           <input type="search" className="layer-filter" value={layerFilter}

@@ -516,11 +516,15 @@ describe('advanced_blocks_xref — WBLOCK & anonymous blocks', () => {
     expect(start.openDialog).toBe('bedit');
     expect(start.dialogTab).toBe('anon');
     const res = renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'reol' });
-    expect(res.renamedMap).toEqual({ '*U1': 'REOL' });
-    expect(res.doc.blocks.REOL).toBeDefined();
+    expect(res.renamedMap).toEqual({ '*U1': 'reol' });
+    // The name keeps the letters the user typed (blok-navn-store-bogstaver-01).
+    expect(res.doc.blocks.reol).toBeDefined();
+    expect(res.doc.blocks.REOL).toBeUndefined();
     expect(res.doc.blocks['*D2']).toBeDefined();
-    expect((res.doc.entities.find((e) => e.id === 'u') as InsertEntity).blockName).toBe('REOL');
+    expect((res.doc.entities.find((e) => e.id === 'u') as InsertEntity).blockName).toBe('reol');
     // name collision gets a suffix instead of overwriting
     expect(renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'SKRIVEBORD' }).renamedMap['*U1']).toBe('SKRIVEBORD_2');
+    // … also when only the letter case differs.
+    expect(renameAnonymousBlocks(doc, 'BLOCK_', { '*U1': 'Skrivebord' }).renamedMap['*U1']).toBe('Skrivebord_2');
   });
 });

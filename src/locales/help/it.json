@@ -377,7 +377,8 @@
         "Usa i pulsanti del layer per attivare/disattivare (☀), congelare/scongelare (❄), bloccare/sbloccare (🔒) o isolare un singolo layer (◎ / LAYISO). Ripristina i layer isolati con LAYUNISO o Tutto acceso.",
         "Mantieni colore, tipo di linea e spessore linea delle entità su BYLAYER così che la modifica di un layer aggiorni in modo coerente tutti gli oggetti contenuti.",
         "Attiva LWT sulla Barra di stato per visualizzare in anteprima sullo schermo gli spessori di linea reali in millimetri.",
-        "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti."
+        "Esegui PURGE per rimuovere layer, blocchi e stili inutilizzati dai disegni importati più pesanti.",
+        "Inserisci › Rinomina (RENAME) dà un nuovo nome a un blocco, un layer, uno stile di testo o uno stile di quota, e tutto ciò che lo usa lo segue in un solo passo di annullamento. I nomi mantengono le lettere che scrivi: Muri resta Muri, e Muri e MURI sono lo stesso nome."
       ]
     },
     "blocks-xrefs": {

@@ -385,7 +385,8 @@
         "Usa los controles de capa para activar/desactivar capas (☀), inutilizar/reutilizar (❄), bloquear/desbloquear (🔒) o aislar una sola capa (◎ / LAYISO). Restaura las capas aisladas con LAYUNISO o Todas activas.",
         "Mantén el color, tipo de línea y grosor de línea de las entidades en BYLAYER (PorCapa) para que cambiar una capa actualice de forma uniforme todos los objetos que contiene.",
         "Activa LWT en la Barra de estado para previsualizar en pantalla los grosores de línea reales en milímetros.",
-        "Ejecuta PURGE para eliminar capas, bloques y estilos no utilizados en dibujos importados pesados."
+        "Ejecuta PURGE para eliminar capas, bloques y estilos no utilizados en dibujos importados pesados.",
+        "Insertar › Renombrar (RENAME) da un nombre nuevo a un bloque, una capa, un estilo de texto o un estilo de cota, y todo lo que lo usa lo sigue en un solo paso de deshacer. Los nombres conservan las letras que usted escribe: Muros sigue siendo Muros, y Muros y MUROS son el mismo nombre."
       ]
     },
     "blocks-xrefs": {

@@ -1166,6 +1166,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                       <ToolBtn cmd="BEDIT" label="Block Editor" icon="BLOCK" />
                       <ToolBtn cmd="DYNBLOCKEDITOR" label="Add Grips" icon="BLOCK" />
                       <ToolBtn cmd="RENAMEANONBLOCKS" label="Name Blocks" icon="BLOCK" />
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                     <div className="ribbon-col">
                       <ToolBtn cmd="ATTDEF" label="Add Field" icon="TEXT" />
@@ -1179,6 +1180,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
                     <ToolBtn cmd="BLOCK" label="Create Block" large />
                     <div className="ribbon-col">
                       <ToolBtn cmd="EXPLODE" label="Explode" />
+                      <ToolBtn cmd="RENAME" label="Rename" icon="BLOCK" desc="Give a block, layer or style a new name" />
                     </div>
                   </>
                 )}

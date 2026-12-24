@@ -414,7 +414,8 @@
         "Brug lagknapperne til at tænde/slukke lag (☀), fryse/optø (❄), låse/låse op (🔒) eller isolere et enkelt lag (◎ / LAYISO). Gendan isolerede lag med LAYUNISO eller Alle tændt.",
         "Hold objektets farve, stregtype og stregtykkelse sat til BYLAYER, så ændringer på et lag slår konsekvent igennem på alle objekter på laget.",
         "Slå LWT til på statuslinjen for at få vist reelle millimeter-stregtykkelser på skærmen.",
-        "Kør PURGE for at fjerne ubrugte lag, blokke og stile fra tunge importerede tegninger."
+        "Kør PURGE for at fjerne ubrugte lag, blokke og stile fra tunge importerede tegninger.",
+        "Indsæt › Omdøb (RENAME) giver en blok, et lag, en tekststil eller en målsætningsstil et nyt navn, og alt, der bruger den, følger med i ét fortrydtrin. Navne beholder de bogstaver, du skriver: Vægge forbliver Vægge, og Vægge og VÆGGE er samme navn."
       ]
     },
     "blocks-xrefs": {

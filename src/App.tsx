@@ -261,6 +261,8 @@ import {
   readAcademyMode,
   writeAcademyMode,
   writeAcademyPanelCollapsed,
+  findTableName,
+  sameTableName,
   type HelpVideoTutorial,
 } from '@core/index';
 import {
@@ -7297,6 +7299,13 @@ export const App: React.FC = () => {
         appendLogs(['> PURGE', 'TRACE mode active: click Exit Trace in the blue bar, then run PURGE on the base drawing.']);
         return;
       }
+      if (resolved === 'RENAME' && currentTab.beditSession) {
+        recordUsageFriction('command_rejected');
+        clearCliHint();
+        clearRibbonHighlight();
+        appendLogs(['> RENAME', 'RENAME: Save or close the Block Editor (BEDIT) first, then rename.']);
+        return;
+      }
       if (resolved === 'PURGE' && currentTab.beditSession) {
         recordUsageFriction('command_rejected');
         clearCliHint();
@@ -12075,7 +12084,9 @@ export const App: React.FC = () => {
           );
           appendLogs([`ARRAYPATH: Created ${created.length} associative copies along ${pathEnt.type.toUpperCase()}.`]);
         }}
-        onCreateBlock={(name, description, basePoint, convertSelection, allowRedefine = false) => {
+        onCreateBlock={(typedName, description, basePoint, convertSelection, allowRedefine = false) => {
+          // Keep the name as typed; a name that exists in another letter case is that block (redefine, never a twin).
+          const name = findTableName(Object.keys(doc.blocks), typedName) ?? typedName.trim();
           if (doc.activeTraceId) {
             appendLogs(['TRACE mode active: exit Trace before creating or redefining blocks (BLOCK).']);
             return;
@@ -12314,7 +12325,7 @@ export const App: React.FC = () => {
             appendLogs(['TRACE mode active: exit Trace before modifying block definitions (BEDIT).']);
             return;
           }
-          if (oldName !== nextBlock.name && doc.blocks[nextBlock.name]) {
+          if (oldName !== nextBlock.name && Object.keys(doc.blocks).some((n) => n !== oldName && sameTableName(n, nextBlock.name))) {
             appendLogs([`BEDIT: Block "${nextBlock.name}" already exists. Choose a unique name to avoid overwriting it.`]);
             return;
           }

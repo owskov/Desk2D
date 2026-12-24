@@ -162,6 +162,39 @@ export function findBlocksText(text: string, lang: AppLanguage): string | null {
   }
 }
 
+// RENAME prompts and messages come from the UI catalog in every language. Names are copied unchanged.
+const RENAME_KINDS = '(block|layer|text style|dimension style)';
+const RENAME_TEMPLATES: ReadonlyArray<readonly [RegExp, (m: RegExpExecArray) => readonly [string, Record<string, string>]]> = [
+  [new RegExp(`^RENAME: Old ${RENAME_KINDS} name <(.*)>:$`, 's'), (m) => [`RENAME: Old ${m[1]} name <{name}>:`, { name: m[2] }]],
+  [new RegExp(`^RENAME: New name for ${RENAME_KINDS} "(.*)":$`, 's'), (m) => [`RENAME: New name for ${m[1]} "{name}":`, { name: m[2] }]],
+  [new RegExp(`^RENAME: Renamed ${RENAME_KINDS} "(.*)" to "(.*)"\\.$`, 's'), (m) => [`RENAME: Renamed ${m[1]} "{from}" to "{to}".`, { from: m[2], to: m[3] }]],
+  [new RegExp(`^RENAME: No ${RENAME_KINDS} named "(.*)"\\. Type a name from the list\\.$`, 's'), (m) => [`RENAME: No ${m[1]} named "{name}". Type a name from the list.`, { name: m[2] }]],
+  [new RegExp(`^RENAME: "(.*)" keeps its name\\. Choose another ${RENAME_KINDS}\\.$`, 's'), (m) => [`RENAME: "{name}" keeps its name. Choose another ${m[2]}.`, { name: m[1] }]],
+  [/^RENAME: The name "(.*)" is already used by "(.*)"\. Type another name\.$/s, (m) => ['RENAME: The name "{name}" is already used by "{existing}". Type another name.', { name: m[1], existing: m[2] }]],
+];
+const RENAME_LINES: ReadonlySet<string> = new Set([
+  'RENAME: Rename [Block/Layer/Text style/Dimension style] <Block>:',
+  'RENAME: Type B (Block), L (Layer), T (Text style) or D (Dimension style).',
+  'RENAME: The drawing has no named blocks yet.',
+  'RENAME: A name cannot be empty, start with * or contain < > / \\ " : ; ? * | , = or `. Type another name.',
+  'RENAME: That is the current name. Type a new name, or press Esc.',
+  'RENAME: Save or close the Block Editor (BEDIT) first, then rename.',
+]);
+
+/** RENAME prompt or history line in `lang`, or null for other lines (and English). */
+export function renameText(text: string, lang: AppLanguage): string | null {
+  if (lang === 'en' || !text.startsWith('RENAME: ')) return null;
+  if (RENAME_LINES.has(text)) return trUi(text, lang);
+  for (const [re, build] of RENAME_TEMPLATES) {
+    const m = re.exec(text);
+    if (m) {
+      const [key, values] = build(m);
+      return trFmt(key, values, lang);
+    }
+  }
+  return null;
+}
+
 export interface CommandChoice {
   readonly label: string;
   readonly labelDa?: string;
@@ -307,6 +340,8 @@ function builtInPrompt({ prompt, promptDa, name, options }: PromptState, lang: A
   if (plan) return plan;
   const findBlocks = findBlocksText(prompt, lang);
   if (findBlocks) return findBlocks;
+  const renamed = renameText(prompt, lang);
+  if (renamed) return renamed;
   const placement = placementPromptText(prompt, lang);
   if (placement) return placement;
   const live = liveCommandText(prompt, lang, 'prompt');
@@ -809,6 +844,8 @@ export function commandHistoryLine(line: string, lang: AppLanguage): string {
   if (laserClean) return laserClean;
   const findBlocks = findBlocksText(line, lang);
   if (findBlocks) return findBlocks;
+  const renamed = renameText(line, lang);
+  if (renamed) return renamed;
   const live = liveCommandText(line, lang, 'log');
   if (live) return live;
   // Floor-plan lines (#255) before the command-runner templates (#297), which cover some of the same

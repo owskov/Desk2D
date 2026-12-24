@@ -338,6 +338,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'UNITSWITCH', aliases: ['USW'], label: 'Switch Metric/Imperial', category: 'settings', description: 'Convert drawing units seamlessly between mm/cm/m/in/ft with optional rescaling (FR-024)' },
   { name: 'DYNBLOCKEDITOR', aliases: ['DBEDIT'], label: 'Dynamic Block Grips', category: 'blocks', description: 'Add stretch, flip or rotate grips to a block by clicking on it (FR-025/026)' },
   { name: 'RENAMEANONBLOCKS', aliases: ['RENANON'], label: 'Name Anonymous Blocks', category: 'blocks', description: 'Preview *U... anonymous blocks and give them readable names (FR-027)' },
+  { name: 'RENAME', aliases: ['REN'], label: 'Rename', category: 'blocks', description: 'Give a block, layer, text style or dimension style a new name; everything that uses it follows' },
   { name: 'FINDBLOCKS', aliases: [], label: 'Find Blocks', category: 'blocks', description: 'Select one copy of repeated geometry; every exact copy (moved or rotated) becomes an insert of one new block' },
   { name: 'DWGOUTMODERN', aliases: ['DWG2018'], label: 'Modern DWG Export', category: 'file', description: 'Export R2000 (AC1015) with companion DXF. For a 2018 copy use Save As on Windows with a local CAD Core Console.' },
   { name: 'SVGIMPORT', aliases: ['SVGIN'], label: 'Import SVG', category: 'file', description: 'Import vector .svg files directly into editable CAD geometry (FR-031)' },

@@ -831,9 +831,9 @@ export const AnonBlocksSection: React.FC<AnonBlocksSectionProps> = ({ doc, onCom
               value={names[a.name] ?? ''}
               placeholder={suggestion(i)}
               data-testid={`anon-name-${i}`}
-              onChange={(e) => setNames((p) => ({ ...p, [a.name]: e.target.value.toUpperCase() }))}
+              onChange={(e) => setNames((p) => ({ ...p, [a.name]: e.target.value }))}
             />
-            {finalNames[a.name] && finalNames[a.name] !== custom[a.name]?.toUpperCase() && (
+            {finalNames[a.name] && finalNames[a.name] !== custom[a.name] && (
               <span className="prop-hint" data-testid={`anon-final-${i}`} style={{ fontSize: 11 }}>
                 {tr("→ will be named")} <strong>{finalNames[a.name]}</strong> (name already used)
               </span>
