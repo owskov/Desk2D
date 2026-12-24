@@ -2479,7 +2479,14 @@ function convertDwgDatabase(
       }
       continue;
     }
-    if (upper.startsWith('*D') || upper === '*F2D_LYT') continue;
+    if (upper.startsWith('*D')) {
+      // Dimension graphics are drawn again by Desk2D (solid-fill arrowheads): count their filled objects, as in DXF.
+      for (const ce of blk.entities ?? []) {
+        if (ce.type === 'SOLID' || ce.type === 'TRACE' || ce.type === '3DFACE') noteSolidFill(dwgReplaced, ce.type);
+      }
+      continue;
+    }
+    if (upper === '*F2D_LYT') continue;
     const basePt = { x: blk.basePoint?.x ?? 0, y: blk.basePoint?.y ?? 0 };
     const attDefs: NonNullable<BlockDefinition['attDefs']> = [];
     const attDefHandles: number[] = [];

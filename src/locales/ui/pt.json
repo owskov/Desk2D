@@ -6487,6 +6487,7 @@
   "cmd.history::{count} objects": "{count} objetos",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Substituído ao ler \"{file}\": {list}. Ao salvar, fica assim.",
   "cmd.history::Replaced when reading: {list}": "Substituído ao ler: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Substituído ao ler: {list}. Ao salvar, fica assim.",
   "cmd.history::linetype {list}": "tipo de linha {list}",
   "cmd.history::linetypes {list}": "tipos de linha {list}",
   "cmd.history::hatch pattern {list}": "padrão de hachura {list}",

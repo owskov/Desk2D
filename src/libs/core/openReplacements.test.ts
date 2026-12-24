@@ -146,28 +146,28 @@ describe('what reading a DWG replaced (dxf-besked-erstattet-01)', () => {
 
   it('counts the replacements of a pre-R13 DWG, which is read through DXF', async () => {
     const dwg = await parseDwg(corpus('dwg/r09-ac1004-entities.dwg'), 'r09.dwg');
-    expect(dwg.replaced?.solidFills).toEqual({ SOLID: 1, TRACE: 1, '3DFACE': 1 });
+    expect(dwg.replaced?.solidFills).toEqual({ SOLID: 3, TRACE: 1, '3DFACE': 1 });
   });
 });
 
-/** The answers in FACIT.md, after the dimension-block correction: what opening each public file replaces. */
+/** The answers in FACIT.md: what opening each public file replaces (solid fills in dimension blocks counted too). */
 const FACIT: Record<string, string | null> = {
-  'dxf/r09-ac1004-entities.dxf': '3 SOLID/TRACE/3DFACE objects → solid-fill hatches',
-  'dxf/r10-ac1006-entities.dxf': '3 SOLID/TRACE/3DFACE objects → solid-fill hatches',
-  'dxf/r12-ac1009-sample.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 334 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
-  'dxf-binary/r12-ac1009-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 334 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
-  'dxf/r2004-ac1018-example.dxf': '3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
-  'dxf/r2018-ac1032-uncommon.dxf': '1 SOLID object → solid-fill hatch; 2 3D meshes → polylines',
+  'dxf/r09-ac1004-entities.dxf': '5 SOLID/TRACE/3DFACE objects → solid-fill hatches',
+  'dxf/r10-ac1006-entities.dxf': '5 SOLID/TRACE/3DFACE objects → solid-fill hatches',
+  'dxf/r12-ac1009-sample.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 346 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
+  'dxf-binary/r12-ac1009-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 346 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline',
+  'dxf/r2004-ac1018-example.dxf': '17 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch pattern ANGLE → ANSI31 (1 hatch)',
+  'dxf/r2018-ac1032-uncommon.dxf': '35 SOLID objects → solid-fill hatches; 2 3D meshes → polylines',
   'dxf/r2018-ac1032-wipeout-door.dxf': 'linetype 1mm DASH → DASHED (3 objects)',
-  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dxf-binary/r2018-ac1032-binary.dxf': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 15 SOLID/3DFACE objects → solid-fill hatches; 1 3D mesh → polyline; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dxf/r2013-ac1027-nested-block-dims.dxf': '6 SOLID objects → solid-fill hatches',
   'regressions/ai-plan-ezdxf-dstyle-mm.dxf': '1 SOLID object → solid-fill hatch',
-  'dwg/r11-ac1009-entities-2d.dwg': '2 SOLID/TRACE objects → solid-fill hatches',
-  'dwg/r13-ac1012-example.dwg': '4 SOLID/3DFACE objects → solid-fill hatches',
-  'dwg/r2000-ac1015-example.dwg': '3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)',
-  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 3 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
+  'dwg/r11-ac1009-entities-2d.dwg': '4 SOLID/TRACE objects → solid-fill hatches',
+  'dwg/r13-ac1012-example.dwg': '18 SOLID/3DFACE objects → solid-fill hatches',
+  'dwg/r2000-ac1015-example.dwg': '17 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)',
+  'dwg/r2018-ac1032-sample.dwg': 'linetypes ACAD_ISO02W100 → DASHED (1 layer, 8 objects); GAS_LINE, TRACKS, ZIGZAG, BATTING → CONTINUOUS (4 objects); 15 SOLID/3DFACE objects → solid-fill hatches; hatch patterns AR-PARQ1, HSBDR3E0, HSHP21E0, HSHP31E0, HVEGE100 → ANSI31 (5 hatches)',
   'dxf/r2000-ac1015-apartment.dxf': null,
   'dxf/r2013-ac1027-flange.dxf': null,
-  'dxf/r2013-ac1027-nested-block-dims.dxf': null,
   'dxf/r2018-ac1032-curved-hatches.dxf': null,
   'dxf/r2018-ac1032-turkish-unicode.dxf': null,
   'dxf-binary/minimal-diamond-bin.dxf': null,
@@ -183,6 +183,17 @@ describe('the public corpus matches the facit (dxf-besked-erstattet-01)', () => 
       expect(line).toBe(expected === null ? null : `Replaced when reading "f": ${expected}. Save writes them this way.`);
     });
   }
+});
+
+describe('dimension graphics (dxf-besked-erstattet-01)', () => {
+  it('counts the solid fills of dimension blocks, and says nothing once Desk2D has saved the drawing with its own dimensions', () => {
+    const read = parseDxfBytesWithStats(corpus('dxf/r2013-ac1027-nested-block-dims.dxf'), 'dims.dxf');
+    expect(read.replaced.solidFills).toEqual({ SOLID: 6 });
+    for (const path of ['dxf/r2013-ac1027-nested-block-dims.dxf', 'dxf/r12-ac1009-sample.dxf']) {
+      const saved = writeDxf(parseDxfBytesWithStats(corpus(path), 'x.dxf').doc);
+      expect(parseDxfWithStats(saved, 'x-2.dxf').replaced.solidFills).toEqual({});
+    }
+  });
 });
 
 describe('the batch studios say it too (dxf-besked-erstattet-01)', () => {
@@ -204,6 +215,6 @@ describe('the batch studios say it too (dxf-besked-erstattet-01)', () => {
     const bytes = corpus('dwg/r2000-ac1015-example.dwg');
     const file = { name: 'r2000.dwg', arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) } as unknown as File;
     const res = await parseExternalCadFileForNesting(file, 'mm');
-    expect(res.ok && res.warnings).toContain('Replaced when reading: 3 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)');
+    expect(res.ok && res.warnings).toContain('Replaced when reading: 17 SOLID/3DFACE objects → solid-fill hatches; hatch pattern ANGLE → ANSI31 (1 hatch)');
   });
 });

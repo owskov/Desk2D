@@ -465,8 +465,8 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
-import { openReplacementsLine, openReplacementsWarning, type OpenReplacements } from '@core/openReplacements';
+import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -6516,11 +6516,10 @@ export const App: React.FC = () => {
     const unitPlan = planPasteUnits(payload.units, doc.settings);
     const unitsDiffer = kind === 'dxf' && /\$INSUNITS/.test(text.slice(0, 200_000)) && source.settings.units !== doc.settings.units
       && unitPlan.kind !== 'scaled';
-    showPasteNotice(
-      externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer),
-      openReplacementsWarning(replaced),
-      false,
-    );
+    // What reading the text replaced: in the history line and in the notice, as Open says it.
+    const replacedLine = pastedReplacementsLine(replaced);
+    const doneMessage = externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer);
+    showPasteNotice(replacedLine ? `${doneMessage}\n${commandHistoryLine(replacedLine, uiLang)}` : doneMessage, replacedLine, false);
     // The objects keep the other program's coordinates, so show where they landed.
     const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor).blocks : payload.blocks;
     const win = boundsOfEntities({ ...doc, blocks: { ...pastedBlocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));

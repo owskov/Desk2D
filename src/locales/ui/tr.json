@@ -6476,6 +6476,7 @@
   "cmd.history::{count} objects": "{count} nesne",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "\"{file}\" okunurken değiştirildi: {list}. Kaydetme bunları bu şekilde yazar.",
   "cmd.history::Replaced when reading: {list}": "Okunurken değiştirildi: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Okunurken değiştirildi: {list}. Kaydetme bunları bu şekilde yazar.",
   "cmd.history::linetype {list}": "çizgi tipi {list}",
   "cmd.history::linetypes {list}": "çizgi tipleri {list}",
   "cmd.history::hatch pattern {list}": "tarama deseni {list}",

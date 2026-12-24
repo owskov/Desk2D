@@ -6487,6 +6487,7 @@
   "cmd.history::{count} objects": "{count} objecten",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Vervangen bij het inlezen van \"{file}\": {list}. Opslaan schrijft ze zo.",
   "cmd.history::Replaced when reading: {list}": "Vervangen bij het inlezen: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Vervangen bij het inlezen: {list}. Opslaan schrijft ze zo.",
   "cmd.history::linetype {list}": "lijntype {list}",
   "cmd.history::linetypes {list}": "lijntypen {list}",
   "cmd.history::hatch pattern {list}": "arceringspatroon {list}",

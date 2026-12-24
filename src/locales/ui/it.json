@@ -6487,6 +6487,7 @@
   "cmd.history::{count} objects": "{count} oggetti",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Sostituito durante la lettura di \"{file}\": {list}. Il salvataggio li scrive così.",
   "cmd.history::Replaced when reading: {list}": "Sostituito durante la lettura: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Sostituito durante la lettura: {list}. Il salvataggio li scrive così.",
   "cmd.history::linetype {list}": "tipo di linea {list}",
   "cmd.history::linetypes {list}": "tipi di linea {list}",
   "cmd.history::hatch pattern {list}": "motivo di tratteggio {list}",

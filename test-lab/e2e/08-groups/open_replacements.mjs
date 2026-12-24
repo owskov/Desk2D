@@ -110,10 +110,17 @@ export default {
           dt.setData('text/plain', text);
           document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
         }, SITE);
-        const pasteEn = 'Replaced when reading: linetypes GAS_LINE → CONTINUOUS (1 layer); ACAD_ISO02W100 → DASHED (1 object); 1 SOLID object → solid-fill hatch';
-        await waitLine(pasteEn);
+        const pasteEn = 'Replaced when reading: linetypes GAS_LINE → CONTINUOUS (1 layer); ACAD_ISO02W100 → DASHED (1 object); 1 SOLID object → solid-fill hatch.'
+          + ' Save writes them this way.';
+        await waitLine('Replaced when reading: linetypes GAS_LINE');
+        const lines = await history();
+        assert(lines.includes(pasteEn), `Paste must say what was replaced and how it is saved: ${JSON.stringify(lines.slice(-2))}`);
+        // The paste notice says it too, under "Pasted …".
         const notice = page.getByTestId('file-notice');
-        if (await notice.isVisible()) await notice.getByRole('button', { name: 'OK' }).click();
+        await notice.waitFor({ state: 'visible', timeout: 4000 });
+        const noticeText = await notice.innerText();
+        assert(noticeText.includes(pasteEn), `The paste notice must say what was replaced: ${JSON.stringify(noticeText)}`);
+        await notice.getByRole('button', { name: 'OK' }).click();
         return pasteEn;
       });
 

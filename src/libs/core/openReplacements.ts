@@ -120,6 +120,12 @@ export function openReplacementsLine(file: string, r: OpenReplacements | undefin
   return historyLine('Replaced when reading "{file}": {list}. Save writes them this way.', { file, list: historyJoin(replacementParts(r), '; ') });
 }
 
+/** The same for pasted DXF text, which has no file name: pasted objects are saved this way too. */
+export function pastedReplacementsLine(r: OpenReplacements | undefined | null): string | null {
+  if (!hasOpenReplacements(r)) return null;
+  return historyLine('Replaced when reading: {list}. Save writes them this way.', { list: historyJoin(replacementParts(r), '; ') });
+}
+
 /** The same, as a warning on a row of a batch studio (the row already names the file). */
 export function openReplacementsWarning(r: OpenReplacements | undefined | null): string | null {
   if (!hasOpenReplacements(r)) return null;

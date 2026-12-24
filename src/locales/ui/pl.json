@@ -6487,6 +6487,7 @@
   "cmd.history::{count} objects": "obiekty: {count}",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Zastąpiono podczas wczytywania \"{file}\": {list}. Zapis zachowa tę postać.",
   "cmd.history::Replaced when reading: {list}": "Zastąpiono podczas wczytywania: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Zastąpiono podczas wczytywania: {list}. Zapis zachowa tę postać.",
   "cmd.history::linetype {list}": "rodzaj linii {list}",
   "cmd.history::linetypes {list}": "rodzaje linii {list}",
   "cmd.history::hatch pattern {list}": "wzór kreskowania {list}",

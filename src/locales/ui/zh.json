@@ -6476,6 +6476,7 @@
   "cmd.history::{count} objects": "{count} 个对象",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "读取 \"{file}\" 时已替换：{list}。保存时按此写入。",
   "cmd.history::Replaced when reading: {list}": "读取时已替换：{list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "读取时已替换：{list}。保存时按此写入。",
   "cmd.history::linetype {list}": "线型 {list}",
   "cmd.history::linetypes {list}": "线型 {list}",
   "cmd.history::hatch pattern {list}": "填充图案 {list}",

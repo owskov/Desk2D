@@ -6487,6 +6487,7 @@
   "cmd.history::{count} objects": "{count} objekter",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Erstattet ved innlesing av \"{file}\": {list}. Lagring skriver dem slik.",
   "cmd.history::Replaced when reading: {list}": "Erstattet ved innlesing: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Erstattet ved innlesing: {list}. Lagring skriver dem slik.",
   "cmd.history::linetype {list}": "linjetype {list}",
   "cmd.history::linetypes {list}": "linjetyper {list}",
   "cmd.history::hatch pattern {list}": "skraveringsmønster {list}",

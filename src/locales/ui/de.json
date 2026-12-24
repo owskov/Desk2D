@@ -6487,6 +6487,7 @@
   "cmd.history::{count} objects": "{count} Objekte",
   "cmd.history::Replaced when reading \"{file}\": {list}. Save writes them this way.": "Beim Einlesen von \"{file}\" ersetzt: {list}. Beim Speichern bleibt es so.",
   "cmd.history::Replaced when reading: {list}": "Beim Einlesen ersetzt: {list}",
+  "cmd.history::Replaced when reading: {list}. Save writes them this way.": "Beim Einlesen ersetzt: {list}. Beim Speichern bleibt es so.",
   "cmd.history::linetype {list}": "Linientyp {list}",
   "cmd.history::linetypes {list}": "Linientypen {list}",
   "cmd.history::hatch pattern {list}": "Schraffurmuster {list}",
