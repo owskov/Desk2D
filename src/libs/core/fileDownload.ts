@@ -13,6 +13,11 @@ export interface SaveOrigin {
   copy?: boolean;
   /** Explicit Save As can establish a destination even for a newly created drawing. */
   choose?: boolean;
+  /**
+   * A copy that may replace the drawing's own bound file: the user agreed to what DWG loses for this drawing.
+   * Never set for a protected original, which always goes to a new file.
+   */
+  replaceOwn?: boolean;
 }
 
 type PickerWindow = {
@@ -259,7 +264,8 @@ async function writeBlobFile(
   const safeName = (filename || 'drawing.f2d').trim() || 'drawing.f2d';
   const origin = opts?.origin;
   const previous = origin?.destination;
-  const direct = opts?.direct && !origin?.copy && !origin?.protectExisting && previous?.name === safeName ? previous : undefined;
+  const direct = opts?.direct && (!origin?.copy || origin.replaceOwn) && !origin?.protectExisting && previous?.name === safeName
+    ? previous : undefined;
   const tauriInvoke = getTauriInvoke(opts?.win);
   if (tauriInvoke) {
     return enqueueNativeSave(async () => {
@@ -278,14 +284,14 @@ async function writeBlobFile(
         // chunks read one at a time from the Blob. Base64 text would triple memory and exceed the
         // host's base64 payload cap (128 MiB), and one whole-file body would keep extra full copies.
         // The save dialog starts in the folder of the drawing the save came from (when known).
-        const key = direct?.key ?? (origin && !origin.copy ? crypto.randomUUID().replace(/-/g, '') : undefined);
+        const key = direct?.key ?? (origin && (!origin.copy || origin.replaceOwn) ? crypto.randomUUID().replace(/-/g, '') : undefined);
         const originArgs = {
           ...(origin && /\.(dxf|dwg|f2d)$/i.test(safeName) ? { historyGib: historyGiB() } : {}),
           ...(origin?.protectExisting ? { newFileOnly: true } : {}),
           ...(key ? { rememberKey: key } : {}),
           ...(direct?.key ? { directKey: direct.key } : {}),
           ...(opts?.origin?.id ? { originId: opts.origin.id } : {}),
-          ...(opts?.origin?.copy ? { saveCopy: true } : {}),
+          ...(opts?.origin?.copy && !opts.origin.replaceOwn ? { saveCopy: true } : {}),
         };
         const res = (blob.size > RAW_DESKTOP_SAVE_THRESHOLD_BYTES
           ? await streamBlobToDesktopSave(tauriInvoke, blob, safeName, originArgs)
@@ -374,7 +380,7 @@ async function writeBlobFile(
         await writer.abort().catch(() => undefined);
         throw error;
       }
-      if (origin && !origin.copy) {
+      if (origin && (!origin.copy || origin.replaceOwn)) {
         origin.handle = Promise.resolve(picked);
         origin.destination = undefined;
         // The drawing is now bound to the file just written in full; the protected original was not touched.

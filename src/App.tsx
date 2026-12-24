@@ -4438,12 +4438,22 @@ export const App: React.FC = () => {
         alsoF2d = choice === 'both';
       }
       const lossless = !keepDirty && !notes.length && !snapshotBedit?.dirty;
-      const origin = { ...target.saveOrigin, copy: !lossless };
-      // A save that loses content is a copy. In a browser with a file picker the user chooses where it goes, as on
-      // the desktop, and the copy never replaces an existing drawing. Scripts and host actions keep the download.
-      if (!lossless && interactive && !getTauriInvoke()) Object.assign(origin, { choose: true, protectExisting: true });
-      const direct = lossless && !forceFormat && !overrideDoc && !origin.protectExisting;
-      if (direct && origin.destination?.key && origin.destination.name === savedName) {
+      const origin: SaveOrigin = { ...target.saveOrigin, copy: !lossless };
+      // The user answered the DWG question for this drawing (User Test r2 N1). Its own DWG file, bound by an earlier
+      // save or a safe open and never a protected original, takes what DWG loses; with no such file yet the DWG goes to
+      // a new file, and the drawing is bound to it. The tab keeps its * until it is saved as .f2d.
+      const consented = !lossless && interactive && saveFormat === 'dwg' && askedDwgLoss.current.has(target.tabId) &&
+        !forceFormat && !overrideDoc && !keepDirty && !snapshotBedit?.dirty && !origin.protectExisting;
+      const replaceOwn = consented && !!(origin.destination?.key || origin.destination?.file) && origin.destination?.name === savedName;
+      if (consented) {
+        origin.replaceOwn = true;
+        if (!replaceOwn) Object.assign(origin, { choose: true, protectExisting: true });
+      }
+      // Any other save that loses content is a copy. In a browser with a file picker the user chooses where it goes,
+      // as on the desktop, and the copy never replaces an existing drawing. Scripts and host actions keep the download.
+      else if (!lossless && interactive && !getTauriInvoke()) Object.assign(origin, { choose: true, protectExisting: true });
+      const direct = (lossless || replaceOwn) && !forceFormat && !overrideDoc && !origin.protectExisting;
+      if (direct && !replaceOwn && origin.destination?.key && origin.destination.name === savedName) {
         if (!await verifyDrawingSave(targetDoc, blobToSave, savedName)) {
           const message = trBi("Could not verify the saved drawing. Original unchanged. Use Save As with a new name.", "Den gemte kopi kunne ikke verificeres. Originalen er urørt. Brug Gem som med et nyt navn.", uiLang);
           setFileNotice(message);
@@ -4451,7 +4461,7 @@ export const App: React.FC = () => {
           target.saveOrigin!.protectExisting = true;
           return false;
         }
-      } else if (getTauriInvoke() ? origin.protectExisting || !lossless : lossless && origin.protectExisting && !!origin.handle) {
+      } else if (getTauriInvoke() ? !consented && (origin.protectExisting || !lossless) : lossless && origin.protectExisting && !!origin.handle) {
         setFileNotice(trBi("Original protected. Its location, version or contents cannot be safely preserved. Choose a new name.", "Originalen er beskyttet. Filens placering, version eller indhold kan ikke bevares sikkert. Vælg et nyt navn.", uiLang));
       }
       const saveRes = await downloadBlobFile(blobToSave, savedName, { origin, direct, renewActivation });
@@ -4485,7 +4495,15 @@ export const App: React.FC = () => {
       if (confirmed && saveRes.via==='browser' && target.dirty) progress(target.example?'exercise':'result');
       const settled = settleDrawingSaves([{ snapshot: target, fileName: confirmedName, confirmed, lossless }]);
       if (saveRes.via !== 'browser') {
-        refreshSaveBinding(target, tabsRef.current.find(t => t.tabId === target.tabId), origin, settled, direct, confirmedName);
+        const live = tabsRef.current.find(t => t.tabId === target.tabId);
+        if (consented) {
+          // The DWG the user agreed to becomes the drawing's own file (new size and time), never a copy binding.
+          const { replaceOwn: _own, choose: _choose, ...written } = origin;
+          if (target.saveOrigin && live?.saveOrigin === target.saveOrigin && live.sourceFileName === target.sourceFileName &&
+              origin.destination?.name === confirmedName) {
+            Object.assign(target.saveOrigin, { ...written, copy: false, protectExisting: false });
+          }
+        } else refreshSaveBinding(target, live, origin, settled, direct, confirmedName);
       }
       if (saveRes.via === 'browser') saveLogs[0] = 'Download started for “' + savedName + '”.';
       const copy = [{ fileName: confirmedName, notices: notes, pendingBlock: !!snapshotBedit?.dirty }];
