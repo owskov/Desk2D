@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { isAmbiguousCommaNumber, parseCadInput, withTypedCommaMode } from './coords';
+import {
+  COMMAND_COMMA_STORAGE_KEY,
+  decideTypedComma,
+  promptExpectsNumber,
+  readCommandCommaMode,
+  writeCommandCommaMode,
+} from './commandComma';
+
+const base = { x: 100, y: 100 };
+
+function memStore() {
+  const m = new Map<string, string>();
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+}
+
+describe('comma on the command line (#252)', () => {
+  it('keeps the AutoCAD reading outside typed input (scripts, LISP, AI)', () => {
+    expect(parseCadInput('12,5', base)).toEqual({ kind: 'point', point: { x: 12, y: 5 } });
+    expect(parseCadInput('@10,5', base)).toEqual({ kind: 'point', point: { x: 110, y: 105 } });
+    expect(parseCadInput('12,5,3', base)).toEqual({ kind: 'point', point: { x: 12, y: 5 } });
+    expect(parseCadInput(',5', base)).toEqual({ kind: 'number', value: 0.5 });
+  });
+
+  it('separator: the same results as before, and records that 12,5 was a point', () => {
+    const { result, readings } = withTypedCommaMode('separator', () => parseCadInput('12,5', base));
+    expect(result).toEqual({ kind: 'point', point: { x: 12, y: 5 } });
+    expect(readings).toEqual([{ raw: '12,5', as: 'point', point: { x: 12, y: 5 }, ambiguous: true }]);
+    expect(withTypedCommaMode('separator', () => parseCadInput('12.5', base))).toEqual({ result: { kind: 'number', value: 12.5 }, readings: [] });
+    expect(withTypedCommaMode('separator', () => parseCadInput('-2,5', base)).result).toEqual({ kind: 'point', point: { x: -2, y: 5 } });
+    expect(withTypedCommaMode('separator', () => parseCadInput('12,5,3', base)).readings[0]).toMatchObject({ as: 'point', ambiguous: false });
+    expect(withTypedCommaMode('separator', () => parseCadInput('@10,5', base)).result).toEqual({ kind: 'point', point: { x: 110, y: 105 } });
+  });
+
+  it('decimal: 12,5 is a number, points use ; and polar < keeps working', () => {
+    const num = (t: string) => withTypedCommaMode('decimal', () => parseCadInput(t, base));
+    expect(num('12,5').result).toEqual({ kind: 'number', value: 12.5 });
+    expect(num('12,5').readings).toEqual([{ raw: '12,5', as: 'number', value: 12.5 }]);
+    expect(num('1,250').result).toEqual({ kind: 'number', value: 1.25 });
+    expect(num('-2,5').result).toEqual({ kind: 'number', value: -2.5 });
+    expect(num(',5').result).toEqual({ kind: 'number', value: 0.5 });
+    expect(num('2,5*2').result).toEqual({ kind: 'number', value: 5 });
+    expect(num('12.5')).toEqual({ result: { kind: 'number', value: 12.5 }, readings: [] });
+    expect(num('10,5;20').result).toEqual({ kind: 'point', point: { x: 10.5, y: 20 } });
+    expect(num('@10,5;20').result).toEqual({ kind: 'point', point: { x: 110.5, y: 120 } });
+    const polar = num('@10,5<90').result;
+    expect(polar.kind).toBe('point');
+    if (polar.kind === 'point') {
+      expect(polar.point.x).toBeCloseTo(100, 9);
+      expect(polar.point.y).toBeCloseTo(110.5, 9);
+    }
+    // Only points could be meant, but which comma splits x and y is unknown: refused, never guessed.
+    expect(num('12,5,3').readings).toEqual([{ raw: '12,5,3', as: 'rejected' }]);
+    expect(num('@10,5').readings).toEqual([{ raw: '@10,5', as: 'rejected' }]);
+    expect(num('#10,5').readings).toEqual([{ raw: '#10,5', as: 'rejected' }]);
+    // Words with commas are left to the command (option lists, names).
+    expect(num('A,B').readings).toEqual([]);
+  });
+
+  it('restores the AutoCAD reading after a typed call, also when it throws', () => {
+    expect(() => withTypedCommaMode('decimal', () => { throw new Error('x'); })).toThrow('x');
+    expect(parseCadInput('12,5', base)).toEqual({ kind: 'point', point: { x: 12, y: 5 } });
+  });
+
+  it('finds the text that is both a point and a decimal number', () => {
+    for (const t of ['12,5', '-2,5', '1,250', '+3,0']) expect(isAmbiguousCommaNumber(t)).toBe(true);
+    for (const t of ['12.5', ',5', '12,5,3', '@10,5', '10,5<45', '10,5;20', '12, 5', 'A,B']) expect(isAmbiguousCommaNumber(t)).toBe(false);
+  });
+
+  it('tells number steps from point steps by their prompt', () => {
+    const numberSteps = [
+      'CIRCLE Specify radius or [Diameter]:',
+      'CIRCLE Specify diameter of circle:',
+      'TEXT Enter text height:',
+      'SCALE Specify scale factor or [Copy/Reference]:',
+      'ROTATE Specify rotation angle or [Copy/Reference]:',
+      'RECTANG Specify length (width X):',
+      'RECTANG (Width=12) Specify height (Y):',
+      'OFFSET Specify distance <10> or click object · Layer: Current [Source/Current]:',
+      'OFFSET (Dist=5) Select next object to offset or type new distance · Layer: Current [Source/Current]:',
+      'FILLET Enter fillet radius (0 or more) <5>:',
+      'POLYGON Enter number of sides <6>, [Edge], or click center:',
+      'ELLIPSE Specify distance to other axis:',
+      'CHAMFER Enter first chamfer distance:',
+      'LENGTHEN Enter delta length (positive or negative):',
+      'PLACEBLOCK: Enter uniform scale factor <1>:',
+      'CALIBRATE (measured 12.000 mm): Type the TRUE distance between the two points:',
+      'ROTATE 2/2 · Ref 30° · Click direction or type absolute angle + Enter',
+    ];
+    const pointSteps = [
+      'LINE Specify next point or [Undo]:',
+      'LINE Specify first point:',
+      'TEXT Specify start point (Height=12) or [Height/Center]:',
+      'RECTANG Specify first corner point or [Chamfer/Fillet/Rotation]:',
+      'RECTANG Specify opposite corner or [Dimensions/Rotation]:',
+      'CIRCLE (2P) Specify second endpoint of diameter:',
+      'DIMANGULAR Specify angle vertex point:',
+      'DIMARC Specify arc length dimension location:',
+      'CALIBRATE: Pick the second point of the known distance:',
+      'UCS Specify new origin point or [World/Angle]:',
+      'CHAMFER (D1=1, D2=1) Select first line or [Distance]:',
+      'TCOUNT (3 objects): Pick a numbering below, or type prefix,start,step[,digits,suffix,x|y]',
+      '',
+    ];
+    for (const p of numberSteps) expect([p, promptExpectsNumber(p)]).toEqual([p, true]);
+    for (const p of pointSteps) expect([p, promptExpectsNumber(p)]).toEqual([p, false]);
+  });
+
+  it('asks once only where one number is expected and nothing is chosen yet', () => {
+    const amb = [{ raw: '12,5', as: 'point' as const, point: { x: 12, y: 5 }, ambiguous: true }];
+    expect(decideTypedComma(amb, null, true)).toEqual({ kind: 'ask' });
+    expect(decideTypedComma(amb, null, false)).toEqual({ kind: 'submit', mode: 'separator' });
+    expect(decideTypedComma(amb, 'separator', true)).toEqual({ kind: 'submit', mode: 'separator' });
+    expect(decideTypedComma([{ raw: '12,5,3', as: 'point', point: { x: 12, y: 5 }, ambiguous: false }], null, true))
+      .toEqual({ kind: 'submit', mode: 'separator' });
+    expect(decideTypedComma([{ raw: '12,5', as: 'number', value: 12.5 }], 'decimal', true)).toEqual({ kind: 'submit', mode: 'decimal' });
+    expect(decideTypedComma([{ raw: '@10,5', as: 'rejected' }], 'decimal', false)).toEqual({ kind: 'refuse' });
+    expect(decideTypedComma([], null, true)).toEqual({ kind: 'submit', mode: 'separator' });
+  });
+
+  it('remembers the choice on this device', () => {
+    const s = memStore();
+    expect(readCommandCommaMode(s)).toBeNull();
+    writeCommandCommaMode('decimal', s);
+    expect(s.m.get(COMMAND_COMMA_STORAGE_KEY)).toBe('decimal');
+    expect(readCommandCommaMode(s)).toBe('decimal');
+    s.setItem(COMMAND_COMMA_STORAGE_KEY, 'junk');
+    expect(readCommandCommaMode(s)).toBeNull();
+    expect(readCommandCommaMode(null)).toBeNull();
+  });
+});

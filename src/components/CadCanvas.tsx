@@ -39,6 +39,7 @@ import {
   resolveSnap,
   SnapResult,
   type AppLanguage,
+  type TypedCommaMode,
 } from '@core/index';
 import {
   computeApplicableConstraints,
@@ -167,6 +168,9 @@ interface CadCanvasProps {
   clearRotationDraft?: () => void;
   onLeaveReferenceAngle?: (value: string, backwards: boolean) => void;
   onCommandInput?: (input: string, inputMeta?: CommandPointMeta) => void;
+  /** "Comma on the command line" (#252): unless it is the decimal mark, a comma typed in the field at the cursor is
+   *  sent as typed, so it gives the same result (and the same one-time question) as on the command line. */
+  commandCommaMode?: TypedCommaMode | null;
   onFinishOrRepeat: () => void;
   onCancelCommand: () => void;
   onGripCommit: (entityId: string, gripId: string, newPos: Point2D) => void;
@@ -244,6 +248,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   clearRotationDraft,
   onLeaveReferenceAngle,
   onCommandInput,
+  commandCommaMode = null,
   onFinishOrRepeat,
   onCancelCommand,
   onGripCommit,
@@ -2681,6 +2686,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const normalizeDynNum = (s: string) => s.replace(/(^|[+\-*/(\s])(\d*),(\d+)/g, '$1$2.$3').replace(/(\d+),(\d*)/g, '$1.$2');
     const rawDistOrig = dynDist.trim();
     const rawAngOrig = dynAng.trim();
+    if (commandCommaMode !== 'decimal' && rawDistOrig.includes(',') && !rawAngOrig) {
+      onCommandInput(rawDistOrig, suppressConstraints || ctrlHeld ? { suppressConstraints: true } : undefined);
+      setDynDist('');
+      setDynAng('');
+      setDynFieldFocused(null);
+      setDynAnchor(null);
+      dynDistRef.current?.blur();
+      dynAngRef.current?.blur();
+      return;
+    }
     const rawDist = parseNumberExpr(rawDistOrig) !== null ? normalizeDynNum(rawDistOrig) : rawDistOrig;
     const rawAng = parseNumberExpr(rawAngOrig) !== null ? normalizeDynNum(rawAngOrig) : rawAngOrig;
     // If user typed a non-numeric command keyword or arithmetic expression WITHOUT an explicit angle (e.g. "C", "U", "2*5"),

@@ -186,6 +186,7 @@
         "Relative koordinater: sett @ foran (for eksempel @50,25) for å måle fra forrige punkt.",
         "Polare koordinater: skriv @avstand<vinkel i grader mot klokken (for eksempel @120<45).",
         "Direkte avstandsinntasting: pek med markøren langs en Orto- eller Polar-hjelpelinje, skriv inn ett tall (for eksempel 250) og trykk Enter.",
+        "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tall). I Innstillinger kan du i stedet velge Desimaltegn (12,5): da er 12,5 et tall, og et punkt skrives 10,5;20. Første gang du skriver 12,5 der Desk2D venter ett tall, spør Desk2D. @ og < virker med begge valg; skript, LISP og AI-kommandoer leser alltid komma som x,y.",
         "Bruk UCS til å flytte eller rotere arbeidsorigo for skrå fløyer eller roterte delsammenstillinger; klikk på UCS-knappen på statuslinjen for å tilbakestille til WCS."
       ],
       "tips": [

@@ -5667,5 +5667,19 @@
   "option::Opening width…": "Openingsbreedte…",
   "option::Use outline area": "Contouroppervlakte gebruiken",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Dit punt ligt in een wand of kolom (te smal of te klein voor een ruimte) — klik binnen de ruimte.",
-  "roomname::Room": "Ruimte"
+  "roomname::Room": "Ruimte",
+  "Is {raw} a point or a number?": "Is {raw} een punt of een getal?",
+  "Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.": "Desk2D verwacht hier één getal. Een komma kan x en y scheiden of het decimaalteken zijn.",
+  "Separates x and y (as in most CAD programs)": "Scheidt x en y (zoals in de meeste CAD-programma's)",
+  "{raw} becomes the point x={x}, y={y}. Type {dot} for the number.": "{raw} wordt het punt x={x}, y={y}. Typ {dot} voor het getal.",
+  "Decimal mark (12,5)": "Decimaalteken (12,5)",
+  "{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.": "{raw} wordt het getal {dot}. Typ een punt als {example}, met een puntkomma tussen x en y.",
+  "Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.": "Uw keuze wordt onthouden. U kunt deze wijzigen in Instellingen bij Komma op de opdrachtregel. Esc gaat terug naar de opdrachtregel.",
+  "Comma on the command line": "Komma op de opdrachtregel",
+  "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "Voor wat u typt op de opdrachtregel en in het veld bij de cursor. Met het decimaalteken typt u een punt als 10,5;20. @ en < werken met beide. Scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
+  "Point as 10,5;20 · number as 12,5 · or an option...": "Punt als 10,5;20 · getal als 12,5 · of een optie...",
+  "Settings: Comma on the command line — {v0}.": "Instellingen: Komma op de opdrachtregel — {v0}.",
+  "With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).": "Met het decimaalteken wordt {v0} niet gebruikt. Typ een punt als 10,5;20 (puntkomma tussen x en y).",
+  "{v0} was read as the number {v1}.": "{v0} is gelezen als het getal {v1}.",
+  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} is gelezen als het punt {v1}. Typ {v2} voor het getal."
 }

@@ -11062,6 +11062,77 @@ div.ribbon-smart-wide {
   overflow-y: auto;
 }
 
+/* Comma on the command line (#252): point or number? */
+.comma-choice-card {
+  width: min(480px, 92vw);
+}
+
+.comma-choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.comma-choice-message {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-main);
+  line-height: 1.45;
+}
+
+.comma-choice-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.comma-choice-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.comma-choice-option:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-bright);
+}
+
+.comma-choice-option:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.comma-choice-option strong {
+  font-size: 13px;
+}
+
+.comma-choice-option span {
+  font-size: 12px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}
+
+.comma-choice-note {
+  margin: 0;
+}
+
+.settings-comma-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0 8px;
+}
+
 /* Compact In-App ConfirmDialog */
 .confirm-dialog-card {
   width: min(440px, 92vw);

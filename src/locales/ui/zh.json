@@ -5713,5 +5713,19 @@
   "option::Opening width…": "洞口宽度…",
   "option::Use outline area": "使用轮廓面积",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "此点位于墙或柱内（作为房间太窄或太小）— 请在房间内单击。",
-  "roomname::Room": "房间"
+  "roomname::Room": "房间",
+  "Is {raw} a point or a number?": "{raw} 是一个点还是一个数？",
+  "Desk2D is waiting for one number here. A comma can separate x and y, or be the decimal mark.": "Desk2D 此处需要一个数。逗号可以分隔 x 和 y，也可以作为小数点。",
+  "Separates x and y (as in most CAD programs)": "分隔 x 和 y（与大多数 CAD 程序相同）",
+  "{raw} becomes the point x={x}, y={y}. Type {dot} for the number.": "{raw} 将成为点 x={x}, y={y}。若要输入数，请键入 {dot}。",
+  "Decimal mark (12,5)": "小数点（12,5）",
+  "{raw} becomes the number {dot}. Type a point as {example}, with a semicolon between x and y.": "{raw} 将成为数 {dot}。点请输入为 {example}，x 和 y 之间用分号。",
+  "Your choice is remembered. You can change it in Settings under Comma on the command line. Esc goes back to the command line.": "您的选择会被记住。可在“设置”中的“命令行中的逗号”更改。按 Esc 返回命令行。",
+  "Comma on the command line": "命令行中的逗号",
+  "For what you type on the command line and in the field at the cursor. With the decimal mark, type a point as 10,5;20. @ and < work with both. Scripts, LISP and AI commands always read a comma as x,y.": "适用于在命令行和光标旁输入框中键入的内容。使用小数点时，点请输入为 10,5;20。@ 和 < 在两种选择下都可用。脚本、LISP 和 AI 命令始终将逗号读作 x,y。",
+  "Point as 10,5;20 · number as 12,5 · or an option...": "点：10,5;20 · 数：12,5 · 或选项...",
+  "Settings: Comma on the command line — {v0}.": "设置：命令行中的逗号 — {v0}。",
+  "With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).": "使用小数点时，不会使用 {v0}。点请输入为 10,5;20（x 和 y 之间用分号）。",
+  "{v0} was read as the number {v1}.": "{v0} 已读作数 {v1}。",
+  "{v0} was read as the point {v1}. Type {v2} for the number.": "{v0} 已读作点 {v1}。若要输入数，请键入 {v2}。"
 }

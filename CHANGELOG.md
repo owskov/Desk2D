@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Comma on the command line (Settings): choose whether a comma separates x and y (the default, as before) or is the decimal mark. The first time you type a number with one comma, such as 12,5, where Desk2D waits for one number (radius, height, distance, factor, angle …), a short dialog asks whether you mean the point x=12, y=5 or the number 12.5, shows what each choice does, and continues with your answer; Esc goes back to the command line with the text kept. Where a point is expected (for example the next point of a LINE) nothing is asked. With the decimal mark, 12,5 is a number, also as a direct length after LINE, and points are typed 10,5;20; @ and < work with both choices, and 12,5,3 or @10,5 are refused with a hint instead of being guessed. The history says how each comma was read. The field at the cursor gives the same result as the command line. Scripts, LISP, AI commands and pasted command lists always read a comma as x,y.
+
 ### Fixed
 
-- Number fields read a decimal comma as a decimal point in every UI language. Typing or pasting 12,5 in Properties, SuperHatch, Block Attributes, CAM Studio, Engrave, AI → Laser, Laser Cleanup, 2D Nesting, Split Parts, Gradient or the BOM text height gave 125 without a word; it now gives 12.5, the same as 12.5. The fields still show a point, keep their arrow-key steps, Enter, Escape, Tab and empty-field behaviour, and no longer show the browser's spinner buttons. The command line is unchanged: 12,5 there is still the point (12,5), as in AutoCAD.
+- Number fields read a decimal comma as a decimal point in every UI language. Typing or pasting 12,5 in Properties, SuperHatch, Block Attributes, CAM Studio, Engrave, AI → Laser, Laser Cleanup, 2D Nesting, Split Parts, Gradient or the BOM text height gave 125 without a word; it now gives 12.5, the same as 12.5. The fields still show a point, keep their arrow-key steps, Enter, Escape, Tab and empty-field behaviour, and no longer show the browser's spinner buttons. By default the command line still reads 12,5 as the point (12,5); see Comma on the command line above.
 
 ## [1.0.0-beta.37] - 2026-12-23
 

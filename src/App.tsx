@@ -166,6 +166,15 @@ import {
   queryWebLockLiveIds,
   COMMAND_LEARNING_HINTS_STORAGE_KEY,
   readCommandLearningHints,
+  COMMAND_COMMA_STORAGE_KEY,
+  decideTypedComma,
+  formatCommaPoint,
+  promptExpectsNumber,
+  readCommandCommaMode,
+  withTypedCommaMode,
+  writeCommandCommaMode,
+  type CommaReading,
+  type TypedCommaMode,
   readDefaultDrawingFormat,
   readHiddenRibbonTabs,
   readLiveInstances,
@@ -424,6 +433,7 @@ import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
+import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { copyWarning, interruptedSave, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
@@ -436,7 +446,7 @@ import {
 } from './components/AiAssistantPanel';
 import { AgentConnectDialog, type AgentWindowStatus } from './components/AgentConnectDialog';
 import type { AgentTabView, DesktopMcpHostDeps } from './libs/agent/desktopMcpHost';
-import { CommandBar, type CommandBarActions } from './components/CommandBar';
+import { CommandBar, type CommandBarActions, type CommandBarSubmitOrigin } from './components/CommandBar';
 import { appendHistory } from './components/commandHistory';
 import { StatusBar } from './components/StatusBar';
 import { UiLanguageProvider } from './components/UiLanguageContext';
@@ -1240,6 +1250,9 @@ export const App: React.FC = () => {
   const [showPreviewFeatures, setShowPreviewFeatures] = useState<boolean>(() => readShowPreviewFeatures());
   const [hiddenRibbonTabs, setHiddenRibbonTabs] = useState<RibbonTabId[]>(() => readHiddenRibbonTabs());
   const [commandLearningHints, setCommandLearningHints] = useState<boolean>(() => readCommandLearningHints());
+  // "Comma on the command line" (#252): null until the user has chosen; x,y applies meanwhile.
+  const [commandComma, setCommandComma] = useState<TypedCommaMode | null>(() => readCommandCommaMode());
+  const [commaQuestion, setCommaQuestion] = useState<{ raw: string; meta?: CommandPointMeta; fromCursorField: boolean } | null>(null);
   // Academy Mode (Preview, off by default): the short guide video for the command just started.
   const [academyMode, setAcademyMode] = useState<boolean>(() => readAcademyMode());
   const academyActive = isAcademyModeActive(showPreviewFeatures, academyMode);
@@ -1278,6 +1291,8 @@ export const App: React.FC = () => {
         setHiddenRibbonTabs(readHiddenRibbonTabs());
       } else if (e.key === COMMAND_LEARNING_HINTS_STORAGE_KEY) {
         setCommandLearningHints(readCommandLearningHints());
+      } else if (e.key === COMMAND_COMMA_STORAGE_KEY) {
+        setCommandComma(readCommandCommaMode());
       } else if (e.key === ACADEMY_MODE_STORAGE_KEY) {
         setAcademyMode(readAcademyMode());
       } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
@@ -3795,6 +3810,18 @@ export const App: React.FC = () => {
       ]);
     },
     [appendLogs],
+  );
+
+  const commaChoiceLabel = useCallback(
+    (mode: TypedCommaMode) => trUi(mode === 'decimal' ? 'Decimal mark (12,5)' : 'Separates x and y (as in most CAD programs)', uiLang),
+    [uiLang],
+  );
+  const handleUpdateCommandComma = useCallback(
+    (mode: TypedCommaMode) => {
+      setCommandComma(writeCommandCommaMode(mode));
+      appendLogs([trFmt('Settings: Comma on the command line — {v0}.', { v0: commaChoiceLabel(mode) }, uiLang)]);
+    },
+    [appendLogs, commaChoiceLabel, uiLang],
   );
 
   const handleUpdateAcademyMode = useCallback(
@@ -7323,6 +7350,81 @@ export const App: React.FC = () => {
     ],
   );
 
+  /**
+   * Text a person typed on the command line or in the field at the cursor (#252). A comma is read with the
+   * "Comma on the command line" choice; the first 12,5 where one number is expected asks once. Scripts, LISP,
+   * AI tools, option clicks and pasted text do not come through here and keep the AutoCAD x,y reading.
+   */
+  const submitTypedInput = useCallback(
+    (rawInput: string, inputMeta: CommandPointMeta | undefined, fromCursorField: boolean, chosen?: TypedCommaMode) => {
+      const typed = rawInput.trim();
+      const saved = chosen ?? commandComma;
+      if (!activeCommand || !typed.includes(',') || isCommandTextStep(activeCommand) || /^['(]/.test(typed)) {
+        handleCliSubmit(rawInput, inputMeta);
+        return;
+      }
+      const mode: TypedCommaMode = saved ?? 'separator';
+      // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
+      let dry: CommaReading[] = [];
+      try {
+        const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
+        dry = withTypedCommaMode(mode, () => handleCommandInput(
+          activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
+        )).readings;
+      } catch {
+        dry = [];
+      }
+      const expectsNumber = promptExpectsNumber(activeCommand.prompt);
+      const decision = decideTypedComma(dry, saved, expectsNumber);
+      if (decision.kind === 'ask') {
+        setCommaQuestion({ raw: typed, meta: inputMeta, fromCursorField });
+        return;
+      }
+      if (decision.kind === 'refuse') {
+        appendLogs([trFmt('With the decimal mark, {v0} is not used. Type a point as 10,5;20 (semicolon between x and y).', { v0: typed }, uiLang)]);
+        cliActions.current?.restore(typed);
+        return;
+      }
+      const { readings } = withTypedCommaMode(decision.mode, () => handleCliSubmit(rawInput, inputMeta));
+      const notes: string[] = [];
+      for (const r of readings) {
+        if (r.as === 'number') {
+          notes.push(trFmt('{v0} was read as the number {v1}.', { v0: r.raw, v1: String(Number(r.value.toPrecision(12))) }, uiLang));
+        } else if (r.as === 'point' && r.ambiguous && (expectsNumber || fromCursorField)) {
+          notes.push(trFmt('{v0} was read as the point {v1}. Type {v2} for the number.', { v0: r.raw, v1: formatCommaPoint(r.point), v2: r.raw.replace(',', '.') }, uiLang));
+        }
+      }
+      if (notes.length) appendLogs(notes);
+    },
+    [activeCommand, commandComma, handleCliSubmit, doc, currentTab.tabId, appendLogs, uiLang],
+  );
+  const handleTypedCliSubmit = useCallback(
+    (rawInput: string, inputMeta?: CommandPointMeta, origin?: CommandBarSubmitOrigin) => {
+      if (origin?.pasted) handleCliSubmit(rawInput, inputMeta);
+      else submitTypedInput(rawInput, inputMeta, false);
+    },
+    [handleCliSubmit, submitTypedInput],
+  );
+  const handleTypedCanvasInput = useCallback(
+    (rawInput: string, inputMeta?: CommandPointMeta) => submitTypedInput(rawInput, inputMeta, true),
+    [submitTypedInput],
+  );
+  const handleCommaChoice = useCallback(
+    (mode: TypedCommaMode) => {
+      const q = commaQuestion;
+      setCommaQuestion(null);
+      handleUpdateCommandComma(mode);
+      cliInputRef.current?.focus({ preventScroll: true });
+      if (q) submitTypedInput(q.raw, q.meta, q.fromCursorField, mode);
+    },
+    [commaQuestion, handleUpdateCommandComma, submitTypedInput],
+  );
+  const handleCommaQuestionCancel = useCallback(() => {
+    const q = commaQuestion;
+    setCommaQuestion(null);
+    if (q) cliActions.current?.restore(q.raw);
+  }, [commaQuestion]);
+
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
       if (!activeCommand) return;
@@ -8988,7 +9090,7 @@ export const App: React.FC = () => {
       // Always intercept Ctrl+N / Cmd+N and Ctrl+W / Cmd+W before modal/input guards so standalone App windows
       // (--app / PWA / Tauri) open/close drawing tabs instead of spawning or closing browser windows!
       if (e.defaultPrevented) return;
-      if (confirmRequest || downloadQuestion || closeConfirmState) {
+      if (confirmRequest || downloadQuestion || closeConfirmState || commaQuestion) {
         if ((e.ctrlKey || e.metaKey) && ['n', 'w', 's'].includes(k)) e.preventDefault();
         if (closeConfirmState && e.key === 'Escape') {
           e.preventDefault();
@@ -9307,6 +9409,7 @@ export const App: React.FC = () => {
     closeConfirmState,
     confirmRequest,
     downloadQuestion,
+    commaQuestion,
     dialog,
     doc,
     selectedIds,
@@ -10197,7 +10300,7 @@ export const App: React.FC = () => {
           selectedIds={selectedIds}
           activeCommand={activeCommand}
           theme={theme}
-          modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState)}
+          modalOpen={Boolean((dialog && dialog !== 'parameters' && dialog !== 'constraints') || confirmRequest || downloadQuestion || closeConfirmState || commaQuestion)}
           quickMeasureActive={quickMeasureActive}
           compareOverlay={currentTab.compareOverlay}
           uxOverlay={uxOverlay}
@@ -10317,7 +10420,8 @@ export const App: React.FC = () => {
           onCommandPoint={handleCanvasPoint}
           onPowerTrim={handlePowerTrim}
           onCommandStroke={handleCanvasStroke}
-          onCommandInput={handleCliSubmit}
+          onCommandInput={handleTypedCanvasInput}
+          commandCommaMode={commandComma}
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
           onGripCommit={(gripEntityId, gripHandleId, newPos) => {
@@ -11011,7 +11115,8 @@ export const App: React.FC = () => {
         )}
         onToggleHistory={() => setCliHistoryExpanded((v) => !v)}
         onClearLogs={clearLogs}
-        onSubmit={handleCliSubmit}
+        onSubmit={handleTypedCliSubmit}
+        commaMode={commandComma}
         onOptionClick={(kw) => handleCliSubmit(kw)}
         onCancel={handleCancel}
       />
@@ -11655,6 +11760,8 @@ export const App: React.FC = () => {
         onUpdateHiddenRibbonTabs={handleUpdateHiddenRibbonTabs}
         commandLearningHints={commandLearningHints}
         onUpdateCommandLearningHints={handleUpdateCommandLearningHints}
+        commandComma={commandComma}
+        onUpdateCommandComma={handleUpdateCommandComma}
         academyMode={academyMode}
         onUpdateAcademyMode={handleUpdateAcademyMode}
         appUpdate={appUpdate}
@@ -12210,6 +12317,7 @@ export const App: React.FC = () => {
       />
       <ConfirmDialog request={downloadQuestion} onDismiss={() => setDownloadQuestion(null)} />
       <ConfirmDialog request={confirmRequest} onDismiss={() => setConfirmRequest(null)} />
+      <CommaChoiceDialog request={commaQuestion} onChoose={handleCommaChoice} onCancel={handleCommaQuestionCancel} />
       {/* Feedback opened from a tool's own ⚑ Feedback button: stacks above the still-open tool (no work lost). */}
       <ContextFeedbackHost
         doc={exportableDoc}
