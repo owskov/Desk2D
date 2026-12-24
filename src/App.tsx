@@ -7366,16 +7366,19 @@ export const App: React.FC = () => {
       const mode: TypedCommaMode = saved ?? 'separator';
       // Dry run: what would the command do with the comma? The engine is pure, so nothing is applied here.
       let dry: CommaReading[] = [];
+      let dryRefused = false;
       try {
         const pickTol = 10 / Math.max(doc.camera.zoom, MIN_CAMERA_ZOOM);
-        dry = withTypedCommaMode(mode, () => handleCommandInput(
+        const run = withTypedCommaMode(mode, () => handleCommandInput(
           activeCommand, rawInput, doc, cursorWorldRef.current, pickTol, prevSelectionByTabRef.current.get(currentTab.tabId), inputMeta,
-        )).readings;
+        ));
+        dry = run.readings;
+        dryRefused = (run.result.logs ?? []).some((l) => l.startsWith('Invalid input'));
       } catch {
         dry = [];
       }
       const expectsNumber = promptExpectsNumber(activeCommand.prompt);
-      const decision = decideTypedComma(dry, saved, expectsNumber);
+      const decision = decideTypedComma(dry, saved, expectsNumber, dryRefused);
       if (decision.kind === 'ask') {
         setCommaQuestion({ raw: typed, meta: inputMeta, fromCursorField });
         return;

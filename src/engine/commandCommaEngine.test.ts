@@ -39,6 +39,16 @@ describe('comma on the command line in real commands (#252)', () => {
     expect(runCmd('CIRCLE', steps, 'decimal').added[0].radius).toBeCloseTo(12.5, 9);
   });
 
+  it('CIRCLE center: 100,100 as a decimal number is refused by the step (the app keeps the text and shows 10,5;20)', () => {
+    const doc = createBlankDocument();
+    const st = startCommand('CIRCLE', doc, new Set()).nextState!;
+    const dec = withTypedCommaMode('decimal', () => handleCommandInput(st, '100,100', doc, null, 0));
+    expect(dec.readings).toEqual([{ raw: '100,100', as: 'number', value: 100.1 }]);
+    expect((dec.result.logs ?? []).some((l) => l.startsWith('Invalid input'))).toBe(true);
+    const sep = withTypedCommaMode('separator', () => handleCommandInput(st, '100,100', doc, null, 0));
+    expect((sep.result.logs ?? []).some((l) => l.startsWith('Invalid input'))).toBe(false);
+  });
+
   it('LINE: direct length with decimal comma, the absolute point otherwise; next point is a point step', () => {
     const steps: Step[] = [{ pt: { x: 100, y: 100 } }, { text: '12,5', cursor: { x: 200, y: 100 } }];
     const sep = runCmd('LINE', steps, 'separator');

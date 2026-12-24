@@ -46,9 +46,10 @@ export default {
       await page.keyboard.press('Enter');
       await waitRaf(page);
     };
+    // 100;100 is a point with either choice (the semicolon always separates x and y).
     const circleAt100 = async () => {
       await submitCli(page, 'CIRCLE');
-      await submitCli(page, '100,100');
+      await submitCli(page, '100;100');
     };
     const openSettings = async () => {
       await page.locator('[data-testid="ribbon-settings"]').click();
@@ -131,9 +132,15 @@ export default {
         return '10,5;20 / @10,5;-2 / @10,5<90 drawn; 12,5,3 and @10,5 refused with a hint and kept on the line';
       });
 
-      await recordStep('Decimal mark', 'CIRCLE radius 1,250 and ,5', 'Read as 1.25 and 0.5', async () => {
+      await recordStep('Decimal mark', 'CIRCLE center 100,100, then radius 1,250 and ,5', 'Center kept with a hint; read as 1.25 and 0.5', async () => {
         await fresh();
-        await circleAt100();
+        await submitCli(page, 'CIRCLE');
+        await typeCli('100,100');
+        assert((await cli.inputValue()) === '100,100', `100,100 at the center step must stay on the line, got "${await cli.inputValue()}"`);
+        assert(await logsHave(/With the decimal mark, 100,100 is not used\. Type a point as 10,5;20/), 'A hint must show how to type the center point');
+        assert((await summary()).activeCommand?.name === 'CIRCLE', 'CIRCLE must still wait for the center');
+        await cli.fill('');
+        await typeCli('100;100');
         await typeCli('1,250');
         const c = (await circles())[0];
         assert(c && near(c.radius, 1.25), `1,250 must give radius 1.25, got ${c?.radius}`);

@@ -116,6 +116,10 @@ describe('comma on the command line (#252)', () => {
       .toEqual({ kind: 'submit', mode: 'separator' });
     expect(decideTypedComma([{ raw: '12,5', as: 'number', value: 12.5 }], 'decimal', true)).toEqual({ kind: 'submit', mode: 'decimal' });
     expect(decideTypedComma([{ raw: '@10,5', as: 'rejected' }], 'decimal', false)).toEqual({ kind: 'refuse' });
+    // 100,100 at "Specify center point": the number 100.1 is refused by the step, so the text is kept with a hint.
+    expect(decideTypedComma([{ raw: '100,100', as: 'number', value: 100.1 }], 'decimal', false, true)).toEqual({ kind: 'refuse' });
+    expect(decideTypedComma([{ raw: '100,100', as: 'point', point: { x: 100, y: 100 }, ambiguous: true }], 'separator', false, true))
+      .toEqual({ kind: 'submit', mode: 'separator' });
     expect(decideTypedComma([], null, true)).toEqual({ kind: 'submit', mode: 'separator' });
   });
 

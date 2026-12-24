@@ -78,9 +78,19 @@ export type CommaDecision =
  * Decide what to do with typed text from what `parseCadInput` did with it in a dry run (`readings`, collected with the
  * effective mode), the saved choice (`saved`, null = not chosen) and whether the step waits for one number.
  */
-export function decideTypedComma(readings: readonly CommaReading[], saved: TypedCommaMode | null, expectsNumber: boolean): CommaDecision {
+export function decideTypedComma(
+  readings: readonly CommaReading[],
+  saved: TypedCommaMode | null,
+  expectsNumber: boolean,
+  commandRefused = false,
+): CommaDecision {
   const mode: TypedCommaMode = saved ?? 'separator';
-  if (mode === 'decimal') return readings.some((r) => r.as === 'rejected') ? { kind: 'refuse' } : { kind: 'submit', mode };
+  if (mode === 'decimal') {
+    // A comma number the step cannot use (100,100 at "Specify center point") is most likely a point typed out of habit:
+    // keep the text and show how to type a point instead of turning it into "Invalid input".
+    const refused = readings.some((r) => r.as === 'rejected') || (commandRefused && readings.some((r) => r.as === 'number'));
+    return refused ? { kind: 'refuse' } : { kind: 'submit', mode };
+  }
   if (saved === null && expectsNumber && readings.some((r) => r.as === 'point' && r.ambiguous)) return { kind: 'ask' };
   return { kind: 'submit', mode };
 }
