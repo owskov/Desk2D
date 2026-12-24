@@ -206,6 +206,9 @@ describe('User Test bank-f-040-02: many files stay compact', () => {
       'More files: plot.plt, notes.txt, Batch Export.zip Show all',
     ]);
     expect(markup).toContain('aria-expanded="false"');
-    expect(markup).not.toMatch(/tabindex|overflow/);
+    // No scroll area: the list itself is never a focusable scroller (the card is focusable on purpose, bank-f-047 R1 F-01).
+    expect(/<ul[^>]*>/.exec(markup)?.[0]).not.toMatch(/tabindex/);
+    expect(markup).not.toMatch(/overflow/);
+    expect(markup).toContain('tabindex="-1"');
   });
 });
