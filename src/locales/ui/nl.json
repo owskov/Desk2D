@@ -7625,6 +7625,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Verwijslijn aan — klik eerst op het kenmerk en daarna waar het moet komen: {noun}.",
   "cmd.history::{label}: Leader off.": "{label}: Verwijslijn uit.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Klik in de tekening of typ x,y. Esc annuleert.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" is geen punt. Typ x,y (bijv. 100,50) of @dx,dy vanaf de laatste kopie. R draait 90°, F spiegelt, Enter stopt.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: De gekozen objecten hebben minder dan 2 verschillende posities in deze richting — probeer [Horizontal/Vertical] of kies meer objecten.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: 1 horizontale kettingmaat gemaakt op laag \"{layer}\". Sleep de grepen om aan te passen.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: {count} horizontale kettingmaten gemaakt op laag \"{layer}\". Sleep de grepen om aan te passen.",

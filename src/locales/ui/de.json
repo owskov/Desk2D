@@ -7625,6 +7625,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Führungslinie ein — klicken Sie zuerst auf das Element, dann auf die Zielposition ({noun}).",
   "cmd.history::{label}: Leader off.": "{label}: Führungslinie aus.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Klicken Sie auf die Zeichenfläche oder geben Sie x,y ein. Esc bricht ab.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" ist kein Punkt. Geben Sie x,y ein (z. B. 100,50) oder @dx,dy ab der letzten Kopie. R dreht um 90°, F spiegelt, Enter beendet.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: Die gewählten Objekte haben in dieser Richtung weniger als 2 verschiedene Positionen — versuchen Sie [Horizontal/Vertical] oder wählen Sie mehr Objekte.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: 1 horizontale Kettenbemaßung auf Layer \"{layer}\" erstellt. Ziehen Sie die Griffe, um sie anzupassen.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: {count} horizontale Kettenbemaßungen auf Layer \"{layer}\" erstellt. Ziehen Sie die Griffe, um sie anzupassen.",

@@ -7625,6 +7625,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Directriz activada — haga clic primero en el elemento y luego donde desea colocar {noun}.",
   "cmd.history::{label}: Leader off.": "{label}: Directriz desactivada.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Haga clic en el lienzo o escriba x,y. Esc cancela.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" no es un punto. Escriba x,y (p. ej., 100,50) o @dx,dy desde la última copia. R gira 90°, F invierte, Enter termina.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: Los objetos designados tienen menos de 2 posiciones distintas en esta dirección — pruebe [Horizontal/Vertical] o designe más objetos.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Se creó 1 cota horizontal encadenada en la capa \"{layer}\". Arrastre los pinzamientos para ajustarla.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Se crearon {count} cotas horizontales encadenadas en la capa \"{layer}\". Arrastre los pinzamientos para ajustarlas.",

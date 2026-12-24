@@ -6539,7 +6539,16 @@ function handleCommandInputInner(
     if (coord.kind === 'point') {
       return handleCommandPoint(state, coord.point, doc, pickTol);
     }
-    return { nextState: state, logs: ['PLACEBLOCK: Click on the canvas or type x,y. R = rotate 90°, F = flip, A = angle, S = scale, Enter/Esc = done.'] };
+    // Say why the entry was refused and how to type a point; placement goes on (lagpanel-fokus-01).
+    return {
+      nextState: state,
+      logs: [
+        historyLine('{cmd}: "{input}" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.', {
+          cmd: 'PLACEBLOCK',
+          input: trimmed,
+        }),
+      ],
+    };
   }
 
   // Interactive Constraint Pick keyboard handling (supports Enter/APPLY for variable-count kinds like 1-line DISTANCE/ANGLE or 2-obj SYMMETRIC!)

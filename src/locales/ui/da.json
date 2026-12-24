@@ -7041,6 +7041,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Henvisningslinje til — klik først på emnet, derefter på placeringen ({noun}).",
   "cmd.history::{label}: Leader off.": "{label}: Henvisningslinje fra.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Klik på tegningen, eller skriv x,y. Esc annullerer.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" er ikke et punkt. Skriv x,y (fx 100,50) eller @dx,dy fra den sidste kopi. R drejer 90°, F spejler, Enter afslutter.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: De valgte objekter har færre end 2 forskellige positioner i denne retning — prøv [Horizontal/Vertical], eller vælg flere objekter.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Oprettede 1 vandret kædemål på laget \"{layer}\". Træk i grebene for at justere.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Oprettede {count} vandrette kædemål på laget \"{layer}\". Træk i grebene for at justere.",

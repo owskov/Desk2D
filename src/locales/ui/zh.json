@@ -7614,6 +7614,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}：引线已开启 — 请先单击特征，再单击{noun}的放置位置。",
   "cmd.history::{label}: Leader off.": "{label}：引线已关闭。",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}：单击画布或输入 x,y。按 Esc 取消。",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}：\"{input}\" 不是点。请输入 x,y（例如 100,50），或从上一个副本起输入 @dx,dy。R 旋转 90°，F 翻转，Enter 结束。",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM：所选对象在此方向上的不同位置少于 2 个 — 请尝试 [Horizontal/Vertical] 或选择更多对象。",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM：已在图层“{layer}”上创建 1 个水平连续标注。拖动夹点可进行调整。",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM：已在图层“{layer}”上创建 {count} 个水平连续标注。拖动夹点可进行调整。",

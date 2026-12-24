@@ -7625,6 +7625,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Linia odniesienia włączona — najpierw kliknij element, potem miejsce wstawienia ({noun}).",
   "cmd.history::{label}: Leader off.": "{label}: Linia odniesienia wyłączona.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Kliknij na rysunku lub wpisz x,y. Esc anuluje.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" nie jest punktem. Wpisz x,y (np. 100,50) lub @dx,dy od ostatniej kopii. R obraca o 90°, F odbija, Enter kończy.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: Wskazane obiekty mają mniej niż 2 różne położenia w tym kierunku — spróbuj [Horizontal/Vertical] lub wskaż więcej obiektów.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Utworzono 1 poziomy wymiar szeregowy na warstwie „{layer}”. Przeciągnij uchwyty, aby dopasować.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Utworzono poziome wymiary szeregowe na warstwie „{layer}”: {count}. Przeciągnij uchwyty, aby dopasować.",
