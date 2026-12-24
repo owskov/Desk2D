@@ -877,7 +877,7 @@ try {
       title: 'first line of the description', cont: 'flag: continues the same day', nr: 'which of the sent counts are new that day',
     };
     const W = (en, da, intro = {}) => ({ en, da, ...intro });
-    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke'], zh: ['国家'] });
+    const country = W(['country', 'Country'], ['land', 'Land'], { de: ['Land'], es: ['país'], 'pt-br': ['país'], tr: ['Ülke', 'ülke'], zh: ['国家'] });
     const IP = W(['IP'], ['IP'], { de: ['IP'], es: ['IP'], 'pt-br': ['IP'], tr: ['IP'], zh: ['IP'] });
     const words = {
       site: {

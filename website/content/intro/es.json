@@ -125,7 +125,7 @@
     },
     {
       "question": "¿Qué datos recoge esta página?",
-      "answer": "<p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. El servidor deduce el país sin guardar su dirección IP. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
+      "answer": "<p>Guardamos su preferencia de cookies. Si da su consentimiento, medimos las visitas a esta página y los clics en «Abrir en el navegador», en la descarga y en los enlaces a los vídeos. El servidor determina el país sin guardar su dirección IP. Sus dibujos no forman parte de estas estadísticas. Los enlaces de YouTube se abren en otro sitio web.</p><a href=\"/cookies/\" hreflang=\"en\">Política de cookies (en inglés)</a>"
     }
   ],
   "footer": {
@@ -151,7 +151,7 @@
     "necessaryDesc": "Guarda su preferencia de cookies (d2d_consent).",
     "necessaryBadge": "Siempre activa",
     "analyticsTitle": "Estadísticas",
-    "analyticsDesc": "Medimos las visitas con idioma y tamaño de pantalla, el dominio del sitio de procedencia y los clics. El servidor deduce el país sin guardar su dirección IP. La cookie de sesión (d2d_sid) dura 30 minutos. Sin publicidad ni seguimiento entre sitios.",
+    "analyticsDesc": "Medimos las visitas (con idioma y tamaño de pantalla), el dominio del sitio de procedencia y los clics. El servidor determina el país sin guardar su dirección IP. La cookie de sesión (d2d_sid) dura 30 minutos. Sin publicidad ni seguimiento entre sitios.",
     "saveBtn": "Guardar preferencias",
     "closeAria": "Cerrar ajustes de cookies"
   }
