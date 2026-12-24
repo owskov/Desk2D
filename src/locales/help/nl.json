@@ -935,13 +935,15 @@
         "laser",
         "plasma",
         "multiplex",
-        "spreadsheet"
+        "spreadsheet",
+        "alleen platen"
       ],
       "steps": [
         "Open Uitvoer → 2D Nesting (of typ NEST / NESTING in de Opdrachtregel).",
         "Gebruik geometrie uit de huidige tekening of importeer meerdere .dxf-, .dwg-, .svg- of .f2d-onderdeelbestanden in één batch rechtstreeks in Nesting Studio.",
         "Bewerk aantallen, toegestane rotaties, nerfvergrendeling, prioriteit en plaatafmetingen/marges in de Excel-achtige onderdelentabel.",
-        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening)."
+        "Start true-shape nesting op de achtergrond (interne boutgaten blijven gekoppeld aan hun hoofdonderdeel) en klik daarna op Plaat-DXF exporteren per plaat of op Apply to Drawing (Toepassen op tekening).",
+        "Na Apply to Drawing (Toepassen op tekening) blijven de originelen liggen, dus een bestand van de hele tekening zou elk onderdeel twee keer snijden. Kies voor de laser Alleen platen: de knop na het toepassen, DXF/DWG/SVG exporteren (ook met de opdrachten DXFOUT, DWGOUT en SVGOUT), DWG + DXF, Verzenden als ZIP, Batch-export, WBLOCK, Plotten en PDF publiceren bieden het aan. Alleen platen wordt voor deze nesting onthouden; Hele tekening geldt alleen voor dat ene bestand. Onderdelen splitsen splitst de onderdelen op de platen. Opslaan en Opslaan als bewaren nog steeds de hele tekening."
       ]
     },
     "nesting-remnant": {
@@ -1049,6 +1051,36 @@
         "Vloeiend rakend boogfitten vervangt zware splines en dichte microsegmenten door echte cirkelbogen (<= 0,03 mm koordefout), voor snel en schroeivrij G02/G03-lasersnijden in zowel DXF R12 als SVG.",
         "Gladgemaakte paden (curven opnieuw gefit als bogen) raken meestal bijna elk pad; daarom start die categorie verborgen in Wijzigingen tonen — behalve wanneer gladmaken de enige geometrische wijziging in dat bestand is. Klik op de chip om te zien welke curven zijn omgezet.",
         "De badge toont alleen ✓ Lasersnijklaar wanneer niets controle vereist (import- of opschoningswaarschuwingen); anders staat er ⚠ Lasersnijklaar — controleer waarschuwingen, overeenkomstig de status Controleren in de bestandenlijst."
+      ]
+    },
+    "academy-mode": {
+      "title": "Academy-modus — de korte video bij de opdracht die je start (ACADEMY)",
+      "summary": "Een leerhulp in voorvertoning: zolang die aan staat, toont elke opdracht die je start vanuit het lint of de opdrachtregel zijn korte video in een smalle kolom naast de tekening, bijvoorbeeld de LINE-video wanneer je LINE start.",
+      "keywords": [
+        "academy",
+        "academy-modus",
+        "leren",
+        "leermodus",
+        "cursus",
+        "training",
+        "video",
+        "film",
+        "uitleg",
+        "tutorial",
+        "youtube"
+      ],
+      "steps": [
+        "Zet Instellingen → Voorvertoning / Experimentele functies tonen aan, vink daaronder Academy-modus aan en klik op Opslaan. Je kunt hem ook aan- en uitzetten met Beeld → Academy of door ACADEMY te typen.",
+        "Start een opdracht zoals altijd, met een knop op het lint of door hem te typen (bijvoorbeeld L voor LINE). De opdracht werkt gewoon; een smalle kolom naast de tekening (nooit erover) toont de poster en de titel van de korte video.",
+        "Klik op de poster om de video te bekijken. Die opent op YouTube in een apart browservenster; staat je browser dat niet toe, dan opent hij zoals vroeger in een nieuw tabblad. Er wordt niets van YouTube geladen voordat je klikt.",
+        "Kies onderaan de kolom hoe die wordt getoond. Vanzelf uitklappen (standaard): hij wacht als smalle strook aan de rand, opent vanzelf wanneer je een opdracht met een video start en klapt weer in bij een opdracht zonder video. Hij opent nooit onder de muisaanwijzer of terwijl je een muisknop ingedrukt houdt; hij wacht tot je de muis wegbeweegt. Altijd: hij blijft open. Handmatig: hij blijft een strook tot je erop klikt.",
+        "Sleep de linkerrand van de open kolom om hem breder of smaller te maken, of gebruik − en + onderaan. Met het toetsenbord: ga met Tab naar de rand en gebruik ← en →. De tekening blijft waar ze is en de breedte wordt onthouden.",
+        "Klik op › om de kolom in te klappen tot de smalle strook; klik op de strook om hem uit te klappen. Esc annuleert eerst een lopende opdracht of wist de selectie; de volgende Esc in de tekening klapt de open kolom in (bij Altijd blijft hij open). ✕, of Esc in de kolom, sluit hem en zet Academy-modus uit, zodat Beeld → Academy niet meer ingedrukt lijkt; klik op Beeld → Academy om hem weer te openen.",
+        "Opdrachten zonder eigen korte video tonen een neutrale melding in plaats van een video. Zet Academy-modus weer uit met Beeld → Academy of in Instellingen."
+      ],
+      "tips": [
+        "Het paneel neemt nooit het toetsenbord over: Esc in de tekening annuleert eerst de lopende opdracht, en objecten die je eerst hebt geselecteerd, blijven geselecteerd.",
+        "De video’s zijn dezelfde als in F1 Help onder Video’s, dus een zoekopdracht daar vindt ook elke opdrachtvideo."
       ]
     },
     "dxf-laser-cleanup": {

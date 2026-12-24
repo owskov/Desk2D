@@ -19,7 +19,8 @@ import {
 } from '@export/hiddenDwgSave';
 import { exportTemplateDwt } from '@export/templateIO';
 import { inspectDxfExport } from '@dxf/index';
-import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { inspectNestExport, nestExportQuestionText, nestExportWarning, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
+import { NestExportChoice } from './NestExportChoice';
 import type { DwgR2000WriteReport } from '@dwg/r2000Writer';
 import { DwgHiddenGuardDialog } from './DwgHiddenGuardDialog';
 import { PdfExportButton } from './PdfExportButton';
@@ -119,8 +120,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
   const [includePdf, setIncludePdf] = useState(false);
   const [includeF2dt, setIncludeF2dt] = useState(true);
   const [includeDxf, setIncludeDxf] = useState(true);
-  // After NEST the drawing holds originals + packed copies (or sheet frames): DWG + DXF offers the sheets only, as the
-  // ribbon export does, and starts on it (User Test R2b B-1). The drawing itself is never changed.
+  // After NEST the drawing holds originals + packed copies (or sheet frames): DWG + DXF and Send as ZIP offer the sheets
+  // only, as the ribbon export does, and start on it (bank-f-054 R2b B-1, nest-eksport-rest R1 B3). The drawing itself
+  // is never changed.
   const nestInfo = inspectNestExport(doc);
   const [nestSheetsOnly, setNestSheetsOnly] = useState(nestInfo.ask);
   const nestText = nestInfo.ask ? nestExportQuestionText(nestInfo, uiLang) : undefined;
@@ -168,17 +170,23 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
           onRestoreHidden?.();
         }
         const effectiveDoc = hiddenDwgMode === 'show-all' ? withAllDwgObjectsVisible(doc) : doc;
-        const namedDoc = { ...effectiveDoc, name: base };
+        // Sheets only: every file in the package (DWG, DXF, .f2d and the optional PDF) holds the packed parts only.
+        const sheetsOnly = nestInfo.ask && nestSheetsOnly;
+        const pkgBase = sheetsOnly ? `${base}_sheets` : base;
+        const namedDoc = sheetsOnly ? nestSheetsOnlyDoc({ ...effectiveDoc, name: pkgBase }, '') : { ...effectiveDoc, name: base };
         const extraFiles: Array<{ name: string; data: Uint8Array }> = [];
         if (includePdf) {
           // Choose the sheets first (same default as Publish), then give them real titles.
           const layouts = paperLayoutsForPublishing(namedDoc);
           const ids = defaultPublishLayouts(layouts).map((l) => l.id);
           const titled = { ...namedDoc, layouts: layouts.map((l) => ({ ...l, title: resolveSheetTitle(l, base) })) };
-          if (ids.length > 0) extraFiles.push({ name: `${base}_sheets.pdf`, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
+          // After NEST "_sheets" means the packed parts only (nest-eksport-rest-01 R3 S3): the PDF of a nested drawing is
+          // named like the package, so a whole-drawing PDF is never called "…_sheets.pdf". Other drawings keep the name.
+          const pdfName = nestInfo.ask ? `${pkgBase}.pdf` : `${base}_sheets.pdf`;
+          if (ids.length > 0) extraFiles.push({ name: pdfName, data: exportMultiLayoutPdf(titled, ids, { includeLayers: true, title: base, lang: uiLang }) });
         }
         const pkg = createETransmitPackageWithListing(namedDoc, { includePlotStyles, extraFiles, hiddenDwgMode });
-        const zipName = `${base}_eTransmit.zip`;
+        const zipName = `${pkgBase}_eTransmit.zip`;
         save(new Blob([pkg.zip as unknown as BlobPart], { type: 'application/zip' }), zipName);
         setResult({
           mode,
@@ -190,7 +198,9 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
             })),
           ],
           notes: [
-            t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
+            sheetsOnly && nestText
+              ? nestText.detail
+              : t('The .f2d file is the complete Desk2D drawing. Use the DXF for paper-space viewports in other CAD programs.', '.f2d-filen er hele Desk2D-tegningen. Brug DXF-filen til viewports på arkene i andre CAD-programmer.'),
             ...(pkg.hiddenOmittedFromDwg > 0
               ? [trFmt('DWG omits {v0} hidden object(s) (hidden-only block definitions removed).', { v0: pkg.hiddenOmittedFromDwg }, uiLang)]
               : []),
@@ -203,6 +213,8 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
               zip: zipName, bytes: pkg.zip.length,
               hidden: pkg.hiddenOmittedFromDwg > 0 ? historyCount(pkg.hiddenOmittedFromDwg, ' — DWG omits 1 hidden object', ' — DWG omits {count} hidden objects') : '',
             }),
+          ...(sheetsOnly ? [nestSheetsExportedLog(zipName, nestInfo, uiLang)] : []),
+          ...(nestInfo.doubled && !sheetsOnly ? [nestExportWarningLine('etransmit')] : []),
         ]);
       } else if (mode === 'template') {
         const namedDoc = { ...doc, name: base };
@@ -408,6 +420,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                 <input type="checkbox" checked={includePdf} onChange={(e) => setIncludePdf(e.target.checked)} />
                 {t('Include a PDF of the sheets', 'Medtag en PDF af arkene')}
               </label>
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="package-nest" />
             </>
           )}
           {mode === 'template' && (
@@ -422,20 +435,7 @@ export const PackageExportDialog: React.FC<PackageExportDialogProps> = ({ doc, i
                 <input type="checkbox" checked={includeDxf} onChange={(e) => setIncludeDxf(e.target.checked)} />
                 {t('Also save DXF (AC1015 — R2000 and newer)', 'Gem også DXF (AC1015 — R2000 og nyere)')}
               </label>
-              {nestText && (
-                <div className="file-action-notice warning" role="group" data-testid="package-nest-choice" style={{ marginTop: 6, marginBottom: 0 }}>
-                  <div>{nestText.message}</div>
-                  <label className="check-inline">
-                    <input type="radio" name="package-nest" data-testid="package-nest-sheets" checked={nestSheetsOnly} onChange={() => setNestSheetsOnly(true)} />
-                    {nestText.sheets}
-                  </label>
-                  <label className="check-inline">
-                    <input type="radio" name="package-nest" data-testid="package-nest-whole" checked={!nestSheetsOnly} onChange={() => setNestSheetsOnly(false)} />
-                    {nestText.whole}
-                  </label>
-                  {nestSheetsOnly && <div className="prop-hint">{nestText.detail}</div>}
-                </div>
-              )}
+              <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="package-nest" />
               {dxfArrayNotice && (
                 <div className="file-action-notice warning" role="note" data-testid="package-dxf-array-notice" style={{ marginTop: 6, marginBottom: 0 }}>
                   {dxfArrayNotice}

@@ -258,10 +258,26 @@ import {
   isAcademyModeActive,
   pickAcademyFilm,
   readAcademyMode,
-  readAcademyPanelCollapsed,
   writeAcademyMode,
   writeAcademyPanelCollapsed,
   type HelpVideoTutorial,
+} from '@core/index';
+import {
+  ACADEMY_PANEL_WIDTH_STORAGE_KEY,
+  ACADEMY_VIEW_STORAGE_KEY,
+  academyCollapsedAfterCommand,
+  academyCollapsedAtStart,
+  academyPopOutWouldCover,
+  clampAcademyPanelWidth,
+  readAcademyManualCollapsed,
+  readAcademyPanelWidth,
+  readAcademyView,
+  recordUsageAcademy,
+  writeAcademyPanelWidth,
+  writeAcademyView,
+  type AcademyPointer,
+  type AcademyView,
+  type HelpVideoOpenResult,
 } from '@core/index';
 import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '@core/previewGate';
 import { prepareImportedScene } from './libs/core/entityOps';
@@ -412,10 +428,11 @@ import {
   nestExportQuestionText,
   nestExportSheetsLabel,
   nestExportWarning,
-  nestRememberedWholeNotice,
   nestSavedWholeNotice,
   nestSheetsExportedLog,
   nestSheetsOnlyDoc,
+  resolveNestBatchSources,
+  type NestBatchAnswer,
   type NestExportChoice,
   type NestExportInfo,
 } from './libs/cam/nestExport';
@@ -466,7 +483,8 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
-import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
+import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
 import {
   AiAssistantPanel,
@@ -1314,9 +1332,24 @@ export const App: React.FC = () => {
   academyActiveRef.current = academyActive;
   // The docked Academy column: null = closed (Academy Mode off); cmd null = no command yet; film null = no guide.
   const [academyPanel, setAcademyPanel] = useState<{ cmd: string | null; film: HelpVideoTutorial | null } | null>(null);
-  const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() => readAcademyPanelCollapsed());
+  // F-061: how the panel shows itself (pop out by itself, always, manually) and the width the user chose.
+  const [academyView, setAcademyView] = useState<AcademyView>(() => readAcademyView());
+  const academyViewRef = useRef(academyView);
+  academyViewRef.current = academyView;
+  const [academyCollapsed, setAcademyCollapsed] = useState<boolean>(() =>
+    academyCollapsedAtStart(readAcademyView(), readAcademyManualCollapsed(), false),
+  );
+  const academyCollapsedRef = useRef(academyCollapsed);
+  academyCollapsedRef.current = academyCollapsed;
+  const [academyWidth, setAcademyWidth] = useState<number | null>(() => readAcademyPanelWidth());
+  const academyWidthRef = useRef(academyWidth);
+  academyWidthRef.current = academyWidth;
+  // A pop-out that waits because it would have covered the pointer or a click in progress.
+  const academyPopOutPendingRef = useRef(false);
+  const academyPointerRef = useRef<AcademyPointer | null>(null);
   useEffect(() => {
     setAcademyPanel(academyActive ? (prev) => prev ?? { cmd: null, film: null } : null);
+    if (!academyActive) academyPopOutPendingRef.current = false;
   }, [academyActive]);
   const academyDockOpenRef = useRef(false);
   academyDockOpenRef.current = academyActive && academyPanel !== null;
@@ -1349,6 +1382,10 @@ export const App: React.FC = () => {
         setCommandComma(readCommandCommaMode());
       } else if (e.key === ACADEMY_MODE_STORAGE_KEY) {
         setAcademyMode(readAcademyMode());
+      } else if (e.key === ACADEMY_VIEW_STORAGE_KEY) {
+        setAcademyView(readAcademyView());
+      } else if (e.key === ACADEMY_PANEL_WIDTH_STORAGE_KEY) {
+        setAcademyWidth(readAcademyPanelWidth());
       } else if (e.key === UPDATE_TELEMETRY_CONSENT_STORAGE_KEY) {
         const nextConsent = readUpdateTelemetryConsent();
         setUpdateTelemetryConsent(nextConsent);
@@ -3948,6 +3985,12 @@ export const App: React.FC = () => {
       const saved = writeAcademyMode(enabled);
       setAcademyMode(saved);
       if (!saved) setAcademyPanel(null);
+      if (saved) {
+        // Turning Academy on shows the open panel once (except in "manually"), so the user sees what it does.
+        academyPopOutPendingRef.current = false;
+        setAcademyCollapsed(academyCollapsedAtStart(academyViewRef.current, readAcademyManualCollapsed(), true));
+        recordUsageAcademy('on');
+      }
       appendLogs([
         saved
           ? trBi(
@@ -3983,6 +4026,14 @@ export const App: React.FC = () => {
       if (prev && prev.cmd === cmd && prev.film?.slug === film?.slug && prev.film?.title === film?.title) return prev;
       return { cmd, film };
     });
+    const nextCollapsed = academyCollapsedAfterCommand(academyViewRef.current, film !== null, academyCollapsedRef.current);
+    if (nextCollapsed) {
+      academyPopOutPendingRef.current = false;
+      if (!academyCollapsedRef.current) setAcademyCollapsed(true);
+    } else if (academyCollapsedRef.current) {
+      academyPopOutPendingRef.current = true;
+      tryAcademyPopOutRef.current();
+    }
   };
   /**
    * Academy for buttons that act without the command line (Ribbon and File menu export, the status-bar OSNAP
@@ -3998,8 +4049,85 @@ export const App: React.FC = () => {
     (cmd: string) => showAcademyFilmForButtonRef.current(resolveCommandName(cmd) ?? cmd),
     [],
   );
+  /** Pops the waiting panel out, unless that would cover the pointer or a click in progress (then it waits). */
+  const tryAcademyPopOutRef = useRef<() => void>(() => {});
+  tryAcademyPopOutRef.current = () => {
+    if (!academyPopOutPendingRef.current) return;
+    if (!academyActiveRef.current || !academyCollapsedRef.current) {
+      academyPopOutPendingRef.current = false;
+      return;
+    }
+    const dock = document.querySelector<HTMLElement>('.cad-workspace > .academy-dock')?.getBoundingClientRect() ?? null;
+    const vw = window.innerWidth;
+    const openWidth = academyWidthRef.current !== null
+      ? clampAcademyPanelWidth(academyWidthRef.current, vw)
+      : vw >= 1700 ? 256 : vw <= 720 ? 176 : 232;
+    // Panels docked between the drawing and the strip slide left as it opens: guard from the drawing's edge.
+    let canvasRight: number | null = null;
+    document.querySelectorAll<HTMLElement>('.cad-workspace .cad-viewport').forEach((el) => {
+      const right = el.getBoundingClientRect().right;
+      if (canvasRight === null || right > canvasRight) canvasRight = right;
+    });
+    if (academyPopOutWouldCover(academyPointerRef.current, dock, openWidth, canvasRight)) return;
+    academyPopOutPendingRef.current = false;
+    academyCollapsedRef.current = false;
+    setAcademyCollapsed(false);
+    recordUsageAcademy('popout');
+  };
+  useEffect(() => {
+    if (!academyActive) return;
+    const track = (e: PointerEvent) => {
+      academyPointerRef.current = { x: e.clientX, y: e.clientY, buttons: e.type === 'pointerup' ? 0 : e.buttons };
+      if (academyPopOutPendingRef.current) tryAcademyPopOutRef.current();
+    };
+    const leave = (e: MouseEvent) => {
+      if (e.relatedTarget) return;
+      // The pointer left the window. It may come back anywhere, so a waiting panel keeps waiting.
+      academyPointerRef.current = { x: e.clientX, y: e.clientY, buttons: 0, outside: true };
+      if (academyPopOutPendingRef.current) tryAcademyPopOutRef.current();
+    };
+    const opts: AddEventListenerOptions = { capture: true, passive: true };
+    window.addEventListener('pointermove', track, opts);
+    window.addEventListener('pointerdown', track, opts);
+    window.addEventListener('pointerup', track, opts);
+    window.addEventListener('mouseout', leave, opts);
+    return () => {
+      window.removeEventListener('pointermove', track, opts);
+      window.removeEventListener('pointerdown', track, opts);
+      window.removeEventListener('pointerup', track, opts);
+      window.removeEventListener('mouseout', leave, opts);
+    };
+  }, [academyActive]);
   const toggleAcademyCollapsed = useCallback(() => {
-    setAcademyCollapsed((v) => writeAcademyPanelCollapsed(!v));
+    academyPopOutPendingRef.current = false;
+    const next = !academyCollapsedRef.current;
+    if (academyViewRef.current === 'manual') writeAcademyPanelCollapsed(next);
+    if (!next) recordUsageAcademy('open');
+    academyCollapsedRef.current = next;
+    setAcademyCollapsed(next);
+  }, []);
+  const changeAcademyView = useCallback((view: AcademyView) => {
+    const saved = writeAcademyView(view);
+    academyViewRef.current = saved;
+    setAcademyView(saved);
+    academyPopOutPendingRef.current = false;
+    // The choice is made in the open panel; it stays open, and "manually" remembers that.
+    if (saved === 'manual') writeAcademyPanelCollapsed(academyCollapsedRef.current);
+    if (saved === 'always') {
+      academyCollapsedRef.current = false;
+      setAcademyCollapsed(false);
+    }
+    recordUsageAcademy(saved);
+  }, []);
+  const resizeAcademyPanel = useCallback((width: number, commit: boolean) => {
+    const next = clampAcademyPanelWidth(width, window.innerWidth);
+    setAcademyWidth(next);
+    if (commit) writeAcademyPanelWidth(next);
+  }, []);
+  const academyPlayed = useCallback((how: HelpVideoOpenResult) => {
+    if (how === 'failed') return;
+    recordUsageAcademy('play');
+    if (how !== 'window') recordUsageAcademy('fallback');
   }, []);
   // ✕, Esc and View → Academy share one state (User Test R2-S2, beta.37): closing the column turns Academy Mode
   // off, so the button no longer looks pressed and its next click opens the column again.
@@ -4452,17 +4580,19 @@ export const App: React.FC = () => {
     });
   }), [uiLang]);
   // bank-f-054: after NEST the packed copies lie next to their originals, so a cutting file of the whole drawing makes
-  // a laser cut every part twice. Exports with the mouse ask once per tab and NEST run; the answer is kept for that run.
+  // a laser cut every part twice. Exports ask per tab and NEST run. Only "Sheets only" is kept for that run: "Whole
+  // drawing" is used for that one export, so the next file asks again (nest-eksport-rest User Test R1 B4).
   const nestExportAnswers = useRef(new Map<string, { key: string; choice: Exclude<NestExportChoice, 'cancel'> }>());
   const nestSavedNotices = useRef(new Map<string, string>());
   const nestSheetsNotice = useRef<{ notice: string; tabId: string } | null>(null);
-  const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo): Promise<NestExportChoice> => {
+  const chooseNestExport = useCallback(async (tabId: string, info: NestExportInfo, drawingName?: string): Promise<NestExportChoice> => {
     const remembered = nestExportAnswers.current.get(tabId);
     if (remembered && remembered.key === info.key) return remembered.choice;
     const text = nestExportQuestionText(info, uiLang);
     const choice = await new Promise<NestExportChoice>(resolve => setDownloadQuestion({
       title: text.title,
-      message: text.message,
+      // Batch export asks per drawing: name it, so the user knows which one the question is about.
+      message: drawingName ? `“${drawingName}”: ${text.message}` : text.message,
       detail: text.detail,
       confirmTone: 'primary',
       defaultFocus: 'confirm',
@@ -4473,7 +4603,7 @@ export const App: React.FC = () => {
       onSecondary: () => resolve('whole'),
       onCancel: () => resolve('cancel'),
     }));
-    if (choice !== 'cancel') nestExportAnswers.current.set(tabId, { key: info.key, choice });
+    if (choice === 'sheets') nestExportAnswers.current.set(tabId, { key: info.key, choice });
     return choice;
   }, [uiLang]);
   /** The command line, scripts and host actions never stop on the question: they write the whole drawing and warn. */
@@ -4993,35 +5123,38 @@ export const App: React.FC = () => {
    * Export with the mouse (Ribbon, File menu). When the drawing holds both the nested originals and their packed
    * copies, ask once: Sheets only (recommended) writes a separate file of the packed parts; the drawing is unchanged.
    */
+  /**
+   * Export from the Ribbon, File menu, Plot, WBLOCK of the whole drawing and the typed DXFOUT/DWGOUT/SVGOUT. When the
+   * drawing holds both the nested originals and their packed copies, ask: Sheets only (recommended) writes a separate
+   * file of the packed parts; the drawing is unchanged. `run` returns false when nothing was written, or the file name.
+   * `cmd` names a typed command: without a question it still warns as before.
+   */
   const exportWithNestChoice = useCallback(
-    async (ext: 'dxf' | 'dwg' | 'svg', run: (sheetsDoc?: CadDocument) => unknown) => {
+    async (ext: 'dxf' | 'dwg' | 'svg' | 'pdf', run: (sheetsDoc?: CadDocument) => unknown, cmd?: string) => {
       const tab = currentTab;
       const info = tab.beditSession ? undefined : inspectNestExport(tab.doc);
       if (!info?.ask) {
+        if (cmd && info?.doubled) appendLogs([`${cmd}: ${nestExportWarning(uiLang)}`]);
         await run();
         return;
       }
-      const remembered = nestExportAnswers.current.get(tab.tabId);
       const choice = await chooseNestExport(tab.tabId, info);
       if (choice === 'cancel') return;
+      // Plot saves its page setup to the layout first: only a change of the geometry stops the export.
       const live = tabsRef.current.find((t) => t.tabId === tab.tabId);
-      if (!live || live.doc !== tab.doc) {
+      if (!live || live.doc.entities !== tab.doc.entities || live.beditSession) {
         setFileNotice(trBi("Drawing changed. Check it before saving.", "Tegningen er ændret. Kontrollér den før gemning.", uiLang));
         return;
       }
       if (choice === 'whole') {
         await run();
-        // The earlier answer is used without asking again, but never silently (User Test R1 B1/B2).
-        if (remembered?.key === info.key) {
-          if (info.doubled) appendLogs([nestExportWarning(uiLang)]);
-          const notice = nestRememberedWholeNotice(uiLang);
-          nestSheetsNotice.current = { notice, tabId: tab.tabId };
-          setFileNotice(notice);
-        }
+        // The user chose it, so no notice; the log still says what the file holds (User Test R1 B4).
+        if (info.doubled) appendLogs([`${cmd ? `${cmd}: ` : ''}${nestExportWarning(uiLang)}`]);
         return;
       }
-      const sheets = nestSheetsOnlyDoc(tab.doc);
-      if ((await run(sheets)) !== false) appendLogs([nestSheetsExportedLog(`${sheets.name}.${ext}`, info, uiLang)]);
+      const sheets = nestSheetsOnlyDoc(live.doc);
+      const written = await run(sheets);
+      if (written !== false) appendLogs([nestSheetsExportedLog(typeof written === 'string' ? written : `${sheets.name}.${ext}`, info, uiLang)]);
     },
     [currentTab, chooseNestExport, appendLogs, uiLang],
   );
@@ -5037,28 +5170,36 @@ export const App: React.FC = () => {
   }, [currentTab, handleExportDxf, appendLogs, uiLang]);
 
   const handleExportPdf = useCallback(
-    (layout: LayoutConfig) => {
+    (layout: LayoutConfig, overrideDoc?: CadDocument) => {
       // Unified with PUBLISH: full v3 entities (GD&T, Regions, Gradients, ArcText, XREFs), MVIEW, paperEntities, FIELD & .ctb!
+      const targetDoc = isCadDoc(overrideDoc) ? overrideDoc : exportableDoc;
       let pdfBytes: ReturnType<typeof exportDocumentToPdf>;
       try {
-        pdfBytes = exportDocumentToPdf(exportableDoc, layout, { lang: uiLang });
+        pdfBytes = exportDocumentToPdf(targetDoc, layout, { lang: uiLang });
       } catch (err) {
         notePdfExportOutcome('failed');
         throw err;
       }
-      const pdfNotices = summarizePdfExportSimplifications(exportableDoc);
+      const pdfNotices = summarizePdfExportSimplifications(targetDoc);
+      const fileName = `${targetDoc.name}_${layout.paperSize}.pdf`;
       void downloadBlobWithUsage(
         new Blob([pdfBytes as unknown as BlobPart], { type: 'application/pdf' }),
-        `${exportableDoc.name}_${layout.paperSize}.pdf`,
+        fileName,
         'pdf',
         'plot',
       );
       appendLogs([
-        `Plotted Vector PDF "${exportableDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
+        `Plotted Vector PDF "${targetDoc.name}_${layout.paperSize}.pdf" (${layout.paperSize} ${layout.orientation}).`,
         ...(pdfNotices.length > 0 ? [`PDF export notice: ${pdfNotices.join('; ')}.`] : []),
       ]);
+      return fileName;
     },
     [exportableDoc, appendLogs, uiLang],
+  );
+  // bank-f-054 rest: Plot / PDF after NEST asks like Export DXF (a PDF can go to a laser too).
+  const handleExportPdfWithNestChoice = useCallback(
+    (layout: LayoutConfig) => void exportWithNestChoice('pdf', (sheets) => handleExportPdf(layout, sheets)),
+    [exportWithNestChoice, handleExportPdf],
   );
 
   const handleExportPng = useCallback(() => {
@@ -5449,13 +5590,24 @@ export const App: React.FC = () => {
       hiddenDwgMode?: HiddenDwgExportMode,
     ) => {
       if (!batchSelectionIsCurrent(sources, tabsRef.current)) return false;
+      // bank-f-054 rest: each nested drawing gets the Export DXF question (never for .f2d, which only keeps the nest).
+      const selected = sources;
+      let nestAnswers: NestBatchAnswer<BatchSource>[] = [];
+      if (format !== 'f2d-zip') {
+        const resolved = await resolveNestBatchSources(selected, (s, info) =>
+          chooseNestExport(s.tabId, info, selected.length > 1 ? s.sourceFileName ?? s.doc.name : undefined));
+        if (!resolved) return true;
+        if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
+        sources = resolved.sources;
+        nestAnswers = resolved.answers;
+      }
       if (format === 'dxf-zip') {
         for (const { doc } of sources) {
           const { arrayNotice } = inspectDxfExport(doc, uiLang);
           if (!arrayNotice) continue;
           // Declining the static-copy warning is the user's choice, not a failed export.
           if (!await confirmArrayCopy(arrayNotice)) return true;
-          if (!batchSelectionIsCurrent(sources, tabsRef.current)) return false;
+          if (!batchSelectionIsCurrent(selected, tabsRef.current)) return false;
           break;
         }
       }
@@ -5490,9 +5642,14 @@ export const App: React.FC = () => {
         setDialog(null);
         const unitLabel = format === 'pdf-merged' || format === 'pdf-zip'
           ? (result.count === 1 ? 'sheet' : 'sheets') : (result.count === 1 ? 'drawing' : 'drawings');
+        const batchExt = format.startsWith('pdf') ? 'pdf' : format.replace('-zip', '');
         appendLogs([
           `${format.startsWith('pdf') ? 'EXPORTALLPDF' : 'BATCHEXPORT'}: Exported ${result.count} ${unitLabel} to "${result.fileName}" (${result.bytes.length} bytes).`,
           ...result.notices.slice(0, 3).map((n) => `${trBi('Batch export notice', 'Bemærkning ved batch-eksport', uiLang)}: ${batchNotice(n.replace(/\.+$/, ''), uiLang)}.`),
+          ...nestAnswers.filter((a) => a.choice === 'sheets')
+            .map((a) => nestSheetsExportedLog(`${sanitizeDrawingBaseName(nestSheetsOnlyDoc(a.source.doc).name)}.${batchExt}`, a.info, uiLang)),
+          ...nestAnswers.filter((a) => a.choice === 'whole' && a.info.doubled)
+            .map((a) => `${a.source.sourceFileName ?? a.source.doc.name} · ${nestExportWarning(uiLang)}`),
         ]);
         return true;
       } catch (err) {
@@ -5501,7 +5658,7 @@ export const App: React.FC = () => {
         return false;
       }
     },
-    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, restoreHiddenObjectsForTabs],
+    [appendLogs, confirmArrayCopy, uiLang, downloadBlobWithUsage, restoreHiddenObjectsForTabs, chooseNestExport],
   );
 
   const handleOpenRenameDrawing = useCallback(
@@ -5589,6 +5746,17 @@ export const App: React.FC = () => {
     setEditNotice(null);
   }, [editNotice]);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
+  // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
+  // so the button never does nothing (nest-eksport-rest User Test R1 B6).
+  useEffect(() => {
+    const shown = nestSheetsNotice.current;
+    if (!shown || fileNotice !== shown.notice) return;
+    const tab = tabs.find((t) => t.tabId === shown.tabId);
+    if (tab && !hasNestedParts(tab.doc)) {
+      nestSheetsNotice.current = null;
+      setFileNotice(null);
+    }
+  }, [fileNotice, tabs]);
   // Said when a new open closes the file card. It is about the card, not a tab, so the new tab does not clear it.
   const closedCardNotice = useRef<string | null>(null);
   startNewOpenRef.current = () => {
@@ -5713,7 +5881,7 @@ export const App: React.FC = () => {
     if (noticeTab.current !== null && noticeTab.current !== currentTab.tabId) setFileNotice(null);
   }, [currentTab.tabId]); // eslint-disable-line react-hooks/exhaustive-deps -- runs on a tab switch only
 
-  const handleExportWBlock = useCallback((req?: WBlockRequest) => {
+  const handleExportWBlock = useCallback((req?: WBlockRequest, nestSheets?: boolean): string | false | undefined | Promise<string | false> => {
     const snapshotTab = currentTab;
     try {
       // Command-line / legacy path without a request: a selected block insert, else the selection at 0,0, else the drawing.
@@ -5725,6 +5893,11 @@ export const App: React.FC = () => {
           : selectedIds.size > 0
             ? { source: 'selection', entityIds: [...selectedIds], basePoint: { x: 0, y: 0 } }
             : { source: 'drawing' });
+      // bank-f-054 rest: the whole drawing after NEST asks like Export DXF; Sheets only writes "<name>_sheets.dwg".
+      if (request.source === 'drawing' && nestSheets === undefined && !snapshotTab.beditSession && inspectNestExport(doc).ask) {
+        void exportWithNestChoice('dwg', (sheets) => wblockRef.current?.(request, Boolean(sheets)) ?? false);
+        return undefined;
+      }
       const base = request.basePoint ?? { x: 0, y: 0 };
       // A block export never falls back to "the whole drawing": that would share far more than the user picked.
       if (request.source === 'block' && (!request.blockName || !Object.prototype.hasOwnProperty.call(doc.blocks, request.blockName))) {
@@ -5756,10 +5929,16 @@ export const App: React.FC = () => {
       } else {
         wdoc = doc;
       }
-      const writeWBlock = (finalWdoc: CadDocument, omittedCount = 0) => {
+      // Sheets only: the packed parts at their place on the sheets, nothing else (the drawing is not changed).
+      const sheetsOnly = request.source === 'drawing' && nestSheets === true;
+      if (sheetsOnly) wdoc = nestSheetsOnlyDoc(wdoc);
+      const requestedName = request.fileName ? request.fileName.replace(/\.dwg$/i, '') + (sheetsOnly ? '_sheets' : '') : '';
+      // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
+      const fileBaseOf = (finalWdoc: CadDocument) =>
+        (requestedName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
+      const writeWBlock = (finalWdoc: CadDocument, omittedCount = 0): string | false => {
         try {
-          // Strip characters that are illegal in file names (e.g. an unnamed block "*U1").
-          const fileBase = (request.fileName || finalWdoc.name || 'WBlock').replace(/\.dwg$/i, '').replace(/[<>:"/\\|?*]/g, '_').replace(/^_+/, '') || 'WBlock';
+          const fileBase = fileBaseOf(finalWdoc);
           // R2000 (AC1015): keeps the block definition with its fields + dynamic grips (Desk2D xdata), and loose field definitions.
           const { bytes, skipped, simplified, layoutViewports, blockMetaDropped } = writeDwgR2000WithReport(finalWdoc, { modelSpaceAttDefs });
           void downloadBlobWithUsage(
@@ -5790,15 +5969,17 @@ export const App: React.FC = () => {
           const msg = `Saved "${fileBase}.dwg" (${finalWdoc.entities.length} objects${fieldNote}${gripNote}${layoutNote}, DWG R2000 format${lossNote}${hiddenNote}${vpNote}${metaNote}) to your Downloads folder.`;
           setFileNotice(msg);
           appendLogs([`WBLOCK: ${msg}`]);
+          return `${fileBase}.dwg`;
         } catch (err) {
           setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
           appendLogs([`WBLOCK error: ${(err as Error).message}`]);
+          return false;
         }
       };
 
       const hiddenCount = request.source === 'drawing' ? hiddenDwgObjects(wdoc) : 0;
       if (hiddenCount > 0) {
-        void runSave(async () => {
+        return runSave(async () => {
           const choice = await askHiddenDwgExport([{ name: snapshotTab.sourceFileName || doc.name, count: hiddenCount }], 'dwg');
           if (choice === 'cancel') {
             appendLogs([`WBLOCK: Cancelled — "${doc.name}" has ${hiddenCount} hidden ${hiddenCount === 1 ? 'object' : 'objects'}.`]);
@@ -5818,16 +5999,18 @@ export const App: React.FC = () => {
           }
           writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), hiddenCount);
           return true;
-        });
-        return;
+        }).then((saved) => (saved ? `${fileBaseOf(wdoc)}.dwg` : false));
       }
 
-      writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), 0);
+      return writeWBlock(prepareVisibleOnlyDwgDoc(wdoc), 0);
     } catch (err) {
       setFileNotice(`WBLOCK failed: ${(err as Error).message}`);
       appendLogs([`WBLOCK error: ${(err as Error).message}`]);
+      return false;
     }
-  }, [doc, currentTab, selectedIds, appendLogs, runSave, askHiddenDwgExport, restoreHiddenObjectsForTabs, uiLang]);
+  }, [doc, currentTab, selectedIds, appendLogs, runSave, askHiddenDwgExport, restoreHiddenObjectsForTabs, uiLang, exportWithNestChoice]);
+  const wblockRef = useRef(handleExportWBlock);
+  wblockRef.current = handleExportWBlock;
 
   const handleOops = useCallback(() => {
     // Isolate BEDIT erase buffer from main Model Space erase buffer so OOPS never leaks block entities into Model!
@@ -6198,10 +6381,15 @@ export const App: React.FC = () => {
       try {
         const lower = file.name.toLowerCase();
         let refDoc: CadDocument;
+        let replacedLine: string | null = null;
         if (lower.endsWith('.dwg')) {
-          refDoc = (await parseDwg(await file.arrayBuffer(), file.name)).doc;
+          const read = await parseDwg(await file.arrayBuffer(), file.name);
+          refDoc = read.doc;
+          replacedLine = openReplacementsLine(file.name, read.replaced);
         } else if (lower.endsWith('.dxf')) {
-          refDoc = parseDxfBytesWithStats(new Uint8Array(await file.arrayBuffer()), file.name).doc;
+          const read = parseDxfBytesWithStats(new Uint8Array(await file.arrayBuffer()), file.name);
+          refDoc = read.doc;
+          replacedLine = openReplacementsLine(file.name, read.replaced);
         } else {
           refDoc = deserializeProject(await file.text(), file.name);
         }
@@ -6214,7 +6402,7 @@ export const App: React.FC = () => {
 
         if (reloadId) {
           commitDocChange((d) => reloadXrefEntity(d, reloadId, refDoc), true);
-          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`]);
+          appendLogs([`XREF: Reloaded "${file.name}" (${refDoc.entities.length} objects).`, ...(replacedLine ? [replacedLine] : [])]);
           return;
         }
 
@@ -6237,6 +6425,7 @@ export const App: React.FC = () => {
         setTimeout(() => cliInputRef.current?.focus(), 0);
         appendLogs([
           ...(unitPlan.kind === 'same' ? [] : [unitPlan.line]),
+          ...(replacedLine ? [replacedLine] : []),
           `XATTACH: Loaded "${file.name}" (${xr.entities.length} objects). ${placeState.prompt}`,
         ]);
       } catch (err) {
@@ -6494,10 +6683,15 @@ export const App: React.FC = () => {
   // Plain DXF or SVG source text from the system clipboard goes through the existing parsers and Desk2D's own paste.
   const pasteExternalText = useCallback((kind: ExternalPasteText, text: string) => {
     let source: CadDocument | null = null;
+    let replaced: OpenReplacements | null = null;
     try {
-      source = kind === 'dxf'
-        ? parseDxfBytesWithStats(new TextEncoder().encode(text), 'Clipboard').doc
-        : importSvgToCadDocument(text, 'Clipboard', { targetUnits: doc.settings.units }).doc;
+      if (kind === 'dxf') {
+        const read = parseDxfBytesWithStats(new TextEncoder().encode(text), 'Clipboard');
+        source = read.doc;
+        replaced = read.replaced;
+      } else {
+        source = importSvgToCadDocument(text, 'Clipboard', { targetUnits: doc.settings.units }).doc;
+      }
     } catch {
       source = null;
     }
@@ -6520,11 +6714,10 @@ export const App: React.FC = () => {
     const unitPlan = planPasteUnits(payload.units, doc.settings);
     const unitsDiffer = kind === 'dxf' && /\$INSUNITS/.test(text.slice(0, 200_000)) && source.settings.units !== doc.settings.units
       && unitPlan.kind !== 'scaled';
-    showPasteNotice(
-      externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer),
-      null,
-      false,
-    );
+    // What reading the text replaced: in the history line and in the notice, as Open says it.
+    const replacedLine = pastedReplacementsLine(replaced);
+    const doneMessage = externalPasteDoneMessage(kind, pasted.length, uiLang, unitsDiffer);
+    showPasteNotice(replacedLine ? `${doneMessage}\n${commandHistoryLine(replacedLine, uiLang)}` : doneMessage, replacedLine, false);
     // The objects keep the other program's coordinates, so show where they landed.
     const pastedBlocks = unitPlan.kind === 'scaled' ? scalePayloadForUnits(payload, unitPlan.factor).blocks : payload.blocks;
     const win = boundsOfEntities({ ...doc, blocks: { ...pastedBlocks, ...doc.blocks }, entities: pasted }, pasted.map((e) => e.id));
@@ -6943,20 +7136,12 @@ export const App: React.FC = () => {
       }
       if (res.openUrl) window.open(res.openUrl, '_blank', 'noopener,noreferrer');
       if (res.exportAction === 'new') handleNewBlankDrawing();
-      else if (res.exportAction === 'dwg') {
-        warnNestExport('DWGOUT', exportableDoc);
-        handleExportDwg();
-      }
+      // Typed DXFOUT/DWGOUT/SVGOUT ask like the Ribbon after NEST (nest-eksport-rest User Test R1 B1).
+      else if (res.exportAction === 'dwg') void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets), 'DWGOUT');
       // DWG + DXF: the Package & Export dialog itself offers Sheets only / Whole drawing after NEST.
       else if (res.exportAction === 'dwgModern') openModal('package', 'dwg');
-      else if (res.exportAction === 'dxf') {
-        warnNestExport('DXFOUT', exportableDoc);
-        void handleExportDxf();
-      }
-      else if (res.exportAction === 'svg') {
-        warnNestExport('SVGOUT', exportableDoc);
-        handleExportSvg();
-      }
+      else if (res.exportAction === 'dxf') void exportWithNestChoice('dxf', (sheets) => handleExportDxf(sheets), 'DXFOUT');
+      else if (res.exportAction === 'svg') void exportWithNestChoice('svg', (sheets) => handleExportSvg(sheets), 'SVGOUT');
       else if (res.exportAction === 'svgImport') svgImportInputRef.current?.click();
       else if (res.exportAction === 'aiImport') aiImportInputRef.current?.click();
       else if (res.exportAction === 'save') handleSaveProject();
@@ -7104,6 +7289,7 @@ export const App: React.FC = () => {
       openLayersPanel,
       confirmArrayCopy,
       uiLang,
+      exportWithNestChoice,
     ],
   );
 
@@ -8147,9 +8333,11 @@ export const App: React.FC = () => {
     } else if (symbolPaletteOpen) {
       // Next Esc after stamping (nothing selected) closes the Symbol Library palette
       setSymbolPaletteOpen(false);
-    } else if (academyDockOpenRef.current) {
-      // Nothing left to cancel: the next Esc closes the Academy panel, as its Close (Esc) button promises.
-      closeAcademyPanelRef.current();
+    } else if (academyDockOpenRef.current && !academyCollapsedRef.current && academyViewRef.current !== 'always') {
+      // Nothing left to cancel: the next Esc folds the open Academy panel to its strip (B3). It never turns Academy
+      // Mode off from the drawing, so a stray Esc cannot make it disappear (User Test F-061 R1-2); ✕, or Esc inside
+      // the panel, closes it. In "Always" the panel stays open.
+      toggleAcademyCollapsed();
     } else if (toolPanel?.id === 'calc') {
       // Nothing left to cancel: Esc from the drawing or the command line closes QuickCalc, as its ✕ (Esc) promises.
       closeToolPanel();
@@ -8158,7 +8346,7 @@ export const App: React.FC = () => {
     }
     // The file card is not closed by an Esc meant for the drawing (bank-f-047 N2): it has its own Close, and Esc
     // works when the focus is on the card.
-  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange]);
+  }, [closeConfirmState, dialog, activeCommand, suspendedStack, doc, applyActionResult, toolPanel?.id, closeToolPanel, selectedIds, cliHistoryExpanded, setSelectedIds, appendLogs, symbolPaletteOpen, openModal, commitDocChange, toggleAcademyCollapsed]);
 
   // Esc (key, also from the command line): after the first FILLET/CHAMFER pick it only undoes that pick, and the
   // next Esc leaves the tool (bank-f-049 #5). The ✕ on the instruction still ends the command at once.
@@ -8622,11 +8810,14 @@ export const App: React.FC = () => {
         let sourceLayerCount: number | undefined;
         let extraMsg = '';
         let dwgRecoveryWarning: string | null = null;
+        // What reading replaced (linetypes, hatch patterns, solid fills, meshes): one line after "Opened".
+        let replacedLine: string | null = null;
         if (!asDxf && lower.endsWith('.dwg')) {
           appendLogs([`Decoding binary DWG "${file.name}"...`]);
           const buf = await file.arrayBuffer();
           const result = await parseDwg(buf, file.name);
           opened = result.doc;
+          replacedLine = openReplacementsLine(file.name, result.replaced);
           // An opened DWG is never overwritten, not even an R2000 one (director, 24/12): it may be a customer's or a
           // supplier's original, and Desk2D does not yet write everything back (such as sheet viewports). The first
           // save goes to a new file; that file is the drawing's own file from then on.
@@ -8721,6 +8912,7 @@ export const App: React.FC = () => {
             appendLogs([`Decoding binary DWG "${file.name}"...`]);
             const result = await parseDwg(buf, file.name);
             opened = result.doc;
+            replacedLine = openReplacementsLine(file.name, result.replaced);
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
             if (result.recoveredWithError) {
@@ -8744,6 +8936,7 @@ export const App: React.FC = () => {
             disarmCancel();
             if (controller.signal.aborted) throw new DxfImportCancelledError();
             opened = dxfRes.doc;
+            replacedLine = openReplacementsLine(file.name, dxfRes.replaced);
             sourceLayerCount = dxfRes.sourceLayerCount;
             const blockCount = Object.keys(opened.blocks).length;
             const paperCount = opened.layouts.reduce((acc, l) => acc + (l.paperEntities?.length ?? 0), 0);
@@ -8804,6 +8997,7 @@ export const App: React.FC = () => {
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, sourceLayerCount ?? opened.layers.length)})${extraMsg}.`,
+          ...(replacedLine ? [replacedLine] : []),
           ...(releasedNote ? [releasedNote] : []),
         ], true);
         if (releasedNote) setFileNotice(releasedNote);
@@ -11164,6 +11358,11 @@ export const App: React.FC = () => {
             uiLang={uiLang}
             onToggleCollapsed={toggleAcademyCollapsed}
             onClose={closeAcademyPanel}
+            view={academyView}
+            onChangeView={changeAcademyView}
+            width={academyWidth !== null ? clampAcademyPanelWidth(academyWidth, window.innerWidth) : null}
+            onResize={resizeAcademyPanel}
+            onPlayed={academyPlayed}
           />
         )}
 
@@ -11877,7 +12076,7 @@ export const App: React.FC = () => {
           setDialog(null);
           setDialogTab(undefined);
         }}
-        onExportPdf={handleExportPdf}
+        onExportPdf={handleExportPdfWithNestChoice}
         onEnterBedit={handleEnterBedit}
         onStartCommandState={(state) => {
           pendingWorkflowDoneRef.current = null;
