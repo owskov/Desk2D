@@ -1593,7 +1593,7 @@ a.yt-card:hover .yt-thumb__badge--play {
 
 /* 44px targets on coarse pointers */
 @media (pointer: coarse) {
-  .btn, .topbar__nav a, .site-footer__list a, .topbar__lang, .filter-chip, .fb-chip, .studio-tab, .cmp__toggle, .platform-link { min-height: 44px; }
+  .btn, .topbar__nav a, .site-footer__list a, .topbar__lang, .lang-menu__panel a, .filter-chip, .fb-chip, .studio-tab, .cmp__toggle, .platform-link { min-height: 44px; }
   .brand-lockup, .site-footer__home, .topbar__menu-btn { min-height: 44px; min-width: 44px; }
   .vidctl, .lightbox__close { width: 44px; height: 44px; }
 }
@@ -1625,7 +1625,7 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 @media (forced-colors: active) {
   *, *::before, *::after { transition: none; }
   :focus-visible { outline: 2px solid Highlight; outline-offset: 2px; box-shadow: none; }
-  .btn--primary, .studio-tab[aria-selected="true"], .filter-chip.is-active, .fb-chip.is-active, .fb-mode.is-active, .topbar__nav a[aria-current="location"], .topbar__nav a[aria-current="page"], .topbar__menu-panel a[aria-current="location"], .topbar__menu-panel a[aria-current="page"] {
+  .btn--primary, .studio-tab[aria-selected="true"], .filter-chip.is-active, .fb-chip.is-active, .fb-mode.is-active, .topbar__nav a[aria-current="location"], .topbar__nav a[aria-current="page"], .topbar__menu-panel a[aria-current="location"], .topbar__menu-panel a[aria-current="page"], .lang-menu__panel a[aria-current="page"] {
     forced-color-adjust: none;
     background-color: Highlight;
     color: HighlightText;
@@ -1683,7 +1683,7 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
     --nds-shadow-pop: none;
   }
   * { transition: none; }
-  .topbar, .topbar__rope, .skip-link, .lightbox, .topbar__menu, dialog, .cookie-banner, .continue-band, .continue-edge-progress { display: none; }
+  .topbar, .topbar__rope, .skip-link, .lightbox, .topbar__menu, .lang-menu, dialog, .cookie-banner, .continue-band, .continue-edge-progress { display: none; }
   body { background: var(--nds-kalk-pure); }
   .editorial-card, .feature-card, .showcase-card, .release-entry, .cmp-wrap { break-inside: avoid; box-shadow: none; border-color: var(--nds-border-control); }
   .btn--primary { background: var(--nds-kalk-pure); color: var(--nds-skifer-pure); border: 2px solid var(--nds-skifer-pure); }
@@ -1711,10 +1711,10 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .tr-device { font-size: .9375rem; margin-bottom: 16px; }
 .tr-page .cookie-dialog__item:first-child { flex-wrap: wrap; row-gap: var(--nds-space-2); }
 .tr-page .cookie-dialog__item .tag { flex-shrink: 0; }
-.tr-bar, .tr-bar nav, .tr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tr-bar, .tr-bar > nav, .tr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .tr-bar { justify-content: space-between; padding-block: 18px; font-size: .9375rem; }
-.tr-bar nav:first-of-type { gap: 24px; }
-.tr-bar nav:first-of-type a { display: inline-flex; align-items: center; min-height: 36px; }
+.tr-bar > nav:first-of-type { gap: 24px; }
+.tr-bar > nav:first-of-type a { display: inline-flex; align-items: center; min-height: 36px; }
 .tr-start { margin-top: 24px; }
 .tr-langs { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; }
 .tr-langs__heading { margin: 0; font-size: .75rem; letter-spacing: .06rem; text-transform: uppercase; color: var(--nds-text-muted); font-weight: 500; }
@@ -1723,8 +1723,8 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .tr-langs a { color: var(--nds-text-secondary); text-decoration: none; }
 .tr-langs a:hover { text-decoration: underline; }
 .tr-langs__current { color: var(--nds-text-primary); font-weight: 600; }
-.tr-bar nav:first-of-type a { text-decoration: none; color: var(--nds-text-secondary); }
-.tr-bar nav:first-of-type a:hover { text-decoration: underline; }
+.tr-bar > nav:first-of-type a { text-decoration: none; color: var(--nds-text-secondary); }
+.tr-bar > nav:first-of-type a:hover { text-decoration: underline; }
 .tr-hero, .tr-section, .tr-page footer { border-top: 1px solid var(--nds-border-default); }
 .tr-hero, .tr-section { padding-block: clamp(36px, 5vw, 76px); }
 .tr-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 4vw; align-items: center; }
@@ -1750,7 +1750,7 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 .tr-section summary::marker { color: var(--nds-accent); }
 @media (max-width: 900px) {
   .tr-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-  .tr-bar nav:first-of-type { order: 1; width: 100%; gap: 6px 16px; }
+  .tr-bar > nav:first-of-type { order: 1; width: 100%; gap: 6px 16px; }
 }
 @media (max-width: 740px) {
   .tr-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
@@ -1796,9 +1796,36 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 @media (max-width: 480px) {
   .topbar .brand-lockup__name { display: none; }
 }
-/* EN/DA top bar: one globe link to the footer list of all languages, so more introduction pages fit. */
+/* Language menu (globe) in the top bar of every page. <details>/<summary> like the section menu, so it opens and closes
+   without JavaScript; main.js adds Escape, outside click and closing when focus leaves. The current language is marked
+   with aria-current="page", a tint, bold text and a check mark. */
 .topbar__lang--more { padding-inline: 9px; }
-.topbar__lang--more svg { width: 17px; height: 17px; }
+.lang-menu { position: relative; display: inline-flex; flex: none; }
+/* Open: above the neighbouring top-bar items, which are transformed (own layers) when the bar is in the left rail. */
+.lang-menu[open] { z-index: 5; }
+.lang-menu__btn { cursor: pointer; list-style: none; user-select: none; }
+.lang-menu__btn::-webkit-details-marker { display: none; }
+.lang-menu__btn svg { width: 17px; height: 17px; flex: none; }
+.lang-menu[open] > .lang-menu__btn { border-color: var(--nds-border-control-hover); color: var(--nds-text-primary); background: var(--nds-bg-hover); }
+.lang-menu__panel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 100; display: grid; gap: 2px; min-width: 220px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--topbar-h, 68px) - 20px); max-height: calc(100dvh - var(--topbar-h, 68px) - 20px); overflow-y: auto; padding: 6px; border: 1px solid var(--nds-border-control); border-radius: var(--nds-radius-lg); background: var(--nds-bg-elevated); box-shadow: var(--nds-shadow-pop); font-family: var(--nds-font-sans); letter-spacing: normal; }
+.lang-menu__panel a { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 8px 12px; border: 1px solid transparent; border-radius: var(--nds-radius-md); color: var(--nds-text-secondary); text-decoration: none; font-size: 0.9375rem; line-height: 1.3; white-space: nowrap; }
+.lang-menu__panel a:visited { color: var(--nds-text-secondary); }
+.lang-menu__panel a:hover, .lang-menu__panel a:focus-visible { color: var(--nds-text-primary); background: var(--nds-bg-hover); }
+.lang-menu__panel a[aria-current="page"] { color: var(--nds-text-on-active); background: var(--nds-bg-active); border-color: var(--nds-accent-border); font-weight: 600; }
+.lang-menu__panel a:lang(zh) { font-family: "Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", ui-sans-serif, system-ui, sans-serif; }
+.lang-menu__check { width: 16px; height: 16px; flex: none; }
+/* Wide screens: when the top bar has moved into the left rail, the menu opens to the right of the globe. */
+.topbar.is-rope-docked .lang-menu__panel { left: calc(100% + 8px); right: auto; top: 0; }
+/* Phones: full width under the bar, like the section menu. */
+@media (max-width: 560px) {
+  .lang-menu { position: static; }
+  .lang-menu__panel { left: var(--nds-space-4); right: var(--nds-space-4); top: calc(100% + 4px); min-width: 0; max-width: none; }
+}
+/* Short windows and the non-sticky bar: the page scrolls instead of the menu. */
+.topbar.is-flow-menu .lang-menu__panel { max-height: none; overflow-y: visible; }
+@media (max-height: 460px) {
+  .lang-menu__panel { max-height: none; overflow-y: visible; }
+}
 .site-footer__current { display: inline-flex; align-items: center; min-height: 32px; padding: 3px 2px; font-size: 0.90625rem; color: var(--nds-text-primary); font-weight: 600; }
 @media (min-width: 1261px) {
   .topbar__lang .lang-name { display: none; }
@@ -1809,16 +1836,10 @@ html.nav-flow-menu { scroll-padding-top: var(--nds-space-4); }
 /* TR/ZH pages: the undecided cookie banner stays at the bottom of the window while scrolling but stops after the
    footer, so it never covers the footer links. The current language is shown, not linked. */
 .tr-page .cookie-banner { position: sticky; }
-.tr-bar .topbar__lang[aria-current="page"] { color: var(--nds-text-primary); border-color: var(--nds-text-primary); font-weight: 600; }
 /* Chinese text: break the headline only at the marked phrase boundary, avoid one-character last lines,
    and keep the cookie policy link in the page font. */
 .zh-page .tr-hero h1 { word-break: keep-all; }
 .zh-page p, .zh-page h2 { text-wrap: pretty; }
 .zh-page .cookie-dialog__policy { font-family: inherit; }
-/* Introduction pages: the language bar lists every page. On phones the chips are narrower and the brand shows only
-   its mark, so the bar keeps the same height as with four languages. */
-@media (max-width: 560px) {
-  .tr-bar nav:last-of-type { gap: 4px; }
-  .tr-bar nav:last-of-type .topbar__lang { padding-inline: 6px; }
-  .tr-page header.tr-bar .brand-lockup__name { display: none; }
-}
+/* Introduction pages: the language menu anchors to the header and opens above the page. */
+.tr-page header.tr-bar { position: relative; z-index: 20; }

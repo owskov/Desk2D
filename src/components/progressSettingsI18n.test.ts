@@ -85,7 +85,7 @@ describe('Quick setup and usage statistics texts', () => {
     const en = render('en');
     for (const text of ENGLISH) expect(en).toContain(text);
     const da = render('da');
-    for (const text of ['Anonym brugsstatistik', 'Formål', 'Branche', 'Slå statistik fra', 'Gem svar', 'Ingen cookies, bruger- eller enheds-id',
+    for (const text of ['Anonym brugsstatistik', 'Formål', 'Branche', 'Slå statistik fra', 'Gem svar', 'Aldrig cookies, bruger- eller enheds-id',
       'Brugsstatistik er slået fra. Du kan slå den til i Indstillinger.', 'Grundlæggende brugsstatistik · aktive dage og funktioner']) {
       expect(da).toContain(text);
     }

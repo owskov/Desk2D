@@ -57,6 +57,31 @@ export type NestGravity = 'bottom-left' | 'left-bottom';
 export type NestPlacementMode = 'next-to-drawing' | 'origin' | 'replace-originals';
 export type NestFillStopReason = 'sheet-full' | 'max-copies' | 'time-budget';
 
+/** Copies of one part the Parts sheet accepts and the engine nests. */
+export const NEST_MAX_PART_QTY = 9999;
+/** Fill Sheet stops here unless the caller asks for more; far above what fits on a real sheet with real parts. */
+export const NEST_FILL_DEFAULT_LIMIT = 10000;
+/** Hard ceiling for `maxFillCopies`, to bound memory and the size of the generated drawing. */
+export const NEST_FILL_MAX_LIMIT = 100000;
+/** Recent parts used as placement seeds while filling; see `tryPlaceOnSheet`. */
+const FILL_SEED_WINDOW = 128;
+/** Fill Sheet's first time budget in the Nesting Studio; each "Continue filling" doubles it. */
+export const NEST_FILL_BASE_BUDGET_MS = 15000;
+/** "Continue filling" doubles budget and copy limit at most this many times (15 s → 240 s). */
+export const NEST_FILL_MAX_ROUND = 4;
+
+/** Soft budget for the nesting strategies at a quality level, as the Nesting Studio runs them. */
+export function nestTimeBudgetMs(quality: NestQuality): number {
+  return quality === 'high' ? 5000 : quality === 'balanced' ? 3000 : 1500;
+}
+
+/** Hard worker timeout for one nesting run: both soft budgets plus room to build the result. */
+export function nestWorkerTimeoutMs(options: Pick<NestOptions, 'timeBudgetMs' | 'fillSheet' | 'fillTimeBudgetMs'>): number {
+  const main = options.timeBudgetMs ?? 4500;
+  const fill = options.fillSheet ? options.fillTimeBudgetMs ?? main : 0;
+  return main + fill + 15000;
+}
+
 export interface NestSheetPreset {
   id: string;
   label: string;
@@ -111,10 +136,18 @@ export interface NestOptions {
   outputLayer?: string;
   /** Auto-fill Sheet 1 with additional copies of the supplied parts until no more fit. Default false. */
   fillSheet?: boolean;
-  /** Maximum extra copies added in Auto-Fill Sheet mode. Default 500. */
+  /**
+   * Maximum extra copies added in Auto-Fill Sheet mode. Default: as many as the free sheet area could ever hold
+   * (free area ÷ smallest part area), at most `NEST_FILL_DEFAULT_LIMIT`. Never more than `NEST_FILL_MAX_LIMIT`.
+   */
   maxFillCopies?: number;
   /** Soft wall-clock budget in milliseconds to keep interactive nesting responsive. Default 4500. */
   timeBudgetMs?: number;
+  /**
+   * Separate wall-clock budget for the Fill Sheet phase, counted from when it starts. Default: `timeBudgetMs`.
+   * A fill that runs out of time stops with `fillStopReason: 'time-budget'` and can be rerun with a larger budget.
+   */
+  fillTimeBudgetMs?: number;
   /**
    * Remnant nesting (Preview): nest on ONE sheet shaped like this closed contour instead of a W × H rectangle.
    * Parts keep `sheetMargin` clearance to the outline and to every hole, are placed at the contour's own
@@ -264,6 +297,12 @@ export interface NestResult {
   /** Auto-fill stopping metadata when `fillSheet: true`. */
   fillCapped?: boolean;
   fillStopReason?: NestFillStopReason;
+  /** Copies Fill Sheet added on top of the requested quantities. */
+  fillAdded?: number;
+  /** The copy limit the fill ran with (see `maxFillCopies`). */
+  fillLimit?: number;
+  /** The fill phase's time budget in ms (see `fillTimeBudgetMs`). */
+  fillTimeBudgetMs?: number;
   /** Total elapsed wall-clock compute time in ms. */
   durationMs: number;
   /**
@@ -3714,6 +3753,101 @@ interface SheetPlan {
   maxUsedY: number;
   /** Present on a remnant sheet: placements must stay inside `outer` and clear of `holes`. */
   shape?: SheetShape;
+  /** Lazily built bucket grid over `items`; only speeds up collision queries, never changes their answer. */
+  grid?: SheetGrid;
+}
+
+/**
+ * Uniform bucket grid over the placed items of one sheet. Items are only ever appended to `SheetPlan.items`,
+ * so the grid catches up incrementally from `count`. A query returns a superset of the items whose bounding box
+ * comes within the clearance of the query box; the exact pairwise test still decides.
+ */
+interface SheetGrid {
+  items: PlacedItem[];
+  count: number;
+  cell: number;
+  minX: number;
+  minY: number;
+  buckets: Map<number, number[]>;
+  /** Items spanning too many cells; always tested. */
+  wide: number[];
+  maxCurvePad: number;
+  seen: Int32Array;
+  stamp: number;
+}
+
+/** Below this many items a plain scan is as fast as the grid. */
+const SHEET_GRID_MIN_ITEMS = 48;
+const SHEET_GRID_MAX_SPAN = 64;
+const SHEET_GRID_KEY = 1 << 20;
+
+function sheetGridKey(gx: number, gy: number): number {
+  return gx * SHEET_GRID_KEY + gy;
+}
+
+function syncSheetGrid(sheet: SheetPlan): SheetGrid | null {
+  const items = sheet.items;
+  if (items.length < SHEET_GRID_MIN_ITEMS) return null;
+  let grid = sheet.grid;
+  if (!grid || grid.items !== items || grid.count > items.length) {
+    let sum = 0;
+    let minX = Infinity;
+    let minY = Infinity;
+    for (const it of items) {
+      const b = it.outerMeta.bbox;
+      sum += Math.max(b.maxX - b.minX, b.maxY - b.minY);
+      minX = Math.min(minX, b.minX);
+      minY = Math.min(minY, b.minY);
+    }
+    const cell = Math.max(1e-6, (sum / items.length) * 1.5);
+    grid = {
+      items,
+      count: 0,
+      cell,
+      minX: Number.isFinite(minX) ? minX : 0,
+      minY: Number.isFinite(minY) ? minY : 0,
+      buckets: new Map(),
+      wide: [],
+      maxCurvePad: 0,
+      seen: new Int32Array(Math.max(64, items.length * 2)),
+      stamp: 0,
+    };
+    sheet.grid = grid;
+  }
+  if (grid.seen.length < items.length) {
+    const next = new Int32Array(items.length * 2);
+    next.set(grid.seen);
+    grid.seen = next;
+  }
+  for (let i = grid.count; i < items.length; i++) {
+    const it = items[i];
+    const b = it.outerMeta.bbox;
+    grid.maxCurvePad = Math.max(grid.maxCurvePad, it.variant.curvePad);
+    const gx0 = Math.floor((b.minX - grid.minX) / grid.cell);
+    const gx1 = Math.floor((b.maxX - grid.minX) / grid.cell);
+    const gy0 = Math.floor((b.minY - grid.minY) / grid.cell);
+    const gy1 = Math.floor((b.maxY - grid.minY) / grid.cell);
+    if (
+      (gx1 - gx0 + 1) * (gy1 - gy0 + 1) > SHEET_GRID_MAX_SPAN ||
+      Math.abs(gx0) >= SHEET_GRID_KEY / 2 ||
+      Math.abs(gx1) >= SHEET_GRID_KEY / 2 ||
+      Math.abs(gy0) >= SHEET_GRID_KEY / 2 ||
+      Math.abs(gy1) >= SHEET_GRID_KEY / 2
+    ) {
+      grid.wide.push(i);
+      continue;
+    }
+    for (let gx = gx0; gx <= gx1; gx++) {
+      for (let gy = gy0; gy <= gy1; gy++) {
+        const key = sheetGridKey(gx, gy);
+        const bucket = grid.buckets.get(key);
+        if (bucket) bucket.push(i);
+        else grid.buckets.set(key, [i]);
+      }
+    }
+  }
+  grid.count = items.length;
+  return grid;
 }
 
 interface StrategyResult {
@@ -4033,25 +4167,81 @@ function collidesOnSheet(
 ): boolean {
   if (sheet.shape && violatesSheetShape(sheet.shape, variant, x, y)) return true;
   const items = sheet.items;
-  const vCirc = variant.localCircle;
+  const grid = syncSheetGrid(sheet);
+  if (grid) return collidesOnSheetGrid(grid, variant, x, y, effSpacing, skipHostIndex);
   for (let i = 0; i < items.length; i++) {
     if (i === skipHostIndex) continue;
-    const placed = items[i];
-    // Fast & exact O(1) analytic circle-circle clearance check!
-    if (vCirc && placed.worldCircle) {
-      const dx = x + vCirc.cx - placed.worldCircle.cx;
-      const dy = y + vCirc.cy - placed.worldCircle.cy;
-      const minD = vCirc.r + placed.worldCircle.r + effSpacing - 1e-6;
-      if (dx * dx + dy * dy < minD * minD) return true;
-      continue;
+    if (placedItemCollides(variant, x, y, items[i], effSpacing)) return true;
+  }
+  return false;
+}
+
+function collidesOnSheetGrid(
+  grid: SheetGrid,
+  variant: RotVariant,
+  x: number,
+  y: number,
+  effSpacing: number,
+  skipHostIndex: number,
+): boolean {
+  const items = grid.items;
+  for (const i of grid.wide) {
+    if (i !== skipHostIndex && placedItemCollides(variant, x, y, items[i], effSpacing)) return true;
+  }
+  // Every pairwise test rejects boxes further apart than its clearance, so this reach finds all that could hit.
+  const reach = effSpacing + variant.curvePad + grid.maxCurvePad + 1e-6;
+  const vb = variant.outerMeta.bbox;
+  const gx0 = Math.floor((vb.minX + x - reach - grid.minX) / grid.cell);
+  const gx1 = Math.floor((vb.maxX + x + reach - grid.minX) / grid.cell);
+  const gy0 = Math.floor((vb.minY + y - reach - grid.minY) / grid.cell);
+  const gy1 = Math.floor((vb.maxY + y + reach - grid.minY) / grid.cell);
+  if ((gx1 - gx0 + 1) * (gy1 - gy0 + 1) > grid.buckets.size) {
+    // A query box larger than the occupied grid: scanning every item is cheaper.
+    for (let i = 0; i < items.length; i++) {
+      if (i !== skipHostIndex && placedItemCollides(variant, x, y, items[i], effSpacing)) return true;
     }
-    // Conservative pairwise clearance includes exact curve chordal sagitta of BOTH parts!
-    const safeClearance = effSpacing + variant.curvePad + placed.variant.curvePad;
-    if (shiftedPolyCollides(variant.outerMeta, x, y, placed.outerMeta, safeClearance)) {
-      return true;
+    return false;
+  }
+  const stamp = ++grid.stamp;
+  if (stamp >= 0x7fffffff) {
+    grid.seen.fill(0);
+    grid.stamp = 1;
+  }
+  const mark = grid.stamp;
+  const seen = grid.seen;
+  for (let gx = gx0; gx <= gx1; gx++) {
+    for (let gy = gy0; gy <= gy1; gy++) {
+      const bucket = grid.buckets.get(sheetGridKey(gx, gy));
+      if (!bucket) continue;
+      for (let k = 0; k < bucket.length; k++) {
+        const i = bucket[k];
+        if (seen[i] === mark) continue;
+        seen[i] = mark;
+        if (i !== skipHostIndex && placedItemCollides(variant, x, y, items[i], effSpacing)) return true;
+      }
     }
   }
   return false;
+}
+
+function placedItemCollides(
+  variant: RotVariant,
+  x: number,
+  y: number,
+  placed: PlacedItem,
+  effSpacing: number,
+): boolean {
+  const vCirc = variant.localCircle;
+  // Fast & exact O(1) analytic circle-circle clearance check!
+  if (vCirc && placed.worldCircle) {
+    const dx = x + vCirc.cx - placed.worldCircle.cx;
+    const dy = y + vCirc.cy - placed.worldCircle.cy;
+    const minD = vCirc.r + placed.worldCircle.r + effSpacing - 1e-6;
+    return dx * dx + dy * dy < minD * minD;
+  }
+  // Conservative pairwise clearance includes exact curve chordal sagitta of BOTH parts!
+  const safeClearance = effSpacing + variant.curvePad + placed.variant.curvePad;
+  return shiftedPolyCollides(variant.outerMeta, x, y, placed.outerMeta, safeClearance);
 }
 
 /**
@@ -4474,6 +4664,7 @@ function tryPlaceOnSheet(
   allowPartInHole: boolean,
   quality: NestQuality,
   deadlineMs: number,
+  seedWindow = Infinity,
 ): PlacedItem | null {
   const slideSteps = quality === 'fast' ? 8 : quality === 'high' ? 13 : 10;
   const tol = Math.max(1e-5, Math.min(sheetW, sheetH) * 0.00025);
@@ -4498,6 +4689,9 @@ function tryPlaceOnSheet(
   const maxTotalCompactions = quality === 'fast' ? 6 : quality === 'high' ? 16 : 10;
 
   const placedItems = sheet.items.filter((it) => !it.nestedInHole);
+  // Fill Sheet appends copies in gravity order, so the newest parts form the open front. Seeding from them alone keeps
+  // each attempt independent of how many parts already sit on a large sheet.
+  const seedItems = placedItems.length > seedWindow ? placedItems.slice(placedItems.length - seedWindow) : placedItems;
 
   const buildCappedAxis = (
     essential: number[],
@@ -4548,7 +4742,7 @@ function tryPlaceOnSheet(
     const secondaryXs: number[] = [];
     const secondaryYs: number[] = [];
 
-    for (const it of placedItems) {
+    for (const it of seedItems) {
       const b = it.outerMeta.bbox;
       const gap = effSpacing + v.curvePad + it.variant.curvePad;
       primaryXs.push(b.maxX + gap, b.minX);
@@ -4905,7 +5099,7 @@ export function nestParts2D(
       (part.sourceEntityIds.length === 1 ? options.quantities?.[part.sourceEntityIds[0]] : undefined) ??
       1;
     if (Number.isFinite(rawQty) && rawQty <= 0) continue;
-    const qty = Math.min(500, Math.max(1, Math.floor(Number.isFinite(rawQty) ? rawQty : 1)));
+    const qty = Math.min(NEST_MAX_PART_QTY, Math.max(1, Math.floor(Number.isFinite(rawQty) ? rawQty : 1)));
     for (let q = 0; q < qty; q++) jobs.push(prepared);
   }
 
@@ -4970,6 +5164,9 @@ export function nestParts2D(
   // Optional Fill Sheet mode with explicit cap & stop-reason disclosure
   let fillCapped: boolean | undefined;
   let fillStopReason: NestFillStopReason | undefined;
+  let fillAdded: number | undefined;
+  let fillLimit: number | undefined;
+  let fillBudgetMs: number | undefined;
 
   if (options.fillSheet && extraction.parts.length > 0) {
     const fillCandidates = [...preparedByPartId.values()]
@@ -4986,63 +5183,253 @@ export function nestParts2D(
       if (finalPlan.sheets.length === 0) {
         finalPlan.sheets.push({ items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin, shape: sheetShape });
       }
-      const maxFillCopies = Math.max(1, Math.min(2000, Math.floor(options.maxFillCopies ?? 500)));
-      const fastSwitchMs = startMs + Math.max(100, (deadlineMs - startMs) * 0.5);
+      // No placement can overlap another, so the free area divided by the smallest part's area is a count the fill can
+      // never exceed. Reaching it means the sheet is full, not that a limit cut the fill short.
+      const minPartArea = Math.min(...fillCandidates.map((c) => c.part.netArea));
+      const usableSheetArea = sheetShape
+        ? sheetShape.netArea
+        : Math.max(0, sheetW - 2 * effMargin) * Math.max(0, sheetH - 2 * effMargin);
+      let freeArea = 0;
+      for (const sh of finalPlan.sheets) freeArea += Math.max(0, usableSheetArea - sh.usedArea);
+      const areaBound =
+        minPartArea > 1e-9 ? Math.floor(freeArea / minPartArea + 1e-9) : Number.POSITIVE_INFINITY;
+      const explicitLimit =
+        options.maxFillCopies !== undefined && Number.isFinite(options.maxFillCopies)
+          ? Math.max(1, Math.min(NEST_FILL_MAX_LIMIT, Math.floor(options.maxFillCopies)))
+          : undefined;
+      const copyLimit = explicitLimit ?? NEST_FILL_DEFAULT_LIMIT;
+      const maxFillCopies = Math.min(copyLimit, areaBound);
+      fillLimit = copyLimit;
+      const fillStartMs = Date.now();
+      fillBudgetMs = Math.max(200, options.fillTimeBudgetMs ?? timeBudgetMs);
+      const fillDeadlineMs = Math.max(deadlineMs, fillStartMs + fillBudgetMs);
       let added = 0;
 
-      // Fill every active sheet with remaining space (Sheet 1 on single-sheet jobs, plus any leftover space on later sheets)
-      for (let si = 0; si < finalPlan.sheets.length && added < maxFillCopies; si++) {
-        const targetSheet = finalPlan.sheets[si];
+      // One pass adds copies to one sheet until nothing more fits, the copy limit is reached or time runs out.
+      type FillPlacer = (cand: PreparedPart, sheet: SheetPlan, placedSoFar: number) => PlacedItem | null;
+      // Parts fill the sheet from the gravity side, so a pass can be compared with the best earlier pass of the same
+      // gravity by how many parts each has within the same filled depth. A pass far behind there is dropped instead of
+      // using up the time; passes that went on to win were never more than about 7 % behind.
+      const FILL_PASS_BEHIND_RATIO = 0.85;
+      const depthOf = (it: PlacedItem, grav: NestGravity) =>
+        grav === 'left-bottom' ? it.x + it.variant.w + it.variant.edgePad : it.y + it.variant.h + it.variant.edgePad;
+      const sortedDepths = (sheet: SheetPlan, grav: NestGravity) =>
+        sheet.items.map((it) => depthOf(it, grav)).sort((a, b) => a - b);
+      const countWithin = (depths: number[], limitDepth: number) => {
+        let lo = 0;
+        let hi = depths.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (depths[mid] <= limitDepth + 1e-9) lo = mid + 1;
+          else hi = mid;
+        }
+        return lo;
+      };
+      const runFillPass = (
+        sheet: SheetPlan,
+        limit: number,
+        place: FillPlacer,
+        grav: NestGravity,
+        rivalDepths?: number[],
+      ): { added: number; timedOut: boolean } => {
+        let passAdded = 0;
         let rrIdx = 0;
         let consecutiveMisses = 0;
-
-        while (added < maxFillCopies && consecutiveMisses < fillCandidates.length) {
-          const now = Date.now();
-          if (now > deadlineMs) {
-            anyTimedOut = true;
-            fillCapped = true;
-            fillStopReason = 'time-budget';
-            break;
-          }
+        while (passAdded < limit && consecutiveMisses < fillCandidates.length) {
+          if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
           const cand = fillCandidates[rrIdx % fillCandidates.length];
           rrIdx++;
-          const fillQuality: NestQuality =
-            added >= 24 || now > fastSwitchMs ? 'fast' : quality === 'high' ? 'balanced' : quality;
-          const hit = tryPlaceOnSheet(
-            cand,
-            targetSheet,
-            sheetW,
-            sheetH,
-            effSpacing,
-            effMargin,
-            gravity,
-            allowPartInHole,
-            fillQuality,
-            deadlineMs,
-          );
+          const hit = place(cand, sheet, passAdded);
           if (hit) {
-            targetSheet.items.push(hit);
-            targetSheet.usedArea += cand.part.netArea;
-            targetSheet.maxUsedX = Math.max(targetSheet.maxUsedX, hit.x + hit.variant.w + hit.variant.edgePad);
-            targetSheet.maxUsedY = Math.max(targetSheet.maxUsedY, hit.y + hit.variant.h + hit.variant.edgePad);
-            finalPlan.totalUsedArea += cand.part.netArea;
-            added++;
+            sheet.items.push(hit);
+            sheet.usedArea += cand.part.netArea;
+            sheet.maxUsedX = Math.max(sheet.maxUsedX, hit.x + hit.variant.w + hit.variant.edgePad);
+            sheet.maxUsedY = Math.max(sheet.maxUsedY, hit.y + hit.variant.h + hit.variant.edgePad);
+            passAdded++;
             consecutiveMisses = 0;
-          } else {
-            if (Date.now() > deadlineMs) {
-              anyTimedOut = true;
-              fillCapped = true;
-              fillStopReason = 'time-budget';
-              break;
+            if (rivalDepths && passAdded % 64 === 0 && passAdded >= 256) {
+              const rival = countWithin(rivalDepths, grav === 'left-bottom' ? sheet.maxUsedX : sheet.maxUsedY);
+              if (sheet.items.length < rival * FILL_PASS_BEHIND_RATIO) return { added: passAdded, timedOut: false };
             }
+          } else {
+            if (Date.now() > fillDeadlineMs) return { added: passAdded, timedOut: true };
             consecutiveMisses++;
           }
         }
-        if (fillStopReason === 'time-budget') break;
+        return { added: passAdded, timedOut: false };
+      };
+      const cloneSheet = (sheet: SheetPlan): SheetPlan => ({ ...sheet, items: [...sheet.items], grid: undefined });
+      // The row pass keeps each part's rotation and packs it in tidy rows, which is what fills a sheet with identical
+      // rectangles or squares. The search pass interlocks irregular parts. Each quality runs every pass of the level
+      // below plus its own, and the fullest result is kept, so High never places fewer parts than Balanced or Fast.
+      const passesFor = (w: number, h: number): Array<{ grav: NestGravity; place: FillPlacer }> => {
+        const rowPlacer =
+          (grav: NestGravity): FillPlacer =>
+          (cand, sheet) =>
+            tryPlaceFastFallback(cand, sheet, w, h, effSpacing, effMargin, grav);
+        const searchPlacer =
+          (grav: NestGravity, startQuality: NestQuality): FillPlacer =>
+          (cand, sheet, placedSoFar) =>
+            tryPlaceOnSheet(
+              cand,
+              sheet,
+              w,
+              h,
+              effSpacing,
+              effMargin,
+              grav,
+              allowPartInHole,
+              placedSoFar >= 24 ? 'fast' : startQuality,
+              fillDeadlineMs,
+              FILL_SEED_WINDOW,
+            );
+        const altGravity: NestGravity = gravity === 'bottom-left' ? 'left-bottom' : 'bottom-left';
+        const passes: Array<{ grav: NestGravity; place: FillPlacer }> = [
+          { grav: gravity, place: rowPlacer(gravity) },
+          { grav: gravity, place: searchPlacer(gravity, 'fast') },
+        ];
+        if (quality !== 'fast') passes.push({ grav: gravity, place: searchPlacer(gravity, 'balanced') });
+        if (quality === 'high') {
+          passes.push(
+            { grav: altGravity, place: rowPlacer(altGravity) },
+            { grav: altGravity, place: searchPlacer(altGravity, 'balanced') },
+          );
+        }
+        return passes;
+      };
+
+      // The same steel sheet gives the same count whether it is entered as 2500 × 1250 or 1250 × 2500: the passes
+      // also run on the sheet turned a quarter (parts already on it turned with it), and the result is turned back.
+      // Turning keeps every gap and margin. It needs a quarter-turned variant of every part, so a sheet with a part
+      // locked to 0° or 180° is only filled as entered.
+      const quarterTurn = (q: Point2D, dir: 1 | -1) => (dir === 1 ? pt(-q.y, q.x) : pt(q.y, -q.x));
+      const pointKey = (pts: readonly Point2D[], tol: number) =>
+        pts
+          .map((q) => `${Math.round(q.x / tol)},${Math.round(q.y / tol)}`)
+          .sort()
+          .join(';');
+      const turnedCache: Record<1 | -1, Map<RotVariant, RotVariant | null>> = { 1: new Map(), [-1]: new Map() };
+      // The part's own variant that equals `v` turned a quarter (outline and holes, normalised like every variant).
+      const turnedVariant = (prepared: PreparedPart, v: RotVariant, dir: 1 | -1): RotVariant | null => {
+        const cache = turnedCache[dir];
+        const hit = cache.get(v);
+        if (hit !== undefined) return hit;
+        let found: RotVariant | null = null;
+        if (v.localCircle && v.holeMetas.length === 0) {
+          found = v;
+        } else {
+          const tol = Math.max(1e-4, Math.max(v.w, v.h) * 1e-5);
+          const outer = v.outerMeta.pts.map((q) => quarterTurn(q, dir));
+          const box = bboxFromPoints(outer);
+          const norm = (pts: readonly Point2D[]) => pts.map((q) => pt(q.x - box.minX, q.y - box.minY));
+          const wantOuter = pointKey(norm(outer), tol);
+          const holesKey = (holes: readonly (readonly Point2D[])[]) => holes.map((h) => pointKey(h, tol)).sort().join('|');
+          const wantHoles = holesKey(v.holeMetas.map((hm) => norm(hm.pts.map((q) => quarterTurn(q, dir)))));
+          found =
+            prepared.variants.find(
+              (cand) =>
+                Math.abs(cand.w - v.h) <= tol &&
+                Math.abs(cand.h - v.w) <= tol &&
+                cand.holeMetas.length === v.holeMetas.length &&
+                pointKey(cand.outerMeta.pts, tol) === wantOuter &&
+                holesKey(cand.holeMetas.map((hm) => hm.pts)) === wantHoles,
+            ) ?? null;
+        }
+        cache.set(v, found);
+        return found;
+      };
+      // dir 1 maps a sheet of width w and height h onto one of width h and height w; dir -1 maps it back.
+      const turnSheet = (sheet: SheetPlan, w: number, h: number, dir: 1 | -1): SheetPlan | null => {
+        const items: PlacedItem[] = [];
+        let maxUsedX = effMargin;
+        let maxUsedY = effMargin;
+        for (const it of sheet.items) {
+          const v = turnedVariant(it.prepared, it.variant, dir);
+          if (!v) return null;
+          const x = dir === 1 ? h - it.y - it.variant.h : it.y;
+          const y = dir === 1 ? it.x : w - it.x - it.variant.w;
+          const placed = finalizePlacedItem(it.prepared, v, x, y, it.nestedInHole, it.hostItemIndex);
+          items.push(placed);
+          maxUsedX = Math.max(maxUsedX, x + v.w + v.edgePad);
+          maxUsedY = Math.max(maxUsedY, y + v.h + v.edgePad);
+        }
+        return { items, usedArea: sheet.usedArea, maxUsedX, maxUsedY, shape: sheet.shape };
+      };
+      const canTurnCandidates = () =>
+        fillCandidates.every((c) => c.variants.every((v) => turnedVariant(c, v, 1) && turnedVariant(c, v, -1)));
+      // A one-sheet job is laid out afresh on the turned sheet with the strategy that won, so the turned fill solves
+      // exactly the problem the same sheet entered the other way round would solve. Other sheets turn rigidly.
+      const freshTurnedStart = (): SheetPlan | null => {
+        if (finalPlan.sheets.length !== 1 || sheetShape) return null;
+        if (finalPlan.sheets[0].items.length === 0) {
+          return { items: [], usedArea: 0, maxUsedX: effMargin, maxUsedY: effMargin, shape: undefined };
+        }
+        const strat = strategies.find((st) => st.name === finalPlan.strategyName);
+        if (!strat) return null;
+        const res = runSingleOrderingStrategy(
+          strat.name,
+          strat.order,
+          sheetH,
+          sheetW,
+          effSpacing,
+          effMargin,
+          strat.grav,
+          allowPartInHole,
+          quality,
+          fillDeadlineMs,
+        );
+        return res.sheets.length === 1 && res.unplaced.length === finalPlan.unplaced.length ? res.sheets[0] : null;
+      };
+
+      // Fill every active sheet with remaining space (Sheet 1 on single-sheet jobs, plus any leftover space on later sheets)
+      for (let si = 0; si < finalPlan.sheets.length && added < maxFillCopies; si++) {
+        const original = finalPlan.sheets[si];
+        const limit = maxFillCopies - added;
+        let best: { sheet: SheetPlan; added: number; timedOut: boolean } | null = null;
+        const turned =
+          !sheetShape && canTurnCandidates()
+            ? (si === 0 ? freshTurnedStart() : null) ?? turnSheet(original, sheetW, sheetH, 1)
+            : null;
+        const layouts: Array<{ start: SheetPlan; w: number; h: number; turned: boolean }> = [
+          { start: original, w: sheetW, h: sheetH, turned: false },
+        ];
+        if (turned) layouts.push({ start: turned, w: sheetH, h: sheetW, turned: true });
+        let outOfTime = false;
+        for (const layout of layouts) {
+          // The fullest earlier pass per gravity, as sorted fill depths, for dropping a pass that falls far behind.
+          const rivals = new Map<NestGravity, { added: number; depths: number[] }>();
+          for (const { grav, place } of passesFor(layout.w, layout.h)) {
+            const trial = cloneSheet(layout.start);
+            const rival = rivals.get(grav);
+            const pass = runFillPass(trial, limit, place, grav, rival?.depths);
+            if (!rival || pass.added > rival.added) rivals.set(grav, { added: pass.added, depths: sortedDepths(trial, grav) });
+            if (!best || pass.added > best.added) {
+              const back = layout.turned ? turnSheet(trial, layout.w, layout.h, -1) : trial;
+              if (back) best = { sheet: back, added: pass.added, timedOut: pass.timedOut };
+            }
+            // Nothing can beat a pass that used up the whole copy limit, and no later pass has time left.
+            if (pass.timedOut) outOfTime = true;
+            if (outOfTime || (best && best.added >= limit)) break;
+          }
+          if (outOfTime || (best && best.added >= limit)) break;
+        }
+        if (best) {
+          finalPlan.totalUsedArea += best.sheet.usedArea - original.usedArea;
+          finalPlan.sheets[si] = best.sheet;
+          added += best.added;
+        }
+        // Only a cut-short result means there may be room left; an extra pass that ran out of time behind a
+        // finished, fuller pass does not.
+        if (best?.timedOut) {
+          anyTimedOut = true;
+          fillCapped = true;
+          fillStopReason = 'time-budget';
+          break;
+        }
       }
 
       if (!fillStopReason) {
-        if (added >= maxFillCopies) {
+        if (added >= copyLimit && copyLimit < areaBound) {
           fillCapped = true;
           fillStopReason = 'max-copies';
         } else {
@@ -5050,6 +5437,7 @@ export function nestParts2D(
           fillStopReason = 'sheet-full';
         }
       }
+      fillAdded = added;
       while (finalPlan.sheets.length > 0 && finalPlan.sheets[finalPlan.sheets.length - 1].items.length === 0) {
         finalPlan.sheets.pop();
       }
@@ -5268,6 +5656,9 @@ export function nestParts2D(
     timedOut: anyTimedOut,
     fillCapped,
     fillStopReason,
+    fillAdded,
+    fillLimit,
+    fillTimeBudgetMs: fillBudgetMs,
     durationMs: Date.now() - startMs,
     remnant: remnantFrame && sheetShape
       ? { outerLocal: remnantFrame.outerLocal, holesLocal: remnantFrame.holesLocal, netArea: sheetShape.netArea }
