@@ -106,7 +106,7 @@ import {
   LassoMode,
   QuickMeasureOverlay,
 } from './advancedDraw';
-import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetScaleLabel } from '@core/paperSheet';
+import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
 
@@ -3612,14 +3612,17 @@ function renderPaperSpaceLayout(
     }
   }
 
-  // Outer engineering border
+  // Outer engineering border (as on paper: none on a sheet with its own title block and frame)
   ctx.save();
   ctx.strokeStyle = '#1e293b';
   ctx.lineWidth = 1.4;
-  ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
+  if (layout.showTitleBlock || !sheetHasOwnTitleArea(doc, layout)) {
+    ctx.strokeRect(sx + margin, sy + margin, sheetW - margin * 2, sheetH - margin * 2);
+  }
 
   // Title Block
   if (layout.showTitleBlock) {
+    const L = titleBlockLabels(canvasLabelLang);
     const tbY = sy + sheetH - margin - tbH;
     const tbW = sheetW - margin * 2;
     ctx.lineWidth = 1;
@@ -3651,7 +3654,7 @@ function renderPaperSpaceLayout(
     ctx.textBaseline = 'top';
     ctx.fillStyle = '#475569';
     ctx.font = `600 ${smallPx}px Inter, sans-serif`;
-    ctx.fillText('DRAWING TITLE', sx + margin + 7, tbY + 3, titleMaxW);
+    ctx.fillText(L.title, sx + margin + 7, tbY + 3, titleMaxW);
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#0f172a';
     ctx.font = `700 ${titlePx}px Inter, sans-serif`;
@@ -3690,12 +3693,12 @@ function renderPaperSpaceLayout(
     const w3 = sx + margin + tbW - c3;
     // Same fields as the PDF: no demo author/number/revision on the sheet.
     const fields = clearDemoTitleFields(layout);
-    cell(c1, tbY, w1, 'DWG NO.', fields.drawingNumber || '');
-    cell(c1, tbY + halfRow, w1, 'AUTHOR', fields.author || '');
-    cell(c2, tbY, w2, 'SCALE', sheetScaleLabel(layout));
-    cell(c2, tbY + halfRow, w2, 'UNITS', doc.settings.units.toUpperCase());
-    cell(c3, tbY, w3, 'SHEET', fields.revision ? `${layout.paperSize} REV ${fields.revision}` : layout.paperSize);
-    cell(c3, tbY + halfRow, w3, 'DATE', new Date().toISOString().slice(0, 10));
+    cell(c1, tbY, w1, L.number, fields.drawingNumber || '');
+    cell(c1, tbY + halfRow, w1, L.author, fields.author || '');
+    cell(c2, tbY, w2, L.scale, sheetScaleLabel(layout, canvasLabelLang));
+    cell(c2, tbY + halfRow, w2, L.units, doc.settings.units.toUpperCase());
+    cell(c3, tbY, w3, L.sheet, fields.revision ? `${layout.paperSize} ${L.rev} ${fields.revision}` : layout.paperSize);
+    cell(c3, tbY + halfRow, w3, L.date, new Date().toISOString().slice(0, 10));
   }
   ctx.restore();
 }

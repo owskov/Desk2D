@@ -56,6 +56,8 @@ export interface BatchPdfConfig {
   readonly useDocLayoutSettings: boolean;
   readonly includeAllLayouts: boolean;
   readonly archiveBaseName?: string;
+  /** Language of Desk2D's title block labels */
+  readonly lang?: AppLanguage;
 }
 
 export interface BatchExportResult {
@@ -308,12 +310,16 @@ function resolveBatchLayoutsForDoc(doc: CadDocument, config: BatchPdfConfig): La
         tiledPrint: false,
       };
     }
+    // A sheet drawn on its own paper (its own content or viewports) keeps that paper: forcing another size
+    // would cut its content off. The chosen size applies to Model space and empty sheets.
+    const ownPaper = (layout.paperEntities?.length ?? 0) > 0 || (layout.viewports?.length ?? 0) > 0;
     return {
       ...layout,
-      paperSize: config.paperSize,
-      orientation: config.orientation,
+      paperSize: ownPaper ? layout.paperSize : config.paperSize,
+      orientation: ownPaper ? layout.orientation : config.orientation,
       monochrome: config.monochrome,
-      includeTitleBlock: config.includeTitleBlock,
+      // Off for all, or each sheet's own choice (a sheet with its own title block stays without Desk2D's).
+      showTitleBlock: config.includeTitleBlock && layout.showTitleBlock !== false,
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
       title,
@@ -357,6 +363,7 @@ export function buildBatchPdfExport(
     includeLayers: config.includeLayers,
     pdfA: config.pdfA,
     title: config.archiveBaseName || 'Desk2D Batch PDF',
+    lang: config.lang,
   };
 
   if (mode === 'merged') {
@@ -383,6 +390,7 @@ export function buildBatchPdfExport(
       includeLayers: config.includeLayers,
       pdfA: config.pdfA,
       title: s.layout.title || s.doc.name,
+      lang: config.lang,
     }),
   }));
   const zipBytes = createZipArchive(files);

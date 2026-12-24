@@ -16,6 +16,7 @@ import { enforcePure2DDocument, diagnoseHatchBoundaryLeaks, selectZeroLengthEnti
 import { resolveDimensionCollisions } from './v4BlockAndDataOps';
 import { cloneEntitySetWithRemap } from './modifyOps';
 import { hasCenterPattern } from './partCenters';
+import { trFmt, trUi, type AppLanguage } from './i18n';
 
 /** Excel CSV separator for this computer: ';' where decimals are written with a comma (da, de, nl, fr…). */
 export function localeCsvSeparator(): ',' | ';' {
@@ -297,8 +298,12 @@ function entitiesTouchingPoints(doc: CadDocument, points: readonly Point2D[], to
   return [...ids];
 }
 
-/** PREEXPORTAUDIT: check the drawing before sending/exporting it. Read-only; every finding names its objects. */
-export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
+/**
+ * PREEXPORTAUDIT: check the drawing before sending/exporting it. Read-only; every finding names its objects.
+ * `lang` only changes the wording of titles, explanations and fix buttons (English by default); the findings,
+ * counts, objects and fixes are the same in every language.
+ */
+export function runPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): PreflightCategory[] {
   const audit = auditDrawing(doc);
   const zeros = selectZeroLengthEntities(doc);
   // Zero-length lines have their own category below; do not count them twice as "drawing errors".
@@ -332,92 +337,94 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
     if (excludedByLayer || e.visible === false) hiddenIds.push(e.id);
   }
   const reasons = [];
-  if (hiddenObjects) reasons.push(`Hidden objects: ${hiddenObjects}. Use Show All in Model to restore them without changing layers.`);
-  if (affectedLayers.size) reasons.push(`Layers that are off, frozen or set not to print: ${[...affectedLayers].map(n => `"${n}"`).join(', ')}.`);
+  if (hiddenObjects) reasons.push(trFmt('Hidden objects: {count}. Use Show All in Model to restore them without changing layers.', { count: hiddenObjects }, lang));
+  if (affectedLayers.size) reasons.push(trFmt('Layers that are off, frozen or set not to print: {layers}.', { layers: [...affectedLayers].map(n => `"${n}"`).join(', ') }, lang));
   const stacked = countDrawingObjects(doc).duplicates;
   const stackedExtra = stacked.flatMap((d) => d.extraIds);
   // Fix buttons never delete objects on locked layers (same rule as Delete); say how many are left alone.
   const lockedIds = new Set(doc.entities.filter((e) => isEntityLocked(e, doc)).map((e) => e.id));
   const lockedNote = (ids: readonly string[]) => {
     const n = ids.filter((id) => lockedIds.has(id)).length;
-    return n > 0 ? ` ${n} of them are on locked layers and are not deleted — unlock the layer first.` : '';
+    return n > 0 ? ' ' + trFmt('{count} of them are on locked layers and are not deleted — unlock the layer first.', { count: n }, lang) : '';
   };
   const cats: PreflightCategory[] = [
     {
       key: 'database',
-      title: 'Drawing errors',
+      title: trUi('Drawing errors', lang),
       explanation: dbIssues.length > 0
         ? dbIssues.slice(0, 3).map((i) => i.text).join(' ')
-          + (dbLocked.length > 0 ? ` ${dbLocked.length} of them are on locked layers and are not deleted — unlock the layer first.` : '')
-        : 'No broken objects, missing layers or invalid numbers.',
+          + (dbLocked.length > 0 ? ' ' + trFmt('{count} of them are on locked layers and are not deleted — unlock the layer first.', { count: dbLocked.length }, lang) : '')
+        : trUi('No broken objects, missing layers or invalid numbers.', lang),
       count: dbIssues.length,
       entityIds: dbIds,
       points: [],
       fix: 'audit',
-      fixLabel: 'Repair (AUDIT)…',
+      fixLabel: trUi('Repair (AUDIT)…', lang),
     },
     {
       key: 'zeroLength',
-      title: 'Zero-length objects',
-      explanation: 'Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.' + lockedNote(zeros),
+      title: trUi('Zero-length objects', lang),
+      explanation: trUi('Lines, arcs or polylines with no length. They are invisible but can confuse CNC/laser and other programs.', lang) + lockedNote(zeros),
       count: zeros.length,
       entityIds: zeros,
       points: [],
       fix: 'deleteZeroLength',
-      fixLabel: 'Delete them',
+      fixLabel: trUi('Delete them', lang),
     },
     {
       key: 'zDrift',
-      title: 'Height (Z) values',
+      title: trUi('Height (Z) values', lang),
       explanation: zIds.length > 0 && !liveZ
-        ? 'The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.'
-        : 'Objects with a height (Z) value. Other programs may show them out of place.',
+        ? trUi('The imported file had objects that were not flat (Z ≠ 0). Desk2D flattened them on import — check that they still sit where you expect.', lang)
+        : trUi('Objects with a height (Z) value. Other programs may show them out of place.', lang),
       count: zIds.length,
       entityIds: zIds,
       points: [],
       fix: 'flattenZ',
       // Already flat after import: the button only clears the note, so say that.
-      fixLabel: liveZ ? 'Flatten to Z = 0' : 'Mark as checked',
+      fixLabel: liveZ ? trUi('Flatten to Z = 0', lang) : trUi('Mark as checked', lang),
     },
     {
       key: 'openEnds',
-      title: 'Loose line ends',
-      explanation: `Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.`,
+      title: trUi('Loose line ends', lang),
+      explanation: trUi('Places where an outline is not closed (gap larger than 0.001 mm). Fine for walls and door openings; for laser/CNC parts every outline must be closed.', lang),
       count: leakPts.length,
       entityIds: leakIds,
       points: leakPts,
     },
     {
       key: 'dimOverlap',
-      title: 'Overlapping dimension texts',
-      explanation: 'Dimension texts that lie on top of each other and are hard to read.'
-        + (lockedDimCount > 0 ? ` ${lockedDimCount} on locked layers cannot be moved. Unlock the layer first.` : '')
-        + (dimRes.unresolvedCount > 0 ? ` Automatic spacing cannot move ${dimRes.unresolvedCount} clear. Select and zoom to move the remaining labels with their grips.` : ''),
+      title: trUi('Overlapping dimension texts', lang),
+      explanation: trUi('Dimension texts that lie on top of each other and are hard to read.', lang)
+        + (lockedDimCount > 0 ? ' ' + trFmt('{count} on locked layers cannot be moved. Unlock the layer first.', { count: lockedDimCount }, lang) : '')
+        + (dimRes.unresolvedCount > 0 ? ' ' + trFmt('Automatic spacing cannot move {count} clear. Select and zoom to move the remaining labels with their grips.', { count: dimRes.unresolvedCount }, lang) : ''),
       count: dimIds.length,
       entityIds: dimIds,
       points: [],
-      ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: 'Space them out' } as const : {}),
+      ...(dimRes.adjustedCount > 0 ? { fix: 'spaceDims', fixLabel: trUi('Space them out', lang) } as const : {}),
     },
     {
       key: 'stackedBlocks',
-      title: 'Stacked block copies',
+      title: trUi('Stacked block copies', lang),
       explanation: stacked.length > 0
-        ? stacked.map((d) => `${d.extraIds.length + 1} × ${d.blockName} at (${round2(d.position.x)}, ${round2(d.position.y)})`).join('; ') + ' — copies on top of each other inflate counts and parts lists.' + lockedNote(stackedExtra)
-        : 'No blocks lie exactly on top of each other.',
+        ? trFmt('{list} — copies on top of each other inflate counts and parts lists.', {
+          list: stacked.map((d) => trFmt('{count} × {block} at ({x}, {y})', { count: d.extraIds.length + 1, block: d.blockName, x: round2(d.position.x), y: round2(d.position.y) }, lang)).join('; '),
+        }, lang) + lockedNote(stackedExtra)
+        : trUi('No blocks lie exactly on top of each other.', lang),
       count: stackedExtra.length,
       entityIds: stackedExtra,
       points: [],
       fix: 'deleteStackedCopies',
-      fixLabel: 'Delete the extra copies',
+      fixLabel: trUi('Delete the extra copies', lang),
     },
     {
       key: 'hidden',
       // Layer-only exclusions are intentional print settings. Explicit hides need review.
       informational: hiddenObjects === 0,
-      title: 'Hidden or non-printing objects',
+      title: trUi('Hidden or non-printing objects', lang),
       explanation: hiddenIds.length
-        ? `These objects are omitted from PDF/print. ${reasons.join(' ')}`
-        : 'No objects are excluded by visibility or layer settings.',
+        ? `${trUi('These objects are omitted from PDF/print.', lang)} ${reasons.join(' ')}`
+        : trUi('No objects are excluded by visibility or layer settings.', lang),
       count: hiddenIds.length,
       entityIds: hiddenIds,
       points: [],
@@ -427,13 +434,16 @@ export function runPreExportCheck(doc: CadDocument): PreflightCategory[] {
 }
 
 // Command feedback and the dialog inspect the same immutable document revision.
-const preflightCache = new WeakMap<CadDocument, readonly PreflightCategory[]>();
+// One result per language, so the dialog in the UI language and the English command feedback never mix.
+const preflightCache = new WeakMap<CadDocument, Map<AppLanguage, readonly PreflightCategory[]>>();
 
-export function getPreExportCheck(doc: CadDocument): readonly PreflightCategory[] {
-  const cached = preflightCache.get(doc);
+export function getPreExportCheck(doc: CadDocument, lang: AppLanguage = 'en'): readonly PreflightCategory[] {
+  let byLang = preflightCache.get(doc);
+  if (!byLang) preflightCache.set(doc, byLang = new Map());
+  const cached = byLang.get(lang);
   if (cached) return cached;
-  const categories = runPreExportCheck(doc);
-  preflightCache.set(doc, categories);
+  const categories = runPreExportCheck(doc, lang);
+  byLang.set(lang, categories);
   return categories;
 }
 

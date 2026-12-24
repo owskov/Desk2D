@@ -767,12 +767,6 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   doc, modeless, initialTab, onClose, onCommitDoc, onLog, onSelectIds, onZoomWindow, onUxOverlayChange, onPublishOutcome, onRunHostAction, uiLang,
 }) => {
   const { tr } = useUiI18n();
-  const da = uiLang === 'da';
-  const reviewNames = {
-    database: 'tegningsfejl', zeroLength: 'nullængder', zDrift: 'højdeværdier',
-    openEnds: 'løse linjeender', dimOverlap: 'overlappende måltekster', stackedBlocks: 'blokdubletter',
-    hidden: 'skjulte objekter',
-  };
   const [cleaning, setCleaning] = useState(false);
   const [join, setJoin] = useState(false);
   const cleanup = useMemo(() => {
@@ -802,6 +796,10 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
     });
   };
   const cats = useMemo(() => getPreExportCheck(doc), [doc]);
+  // The same findings worded in the UI language, for display only. Logs, undo labels and fixes keep the English
+  // categories above, which the history display translates on its own.
+  const shownCats = useMemo(() => new Map(getPreExportCheck(doc, uiLang).map((c) => [c.key, c])), [doc, uiLang]);
+  const shown = (c: PreflightCategory) => shownCats.get(c.key) ?? c;
   // Opened from the PDF dialog (tab `plot:<item>`): name the item, show it first and offer the way back.
   const fromPlot = initialTab?.startsWith('plot:') ? initialTab.slice(5) : null;
   const plotItem = fromPlot ? cats.find((c) => c.key === fromPlot) : undefined;
@@ -963,8 +961,9 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
             ? (proposal?.changed
               ? (tr("Review the proposed cleanup below."))
               : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
-            : da ? `${problems.length} ${problems.length === 1 ? 'punkt' : 'punkter'} skal kontrolleres. Intet ændres, før du vælger en rettelse.`
-            : `${problems.length} ${problems.length === 1 ? 'item' : 'items'} to check before you send or export. Nothing changes until you choose a fix.`}
+            : problems.length === 1
+              ? trFmt('{count} item to check before you send or export. Nothing changes until you choose a fix.', { count: 1 }, uiLang)
+              : trFmt('{count} items to check before you send or export. Nothing changes until you choose a fix.', { count: problems.length }, uiLang)}
         </p>
         {!traceActive && !confirmAudit && <div className="export-cleanup">
           {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{tr("Clean & prepare…")}</button>}
@@ -983,7 +982,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
               </div>
               <label><input type="checkbox" checked={join} onChange={e => setJoin(e.target.checked)}/> {tr("Join matching lines on the same layer (0.001 mm)")}</label>
               {cleanup.skipped.map(note => <div key={note}>{note}</div>)}
-              <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => (da ? reviewNames[c.key] : c.title) + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
+              <div>{cleanup.remaining.length ? (tr("Still to review: ")) + cleanup.remaining.map(c => tr(c.title, 'preflightRemaining') + ' (' + c.count + ')').join(', ') : (tr("No remaining pre-export findings."))}</div>
               {cleanup.changed ? <button className="mini-btn accent" onClick={applyCleanup}>{tr("Apply cleanup")}</button> : <span>{tr("Nothing to change.")}</span>}
             </>}
             <button className="mini-btn" onClick={() => {setCleaning(false); setJoin(false);}}>{tr("Cancel preview")}</button>
@@ -1012,7 +1011,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                   <span className="preflight-badge">{c.count > 0 ? c.count : '✓'}</span>
                   <strong>{tr(c.title)}</strong>
                 </div>
-                <div className="preflight-text">{c.explanation}</div>
+                <div className="preflight-text">{shown(c).explanation}</div>
                 {c.count > 0 && (
                   <div className="mini-row" style={{ flexWrap: 'wrap' }}>
                     {c.key !== 'hidden' && (c.entityIds.length > 0 || c.points.length > 0) && (
@@ -1025,7 +1024,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                         <button type="button" className="mini-btn" onClick={() => stepCategory(c, currentPos + 1)} aria-label={tr("Next item")}>›</button>
                       </div>
                     )}
-                    {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? 'Exit the review trace first' : undefined} onClick={() => fix(c)}>{c.fixLabel}</button>}
+                    {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
                   </div>
                 )}
               </li>

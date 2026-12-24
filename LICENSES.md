@@ -24,6 +24,11 @@ All core 2D CAD engines — 2D Geometry Kernel, Planar-Graph Boundary Solver, Sn
 | `serde` / `serde_json` | MIT OR Apache-2.0 | Typed Rust IPC serialization |
 | `src-tauri/nsis/installer.nsi`, `desk2d-reinstall.nsh`, `desk2d-process.nsh` | MIT (see `LICENSE-TAURI-MIT.txt` in installed resources or [`src-tauri/nsis/LICENSE-TAURI-MIT.txt`](./src-tauri/nsis/LICENSE-TAURI-MIT.txt)) | Derived from Tauri v2.13.0 `tauri-bundler` NSIS installer template & includes |
 
+### Bundled Font (`public/fonts/`)
+| Asset | License | Purpose |
+| --- | --- | --- |
+| `desk2d-cjk-sans.otf` ("Desk2D CJK Sans", subset of Noto Sans CJK SC 2.004 by Adobe, renamed) | SIL Open Font License 1.1 (see [`public/fonts/OFL.txt`](./public/fonts/OFL.txt)) | Chinese, Japanese and Korean glyphs embedded (only the characters used) in Vector PDF export. Loaded only when a drawing with such text is exported. Rebuilt from the pinned source (URL, tag, commit and SHA-256 in `scripts/fonts/build-cjk-font.py` and `src/libs/export/cjkFontManifest.ts`) with the development-only Python/fontTools script `scripts/fonts/build-cjk-font.py`; fontTools is not an app dependency. The font is a separate work aggregated with Desk2D; OFL-1.1 explicitly permits embedding it in documents. |
+
 ### Development & Build Dependencies
 | Package | License | Purpose |
 | --- | --- | --- |

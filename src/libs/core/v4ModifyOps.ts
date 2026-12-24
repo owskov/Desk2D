@@ -995,8 +995,9 @@ export function runGeometryDoctor(doc: CadDocument, opts: GeometryDoctorOptions 
       nextUnlocked = nextUnlocked.filter((e) => !dupIds.has(e.id));
     }
     // Catch editable LINEs drawn exactly on top of a straight polyline edge (e.g. a stray duplicate of a panel's top edge)
+    // Only a visible line can be the redundant one: OVERKILL and selectDuplicateEntities leave hidden objects alone too.
     const coveredIds = selectLinesCoveredByPolylineEdges(
-      nextUnlocked,
+      nextUnlocked.filter((e) => isEntityVisible(e, working)),
       [...lockedEntities, ...nextUnlocked].filter((e) => isEntityVisible(e, working) && !isRef(e)),
       Math.min(gapTol, 1e-3),
     );

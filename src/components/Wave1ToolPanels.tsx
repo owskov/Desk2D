@@ -1509,8 +1509,12 @@ const StylesPanel: React.FC<{
   const scopeEnts = (selectedEnts.length ? selectedEnts : doc.entities).filter((e) => editableLayer(e.layer));
   const textTargets = scopeEnts.filter((e) => e.type === 'text' || e.type === 'mtext');
   const dimTargets = selectedEnts.filter((e) => e.type === 'dimension' && editableLayer(e.layer));
-  const scopeWord = selectedEnts.length ? 'selected' : 'all';
-  const scopeLabel = (n: number) => (selectedEnts.length ? `Apply to ${n} selected` : `Apply to all ${n} in drawing`);
+  const scopeLabel = (n: number) => (selectedEnts.length
+    ? trFmt('Apply to {count} selected', { count: n }, uiLang)
+    : trFmt('Apply to all {count} in drawing', { count: n }, uiLang));
+  const giveStyleTitle = (n: number) => (selectedEnts.length
+    ? trFmt('Give selected existing text ({count}) this style', { count: n }, uiLang)
+    : trFmt('Give all existing text ({count}) this style', { count: n }, uiLang));
 
   const dimStyles = doc.dimStyles ?? [doc.dimStyle];
   const textStyles = doc.textStyles ?? [];
@@ -1633,7 +1637,7 @@ const StylesPanel: React.FC<{
                 <div key={s.name} className="layer-card" style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     <span style={{ fontSize: 12 }}>
-                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, stroke ${s.strokeFont}` : ''})
+                      <strong>{s.name}</strong> ({s.fontFamily}, W={s.widthFactor}{__tr(", Obl=")}{s.obliqueDeg}°{s.strokeFont && s.strokeFont !== 'none' ? `, ${trFmt('stroke {font}', { font: s.strokeFont }, uiLang)}` : ''})
                     </span>
                     <button
                       type="button"
@@ -1641,7 +1645,7 @@ const StylesPanel: React.FC<{
                       style={{ flex: '0 0 auto' }}
                       onClick={() => onCommitDoc((d) => ({ ...d, currentTextStyle: s.name }), false)}
                     >
-                      {doc.currentTextStyle === s.name ? 'Active' : 'Use'}
+                      {doc.currentTextStyle === s.name ? tr('Active', 'Aktiv') : tr('Use', 'Brug')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1649,7 +1653,7 @@ const StylesPanel: React.FC<{
                       type="button"
                       className="mini-btn"
                       disabled={textTargets.length === 0}
-                      title={`Give ${scopeWord} existing text (${textTargets.length}) this style`}
+                      title={giveStyleTitle(textTargets.length)}
                       onClick={() => {
                         const ids = new Set(textTargets.map((e) => e.id));
                         onCommitDoc(
@@ -1735,7 +1739,7 @@ const StylesPanel: React.FC<{
             </label>
             <label>
               {__tr("Unit Suffix")}
-              <input type="text" placeholder={doc.settings.units === 'in' ? 'e.g. in' : 'e.g. mm'} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
+              <input type="text" placeholder={doc.settings.units === 'in' ? tr('e.g. in', 'fx in') : tr('e.g. mm', 'fx mm')} value={dsSuffix} onChange={(e) => setDsSuffix(e.target.value)} />
             </label>
             <label>
               {__tr("Tolerance Mode")}
@@ -1758,8 +1762,8 @@ const StylesPanel: React.FC<{
                 </label>
                 <p className="prop-hint span-2" style={{ margin: 0 }}>
                   {dsTolMode === 'limits'
-                    ? 'Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.'
-                    : 'Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.'}
+                    ? tr('Both limits use the same rounded measurement, retaining a second decimal when needed. Extra digits preserve the entered tolerances.', 'Begge grænser bruger den samme afrundede måling og beholder en ekstra decimal, når det er nødvendigt. Ekstra cifre bevarer de indtastede tolerancer.')
+                    : tr('Tolerances use Precision, with extra digits when needed to show the entered tolerances accurately.', 'Tolerancer bruger Præcision med ekstra cifre, når det er nødvendigt for at vise de indtastede tolerancer nøjagtigt.')}
                 </p>
               </>
             )}
@@ -1818,7 +1822,7 @@ const StylesPanel: React.FC<{
                         onLog([`DIMSTYLE: Active dimension style set to "${ds.name}".`]);
                       }}
                     >
-                      {doc.dimStyle.name === ds.name ? 'Active' : 'Set Current'}
+                      {doc.dimStyle.name === ds.name ? tr('Active', 'Aktiv') : tr('Set Current', 'Gør aktuel')}
                     </button>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
@@ -1847,7 +1851,7 @@ const StylesPanel: React.FC<{
                         });
                       }}
                     >
-                      {dimTargets.length ? `Apply to ${dimTargets.length} selected` : 'Apply to selection'}
+                      {dimTargets.length ? trFmt('Apply to {count} selected', { count: dimTargets.length }, uiLang) : tr('Apply to selection', 'Anvend på markering')}
                     </button>
                   </div>
                 </div>

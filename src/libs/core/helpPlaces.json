@@ -1,0 +1,4813 @@
+{
+ "text": {
+  "da": {
+   "Open": "Åbn",
+   "Modify": "Redigér",
+   "Blocks & Symbols": "Blokke og symboler",
+   "Fills & Regions": "Fyld og regioner",
+   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, sporing og emner",
+   "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
+   "Styles & QA": "Stile og kontrol",
+   "Join points": "Saml punkter",
+   "Horizontal": "Vandret",
+   "Vertical": "Lodret",
+   "Perpendicular": "Vinkelret",
+   "Concentric": "Samme centrum",
+   "Equal size": "Lige store",
+   "Fixed": "Fast (låst)",
+   "Collinear": "På linje",
+   "Symmetric": "Symmetrisk",
+   "Smooth join": "Glat overgang",
+   "Length / distance": "Længde / afstand",
+   "Horizontal distance": "Vandret afstand",
+   "Vertical distance": "Lodret afstand",
+   "Power Select": "Avanceret markering",
+   "Fence": "Hegn",
+   "Similar": "Lignende",
+   "By Layer": "Efter lag",
+   "Open Curves": "Åbne kurver",
+   "Closed Shapes": "Lukkede former",
+   "Zero-Length": "Nullængde",
+   "Power Modify": "Avanceret redigering",
+   "Break at Point": "Opdel i punkt",
+   "Reverse Direction": "Vend retning",
+   "Unerase (Oops)": "Gendan slettet",
+   "Multi-Stretch": "Multi-stræk",
+   "Edit Array": "Redigér mønster",
+   "Edit Spline": "Redigér spline",
+   "Fillet Radius": "Afrundingsradius",
+   "Restore Corner": "Gendan hjørne",
+   "Power Draw": "Avanceret tegning",
+   "Slot": "Langhul",
+   "Equal Slots": "Ens langhuller",
+   "Mid-Line": "Midtpunktslinje",
+   "Two-Side Offset": "Dobbeltsidet forsk.",
+   "Iso Projection": "Iso-projektion",
+   "Text, Blocks & Links": "Tekst, blokke & links",
+   "Text to Lines": "Tekst til linjer",
+   "Text Case": "Bogstavtype",
+   "Burst Block": "Opløs m. tekst",
+   "Copy Nested": "Kopiér indlejret",
+   "Cleanup & Scale": "Oprydning & skala",
+   "PowerScale": "Kalibrér skala",
+   "Simplify Curves": "Forenkl kurver",
+   "Flatten Z": "Flad ud (Z=0)",
+   "Keep 2D": "Behold 2D",
+   "Save (.dwg)": "Gem (.dwg)",
+   "Save All": "Gem alle",
+   "GRID": "GITTER",
+   "ORTHO": "ORTO",
+   "Text & Leaders": "Tekst og henvisninger"
+  },
+  "de": {
+   "Modify": "Ändern",
+   "Blocks & Symbols": "Blöcke & Symbole",
+   "Fills & Regions": "Füllungen & Regionen",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, Nachzeichnen & Teile",
+   "Text, Tables & GD&T": "Text, Tabellen & GD&T",
+   "Styles & QA": "Stile & Prüfung",
+   "Join points": "Koinzident (Punkte verbinden)",
+   "Vertical": "Vertikal",
+   "Perpendicular": "Lotrecht",
+   "Tangent": "Tangente",
+   "Concentric": "Konzentrisch",
+   "Equal size": "Gleiche Größe",
+   "Fixed": "Fixiert",
+   "Collinear": "Kollinear",
+   "Symmetric": "Symmetrisch",
+   "Smooth join": "Glatter Übergang",
+   "Length / distance": "Länge / Abstand",
+   "Horizontal distance": "Horizontaler Abstand",
+   "Vertical distance": "Vertikaler Abstand",
+   "Power Select": "Power-Auswahl",
+   "Fence": "Zaun",
+   "Similar": "Ähnliche",
+   "By Layer": "Nach Layer",
+   "Open Curves": "Offene Kurven",
+   "Closed Shapes": "Geschlossene Formen",
+   "Zero-Length": "Nulllänge",
+   "Power Modify": "Power-Ändern",
+   "Break at Point": "Am Punkt brechen",
+   "Reverse Direction": "Richtung umkehren",
+   "Unerase (Oops)": "Wiederherstellen (Oops)",
+   "Multi-Stretch": "Mehrfach-Strecken",
+   "Edit Array": "Reihe bearbeiten",
+   "Edit Spline": "Spline bearbeiten",
+   "Fillet Radius": "Abrundungsradius",
+   "Restore Corner": "Ecke wiederherst.",
+   "Power Draw": "Power-Zeichnen",
+   "Slot": "Langloch",
+   "Equal Slots": "Gleiche Langlöcher",
+   "Mid-Line": "Mittenlinie",
+   "Two-Side Offset": "Beidseitig versetzen",
+   "Iso Projection": "Iso-Projektion",
+   "Text, Blocks & Links": "Text, Blöcke & Links",
+   "Text to Lines": "Text in Linien",
+   "Text Case": "Groß-/Kleinschr.",
+   "Burst Block": "Block auflösen",
+   "Copy Nested": "Verschachtelt kopieren",
+   "Cleanup & Scale": "Bereinigen & Skalieren",
+   "Simplify Curves": "Kurven vereinfachen",
+   "Flatten Z": "Z abflachen",
+   "Keep 2D": "2D erzwingen",
+   "Save (.dwg)": "Speichern (.dwg)",
+   "Save All": "Alle speichern",
+   "GRID": "RASTER",
+   "SNAP": "FANG",
+   "LWT": "LST",
+   "Text & Leaders": "Text & Führungslinien"
+  },
+  "es": {
+   "Modify": "Modificar",
+   "Blocks & Symbols": "Bloques y símbolos",
+   "Fills & Regions": "Rellenos y regiones",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, vectorizar y piezas",
+   "Text, Tables & GD&T": "Texto, tablas y GD&T",
+   "Styles & QA": "Estilos y revisión",
+   "Join points": "Unir puntos",
+   "Parallel": "Paralelo",
+   "Tangent": "Tangente",
+   "Concentric": "Concéntrico",
+   "Equal size": "Igual tamaño",
+   "Fixed": "Fijo",
+   "Collinear": "Colineal",
+   "Symmetric": "Simétrico",
+   "Smooth join": "Unión suave",
+   "Length / distance": "Longitud / distancia",
+   "Horizontal distance": "Distancia horizontal",
+   "Vertical distance": "Distancia vertical",
+   "Power Select": "Selección avanzada",
+   "Lasso": "Lazo",
+   "Fence": "Borde",
+   "Similar": "Similares",
+   "By Layer": "Por capa",
+   "Open Curves": "Curvas abiertas",
+   "Closed Shapes": "Formas cerradas",
+   "Zero-Length": "Longitud cero",
+   "Power Modify": "Modificación avanzada",
+   "Break at Point": "Partir en punto",
+   "Reverse Direction": "Invertir dirección",
+   "Unerase (Oops)": "Recuperar (Oops)",
+   "Multi-Stretch": "Multiestirar",
+   "Edit Array": "Editar matriz",
+   "Edit Spline": "Editar spline",
+   "Fillet Radius": "Radio de empalme",
+   "Restore Corner": "Restaurar esquina",
+   "Power Draw": "Dibujo avanzado",
+   "Slot": "Ranura",
+   "Equal Slots": "Ranuras iguales",
+   "Mid-Line": "Línea central",
+   "Two-Side Offset": "Desfase bilateral",
+   "Iso Projection": "Proyección iso",
+   "Text, Blocks & Links": "Texto, bloques y vínculos",
+   "Text to Lines": "Texto a líneas",
+   "Text Case": "Mayús./Minús.",
+   "Burst Block": "Desglosar bloque",
+   "Copy Nested": "Copiar anidado",
+   "Cleanup & Scale": "Limpieza y escala",
+   "Simplify Curves": "Simplificar curvas",
+   "Flatten Z": "Aplanar Z",
+   "Keep 2D": "Mantener 2D",
+   "Save (.dwg)": "Guardar (.dwg)",
+   "Save All": "Guardar todo",
+   "GRID": "REJILLA",
+   "SNAP": "FORZAR",
+   "ORTHO": "ORTO",
+   "DYN": "DIN",
+   "LWT": "GROSOR",
+   "Text & Leaders": "Texto y directrices"
+  },
+  "fr": {
+   "Modify": "Modifier",
+   "Blocks & Symbols": "Blocs et symboles",
+   "Fills & Regions": "Remplissages et régions",
+   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vectorisation et pièces",
+   "Text, Tables & GD&T": "Texte, tableaux et GD&T",
+   "Styles & QA": "Styles et contrôle",
+   "Join points": "Points coïncidents",
+   "Perpendicular": "Perpendiculaire",
+   "Parallel": "Parallèle",
+   "Tangent": "Tangente",
+   "Concentric": "Concentrique",
+   "Equal size": "Taille égale",
+   "Fixed": "Fixe",
+   "Collinear": "Colinéaire",
+   "Symmetric": "Symétrique",
+   "Smooth join": "Raccord lisse",
+   "Length / distance": "Longueur / distance",
+   "Horizontal distance": "Distance horizontale",
+   "Vertical distance": "Distance verticale",
+   "Power Select": "Sélection avancée",
+   "Fence": "Trajet",
+   "Similar": "Similaires",
+   "By Layer": "Par calque",
+   "Open Curves": "Courbes ouvertes",
+   "Closed Shapes": "Formes fermées",
+   "Zero-Length": "Longueur nulle",
+   "Power Modify": "Modification avancée",
+   "Break at Point": "Coupure au point",
+   "Reverse Direction": "Inverser le sens",
+   "Unerase (Oops)": "Restaurer (OOPS)",
+   "Multi-Stretch": "Multi-étirement",
+   "Edit Array": "Modifier le réseau",
+   "Edit Spline": "Modifier la spline",
+   "Fillet Radius": "Rayon de raccord",
+   "Restore Corner": "Restaurer le coin",
+   "Power Draw": "Dessin avancé",
+   "Slot": "Rainure",
+   "Equal Slots": "Rainures égales",
+   "Mid-Line": "Ligne médiane",
+   "Two-Side Offset": "Décalage bilatéral",
+   "Iso Projection": "Projection iso",
+   "Text, Blocks & Links": "Texte, blocs et liens",
+   "Text to Lines": "Texte en lignes",
+   "Text Case": "Casse du texte",
+   "Burst Block": "Éclater le bloc",
+   "Copy Nested": "Copier imbriqué",
+   "Cleanup & Scale": "Nettoyage et échelle",
+   "Simplify Curves": "Simplifier les courbes",
+   "Flatten Z": "Aplatir Z",
+   "Keep 2D": "Maintenir en 2D",
+   "Save (.dwg)": "Enregistrer (.dwg)",
+   "Save All": "Tout enregistrer",
+   "GRID": "GRILLE",
+   "SNAP": "RÉSOL",
+   "POLAR 45°": "POLAIRE 45°",
+   "LWT": "ÉPAIS",
+   "Text & Leaders": "Texte et lignes de repère"
+  },
+  "it": {
+   "Modify": "Modifica",
+   "Blocks & Symbols": "Blocchi e simboli",
+   "Fills & Regions": "Riempimenti e regioni",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traccia e parti",
+   "Text, Tables & GD&T": "Testo, tabelle e GD&T",
+   "Styles & QA": "Stili e controllo",
+   "Join points": "Unisci punti",
+   "Horizontal": "Orizzontale",
+   "Vertical": "Verticale",
+   "Perpendicular": "Perpendicolare",
+   "Parallel": "Parallelo",
+   "Tangent": "Tangente",
+   "Concentric": "Concentrico",
+   "Equal size": "Dimensione uguale",
+   "Fixed": "Fisso",
+   "Collinear": "Collineare",
+   "Symmetric": "Simmetrico",
+   "Smooth join": "Giunzione fluida",
+   "Length / distance": "Lunghezza / distanza",
+   "Horizontal distance": "Distanza orizzontale",
+   "Vertical distance": "Distanza verticale",
+   "Power Select": "Selezione avanzata",
+   "Lasso": "Lazo",
+   "Fence": "Intercetta",
+   "Similar": "Simili",
+   "By Layer": "Per layer",
+   "Open Curves": "Curve aperte",
+   "Closed Shapes": "Forme chiuse",
+   "Zero-Length": "Lunghezza zero",
+   "Power Modify": "Modifica avanzata",
+   "Break at Point": "Spezza al punto",
+   "Reverse Direction": "Inverti direzione",
+   "Unerase (Oops)": "Ripristina (Oops)",
+   "Multi-Stretch": "Stira multiplo",
+   "Edit Array": "Modifica serie",
+   "Edit Spline": "Modifica spline",
+   "Fillet Radius": "Raggio raccordo",
+   "Restore Corner": "Ripristina spigolo",
+   "Power Draw": "Disegno avanzato",
+   "Slot": "Asola",
+   "Equal Slots": "Asole uguali",
+   "Mid-Line": "Linea da centro",
+   "Two-Side Offset": "Offset bilaterale",
+   "Iso Projection": "Proiezione iso",
+   "Text, Blocks & Links": "Testo, blocchi e collegamenti",
+   "Text to Lines": "Testo in linee",
+   "Text Case": "Maiusc./Minusc.",
+   "Hyperlink": "Collegamento",
+   "Burst Block": "Scomponi blocco",
+   "Copy Nested": "Copia nidificati",
+   "Cleanup & Scale": "Pulizia e scala",
+   "Simplify Curves": "Semplifica curve",
+   "Flatten Z": "Appiattisci Z",
+   "Keep 2D": "Mantieni 2D",
+   "Save (.dwg)": "Salva (.dwg)",
+   "Save All": "Salva tutto",
+   "GRID": "GRIGLIA",
+   "ORTHO": "ORTO",
+   "POLAR 45°": "POLARE 45°",
+   "LWT": "SPESS",
+   "Text & Leaders": "Testo e direttrici"
+  },
+  "nl": {
+   "Modify": "Bewerken",
+   "Blocks & Symbols": "Blokken & symbolen",
+   "Fills & Regions": "Vullingen & regio's",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, traceren & onderdelen",
+   "Text, Tables & GD&T": "Tekst, tabellen & GD&T",
+   "Styles & QA": "Stijlen & controle",
+   "Join points": "Punten samenvoegen",
+   "Horizontal": "Horizontaal",
+   "Vertical": "Verticaal",
+   "Perpendicular": "Loodrecht",
+   "Parallel": "Evenwijdig",
+   "Tangent": "Raaklijn",
+   "Concentric": "Concentrisch",
+   "Equal size": "Gelijke grootte",
+   "Fixed": "Vastgezet",
+   "Collinear": "Collineair",
+   "Symmetric": "Symmetrisch",
+   "Smooth join": "Vloeiende aansluiting",
+   "Length / distance": "Lengte / afstand",
+   "Horizontal distance": "Horizontale afstand",
+   "Vertical distance": "Verticale afstand",
+   "Power Select": "Power Selecteren",
+   "Fence": "Snijlijn",
+   "Similar": "Vergelijkbaar",
+   "By Layer": "Op laag",
+   "Open Curves": "Open curven",
+   "Closed Shapes": "Gesloten vormen",
+   "Zero-Length": "Lengte nul",
+   "Power Modify": "Power Bewerken",
+   "Break at Point": "Breken op punt",
+   "Reverse Direction": "Richting omkeren",
+   "Unerase (Oops)": "Herstellen (Oops)",
+   "Multi-Stretch": "Meervoudig rekken",
+   "Edit Array": "Reeks bewerken",
+   "Edit Spline": "Spline bewerken",
+   "Fillet Radius": "Afrondingsstraal",
+   "Restore Corner": "Hoek herstellen",
+   "Power Draw": "Power Tekenen",
+   "Slot": "Sleufgat",
+   "Equal Slots": "Gelijke sleuven",
+   "Mid-Line": "Middenlijn",
+   "Two-Side Offset": "Tweezijdige offset",
+   "Iso Projection": "Iso-projectie",
+   "Text, Blocks & Links": "Tekst, Blokken & Koppelingen",
+   "Text to Lines": "Tekst naar lijnen",
+   "Text Case": "Hoofd-/kleine letters",
+   "Burst Block": "Blok ontbinden",
+   "Copy Nested": "Genest kopiëren",
+   "Cleanup & Scale": "Opschonen & Schalen",
+   "Simplify Curves": "Curven vereenvoudigen",
+   "Flatten Z": "Z afvlakken",
+   "Keep 2D": "2D behouden",
+   "Save (.dwg)": "Opslaan (.dwg)",
+   "Save All": "Alles opslaan",
+   "GRID": "RASTER",
+   "POLAR 45°": "POLAIR 45°",
+   "Text & Leaders": "Tekst & verwijslijnen"
+  },
+  "pl": {
+   "Modify": "Modyfikuj",
+   "Blocks & Symbols": "Bloki i symbole",
+   "Fills & Regions": "Wypełnienia i regiony",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, wektoryzacja i części",
+   "Text, Tables & GD&T": "Tekst, tabele i GD&T",
+   "Styles & QA": "Style i kontrola",
+   "Join points": "Wspólny punkt",
+   "Horizontal": "Poziomo",
+   "Vertical": "Pionowo",
+   "Perpendicular": "Prostopadle",
+   "Parallel": "Równolegle",
+   "Tangent": "Styczna",
+   "Concentric": "Współśrodkowy",
+   "Equal size": "Równy rozmiar",
+   "Fixed": "Ustalony",
+   "Collinear": "Współliniowy",
+   "Symmetric": "Symetryczny",
+   "Smooth join": "Płynne przejście",
+   "Length / distance": "Długość / odległość",
+   "Horizontal distance": "Odległość pozioma",
+   "Vertical distance": "Odległość pionowa",
+   "Power Select": "Zaznaczanie Power",
+   "Fence": "Linia przecięcia",
+   "Similar": "Podobne",
+   "By Layer": "Wg warstwy",
+   "Open Curves": "Otwarte krzywe",
+   "Closed Shapes": "Zamknięte kształty",
+   "Zero-Length": "Zerowa długość",
+   "Power Modify": "Modyfikacja Power",
+   "Break at Point": "Przerwij w punkcie",
+   "Reverse Direction": "Odwróć kierunek",
+   "Unerase (Oops)": "Przywróć usunięte (Oops)",
+   "Multi-Stretch": "Wielokrotne rozciąganie",
+   "Edit Array": "Edytuj szyk",
+   "Edit Spline": "Edytuj splajn",
+   "Fillet Radius": "Promień zaokrąglenia",
+   "Restore Corner": "Przywróć narożnik",
+   "Power Draw": "Rysowanie Power",
+   "Slot": "Fasolka",
+   "Equal Slots": "Równe fasolki",
+   "Mid-Line": "Linia od środka",
+   "Two-Side Offset": "Odsunięcie dwustronne",
+   "Iso Projection": "Rzut izometryczny",
+   "Text, Blocks & Links": "Tekst, bloki i łącza",
+   "Text to Lines": "Tekst na linie",
+   "Text Case": "Wielkość liter",
+   "Burst Block": "Rozbij z tekstem",
+   "Copy Nested": "Kopiuj zagnieżdżone",
+   "Cleanup & Scale": "Czyszczenie i skala",
+   "Simplify Curves": "Uprość krzywe",
+   "Flatten Z": "Spłaszcz Z",
+   "Keep 2D": "Wymuś 2D",
+   "Save (.dwg)": "Zapisz (.dwg)",
+   "Save All": "Zapisz wszystko",
+   "GRID": "SIATKA",
+   "SNAP": "SKOK",
+   "ORTHO": "ORTO",
+   "POLAR 45°": "BIEGUN 45°",
+   "Text & Leaders": "Tekst i linie odniesienia"
+  },
+  "pt": {
+   "Modify": "Modificar",
+   "Blocks & Symbols": "Blocos e símbolos",
+   "Fills & Regions": "Preenchimentos e regiões",
+   "Xref, PDF/AI, Trace & Parts": "Xref, PDF/AI, vetorização e peças",
+   "Text, Tables & GD&T": "Texto, tabelas e GD&T",
+   "Styles & QA": "Estilos e revisão",
+   "Join points": "Unir pontos",
+   "Parallel": "Paralelo",
+   "Tangent": "Tangente",
+   "Concentric": "Concêntrico",
+   "Equal size": "Mesmo tamanho",
+   "Fixed": "Fixo",
+   "Collinear": "Colinear",
+   "Symmetric": "Simétrico",
+   "Smooth join": "Junção suave",
+   "Length / distance": "Comprimento / distância",
+   "Horizontal distance": "Distância horizontal",
+   "Vertical distance": "Distância vertical",
+   "Power Select": "Seleção avançada",
+   "Lasso": "Laço",
+   "Fence": "Cerca",
+   "Similar": "Similares",
+   "By Layer": "Por camada",
+   "Open Curves": "Curvas abertas",
+   "Closed Shapes": "Formas fechadas",
+   "Zero-Length": "Comprimento zero",
+   "Power Modify": "Modificação avançada",
+   "Break at Point": "Quebrar no ponto",
+   "Reverse Direction": "Inverter direção",
+   "Unerase (Oops)": "Recuperar (Oops)",
+   "Multi-Stretch": "Multi-esticar",
+   "Edit Array": "Editar matriz",
+   "Edit Spline": "Editar spline",
+   "Fillet Radius": "Raio de concordância",
+   "Restore Corner": "Restaurar canto",
+   "Power Draw": "Desenho avançado",
+   "Slot": "Rasgo",
+   "Equal Slots": "Rasgos iguais",
+   "Mid-Line": "Linha pelo meio",
+   "Two-Side Offset": "Deslocamento bilateral",
+   "Iso Projection": "Projeção isométrica",
+   "Text, Blocks & Links": "Texto, blocos e links",
+   "Text to Lines": "Texto em linhas",
+   "Text Case": "Maiúsc./Minúsc.",
+   "Burst Block": "Estourar bloco",
+   "Copy Nested": "Copiar aninhado",
+   "Cleanup & Scale": "Limpeza e escala",
+   "Simplify Curves": "Simplificar curvas",
+   "Flatten Z": "Achatar Z",
+   "Keep 2D": "Manter 2D",
+   "Save (.dwg)": "Salvar (.dwg)",
+   "Save All": "Salvar tudo",
+   "GRID": "GRADE",
+   "ORTHO": "ORTO",
+   "Text & Leaders": "Texto e linhas de chamada"
+  },
+  "sv": {
+   "Modify": "Ändra",
+   "Blocks & Symbols": "Block och symboler",
+   "Fills & Regions": "Fyllningar och regioner",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, spårning och detaljer",
+   "Text, Tables & GD&T": "Text, tabeller och GD&T",
+   "Styles & QA": "Stilar och kontroll",
+   "Join points": "Sammanfallande punkter",
+   "Horizontal": "Horisontell",
+   "Vertical": "Vertikal",
+   "Perpendicular": "Vinkelrät",
+   "Parallel": "Parallell",
+   "Concentric": "Koncentrisk",
+   "Equal size": "Lika storlek",
+   "Fixed": "Låst",
+   "Collinear": "Kollineär",
+   "Symmetric": "Symmetrisk",
+   "Smooth join": "Mjuk övergång",
+   "Length / distance": "Längd / avstånd",
+   "Horizontal distance": "Horisontellt avstånd",
+   "Vertical distance": "Vertikalt avstånd",
+   "Power Select": "Kraftmarkering",
+   "Fence": "Staket",
+   "Similar": "Liknande",
+   "By Layer": "Efter lager",
+   "Open Curves": "Öppna kurvor",
+   "Closed Shapes": "Slutna former",
+   "Zero-Length": "Nolllängd",
+   "Power Modify": "Kraftändring",
+   "Break at Point": "Bryt vid punkt",
+   "Reverse Direction": "Vänd riktning",
+   "Unerase (Oops)": "Återställ raderat (Oops)",
+   "Multi-Stretch": "Flersträckning",
+   "Edit Array": "Redigera matris",
+   "Edit Spline": "Redigera spline",
+   "Fillet Radius": "Avrundningsradie",
+   "Restore Corner": "Återställ hörn",
+   "Power Draw": "Kraftritning",
+   "Slot": "Spår",
+   "Equal Slots": "Lika spår",
+   "Mid-Line": "Mittlinje",
+   "Two-Side Offset": "Tvåsidig förskjutning",
+   "Iso Projection": "Iso-projektion",
+   "Text, Blocks & Links": "Text, block & länkar",
+   "Text to Lines": "Text till linjer",
+   "Text Case": "Skiftläge",
+   "Burst Block": "Spräng block",
+   "Copy Nested": "Kopiera inbäddat",
+   "Cleanup & Scale": "Rensning & skala",
+   "Simplify Curves": "Förenkla kurvor",
+   "Flatten Z": "Platta ut Z",
+   "Keep 2D": "Behåll 2D",
+   "Save (.dwg)": "Spara (.dwg)",
+   "Save All": "Spara alla",
+   "GRID": "RUTNÄT",
+   "ORTHO": "ORTO",
+   "POLAR 45°": "POLÄR 45°",
+   "Text & Leaders": "Text och hänvisningslinjer"
+  },
+  "no": {
+   "Modify": "Endre",
+   "Blocks & Symbols": "Blokker og symboler",
+   "Fills & Regions": "Fyll og regioner",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, sporing og deler",
+   "Text, Tables & GD&T": "Tekst, tabeller og GD&T",
+   "Styles & QA": "Stiler og kontroll",
+   "Join points": "Koble punkter",
+   "Horizontal": "Horisontal",
+   "Vertical": "Vertikal",
+   "Perpendicular": "Vinkelrett",
+   "Parallel": "Parallell",
+   "Concentric": "Konsentrisk",
+   "Equal size": "Lik størrelse",
+   "Fixed": "Fiksert",
+   "Collinear": "Kolineær",
+   "Symmetric": "Symmetrisk",
+   "Smooth join": "Myk overgang",
+   "Length / distance": "Lengde / avstand",
+   "Horizontal distance": "Horisontal avstand",
+   "Vertical distance": "Vertikal avstand",
+   "Power Select": "Avansert valg",
+   "Fence": "Gjerde",
+   "Similar": "Lignende",
+   "By Layer": "Etter lag",
+   "Open Curves": "Åpne kurver",
+   "Closed Shapes": "Lukkede former",
+   "Zero-Length": "Nulllengde",
+   "Power Modify": "Avansert endring",
+   "Break at Point": "Bryt i punkt",
+   "Reverse Direction": "Snu retning",
+   "Unerase (Oops)": "Angre sletting (Oops)",
+   "Multi-Stretch": "Flerstrekk",
+   "Edit Array": "Rediger matrise",
+   "Edit Spline": "Rediger spline",
+   "Fillet Radius": "Avrundingsradius",
+   "Restore Corner": "Gjenopprett hjørne",
+   "Power Draw": "Avansert tegning",
+   "Slot": "Spor",
+   "Equal Slots": "Like spor",
+   "Mid-Line": "Midtlinje",
+   "Two-Side Offset": "Tosidig forskyvning",
+   "Iso Projection": "Isoprojeksjon",
+   "Text, Blocks & Links": "Tekst, blokker og koblinger",
+   "Text to Lines": "Tekst til linjer",
+   "Text Case": "Store/små bokstaver",
+   "Burst Block": "Oppløs blokk med tekst",
+   "Copy Nested": "Kopier nestet",
+   "Cleanup & Scale": "Opprydding og skalering",
+   "Simplify Curves": "Forenkle kurver",
+   "Flatten Z": "Flat ut Z",
+   "Keep 2D": "Behold 2D",
+   "Save (.dwg)": "Lagre (.dwg)",
+   "Save All": "Lagre alle",
+   "GRID": "RUTENETT",
+   "ORTHO": "ORTO",
+   "Text & Leaders": "Tekst og henvisningslinjer"
+  },
+  "tr": {
+   "Modify": "Düzenle",
+   "Blocks & Symbols": "Bloklar ve semboller",
+   "Fills & Regions": "Dolgular ve bölgeler",
+   "Xref, PDF/AI, Trace & Parts": "XREF, PDF/AI, izleme ve parçalar",
+   "Text, Tables & GD&T": "Metin, tablolar ve GD&T",
+   "Styles & QA": "Stiller ve denetim",
+   "Join points": "Noktaları birleştir",
+   "Horizontal": "Yatay",
+   "Vertical": "Dikey",
+   "Perpendicular": "Dik",
+   "Parallel": "Paralel",
+   "Tangent": "Teğet",
+   "Concentric": "Eş merkezli",
+   "Equal size": "Eşit boyut",
+   "Fixed": "Sabit",
+   "Collinear": "Doğrusal",
+   "Symmetric": "Simetrik",
+   "Smooth join": "Yumuşak birleşim",
+   "Length / distance": "Uzunluk / mesafe",
+   "Horizontal distance": "Yatay mesafe",
+   "Vertical distance": "Dikey mesafe",
+   "Power Select": "Power seçim",
+   "Lasso": "Kement",
+   "Fence": "Çit",
+   "Similar": "Benzer",
+   "By Layer": "Katmana göre",
+   "Open Curves": "Açık eğriler",
+   "Closed Shapes": "Kapalı şekiller",
+   "Zero-Length": "Sıfır uzunluk",
+   "Power Modify": "Power düzenleme",
+   "Break at Point": "Noktada böl",
+   "Reverse Direction": "Yönü ters çevir",
+   "Unerase (Oops)": "Silmeyi geri al (Oops)",
+   "Multi-Stretch": "Çoklu esnet",
+   "Edit Array": "Diziyi düzenle",
+   "Edit Spline": "Spline eğrisini düzenle",
+   "Fillet Radius": "Köşe yuvarlatma yarıçapı",
+   "Restore Corner": "Köşeyi geri yükle",
+   "Power Draw": "Power çizim",
+   "Slot": "Kanal",
+   "Equal Slots": "Eşit kanallar",
+   "Mid-Line": "Ortadan çizgi",
+   "Two-Side Offset": "İki taraflı ötele",
+   "Iso Projection": "İzo projeksiyon",
+   "Text, Blocks & Links": "Metin, bloklar ve bağlantılar",
+   "Text to Lines": "Metni çizgiye dönüştür",
+   "Text Case": "Büyük/küçük harf",
+   "Hyperlink": "Bağlantı",
+   "Burst Block": "Bloğu dağıt",
+   "Copy Nested": "İç içe kopyala",
+   "Cleanup & Scale": "Temizleme ve ölçekleme",
+   "Simplify Curves": "Eğrileri basitleştir",
+   "Flatten Z": "Z'yi düzle",
+   "Keep 2D": "2B'de tut",
+   "Save (.dwg)": "Kaydet (.dwg)",
+   "Save All": "Tümünü kaydet",
+   "GRID": "IZGARA",
+   "SNAP": "KENETLE",
+   "Text & Leaders": "Metin ve kılavuz çizgiler"
+  },
+  "zh": {
+   "Modify": "修改",
+   "Blocks & Symbols": "块和符号",
+   "Fills & Regions": "填充和面域",
+   "Xref, PDF/AI, Trace & Parts": "外部参照、PDF/AI、描摹和零件",
+   "Text, Tables & GD&T": "文字、表格和 GD&T",
+   "Styles & QA": "样式和检查",
+   "Join points": "重合（连接点）",
+   "Horizontal": "水平",
+   "Vertical": "竖直",
+   "Perpendicular": "垂直",
+   "Parallel": "平行",
+   "Tangent": "相切",
+   "Concentric": "同心",
+   "Equal size": "等大",
+   "Fixed": "固定",
+   "Collinear": "共线",
+   "Symmetric": "对称",
+   "Smooth join": "平滑连接",
+   "Length / distance": "长度 / 距离",
+   "Horizontal distance": "水平距离",
+   "Vertical distance": "竖直距离",
+   "Power Select": "增强选择",
+   "Lasso": "套索",
+   "Fence": "栏选",
+   "Similar": "类似对象",
+   "By Layer": "按图层",
+   "Open Curves": "开放曲线",
+   "Closed Shapes": "闭合图形",
+   "Zero-Length": "零长度",
+   "Power Modify": "增强修改",
+   "Break at Point": "在点处打断",
+   "Reverse Direction": "反转方向",
+   "Unerase (Oops)": "恢复删除 (Oops)",
+   "Multi-Stretch": "多重拉伸",
+   "Edit Array": "编辑阵列",
+   "Edit Spline": "编辑样条曲线",
+   "Fillet Radius": "圆角半径",
+   "Restore Corner": "恢复角点",
+   "Power Draw": "增强绘图",
+   "Slot": "槽",
+   "Equal Slots": "等宽槽",
+   "Mid-Line": "中线",
+   "Two-Side Offset": "双侧偏移",
+   "Iso Projection": "等轴测投影",
+   "Text, Blocks & Links": "文字、块与链接",
+   "Text to Lines": "文字转线条",
+   "Text Case": "文字大小写",
+   "Burst Block": "分解块 (Burst)",
+   "Copy Nested": "复制嵌套对象",
+   "Cleanup & Scale": "清理与缩放",
+   "Simplify Curves": "简化曲线",
+   "Flatten Z": "展平 Z",
+   "Keep 2D": "保持二维",
+   "Save (.dwg)": "保存 (.dwg)",
+   "Save All": "全部保存（1）",
+   "Close All Tabs": "关闭所有选项卡（1）",
+   "GRID": "栅格",
+   "SNAP": "捕捉",
+   "ORTHO": "正交",
+   "POLAR 45°": "极轴 45°",
+   "LWT": "线宽",
+   "Text & Leaders": "文字和引线"
+  }
+ },
+ "places": [
+  {
+   "cmd": "NEW",
+   "at": "qat",
+   "label": "+ New",
+   "mode": "both",
+   "order": [
+    0,
+    0
+   ]
+  },
+  {
+   "cmd": "OPEN",
+   "at": "qat",
+   "label": "Open",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    1,
+    1
+   ]
+  },
+  {
+   "cmd": "SAVE",
+   "at": "qat",
+   "label": "Save",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    2,
+    2
+   ]
+  },
+  {
+   "cmd": "DWGOUT",
+   "at": "qat",
+   "label": "DWG",
+   "mode": "both",
+   "order": [
+    3,
+    3
+   ]
+  },
+  {
+   "cmd": "PLOT",
+   "at": "qat",
+   "label": "PDF",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    4,
+    4
+   ]
+  },
+  {
+   "cmd": "U",
+   "at": "qat",
+   "label": "",
+   "icon": "UNDO",
+   "mode": "both",
+   "order": [
+    5,
+    5
+   ]
+  },
+  {
+   "cmd": "REDO",
+   "at": "qat",
+   "label": "",
+   "icon": "REDO",
+   "mode": "both",
+   "order": [
+    6,
+    6
+   ]
+  },
+  {
+   "cmd": "OPTIONS",
+   "at": "qat",
+   "label": "⚙ Settings",
+   "mode": "both",
+   "order": [
+    7,
+    7
+   ]
+  },
+  {
+   "cmd": "HELP",
+   "at": "qat",
+   "label": "? Help",
+   "mode": "both",
+   "order": [
+    8,
+    8
+   ]
+  },
+  {
+   "cmd": "FEEDBACK",
+   "at": "qat",
+   "label": "⚑ Feedback",
+   "mode": "both",
+   "order": [
+    9,
+    9
+   ]
+  },
+  {
+   "cmd": "LINE",
+   "at": "ribbon",
+   "label": "Line",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "LINE",
+   "large": true,
+   "mode": "both",
+   "order": [
+    10,
+    10
+   ]
+  },
+  {
+   "cmd": "PLINE",
+   "at": "ribbon",
+   "label": "Pline",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "PLINE",
+   "large": true,
+   "mode": "both",
+   "order": [
+    11,
+    11
+   ]
+  },
+  {
+   "cmd": "CIRCLE",
+   "at": "ribbon",
+   "label": "Circle",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "CIRCLE",
+   "large": true,
+   "mode": "both",
+   "order": [
+    12,
+    12
+   ]
+  },
+  {
+   "cmd": "ARC",
+   "at": "ribbon",
+   "label": "Arc",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "ARC",
+   "large": true,
+   "mode": "both",
+   "order": [
+    13,
+    13
+   ]
+  },
+  {
+   "cmd": "RECTANG",
+   "at": "ribbon",
+   "label": "Rect",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    14,
+    14
+   ]
+  },
+  {
+   "cmd": "POLYGON",
+   "at": "ribbon",
+   "label": "Polygon",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "POLYGON",
+   "mode": "both",
+   "order": [
+    15,
+    15
+   ]
+  },
+  {
+   "cmd": "ELLIPSE",
+   "at": "ribbon",
+   "label": "Ellipse",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "ELLIPSE",
+   "mode": "both",
+   "order": [
+    16,
+    16
+   ]
+  },
+  {
+   "cmd": "SPLINE",
+   "at": "ribbon",
+   "label": "Spline",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    17,
+    17
+   ]
+  },
+  {
+   "cmd": "HATCH",
+   "at": "ribbon",
+   "label": "Hatch",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "HATCH",
+   "mode": "both",
+   "order": [
+    18,
+    18
+   ]
+  },
+  {
+   "cmd": "POINT",
+   "at": "ribbon",
+   "label": "Point",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    19,
+    19
+   ]
+  },
+  {
+   "cmd": "MLINE",
+   "at": "ribbon",
+   "label": "MLine",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "PLINE",
+   "mode": "both",
+   "order": [
+    20,
+    20
+   ]
+  },
+  {
+   "cmd": "BOUNDARY",
+   "at": "ribbon",
+   "label": "Boundary",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    21,
+    21
+   ]
+  },
+  {
+   "cmd": "WIPEOUT",
+   "at": "ribbon",
+   "label": "Wipeout",
+   "tab": "home",
+   "group": "Draw",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    22,
+    22
+   ]
+  },
+  {
+   "cmd": "SKETCH",
+   "at": "ribbon",
+   "label": "Freehand",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    23,
+    23
+   ]
+  },
+  {
+   "cmd": "SPLINECV",
+   "at": "ribbon",
+   "label": "CV Spline",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    24,
+    24
+   ]
+  },
+  {
+   "cmd": "ELLIPSEARC",
+   "at": "ribbon",
+   "label": "Ellip Arc",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "ELLIPSE",
+   "mode": "both",
+   "order": [
+    25,
+    25
+   ]
+  },
+  {
+   "cmd": "BLEND",
+   "at": "ribbon",
+   "label": "Blend",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    26,
+    26
+   ]
+  },
+  {
+   "cmd": "SPIRAL",
+   "at": "ribbon",
+   "label": "Spiral",
+   "tab": "home",
+   "group": "Draw",
+   "slide": "Draw · More curves",
+   "slideId": "ribbon-draw-more",
+   "icon": "ARC",
+   "mode": "both",
+   "order": [
+    27,
+    27
+   ]
+  },
+  {
+   "cmd": "MOVE",
+   "at": "ribbon",
+   "label": "Move",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "MOVE",
+   "mode": "both",
+   "order": [
+    28,
+    28
+   ]
+  },
+  {
+   "cmd": "COPY",
+   "at": "ribbon",
+   "label": "Copy",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "COPY",
+   "mode": "both",
+   "order": [
+    29,
+    29
+   ]
+  },
+  {
+   "cmd": "STRETCH",
+   "at": "ribbon",
+   "label": "Stretch",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "STRETCH",
+   "mode": "both",
+   "order": [
+    30,
+    30
+   ]
+  },
+  {
+   "cmd": "ROTATE",
+   "at": "ribbon",
+   "label": "Rotate",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "ROTATE",
+   "mode": "both",
+   "order": [
+    31,
+    31
+   ]
+  },
+  {
+   "cmd": "MIRROR",
+   "at": "ribbon",
+   "label": "Mirror",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "MIRROR",
+   "mode": "both",
+   "order": [
+    32,
+    32
+   ]
+  },
+  {
+   "cmd": "SCALE",
+   "at": "ribbon",
+   "label": "Scale",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "SCALE",
+   "mode": "both",
+   "order": [
+    33,
+    33
+   ]
+  },
+  {
+   "cmd": "ALIGN",
+   "at": "ribbon",
+   "label": "Align",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "ROTATE",
+   "mode": "both",
+   "order": [
+    34,
+    34
+   ]
+  },
+  {
+   "cmd": "DIVIDE",
+   "at": "ribbon",
+   "label": "Divide",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    35,
+    35
+   ]
+  },
+  {
+   "cmd": "TRIM",
+   "at": "ribbon",
+   "label": "Trim",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    36,
+    36
+   ]
+  },
+  {
+   "cmd": "EXTEND",
+   "at": "ribbon",
+   "label": "Extend",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "EXTEND",
+   "mode": "both",
+   "order": [
+    37,
+    37
+   ]
+  },
+  {
+   "cmd": "OFFSET",
+   "at": "ribbon",
+   "label": "Offset",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "OFFSET",
+   "mode": "both",
+   "order": [
+    38,
+    38
+   ]
+  },
+  {
+   "cmd": "FILLET",
+   "at": "ribbon",
+   "label": "Fillet",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "FILLET",
+   "mode": "both",
+   "order": [
+    39,
+    39
+   ]
+  },
+  {
+   "cmd": "CHAMFER",
+   "at": "ribbon",
+   "label": "Chamfer",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "CHAMFER",
+   "mode": "both",
+   "order": [
+    40,
+    40
+   ]
+  },
+  {
+   "cmd": "ARRAY",
+   "at": "ribbon",
+   "label": "Array",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "ARRAY",
+   "mode": "both",
+   "order": [
+    41,
+    41
+   ]
+  },
+  {
+   "cmd": "JOIN",
+   "at": "ribbon",
+   "label": "Join",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "JOIN",
+   "mode": "both",
+   "order": [
+    42,
+    42
+   ]
+  },
+  {
+   "cmd": "EXPLODE",
+   "at": "ribbon",
+   "label": "Explode",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "EXPLODE",
+   "mode": "both",
+   "order": [
+    43,
+    43
+   ]
+  },
+  {
+   "cmd": "LENGTHEN",
+   "at": "ribbon",
+   "label": "Length",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "EXTEND",
+   "mode": "both",
+   "order": [
+    44,
+    44
+   ]
+  },
+  {
+   "cmd": "MATCHPROP",
+   "at": "ribbon",
+   "label": "Match",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "MATCHPROP",
+   "mode": "both",
+   "order": [
+    45,
+    45
+   ]
+  },
+  {
+   "cmd": "OVERKILL",
+   "at": "ribbon",
+   "label": "Overkill",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    46,
+    46
+   ]
+  },
+  {
+   "cmd": "ERASE",
+   "at": "ribbon",
+   "label": "Erase",
+   "tab": "home",
+   "group": "Modify",
+   "icon": "ERASE",
+   "mode": "both",
+   "order": [
+    47,
+    47
+   ]
+  },
+  {
+   "cmd": "CALIBRATE",
+   "at": "ribbon",
+   "label": "PowerScale",
+   "tab": "home",
+   "group": "Modify",
+   "slide": "Modify · PowerScale",
+   "slideId": "ribbon-powerscale",
+   "icon": "SCALE",
+   "mode": "both",
+   "order": [
+    48,
+    48
+   ]
+  },
+  {
+   "cmd": "MLINE",
+   "at": "ribbon",
+   "label": "Wall",
+   "tab": "home",
+   "group": "Floor Plan",
+   "icon": "WALL",
+   "large": true,
+   "mode": "both",
+   "order": [
+    49,
+    49
+   ]
+  },
+  {
+   "cmd": "TOOLPALETTES",
+   "at": "ribbon",
+   "label": "Door / Window",
+   "tab": "home",
+   "group": "Floor Plan",
+   "icon": "DOORSYMBOL",
+   "mode": "both",
+   "order": [
+    50,
+    50
+   ]
+  },
+  {
+   "cmd": "WALLOPENING",
+   "at": "ribbon",
+   "label": "Wall Opening",
+   "tab": "home",
+   "group": "Floor Plan",
+   "icon": "WALLOPENING",
+   "mode": "both",
+   "order": [
+    51,
+    51
+   ]
+  },
+  {
+   "cmd": "ROOMTAG",
+   "at": "ribbon",
+   "label": "Room Tag",
+   "tab": "home",
+   "group": "Floor Plan",
+   "icon": "ROOMTAG",
+   "mode": "both",
+   "order": [
+    52,
+    52
+   ]
+  },
+  {
+   "cmd": "TEXT",
+   "at": "ribbon",
+   "label": "Text",
+   "tab": "home",
+   "group": "Annotate",
+   "icon": "TEXT",
+   "large": true,
+   "mode": "both",
+   "order": [
+    53,
+    53
+   ]
+  },
+  {
+   "cmd": "DIMLINEAR",
+   "at": "ribbon",
+   "label": "Dim",
+   "tab": "home",
+   "group": "Annotate",
+   "icon": "DIMLINEAR",
+   "large": true,
+   "mode": "both",
+   "order": [
+    54,
+    54
+   ]
+  },
+  {
+   "cmd": "LEADER",
+   "at": "ribbon",
+   "label": "Leader",
+   "tab": "home",
+   "group": "Annotate",
+   "icon": "LEADER",
+   "mode": "both",
+   "order": [
+    55,
+    55
+   ]
+  },
+  {
+   "cmd": "TABLE",
+   "at": "ribbon",
+   "label": "Table",
+   "tab": "home",
+   "group": "Annotate",
+   "icon": "ARRAY",
+   "mode": "preview",
+   "order": [
+    -1,
+    56
+   ]
+  },
+  {
+   "cmd": "FIND",
+   "at": "ribbon",
+   "label": "Find",
+   "tab": "home",
+   "group": "Annotate",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    56,
+    57
+   ]
+  },
+  {
+   "cmd": "LAYER",
+   "at": "ribbon",
+   "label": "Layers",
+   "tab": "home",
+   "group": "Layers & Blocks",
+   "icon": "LAYER",
+   "large": true,
+   "mode": "both",
+   "order": [
+    57,
+    58
+   ]
+  },
+  {
+   "cmd": "BLOCK",
+   "at": "ribbon",
+   "label": "+ Block",
+   "tab": "home",
+   "group": "Layers & Blocks",
+   "mode": "both",
+   "order": [
+    58,
+    59
+   ]
+  },
+  {
+   "cmd": "INSERT",
+   "at": "ribbon",
+   "label": "Insert",
+   "tab": "home",
+   "group": "Layers & Blocks",
+   "mode": "both",
+   "order": [
+    59,
+    60
+   ]
+  },
+  {
+   "cmd": "DIST",
+   "at": "ribbon",
+   "label": "Dist",
+   "tab": "home",
+   "group": "Utilities",
+   "icon": "DIST",
+   "mode": "both",
+   "order": [
+    60,
+    61
+   ]
+  },
+  {
+   "cmd": "AREA",
+   "at": "ribbon",
+   "label": "Area",
+   "tab": "home",
+   "group": "Utilities",
+   "icon": "AREA",
+   "mode": "both",
+   "order": [
+    61,
+    62
+   ]
+  },
+  {
+   "cmd": "CAL",
+   "at": "ribbon",
+   "label": "Calc",
+   "tab": "home",
+   "group": "Utilities",
+   "icon": "DIST",
+   "mode": "both",
+   "order": [
+    62,
+    63
+   ]
+  },
+  {
+   "cmd": "GROUP",
+   "at": "ribbon",
+   "label": "Group",
+   "tab": "home",
+   "group": "Utilities",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    63,
+    64
+   ]
+  },
+  {
+   "cmd": "UNGROUP",
+   "at": "ribbon",
+   "label": "Ungrp",
+   "tab": "home",
+   "group": "Utilities",
+   "icon": "EXPLODE",
+   "mode": "both",
+   "order": [
+    64,
+    65
+   ]
+  },
+  {
+   "cmd": "QSELECT",
+   "at": "ribbon",
+   "label": "QSelect",
+   "tab": "home",
+   "group": "Utilities",
+   "icon": "QSELECT",
+   "mode": "both",
+   "order": [
+    65,
+    66
+   ]
+  },
+  {
+   "cmd": "TOOLPALETTES",
+   "at": "ribbon",
+   "label": "Symbol Library",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "large": true,
+   "mode": "both",
+   "order": [
+    66,
+    67
+   ]
+  },
+  {
+   "cmd": "INSERT",
+   "at": "ribbon",
+   "label": "Insert Block",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "INSERT",
+   "mode": "both",
+   "order": [
+    67,
+    68
+   ]
+  },
+  {
+   "cmd": "BLOCK",
+   "at": "ribbon",
+   "label": "Create Block",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    68,
+    69
+   ]
+  },
+  {
+   "cmd": "WBLOCK",
+   "at": "ribbon",
+   "label": "WBlock",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    69,
+    70
+   ]
+  },
+  {
+   "cmd": "BEDIT",
+   "at": "ribbon",
+   "label": "Block Editor",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    70,
+    71
+   ]
+  },
+  {
+   "cmd": "DYNBLOCKEDITOR",
+   "at": "ribbon",
+   "label": "Add Grips",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    71,
+    72
+   ]
+  },
+  {
+   "cmd": "RENAMEANONBLOCKS",
+   "at": "ribbon",
+   "label": "Name Blocks",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    72,
+    73
+   ]
+  },
+  {
+   "cmd": "ATTDEF",
+   "at": "ribbon",
+   "label": "Add Field",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    73,
+    74
+   ]
+  },
+  {
+   "cmd": "ATTEDIT",
+   "at": "ribbon",
+   "label": "Edit Values",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    74,
+    75
+   ]
+  },
+  {
+   "cmd": "ATTSYNC",
+   "at": "ribbon",
+   "label": "Sync Fields",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    75,
+    76
+   ]
+  },
+  {
+   "cmd": "FINDBLOCKS",
+   "at": "ribbon",
+   "label": "Find Blocks",
+   "tab": "insert",
+   "group": "Blocks & Symbols",
+   "icon": "BLOCK",
+   "mode": "preview",
+   "order": [
+    -1,
+    77
+   ]
+  },
+  {
+   "cmd": "HATCH",
+   "at": "ribbon",
+   "label": "Hatch",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "HATCH",
+   "large": true,
+   "mode": "both",
+   "order": [
+    76,
+    78
+   ]
+  },
+  {
+   "cmd": "GRADIENT",
+   "at": "ribbon",
+   "label": "Gradient",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "HATCH",
+   "large": true,
+   "mode": "both",
+   "order": [
+    77,
+    79
+   ]
+  },
+  {
+   "cmd": "SUPERHATCH",
+   "at": "ribbon",
+   "label": "SuperHatch",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "HATCH",
+   "large": true,
+   "mode": "both",
+   "order": [
+    78,
+    80
+   ]
+  },
+  {
+   "cmd": "REGION",
+   "at": "ribbon",
+   "label": "Region",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "RECTANG",
+   "large": true,
+   "mode": "both",
+   "order": [
+    79,
+    81
+   ]
+  },
+  {
+   "cmd": "UNION",
+   "at": "ribbon",
+   "label": "Union",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "JOIN",
+   "mode": "both",
+   "order": [
+    80,
+    82
+   ]
+  },
+  {
+   "cmd": "SUBTRACT",
+   "at": "ribbon",
+   "label": "Subtract",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    81,
+    83
+   ]
+  },
+  {
+   "cmd": "INTERSECT",
+   "at": "ribbon",
+   "label": "Intersect",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "FILLET",
+   "mode": "both",
+   "order": [
+    82,
+    84
+   ]
+  },
+  {
+   "cmd": "BOUNDARY",
+   "at": "ribbon",
+   "label": "Boundary",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    83,
+    85
+   ]
+  },
+  {
+   "cmd": "REVCLOUD",
+   "at": "ribbon",
+   "label": "RevCloud",
+   "tab": "insert",
+   "group": "Fills & Regions",
+   "icon": "REVCLOUD",
+   "mode": "both",
+   "order": [
+    84,
+    86
+   ]
+  },
+  {
+   "cmd": "XREF",
+   "at": "ribbon",
+   "label": "Xrefs",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    85,
+    87
+   ]
+  },
+  {
+   "cmd": "XATTACH",
+   "at": "ribbon",
+   "label": "Attach Xref",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    86,
+    88
+   ]
+  },
+  {
+   "cmd": "XCLIP",
+   "at": "ribbon",
+   "label": "Clip Xref",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    87,
+    89
+   ]
+  },
+  {
+   "cmd": "XBIND",
+   "at": "ribbon",
+   "label": "Bind Xref",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "BLOCK",
+   "mode": "both",
+   "order": [
+    88,
+    90
+   ]
+  },
+  {
+   "cmd": "PDFIMPORT",
+   "at": "ribbon",
+   "label": "PDF Import",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    89,
+    91
+   ]
+  },
+  {
+   "cmd": "IMAGEATTACH",
+   "at": "ribbon",
+   "label": "Image",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    90,
+    92
+   ]
+  },
+  {
+   "cmd": "PDFATTACH",
+   "at": "ribbon",
+   "label": "PDF Attach",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    91,
+    93
+   ]
+  },
+  {
+   "cmd": "PDFCLIP",
+   "at": "ribbon",
+   "label": "PDF Clip",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    92,
+    94
+   ]
+  },
+  {
+   "cmd": "IMAGETRACE",
+   "at": "ribbon",
+   "label": "Img Trace",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    93,
+    95
+   ]
+  },
+  {
+   "cmd": "SVGIMPORT",
+   "at": "ribbon",
+   "label": "SVG Import",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    94,
+    96
+   ]
+  },
+  {
+   "cmd": "AIIMPORT",
+   "at": "ribbon",
+   "label": "AI Import",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    95,
+    97
+   ]
+  },
+  {
+   "cmd": "IMPORTPOINTS",
+   "at": "ribbon",
+   "label": "ASCII Pts",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    96,
+    98
+   ]
+  },
+  {
+   "cmd": "STDPART",
+   "at": "ribbon",
+   "label": "ISO Parts",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "INSERT",
+   "mode": "both",
+   "order": [
+    97,
+    99
+   ]
+  },
+  {
+   "cmd": "GEAR",
+   "at": "ribbon",
+   "label": "Spur Gear",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "CIRCLE",
+   "mode": "both",
+   "order": [
+    98,
+    100
+   ]
+  },
+  {
+   "cmd": "XLINE",
+   "at": "ribbon",
+   "label": "XLine",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "XLINE",
+   "mode": "both",
+   "order": [
+    99,
+    101
+   ]
+  },
+  {
+   "cmd": "IMAGECLIP",
+   "at": "ribbon",
+   "label": "Img Clip",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    100,
+    102
+   ]
+  },
+  {
+   "cmd": "RAY",
+   "at": "ribbon",
+   "label": "Ray",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "RAY",
+   "mode": "both",
+   "order": [
+    101,
+    103
+   ]
+  },
+  {
+   "cmd": "DONUT",
+   "at": "ribbon",
+   "label": "Donut",
+   "tab": "insert",
+   "group": "Xref, PDF/AI, Trace & Parts",
+   "icon": "DONUT",
+   "mode": "both",
+   "order": [
+    102,
+    104
+   ]
+  },
+  {
+   "cmd": "TEXT",
+   "at": "ribbon",
+   "label": "Single Text",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "TEXT",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    105
+   ]
+  },
+  {
+   "cmd": "MTEXT",
+   "at": "ribbon",
+   "label": "MText",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "MTEXT",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    106
+   ]
+  },
+  {
+   "cmd": "TABLE",
+   "at": "ribbon",
+   "label": "Table",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "ARRAY",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    107
+   ]
+  },
+  {
+   "cmd": "TOLERANCE",
+   "at": "ribbon",
+   "label": "GD&T Tol",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "RECTANG",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    108
+   ]
+  },
+  {
+   "cmd": "LEADER",
+   "at": "ribbon",
+   "label": "Leader",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "LEADER",
+   "mode": "preview",
+   "order": [
+    -1,
+    109
+   ]
+  },
+  {
+   "cmd": "FIELD",
+   "at": "ribbon",
+   "label": "Field",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "TEXT",
+   "mode": "preview",
+   "order": [
+    -1,
+    110
+   ]
+  },
+  {
+   "cmd": "DATALINK",
+   "at": "ribbon",
+   "label": "Data Link",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "ARRAY",
+   "mode": "preview",
+   "order": [
+    -1,
+    111
+   ]
+  },
+  {
+   "cmd": "ARCTEXT",
+   "at": "ribbon",
+   "label": "ArcText",
+   "tab": "annotate",
+   "group": "Text, Tables & GD&T",
+   "icon": "ARC",
+   "mode": "preview",
+   "order": [
+    -1,
+    112
+   ]
+  },
+  {
+   "cmd": "SMARTDIM",
+   "at": "ribbon",
+   "label": "Smart Dimension",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    106,
+    113
+   ]
+  },
+  {
+   "cmd": "DIMLINEAR",
+   "at": "ribbon",
+   "label": "Linear",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    107,
+    114
+   ]
+  },
+  {
+   "cmd": "DIMALIGNED",
+   "at": "ribbon",
+   "label": "Aligned",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMALIGNED",
+   "mode": "preview",
+   "order": [
+    -1,
+    115
+   ]
+  },
+  {
+   "cmd": "DIMSPACE",
+   "at": "ribbon",
+   "label": "DimSpace",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMLINEAR",
+   "mode": "preview",
+   "order": [
+    -1,
+    116
+   ]
+  },
+  {
+   "cmd": "DIMANGULAR",
+   "at": "ribbon",
+   "label": "Angular",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMANGULAR",
+   "mode": "both",
+   "order": [
+    109,
+    117
+   ]
+  },
+  {
+   "cmd": "DIMRADIUS",
+   "at": "ribbon",
+   "label": "Radius",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMRADIUS",
+   "mode": "both",
+   "order": [
+    110,
+    118
+   ]
+  },
+  {
+   "cmd": "DIMDIAMETER",
+   "at": "ribbon",
+   "label": "Diameter",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMDIAMETER",
+   "mode": "both",
+   "order": [
+    111,
+    119
+   ]
+  },
+  {
+   "cmd": "QDIM",
+   "at": "ribbon",
+   "label": "QuickDim",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMLINEAR",
+   "mode": "preview",
+   "order": [
+    -1,
+    120
+   ]
+  },
+  {
+   "cmd": "DIMARC",
+   "at": "ribbon",
+   "label": "Arc Len",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "ARC",
+   "mode": "both",
+   "order": [
+    112,
+    121
+   ]
+  },
+  {
+   "cmd": "DIMORDINATE",
+   "at": "ribbon",
+   "label": "Ordinate",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    113,
+    122
+   ]
+  },
+  {
+   "cmd": "DIMCONTINUE",
+   "at": "ribbon",
+   "label": "Continue",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    114,
+    123
+   ]
+  },
+  {
+   "cmd": "DIMBASELINE",
+   "at": "ribbon",
+   "label": "Baseline",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    115,
+    124
+   ]
+  },
+  {
+   "cmd": "DIMJOGGED",
+   "at": "ribbon",
+   "label": "Jogged",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMRADIUS",
+   "mode": "preview",
+   "order": [
+    -1,
+    125
+   ]
+  },
+  {
+   "cmd": "CENTERMARK",
+   "at": "ribbon",
+   "label": "CtrMark",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    116,
+    126
+   ]
+  },
+  {
+   "cmd": "CENTERLINE",
+   "at": "ribbon",
+   "label": "CtrLine",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "LINE",
+   "mode": "both",
+   "order": [
+    117,
+    127
+   ]
+  },
+  {
+   "cmd": "BOLTHOLES",
+   "at": "ribbon",
+   "label": "Bolt Holes",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "BOLTHOLES",
+   "mode": "both",
+   "order": [
+    118,
+    128
+   ]
+  },
+  {
+   "cmd": "DIMBREAK",
+   "at": "ribbon",
+   "label": "Dim Break",
+   "tab": "annotate",
+   "group": "Dim, Leader & Data Tools",
+   "icon": "BREAK",
+   "mode": "preview",
+   "order": [
+    -1,
+    129
+   ]
+  },
+  {
+   "cmd": "DIMINSPECT",
+   "at": "ribbon",
+   "label": "Inspect Dim",
+   "tab": "annotate",
+   "group": "Dim, Leader & Data Tools",
+   "icon": "DIST",
+   "mode": "preview",
+   "order": [
+    -1,
+    130
+   ]
+  },
+  {
+   "cmd": "DIMAUTOSPACE",
+   "at": "ribbon",
+   "label": "Auto Space",
+   "tab": "annotate",
+   "group": "Dim, Leader & Data Tools",
+   "icon": "MOVE",
+   "mode": "preview",
+   "order": [
+    -1,
+    131
+   ]
+  },
+  {
+   "cmd": "MLEADERALIGN",
+   "at": "ribbon",
+   "label": "Align Leaders",
+   "tab": "annotate",
+   "group": "Dim, Leader & Data Tools",
+   "icon": "LEADER",
+   "mode": "preview",
+   "order": [
+    -1,
+    132
+   ]
+  },
+  {
+   "cmd": "TCOUNT",
+   "at": "ribbon",
+   "label": "Number Items",
+   "tab": "annotate",
+   "group": "Dim, Leader & Data Tools",
+   "icon": "MTEXT",
+   "mode": "preview",
+   "order": [
+    -1,
+    133
+   ]
+  },
+  {
+   "cmd": "WORKSHEET",
+   "at": "ribbon",
+   "label": "Worksheet",
+   "tab": "annotate",
+   "group": "Dim, Leader & Data Tools",
+   "icon": "ARRAY",
+   "mode": "preview",
+   "order": [
+    -1,
+    134
+   ]
+  },
+  {
+   "cmd": "STYLE",
+   "at": "ribbon",
+   "label": "Text Styles",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "UNITS",
+   "large": true,
+   "mode": "both",
+   "order": [
+    119,
+    135
+   ]
+  },
+  {
+   "cmd": "DIMSTYLE",
+   "at": "ribbon",
+   "label": "Dim Style",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    120,
+    136
+   ]
+  },
+  {
+   "cmd": "SECTIONSTYLE",
+   "at": "ribbon",
+   "label": "Section Style",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "HATCH",
+   "mode": "preview",
+   "order": [
+    -1,
+    137
+   ]
+  },
+  {
+   "cmd": "STROKEFONT",
+   "at": "ribbon",
+   "label": "Engrave Text",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "PLINE",
+   "mode": "preview",
+   "order": [
+    -1,
+    138
+   ]
+  },
+  {
+   "cmd": "FIND",
+   "at": "ribbon",
+   "label": "Find/Repl",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    121,
+    139
+   ]
+  },
+  {
+   "cmd": "SPELL",
+   "at": "ribbon",
+   "label": "Spell",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    122,
+    140
+   ]
+  },
+  {
+   "cmd": "CANNOSCALE",
+   "at": "ribbon",
+   "label": "1:1",
+   "tab": "annotate",
+   "group": "Styles & QA",
+   "icon": "SCALE",
+   "mode": "preview",
+   "order": [
+    -1,
+    141
+   ]
+  },
+  {
+   "cmd": "WIRECONNECT",
+   "at": "ribbon",
+   "label": "Connect Wire",
+   "tab": "annotate",
+   "group": "Wiring",
+   "narrowSlide": "Wires",
+   "narrowSlideId": "ribbon-rooms-wiring-more",
+   "icon": "WIRECONNECT",
+   "mode": "both",
+   "order": [
+    123,
+    142
+   ]
+  },
+  {
+   "cmd": "WIREREPORT",
+   "at": "ribbon",
+   "label": "Wire List",
+   "tab": "annotate",
+   "group": "Wiring",
+   "narrowSlide": "Wires",
+   "narrowSlideId": "ribbon-rooms-wiring-more",
+   "icon": "WIREREPORT",
+   "mode": "both",
+   "order": [
+    124,
+    143
+   ]
+  },
+  {
+   "cmd": "AUTOWIRENUM",
+   "at": "ribbon",
+   "label": "Renumber",
+   "tab": "annotate",
+   "group": "Wiring",
+   "narrowSlide": "Wires",
+   "narrowSlideId": "ribbon-rooms-wiring-more",
+   "icon": "AUTOWIRENUM",
+   "mode": "both",
+   "order": [
+    125,
+    144
+   ]
+  },
+  {
+   "cmd": "CONSTRAINTINFER",
+   "at": "ribbon",
+   "label": "Live Constr",
+   "tab": "parametric",
+   "group": "Dynamic Mode",
+   "icon": "JOIN",
+   "large": true,
+   "mode": "both",
+   "order": [
+    126,
+    145
+   ]
+  },
+  {
+   "cmd": "DOFCHECK",
+   "at": "ribbon",
+   "label": "DOF Check",
+   "tab": "parametric",
+   "group": "Dynamic Mode",
+   "icon": "UNITS",
+   "mode": "both",
+   "order": [
+    127,
+    146
+   ]
+  },
+  {
+   "cmd": "GCCOINCIDENT",
+   "at": "ribbon",
+   "label": "Join points",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    128,
+    147
+   ]
+  },
+  {
+   "cmd": "GCHORIZONTAL",
+   "at": "ribbon",
+   "label": "Horizontal",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "LINE",
+   "mode": "both",
+   "order": [
+    129,
+    148
+   ]
+  },
+  {
+   "cmd": "GCVERTICAL",
+   "at": "ribbon",
+   "label": "Vertical",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "LINE",
+   "mode": "both",
+   "order": [
+    130,
+    149
+   ]
+  },
+  {
+   "cmd": "GCPERPENDICULAR",
+   "at": "ribbon",
+   "label": "Perpendicular",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "FILLET",
+   "mode": "both",
+   "order": [
+    131,
+    150
+   ]
+  },
+  {
+   "cmd": "GCPARALLEL",
+   "at": "ribbon",
+   "label": "Parallel",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "OFFSET",
+   "mode": "both",
+   "order": [
+    132,
+    151
+   ]
+  },
+  {
+   "cmd": "GCTANGENT",
+   "at": "ribbon",
+   "label": "Tangent",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "CIRCLE",
+   "mode": "both",
+   "order": [
+    133,
+    152
+   ]
+  },
+  {
+   "cmd": "GCCONCENTRIC",
+   "at": "ribbon",
+   "label": "Concentric",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "CIRCLE",
+   "mode": "both",
+   "order": [
+    134,
+    153
+   ]
+  },
+  {
+   "cmd": "GCEQUAL",
+   "at": "ribbon",
+   "label": "Equal size",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "JOIN",
+   "mode": "both",
+   "order": [
+    135,
+    154
+   ]
+  },
+  {
+   "cmd": "GCFIX",
+   "at": "ribbon",
+   "label": "Fixed",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "LAYER",
+   "mode": "both",
+   "order": [
+    136,
+    155
+   ]
+  },
+  {
+   "cmd": "GCCOLLINEAR",
+   "at": "ribbon",
+   "label": "Collinear",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "LINE",
+   "mode": "both",
+   "order": [
+    137,
+    156
+   ]
+  },
+  {
+   "cmd": "GCSYMMETRIC",
+   "at": "ribbon",
+   "label": "Symmetric",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "MIRROR",
+   "mode": "both",
+   "order": [
+    138,
+    157
+   ]
+  },
+  {
+   "cmd": "GCSMOOTH",
+   "at": "ribbon",
+   "label": "Smooth join",
+   "tab": "parametric",
+   "group": "Shape rules",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    139,
+    158
+   ]
+  },
+  {
+   "cmd": "SKETCHDIM",
+   "at": "ribbon",
+   "label": "Sketch Dim",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMALIGNED",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    159
+   ]
+  },
+  {
+   "cmd": "DCDISTANCE",
+   "at": "ribbon",
+   "label": "Length / distance",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    140,
+    160
+   ]
+  },
+  {
+   "cmd": "DCHORIZ",
+   "at": "ribbon",
+   "label": "Horizontal distance",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    141,
+    161
+   ]
+  },
+  {
+   "cmd": "DCVERT",
+   "at": "ribbon",
+   "label": "Vertical distance",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    142,
+    162
+   ]
+  },
+  {
+   "cmd": "DCRADIUS",
+   "at": "ribbon",
+   "label": "Radius",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMRADIUS",
+   "mode": "both",
+   "order": [
+    143,
+    163
+   ]
+  },
+  {
+   "cmd": "DCDIAMETER",
+   "at": "ribbon",
+   "label": "Diameter",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMDIAMETER",
+   "mode": "both",
+   "order": [
+    144,
+    164
+   ]
+  },
+  {
+   "cmd": "DCANGLE",
+   "at": "ribbon",
+   "label": "Angle",
+   "tab": "parametric",
+   "group": "Dimensions",
+   "icon": "DIMANGULAR",
+   "mode": "both",
+   "order": [
+    145,
+    165
+   ]
+  },
+  {
+   "cmd": "AUTOCONSTRAINT",
+   "at": "ribbon",
+   "label": "Auto Constrain",
+   "tab": "parametric",
+   "group": "Manage",
+   "icon": "JOIN",
+   "large": true,
+   "mode": "both",
+   "order": [
+    146,
+    166
+   ]
+  },
+  {
+   "cmd": "PARAMETERS",
+   "at": "ribbon",
+   "label": "Parameters",
+   "tab": "parametric",
+   "group": "Manage",
+   "icon": "UNITS",
+   "large": true,
+   "mode": "both",
+   "order": [
+    147,
+    167
+   ]
+  },
+  {
+   "cmd": "GEOMCONSTRAINT",
+   "at": "ribbon",
+   "label": "Geom Constraint",
+   "tab": "parametric",
+   "group": "Manage",
+   "icon": "FILLET",
+   "mode": "both",
+   "order": [
+    148,
+    168
+   ]
+  },
+  {
+   "cmd": "DIMCONSTRAINT",
+   "at": "ribbon",
+   "label": "Dim Constraint",
+   "tab": "parametric",
+   "group": "Manage",
+   "icon": "DIMLINEAR",
+   "mode": "both",
+   "order": [
+    149,
+    169
+   ]
+  },
+  {
+   "cmd": "DELCONSTRAINT",
+   "at": "ribbon",
+   "label": "Delete Constr",
+   "tab": "parametric",
+   "group": "Manage",
+   "icon": "ERASE",
+   "mode": "both",
+   "order": [
+    150,
+    170
+   ]
+  },
+  {
+   "cmd": "ZE",
+   "at": "ribbon",
+   "label": "Zoom Extents",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "ZOOM",
+   "large": true,
+   "mode": "both",
+   "order": [
+    151,
+    171
+   ]
+  },
+  {
+   "cmd": "ZW",
+   "at": "ribbon",
+   "label": "Zoom Window",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "ZOOM",
+   "large": true,
+   "mode": "both",
+   "order": [
+    152,
+    172
+   ]
+  },
+  {
+   "cmd": "VIEW",
+   "at": "ribbon",
+   "label": "Named Views",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "ZOOM",
+   "large": true,
+   "mode": "both",
+   "order": [
+    153,
+    173
+   ]
+  },
+  {
+   "cmd": "UCS",
+   "at": "ribbon",
+   "label": "2D UCS",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "MOVE",
+   "large": true,
+   "mode": "both",
+   "order": [
+    154,
+    174
+   ]
+  },
+  {
+   "cmd": "ISOPLANE",
+   "at": "ribbon",
+   "label": "Iso Grid",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "GRID",
+   "mode": "both",
+   "order": [
+    155,
+    175
+   ]
+  },
+  {
+   "cmd": "VPORTS",
+   "at": "ribbon",
+   "label": "Split: 1 ▢",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    156,
+    176
+   ]
+  },
+  {
+   "cmd": "REGEN",
+   "at": "ribbon",
+   "label": "Regen",
+   "tab": "view",
+   "group": "Navigate, UCS & Split View",
+   "icon": "REGEN",
+   "mode": "both",
+   "order": [
+    157,
+    177
+   ]
+  },
+  {
+   "cmd": "PROPERTIES",
+   "at": "ribbon",
+   "label": "Properties",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "MATCHPROP",
+   "large": true,
+   "mode": "both",
+   "order": [
+    158,
+    178
+   ]
+  },
+  {
+   "cmd": "LAYER",
+   "at": "ribbon",
+   "label": "Layers",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "LAYER",
+   "large": true,
+   "mode": "both",
+   "order": [
+    159,
+    179
+   ]
+  },
+  {
+   "cmd": "TRACE",
+   "at": "ribbon",
+   "label": "Review Trace",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "REVCLOUD",
+   "large": true,
+   "mode": "both",
+   "order": [
+    160,
+    180
+   ]
+  },
+  {
+   "cmd": "ACADEMY",
+   "at": "ribbon",
+   "label": "Academy",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "ACADEMY",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    181
+   ]
+  },
+  {
+   "cmd": "ISOLATEOBJECTS",
+   "at": "ribbon",
+   "label": "Isolate",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "LAYER",
+   "mode": "both",
+   "order": [
+    161,
+    182
+   ]
+  },
+  {
+   "cmd": "HIDEOBJECTS",
+   "at": "ribbon",
+   "label": "Hide Obj",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "ERASE",
+   "mode": "both",
+   "order": [
+    162,
+    183
+   ]
+  },
+  {
+   "cmd": "UNISOLATEOBJECTS",
+   "at": "ribbon",
+   "label": "Show All",
+   "tab": "view",
+   "group": "Palettes, Trace & Visibility",
+   "icon": "LAYER",
+   "mode": "both",
+   "order": [
+    163,
+    184
+   ]
+  },
+  {
+   "cmd": "MEASUREGEOM",
+   "at": "ribbon",
+   "label": "Quick Meas",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "DIST",
+   "large": true,
+   "mode": "both",
+   "order": [
+    164,
+    185
+   ]
+  },
+  {
+   "cmd": "DIST",
+   "at": "ribbon",
+   "label": "Distance",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "DIST",
+   "large": true,
+   "mode": "both",
+   "order": [
+    165,
+    186
+   ]
+  },
+  {
+   "cmd": "AREA",
+   "at": "ribbon",
+   "label": "Area",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "AREA",
+   "large": true,
+   "mode": "both",
+   "order": [
+    166,
+    187
+   ]
+  },
+  {
+   "cmd": "CAL",
+   "at": "ribbon",
+   "label": "QuickCalc",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "DIST",
+   "large": true,
+   "mode": "both",
+   "order": [
+    167,
+    188
+   ]
+  },
+  {
+   "cmd": "ID",
+   "at": "ribbon",
+   "label": "ID Point",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    168,
+    189
+   ]
+  },
+  {
+   "cmd": "LIST",
+   "at": "ribbon",
+   "label": "List Info",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    169,
+    190
+   ]
+  },
+  {
+   "cmd": "LAYERSTATE",
+   "at": "ribbon",
+   "label": "Layer States",
+   "tab": "view",
+   "group": "Inquiry & Analysis",
+   "icon": "LAYER",
+   "mode": "both",
+   "order": [
+    170,
+    191
+   ]
+  },
+  {
+   "cmd": "SCRIPT",
+   "at": "ribbon",
+   "label": "Run Script",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "SCRIPT",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    192
+   ]
+  },
+  {
+   "cmd": "APPLOAD",
+   "at": "ribbon",
+   "label": "LISP",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "APPLOAD",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    193
+   ]
+  },
+  {
+   "cmd": "JSRUN",
+   "at": "ribbon",
+   "label": "JS Macro",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "JSRUN",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    194
+   ]
+  },
+  {
+   "cmd": "DWGCOMPARE",
+   "at": "ribbon",
+   "label": "DWG Compare",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "ZOOM",
+   "large": true,
+   "mode": "both",
+   "order": [
+    171,
+    195
+   ]
+  },
+  {
+   "cmd": "COUNT",
+   "at": "ribbon",
+   "label": "Count",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "ARRAY",
+   "large": true,
+   "mode": "both",
+   "order": [
+    172,
+    196
+   ]
+  },
+  {
+   "cmd": "DATAEXTRACTION",
+   "at": "ribbon",
+   "label": "Parts List (BOM)",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "ARRAY",
+   "large": true,
+   "mode": "both",
+   "order": [
+    173,
+    197
+   ]
+  },
+  {
+   "cmd": "NEST",
+   "at": "ribbon",
+   "label": "2D Nesting",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "NEST",
+   "large": true,
+   "mode": "both",
+   "order": [
+    174,
+    198
+   ]
+  },
+  {
+   "cmd": "NESTREMNANT",
+   "at": "ribbon",
+   "label": "Nest on Remnant",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "NEST",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    199
+   ]
+  },
+  {
+   "cmd": "SPLITPARTS",
+   "at": "ribbon",
+   "label": "Split Parts",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "SPLITPARTS",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    200
+   ]
+  },
+  {
+   "cmd": "AILASER",
+   "at": "ribbon",
+   "label": "AI → Laser",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "TRIM",
+   "large": true,
+   "mode": "both",
+   "order": [
+    175,
+    201
+   ]
+  },
+  {
+   "cmd": "AUDIT",
+   "at": "ribbon",
+   "label": "Audit & Fix",
+   "tab": "tools",
+   "group": "Automation, Compare & Data",
+   "icon": "UNITS",
+   "large": true,
+   "mode": "both",
+   "order": [
+    176,
+    202
+   ]
+  },
+  {
+   "cmd": "PREEXPORTAUDIT",
+   "at": "ribbon",
+   "label": "Pre-Export Check",
+   "tab": "tools",
+   "group": "Review & Share",
+   "icon": "UNITS",
+   "mode": "both",
+   "order": [
+    177,
+    203
+   ]
+  },
+  {
+   "cmd": "SHAREVIEWER",
+   "at": "ribbon",
+   "label": "Share for Review",
+   "tab": "tools",
+   "group": "Review & Share",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    178,
+    204
+   ]
+  },
+  {
+   "cmd": "IMPORTREDLINES",
+   "at": "ribbon",
+   "label": "Import Markups",
+   "tab": "tools",
+   "group": "Review & Share",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    179,
+    205
+   ]
+  },
+  {
+   "cmd": "ALIASEDIT",
+   "at": "ribbon",
+   "label": "Aliases",
+   "tab": "tools",
+   "group": "Power Tools & Aliases",
+   "icon": "UNITS",
+   "large": true,
+   "mode": "preview",
+   "order": [
+    -1,
+    206
+   ]
+  },
+  {
+   "cmd": "LASSO",
+   "at": "ribbon",
+   "label": "Lasso",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    180,
+    207
+   ]
+  },
+  {
+   "cmd": "FENCE",
+   "at": "ribbon",
+   "label": "Fence",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "PLINE",
+   "mode": "both",
+   "order": [
+    181,
+    208
+   ]
+  },
+  {
+   "cmd": "SELECTSIMILAR",
+   "at": "ribbon",
+   "label": "Similar",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "MATCHPROP",
+   "mode": "both",
+   "order": [
+    182,
+    209
+   ]
+  },
+  {
+   "cmd": "SELLAYER",
+   "at": "ribbon",
+   "label": "By Layer",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "LAYER",
+   "mode": "both",
+   "order": [
+    183,
+    210
+   ]
+  },
+  {
+   "cmd": "SELOPENCRV",
+   "at": "ribbon",
+   "label": "Open Curves",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "PLINE",
+   "mode": "both",
+   "order": [
+    184,
+    211
+   ]
+  },
+  {
+   "cmd": "SELCLOSED",
+   "at": "ribbon",
+   "label": "Closed Shapes",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    185,
+    212
+   ]
+  },
+  {
+   "cmd": "SELDUPLICATES",
+   "at": "ribbon",
+   "label": "Duplicates",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "COPY",
+   "mode": "both",
+   "order": [
+    186,
+    213
+   ]
+  },
+  {
+   "cmd": "SELZERO",
+   "at": "ribbon",
+   "label": "Zero-Length",
+   "tab": "poweredit",
+   "group": "Power Select",
+   "icon": "POINT",
+   "mode": "both",
+   "order": [
+    187,
+    214
+   ]
+  },
+  {
+   "cmd": "BREAKATPOINT",
+   "at": "ribbon",
+   "label": "Break at Point",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "BREAK",
+   "mode": "both",
+   "order": [
+    188,
+    215
+   ]
+  },
+  {
+   "cmd": "REVERSE",
+   "at": "ribbon",
+   "label": "Reverse Direction",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "MIRROR",
+   "mode": "both",
+   "order": [
+    189,
+    216
+   ]
+  },
+  {
+   "cmd": "OOPS",
+   "at": "ribbon",
+   "label": "Unerase (Oops)",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "UNDO",
+   "mode": "both",
+   "order": [
+    190,
+    217
+   ]
+  },
+  {
+   "cmd": "MSTRETCH",
+   "at": "ribbon",
+   "label": "Multi-Stretch",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "STRETCH",
+   "mode": "both",
+   "order": [
+    191,
+    218
+   ]
+  },
+  {
+   "cmd": "ARRAYEDIT",
+   "at": "ribbon",
+   "label": "Edit Array",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "ARRAY",
+   "mode": "both",
+   "order": [
+    192,
+    219
+   ]
+  },
+  {
+   "cmd": "SPLINEDIT",
+   "at": "ribbon",
+   "label": "Edit Spline",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "SPLINE",
+   "mode": "both",
+   "order": [
+    193,
+    220
+   ]
+  },
+  {
+   "cmd": "FILLETRAD",
+   "at": "ribbon",
+   "label": "Fillet Radius",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "FILLET",
+   "mode": "both",
+   "order": [
+    194,
+    221
+   ]
+  },
+  {
+   "cmd": "RESTORECORNER",
+   "at": "ribbon",
+   "label": "Restore Corner",
+   "tab": "poweredit",
+   "group": "Power Modify",
+   "icon": "CHAMFER",
+   "mode": "both",
+   "order": [
+    195,
+    222
+   ]
+  },
+  {
+   "cmd": "SLOT",
+   "at": "ribbon",
+   "label": "Slot",
+   "tab": "poweredit",
+   "group": "Power Draw",
+   "icon": "DONUT",
+   "mode": "both",
+   "order": [
+    196,
+    223
+   ]
+  },
+  {
+   "cmd": "SLOTEQUAL",
+   "at": "ribbon",
+   "label": "Equal Slots",
+   "tab": "poweredit",
+   "group": "Power Draw",
+   "icon": "DONUT",
+   "mode": "both",
+   "order": [
+    197,
+    224
+   ]
+  },
+  {
+   "cmd": "MIDLINE",
+   "at": "ribbon",
+   "label": "Mid-Line",
+   "tab": "poweredit",
+   "group": "Power Draw",
+   "icon": "LINE",
+   "mode": "both",
+   "order": [
+    198,
+    225
+   ]
+  },
+  {
+   "cmd": "SYMOFFSET",
+   "at": "ribbon",
+   "label": "Two-Side Offset",
+   "tab": "poweredit",
+   "group": "Power Draw",
+   "icon": "OFFSET",
+   "mode": "both",
+   "order": [
+    199,
+    226
+   ]
+  },
+  {
+   "cmd": "ISOPROJECT",
+   "at": "ribbon",
+   "label": "Iso Projection",
+   "tab": "poweredit",
+   "group": "Power Draw",
+   "icon": "XLINE",
+   "mode": "both",
+   "order": [
+    200,
+    227
+   ]
+  },
+  {
+   "cmd": "TXTEXP",
+   "at": "ribbon",
+   "label": "Text to Lines",
+   "tab": "poweredit",
+   "group": "Text, Blocks & Links",
+   "icon": "EXPLODE",
+   "mode": "both",
+   "order": [
+    201,
+    228
+   ]
+  },
+  {
+   "cmd": "TCASE",
+   "at": "ribbon",
+   "label": "Text Case",
+   "tab": "poweredit",
+   "group": "Text, Blocks & Links",
+   "icon": "TEXT",
+   "mode": "both",
+   "order": [
+    202,
+    229
+   ]
+  },
+  {
+   "cmd": "GOTOURL",
+   "at": "ribbon",
+   "label": "Hyperlink",
+   "tab": "poweredit",
+   "group": "Text, Blocks & Links",
+   "icon": "OPEN",
+   "mode": "both",
+   "order": [
+    203,
+    230
+   ]
+  },
+  {
+   "cmd": "BURST",
+   "at": "ribbon",
+   "label": "Burst Block",
+   "tab": "poweredit",
+   "group": "Text, Blocks & Links",
+   "icon": "EXPLODE",
+   "mode": "both",
+   "order": [
+    204,
+    231
+   ]
+  },
+  {
+   "cmd": "NCOPY",
+   "at": "ribbon",
+   "label": "Copy Nested",
+   "tab": "poweredit",
+   "group": "Text, Blocks & Links",
+   "icon": "COPY",
+   "mode": "both",
+   "order": [
+    205,
+    232
+   ]
+  },
+  {
+   "cmd": "CALIBRATE",
+   "at": "ribbon",
+   "label": "PowerScale",
+   "tab": "poweredit",
+   "group": "Cleanup & Scale",
+   "icon": "SCALE",
+   "mode": "both",
+   "order": [
+    206,
+    233
+   ]
+  },
+  {
+   "cmd": "SIMPLIFYCURVES",
+   "at": "ribbon",
+   "label": "Simplify Curves",
+   "tab": "poweredit",
+   "group": "Cleanup & Scale",
+   "icon": "ARC",
+   "mode": "both",
+   "order": [
+    207,
+    234
+   ]
+  },
+  {
+   "cmd": "FLATTEN",
+   "at": "ribbon",
+   "label": "Flatten Z",
+   "tab": "poweredit",
+   "group": "Cleanup & Scale",
+   "icon": "MOVE",
+   "mode": "both",
+   "order": [
+    208,
+    235
+   ]
+  },
+  {
+   "cmd": "PURE2D",
+   "at": "ribbon",
+   "label": "Keep 2D",
+   "tab": "poweredit",
+   "group": "Cleanup & Scale",
+   "icon": "UNITS",
+   "mode": "both",
+   "order": [
+    209,
+    236
+   ]
+  },
+  {
+   "cmd": "PLOT",
+   "at": "ribbon",
+   "label": "Plot PDF",
+   "tab": "output",
+   "group": "Plot & Print",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    210,
+    237
+   ]
+  },
+  {
+   "cmd": "EXPORTALLPDF",
+   "at": "ribbon",
+   "label": "All to PDF",
+   "tab": "output",
+   "group": "Plot & Print",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    211,
+    238
+   ]
+  },
+  {
+   "cmd": "TILEDPLOT",
+   "at": "ribbon",
+   "label": "Tiled 1:1",
+   "tab": "output",
+   "group": "Plot & Print",
+   "icon": "GRID",
+   "mode": "both",
+   "order": [
+    212,
+    239
+   ]
+  },
+  {
+   "cmd": "BATCHEXPORT",
+   "at": "ribbon",
+   "label": "Batch ZIP",
+   "tab": "output",
+   "group": "Plot & Print",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    213,
+    240
+   ]
+  },
+  {
+   "cmd": "LAYOUT",
+   "at": "ribbon",
+   "label": "Sheets",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "RECTANG",
+   "large": true,
+   "mode": "both",
+   "order": [
+    214,
+    241
+   ]
+  },
+  {
+   "cmd": "MVIEW",
+   "at": "ribbon",
+   "label": "+ Viewport",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "RECTANG",
+   "mode": "both",
+   "order": [
+    215,
+    242
+   ]
+  },
+  {
+   "cmd": "PAGESETUP",
+   "at": "ribbon",
+   "label": "Page Setup",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "UNITS",
+   "mode": "both",
+   "order": [
+    216,
+    243
+   ]
+  },
+  {
+   "cmd": "VPLAYER",
+   "at": "ribbon",
+   "label": "VP Layers",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "LAYER",
+   "mode": "both",
+   "order": [
+    217,
+    244
+   ]
+  },
+  {
+   "cmd": "PUBLISH",
+   "at": "ribbon",
+   "label": "Publish PDF",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    218,
+    245
+   ]
+  },
+  {
+   "cmd": "SHEETSET",
+   "at": "ribbon",
+   "label": "Sheet Set",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "PLOT",
+   "mode": "both",
+   "order": [
+    219,
+    246
+   ]
+  },
+  {
+   "cmd": "PLOTSTYLE",
+   "at": "ribbon",
+   "label": "Plot Styles",
+   "tab": "output",
+   "group": "Sheets & Publish",
+   "icon": "HATCH",
+   "mode": "both",
+   "order": [
+    220,
+    247
+   ]
+  },
+  {
+   "cmd": "ETRANSMIT",
+   "at": "ribbon",
+   "label": "Send as ZIP",
+   "tab": "output",
+   "group": "Package & Exchange",
+   "icon": "SAVE",
+   "large": true,
+   "mode": "both",
+   "order": [
+    221,
+    248
+   ]
+  },
+  {
+   "cmd": "TEMPLATE",
+   "at": "ribbon",
+   "label": "Template",
+   "tab": "output",
+   "group": "Package & Exchange",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    222,
+    249
+   ]
+  },
+  {
+   "cmd": "SAVEGIT",
+   "at": "ribbon",
+   "label": "Git .f2d",
+   "tab": "output",
+   "group": "Package & Exchange",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    223,
+    250
+   ]
+  },
+  {
+   "cmd": "DWGOUTMODERN",
+   "at": "ribbon",
+   "label": "DWG + DXF",
+   "tab": "output",
+   "group": "Package & Exchange",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    224,
+    251
+   ]
+  },
+  {
+   "cmd": "DWGOUT",
+   "at": "ribbon",
+   "label": "Export DWG",
+   "tab": "output",
+   "group": "CAD & Vector Export",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    225,
+    252
+   ]
+  },
+  {
+   "cmd": "DXFOUT",
+   "at": "ribbon",
+   "label": "Export DXF",
+   "tab": "output",
+   "group": "CAD & Vector Export",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    226,
+    253
+   ]
+  },
+  {
+   "cmd": "SVGOUT",
+   "at": "ribbon",
+   "label": "Export SVG",
+   "tab": "output",
+   "group": "CAD & Vector Export",
+   "icon": "SAVE",
+   "mode": "both",
+   "order": [
+    227,
+    254
+   ]
+  },
+  {
+   "cmd": "SPLITPARTS",
+   "at": "ribbon",
+   "label": "Split Parts",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "SPLITPARTS",
+   "mode": "preview",
+   "order": [
+    -1,
+    255
+   ]
+  },
+  {
+   "cmd": "NEST",
+   "at": "ribbon",
+   "label": "2D Nesting",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "NEST",
+   "mode": "preview",
+   "order": [
+    -1,
+    256
+   ]
+  },
+  {
+   "cmd": "LASERCLEAN",
+   "at": "ribbon",
+   "label": "Laser Clean",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "LASERCLEAN",
+   "mode": "preview",
+   "order": [
+    -1,
+    257
+   ]
+  },
+  {
+   "cmd": "NESTREMNANT",
+   "at": "ribbon",
+   "label": "Nest on Remnant",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "NEST",
+   "mode": "preview",
+   "order": [
+    -1,
+    258
+   ]
+  },
+  {
+   "cmd": "GEOMDOCTOR",
+   "at": "ribbon",
+   "label": "Geometry Doctor",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "GEOMDOCTOR",
+   "mode": "preview",
+   "order": [
+    -1,
+    259
+   ]
+  },
+  {
+   "cmd": "DOGBONE",
+   "at": "ribbon",
+   "label": "Dog-bones",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "DOGBONE",
+   "mode": "preview",
+   "order": [
+    -1,
+    260
+   ]
+  },
+  {
+   "cmd": "KERFCOMP",
+   "at": "ribbon",
+   "label": "Kerf Offset",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "KERFCOMP",
+   "mode": "preview",
+   "order": [
+    -1,
+    261
+   ]
+  },
+  {
+   "cmd": "FINGERBOX",
+   "at": "ribbon",
+   "label": "Box Maker",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "FINGERBOX",
+   "mode": "preview",
+   "order": [
+    -1,
+    262
+   ]
+  },
+  {
+   "cmd": "GCODEOUT",
+   "at": "ribbon",
+   "label": "CNC / CAM",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "GCODEOUT",
+   "mode": "preview",
+   "order": [
+    -1,
+    263
+   ]
+  },
+  {
+   "cmd": "CUTLIST",
+   "at": "ribbon",
+   "label": "Cut List",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "CUTLIST",
+   "mode": "preview",
+   "order": [
+    -1,
+    264
+   ]
+  },
+  {
+   "cmd": "ENGRAVETEXT",
+   "at": "ribbon",
+   "label": "Engrave Name",
+   "tab": "output",
+   "group": "CNC, Laser & Nesting",
+   "icon": "TEXT",
+   "mode": "preview",
+   "order": [
+    -1,
+    265
+   ]
+  },
+  {
+   "cmd": "PURGE",
+   "at": "ribbon",
+   "label": "Purge",
+   "tab": "output",
+   "group": "Cleanup & Setup",
+   "icon": "ERASE",
+   "mode": "both",
+   "order": [
+    230,
+    266
+   ]
+  },
+  {
+   "cmd": "OVERKILL",
+   "at": "ribbon",
+   "label": "Overkill",
+   "tab": "output",
+   "group": "Cleanup & Setup",
+   "icon": "TRIM",
+   "mode": "both",
+   "order": [
+    231,
+    267
+   ]
+  },
+  {
+   "cmd": "UNITS",
+   "at": "ribbon",
+   "label": "Units & Scale",
+   "tab": "output",
+   "group": "Cleanup & Setup",
+   "mode": "both",
+   "order": [
+    232,
+    268
+   ]
+  },
+  {
+   "cmd": "NEW",
+   "at": "file",
+   "label": "New Blank Drawing",
+   "group": "New & Open",
+   "mode": "both",
+   "order": [
+    233,
+    269
+   ]
+  },
+  {
+   "cmd": "OPEN",
+   "at": "file",
+   "label": "Open Files… (Multi-select)",
+   "group": "New & Open",
+   "mode": "both",
+   "order": [
+    234,
+    270
+   ]
+  },
+  {
+   "cmd": "VERSIONS",
+   "at": "file",
+   "label": "Restore previous version…",
+   "group": "New & Open",
+   "mode": "both",
+   "order": [
+    235,
+    271
+   ]
+  },
+  {
+   "cmd": "AUTOSAVERESTORE",
+   "at": "file",
+   "label": "Restore Autosave",
+   "group": "New & Open",
+   "mode": "both",
+   "order": [
+    236,
+    272
+   ]
+  },
+  {
+   "cmd": "SAVE",
+   "at": "file",
+   "label": "Save (.dwg)",
+   "group": "Save",
+   "mode": "both",
+   "order": [
+    237,
+    273
+   ]
+  },
+  {
+   "cmd": "SAVEAS",
+   "at": "file",
+   "label": "Save As…",
+   "group": "Save",
+   "mode": "both",
+   "order": [
+    238,
+    274
+   ]
+  },
+  {
+   "cmd": "SAVEALL",
+   "at": "file",
+   "label": "Save All",
+   "group": "Save",
+   "mode": "both",
+   "order": [
+    239,
+    275
+   ]
+  },
+  {
+   "cmd": "TEMPLATE",
+   "at": "file",
+   "label": "Save as Template (.dwt)",
+   "group": "Save",
+   "mode": "both",
+   "order": [
+    240,
+    276
+   ]
+  },
+  {
+   "cmd": "PLOT",
+   "at": "file",
+   "label": "Plot / Export PDF…",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    241,
+    277
+   ]
+  },
+  {
+   "cmd": "EXPORTALLPDF",
+   "at": "file",
+   "label": "Export All as PDF…",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    242,
+    278
+   ]
+  },
+  {
+   "cmd": "BATCHEXPORT",
+   "at": "file",
+   "label": "Batch Export All (DWG/DXF/SVG/F2D)…",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    243,
+    279
+   ]
+  },
+  {
+   "cmd": "SPLITPARTS",
+   "at": "file",
+   "label": "Split Parts to Individual Files…",
+   "group": "Export & Batch",
+   "mode": "preview",
+   "order": [
+    -1,
+    280
+   ]
+  },
+  {
+   "cmd": "DWGOUT",
+   "at": "file",
+   "label": "DWG",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    244,
+    281
+   ]
+  },
+  {
+   "cmd": "DXFOUT",
+   "at": "file",
+   "label": "DXF",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    245,
+    282
+   ]
+  },
+  {
+   "cmd": "SVGOUT",
+   "at": "file",
+   "label": "SVG",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    246,
+    283
+   ]
+  },
+  {
+   "cmd": "PNG",
+   "at": "file",
+   "label": "PNG",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    247,
+    284
+   ]
+  },
+  {
+   "cmd": "ETRANSMIT",
+   "at": "file",
+   "label": "eTransmit",
+   "group": "Export & Batch",
+   "mode": "both",
+   "order": [
+    248,
+    285
+   ]
+  },
+  {
+   "cmd": "RENAMEDWG",
+   "at": "file",
+   "label": "Rename Drawing…",
+   "group": "Drawing & Tabs",
+   "mode": "both",
+   "order": [
+    249,
+    286
+   ]
+  },
+  {
+   "cmd": "DUPLICATETAB",
+   "at": "file",
+   "label": "Duplicate Drawing Tab",
+   "group": "Drawing & Tabs",
+   "mode": "both",
+   "order": [
+    250,
+    287
+   ]
+  },
+  {
+   "cmd": "CLOSE",
+   "at": "file",
+   "label": "Close Tab",
+   "group": "Close",
+   "mode": "both",
+   "order": [
+    251,
+    288
+   ]
+  },
+  {
+   "cmd": "CLOSEOTHERS",
+   "at": "file",
+   "label": "Close Other Tabs",
+   "group": "Close",
+   "mode": "both",
+   "order": [
+    252,
+    289
+   ]
+  },
+  {
+   "cmd": "CLOSESAVED",
+   "at": "file",
+   "label": "Close Saved Tabs",
+   "group": "Close",
+   "mode": "both",
+   "order": [
+    253,
+    290
+   ]
+  },
+  {
+   "cmd": "CLOSEALL",
+   "at": "file",
+   "label": "Close All Tabs",
+   "group": "Close",
+   "mode": "both",
+   "order": [
+    254,
+    291
+   ]
+  },
+  {
+   "cmd": "GRID",
+   "at": "status",
+   "label": "GRID",
+   "mode": "both",
+   "order": [
+    255,
+    292
+   ]
+  },
+  {
+   "cmd": "SNAP",
+   "at": "status",
+   "label": "SNAP",
+   "mode": "both",
+   "order": [
+    256,
+    293
+   ]
+  },
+  {
+   "cmd": "ORTHO",
+   "at": "status",
+   "label": "ORTHO",
+   "mode": "both",
+   "order": [
+    257,
+    294
+   ]
+  },
+  {
+   "cmd": "POLAR",
+   "at": "status",
+   "label": "POLAR 45°",
+   "mode": "both",
+   "order": [
+    258,
+    295
+   ]
+  },
+  {
+   "cmd": "OSNAP",
+   "at": "status",
+   "label": "OSNAP",
+   "mode": "both",
+   "order": [
+    259,
+    296
+   ]
+  },
+  {
+   "cmd": "OTRACK",
+   "at": "status",
+   "label": "OTRACK",
+   "mode": "both",
+   "order": [
+    260,
+    297
+   ]
+  },
+  {
+   "cmd": "DYNMODE",
+   "at": "status",
+   "label": "DYN",
+   "mode": "both",
+   "order": [
+    261,
+    298
+   ]
+  },
+  {
+   "cmd": "CONSTRAINTINFER",
+   "at": "status",
+   "label": "CONSTR",
+   "mode": "both",
+   "order": [
+    262,
+    299
+   ]
+  },
+  {
+   "cmd": "LWT",
+   "at": "status",
+   "label": "LWT",
+   "mode": "both",
+   "order": [
+    263,
+    300
+   ]
+  },
+  {
+   "cmd": "ISOPLANE",
+   "at": "status",
+   "label": "ISO",
+   "mode": "both",
+   "order": [
+    264,
+    301
+   ]
+  },
+  {
+   "cmd": "CANNOSCALE",
+   "at": "status",
+   "label": "1:1",
+   "mode": "both",
+   "order": [
+    265,
+    302
+   ]
+  },
+  {
+   "cmd": "UCS",
+   "at": "status",
+   "label": "WCS",
+   "mode": "both",
+   "order": [
+    266,
+    303
+   ]
+  },
+  {
+   "cmd": "UNITS",
+   "at": "status",
+   "label": "MM",
+   "mode": "both",
+   "order": [
+    267,
+    304
+   ]
+  },
+  {
+   "cmd": "REPEAT",
+   "at": "context",
+   "label": "Repeat Last Command",
+   "mode": "both",
+   "order": [
+    268,
+    305
+   ]
+  },
+  {
+   "cmd": "ZE",
+   "at": "context",
+   "label": "Zoom Extents",
+   "mode": "both",
+   "order": [
+    269,
+    306
+   ]
+  },
+  {
+   "cmd": "MOVE",
+   "at": "context",
+   "label": "Move",
+   "mode": "both",
+   "order": [
+    270,
+    307
+   ]
+  },
+  {
+   "cmd": "COPY",
+   "at": "context",
+   "label": "Copy",
+   "mode": "both",
+   "order": [
+    271,
+    308
+   ]
+  },
+  {
+   "cmd": "ROTATE",
+   "at": "context",
+   "label": "Rotate",
+   "mode": "both",
+   "order": [
+    272,
+    309
+   ]
+  },
+  {
+   "cmd": "MIRROR",
+   "at": "context",
+   "label": "Mirror",
+   "mode": "both",
+   "order": [
+    273,
+    310
+   ]
+  },
+  {
+   "cmd": "COPYCLIP",
+   "at": "context",
+   "label": "Copy to Clipboard",
+   "mode": "both",
+   "order": [
+    274,
+    311
+   ]
+  },
+  {
+   "cmd": "PASTECLIP",
+   "at": "context",
+   "label": "Paste",
+   "mode": "both",
+   "order": [
+    275,
+    312
+   ]
+  },
+  {
+   "cmd": "ERASE",
+   "at": "context",
+   "label": "Erase Selected",
+   "mode": "both",
+   "order": [
+    276,
+    313
+   ]
+  },
+  {
+   "cmd": "TEXT",
+   "at": "ribbon",
+   "label": "Single Text",
+   "tab": "annotate",
+   "group": "Text & Leaders",
+   "icon": "TEXT",
+   "large": true,
+   "mode": "core",
+   "order": [
+    103,
+    -1
+   ]
+  },
+  {
+   "cmd": "MTEXT",
+   "at": "ribbon",
+   "label": "MText",
+   "tab": "annotate",
+   "group": "Text & Leaders",
+   "icon": "MTEXT",
+   "large": true,
+   "mode": "core",
+   "order": [
+    104,
+    -1
+   ]
+  },
+  {
+   "cmd": "LEADER",
+   "at": "ribbon",
+   "label": "Leader",
+   "tab": "annotate",
+   "group": "Text & Leaders",
+   "icon": "LEADER",
+   "mode": "core",
+   "order": [
+    105,
+    -1
+   ]
+  },
+  {
+   "cmd": "DIMALIGNED",
+   "at": "ribbon",
+   "label": "Aligned",
+   "tab": "annotate",
+   "group": "Dimensions & Centerlines",
+   "icon": "DIMALIGNED",
+   "large": true,
+   "mode": "core",
+   "order": [
+    108,
+    -1
+   ]
+  },
+  {
+   "cmd": "NEST",
+   "at": "ribbon",
+   "label": "2D Nesting",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "NEST",
+   "mode": "core",
+   "order": [
+    228,
+    -1
+   ]
+  },
+  {
+   "cmd": "ENGRAVETEXT",
+   "at": "ribbon",
+   "label": "Engrave Name",
+   "tab": "output",
+   "group": "Parts, Laser & Nesting",
+   "icon": "TEXT",
+   "mode": "core",
+   "order": [
+    229,
+    -1
+   ]
+  }
+ ]
+}

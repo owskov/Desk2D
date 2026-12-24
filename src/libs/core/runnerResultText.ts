@@ -57,6 +57,10 @@ const LINES: ReadonlySet<string> = new Set([
   'PLINE: Line mode is already on. Click the next point.',
   'PLINE: Arc mode is already on. Type L for lines or C to close.',
   'PLINE: Arc mode is already on. Type L for lines.',
+  'PLINE: Zero-length segment ignored — specify a distinct next point.',
+  'SPLINE: Fit point ignored — it is the same as the previous point.',
+  'XLINE: Pick a through point away from the first point.',
+  'RAY: Pick a through point away from the start point.',
   'M2P: Mid Between 2 Points — pick or type two points.',
   'FROM: Pick base point, then enter relative offset @dx,dy.',
   'ROTATE: Pick a different second point to define a direction.',
@@ -306,10 +310,24 @@ function hatchCreated(line: string, lang: AppLanguage): string | null {
   return trFmt(key, { pattern: m[1], count: m[2], details }, lang, 'log');
 }
 
+const OVERKILL_HIDDEN: readonly Template[] = [
+  [/^(\d+) hidden objects? (?:was|were) skipped\.$/,
+    (m) => one(m[1], '1 hidden object was skipped.', '{count} hidden objects were skipped.'), ['count']],
+];
+
+/** An OVERKILL summary, with the optional " N hidden objects were skipped." sentence translated on its own. */
+function overkillSummaryText(text: string, lang: AppLanguage): string | null {
+  const hidden = / (\d+ hidden objects? (?:was|were) skipped\.)$/.exec(text);
+  if (!hidden) return fill(text, OVERKILL_SUMMARY, lang);
+  const head = fill(text.slice(0, hidden.index), OVERKILL_SUMMARY, lang);
+  const tail = fill(hidden[1], OVERKILL_HIDDEN, lang);
+  return head === null || tail === null ? null : `${head} ${tail}`;
+}
+
 function overkillLine(line: string, lang: AppLanguage): string | null {
   const m = /^OVERKILL \((whole drawing|selection, (\d+) objects?)\): (.+)$/s.exec(line);
-  if (!m) return fill(line, OVERKILL_SUMMARY, lang);
-  const summary = fill(m[3], OVERKILL_SUMMARY, lang);
+  if (!m) return overkillSummaryText(line, lang);
+  const summary = overkillSummaryText(m[3], lang);
   if (summary === null) return null;
   const key = m[2] === undefined ? 'OVERKILL (whole drawing): {summary}'
     : one(m[2], 'OVERKILL (selection, 1 object): {summary}', 'OVERKILL (selection, {count} objects): {summary}');

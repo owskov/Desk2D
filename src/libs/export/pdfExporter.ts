@@ -40,5 +40,6 @@ export function exportDocumentToPdf(
     includeLayers,
     pdfA,
     title: options?.title ?? layout.title ?? doc.name,
+    lang: options?.lang,
   });
 }
