@@ -13,6 +13,7 @@ import appSource from '../App.tsx?raw';
 import dialogsSource from './Dialogs.tsx?raw';
 import nestingSource from './NestingDialog.tsx?raw';
 import scriptSource from './ScriptConsolePanel.tsx?raw';
+import ribbonSource from './Ribbon.tsx?raw';
 import progressSource from './ProgressSettings.tsx?raw';
 import engraveSource from '../engine/engraveCommands.ts?raw';
 import helpEn from '../locales/help/en.json';
@@ -60,6 +61,18 @@ describe('tekstfejl-samlekort-2', () => {
     expect(appSource).toContain("trUi('Right-click for actions · Double-click to rename', uiLang, 'tekstfejl')");
     expect(appSource).not.toContain('Højreklik for handlinger');
     expectTranslated('tekstfejl::Right-click for actions · Double-click to rename');
+  });
+
+  it('(3) the Insert and Annotate ribbon group titles are in every UI language, for every feature set', () => {
+    for (const title of [
+      'Blocks & Symbols', 'Fills & Regions', 'Fills & Boundaries',
+      'Xref, PDF/AI, Trace & Parts', 'Xref, PDF, Trace & Parts', 'PDF/AI, Image, Trace & Parts', 'PDF, Image, Trace & Parts',
+      'Text, Tables & GD&T', 'Text & Leaders', 'Styles & QA', 'Text Search',
+    ]) {
+      expect(ribbonSource).toContain(`'${title}'`);
+      expectTranslated(`ribbonGroup::${title}`);
+    }
+    expect(ribbonSource).not.toMatch(/da \? 'Blokke og symboler'|da \? 'Fyld og|'sporing og emner'|da \? 'Tekst, tabeller|da \? 'Stile og kontrol'/);
   });
 
   it('(4) App.tsx writes singular and plural, and the history shows them in every UI language', () => {
