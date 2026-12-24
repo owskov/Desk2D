@@ -445,18 +445,23 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
       )
       .map((e) => e.id);
   }, [composite.activeDocEntityIds, doc, excludeNonCutting, includeBaseDoc]);
-  const duplicateCount = useMemo(() => countNestDuplicates(doc, prepScopeIds), [doc, prepScopeIds]);
+  // The parts tell which lines close an outline: those are never a copy of the polyline edge they lie on.
+  const drawingParts = useMemo(
+    () => composite.parts.filter((p) => composite.partMetaById.get(p.id)?.sourceKind === 'drawing'),
+    [composite],
+  );
+  const duplicateCount = useMemo(() => countNestDuplicates(doc, prepScopeIds, { parts: drawingParts }), [doc, drawingParts, prepScopeIds]);
   const openOutlines = useMemo<NestOpenOutline[]>(
     () =>
       includeBaseDoc && autoChain
         ? diagnoseOpenOutlines(
             doc,
             composite.skipped.filter((sk) => composite.activeDocEntityIds.has(sk.entityId)),
-            composite.parts.filter((p) => composite.partMetaById.get(p.id)?.sourceKind === 'drawing'),
+            drawingParts,
             { chainTolerance: bridgeTol ?? defaultChainTol, scopeIds: prepScopeIds },
           )
         : [],
-    [autoChain, bridgeTol, composite, defaultChainTol, doc, includeBaseDoc, prepScopeIds],
+    [autoChain, bridgeTol, composite, defaultChainTol, doc, drawingParts, includeBaseDoc, prepScopeIds],
   );
   const prepFailedByKey = useMemo(() => {
     const m = new Map<string, 'duplicates' | 'bridge'>();
@@ -1931,7 +1936,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
     const tried = openOutlines.filter((o) => o.fix === 'remove-duplicates').flatMap((o) => o.entityIds);
     onRepairDoc(
       (d) => {
-        const res = removeNestDuplicates(d, ids);
+        const res = removeNestDuplicates(d, ids, { parts: d === doc ? drawingParts : undefined });
         return res.count.total > 0 ? { ...res.doc, modifiedAt: new Date().toISOString() } : d;
       },
       historyLine('NEST: Removed duplicates: {list} (Ctrl+Z undoes).', { list }),
@@ -2844,7 +2849,11 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
                                     )}
                                     {suspectByPart.has(part.id) && (
                                       <span className="nest-tag warn" data-testid="nest-part-suspect-tag">
-                                        {suspectByPart.get(part.id)!.kind === 'frame' ? __tr('frame?', 'nestPrep') : __tr('title block?', 'nestPrep')}
+                                        {suspectByPart.get(part.id)!.kind === 'frame'
+                                          ? __tr('frame?', 'nestPrep')
+                                          : suspectByPart.get(part.id)!.kind === 'marking'
+                                            ? __tr('bend or marking layer', 'nestPrep')
+                                            : __tr('title block?', 'nestPrep')}
                                       </span>
                                     )}
                                     {discsInOpenOutline.has(part.id) && (
