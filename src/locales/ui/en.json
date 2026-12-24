@@ -2462,7 +2462,7 @@
   "Nesting error: {message}": "Nesting error: {message}",
   "Wait for preview to finish updating before applying.": "Wait for preview to finish updating before applying.",
   "Could not apply: drawing changed while previewing or active TRACE protection blocked edits.": "Could not apply: drawing changed while previewing or active TRACE protection blocked edits.",
-  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.": "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.",
+  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps": "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% utilization ({ms} ms{engine})": "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% utilization ({ms} ms{engine})",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% overall yield ({ms} ms{engine})": "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% overall yield ({ms} ms{engine})",
   "0 parts placed — check sheet size vs part dimensions ({count} oversized).": "0 parts placed — check sheet size vs part dimensions ({count} oversized).",

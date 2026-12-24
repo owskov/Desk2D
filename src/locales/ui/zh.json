@@ -2456,7 +2456,7 @@
   "Nesting error: {message}": "排样错误：{message}",
   "Wait for preview to finish updating before applying.": "请等待预览更新完成后再应用。",
   "Could not apply: drawing changed while previewing or active TRACE protection blocked edits.": "无法应用：预览期间图纸已更改，或启用的 TRACE 保护阻止了编辑。",
-  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.": "已达到时间限制：最后的零件采用更快但不够紧凑的方法放置。所有零件均已放置，但布局中可能有空隙。",
+  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps": "已达到时间限制：最后的零件采用更快但不够紧凑的方法放置。所有零件均已放置，但布局中可能有空隙",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% utilization ({ms} ms{engine})": "仅为预览 — 点击“应用到图纸”，将 {count} 个零件放到 {sheets} 张板材上 · 利用率 {pct}%（{ms} ms{engine}）",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% overall yield ({ms} ms{engine})": "仅为预览 — 点击“应用到图纸”，将 {count} 个零件放到 {sheets} 张板材上 · 总利用率 {pct}%（{ms} ms{engine}）",
   "0 parts placed — check sheet size vs part dimensions ({count} oversized).": "已放置 0 个零件 — 请对比板材尺寸和零件尺寸（{count} 个过大）。",

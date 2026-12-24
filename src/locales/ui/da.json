@@ -2462,7 +2462,7 @@
   "Nesting error: {message}": "Nesting-fejl: {message}",
   "Wait for preview to finish updating before applying.": "Vent, til forhåndsvisningen er opdateret, før du overfører.",
   "Could not apply: drawing changed while previewing or active TRACE protection blocked edits.": "Kunne ikke overføre: tegningen blev ændret under forhåndsvisningen, eller aktiv TRACE-beskyttelse blokerede ændringer.",
-  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.": "Tidsgrænsen blev nået: de sidste emner blev placeret med en hurtigere, mindre tæt metode. Alle emner er placeret, men der kan være huller i layoutet.",
+  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps": "Tidsgrænsen blev nået: de sidste emner blev placeret med en hurtigere, mindre tæt metode. Alle emner er placeret, men der kan være huller i layoutet",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% utilization ({ms} ms{engine})": "Kun forhåndsvisning — klik på Overfør til tegning for at placere {count} emne(r) på {sheets} plade(r) · {pct}% udnyttelse ({ms} ms{engine})",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% overall yield ({ms} ms{engine})": "Kun forhåndsvisning — klik på Overfør til tegning for at placere {count} emne(r) på {sheets} plade(r) · {pct}% samlet udnyttelse ({ms} ms{engine})",
   "0 parts placed — check sheet size vs part dimensions ({count} oversized).": "0 emner placeret — sammenlign pladens størrelse med emnernes mål ({count} for store).",

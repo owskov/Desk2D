@@ -2456,7 +2456,7 @@
   "Nesting error: {message}": "Yerleşim hatası: {message}",
   "Wait for preview to finish updating before applying.": "Uygulamadan önce önizlemenin güncellenmesini bekleyin.",
   "Could not apply: drawing changed while previewing or active TRACE protection blocked edits.": "Uygulanamadı: önizleme sırasında çizim değişti ya da etkin TRACE koruması düzenlemeleri engelledi.",
-  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.": "Süre sınırına ulaşıldı: son parçalar daha hızlı, daha az sıkı bir yöntemle yerleştirildi. Tüm parçalar yerleştirildi ancak yerleşimde boşluklar olabilir.",
+  "Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps": "Süre sınırına ulaşıldı: son parçalar daha hızlı, daha az sıkı bir yöntemle yerleştirildi. Tüm parçalar yerleştirildi ancak yerleşimde boşluklar olabilir",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% utilization ({ms} ms{engine})": "Yalnızca önizleme — {count} parçayı {sheets} levhaya yerleştirmek için Çizime uygula'ya tıklayın · %{pct} kullanım ({ms} ms{engine})",
   "Preview only — click Apply to Drawing to place {count} part(s) across {sheets} sheet(s) · {pct}% overall yield ({ms} ms{engine})": "Yalnızca önizleme — {count} parçayı {sheets} levhaya yerleştirmek için Çizime uygula'ya tıklayın · toplam %{pct} verim ({ms} ms{engine})",
   "0 parts placed — check sheet size vs part dimensions ({count} oversized).": "0 parça yerleştirildi — levha boyutunu parça ölçüleriyle karşılaştırın ({count} fazla büyük).",

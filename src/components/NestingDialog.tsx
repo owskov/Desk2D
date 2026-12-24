@@ -1145,7 +1145,7 @@ export const NestingDialog: React.FC<NestingDialogProps> = ({
         const fillNote = '';
         const budgetNote =
           relabeledResult.timedOut && !relabeledResult.fillCapped
-            ? ` · ${__tr('Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps.')}`
+            ? ` · ${__tr('Time limit reached: the last parts were placed with a quicker, less tight method. All parts are placed, but the layout may leave gaps')}`
             : '';
 
         if (snapRemnant) {
