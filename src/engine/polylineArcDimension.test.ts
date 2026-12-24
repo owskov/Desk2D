@@ -17,6 +17,7 @@ import { writeDxf } from '@dxf/writer';
 import { parseDwg } from '@dwg/reader';
 import { writeDwgR2000 } from '@dwg/r2000Writer';
 import { deserializeProject, serializeProject } from '@export/projectIO';
+import { dxfExportNotes } from '@export/saveNotice';
 import { handleCommandInput, handleCommandPoint, startCommand, type ActiveCommandState, type CommandActionResult } from './commandRunner';
 
 /**
@@ -165,6 +166,8 @@ describe('DIMRADIUS, DIMDIAMETER and DIMARC on polyline arcs: answer key', () =>
     // Shown in the UI language.
     expect(commandHistoryLine(r0(doc).logs[0], 'da')).toBe('DIMRADIUS: Det stykke af polylinjen er lige. Klik på en cirkel, en bue eller et buet stykke.');
     expect(commandHistoryLine(a.logs[0], 'da')).toBe('DIMARC: Det stykke af polylinjen er lige. Klik på en bue eller et buet stykke.');
+    // User Test round 1, bug 3: the result line of the two radial commands in Danish, as DIMARC's.
+    for (const cmd of ['DIMRADIUS', 'DIMDIAMETER', 'DIMARC']) expect(commandHistoryLine(`${cmd} created.`, 'da')).toBe(`${cmd} oprettet.`);
     // Empty space keeps the old message.
     expect(run(doc, 'DIMRADIUS', [{ x: 50, y: 30 }]).logs).toEqual(['DIMRADIUS: Click a Circle or Arc.']);
   });
@@ -235,20 +238,38 @@ describe('a dimension on a polyline arc follows the polyline', () => {
     expect(computeDimensionGeometry(arcDim, reversed).textPoint.y).toBeLessThan(0);
   });
 
-  it('stays where it was, with its own value, when the arc goes away', () => {
+  it('stays where it was when the arc goes away, showing R? / Ø? / ⌒? instead of a value that is gone', () => {
     const { doc, rect } = withDims();
-    const before = dims(doc).map((d) => ({ p1: d.p1, p2: d.p2, label: computeDimensionGeometry(d, doc).label }));
-    // FILLET Polyline radius 0: the corners become sharp (fewer vertices).
+    const place = (d: CadDocument) => dims(d).map((x) => ({ p1: x.p1, p2: x.p2, textPos: x.textPos }));
+    const labels = (d: CadDocument) => dims(d).map((x) => computeDimensionGeometry(x, d).label);
+    expect(labels(doc)).toEqual(['R8.00', 'Ø16.00', '⌒12.57']);
+    // FILLET Polyline radius 0: the corners become sharp (fewer vertices). User Test round 1, bug 1.
     const sharp = edit(doc, rect.id, (p) => sharpenPolylineEntity(p).polyline);
-    expect(dims(sharp).map((d) => ({ p1: d.p1, p2: d.p2, label: computeDimensionGeometry(d, sharp).label }))).toEqual(before);
-    expect(dims(sharp).every((d) => !d.assocRef1 && !d.assocRef2)).toBe(true);
-    // The segment made straight in place (same vertex count): the dimension stays as well, and never shows a straight
-    // segment's "radius".
+    expect(place(sharp)).toEqual(place(doc));
+    expect(labels(sharp)).toEqual(['R?', 'Ø?', '⌒?']);
+    expect(dims(sharp).every((d) => !d.assocRef1 && !d.assocRef2 && !d.assocRef3)).toBe(true);
+    // A later edit does not bring a value back.
+    const later = edit(sharp, rect.id, (p) => ({ ...p, vertices: p.vertices.map((v) => ({ ...v, x: v.x + 5 })) }));
+    expect(labels(later)).toEqual(['R?', 'Ø?', '⌒?']);
+    expect(place(later)).toEqual(place(doc));
+    // The segment made straight in place (same vertex count): the same, never a straight segment's "radius".
     const straight = edit(doc, rect.id, (p) => ({ ...p, vertices: p.vertices.map((v) => ({ ...v, bulge: 0 })) }));
-    expect(dims(straight).map((d) => ({ p1: d.p1, p2: d.p2, label: computeDimensionGeometry(d, straight).label }))).toEqual(before);
-    const movedLater = edit(straight, rect.id, (p) => ({ ...p, vertices: p.vertices.map((v) => ({ ...v, x: v.x + 5 })) }));
-    expect(values(movedLater)).toEqual(values(doc));
-    // Erased: the dimension stays.
+    expect(place(straight)).toEqual(place(doc));
+    expect(labels(straight)).toEqual(['R?', 'Ø?', '⌒?']);
+    // A text of the user's own with the measured value gets the "?" in its place; one without it is kept.
+    const own = commit(doc, { ...doc, entities: doc.entities.map((e) => (e.type !== 'dimension' ? e
+      : { ...e, textOverride: e.dimType === 'radius' ? '<> TYP' : e.dimType === 'diameter' ? 'BORE' : undefined })) });
+    const ownSharp = edit(own, rect.id, (p) => sharpenPolylineEntity(p).polyline);
+    expect(labels(ownSharp)).toEqual(['R? TYP', 'BORE', '⌒?']);
+    // Other corners with arcs are not touched by straightening a different corner.
+    const oneCorner = edit(doc, rect.id, (p) => {
+      const at = dims(doc)[0].assocRef1!.vertexIndex!;
+      const other = p.vertices.findIndex((v, k) => k !== at && Math.abs(v.bulge ?? 0) > 0.1);
+      expect(other).toBeGreaterThanOrEqual(0);
+      return { ...p, vertices: p.vertices.map((v, k) => (k === other ? { ...v, bulge: 0 } : v)) };
+    });
+    expect(labels(oneCorner)).toEqual(['R8.00', 'Ø16.00', '⌒12.57']);
+    // Erased: the dimension stays with its value, as dimensions of erased circles do.
     const erased = commit(doc, { ...doc, entities: doc.entities.filter((e) => e.id !== rect.id) });
     expect(values(erased)).toEqual(values(doc));
   });
@@ -312,6 +333,13 @@ describe('a dimension on a polyline arc survives .f2d, DXF and DWG', () => {
   const texts = (doc: CadDocument) => [...doc.entities, ...Object.values(doc.blocks).flatMap((b) => b.entities)]
     .flatMap((e) => (e.type === 'text' || e.type === 'mtext' ? [e.text] : []));
   const ROUND_TRIP = ['diameter Ø16.00', 'radius R8.00'];
+
+  it('the DXF save line names the arc length note in the UI language (User Test round 1, bug 3)', async () => {
+    await loadAppLanguage('da');
+    expect(dxfExportNotes(['arc-length/jogged dimensions exported as primitives', 'something new'], 'da'))
+      .toBe('buelængde- og knækmål gemt som enkeltelementer; something new');
+    expect(dxfExportNotes(['arc-length/jogged dimensions exported as primitives'], 'en')).toBe('arc-length/jogged dimensions exported as primitives');
+  });
 
   it('DXF: saved and reopened twice, same dimensions and values', () => {
     const doc = drawing();

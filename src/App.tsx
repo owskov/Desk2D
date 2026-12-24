@@ -464,7 +464,7 @@ import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
-import { batchNotice, browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
+import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -4893,7 +4893,7 @@ export const App: React.FC = () => {
       appendLogs([
         `Exported ASCII DXF "${targetDoc.name}.dxf" (${targetDoc.entities.length} ${targetDoc.entities.length === 1 ? 'entity' : 'entities'}, ${targetDoc.layers.length} ${targetDoc.layers.length === 1 ? 'layer' : 'layers'}).`,
         ...(simplifications.length > 0
-          ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: simplifications.join('; ') }, uiLang)]
+          ? [trFmt("DXF export notice (AC1015 compatibility): {v0}. Save as .f2d to keep full Desk2D metadata.", { v0: dxfExportNotes(simplifications, uiLang) }, uiLang)]
           : []),
       ]);
       return true;

@@ -115,7 +115,7 @@ const TEMPLATES: readonly Template[] = [
   [re(`POLYGON created \\((\\d+) sides, R=${NUM}\\)\\.`), 'POLYGON created ({count} sides, R={radius}).', ['count', 'radius']],
   [re(`POLYGON \\(Edge\\) created \\((\\d+) sides, edge=${NUM}\\)\\.`), 'POLYGON (Edge) created ({count} sides, edge={length}).', ['count', 'length']],
   [/^PLINE (created|closed) \((\d+) vertices\)\.$/, (m) => `PLINE ${m[1]} ({count} vertices).`, ['', 'count']],
-  [/^(DIMANGULAR|DIMARC|DIMORDINATE) created\.$/, '{cmd} created.', ['cmd']],
+  [/^(DIMANGULAR|DIMARC|DIMORDINATE|DIMRADIUS|DIMDIAMETER) created\.$/, '{cmd} created.', ['cmd']],
   [/^Selected (\d+) objects\.$/, (m) => one(m[1], 'Selected 1 object.', 'Selected {count} objects.'), ['count']],
   [/^LEADER created: (".*")\.$/s, 'LEADER created: {text}.', ['text']],
   [/^TEXT created: (".*") (\[.*\])\.$/s, 'TEXT created: {text} {style}.', ['text', 'style']],

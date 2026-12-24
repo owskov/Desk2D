@@ -445,6 +445,11 @@ export function batchNotice(notice: string, lang: AppLanguage): string {
   return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
 }
 
+/** The DXF export simplifications of one save, joined with "; ", each known one in the UI language. */
+export function dxfExportNotes(notes: readonly string[], lang: AppLanguage): string {
+  return notes.map((note) => (lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ');
+}
+
 /** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */
 export function saveAllError(err: unknown, lang: AppLanguage): string {
   const exists = /^(.+) already exists\. Choose an empty folder\.$/s.exec((err as Error)?.message ?? '');
