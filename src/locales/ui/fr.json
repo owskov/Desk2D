@@ -7530,6 +7530,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label} : Ligne de repère activée — cliquez d'abord sur l'élément, puis là où placer le {noun}.",
   "cmd.history::{label}: Leader off.": "{label} : Ligne de repère désactivée.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label} : Cliquez dans le dessin ou tapez x,y. Esc annule.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd} : \"{input}\" n'est pas un point. Saisissez x,y (par ex. 100,50) ou @dx,dy depuis la dernière copie. R pivote de 90°, F retourne, Enter termine.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM : Les objets choisis ont moins de 2 positions distinctes dans cette direction — essayez [Horizontal/Vertical] ou choisissez plus d'objets.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM : 1 cote horizontale en chaîne créée sur le calque « {layer} ». Faites glisser les poignées pour l'ajuster.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM : {count} cotes horizontales en chaîne créées sur le calque « {layer} ». Faites glisser les poignées pour les ajuster.",

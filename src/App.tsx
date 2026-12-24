@@ -482,6 +482,7 @@ import { CommaChoiceDialog } from './components/CommaChoiceDialog';
 import { useWorkspaceLayout, WORKSPACE_WIDE_MIN_PX } from './hooks/useWorkspaceLayout';
 import { batchNotice, browserDownloadNote, copyWarning, dwgLossQuestion, foreignDwgNote, interruptedSave, isExactPaletteNote, isPalette, othersNearestNote, saveAllError, saveDetail } from './libs/export/saveNotice';
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
+import { installMouseFocusMarker, isMouseFocusedPanelButton } from './libs/ui/mouseFocus';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, type OpenReplacements } from '@core/openReplacements';
 import { ScriptConsolePanel, SCRIPT_EXAMPLES, diffDrawing, type ScriptBuffer, type ScriptLang } from './components/ScriptConsolePanel';
@@ -1265,6 +1266,8 @@ export const App: React.FC = () => {
       window.removeEventListener('pointerdown', started, true);
     };
   }, [startupReady]);
+  // Mark panel buttons focused by a mouse click, so their keys go to the command line (see the key handler).
+  useEffect(() => installMouseFocusMarker(document), []);
   // A file whose import threw has no tab; keep it so the feedback dialog can still offer it (opt-in).
   const [failedOpenFile, setFailedOpenFile] = useState<CapturedSourceFile | null>(null);
   const [drawingFailures, setDrawingFailures] = useState<ReturnType<typeof drawingFailure>[]>([]);
@@ -9940,10 +9943,14 @@ export const App: React.FC = () => {
           // already makes the button :focus-visible.
           (!target.matches?.(':focus-visible') || target.hasAttribute('data-d2d-pointer-focus')),
       );
+      // A panel button (Layers ☀/❄/🔒, a symbol tile, Properties, Academy …) focused by a mouse click: like the Ribbon,
+      // its keys belong to the command line, so LINE + Enter starts LINE and typed x,y answers the running command.
+      // A keyboard user who tabbed to the button keeps Enter and Space on it (lagpanel-fokus-01).
+      const onPointerFocusedCommandBtn = onPointerFocusedHeaderBtn || isMouseFocusedPanelButton(target);
       const onInteractiveControl =
         Boolean(
           target &&
-            !onPointerFocusedHeaderBtn &&
+            !onPointerFocusedCommandBtn &&
             (target.tagName === 'BUTTON' ||
               target.tagName === 'A' ||
               target.getAttribute('role') === 'button' ||
@@ -10080,28 +10087,31 @@ export const App: React.FC = () => {
           return;
         }
         if ((e.key === ' ' || e.key === 'Enter') && !onInteractiveControl && !inCli) {
-          if (onPointerFocusedHeaderBtn && target instanceof HTMLElement) target.blur();
+          if (onPointerFocusedCommandBtn && target instanceof HTMLElement) target.blur();
           e.preventDefault();
           if (cliInputRef.current?.value) cliActions.current?.submit();
           else handleCliSubmit('');
           return;
         }
-        // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET):
-        // the user was typing — undo the instant rotate/flip and hand both letters to the command line.
+        // R/F followed quickly by a letter that continues a command name (RO -> ROTATE, FI -> FILLET), or by a digit or
+        // a point sign (R90, R-90, r15,0): the user was typing — undo the instant rotate/flip and hand both to the command line.
         const lastInstant = placeInstantKeyRef.current;
         // A lone Shift/Ctrl/Alt press (e.g. before Shift+R) does not end the R/F typing window
         if (e.key !== 'Shift' && e.key !== 'Control' && e.key !== 'Alt' && e.key !== 'Meta') placeInstantKeyRef.current = null;
         const stampingParts = activeCommand?.name === PLACE_ENTITIES_CMD && Boolean(activeCommand.placeStamp);
+        // R and F act at once until a coordinate has been started: also in an empty command line (lagpanel-fokus-01).
+        const placeKeysFree = cliEmpty || (!inCli && !isTextInput);
+        const typedLetter = /^[a-z]$/i.test(e.key);
+        const typedPointChar = /^[0-9@#.,\-]$/.test(e.key);
         const placeStep = stampingParts ? (activeCommand?.placeStamp?.placed ?? 0) : (activeCommand?.step ?? 0);
         if (
           lastInstant &&
           (activeCommand?.name === 'PLACEBLOCK' || stampingParts) &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          /^[a-z]$/i.test(e.key) &&
+          (typedLetter || typedPointChar) &&
           // R R / R F / F R are repeated rotate/flip presses, never typing
           k !== 'r' &&
           k !== 'f' &&
@@ -10110,7 +10120,7 @@ export const App: React.FC = () => {
           placeStep === lastInstant.step
         ) {
           const typed = lastInstant.letter + e.key.toUpperCase();
-          const continuesCommand = COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
+          const continuesCommand = typedPointChar || COMMAND_CATALOG.some((c) => c.name.startsWith(typed) || c.aliases.some((a) => a.toUpperCase().startsWith(typed)));
           if (continuesCommand) {
             e.preventDefault();
             handleCliSubmit(lastInstant.undo);
@@ -10132,8 +10142,7 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           k === 'r'
         ) {
           e.preventDefault();
@@ -10149,8 +10158,7 @@ export const App: React.FC = () => {
           !e.ctrlKey &&
           !e.metaKey &&
           !e.altKey &&
-          !inCli &&
-          !isTextInput &&
+          placeKeysFree &&
           (k === 'r' || k === 'f')
         ) {
           e.preventDefault();

@@ -7530,6 +7530,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Linha de chamada ativada — clique primeiro no recurso e depois no local de inserção ({noun}).",
   "cmd.history::{label}: Leader off.": "{label}: Linha de chamada desativada.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Clique na tela ou digite x,y. Esc cancela.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" não é um ponto. Digite x,y (ex.: 100,50) ou @dx,dy a partir da última cópia. R rotaciona 90°, F espelha, Enter conclui.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: Os objetos selecionados têm menos de 2 posições distintas nesta direção — tente [Horizontal/Vertical] ou selecione mais objetos.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: 1 cota horizontal em cadeia criada na camada \"{layer}\". Arraste as alças para ajustar.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: {count} cotas horizontais em cadeia criadas na camada \"{layer}\". Arraste as alças para ajustar.",

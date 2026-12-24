@@ -7519,6 +7519,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Kılavuz açık — önce özelliğe, ardından yerleşim noktasına tıklayın ({noun}).",
   "cmd.history::{label}: Leader off.": "{label}: Kılavuz kapalı.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Çizim alanına tıklayın veya x,y yazın. Esc iptal eder.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" bir nokta değil. x,y (örn. 100,50) veya son kopyadan @dx,dy yazın. R 90° döndürür, F çevirir, Enter bitirir.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: Seçilen nesnelerin bu yönde 2'den az farklı konumu var — [Horizontal/Vertical] deneyin veya daha fazla nesne seçin.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: \"{layer}\" katmanında 1 yatay zincir ölçü oluşturuldu. Ayarlamak için tutamaçları sürükleyin.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: \"{layer}\" katmanında {count} yatay zincir ölçü oluşturuldu. Ayarlamak için tutamaçları sürükleyin.",

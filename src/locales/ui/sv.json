@@ -7530,6 +7530,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Hänvisningslinje på — klicka först på elementet, sedan där det ska ligga: {noun}.",
   "cmd.history::{label}: Leader off.": "{label}: Hänvisningslinje av.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Klicka på ritytan eller skriv x,y. Esc avbryter.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" är ingen punkt. Skriv x,y (t.ex. 100,50) eller @dx,dy från den senaste kopian. R vrider 90°, F speglar, Enter avslutar.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: De valda objekten har färre än 2 olika positioner i den här riktningen — prova [Horizontal/Vertical] eller välj fler objekt.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Skapade 1 kedjat horisontellt mått på lagret \"{layer}\". Dra i greppen för att justera.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Skapade {count} kedjade horisontella mått på lagret \"{layer}\". Dra i greppen för att justera.",

@@ -7530,6 +7530,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Leader on — click the feature first, then where the {noun} goes.",
   "cmd.history::{label}: Leader off.": "{label}: Leader off.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Click on the canvas or type x,y. Esc cancels.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.",

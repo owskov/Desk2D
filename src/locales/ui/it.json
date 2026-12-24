@@ -7530,6 +7530,7 @@
   "cmd.history::{label}: Leader on — click the feature first, then where the {noun} goes.": "{label}: Direttrice attiva — fai clic prima sull'elemento, poi dove vuoi mettere {noun}.",
   "cmd.history::{label}: Leader off.": "{label}: Direttrice disattivata.",
   "cmd.history::{label}: Click on the canvas or type x,y. Esc cancels.": "{label}: Fai clic nell'area di disegno o digita x,y. Esc annulla.",
+  "cmd.history::{cmd}: \"{input}\" is not a point. Type x,y (e.g. 100,50), or @dx,dy from the last copy. R rotates 90°, F flips, Enter ends.": "{cmd}: \"{input}\" non è un punto. Digita x,y (es. 100,50) oppure @dx,dy dall'ultima copia. R ruota di 90°, F capovolge, Enter termina.",
   "cmd.history::QDIM: The picked objects have fewer than 2 distinct positions in this direction — try [Horizontal/Vertical] or pick more objects.": "QDIM: Gli oggetti scelti hanno meno di 2 posizioni distinte in questa direzione — prova [Horizontal/Vertical] o scegli altri oggetti.",
   "cmd.history::QDIM: Created 1 chained horizontal dimension on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Creata 1 quota orizzontale concatenata sul layer \"{layer}\". Trascina i grip per regolarla.",
   "cmd.history::QDIM: Created {count} chained horizontal dimensions on layer \"{layer}\". Drag the grips to adjust.": "QDIM: Create {count} quote orizzontali concatenate sul layer \"{layer}\". Trascina i grip per regolarle.",
