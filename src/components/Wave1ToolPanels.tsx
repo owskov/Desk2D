@@ -2147,6 +2147,8 @@ const SpellPanel: React.FC<{
 export interface ToolDockHostProps {
   panel: { id: ToolPanelId; tab?: string };
   doc: CadDocument;
+  /** The drawing (tab) `doc` belongs to. Forms copied from the drawing start over when it changes. */
+  drawingKey?: string;
   selectedIds: Set<string>;
   defaultCenter: Point2D;
   uiLang: AppLanguage;
@@ -2187,6 +2189,7 @@ export interface ToolDockHostProps {
 export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   panel,
   doc,
+  drawingKey,
   selectedIds,
   defaultCenter,
   uiLang,
@@ -2225,8 +2228,11 @@ export const ToolDockHost: React.FC<ToolDockHostProps> = ({
   };
 
   if (panel.id === 'styles') {
+    // The text and dimension style forms copy the drawing's styles. After a tab switch they show the new drawing's
+    // styles, so "Save & Set Current" never writes one drawing's style into another (gns-gem-gendan-01).
     return (
       <StylesPanel
+        key={drawingKey}
         initialTab={panel.tab}
         doc={doc}
         selectedIds={selectedIds}
