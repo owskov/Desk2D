@@ -160,10 +160,15 @@ export default {
           assert(asked === `https://desk2d.com/v/${slug}`, `${cmd}: the poster opened ${asked}, expected https://desk2d.com/v/${slug}`);
           const id = checkLanding(slug, landed, { cmd, duration: bySlug.get(slug).duration });
           checked.push(`${cmd}→${id}`);
-          // One Esc cancels the command and keeps the column open. A second Esc would close the column, and
-          // closing it turns Academy Mode off (✕, Esc and View → Academy share one state), so the next film would never show.
-          await page.keyboard.press('Escape');
+          // The poster click left focus in the Academy column, where Esc closes the column, and closing it turns
+          // Academy Mode off (✕, Esc and View → Academy share one state). Back in the command line, one Esc cancels
+          // the command and the column stays; a second Esc would close it, so the next film would never show.
+          // Esc only while a command still runs: OSNAP is a status-bar switch, and a command can already be done.
+          await page.getByTestId('cli-input').focus();
+          const promptBefore = await page.evaluate(() => document.querySelector('.cli-prompt')?.textContent ?? '');
+          if (!/^Command \(/.test(promptBefore)) await page.keyboard.press('Escape');
           await waitRaf(page);
+          assert(await panel.isVisible(), `Esc after ${cmd} closed the Academy column (and with it Academy Mode); the command line said »${promptBefore}« before Esc`);
           // Close any dialog the command opened (QSELECT, export) before the next one.
           const close = page.locator('.modal-header button[aria-label]').first();
           if (await close.isVisible().catch(() => false)) await close.click();

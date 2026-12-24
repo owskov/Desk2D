@@ -30,15 +30,21 @@ export default {
       await lit.first().waitFor({ state: 'visible', timeout: 3000 });
       return lit.first();
     };
+    /** The text a sighted user sees: without the hidden commas that make a screen reader say »Home, Modify, Fillet«. */
+    const seen = (loc) => loc.evaluate((el) => {
+      const c = el.cloneNode(true);
+      c.querySelectorAll('.help-sr-only').forEach((n) => n.remove());
+      return c.textContent;
+    });
     try {
       await ctx.recordStep('F1 Help', 'Ribbon > Help (no search)', 'Find the Fillet button by browsing', async () => {
         await openHelp();
         assert(await help.locator('.help-tabs [role="tab"][aria-selected="true"]').innerText().then((t) => /^Buttons & functions/.test(t)), 'F1 must open on »Buttons & functions«');
         const row = help.locator('.help-fn-row[data-cmd="FILLET"]').first();
         await row.scrollIntoViewIfNeeded();
-        assert(/Home › Modify › Fillet/.test(await row.innerText()), 'The Fillet row must say Home › Modify › Fillet');
+        assert(/Home › Modify › Fillet/.test(await seen(row)), 'The Fillet row must say Home › Modify › Fillet');
         await row.click();
-        assert(/Where:\s*Home › Modify › Fillet/.test(await card.innerText()), 'The card must show where Fillet sits');
+        assert(/Where:\s*Home › Modify › Fillet/.test(await seen(card)), 'The card must show where Fillet sits');
         // The small Ribbon map: group names never run into each other, and the marked group's name is whole (User Test R1).
         const map = await card.getByTestId('help-map').evaluate((m) => {
           const groups = [...m.querySelectorAll('.help-map-group')].map((g) => {
@@ -90,7 +96,7 @@ export default {
         await openHelp();
         await search('save as dwg');
         assert(await card.getAttribute('data-cmd') === 'SAVEAS', 'Best answer for »save as dwg« should be Save As');
-        assert(/File ▾ › Save › Save As/.test(await card.innerText()), 'Save As must be shown in the File menu');
+        assert(/File ▾ › Save › Save As/.test(await seen(card)), 'Save As must be shown in the File menu');
         const lit = await show();
         assert(await lit.evaluate((el) => Boolean(el.closest('[data-testid="file-menu-dropdown"]'))), 'The File menu must open with Save As lit');
         assert((await state()).activeCommand == null && (await state()).openModal == null, 'No Save dialog may open');
@@ -124,7 +130,7 @@ export default {
 
       await ctx.recordStep('F1 Help', 'Preview off, search a Preview tool', 'Says how to get it, no dead button', async () => {
         await openHelp();
-        await search('laser clean');
+        await search('cleanup'); // only DXF Laser Cleanup, a Preview tool (»laser« alone also finds Export DXF)
         const text = await card.innerText();
         assert(/turn on Preview features in Settings to get its button/.test(text), `Preview tool with Preview off must say how to get it: ${text.slice(0, 200)}`);
         assert(!/it is shown because Preview features are on/.test(text), 'Must not claim Preview is on');
@@ -134,7 +140,7 @@ export default {
         assert(!/\(0\)/.test(tab), `The functions tab must count the Preview answer: ${tab}`);
         assert(/^Only with Preview features: /.test(await page.getByTestId('help-live').innerText()), 'The live answer must name the Preview tool');
         await page.keyboard.press('Escape');
-        return 'laser clean → Preview note, no dead button, counted and announced';
+        return 'cleanup → Preview note, no dead button, counted and announced';
       });
 
       await ctx.recordStep('F1 Help', 'Ribbon > Help > Only as a command', 'A function without a button', async () => {
@@ -175,7 +181,7 @@ export default {
         await openHelp();
         await search('runde hjørner');
         assert(await card.getAttribute('data-cmd') === 'FILLET', 'Best answer for »runde hjørner« should be Afrunding');
-        assert(/Hvor:\s*Start › Redigér › Afrunding/.test(await card.innerText()), 'Danish place should be Start › Redigér › Afrunding');
+        assert(/Hvor:\s*Start › Redigér › Afrunding/.test(await seen(card)), 'Danish place should be Start › Redigér › Afrunding');
         await help.locator('.help-search').press('Enter');
         await help.locator('.help-fn-row:focus').waitFor({ timeout: 2000 });
         await page.keyboard.press('Enter');

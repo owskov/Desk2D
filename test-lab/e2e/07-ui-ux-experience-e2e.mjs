@@ -2616,13 +2616,20 @@ export async function runUiUxExperienceSuite({ recordHistory = false, releaseCan
               const r = card.getBoundingClientRect();
               const tab = document.querySelector('.help-tabs [role="tab"][aria-selected="true"]');
               const row = document.querySelector('.help-fn-row');
+              // What a sighted user sees: without the hidden commas meant for screen readers.
+              const seen = (el) => {
+                if (!el) return '';
+                const c = el.cloneNode(true);
+                c.querySelectorAll('.help-sr-only').forEach((n) => n.remove());
+                return c.textContent;
+              };
               return {
                 tab: tab?.textContent ?? '',
                 section: document.querySelector('.help-fn-section-title')?.textContent ?? '',
-                rowPath: row?.querySelector('.help-fn-path')?.textContent ?? '',
+                rowPath: seen(row?.querySelector('.help-fn-path')),
                 rowFace: Boolean(row?.querySelector('.help-face')),
                 rowName: row?.getAttribute('aria-label') ?? '',
-                cardWhere: document.querySelector('[data-testid="help-card"] .help-card-where')?.textContent ?? '',
+                cardWhere: seen(document.querySelector('[data-testid="help-card"] .help-card-where')),
                 map: Boolean(document.querySelector('[data-testid="help-card"] [data-testid="help-map"] .help-map-btn.on')),
                 fits: r.top >= -1 && r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1,
                 hOverflow: document.documentElement.scrollWidth > innerWidth,
