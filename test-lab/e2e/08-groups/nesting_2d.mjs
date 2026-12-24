@@ -1,0 +1,232 @@
+// Suite 08 · 8.G[nesting_2d] — Core 2D Nesting: a cutting file must never hold every part twice (AGENTS.md §7).
+// NEST places the packed copies next to the originals. Mouse-first workflows on a synthetic drawing (a 100×60 and a
+// 50×40 plate and a Ø30 disc, 2 copies each):
+//   one click after Apply exports the sheets only; Export DXF on the ribbon asks once (Sheets only / Whole drawing,
+//   Esc cancels without a file); the answer is kept for the run, also after Undo/Redo; Save .f2d never asks; the
+//   reopened .f2d asks again; the command line (DXFOUT) never asks and warns; CNC / CAM Studio starts on the sheets.
+// Every exported DXF is read back independently and each part is counted.
+
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+
+const PARTS = { 'rect 100x60': 1, 'rect 50x40': 1, 'circle r15': 1 };
+const QTY = 2;
+
+/** Counts closed outlines in the DXF ENTITIES section by size, without the Desk2D parser. */
+function countDxfParts(dxf) {
+  const lines = dxf.split(/\r?\n/);
+  const pairs = [];
+  for (let i = 0; i + 1 < lines.length; i += 2) pairs.push([lines[i].trim(), lines[i + 1].trim()]);
+  const start = pairs.findIndex(([c, v], i) => c === '2' && v === 'ENTITIES' && pairs[i - 1]?.[1] === 'SECTION');
+  const out = {};
+  let cur = null;
+  const flush = () => {
+    if (!cur) return;
+    let key = null;
+    if (cur.type === 'LWPOLYLINE' && cur.xs.length >= 4) {
+      const w = Math.max(...cur.xs) - Math.min(...cur.xs);
+      const h = Math.max(...cur.ys) - Math.min(...cur.ys);
+      key = `rect ${Math.round(Math.max(w, h))}x${Math.round(Math.min(w, h))}`;
+    } else if (cur.type === 'CIRCLE' && cur.r !== undefined) key = `circle r${Math.round(cur.r)}`;
+    if (key) out[key] = (out[key] ?? 0) + 1;
+    cur = null;
+  };
+  for (let i = start + 1; start >= 0 && i < pairs.length; i++) {
+    const [c, v] = pairs[i];
+    if (c === '0') {
+      flush();
+      if (v === 'ENDSEC') break;
+      cur = { type: v, xs: [], ys: [] };
+    } else if (cur && c === '10') cur.xs.push(Number(v));
+    else if (cur && c === '20') cur.ys.push(Number(v));
+    else if (cur && c === '40' && cur.type === 'CIRCLE') cur.r = Number(v);
+  }
+  flush();
+  return out;
+}
+
+export default {
+  id: 'nesting_2d',
+  title: '2D Nesting: export the sheets only in one click, Export DXF asks once (Sheets only / Whole drawing), Undo/Redo, Save .f2d + reopen, DXFOUT warns, CAM Studio scope',
+  commands: ['NEST'],
+  async run(ctx) {
+    const { assert, submitCli, recordStep, startBlankViaRibbon, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf } = ctx;
+    const captureDir = process.env.NEST_EXPORT_SCREENSHOTS;
+    const { page, context, guards } = await ctx.openWorkflowPage();
+
+    const dialog = page.getByTestId('confirm-dialog');
+    const lastLogs = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary().lastLogs.join('\n'));
+    const entityCount = async () => (await getActiveDoc(page)).entities.length;
+    const shot = async (name) => {
+      if (!captureDir) return;
+      await mkdir(captureDir, { recursive: true });
+      await page.screenshot({ path: path.join(captureDir, `${name}-${page.viewportSize().width}.png`) });
+    };
+    const readDownload = async (download) => countDxfParts(await readFile(await download.path(), 'utf8'));
+    const expectCounts = (counts, copies, label) => {
+      for (const key of Object.keys(PARTS)) {
+        assert(counts[key] === copies, `${label}: expected ${copies} × ${key}, got ${counts[key] ?? 0} (${JSON.stringify(counts)})`);
+      }
+    };
+    const exportDxfButton = async () => {
+      await clickRibbonTab(page, 'Output');
+      return page.locator('[data-ribbon-cmd="DXFOUT"]:visible').first();
+    };
+    const dialogGone = () => dialog.waitFor({ state: 'hidden', timeout: 4000 });
+
+    try {
+      await recordStep('2D Nesting', 'Ribbon › Output › 2D Nesting › Apply', 'One click: Export sheets only (DXF)', async () => {
+        await startBlankViaRibbon(page);
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,0');
+        await submitCli(page, '100,60');
+        await submitCli(page, 'RECTANG');
+        await submitCli(page, '0,100');
+        await submitCli(page, '50,140');
+        await submitCli(page, 'CIRCLE');
+        await submitCli(page, '200,50');
+        await submitCli(page, '15');
+        await page.keyboard.press('Escape');
+        await waitRaf(page);
+        assert((await entityCount()) === 3, 'fixture: two plates and a disc');
+
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^2D Nesting$/i);
+        await page.waitForSelector('[data-testid="nest-part-qty"]', { timeout: 5000 });
+        const qty = page.locator('[data-testid="nest-part-qty"]');
+        assert((await qty.count()) === 3, `3 parts detected, got ${await qty.count()}`);
+        for (let i = 0; i < 3; i++) {
+          await qty.nth(i).fill(String(QTY));
+          await qty.nth(i).press('Tab');
+        }
+        await page.waitForFunction(
+          (n) => {
+            const btn = document.querySelector('[data-testid="nest-apply-btn"]');
+            return btn && !btn.disabled && new RegExp(`Apply ${n} Part`, 'i').test(btn.textContent || '');
+          },
+          3 * QTY,
+          { timeout: 15000 },
+        );
+        await page.locator('[data-testid="nest-apply-btn"]').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 12000 });
+        await waitRaf(page);
+        const nested = await entityCount();
+        assert(nested > 3 + 3 * QTY - 1, `NEST must keep the 3 originals and add ${3 * QTY} copies, got ${nested} objects`);
+
+        const notice = page.getByTestId('file-notice');
+        await notice.waitFor({ state: 'visible', timeout: 4000 });
+        assert(/originals are still in the drawing/i.test(await notice.innerText()), `notice after NEST: ${await notice.innerText()}`);
+        await shot('nest-applied-notice');
+        // The one-click offer stays (it does not time out like an ordinary notice).
+        await page.waitForTimeout(7600);
+        const button = page.getByTestId('file-notice-nest-sheets');
+        assert(await button.isVisible(), 'the Export sheets only button vanished before the user could click it');
+        const [download] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), button.click()]);
+        assert(/_sheets\.dxf$/.test(download.suggestedFilename()), `file name: ${download.suggestedFilename()}`);
+        const counts = await readDownload(download);
+        expectCounts(counts, QTY, 'Export sheets only');
+        assert(!Object.keys(counts).some((k) => !(k in PARTS)), `only the parts, no sheet frame: ${JSON.stringify(counts)}`);
+        assert((await entityCount()) === nested, 'exporting the sheets must not change the drawing');
+        return `Apply kept the 3 originals; one click wrote ${download.suggestedFilename()} with exactly ${QTY} of each part and no frame`;
+      });
+
+      await recordStep('Export DXF', 'Ribbon › Output › Export DXF', 'Asks once: Esc / Whole drawing / remembered', async () => {
+        await (await exportDxfButton()).click();
+        await dialog.waitFor({ state: 'visible', timeout: 4000 });
+        const text = await dialog.innerText();
+        assert(/cut every part twice/i.test(text), `question explains the double cut: ${text}`);
+        assert(/Sheets only \(recommended\)/.test(await page.getByTestId('confirm-dialog-confirm').innerText()), 'primary choice is Sheets only (recommended)');
+        assert(/Whole drawing/.test(await page.getByTestId('confirm-dialog-secondary').innerText()), 'second choice is Whole drawing');
+        await shot('nest-export-question');
+        let fileWritten = false;
+        page.once('download', () => { fileWritten = true; });
+        await page.keyboard.press('Escape');
+        await dialogGone();
+        await page.waitForTimeout(400);
+        assert(!fileWritten, 'Esc must cancel without writing a file');
+
+        await (await exportDxfButton()).click();
+        await dialog.waitFor({ state: 'visible', timeout: 4000 });
+        const [whole] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-secondary').click()]);
+        const counts = await readDownload(whole);
+        expectCounts(counts, QTY + 1, 'Whole drawing');
+        assert(counts['rect 1250x2500'] === 1 || Object.keys(counts).some((k) => !(k in PARTS)), 'the whole drawing keeps the sheet frame');
+
+        // The answer is kept for this nest: the next export does not ask again.
+        const [again] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await exportDxfButton()).click()]);
+        assert(!(await dialog.isVisible()), 'the question must not come again for the same nest');
+        expectCounts(await readDownload(again), QTY + 1, 'Second export (remembered: whole drawing)');
+        return 'Esc wrote nothing; Whole drawing held 3 of each; the second export did not ask';
+      });
+
+      await recordStep('Undo / Redo', 'Ctrl+Z › Export DXF › Ctrl+Y', 'No question without copies; same answer after Redo', async () => {
+        await page.keyboard.press('Control+z');
+        await waitRaf(page);
+        assert((await entityCount()) === 3, 'one Undo removes the whole nest');
+        const [plain] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await exportDxfButton()).click()]);
+        assert(!(await dialog.isVisible()), 'no question when the drawing has no packed copies');
+        expectCounts(await readDownload(plain), 1, 'After Undo');
+        await page.keyboard.press('Control+y');
+        await waitRaf(page);
+        assert((await entityCount()) > 3, 'Redo brings the nest back');
+        const [redone] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), (await exportDxfButton()).click()]);
+        assert(!(await dialog.isVisible()), 'after Redo the same nest keeps its answer');
+        expectCounts(await readDownload(redone), QTY + 1, 'After Redo');
+        return 'After Undo: no question, 1 of each; after Redo: kept answer';
+      });
+
+      let f2dBytes;
+      await recordStep('Save .f2d + reopen', 'Ribbon › Output › Save .f2d › Open', 'Never asks on .f2d; the reopened drawing asks again', async () => {
+        await clickRibbonTab(page, 'Output');
+        const [saved] = await Promise.all([
+          page.waitForEvent('download', { timeout: 10000 }),
+          page.locator('.cad-ribbon-strip').getByRole('button', { name: 'Save .f2d', exact: true }).click(),
+        ]);
+        assert(!(await dialog.isVisible()), 'Save .f2d must never ask');
+        assert(!/sheets only/i.test(await page.getByTestId('file-notice').innerText().catch(() => '')), 'Save .f2d must not show the sheets notice');
+        f2dBytes = await readFile(await saved.path());
+        await page.getByTestId('file-open-input').setInputFiles({ name: 'brackets-nested.f2d', mimeType: 'application/json', buffer: f2dBytes });
+        await page.waitForFunction(() => document.querySelector('.doc-tab.active')?.textContent.includes('brackets-nested'), null, { timeout: 8000 });
+        await waitRaf(page);
+        await (await exportDxfButton()).click();
+        await dialog.waitFor({ state: 'visible', timeout: 4000 });
+        const [cut] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), page.getByTestId('confirm-dialog-confirm').click()]);
+        expectCounts(await readDownload(cut), QTY, 'Reopened .f2d › Sheets only');
+        assert(/Sheets only/i.test(await lastLogs()), 'the log names the sheets-only file');
+        return 'Save .f2d asked nothing; the reopened file asked once and Sheets only held exactly 2 of each';
+      });
+
+      await recordStep('Command line', 'DXFOUT', 'Never stops on a question; writes the whole drawing and warns', async () => {
+        const [cli] = await Promise.all([page.waitForEvent('download', { timeout: 10000 }), submitCli(page, 'DXFOUT')]);
+        assert(!(await dialog.isVisible()), 'DXFOUT must not ask');
+        expectCounts(await readDownload(cli), QTY + 1, 'DXFOUT');
+        assert(/DXFOUT: Warning: the file holds both the original parts and their packed copies/i.test(await lastLogs()), 'DXFOUT warns');
+        return 'DXFOUT wrote the whole drawing (3 of each) and warned in the log';
+      });
+
+      await recordStep('CNC / CAM Studio', 'Ribbon › Output › CNC / CAM', 'Starts on Sheets only; All parts warns with a 1-click way back', async () => {
+        await page.keyboard.press('Escape');
+        await clickRibbonTab(page, 'Output');
+        await clickRibbonTool(page, /^CNC \/ CAM$/i);
+        await page.waitForSelector('[data-testid="cam-scope-sheets"]', { timeout: 4000 });
+        assert(await page.getByTestId('cam-scope-sheets').isChecked(), 'CAM Studio must start on the packed parts');
+        assert(/Sheets only \(packed parts\) \(6\)/.test(await page.getByTestId('cam-scope-status').innerText()), 'the Sheets only scope counts the 6 packed parts');
+        await page.getByTestId('cam-scope-all').check();
+        const warn = page.getByTestId('cam-nest-double-warning');
+        await warn.waitFor({ state: 'visible', timeout: 3000 });
+        assert(/cuts every part twice/i.test(await warn.innerText()), 'All parts explains the double cut');
+        await shot('nest-cam-all-warning');
+        await page.getByTestId('cam-nest-sheets-only').click();
+        assert(await page.getByTestId('cam-scope-sheets').isChecked(), 'one click goes back to the sheets');
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
+        return 'Studio started on Sheets only (6); All parts showed the warning and one click went back';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
+    } finally {
+      await context.close();
+    }
+  },
+};
