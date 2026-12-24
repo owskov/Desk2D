@@ -692,7 +692,7 @@ export const HELP_ARTICLES: readonly HelpArticle[] = [
       'Turn on Settings → Show Preview / Experimental Features, tick Academy Mode below it and click Save. You can also click View → Academy, or type ACADEMY, to switch it on and off.',
       'Start a command as usual, from a Ribbon button or by typing it (for example L for LINE). The command runs normally; a slim column beside the drawing (never on top of it) shows the poster and title of its short guide video.',
       'Click the poster to watch the video. It opens on YouTube in your browser; nothing is loaded from YouTube before you click.',
-      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes it until your next command: Esc first cancels a running command or clears the selection, and the next Esc closes the panel.',
+      'Click › to fold the column to a slim strip that stays folded for the next commands; click the strip to unfold it. ✕ or Esc closes the column and turns Academy Mode off, so View → Academy no longer looks pressed; click View → Academy to open it again. Esc first cancels a running command or clears the selection, and the next Esc closes the column.',
       'Commands without a short guide of their own show a neutral note instead of a video. Turn Academy Mode off again with View → Academy or in Settings.',
     ],
     tips: [
