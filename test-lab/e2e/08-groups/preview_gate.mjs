@@ -100,7 +100,10 @@ export default {
           await noModal('Typed alias GCODE');
           // Core commands and aliases keep working with the notice on screen.
           const before = (await getActiveDoc(page)).entities.length;
-          for (const input of ['REC', '-60,-60', '-30,-40']) await typeCommand(input);
+          await typeCommand('REC');
+          // The next command replaces the notice, so it never stays under a running tool (User Test R1, finding 3).
+          await enableBtn.waitFor({ state: 'detached', timeout: 2000 });
+          for (const input of ['-60,-60', '-30,-40']) await typeCommand(input);
           assert((await getActiveDoc(page)).entities.length === before + 1, 'Core alias REC must still draw a rectangle');
           return 'TABLE and GCODE explained with a button; REC still draws';
         });

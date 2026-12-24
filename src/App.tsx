@@ -6213,6 +6213,13 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
 
+  // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
+  // on screen under a running tool (User Test R1, finding 3).
+  useEffect(() => {
+    if (!activeCommand) return;
+    setCommandOutcome((prev) => (prev?.extraAction?.testId === 'preview-gate-enable-btn' ? null : prev));
+  }, [activeCommand]);
+
   useEffect(() => {
     if (commandOutcome?.cmd !== 'BOUNDARY' || activeCommand?.name === 'BOUNDARY') return;
     setCommandOutcome(null);
