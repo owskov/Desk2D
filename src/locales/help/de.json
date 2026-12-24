@@ -1107,7 +1107,7 @@
       "tips": [
         "Die Konturen enthalten den Schnittspalt bereits: Zinken sind einen Schnittspalt breiter, Schlitze einen Schnittspalt schmaler gezeichnet, nach dem Schneiden sind beide genau die Zinkenbreite. Stellen Sie den Kerf-Versatz in Ihrer Lasersoftware auf 0.",
         "Messen Sie den Schnittspalt mit einem Testschnitt: Schneiden Sie ein 20-mm-Quadrat, messen Sie es und verwenden Sie 20 minus das gemessene Maß. Eine zu lockere Verbindung braucht einen größeren, eine zu feste einen kleineren Wert.",
-        "Fügen Sie bei einer CNC-Fräse mit Dog-Bones (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
+        "Fügen Sie bei einer CNC-Fräse mit Freistiche (DOGBONE) Eckfreischnitte hinzu, damit die eckigen Schlitzecken passen.",
         "Die Platten sind geschlossene Polylinien auf dem aktuellen Layer."
       ]
     },

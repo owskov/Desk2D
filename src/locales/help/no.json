@@ -1078,7 +1078,7 @@
       "tips": [
         "Konturene inkluderer allerede snittbredden: fingre tegnes én snittbredde bredere og spor én snittbredde smalere, så begge blir nøyaktig fingerbredden etter skjæring. Sett kerf-forskyvningen i laserprogrammet til 0.",
         "Mål snittbredden med et prøvekutt: skjær et kvadrat på 20 mm, mål det og bruk 20 minus det målte. En skjøt som er for løs, trenger større snittbredde; en som er for stram, mindre.",
-        "For en CNC-fres legger du til hjørneavlastninger med Dog-bones (DOGBONE), slik at de firkantede sporhjørnene passer.",
+        "For en CNC-fres legger du til hjørneavlastninger med Hjørneavlastninger (DOGBONE), slik at de firkantede sporhjørnene passer.",
         "Platene er lukkede polylinjer på det gjeldende laget."
       ]
     },

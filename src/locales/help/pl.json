@@ -1047,7 +1047,7 @@
       "tips": [
         "Kontury już uwzględniają szerokość cięcia: zęby są rysowane o jedną szerokość cięcia szersze, a wpusty o jedną węższe, więc po cięciu oba mają dokładnie szerokość zęba. Ustaw przesunięcie kerf w oprogramowaniu lasera na 0.",
         "Zmierz szerokość cięcia cięciem próbnym: wytnij kwadrat 20 mm, zmierz go i użyj 20 minus zmierzony wymiar. Zbyt luźne połączenie wymaga większej szerokości cięcia, zbyt ciasne mniejszej.",
-        "Przy frezarce CNC dodaj podcięcia narożników przez Dog-bones (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
+        "Przy frezarce CNC dodaj podcięcia narożników przez Podcięcia (DOGBONE), aby kwadratowe narożniki wpustów pasowały.",
         "Płyty to zamknięte polilinie na bieżącej warstwie."
       ]
     },

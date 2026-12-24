@@ -1075,7 +1075,7 @@
       "tips": [
         "Os contornos já incluem a largura do corte: os dentes são desenhados uma largura de corte mais largos e os encaixes uma mais estreitos, então após o corte ambos têm exatamente a largura do dente. Defina a compensação de kerf do software do laser como 0.",
         "Meça a largura do corte com um corte de teste: corte um quadrado de 20 mm, meça-o e use 20 menos a medida. Um encaixe frouxo demais pede uma largura de corte maior; um apertado demais, menor.",
-        "Para uma fresadora CNC, adicione alívios de canto com Dog-bones (DOGBONE) para que os cantos quadrados dos encaixes se ajustem.",
+        "Para uma fresadora CNC, adicione alívios de canto com Alívios (DOGBONE) para que os cantos quadrados dos encaixes se ajustem.",
         "As placas são polilinhas fechadas na camada atual."
       ]
     },

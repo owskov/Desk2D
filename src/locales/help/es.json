@@ -1055,7 +1055,7 @@
       "tips": [
         "Los contornos ya incluyen el ancho de corte: los dedos se dibujan un ancho de corte más anchos y las ranuras uno más estrechas, así que tras el corte ambos miden exactamente el ancho de dedo. Ponga a 0 la compensación de corte en su software láser.",
         "Mida el ancho de corte con un corte de prueba: corte un cuadrado de 20 mm, mídalo y use 20 menos la medida obtenida. Una unión demasiado floja necesita más ancho de corte; una demasiado apretada, menos.",
-        "Para una fresadora CNC, añada alivios de esquina con Dog-bones (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
+        "Para una fresadora CNC, añada alivios de esquina con Alivios Dogbone (DOGBONE) para que encajen las esquinas cuadradas de las ranuras.",
         "Las placas son polilíneas cerradas en la capa actual."
       ]
     },

@@ -1140,7 +1140,7 @@
       "tips": [
         "Les contours incluent déjà le trait de coupe : les doigts sont dessinés un trait de coupe plus larges et les encoches un trait plus étroites, si bien qu’après la découpe les deux font exactement la largeur des doigts. Réglez le décalage de kerf de votre logiciel laser sur 0.",
         "Mesurez le trait de coupe par une coupe d’essai : découpez un carré de 20 mm, mesurez-le et utilisez 20 moins la mesure. Un assemblage trop lâche demande un trait de coupe plus grand, un assemblage trop serré un plus petit.",
-        "Pour une fraiseuse CNC, ajoutez des dégagements d’angle avec Dog-bones (DOGBONE) pour que les angles carrés des encoches s’emboîtent.",
+        "Pour une fraiseuse CNC, ajoutez des dégagements d’angle avec Dégagements (DOGBONE) pour que les angles carrés des encoches s’emboîtent.",
         "Les plaques sont des polylignes fermées sur le calque courant."
       ]
     },

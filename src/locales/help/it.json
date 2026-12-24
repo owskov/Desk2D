@@ -1045,7 +1045,7 @@
       "tips": [
         "I contorni includono già la larghezza di taglio: i denti sono disegnati più larghi di un kerf e le cave più strette di un kerf, così dopo il taglio entrambi misurano esattamente la larghezza dei denti. Imposta a 0 la compensazione nel software del laser.",
         "Misura la larghezza di taglio con un taglio di prova: taglia un quadrato di 20 mm, misuralo e usa 20 meno la misura ottenuta. Un giunto troppo lento richiede un kerf maggiore, uno troppo stretto un kerf minore.",
-        "Per una fresatrice CNC aggiungi gli scarichi d’angolo con Dog-bones (DOGBONE) così gli angoli squadrati delle cave combaciano.",
+        "Per una fresatrice CNC aggiungi gli scarichi d’angolo con Scarichi ang. (DOGBONE) così gli angoli squadrati delle cave combaciano.",
         "I pannelli sono polilinee chiuse sul layer corrente."
       ]
     },

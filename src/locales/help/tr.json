@@ -1049,7 +1049,7 @@
       "tips": [
         "Konturlar kesim genişliğini zaten içerir: parmaklar bir kesim genişliği daha geniş, yuvalar bir kesim genişliği daha dar çizilir; kesimden sonra ikisi de tam parmak genişliğinde olur. Lazer yazılımınızdaki kerf ofsetini 0 yapın.",
         "Kesim genişliğini bir deneme kesimiyle ölçün: 20 mm’lik bir kare kesin, ölçün ve 20 eksi ölçülen değeri kullanın. Çok gevşek bir geçme daha büyük, çok sıkı bir geçme daha küçük kesim genişliği ister.",
-        "CNC freze için kare yuva köşelerinin oturması amacıyla Dog-bones (DOGBONE) ile köşe boşlukları ekleyin.",
+        "CNC freze için kare yuva köşelerinin oturması amacıyla Dogbone köşeler (DOGBONE) ile köşe boşlukları ekleyin.",
         "Plakalar, geçerli katmanda kapalı çoklu çizgilerdir."
       ]
     },

@@ -1082,7 +1082,7 @@
         "låg"
       ],
       "steps": [
-        "Åbn Output -> Æskegenerator (eller skriv FINGERBOX / BOXGEN).",
+        "Åbn Eksport -> Æskegenerator (eller skriv FINGERBOX / BOXGEN).",
         "Vælg, om målet er det indvendige mål (pladsen i æsken) eller det udvendige mål, og skriv bredde (X), dybde (Y) og højde (Z).",
         "Skriv materialetykkelse, snitbredde (den bredde, laserstrålen eller fræseren fjerner, fx 0,15 mm for en CO2-laser i 3 mm krydsfiner) og fingerbredde. Hver kant får et ulige antal lige store fingre tæt på den bredde; oversigten viser de faktiske bredder.",
         "Sæt hak i Med låg for en lukket æske med 6 plader, eller fjern hakket for en åben æske med 5 plader. Forhåndsvisningen følger med, mens du skriver; en værdi, der ikke virker, bliver rød med en besked om, hvad der skal ændres.",
@@ -1092,7 +1092,7 @@
       "tips": [
         "Konturerne er allerede kompenseret for kerf: tappe tegnes én snitbredde bredere og notter én snitbredde smallere, så begge er præcis fingerbredden efter skæring. Sæt kerf-forskydningen i dit laserprogram til 0.",
         "Mål snitbredden med et prøvesnit: skær et kvadrat på 20 mm, mål det, og brug 20 minus det målte. En samling, der er for løs, kræver større snitbredde; en, der er for stram, mindre.",
-        "Til en CNC-fræser tilføjer du hjørneaflastninger med Dog-bones (DOGBONE), så de firkantede nothjørner passer.",
+        "Til en CNC-fræser tilføjer du hjørneaflastninger med Fræsehjørner (DOGBONE), så de firkantede nothjørner passer.",
         "Pladerne er lukkede polylinjer på det aktuelle lag."
       ]
     },
