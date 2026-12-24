@@ -180,7 +180,7 @@
   " (no field in block)": " (aucun champ dans le bloc)",
   " (constant)": " (constant)",
   "A constant field has the same value on every copy. Change it in the block.": "Un champ constant a la même valeur sur chaque copie. Modifiez-le dans le bloc.",
-  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "pour l’instant, le dessin n’affiche donc rien à cet endroit (comme dans le fichier ouvert). Saisissez une valeur et appuyez sur Entrée pour l’ajouter à cette copie.",
+  "yet, so the drawing shows nothing there (as in the opened file). Type a value and press Enter to add it to this copy.": "pour l’instant, le dessin n’affiche donc rien à cet endroit (comme dans le fichier ouvert). Saisissez une valeur et appuyez sur Enter pour l’ajouter à cette copie.",
   "\" has no name yet. Give it a name with Insert › Name Blocks first, then add grips.": "\" n'a pas encore de nom. Nommez-le d'abord via Insertion › Nommer les blocs, puis ajoutez des poignées.",
   "” to change it in place.": "” pour le modifier sur place.",
   "\"{v0}\" was not deleted: ": "« {v0} » n'a pas été supprimé : ",
