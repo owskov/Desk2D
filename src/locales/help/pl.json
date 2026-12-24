@@ -574,7 +574,7 @@
       "steps": [
         "Użyj karty Parametryczne, aby nakładać wiązania 2D na żywo (Wspólny punkt, Równolegle, Prostopadle, Poziomo, Pionowo, Równe, Współśrodkowy, Styczna, Utwierdź) i zarządzać zmiennymi w PARAMETERS.",
         "Włącz Szybki pomiar (MEASUREGEOM) na karcie Widok, aby sprawdzać prześwity i kąty na żywo przez samo najechanie kursorem na pomieszczenia lub szczeliny.",
-        "Uruchom DIST (DI) dla odległości/kąta między punktami, AREA (AA) dla obwodu i pola powierzchni, ID dla współrzędnych punktu oraz CAL dla wbudowanego kalkulatora wyrażeń QuickCalc.",
+        "Uruchom DIST (DI) dla odległości/kąta między punktami, AREA (AA) dla obwodu i pola powierzchni, ID dla współrzędnych punktu oraz CAL dla narzędzia Kalkulator, wbudowanego kalkulatora wyrażeń.",
         "Użyj COUNT, aby zliczyć bloki i geometrię na całym rysunku, lub DATAEXTRACTION (DX), aby wyeksportować uporządkowaną tabelę CSV / BOM."
       ]
     },
@@ -1580,6 +1580,28 @@
         "escape",
         "zatrzymaj",
         "wyczyść"
+      ]
+    },
+    "Esc (in a side panel)": {
+      "keys": "Esc (w panelu bocznym)",
+      "action": "Zamknij ten panel (Kalkulator, Warstwy, Właściwości); trwające polecenie działa dalej",
+      "context": "Panele",
+      "keywords": [
+        "zamknij",
+        "panel",
+        "escape",
+        "kalkulator",
+        "warstwy",
+        "właściwości"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Pokaż / ukryj Właściwości",
+      "context": "Panele",
+      "keywords": [
+        "właściwości",
+        "panel",
+        "properties"
       ]
     },
     "Enter / Space": {

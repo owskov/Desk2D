@@ -1577,6 +1577,28 @@
         "temizle"
       ]
     },
+    "Esc (in a side panel)": {
+      "keys": "Esc (bir yan panelde)",
+      "action": "O paneli kapat (QuickCalc, Katmanlar, Özellikler); çalışan komut devam eder",
+      "context": "Paneller",
+      "keywords": [
+        "kapat",
+        "panel",
+        "escape",
+        "quickcalc",
+        "katmanlar",
+        "özellikler"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Özellikleri göster / gizle",
+      "context": "Paneller",
+      "keywords": [
+        "özellikler",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Girdiyi onayla veya son komutu tekrarla",
       "context": "Komut satırı",

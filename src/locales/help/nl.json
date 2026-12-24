@@ -1647,6 +1647,28 @@
         "wissen"
       ]
     },
+    "Esc (in a side panel)": {
+      "keys": "Esc (in een zijpaneel)",
+      "action": "Dat paneel sluiten (QuickCalc, Lagen, Eigenschappen); een lopende opdracht gaat door",
+      "context": "Panelen",
+      "keywords": [
+        "sluiten",
+        "paneel",
+        "escape",
+        "quickcalc",
+        "lagen",
+        "eigenschappen"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Eigenschappen tonen / verbergen",
+      "context": "Panelen",
+      "keywords": [
+        "eigenschappen",
+        "paneel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Invoer bevestigen of laatste opdracht herhalen",
       "context": "Opdrachtregel",

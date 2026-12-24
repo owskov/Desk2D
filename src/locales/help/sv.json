@@ -1644,6 +1644,28 @@
         "cancel"
       ]
     },
+    "Esc (in a side panel)": {
+      "keys": "Esc (i en sidopanel)",
+      "action": "Stäng den panelen (QuickCalc, Lager, Egenskaper); ett kommando som körs fortsätter",
+      "context": "Paneler",
+      "keywords": [
+        "stäng",
+        "panel",
+        "escape",
+        "quickcalc",
+        "lager",
+        "egenskaper"
+      ]
+    },
+    "Ctrl+1": {
+      "action": "Visa / dölj Egenskaper",
+      "context": "Paneler",
+      "keywords": [
+        "egenskaper",
+        "panel",
+        "properties"
+      ]
+    },
     "Enter / Space": {
       "action": "Bekräfta inmatning eller upprepa senaste kommando",
       "context": "Kommandorad",
