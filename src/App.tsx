@@ -284,6 +284,7 @@ import { previewGateButtonLabel, previewGateLogLine, previewGateSummary } from '
 import { prepareImportedScene } from './libs/core/entityOps';
 import { moveRedoNameToUndo, moveUndoNameToRedo, nameUndoStep } from './libs/core/undoStepLabels';
 import { dwg2018Copy, editableCopyFormats, serializeDrawingDwg } from './libs/export/drawingDwg';
+import { releasedWireConnections } from './libs/core/wireNetExchange';
 import { parseDwg, writeDwgR2000WithReport, describeLayoutViewportReport, describeBlockMetaDropped } from '@dwg/index';
 import {
   DxfImportCancelledError,
@@ -2751,6 +2752,11 @@ export const App: React.FC = () => {
   }, [openModal]);
 
   const commitSeqRef = useRef(0);
+  // Edit warnings that are also shown on screen (wires removed with their symbol), in the current UI language.
+  const screenWarningsRef = useRef(new Set<string>());
+  const editLangRef = useRef(uiLang);
+  editLangRef.current = uiLang;
+  const [editNotice, setEditNotice] = useState<string | null>(null);
   const pendingCallbacksRef = useRef<Map<number, ((applied: boolean, rejected?: boolean, finalDoc?: CadDocument) => void) | undefined>>(new Map());
   const computedCommitResultsRef = useRef<Map<number, { applied: boolean; rejected: boolean; warnings: string[]; finalDoc?: CadDocument }>>(new Map());
   const [settledCommitIds, setSettledCommitIds] = useState<number[]>([]);
@@ -2775,6 +2781,8 @@ export const App: React.FC = () => {
       }
     }
     if (allWarnings.length > 0) appendLogs(allWarnings);
+    const onScreen = allWarnings.filter((w) => screenWarningsRef.current.has(w));
+    if (onScreen.length) setEditNotice(onScreen[onScreen.length - 1]);
   }, [settledCommitIds, appendLogs]);
 
   const commitDocChange = useCallback(
@@ -3055,7 +3063,10 @@ export const App: React.FC = () => {
                 const rerouted = rerouteConnectedWires(nextDoc);
                 nextDoc = rerouted.doc;
                 if (rerouted.removedWithComponentCount > 0) {
-                  warningSet.add(`${rerouted.removedWithComponentCount} wire(s) removed with the deleted component (Undo restores them).`);
+                  const n = rerouted.removedWithComponentCount;
+                  const text = formatUi(tUi(n === 1 ? 'wires.removedWithSymbol.one' : 'wires.removedWithSymbol.many', editLangRef.current), { n });
+                  screenWarningsRef.current.add(text);
+                  warningSet.add(text);
                 }
               }
             }
@@ -4819,7 +4830,8 @@ export const App: React.FC = () => {
   saveProjectRef.current = handleSaveProject;
 
   const handleExportDwg = useCallback(
-    (overrideDoc?: CadDocument) => {
+    // interactive: the DWG button asks first when the copy loses content, as Save does; DWGOUT and scripts only log.
+    (overrideDoc?: CadDocument, interactive = false) => {
       const snapshotTab = currentTab;
       const hasOverride = isCadDoc(overrideDoc);
       const targetDoc = snapshotTab.beditSession
@@ -4831,6 +4843,16 @@ export const App: React.FC = () => {
         try {
           const { bytes: dwgBytes, notices: simplifications, info } = serializeDrawingDwg(docToWrite);
           const name = `${docToWrite.name}.dwg`;
+          let alsoF2d = false;
+          if (interactive) {
+            const choice = await askDwgLoss(snapshotTab.tabId, simplifications);
+            if (choice === 'cancel') {
+              setFileNotice(null);
+              appendLogs([`Save cancelled ("${name}").`]);
+              return;
+            }
+            alsoF2d = choice === 'both';
+          }
           const result = await downloadBlobWithUsage(
             new Blob([dwgBytes as unknown as BlobPart], { type: 'application/octet-stream' }),
             name, 'dwg',
@@ -4851,6 +4873,7 @@ export const App: React.FC = () => {
           appendLogs([status, ...[...simplifications, ...info].map(n => saveDetail(n, uiLang)), ...(logged ? [logged] : [])]);
           if (warning) editableCopy.current = { notice: warning, tabId: snapshotTab.tabId, formats: editableCopyFormats(docToWrite, simplifications) };
           setFileNotice(warning || null);
+          if (alsoF2d) saveF2dAfter(snapshotTab.tabId);
         } catch (err) {
           const message = trBi('DWG export failed · ', 'DWG-eksport mislykkedes · ', uiLang) + (err as Error).message;
           setFileNotice(message);
@@ -4859,7 +4882,7 @@ export const App: React.FC = () => {
       };
       void performExport(targetDoc);
     },
-    [exportableDoc, currentTab, appendLogs, downloadBlobWithUsage, uiLang],
+    [exportableDoc, currentTab, appendLogs, downloadBlobWithUsage, uiLang, askDwgLoss, saveF2dAfter],
   );
 
   const handleExportDxf = useCallback(
@@ -5568,6 +5591,11 @@ export const App: React.FC = () => {
   );
 
   const [fileNotice, setFileNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!editNotice) return;
+    setFileNotice(editNotice);
+    setEditNotice(null);
+  }, [editNotice]);
   const fileNoticeRef = useRef<HTMLDivElement>(null);
   // The "Nesting done" notice and its "Export sheets only" button go when Undo (or an edit) removes the packed parts,
   // so the button never does nothing (nest-eksport-rest User Test R1 B6).
@@ -8787,11 +8815,18 @@ export const App: React.FC = () => {
         setFailedOpenFile(null);
         clearAllCommands();
         recordUsageFileOpen(lower);
+        // Wire connections the other program broke are released, never redrawn (ledning-dwg-forbindelse-01).
+        const releasedWires = releasedWireConnections(opened);
+        const releasedNote = releasedWires
+          ? formatUi(tUi(releasedWires === 1 ? 'wireExchange.released.one' : 'wireExchange.released.many', uiLang), { n: releasedWires, file: file.name })
+          : '';
         writeLogs([
           ...(dwgRecoveryWarning ? [dwgRecoveryWarning] : []),
           `Opened "${file.name}" (${drawingCounts(opened.entities.length, opened.layers.length)})${extraMsg}.`,
           ...(replacedLine ? [replacedLine] : []),
+          ...(releasedNote ? [releasedNote] : []),
         ], true);
+        if (releasedNote) setFileNotice(releasedNote);
       } catch (err) {
         if (err instanceof DxfImportCancelledError) {
           appendLogs([trFmt("Opening \"{v0}\" cancelled — nothing was changed.", { v0: file.name }, uiLang)]);
@@ -10700,7 +10735,7 @@ export const App: React.FC = () => {
         onSaveF2d={() => handleSaveProject(undefined, false, 'f2d')}
         onExportDwg={() => {
           showAcademyFilmForButtonRef.current('DWGOUT');
-          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets));
+          void exportWithNestChoice('dwg', (sheets) => handleExportDwg(sheets, true));
         }}
         onExportDxf={() => {
           showAcademyFilmForButtonRef.current('DXFOUT');
