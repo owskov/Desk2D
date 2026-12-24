@@ -150,10 +150,13 @@ const LaserPreviewSvg = React.memo(function LaserPreviewSvg({
             stroke={CAT_COLORS[p.cat]}
             strokeWidth={p.cat === 'keep' ? 1.4 : 1}
             strokeOpacity={side === 'before' && layer?.path ? 0.22 : p.cat === 'keep' || side === 'after' ? 1 : 0.75}
-            strokeDasharray={side === 'before' && p.cat !== 'keep' ? '4 3' : undefined}
+            strokeDasharray={(side === 'before' && p.cat !== 'keep') || (side === 'after' && p.cat === 'bend') ? '4 3' : undefined}
             vectorEffect="non-scaling-stroke"
           />
         ))}
+        {side === 'after' && result.preview.uncertain && result.uncertainChoice === null && (
+          <path d={result.preview.uncertain} stroke="#f59e0b" strokeWidth={3} vectorEffect="non-scaling-stroke" data-testid={thumb ? undefined : 'laser-uncertain-bend'} />
+        )}
         {side === 'before' && layer?.path && (
           <path d={layer.path} stroke="#f59e0b" strokeWidth={2.5} vectorEffect="non-scaling-stroke" data-testid="laser-layer-geometry" />
         )}
@@ -250,6 +253,11 @@ function otherCount(r: LaserCleanupResult): number {
 }
 
 const CORRECT_UNITS = 'correct-source-units-mm';
+/** Per-file answer for objects on a bend layer that are not straight lines ('bend' | 'cut'). */
+const BEND_CHOICE = '_bendChoice';
+
+/** Undecided objects on a bend layer: Save and Apply wait for the user's choice. */
+const bendChoicePending = (r: LaserCleanupResult | undefined): boolean => Boolean(r && r.uncertainBends.length > 0 && r.uncertainChoice === null);
 
 function withCorrectedUnits(doc: CadDocument): CadDocument {
   const { unsupportedSourceUnits: _reason, unsupportedSourceUnitsCode: _code, importUnitsNote: _note, ...settings } = doc.settings;
@@ -372,6 +380,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       overrides: item.overrides,
       scopeIds: scope,
       removedLayerKeys: removedLayersRef.current,
+      uncertainBends: item.fields[BEND_CHOICE] === 'bend' || item.fields[BEND_CHOICE] === 'cut' ? item.fields[BEND_CHOICE] : undefined,
     });
     const warnings = [...parsed.warnings];
     if (badUnits) warnings.push('Unit declaration corrected to millimetres for this file. Coordinates were used at their original values.');
@@ -460,6 +469,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       itemVerb: 'cleaned',
       // Only when the chosen DXF version can hold at least one kept object.
       canSave: (item) => Boolean(item.result?.res?.kept.some((e) => laserWritable(e, profile.output.format))),
+      // A line that may be a bend line or a cut is never saved until the user has said which (K1).
+      saveBlocker: (item) => (bendChoicePending(item.result?.res) ? lcText(LC_STUDIO.uncertainBlocker, lang) : null),
       onRemoveItems: (ids) => {
         for (const id of ids) parsedCache.current.delete(id);
       },
@@ -480,9 +491,13 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
         }} />,
       isRowHighlighted: (item) => activeLayer !== null && Boolean(item.result?.sourceLayers.has(activeLayer)),
       renderPreview: (item, side) => (item.result?.res ? <LaserPreviewSvg result={item.result.res} side={side} fit={fit} activeLayer={activeLayer} /> : null),
-      renderDetails: (item) => {
+      renderDetails: (item, api) => {
         if (!item.result?.res) return null;
         const r = item.result.res;
+        // Undecided objects are asked about below, not counted as bend lines yet.
+        const undecided = new Set(r.uncertainChoice === null ? r.uncertainBends : []);
+        const bends = r.bendLines.filter((b) => !undecided.has(b.entity));
+        const bendLayers = [...new Set(bends.map((b) => b.layer))].join(', ');
         const selectedLayer = activeLayer === null ? undefined : r.preview.layers.get(activeLayer);
         return (
           <div className="laser-details" data-testid="laser-details">
@@ -492,9 +507,32 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
             <div>
               {lcCount(r.kept.length, ...LC_STUDIO.cutObjects, lang)} {lcCount(r.closedContours, ...LC_STUDIO.closed, lang)}
               {r.openContours > 0 ? <span className="bfs-err-text">, {lcCount(r.openContours, ...LC_STUDIO.open, lang)}</span> : ''}
-              {r.joinedSegments > 0 ? ` · ${lcCount(r.joinedSegments, ...LC_STUDIO.joined, lang)}` : ''} · {lcText(LC_STUDIO.removed, lang, { count: r.removedTotal })}{' '}
+              {r.joinedSegments > 0 ? ` · ${lcCount(r.joinedSegments, ...LC_STUDIO.joined, lang)}` : ''}
+              {bends.length > 0 && (
+                <span data-testid="laser-bend-count"> · {lcCount(bends.length, ...LC_STUDIO.bendLines, lang, { layers: bendLayers })}</span>
+              )}{' '}
+              · {lcText(LC_STUDIO.removed, lang, { count: r.removedTotal })}{' '}
               {laserCountsSummary(r.counts, LASER_RULES, lang)}
             </div>
+            {r.uncertainBends.length > 0 && (
+              <div className={`laser-bend-choice${r.uncertainChoice === null ? ' bfs-err-text' : ''}`} data-testid="laser-bend-choice" role={r.uncertainChoice === null ? 'alert' : undefined}>
+                <span>{lcCount(r.uncertainBends.length, ...LC_STUDIO.uncertainQuestion, lang)} {lcText(LC_STUDIO.uncertainHelp, lang)}</span>{' '}
+                <span className="bfs-seg" role="group" aria-label={lcCount(r.uncertainBends.length, ...LC_STUDIO.uncertainQuestion, lang)}>
+                  {(['bend', 'cut'] as const).map((choice) => (
+                    <button
+                      key={choice}
+                      type="button"
+                      className={`bfs-seg-btn ${r.uncertainChoice === choice ? 'active' : ''}`}
+                      aria-pressed={r.uncertainChoice === choice}
+                      data-testid={`laser-bend-choice-${choice}`}
+                      onClick={() => api.setFields({ [BEND_CHOICE]: choice })}
+                    >
+                      {lcText(choice === 'bend' ? LC_STUDIO.uncertainBend : LC_STUDIO.uncertainCut, lang)}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
             {r.notes.length > 0 && (
               <ul className="laser-notes" data-testid="laser-notes">
                 {r.notes.map((n, i) => (
@@ -525,6 +563,12 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
                           : lcText(LASER_RULES.find((x) => x.id === cat)?.label ?? cat, lang)}
                   </span>
                 ))}
+              {r.bendLines.length > 0 && (
+                <span className="laser-legend-item" data-testid="laser-legend-bend-kept">
+                  <span className="laser-swatch laser-swatch-dash" style={{ color: CAT_COLORS.bend }} />
+                  {lcText(LC_STUDIO.legendBend, lang)}
+                </span>
+              )}
             </div>
           </div>
         );
@@ -542,6 +586,10 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
           cutObjects: r.kept.length,
           closedContours: r.closedContours,
           openContours: r.openContours,
+          bendLinesKept: r.bendLines.length,
+          bendLayers: [...new Set(r.bendLines.map((b) => b.layer))].join(', '),
+          uncertainBendObjects: r.uncertainBends.length,
+          uncertainBendChoice: r.uncertainChoice ?? (r.uncertainBends.length > 0 ? 'undecided' : ''),
           removedTotal: r.removedTotal,
           batchLayersRemoved: [...r.preview.layers].filter(([key]) => removedLayers.has(key)).map(([, layer]) => layer.name).join(', '),
           ...Object.fromEntries(Object.entries(r.counts).map(([k, v]) => [`removed_${k}`, v])),
@@ -553,7 +601,8 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
       applyToDrawing: {
         label: tr('Apply to Drawing'),
         canApply: (item) =>
-          item.source.kind === 'custom' && Boolean(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
+          item.source.kind === 'custom' && Boolean(item.result?.res) && !bendChoicePending(item.result?.res) && ((item.result?.res?.removedTotal ?? 0) > 0 ||
+            Boolean(item.result?.res?.bendLines.some((b) => b.entity.layer !== b.layer)) ||
             (item.result?.res?.joinedSources.length ?? 0) > 0 ||
             (item.result?.res?.joinedCreated.length ?? 0) > 0 ||
             Boolean(item.overrides[CORRECT_UNITS] && doc.settings.unsupportedSourceUnits)),
@@ -572,6 +621,7 @@ export function LaserCleanupDialog(props: LaserCleanupDialogProps): React.ReactE
               joined: r.joinedSources.length,
               bridged: bridgeOnly,
               unitsCorrected: Boolean(unitCorrection),
+              bends: r.bendLines.length,
               open: r.openContours,
               overlaps: r.overlaps,
               selected: ids.length > 0,

@@ -131,12 +131,15 @@ import {
   UserParameter,
 } from '@core/index';
 import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
+import { UNAVAILABLE_TEXT } from '@core/commandWords';
 import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
   bindDimensionAssociations,
+  pickCurveTarget,
+  polylineSegmentRefs,
   createInferredConstraintsForNewEntity,
   curveEditPreflightFails,
   findCoincidentTarget,
@@ -1397,6 +1400,20 @@ function pickEntityAt(
   return pickBestEntity(doc, pt, tol, filter);
 }
 
+/**
+ * The associative refs of a DIMRADIUS / DIMDIAMETER / DIMARC on what `pickCurveTarget` found: the picked circle or
+ * arc, or the polyline segment (`state.numbers[0]`). A curve picked inside a block gives a plain dimension.
+ */
+function curveDimensionBinding(
+  dim: DimensionEntity, doc: CadDocument, state: ActiveCommandState, kind: 'radial' | 'arcLength',
+): DimensionEntity {
+  const entityId = state.entityIds?.[0];
+  if (!entityId) return dim;
+  const segment = state.numbers?.[0];
+  if (segment === undefined) return bindDimensionAssociations(dim, doc, 1e-2, entityId);
+  return { ...dim, ...polylineSegmentRefs(entityId, segment, kind, angleBetweenPoints(dim.p1, dim.p2)) };
+}
+
 function makeRectVerts(p1: Point2D, p2: Point2D): PolylineVertex[] {
   return [
     { x: p1.x, y: p1.y },
@@ -1409,6 +1426,7 @@ function makeRectVerts(p1: Point2D, p2: Point2D): PolylineVertex[] {
 export const DRAFTING_TOGGLE_COMMANDS = new Set([
   'ORTHO',
   'GRID',
+  'SNAP',
   'POLAR',
   'OSNAP',
   'OTRACK',
@@ -1451,6 +1469,16 @@ export function applyDraftingToggle(
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, gridVisible: next } }),
         logs: [`GRID: ${next ? 'ON' : 'OFF'}.`],
+      };
+    }
+    case 'SNAP': {
+      // The same grid snap as F9 and the status bar button.
+      const next = resolveBool(Boolean(doc.settings.snapEnabled));
+      if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for SNAP (use ON or OFF).`] };
+      return {
+        nextState: null,
+        docPatch: (d) => ({ ...d, settings: { ...d.settings, snapEnabled: next } }),
+        logs: [`SNAP: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'POLAR': {
@@ -2803,6 +2831,7 @@ export function startCommand(
     // ---- DRAFTING SETTING TOGGLES (also callable transparently via 'ORTHO, 'GRID, etc.) ----
     case 'ORTHO':
     case 'GRID':
+    case 'SNAP':
     case 'POLAR':
     case 'OSNAP':
     case 'OTRACK':
@@ -5359,10 +5388,14 @@ function handleCommandPointInner(
     case 'DIMRADIUS':
     case 'DIMDIAMETER': {
       if (state.points.length === 0) {
-        const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'circle' || e.type === 'arc');
-        if (!hit || (hit.type !== 'circle' && hit.type !== 'arc')) {
-          return { nextState: state, logs: [`${state.name}: Click a Circle or Arc.`] };
+        // A circle, an arc or a curved polyline segment (a rounded RECTANG corner), also in a block.
+        const pick = pickCurveTarget(doc, worldPt, pickTol);
+        if (pick.kind !== 'curve') {
+          return { nextState: state, logs: [pick.kind === 'straight'
+            ? `${state.name}: That polyline segment is straight. Click a circle, an arc or a curved segment.`
+            : `${state.name}: Click a Circle or Arc.`] };
         }
+        const hit = pick.target;
         const rimAng = angleBetweenPoints(hit.center, worldPt);
         const rimPt = {
           x: hit.center.x + hit.radius * Math.cos(rimAng),
@@ -5372,7 +5405,8 @@ function handleCommandPointInner(
           nextState: {
             ...state,
             step: 1,
-            entityIds: [hit.id],
+            entityIds: hit.entityId ? [hit.entityId] : [],
+            numbers: hit.segment !== undefined ? [hit.segment] : undefined,
             points: [hit.center, rimPt],
             basePoint: hit.center,
             prompt: `${state.name} Specify dimension label location:`,
@@ -5389,7 +5423,7 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, state.entityIds?.[0]);
+      const ent = curveDimensionBinding(rawDim, doc, state, 'radial');
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -5702,15 +5736,20 @@ function handleCommandPointInner(
 
     case 'DIMARC': {
       if (state.points.length === 0) {
-        const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'arc');
-        if (!hit || hit.type !== 'arc') return { nextState: state, logs: ['DIMARC: Click an Arc entity.'] };
-        const { start, end } = arcEndpoints(hit);
+        const pick = pickCurveTarget(doc, worldPt, pickTol, { circle: false });
+        if (pick.kind !== 'curve' || !pick.target.start || !pick.target.end) {
+          return { nextState: state, logs: [pick.kind === 'straight'
+            ? 'DIMARC: That polyline segment is straight. Click an arc or a curved segment.'
+            : 'DIMARC: Click an Arc entity.'] };
+        }
+        const hit = pick.target;
         return {
           nextState: {
             ...state,
             step: 1,
-            entityIds: [hit.id],
-            points: [hit.center, start, end],
+            entityIds: hit.entityId ? [hit.entityId] : [],
+            numbers: hit.segment !== undefined ? [hit.segment] : undefined,
+            points: [hit.center, hit.start!, hit.end!],
             basePoint: hit.center,
             prompt: 'DIMARC Specify arc length dimension location:',
           },
@@ -5727,7 +5766,7 @@ function handleCommandPointInner(
         textPos: worldPt,
         ...(doc.dimStyle.name ? { styleName: doc.dimStyle.name } : {}),
       };
-      const ent = bindDimensionAssociations(rawDim, doc, 1e-2, state.entityIds?.[0]);
+      const ent = curveDimensionBinding(rawDim, doc, state, 'arcLength');
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
@@ -5865,6 +5904,10 @@ function handleCommandInputInner(
 ): CommandActionResult {
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
+  // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
+  if (state.name === 'ELLIPSE' && state.points.length === 0 && /^(I|ISO|ISOCIRCLE)$/i.test(rawInput.trim())) {
+    return { nextState: state, logs: [UNAVAILABLE_TEXT.isocircle] };
+  }
   if (isPickingRotationReference(state)) {
     const raw = rawInput.trim();
     if (raw.toUpperCase() === 'LINEANGLE') {
@@ -8167,12 +8210,25 @@ function executeMirror(state: ActiveCommandState, doc: CadDocument, eraseSource:
   const ids = new Set(state.entityIds ?? []);
   const srcEntities = doc.entities.filter((e) => ids.has(e.id));
   const mirrored = cloneEntitySetWithRemap(srcEntities, (e) => mirrorEntity(e, p1, p2));
+  // Erase source: a wire stays connected to the mirrored symbol (and is rerouted) instead of going with the erased
+  // original. The copies come back in source order.
+  const moved = new Map(eraseSource ? srcEntities.map((e, i) => [e.id, mirrored[i].id] as const) : []);
+  const to = (id: string) => moved.get(id) ?? id;
   return {
     nextState: null,
     docPatch: (d) => {
       const nextDoc: CadDocument = {
         ...d,
         entities: [...(eraseSource ? d.entities.filter((e) => !ids.has(e.id)) : d.entities), ...mirrored],
+        ...(moved.size && d.wireNets?.length ? {
+          wireNets: d.wireNets.map((n) => ({
+            ...n,
+            entityId: to(n.entityId),
+            labelEntityId: n.labelEntityId && to(n.labelEntityId),
+            from: { ...n.from, insertId: to(n.from.insertId) },
+            to: { ...n.to, insertId: to(n.to.insertId) },
+          })),
+        } : {}),
       };
       return rerouteConnectedWires(healSmartWallOpenings(nextDoc).doc).doc;
     },

@@ -99,6 +99,7 @@ export const CONSTRAINT_KIND_HELP: Partial<Record<AppLanguage, Record<Kind, stri
 const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Record<string, string>; da: Record<string, string> } = {
   en: {
     autoNone: 'No new constraints needed — the selection is already described (or nothing lines up exactly).',
+    autoEmpty: 'Nothing to constrain: draw lines, arcs or circles first.',
     autoConflict: 'The found constraints conflict with existing constraints; nothing was added.',
     autoApplied: 'Added {n} constraints and solved ({implied} implied/duplicate ones skipped).',
     'autoApplied#n1': 'Added 1 constraint and solved ({implied} implied/duplicate ones skipped).',
@@ -300,6 +301,7 @@ const MESSAGES: Partial<Record<AppLanguage, Record<string, string>>> & { en: Rec
   },
   da: {
     autoNone: 'Ingen nye bindinger nødvendige — markeringen er allerede beskrevet (eller intet flugter præcist).',
+    autoEmpty: 'Intet at binde: tegn først linjer, buer eller cirkler.',
     autoConflict: 'De fundne bindinger er i konflikt med eksisterende bindinger; intet blev tilføjet.',
     autoApplied: 'Tilføjede {n} bindinger og regnede om ({implied} overflødige/dubletter sprunget over).',
     'autoApplied#n1': 'Tilføjede 1 binding og regnede om ({implied} overflødige/dubletter sprunget over).',

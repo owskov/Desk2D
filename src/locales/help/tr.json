@@ -263,7 +263,7 @@
         "CIRCLE (C) Merkez-Yarıçap, Çap, 2P, 3P ve TTR seçeneklerini destekler; ARC (A) 3 noktalı veya merkez tabanlı dairesel yaylar çizer.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) ve SPLINE kapalı profiller ve düzgün NURBS eğrileri oluşturur.",
         "SPLINECV, kontrol noktaları yerleştirerek spline eğrileri çizer.",
-        "HATCH (H) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
+        "HATCH (H, BH) kapalı sınırları standart CAD desenleriyle (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX vb.) doldurur ve sınırlar taşındığında ilişkili kalır.",
         "GRADIENT, içine tıkladığınız alanı iki renkli yumuşak bir gradyanla doldurur (HATCH ile aynı alan algılama).",
         "Paralel çift duvarlar için MLINE, alttaki geometriyi maskelemek için WIPEOUT ve revizyon işaretleme bulutları için REVCLOUD kullanın."
       ]
@@ -307,7 +307,7 @@
       "tips": [
         "Katman 0 etkin olduğunda dolgular HATCH katmanını kullanır. Serbest el, CV spline, Elips yayı ve Spiral görünür ve kilitsiz bir etkin katmanı kullanır, aksi halde CURVES katmanına geçer. CURVES kullanılamıyorsa numaralandırılmış bir CURVES katmanı kullanılır. Geçiş, ilk eğrinin katmanını alır.",
         "Bir SuperHatch dolgusu tek bir gruptur: tüm dolguyu seçmek için bir öğeye tıklayın. DXF'te tam öğeler blok referansı olarak kalır, kesik öğeler kırpılmış olarak dışa aktarılır.",
-        "Kısaltmalar: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Kısaltmalar: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1054,7 +1054,8 @@
         "Emin olunamayan durumlar dosyayı “Kontrol” olarak işaretler: o delikte CSK/M8 açıklaması olmayan havşa halkaları veya diş yayları, bir deliğin üzerinden geçen tek bir çizgi, kesikli/eksen çizgi tipinde veya dondurulmuş bir katmandaki kapalı şekiller. Temkinli profil tüm geometri tahminlerini kapatır ve yalnızca katman/blok adlarını, nesne türlerini ve çizgi tiplerini kullanır.",
         "Korunan kesim geometrisi asla taşınmaz veya ölçeklenmez; serbest parçalar yalnızca uç noktaları birleştirme toleransından (varsayılan 0.001 mm) daha yakın olduğunda birleştirilir.",
         "Bir dosya “Kesim geometrisi kalmadı” ile sonuçlanırsa, parça katmanını Tutulacak katmanlar'a ekleyin veya o dosya için eşleşen kuralı kapatın.",
-        "Çok parçalı tek bir çizim mi var? Önce Parçaları ayır (SPLITPARTS) ile bölün ve parçaları DXF dosyaları olarak kaydedin, ardından bu dosyaları Lazer temizliği penceresine bırakın."
+        "Çok parçalı tek bir çizim mi var? Önce Parçaları ayır (SPLITPARTS) ile bölün ve parçaları DXF dosyaları olarak kaydedin, ardından bu dosyaları Lazer temizliği penceresine bırakın.",
+        "Büküm çizgilerini işaret olarak tutmak için Kaldır altında Büküm çizgileri işaretini kaldırın veya büküm katmanını Katmanları koru alanına ekleyin. Asla kesilmezler: Sonra görünümünde, Çizime uygula sonrasında ve kaydedilen DXF dosyasında kendi katmanlarında (BEND veya katmanın kendi adı) kalırlar; böylece kesim programı bu katmanı atlayabilir. Büküm katmanındaki bir nesne düz bir çizgi değilse Laser Clean, kaydetmeden önce bunun bir büküm çizgisi mi yoksa bir kesim mi olduğunu sorar."
       ]
     },
     "finger-joint-box": {

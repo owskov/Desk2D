@@ -262,7 +262,7 @@
         "CIRCLE (C) supporta Centro-Raggio, Diametro, 2P, 3P e TTR; ARC (A) disegna archi circolari per 3 punti o tramite centro.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE creano profili chiusi e curve NURBS fluide.",
         "SPLINECV disegna spline posizionando i vertici di controllo.",
-        "HATCH (H) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati.",
+        "HATCH (H, BH) riempie contorni chiusi con motivi CAD standard (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX, ecc.) e rimane associativo quando i contorni vengono spostati.",
         "GRADIENT riempie l'area in cui fai clic con una sfumatura uniforme a due colori (stesso rilevamento aree di HATCH).",
         "Usa MLINE per pareti doppie parallele, WIPEOUT per mascherare geometrie sottostanti e REVCLOUD per nuvolette di revisione."
       ]
@@ -306,7 +306,7 @@
       "tips": [
         "Quando il layer corrente è 0, i riempimenti usano HATCH. Mano libera, Spline CV, Arco ellittico e Spirale usano un layer corrente visibile e sbloccato oppure ripiegano su CURVES. Se CURVES non è disponibile, creano un layer CURVES numerato. Blend usa il layer della prima curva.",
         "Un riempimento SuperHatch forma un unico gruppo: fai clic su un elemento per selezionare l'intero riempimento. In DXF gli elementi interi restano riferimenti di blocco, mentre gli elementi tagliati vengono esportati ritagliati.",
-        "Alias: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Alias: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1050,7 +1050,8 @@
         "I casi incerti contrassegnano il file come \"Verifica\": anelli di svasatura o archi di filettatura privi di richiamo CSK/M8 sul foro, una linea singola che attraversa un foro, forme chiuse con tipo di linea tratteggiato/asse o su layer congelato. Il profilo Conservativo disattiva tutte le stime geometriche e utilizza solo nomi layer/blocchi, tipi di oggetto e tipi di linea.",
         "La geometria di taglio mantenuta non viene mai spostata né scalata; i segmenti sciolti vengono uniti solo quando le loro estremità sono più vicine della tolleranza di unione (predefinita 0.001 mm).",
         "Se un file termina con \"Nessuna geometria di taglio rimasta\", aggiungi il layer delle parti a Mantieni layer oppure disattiva la regola corrispondente per quel file.",
-        "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser."
+        "Un solo disegno con molte parti? Dividilo prima con Dividi parti (SPLITPARTS) salvando le parti come file DXF, poi trascina quei file in Pulizia laser.",
+        "Per mantenere le linee di piega come marcature, togli la spunta a Linee di piega in Rimuovi oppure aggiungi il layer di piega a Mantieni layer. Non vengono mai tagliate: restano sul loro layer (BEND o il nome del layer stesso) in Dopo, dopo Applica al disegno e nel DXF salvato, così il programma di taglio può saltare quel layer. Se un oggetto su un layer di piega non è una linea retta, Laser Clean ti chiede prima di salvare se è una linea di piega o un taglio."
       ]
     },
     "finger-joint-box": {

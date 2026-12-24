@@ -133,6 +133,7 @@ const LINES: ReadonlySet<string> = new Set([
   'CENTERLINE: Click a Line entity.',
   'CENTERLINE: Added centerline bisector.',
   'DIMARC: Click an Arc entity.',
+  'DIMARC: That polyline segment is straight. Click an arc or a curved segment.',
   'AUDIT: Kept the objects — nothing deleted.',
   'AUDIT: Type Show, Delete or Keep (Enter = Show).',
   'AUDIT: Nothing deleted — the listed objects are gone or now on locked layers.',
@@ -155,7 +156,7 @@ const LINES: ReadonlySet<string> = new Set([
 const hatchDetail: Fill = (flag, lang) => trUi(flag === 'gap' ? 'HATCH detail: gap-bridged' : 'HATCH detail: associative', lang, 'log');
 
 const TEMPLATES: readonly Template[] = [
-  [/^(ORTHO|GRID|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
+  [/^(ORTHO|GRID|SNAP|POLAR|OSNAP|OTRACK|DYNMODE|LWT): (ON|OFF)\.$/, (m) => `{cmd}: ${m[2]}.`, ['cmd']],
   [/^LAYISO: Isolated layer (".*")\.$/s, 'LAYISO: Isolated layer {name}.', ['name']],
   [/^LAYOFF: Turned off layer (".*")\.$/s, 'LAYOFF: Turned off layer {name}.', ['name']],
   [/^PURGE: Removed (\d+) unused layer\(s\) and (\d+) unused block\(s\)\.$/,

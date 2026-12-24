@@ -28,6 +28,7 @@ import {
 import { isEntityVisible } from './colors';
 import {
   attributeDefKeys,
+  attributeKeyTag,
   clipEntitiesToPolygon,
   cloneEntity,
   createId,
@@ -137,7 +138,7 @@ export function syncBlockAttributes(doc: CadDocument, blockName: string, removed
  * `ATTSYNC` for one insert: add missing fields with their default, drop values the block no longer defines (on a copy
  * made in Desk2D; an opened copy keeps its own attributes without a field, except those with a tag in `removedTags`,
  * the fields just removed from the block). A constant field gets no value of its own;
- * the n-th field with the same tag keeps the key `TAG (n)`.
+ * the n-th field with the same tag keeps its key (attributeKey).
  */
 export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition, removedTags?: readonly string[]): InsertEntity {
   const prevAttrs = entity.attributes ?? {};
@@ -150,7 +151,7 @@ export function syncInsertAttributes(entity: InsertEntity, blk: BlockDefinition,
   // An opened copy's own attributes without a field (shown on the drawing) are kept, never removed silently.
   if (entity.exactAttributes) {
     for (const [key, value] of Object.entries(prevAttrs)) {
-      const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : key;
+      const tag = Object.prototype.hasOwnProperty.call(entity.attributeTags ?? {}, key) ? entity.attributeTags![key] : attributeKeyTag(key);
       if (!defKeys.some((d) => d.key === key) && !removedTags?.includes(tag)) nextAttrs[key] = value;
     }
   }
@@ -216,8 +217,10 @@ export function applyInsertAttributeValues(
 }
 
 export interface InsertAttributeRow {
-  /** Key of the value (`InsertEntity.attributes`): the tag, or `TAG (2)` for a repeated tag. */
+  /** Key of the value (`InsertEntity.attributes`): the tag, or its own key for a repeated tag (attributeKey). */
   tag: string;
+  /** The field name to show: the tag in the file (also for a repeated tag). */
+  name: string;
   prompt: string;
   defaultValue: string;
   /** Value shown on the drawing (stored value, or the default when the insert has no ATTRIB yet). */
@@ -255,6 +258,7 @@ export function getInsertAttributeRows(insert: InsertEntity, doc: CadDocument): 
         : undefined;
       return {
         tag: s.key,
+        name: s.tag,
         prompt: s.def.prompt,
         defaultValue: s.def.defaultValue,
         value: s.value,
@@ -305,14 +309,14 @@ export function planAttributeSync(doc: CadDocument, blockNames?: readonly string
     let outdated = false;
     for (const { key, def } of defKeys) {
       if (!def.constant && !Object.prototype.hasOwnProperty.call(stored, key)) {
-        item.missing.add(key);
+        item.missing.add(def.tag);
         outdated = true;
       }
     }
     // An opened copy's own attributes without a field are shown and kept by ATTSYNC, so they are not out of date.
     for (const key of ins.exactAttributes ? [] : Object.keys(stored)) {
       if (!defKeys.some((d) => d.key === key && !d.def.constant)) {
-        item.obsolete.add(key);
+        item.obsolete.add(Object.prototype.hasOwnProperty.call(ins.attributeTags ?? {}, key) ? ins.attributeTags![key] : attributeKeyTag(key));
         outdated = true;
       }
     }

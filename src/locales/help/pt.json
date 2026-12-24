@@ -267,7 +267,7 @@
         "CIRCLE (C) oferece suporte a Centro-Raio, Diâmetro, 2P, 3P e TTR; ARC (A) desenha arcos circulares por 3 pontos ou baseados no centro.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) e SPLINE criam perfis fechados e curvas NURBS suaves.",
         "SPLINECV desenha splines posicionando vértices de controle.",
-        "HATCH (H) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos.",
+        "HATCH (H, BH) preenche contornos fechados com padrões CAD padrão (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX etc.) e permanece associativa quando os contornos são movidos.",
         "GRADIENT preenche a área clicada com um gradiente suave de duas cores (mesma detecção de área do comando HATCH).",
         "Use MLINE para paredes duplas paralelas, WIPEOUT para criar uma máscara sobre a geometria subjacente e REVCLOUD para nuvens de revisão."
       ]
@@ -315,7 +315,7 @@
       "tips": [
         "Quando a camada 0 está ativa, os preenchimentos usam HATCH. Mão livre, Spline CV, Arco elíptico e Espiral usam a camada ativa se estiver visível e desbloqueada, ou recorrem a CURVES. Se CURVES não estiver disponível, usam uma camada CURVES numerada. Blend usa a camada da primeira curva.",
         "Um preenchimento SuperHatch forma um único grupo: clique em um item para selecionar o preenchimento inteiro. Em DXF, os itens inteiros permanecem como referências de bloco e os itens cortados são exportados recortados.",
-        "Atalhos: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Atalhos: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1080,7 +1080,8 @@
         "Casos incertos marcam o arquivo como “Verificar”: anéis de escareado ou arcos de rosca sem indicação CSK/M8 naquele furo, uma linha única atravessando um furo, formas fechadas com tipo de linha tracejada/centro ou em camada congelada. O perfil Conservador desativa todas as inferências geométricas e usa apenas nomes de camada/bloco, tipos de objeto e tipos de linha.",
         "A geometria de corte mantida nunca é movida nem escalada; segmentos soltos só são unidos quando suas extremidades estão mais próximas do que a tolerância de união (padrão 0,001 mm).",
         "Se um arquivo terminar com “Nenhuma geometria de corte restante”, adicione a camada da peça em Manter camadas ou desative a regra correspondente para aquele arquivo.",
-        "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser."
+        "Tem um único desenho com várias peças? Separe-o primeiro com Dividir peças (SPLITPARTS), salve as peças como arquivos DXF e solte esses arquivos em Limpeza para laser.",
+        "Para manter as linhas de dobra como marcação, desmarque Linhas de dobra em Remover ou adicione a camada de dobra em Manter camadas. Elas nunca são cortadas: ficam na própria camada (BEND ou o nome da própria camada) em Depois, depois de Aplicar ao desenho e no DXF salvo, para que o programa de corte possa pular essa camada. Se um objeto em uma camada de dobra não for uma linha reta, o Laser Clean pergunta antes de você salvar se ele é uma linha de dobra ou um corte."
       ]
     },
     "finger-joint-box": {

@@ -73,6 +73,7 @@ import {
 import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
+import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -570,6 +571,8 @@ interface Sty {
   ltype: number;
   lw: number;
   ltscale: number;
+  /** The object is hidden (DXF 60): it stays in the file and can be shown again. */
+  invisible?: boolean;
 }
 
 interface TextSpec {
@@ -596,8 +599,8 @@ type PrimBody =
   | { k: 'circle'; c: Point2D; r: number }
   | { k: 'arc'; c: Point2D; r: number; a0: number; a1: number }
   | { k: 'point'; p: Point2D; ang: number }
-  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number }
-  | { k: 'text'; t: TextSpec }
+  | { k: 'lwpoly'; v: ReadonlyArray<{ x: number; y: number; bulge?: number }>; closed: boolean; width: number; eed?: EedBlock[] }
+  | { k: 'text'; t: TextSpec; eed?: EedBlock[] }
   | { k: 'mtext'; p: Point2D; h: number; w: number; rot: number; text: string; spacing: number; style: number; lines: number }
   | { k: 'ellipse'; c: Point2D; major: Point2D; ratio: number; s: number; e: number }
   | { k: 'solid'; c1: Point2D; c2: Point2D; c3: Point2D; c4: Point2D }
@@ -1263,7 +1266,7 @@ class R2000Builder {
     const landscape = l?.orientation !== 'portrait';
     const w = landscape ? Math.max(sz.width, sz.height) : Math.min(sz.width, sz.height);
     const h = landscape ? Math.min(sz.width, sz.height) : Math.max(sz.width, sz.height);
-    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize;
+    const name = /^A\d$/.test(l!.paperSize) ? `ISO_${l!.paperSize}_(${w.toFixed(2)}_x_${h.toFixed(2)}_MM)` : l!.paperSize.replace(' ', '_');
     return { w, h, name };
   }
 
@@ -1288,13 +1291,26 @@ class R2000Builder {
 
   private lowerAllSpaces(): void {
     const doc = this.doc;
-    for (const e of doc.entities) this.lowerSafe(this.modelSpace.prims, e, 0, null);
+    const roles = wireNetRoles(doc);
+    for (const e of doc.entities) {
+      const start = this.modelSpace.prims.length;
+      this.lowerSource(this.modelSpace.prims, e, null);
+      // A wire or pipe connection (FR-044) is kept on the wire and its number, so Desk2D can restore it on open.
+      const net = roles.wires.get(e.id), label = roles.labels.get(e.id);
+      const prim = this.modelSpace.prims.length === start + 1 ? this.modelSpace.prims[start] : undefined;
+      if (net && prim?.k === 'lwpoly') {
+        const chunks = wireNetXdataStrings(net, prim.v);
+        if (chunks.length) prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_NET_XDATA_TAG, ...chunks])];
+      } else if (label && prim?.k === 'text') {
+        prim.eed = [eedStrings(this.H_APPID_DESK2D, [WIRE_LABEL_XDATA_TAG, label.id])];
+      }
+    }
     for (const ad of this.opts.modelSpaceAttDefs ?? []) {
       this.modelSpace.prims.push(this.attDefPrim(ad, { x: 0, y: 0 }));
     }
-    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSafe(this.paperSpace.prims, e, 0, null);
+    for (const e of this.firstPaperLayout?.paperEntities ?? []) this.lowerSource(this.paperSpace.prims, e, null);
     for (const { out, layout } of this.extraPaper) {
-      for (const e of layout?.paperEntities ?? []) this.lowerSafe(out.prims, e, 0, null);
+      for (const e of layout?.paperEntities ?? []) this.lowerSource(out.prims, e, null);
     }
     for (const out of this.userBlocks) {
       const key = [...this.blockByName.entries()].find(([, v]) => v === out)?.[0] ?? out.name;
@@ -1303,7 +1319,7 @@ class R2000Builder {
       const ranges: [number, number][] = [];
       for (const e of block.entities) {
         const start = out.prims.length;
-        this.lowerSafe(out.prims, e, 0, key);
+        this.lowerSource(out.prims, e, key);
         ranges.push([start, out.prims.length]);
       }
       for (const ad of block.attDefs ?? []) out.prims.push(this.attDefPrim(ad, block.basePoint ?? { x: 0, y: 0 }));
@@ -1311,6 +1327,21 @@ class R2000Builder {
       if (chunks === 'tooLarge') this.blockMetaDropped.push(key);
       else if (chunks) out.eed.push(eedStrings(this.H_APPID_DESK2D, chunks));
     }
+  }
+
+  /**
+   * An object of the drawing itself (Model, a paper layout or a block definition). A hidden one is written
+   * like a visible one, with the entity invisibility flag (DXF 60) on everything it became, so it stays in
+   * the file, hidden, and can be shown again.
+   */
+  private lowerSource(out: Prim[], e: CadEntity, inBlock: string | null): void {
+    if (e?.visible !== false) {
+      this.lowerSafe(out, e, 0, inBlock);
+      return;
+    }
+    const mark = out.length;
+    this.lowerSafe(out, { ...e, visible: true }, 0, inBlock);
+    for (let i = mark; i < out.length; i++) out[i] = { ...out[i], sty: { ...out[i].sty, invisible: true } };
   }
 
   private lowerSafe(out: Prim[], e: CadEntity, depth: number, inBlock: string | null): void {
@@ -1328,6 +1359,18 @@ class R2000Builder {
     const type = String((e as { type?: unknown } | null | undefined)?.type ?? 'unknown');
     this.skipped++;
     this.skippedByType[type] = (this.skippedByType[type] ?? 0) + 1;
+  }
+
+  /**
+   * Half length of the finite line an XLINE or RAY becomes: at least 5000, and always long enough to cross the whole
+   * drawing from `origin`, so a construction line in a drawing drawn in large units does not shrink to a dot.
+   */
+  private infiniteSpan(origin: Point2D): number {
+    const bb = this.bbox;
+    if (!bb) return 5000;
+    const reach = Math.hypot(origin.x - (bb.minX + bb.maxX) / 2, origin.y - (bb.minY + bb.maxY) / 2)
+      + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY);
+    return Number.isFinite(reach) ? Math.max(5000, reach) : 5000;
   }
 
   /** Count a top-level object that is written as plain geometry rather than its own editable object. */
@@ -1383,7 +1426,8 @@ class R2000Builder {
       lineweight: -1,
       ltscale: 1,
     });
-    const tag = encodeText((ad.tag || 'TAG').replace(/\s+/g, '_'));
+    // DWG stores a tag as any string, so a name with a space (from a DXF made by another program) is kept as it is.
+    const tag = encodeText(ad.tag || 'TAG');
     return {
       k: 'attdef',
       sty,
@@ -1603,19 +1647,23 @@ class R2000Builder {
         this.noteSimplified(e.type, depth);
         this.pushPolyline(out, sty, sampleSplineEntity(e, 24), e.closed);
         return;
-      case 'xline':
+      case 'xline': {
         this.noteSimplified(e.type, depth);
+        const span = this.infiniteSpan(e.origin);
         out.push({
           k: 'line',
           sty,
-          p1: { x: e.origin.x - e.dir.x * 5000, y: e.origin.y - e.dir.y * 5000 },
-          p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 },
+          p1: { x: e.origin.x - e.dir.x * span, y: e.origin.y - e.dir.y * span },
+          p2: { x: e.origin.x + e.dir.x * span, y: e.origin.y + e.dir.y * span },
         });
         return;
-      case 'ray':
+      }
+      case 'ray': {
         this.noteSimplified(e.type, depth);
-        out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * 5000, y: e.origin.y + e.dir.y * 5000 } });
+        const span = this.infiniteSpan(e.origin);
+        out.push({ k: 'line', sty, p1: e.origin, p2: { x: e.origin.x + e.dir.x * span, y: e.origin.y + e.dir.y * span } });
         return;
+      }
       case 'text':
         this.pushText(
           out,
@@ -1920,7 +1968,7 @@ class R2000Builder {
       const st = this.styleDef(t.styleName);
       attribs.push({
         sty: this.styOf(t),
-        tag: encodeText((tag || 'TAG').replace(/\s+/g, '_')),
+        tag: encodeText(tag || 'TAG'),
         flags: (ov?.invisible ?? ad.invisible) ? 1 : 0,
         t: {
           p: t.position,
@@ -2424,7 +2472,8 @@ class R2000Builder {
       w.TV(paperMm.name);
       w.BD(0);
       w.BD(0); // plot origin
-      w.BS(this.isMetric ? 1 : 0); // paper units (1 = mm)
+      // ark-tommer-forkert-01: sheets are written in mm (as in DXF), so their paper units are mm whatever the drawing units.
+      w.BS(lyt.isModel && !this.isMetric ? 0 : 1); // paper units (1 = mm)
       w.BS(0); // plot rotation
       w.BS(lyt.isModel ? 0 : 5); // plot type (display / layout)
       w.BD(0);
@@ -2448,9 +2497,8 @@ class R2000Builder {
         w.P2RD({ x: 0, y: 0 });
         w.P2RD(this.isMetric ? { x: 420, y: 297 } : { x: 12, y: 9 });
       } else {
-        const f = this.isMetric ? 1 : 1 / 25.4; // limits are in paper units
         w.P2RD({ x: 0, y: 0 });
-        w.P2RD({ x: paperMm.w * f, y: paperMm.h * f });
+        w.P2RD({ x: paperMm.w, y: paperMm.h }); // limits are in paper units (mm)
       }
       w.P3BD(0, 0, 0); // UCS origin
       w.P3BD(1, 0, 0); // UCS X axis
@@ -2541,7 +2589,7 @@ class R2000Builder {
     w.BD(sty.ltscale);
     w.BB(sty.ltFlag);
     w.BB(0); // plot style ByLayer
-    w.BS(0); // invisibility
+    w.BS(sty.invisible && type !== T.BLOCK && type !== T.ENDBLK && type !== T.SEQEND ? 1 : 0); // invisibility (DXF 60)
     w.RC(sty.lw);
     return ctx;
   }
@@ -2637,7 +2685,7 @@ class R2000Builder {
         return;
       }
       case 'lwpoly': {
-        const ctx = this.beginEntity(T.LWPOLYLINE, handle, sty, entmode);
+        const ctx = this.beginEntity(T.LWPOLYLINE, handle, sty, entmode, prim.eed);
         const w = ctx.w;
         const v = prim.v;
         const hasBulge = v.some((p) => p.bulge !== undefined && Math.abs(p.bulge) > 1e-12);
@@ -2658,7 +2706,7 @@ class R2000Builder {
         return;
       }
       case 'text': {
-        const ctx = this.beginEntity(T.TEXT, handle, sty, entmode);
+        const ctx = this.beginEntity(T.TEXT, handle, sty, entmode, prim.eed);
         this.writeTextBody(ctx.w, prim.t);
         this.entityHandles(ctx, sty, entmode, owner, prev, next);
         ctx.w.H(5, prim.t.style);
@@ -2923,7 +2971,7 @@ class R2000Builder {
     w.P3BD(1e20, 1e20, 1e20); // PEXTMIN
     w.P3BD(-1e20, -1e20, -1e20); // PEXTMAX
     w.P2RD({ x: 0, y: 0 }); // PLIMMIN
-    w.P2RD(this.isMetric ? { x: 297, y: 210 } : { x: 12, y: 9 }); // PLIMMAX
+    w.P2RD(this.isMetric ? { x: 297, y: 210 } : { x: 279.4, y: 215.9 }); // PLIMMAX (paper space is in mm)
     w.BD(0); // PELEVATION
     w.P3BD(0, 0, 0); // PUCSORG
     w.P3BD(1, 0, 0); // PUCSXDIR

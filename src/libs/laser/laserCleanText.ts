@@ -135,6 +135,11 @@ const W_GEO_REMOVED = pair(
   '1 closed shape removed by geometry rules (frame, countersink…) — shown dashed in “Before”.',
   '{count} closed shapes removed by geometry rules (frame, countersink…) — shown dashed in “Before”.',
 );
+const W_UNCERTAIN = pair(
+  '1 object on a bend layer is not a straight line — it may be a bend line or a cut. Choose which before you save or apply.',
+  '{count} objects on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.',
+);
+const W_BENDS_KEPT = pair('1 bend line kept on its own layer ({layers}) — not cut.', '{count} bend lines kept on their own layer ({layers}) — not cut.');
 const W_RECOGNISED = key('Recognised by geometry: {items}.');
 const W_THREAD_ARCS = pair('1 thread arc', '{count} thread arcs');
 const W_CENTRE_LINES = pair('1 centre-mark line', '{count} centre-mark lines');
@@ -178,6 +183,8 @@ const RULES: readonly Rule[] = [
     /^(\d+) kept object\(s\) \((.*)\) cannot be written to (\S+) and will be left out of the saved file( — choose R2000 to keep them)?\.$/s,
     (m, lang) => lcCount(Number(m[1]), ...(m[4] ? W_UNWRITABLE_R2000 : W_UNWRITABLE), lang, { types: m[2], format: m[3] }),
   ],
+  counted(/^(\d+) object\(s\) on a bend layer are not straight lines — they may be bend lines or cuts\. Choose which before you save or apply\.$/, W_UNCERTAIN),
+  counted(/^(\d+) bend line\(s\) kept on their own layer \((.*)\) — not cut\.$/s, W_BENDS_KEPT, (m) => ({ layers: m[2] })),
   counted(/^(\d+) closed shape\(s\) removed by geometry rules \(frame, countersink…\) — shown dashed in “Before”\.$/, W_GEO_REMOVED),
   [
     /^Recognised by geometry: (\d+) thread arc\(s\), (\d+) centre-mark line\(s\)\.$/,
@@ -224,6 +231,17 @@ export const LC_STUDIO = {
   closed: pair('1 closed', '{count} closed'),
   open: pair('1 open', '{count} open'),
   joined: pair('1 segment joined', '{count} segments joined'),
+  /** Kept bend lines, counted apart from the cut. */
+  bendLines: pair('1 bend line, not cut (layer {layers})', '{count} bend lines, not cut (layer {layers})'),
+  legendBend: key('bend line (not cut)'),
+  uncertainQuestion: pair(
+    '1 object on a bend layer is not a straight line. Is it a bend line or a cut?',
+    '{count} objects on a bend layer are not straight lines. Are they bend lines or cuts?',
+  ),
+  uncertainHelp: key('They are highlighted in After. Bend lines go on their own layer and are not cut.'),
+  uncertainBend: key('Bend lines — do not cut'),
+  uncertainCut: key('Cut them'),
+  uncertainBlocker: key('choose whether the objects on the bend layer are bend lines or cuts'),
   removed: key('removed {count}:'),
   custom: key('your layer/colour rules'),
   unsupported: key('unsupported'),
@@ -274,6 +292,7 @@ export const LC_SUMMARY = {
   left: key('Left in the drawing: {items}.'),
   open: pair('1 open contour', '{count} open contours'),
   overlaps: pair('1 overlapping line/arc', '{count} overlapping lines/arcs'),
+  bends: pair('Kept 1 bend line on its own layer — not cut.', 'Kept {count} bend lines on their own layer — not cut.'),
 } as const;
 
 /** Every catalog key of this module plus the rule labels and descriptions, without the `laserClean::` prefix. */

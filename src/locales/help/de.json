@@ -277,7 +277,7 @@
         "CIRCLE (C) unterstützt Zentrum-Radius, Durchmesser, 2P, 3P und TTR; ARC (A) zeichnet 3-Punkt- oder zentrumsbasierte Kreisbögen.",
         "RECTANG (REC), POLYGON (POL), ELLIPSE (EL) und SPLINE erstellen geschlossene Profile und glatte NURBS-Kurven.",
         "SPLINECV zeichnet Splines durch Platzieren von Kontrollpunkten.",
-        "HATCH (H) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
+        "HATCH (H, BH) füllt geschlossene Umgrenzungen mit Standard-CAD-Mustern (SOLID, ANSI31, ANSI32, ANSI37, CROSS, AR-BRICK, AR-CONC, HEX usw.) und bleibt assoziativ, wenn sich Umgrenzungen verschieben.",
         "GRADIENT füllt den angeklickten Bereich mit einem weichen Zweifarben-Farbverlauf (gleiche Bereichserkennung wie HATCH).",
         "Verwenden Sie MLINE für parallele Doppelwände, WIPEOUT zum Abdecken darunterliegender Geometrie und REVCLOUD für Revisionswolken."
       ]
@@ -327,7 +327,7 @@
       "tips": [
         "Wenn Layer 0 aktuell ist, nutzen Füllungen den Layer HATCH. Freihand, CV-Spline, Ellipsenbogen und Spirale nutzen den aktuellen sichtbaren, entsperrten Layer oder weichen auf CURVES aus. Ist CURVES nicht verfügbar, verwenden sie einen nummerierten CURVES-Layer. Blend übernimmt den Layer der ersten Kurve.",
         "Eine SuperHatch-Füllung ist eine Gruppe: Klicken Sie ein Element an, um die gesamte Füllung auszuwählen. Beim DXF-Export bleiben ganze Elemente Blockreferenzen, während geschnittene Elemente beschnitten exportiert werden.",
-        "Aliase: REG, UNI, SUB, ISECT, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
+        "Aliase: REG, UNI, SUB, SU, ISECT, IN, GD, SHATCH, FREEHAND, HELIX, ELA, SPLCV, BLD."
       ]
     },
     "editing-modifying": {
@@ -1112,7 +1112,8 @@
         "Unklare Fälle markieren die Datei mit „Prüfen“: Senkungsringe oder Gewindebögen ohne CSK-/M8-Angabe an dieser Bohrung, eine einzelne Linie quer durch eine Bohrung, geschlossene Formen mit gestricheltem/Mittel-Linientyp oder auf einem gefrorenen Layer. Das Profil „Konservativ“ schaltet sämtliche Geometrie-Heuristiken aus und nutzt ausschließlich Layer-/Blocknamen, Objekttypen und Linientypen.",
         "Erhaltene Schneidgeometrie wird niemals verschoben oder skaliert; lose Segmente werden nur verbunden, wenn ihre Endpunkte näher als die Verbindungstoleranz (Standard 0,001 mm) liegen.",
         "Endet eine Datei mit „Keine Schneidgeometrie übrig“, tragen Sie deren Bauteillayer unter „Layer behalten“ ein oder deaktivieren Sie die betreffende Regel für diese Datei.",
-        "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung."
+        "Eine Zeichnung mit vielen Teilen? Teilen Sie sie zuerst mit „Teile trennen“ (SPLITPARTS) in einzelne DXF-Dateien auf und ziehen Sie diese anschließend in die Laser-Bereinigung.",
+        "Um Biegelinien als Markierung zu behalten, entfernen Sie unter Entfernen das Häkchen bei Biegelinien oder tragen Sie den Biege-Layer unter Layer behalten ein. Sie werden nie geschnitten: Sie bleiben auf ihrem eigenen Layer (BEND oder dem eigenen Namen des Layers) unter Nachher, nach Auf Zeichnung anwenden und in der gespeicherten DXF, sodass das Schneidprogramm diesen Layer überspringen kann. Ist ein Objekt auf einem Biege-Layer keine gerade Linie, fragt Laser Clean vor dem Speichern, ob es eine Biegelinie oder ein Schnitt ist."
       ]
     },
     "finger-joint-box": {
