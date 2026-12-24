@@ -63,10 +63,86 @@ export function removeNestDuplicates(doc: CadDocument, scopeIds: readonly string
   if (inScope.length < 2 || inScope.length > NEST_DUP_MAX_OBJECTS) return { doc, count: countRemoved([]) };
   // The whole drawing, limited to the parts: Overkill sees the dimensions, hatches and constraints outside the parts
   // that are linked to an object and keeps it. It compares only objects in scope.
-  const res = overkillDocument(doc, DUP_TOL, scope, true);
-  const linked = Math.max(0, unlinkedDuplicateCount(doc, inScope) - res.removedEntities.length);
+  // Overkill compares every pair of lines, circles and arcs of one style; give it only those that could be copies.
+  const candidates = duplicateCandidates(inScope);
+  if (candidates.size < 2) return { doc, count: countRemoved([]) };
+  const res = overkillDocument(doc, DUP_TOL, candidates, true);
+  const linked = Math.max(0, unlinkedDuplicateCount(doc, inScope.filter((e) => candidates.has(e.id))) - res.removedEntities.length);
   if (res.removedEntities.length === 0) return { doc, count: countRemoved([], linked) };
   return { doc: res.doc, count: countRemoved(res.removedEntities, linked) };
+}
+
+/**
+ * The objects that could be a copy of another one by the Overkill rules (with a margin): lines on top of each other,
+ * circles and arcs with the same centre and radius. Polylines are compared by Overkill in linear time and always
+ * pass. A spatial grid keeps this near linear; Overkill then decides on the few candidates.
+ */
+function duplicateCandidates(entities: readonly CadEntity[]): Set<string> {
+  const out = new Set<string>();
+  type Box = { e: CadEntity; minX: number; minY: number; maxX: number; maxY: number };
+  const boxes: Box[] = [];
+  const m = DUP_TOL * 2;
+  for (const e of entities) {
+    if (e.type === 'line') {
+      boxes.push({ e, minX: Math.min(e.p1.x, e.p2.x) - m, minY: Math.min(e.p1.y, e.p2.y) - m, maxX: Math.max(e.p1.x, e.p2.x) + m, maxY: Math.max(e.p1.y, e.p2.y) + m });
+    } else if (e.type === 'circle' || e.type === 'arc') {
+      boxes.push({ e, minX: e.center.x - m, minY: e.center.y - m, maxX: e.center.x + m, maxY: e.center.y + m });
+    } else out.add(e.id);
+  }
+  if (boxes.length < 2) return out;
+  // Cell size from the average object: most objects touch one to four cells.
+  let span = 0;
+  for (const b of boxes) span += Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  const cell = Math.max(span / boxes.length, DUP_TOL * 100);
+  const grid = new Map<string, number[]>();
+  const big: number[] = [];
+  boxes.forEach((b, i) => {
+    const x0 = Math.floor(b.minX / cell), x1 = Math.floor(b.maxX / cell);
+    const y0 = Math.floor(b.minY / cell), y1 = Math.floor(b.maxY / cell);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64) { big.push(i); return; }
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+      const k = `${x},${y}`;
+      const list = grid.get(k);
+      if (list) list.push(i);
+      else grid.set(k, [i]);
+    }
+  });
+  const lineOff = (a: Extract<CadEntity, { type: 'line' }>, p: Point2D) => distToInfiniteLine(p, a.p1, a.p2);
+  const could = (a: CadEntity, b: CadEntity): boolean => {
+    if (a.type !== b.type) return false;
+    if (a.type === 'line' && b.type === 'line') {
+      const on = (u: typeof a, v: typeof a) => lineOff(u, v.p1) <= m && lineOff(u, v.p2) <= m;
+      if (!on(a, b) && !on(b, a)) return false;
+      const dx = a.p2.x - a.p1.x, dy = a.p2.y - a.p1.y;
+      const len = Math.hypot(dx, dy);
+      if (len <= DUP_TOL) return true;
+      const along = (p: Point2D) => ((p.x - a.p1.x) * dx + (p.y - a.p1.y) * dy) / len;
+      const s = along(b.p1), t = along(b.p2);
+      return Math.min(len, Math.max(s, t)) - Math.max(0, Math.min(s, t)) > -m;
+    }
+    if ((a.type === 'circle' && b.type === 'circle') || (a.type === 'arc' && b.type === 'arc')) {
+      return dist(a.center, b.center) <= m && Math.abs(a.radius - b.radius) <= m;
+    }
+    return false;
+  };
+  const mark = (i: number, j: number) => {
+    if (could(boxes[i].e, boxes[j].e)) {
+      out.add(boxes[i].e.id);
+      out.add(boxes[j].e.id);
+    }
+  };
+  for (const list of grid.values()) {
+    for (let a = 0; a < list.length; a++) for (let b = a + 1; b < list.length; b++) mark(list[a], list[b]);
+  }
+  for (const i of big) for (let j = 0; j < boxes.length; j++) if (j !== i) mark(i, j);
+  return out;
+}
+
+function distToInfiniteLine(p: Point2D, a: Point2D, b: Point2D): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return dist(p, a);
+  return Math.abs(dx * (p.y - a.y) - dy * (p.x - a.x)) / len;
 }
 
 /** How many of these objects Overkill would remove if nothing were linked to them (for the warning only). */
@@ -75,8 +151,8 @@ function unlinkedDuplicateCount(doc: CadDocument, entities: readonly CadEntity[]
   return overkillDocument({ ...doc, constraints: [], entities: loose }, DUP_TOL, undefined, true).removedEntities.length;
 }
 
-/** Above this many objects in the parts the duplicate check is skipped (it compares every pair). */
-export const NEST_DUP_MAX_OBJECTS = 6000;
+/** Above this many objects in the parts the duplicate check is skipped. */
+export const NEST_DUP_MAX_OBJECTS = 50000;
 
 /** How many objects `removeNestDuplicates` would remove, by kind (nothing is changed). */
 export function countNestDuplicates(doc: CadDocument, scopeIds: readonly string[]): NestDuplicateCount {
@@ -271,7 +347,10 @@ export function diagnoseOpenOutlines(
   const discs = parts.filter((p) => (p.sourceKind === 'circle' || p.sourceKind === 'ellipse') && p.holes.length === 0);
   // One Overkill over the whole drawing, limited to these objects (never an empty scope): dimensions, hatches and
   // constraints linked to a copy keep it, as Remove duplicates will. Copies always share a group (same ends or overlap).
-  const res = overkillDocument(doc, DUP_TOL, new Set(ents.map((e) => e.id)), true);
+  const candidates = duplicateCandidates(ents);
+  const res = candidates.size >= 2
+    ? overkillDocument(doc, DUP_TOL, candidates, true)
+    : { removedEntities: [] as CadEntity[], doc: { ...doc, entities: [] as CadEntity[] } };
   const cleaned = { removed: new Set(res.removedEntities.map((e) => e.id)), kept: new Map(res.doc.entities.map((e) => [e.id, e])) };
   const out: NestOpenOutline[] = [];
   for (const idx of groups.values()) {
@@ -331,7 +410,9 @@ export function diagnoseOpenOutlines(
     }
 
     const duplicates = ids.filter((id) => cleaned.removed.has(id)).length;
-    const linkedDuplicates = identical > 0 || overlap > 0 ? Math.max(0, unlinkedDuplicateCount(doc, group) - duplicates) : 0;
+    const linkedDuplicates = identical > 0 || overlap > 0
+      ? Math.max(0, unlinkedDuplicateCount(doc, group.filter((e) => candidates.has(e.id))) - duplicates)
+      : 0;
     let fix: NestOpenOutlineFix = 'none';
     let bridgeTolerance: number | undefined;
     // Remove duplicates is offered only when it removes every copy; a linked copy must be fixed by hand.

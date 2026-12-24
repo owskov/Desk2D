@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseDxf } from '@dxf/index';
-import { joinEntities, type CadDocument, type PolylineEntity } from '@core/index';
+import { joinEntities, overkillDocument, type CadDocument, type PolylineEntity } from '@core/index';
 import { decomposePolyline, dist, type Point2D } from '@geom/index';
 import { extractNestableParts, type ExtractedNestPart } from './nestingEngine';
 import { countNestDuplicates, diagnoseOpenOutlines, findNonPartSuspects, removeNestDuplicates, removePolylineSpikes } from './nestPrep';
@@ -100,6 +100,43 @@ describe('messy bracket: doubles, an overlapping edge and a title block (K1, K2)
   it('never treats an empty scope as the whole drawing', () => {
     expect(countNestDuplicates(doc, [])).toMatchObject({ total: 0, linked: 0 });
     expect(removeNestDuplicates(doc, []).doc).toBe(doc);
+  });
+});
+
+describe('duplicate check speed and parity', () => {
+  it('finds the same duplicates as a full Overkill, quickly', () => {
+    const doc = parseDxf(messyBracketDrawing().dxf, 'p.dxf');
+    const base = doc.entities.find((e) => e.type === 'line')!;
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const ents: CadDocument['entities'] = [];
+    const add = (o: Record<string, unknown>) => ents.push({ ...(base as unknown as Record<string, unknown>), id: `r${ents.length}`, ...o } as unknown as CadDocument['entities'][number]);
+    for (let i = 0; i < 4000; i++) {
+      const x = rnd() * 2000, y = rnd() * 1000, a = Math.floor(rnd() * 8) * Math.PI / 4, l = 5 + rnd() * 80;
+      const p1 = { x, y }, p2 = { x: x + Math.cos(a) * l, y: y + Math.sin(a) * l };
+      add({ type: 'line', p1, p2 });
+      const k = rnd();
+      if (k < 0.03) add({ type: 'line', p1: p2, p2: p1 });
+      else if (k < 0.06) add({ type: 'line', p1: { x: p1.x + 4e-4, y: p1.y - 4e-4 }, p2: { x: p2.x + 4e-4, y: p2.y } });
+      else if (k < 0.09) add({ type: 'line', p1: { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 }, p2: { x: p2.x + Math.cos(a) * 10, y: p2.y + Math.sin(a) * 10 } });
+      if (i % 4 === 0) {
+        const c = { x: rnd() * 2000, y: rnd() * 1000 }, r = 1 + rnd() * 20;
+        add({ type: 'circle', center: c, radius: r });
+        if (rnd() < 0.1) add({ type: 'circle', center: { x: c.x + 5e-4, y: c.y }, radius: r + 3e-4 });
+        add({ type: 'arc', center: c, radius: r + 30, startAngle: 0, endAngle: 1.5 });
+        if (rnd() < 0.1) add({ type: 'arc', center: c, radius: r + 30, startAngle: 0, endAngle: 1.5 });
+      }
+    }
+    const d: CadDocument = { ...doc, constraints: [], entities: ents };
+    const ids = ents.map((e) => e.id);
+    const full = overkillDocument(d, 1e-3, undefined, true).removedEntities.length;
+    const t0 = performance.now();
+    const c = countNestDuplicates(d, ids);
+    const ms = performance.now() - t0;
+    expect(full).toBeGreaterThan(300);
+    expect(c.total).toBe(full);
+    console.log(`[nest-timing] duplicate check on ${ids.length} objects: ${ms.toFixed(0)} ms`);
+    expect(ms).toBeLessThan(1500);
   });
 });
 
