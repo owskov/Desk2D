@@ -5840,5 +5840,6 @@
   "Show where the button is": "Toon waar de knop staat",
   "Only with Preview features (off now)": "Alleen met voorvertoningsfuncties (nu uit)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Voorvertoningsfunctie: zet voorvertoningsfuncties aan in Instellingen om de knop te krijgen.",
-  "Only with Preview features: {name}. {where}": "Alleen met voorvertoningsfuncties: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Alleen met voorvertoningsfuncties: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "Op het tabblad {tab}, dat u hebt verborgen"
 }

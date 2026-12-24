@@ -5886,5 +5886,6 @@
   "Show where the button is": "显示按钮位置",
   "Only with Preview features (off now)": "仅在开启预览功能时可用（当前已关闭）",
   "Preview feature: turn on Preview features in Settings to get its button.": "预览功能：请在设置中开启预览功能以显示其按钮。",
-  "Only with Preview features: {name}. {where}": "仅在开启预览功能时可用：{name}。{where}"
+  "Only with Preview features: {name}. {where}": "仅在开启预览功能时可用：{name}。{where}",
+  "On the {tab} tab, which you have hidden": "位于您已隐藏的 {tab} 选项卡上"
 }

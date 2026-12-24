@@ -109,6 +109,7 @@ import {
   type HelpPlaceContext,
   placeSteps,
   searchHelpFunctions,
+  withoutEndStop,
 } from '@core/helpButtons';
 import { HelpButtonFace, HelpFunctionCard, HelpFunctionRow, HelpPlacePath } from './HelpButtonsView';
 import { requestRibbonReveal } from './ribbonReveal';
@@ -3750,12 +3751,12 @@ const HelpModal: React.FC<{
   const liveText = isSearching
     ? fnSearch.best
       ? trFmt('Best answer: {name}. {where}', {
-        name: fnSearch.best.fn.name,
+        name: withoutEndStop(fnSearch.best.fn.name),
         where: fnSearch.best.fn.places[0] ? placeSteps(fnSearch.best.fn.places[0], placeCtx, fnSearch.best.fn.name).join(' › ') : '',
       }, helpLang)
       : previewHits[0]
         ? trFmt('Only with Preview features: {name}. {where}', {
-          name: previewHits[0].fn.name,
+          name: withoutEndStop(previewHits[0].fn.name),
           where: previewHits[0].fn.places[0] ? placeSteps(previewHits[0].fn.places[0], { ...placeCtx, showPreviewFeatures: true }, previewHits[0].fn.name).join(' › ') : '',
         }, helpLang)
         : __tr("No function matched.")

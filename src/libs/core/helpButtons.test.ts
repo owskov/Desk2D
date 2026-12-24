@@ -111,6 +111,31 @@ describe('F1 Help: every function with its button and where it sits', () => {
     expect(searchHelpFunctions('ai chat', getHelpFunctions(preview), preview).best?.fn.id).not.toBe('AICHAT');
   });
 
+  it('leaves out the AI agent and AI script where the app refuses them: MCP build in a plain browser (User Test R2)', () => {
+    const preview = { ...da, showPreviewFeatures: true };
+    vi.stubGlobal('__FREE2DCAD_ENABLE_AI__', false);
+    vi.stubGlobal('__DESK2D_ENABLE_MCP__', true);
+    const fns = getHelpFunctions(preview);
+    for (const id of ['AICHAT', 'AICONNECT', 'AISCRIPT']) expect(fns.map((f) => f.id)).not.toContain(id);
+    const hits = searchHelpFunctions('ai', fns, preview);
+    for (const h of [hits.best, ...hits.alternatives, ...hits.more]) expect(['AICHAT', 'AICONNECT', 'AISCRIPT']).not.toContain(h?.fn.id);
+  });
+
+  it('finds the cleanup tools by the group name and everyday words (User Test R2)', () => {
+    expect(best('oprydning', da)).toBe('PURGE');
+    expect(best('ryd op', da)).toBe('PURGE');
+    expect(best('cleanup', en)).toBe('PURGE');
+    expect(best('clean up', en)).toBe('PURGE');
+    const r = searchHelpFunctions('oprydning', getHelpFunctions(da), da);
+    expect([r.best, ...r.alternatives].map((h) => h?.fn.id)).toContain('OVERKILL');
+    // The group »Oprydning og opsætning« itself: Enheder og skala sits there too.
+    expect([r.best, ...r.alternatives, ...r.more].map((h) => h?.fn.id)).toContain('UNITS');
+    // An abbreviated button name (»DXF Laser-oprydn.«) still matches the whole word.
+    const pv = { ...da, showPreviewFeatures: true };
+    const p = searchHelpFunctions('oprydning', getHelpFunctions(pv), pv);
+    expect([p.best, ...p.alternatives, ...p.more].map((h) => h?.fn.id)).toContain('LASERCLEAN');
+  });
+
   it('has a slot for everyday words in all 13 languages', () => {
     expect(Object.keys(HELP_EVERYDAY_WORDS).sort()).toEqual(['da', 'de', 'en', 'es', 'fr', 'it', 'nl', 'no', 'pl', 'pt', 'sv', 'tr', 'zh']);
     const known = new Set(getHelpFunctions({ ...da, showPreviewFeatures: true }).map((f) => f.id));

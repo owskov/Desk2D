@@ -5840,5 +5840,6 @@
   "Show where the button is": "Zeigen, wo die Schaltfläche ist",
   "Only with Preview features (off now)": "Nur mit Vorschau-Funktionen (jetzt aus)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Vorschau-Funktion: Schalten Sie Vorschau-Funktionen in den Einstellungen ein, um ihre Schaltfläche zu erhalten.",
-  "Only with Preview features: {name}. {where}": "Nur mit Vorschau-Funktionen: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Nur mit Vorschau-Funktionen: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "Auf dem Tab {tab}, den Sie ausgeblendet haben"
 }

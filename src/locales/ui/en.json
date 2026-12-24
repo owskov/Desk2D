@@ -5840,5 +5840,6 @@
   "Show where the button is": "Show where the button is",
   "Only with Preview features (off now)": "Only with Preview features (off now)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Preview feature: turn on Preview features in Settings to get its button.",
-  "Only with Preview features: {name}. {where}": "Only with Preview features: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Only with Preview features: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "On the {tab} tab, which you have hidden"
 }

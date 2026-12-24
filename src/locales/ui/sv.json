@@ -5840,5 +5840,6 @@
   "Show where the button is": "Visa var knappen finns",
   "Only with Preview features (off now)": "Endast med förhandsfunktioner (av nu)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Förhandsfunktion: slå på förhandsfunktioner i Inställningar för att få dess knapp.",
-  "Only with Preview features: {name}. {where}": "Endast med förhandsfunktioner: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Endast med förhandsfunktioner: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "På fliken {tab}, som du har dolt"
 }

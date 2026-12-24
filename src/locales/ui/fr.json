@@ -5840,5 +5840,6 @@
   "Show where the button is": "Montrer où se trouve le bouton",
   "Only with Preview features (off now)": "Uniquement avec les fonctionnalités en aperçu (désactivées)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Fonctionnalité en aperçu : activez les fonctionnalités en aperçu dans Paramètres pour obtenir son bouton.",
-  "Only with Preview features: {name}. {where}": "Uniquement avec les fonctionnalités en aperçu : {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Uniquement avec les fonctionnalités en aperçu : {name}. {where}",
+  "On the {tab} tab, which you have hidden": "Dans l'onglet {tab}, que vous avez masqué"
 }

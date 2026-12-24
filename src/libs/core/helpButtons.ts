@@ -153,9 +153,17 @@ function sortPlaces(a: HelpPlace, b: HelpPlace, preview: boolean): number {
 export function missingInThisEdition(id: string): boolean {
   const ai = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FREE2DCAD_ENABLE_AI__ : true;
   const mcp = typeof __DESK2D_ENABLE_MCP__ !== 'undefined' ? __DESK2D_ENABLE_MCP__ : true;
-  if (id === 'AICHAT') return !(ai || (mcp && Boolean(getTauriInvoke())));
-  if (id === 'AICONNECT' || id === 'AISCRIPT') return !mcp;
+  // Same rule as the app (App.tsx aiEnabled): AI needs the AI build or the desktop app's local chat.
+  // The AI agent and AI script also need MCP; in a plain browser the app refuses them with a message.
+  const aiHere = ai || (mcp && Boolean(getTauriInvoke()));
+  if (id === 'AICHAT') return !aiHere;
+  if (id === 'AICONNECT' || id === 'AISCRIPT') return !(mcp && aiHere);
   return false;
+}
+
+/** Text without its closing full stop, so »DXF Laser-oprydn.« followed by ». « does not read »..«. */
+export function withoutEndStop(text: string): string {
+  return text.replace(/[\s.]+$/, '');
 }
 
 /** Every function the user can reach in this mode, with its button(s) and place(s). */
@@ -276,10 +284,13 @@ function fieldScore(tokens: string[], fields: Array<[string, number]>): { score:
     for (const [raw, w] of fields) {
       const text = norm(raw);
       if (!text) continue;
+      const words = text.split(/[ -]/).map((word) => word.replace(/\.+$/, ''));
       if (text === tok) best = Math.max(best, w * 3);
       else if (text.split(' ').includes(tok)) best = Math.max(best, w * 2.4);
       else if (text.startsWith(tok) || text.split(' ').some((word) => word.startsWith(tok))) best = Math.max(best, w * 2);
       else if (tok.length >= 3 && text.includes(tok)) best = Math.max(best, w);
+      // A shortened button name (»Laser-oprydn.«) still matches the whole word the user types.
+      else if (tok.length >= 6 && words.some((word) => word.length >= 5 && tok.startsWith(word))) best = Math.max(best, w * 1.2);
     }
     if (best > 0) matched += 1;
     score += best;
@@ -325,12 +336,15 @@ export function searchHelpFunctions(query: string, fns: readonly HelpFunction[],
   for (const fn of fns) {
     const en = catalogByName.get(fn.id);
     const labels = fn.places.map((p) => plainButtonText(placeText(p, 'label', ctx.lang)));
+    // The group a button sits in (»Oprydning og opsætning«) also says what it is for.
+    const groups = [...new Set(fn.places.flatMap((p) => (p.group ? [placeText(p, 'group', ctx.lang), p.group] : [])))];
     const { score, matched } = fieldScore(tokens, [
       [fn.id, 12],
       ...(fn.command?.aliases ?? []).map((a): [string, number] => [a, 11]),
       ...labels.map((l): [string, number] => [l, 10]),
       [fn.name, 9],
       [en?.label ?? '', 6],
+      ...groups.map((g): [string, number] => [g, 4]),
       [fn.description, 3],
       [en?.description ?? '', 2],
     ]);

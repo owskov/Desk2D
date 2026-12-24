@@ -5840,5 +5840,6 @@
   "Show where the button is": "Vis hvor knappen er",
   "Only with Preview features (off now)": "Bare med forhåndsvisningsfunksjoner (slått av nå)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Forhåndsvisningsfunksjon: slå på forhåndsvisningsfunksjoner i Innstillinger for å få knappen.",
-  "Only with Preview features: {name}. {where}": "Bare med forhåndsvisningsfunksjoner: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Bare med forhåndsvisningsfunksjoner: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "På fanen {tab}, som du har skjult"
 }

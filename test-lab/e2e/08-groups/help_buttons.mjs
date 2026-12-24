@@ -130,7 +130,7 @@ export default {
 
       await ctx.recordStep('F1 Help', 'Preview off, search a Preview tool', 'Says how to get it, no dead button', async () => {
         await openHelp();
-        await search('cleanup'); // only DXF Laser Cleanup, a Preview tool (»laser« alone also finds Export DXF)
+        await search('gd&t'); // only Tolerance (GD&T), a Preview tool; »cleanup« finds Purge, »laser« Export DXF
         const text = await card.innerText();
         assert(/turn on Preview features in Settings to get its button/.test(text), `Preview tool with Preview off must say how to get it: ${text.slice(0, 200)}`);
         assert(!/it is shown because Preview features are on/.test(text), 'Must not claim Preview is on');
@@ -140,7 +140,16 @@ export default {
         assert(!/\(0\)/.test(tab), `The functions tab must count the Preview answer: ${tab}`);
         assert(/^Only with Preview features: /.test(await page.getByTestId('help-live').innerText()), 'The live answer must name the Preview tool');
         await page.keyboard.press('Escape');
-        return 'cleanup → Preview note, no dead button, counted and announced';
+        return 'gd&t → Preview note, no dead button, counted and announced';
+      });
+
+      await ctx.recordStep('F1 Help', 'Ribbon > Help, search »cleanup«', 'The cleanup tools on the Ribbon are found', async () => {
+        await openHelp();
+        await search('cleanup');
+        assert(await card.getAttribute('data-cmd') === 'PURGE', `»cleanup« must answer Purge, got ${await card.getAttribute('data-cmd')}`);
+        assert(await help.locator('.help-fn-row[data-cmd="OVERKILL"]').count() > 0, 'Overkill (remove duplicates) must be offered too');
+        await page.keyboard.press('Escape');
+        return 'cleanup → Purge, with Overkill';
       });
 
       await ctx.recordStep('F1 Help', 'Ribbon > Help > Only as a command', 'A function without a button', async () => {
@@ -200,6 +209,9 @@ export default {
         const text = await card.innerText();
         assert(/which you have hidden/.test(text), `Hidden tab must be explained: ${text.slice(0, 200)}`);
         assert(await card.getByTestId('help-show-on-ribbon').count() === 0, 'No dead »Show on the Ribbon« for a hidden tab');
+        // The list row says the same as the card, not »Only as a command« (User Test R2).
+        const row = await help.locator('.help-fn-row[data-cmd="GCHORIZONTAL"]').first().innerText();
+        assert(/On the Parametric tab, which you have hidden/.test(row) && !/Only as a command/.test(row), `The row must name the hidden tab: ${row}`);
         await page.keyboard.press('Escape');
         await page.evaluate(() => localStorage.removeItem('desk2d_hidden_ribbon_tabs_v1'));
         return 'Parametric hidden → the card says the tab is hidden and how to show it';

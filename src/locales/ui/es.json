@@ -5840,5 +5840,6 @@
   "Show where the button is": "Mostrar dónde está el botón",
   "Only with Preview features (off now)": "Solo con funciones preliminares (desactivadas ahora)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Función preliminar: active las funciones preliminares en Ajustes para ver su botón.",
-  "Only with Preview features: {name}. {where}": "Solo con funciones preliminares: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Solo con funciones preliminares: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "En la pestaña {tab}, que ha ocultado"
 }

@@ -5885,5 +5885,6 @@
   "Show where the button is": "Düğmenin yerini göster",
   "Only with Preview features (off now)": "Yalnızca önizleme özellikleriyle (şu an kapalı)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Önizleme özelliği: düğmesini görmek için Ayarlar'da önizleme özelliklerini açın.",
-  "Only with Preview features: {name}. {where}": "Yalnızca önizleme özellikleriyle: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Yalnızca önizleme özellikleriyle: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "Gizlediğiniz {tab} sekmesinde"
 }

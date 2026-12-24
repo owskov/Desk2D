@@ -5840,5 +5840,6 @@
   "Show where the button is": "Mostra dove si trova il pulsante",
   "Only with Preview features (off now)": "Solo con le funzioni in anteprima (ora disattivate)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Funzione in anteprima: attiva le funzioni in anteprima in Impostazioni per avere il suo pulsante.",
-  "Only with Preview features: {name}. {where}": "Solo con le funzioni in anteprima: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Solo con le funzioni in anteprima: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "Nella scheda {tab}, che hai nascosto"
 }

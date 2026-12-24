@@ -18,6 +18,7 @@ import {
   plainButtonText,
   ribbonTabLayout,
   typedCommandHint,
+  withoutEndStop,
 } from '@core/helpButtons';
 import { CadIcon } from './CadIcons';
 
@@ -243,7 +244,9 @@ export const HelpFunctionRow: React.FC<{
   showPath?: boolean;
 }> = ({ fn, place, ctx, selected, onSelect, onKeyNav, showPath = true }) => {
   const steps = place ? placeSteps(place, ctx, fn.name) : null;
-  const typed = !place && fn.command ? fn.command.name : null;
+  const hiddenTab = !place ? fn.hiddenPlaces[0]?.tab : undefined;
+  const typed = !place && !hiddenTab && fn.command ? fn.command.name : null;
+  const hiddenText = hiddenTab ? trFmt('On the {tab} tab, which you have hidden', { tab: getRibbonTabLabel(hiddenTab, ctx.lang) }, ctx.lang) : null;
   return (
     <button
       type="button"
@@ -255,8 +258,8 @@ export const HelpFunctionRow: React.FC<{
       aria-label={[
         fn.name,
         fn.description,
-        steps ? `${trUi('Where:', ctx.lang)} ${steps.join(', ')}` : typed ? trFmt('Only as a command: type {cmd}', { cmd: typed }, ctx.lang) : '',
-      ].filter(Boolean).join('. ')}
+        steps ? `${trUi('Where:', ctx.lang)} ${steps.join(', ')}` : hiddenText ?? (typed ? trFmt('Only as a command: type {cmd}', { cmd: typed }, ctx.lang) : ''),
+      ].map((part) => withoutEndStop(part)).filter(Boolean).join('. ')}
       onClick={() => onSelect(fn, place)}
       onFocus={() => onSelect(fn, place)}
       onKeyDown={onKeyNav}
@@ -266,6 +269,7 @@ export const HelpFunctionRow: React.FC<{
         <span className="help-fn-name">{fn.name}</span>
         {fn.description && <span className="help-fn-desc">{fn.description}</span>}
         {showPath && steps && <HelpPlacePath steps={steps} className="help-fn-path" />}
+        {hiddenText && <span className="help-fn-path">{hiddenText}</span>}
         {typed && <span className="help-fn-path">{trFmt('Only as a command: type {cmd}', { cmd: typed }, ctx.lang)}</span>}
       </span>
     </button>

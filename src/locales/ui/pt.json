@@ -5840,5 +5840,6 @@
   "Show where the button is": "Mostrar onde está o botão",
   "Only with Preview features (off now)": "Somente com recursos de prévia (desativados agora)",
   "Preview feature: turn on Preview features in Settings to get its button.": "Recurso de prévia: ative os recursos de prévia em Configurações para ver o botão.",
-  "Only with Preview features: {name}. {where}": "Somente com recursos de prévia: {name}. {where}"
+  "Only with Preview features: {name}. {where}": "Somente com recursos de prévia: {name}. {where}",
+  "On the {tab} tab, which you have hidden": "Na guia {tab}, que você ocultou"
 }
