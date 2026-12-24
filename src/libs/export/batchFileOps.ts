@@ -68,6 +68,8 @@ export interface BatchExportResult {
   readonly mimeType: string;
   readonly count: number;
   readonly notices: string[];
+  /** Per file in the archive, what its save left out or changed (the DWG question before a Batch export to DWG). */
+  readonly files?: ReadonlyArray<{ fileName: string; notices: readonly string[] }>;
 }
 
 const textEncoder = new TextEncoder();
@@ -432,6 +434,8 @@ export function buildBatchFormatZip(
   format: 'dwg' | 'dxf' | 'f2d' | 'svg',
   archiveBaseName?: string,
   lang: AppLanguage = 'en',
+  /** DWG: also put each drawing's .f2d in the archive, which keeps everything the DWG cannot (dwg-xref-tab-01). */
+  options: { alsoF2d?: boolean } = {},
 ): BatchExportResult {
   if (tabs.length === 0) {
     throw new Error(`BATCHEXPORT: Select at least one open drawing to export as .${format}.`);
@@ -441,13 +445,18 @@ export function buildBatchFormatZip(
   );
   const files: Array<{ name: string; data: Uint8Array }> = [];
   const notices: string[] = [];
+  const perFile: Array<{ fileName: string; notices: readonly string[] }> = [];
+  const withF2d = options.alsoF2d && format === 'dwg';
+  const f2dNames = withF2d ? deduplicateBatchFileNames(tabs.map((t) => ({ baseName: t.doc.name, ext: 'f2d' }))) : [];
 
   for (let i = 0; i < tabs.length; i++) {
     const serialized = serializeDrawingForFormat(tabs[i].doc, format, undefined, lang);
     files.push({ name: uniqueNames[i], data: serialized.bytes });
+    perFile.push({ fileName: uniqueNames[i], notices: serialized.notices });
     if (serialized.notices.length > 0) {
       notices.push(`${uniqueNames[i]}: ${serialized.notices.join('; ')}`);
     }
+    if (withF2d) files.push({ name: f2dNames[i], data: serializeDrawingForFormat(tabs[i].doc, 'f2d', undefined, lang).bytes });
   }
 
   const zipBytes = createZipArchive(files);
@@ -456,8 +465,9 @@ export function buildBatchFormatZip(
     bytes: zipBytes,
     fileName: `${sanitizeDrawingBaseName(archiveBaseName || defaultZipBase, defaultZipBase)}.zip`,
     mimeType: 'application/zip',
-    count: files.length,
+    count: tabs.length,
     notices,
+    files: perFile,
   };
 }
 
