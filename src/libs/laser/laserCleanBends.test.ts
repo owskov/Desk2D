@@ -186,6 +186,61 @@ describe('Laser Clean keeps bend lines off the cut layer', () => {
     it('does not ask when the bend rule removes the bend layer anyway', () => {
       expect(run(withCircle()).res.uncertainBends).toHaveLength(0);
     });
+
+    it('counts only the decided bend lines while the question is open', () => {
+      const { res } = run(withCircle(), {}, { bend: false });
+      expect(res.notes).toContain('2 bend line(s) kept on their own layer (BEND) — not cut.');
+      const bend = run(withCircle(), {}, { bend: false }, { uncertainBends: 'bend' }).res;
+      expect(bend.notes).toContain('3 bend line(s) kept on their own layer (BEND) — not cut.');
+    });
+
+    describe('on a dashed bend layer (User Test R1 F1)', () => {
+      /** BUKKELINJER drawn with a dashed linetype by layer, red like the cut, with a half-circle arc on it. */
+      const dashed = () => {
+        const dxf = buildDxf({
+          layers: [{ name: 'SKAER', color: 1 }, { name: 'BUKKELINJER', color: 1, ltype: 'DASHED' }],
+          ltypes: ['DASHED'],
+          entities: [
+            { t: 'LINE', layer: 'SKAER', a: [0, 0], b: [250, 0] },
+            { t: 'LINE', layer: 'SKAER', a: [250, 0], b: [250, 120] },
+            { t: 'LINE', layer: 'SKAER', a: [250, 120], b: [0, 120] },
+            { t: 'LINE', layer: 'SKAER', a: [0, 120], b: [0, 0] },
+            { t: 'CIRCLE', layer: 'SKAER', c: [40, 60], r: 6 },
+            { t: 'LINE', layer: 'BUKKELINJER', a: [90, 0], b: [90, 120] },
+            { t: 'LINE', layer: 'BUKKELINJER', a: [180, 10], b: [180, 110] },
+            { t: 'ARC', layer: 'BUKKELINJER', c: [220, 60], r: 10, s: 0, e: 180 },
+          ],
+        });
+        return dxf;
+      };
+
+      it('asks about the arc instead of removing it as a hidden line', () => {
+        const { res } = run(dashed(), {}, { bend: false });
+        expect(res.counts.construction).toBe(0);
+        expect(res.uncertainBends.map((e) => e.type)).toEqual(['arc']);
+        expect(res.warnings.some((w) => w.startsWith('1 object(s) on a bend layer'))).toBe(true);
+      });
+
+      it('keeps a dashed bend line that stops short of the outline as a bend line', () => {
+        const { res } = run(dashed(), {}, { bend: false }, { uncertainBends: 'bend' });
+        expect(res.bendLines.map((b) => [b.entity.type, b.layer])).toEqual([['line', 'BUKKELINJER'], ['line', 'BUKKELINJER'], ['arc', 'BUKKELINJER']]);
+        expect(res.kept.some((e) => e.type === 'arc')).toBe(false);
+      });
+
+      it('is the same as keeping the layer by name', () => {
+        const byName = run(dashed(), { keepLayers: 'BUKKELINJER' }).res;
+        const byRule = run(dashed(), {}, { bend: false }).res;
+        expect(byName.uncertainBends.map((e) => e.type)).toEqual(byRule.uncertainBends.map((e) => e.type));
+        expect(byName.bendLines.length).toBe(byRule.bendLines.length);
+      });
+
+      it('still removes the whole layer with the bend rule on', () => {
+        const { res } = run(dashed());
+        expect(res.bendLines).toHaveLength(0);
+        expect(res.uncertainBends).toHaveLength(0);
+        expect(res.kept.some((e) => e.layer === 'BUKKELINJER')).toBe(false);
+      });
+    });
   });
 });
 
@@ -195,12 +250,12 @@ describe('kept bend lines in the UI language', () => {
   it('says the kept bend lines and the open question in Danish and German', () => {
     const { res } = run(plate('BEND', [{ t: 'CIRCLE', layer: 'BEND', c: [170, 50], r: 8 }]), {}, { bend: false });
     const question = res.warnings.find((w) => w.includes('on a bend layer'))!;
-    expect(laserCleanMessage(question, 'da')).toBe('1 objekt på et bukkelag er ikke en lige linje — det kan være en bukkelinje eller et snit. Vælg, hvad det er, før du gemmer eller anvender.');
+    expect(laserCleanMessage(question, 'da')).toBe('1 objekt på et bukkelag er ikke en lige linje — det kan være en bukkelinje eller en skærelinje. Vælg, hvad det er, før du gemmer eller anvender.');
     expect(laserCleanMessage(question, 'de')).toContain('Wählen Sie');
     const note = res.notes.find((n) => n.includes('bend line'))!;
-    expect(note).toBe('3 bend line(s) kept on their own layer (BEND) — not cut.');
-    expect(laserCleanMessage(note, 'da')).toBe('3 bukkelinjer beholdt på deres eget lag (BEND) — skæres ikke.');
-    expect(laserCleanMessage(note, 'fr')).toBe('3 lignes de pliage conservées sur leur propre calque (BEND) — non découpées.');
+    expect(note).toBe('2 bend line(s) kept on their own layer (BEND) — not cut.');
+    expect(laserCleanMessage(note, 'da')).toBe('2 bukkelinjer beholdt på deres eget lag (BEND) — skæres ikke.');
+    expect(laserCleanMessage(note, 'fr')).toBe('2 lignes de pliage conservées sur leur propre calque (BEND) — non découpées.');
   });
 
   it('names the kept bend lines in the Apply line, and reads it back', () => {

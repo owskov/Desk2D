@@ -1485,6 +1485,8 @@ function classifyByGeometry(items: FlatItem[], all: FlatItem[], ctx: ClassifyCtx
     let closedDashed = 0;
     for (const it of items) {
       if (!it.dashed || it.cat !== null || isItemKeep(ctx, it)) continue;
+      // On a bend layer with the bend rule off the user keeps it: a bend line, or a question when not straight.
+      if (!rules.bend && bendByName(it)) continue;
       const isLine = it.e.type === 'line';
       let bend = false;
       if (isLine && ctx.profile.useGeometry) {
@@ -2596,9 +2598,11 @@ export function cleanDocumentForLaser(
   if (uncertainBends.length > 0 && uncertainChoice === null) {
     warnings.push(`${uncertainBends.length} object(s) on a bend layer are not straight lines — they may be bend lines or cuts. Choose which before you save or apply.`);
   }
-  if (bendLines.length > 0) {
-    const layers = [...new Set(bendLines.map((b) => b.layer))].slice(0, 4).join(', ');
-    notes.push(`${bendLines.length} bend line(s) kept on their own layer (${layers}) — not cut.`);
+  // While undecided the unclear objects are not counted as bend lines yet (they are in the warning).
+  const decidedBends = uncertainChoice === null ? bendLines.filter((b) => !uncertainBends.includes(b.entity)) : bendLines;
+  if (decidedBends.length > 0) {
+    const layers = [...new Set(decidedBends.map((b) => b.layer))].slice(0, 4).join(', ');
+    notes.push(`${decidedBends.length} bend line(s) kept on their own layer (${layers}) — not cut.`);
   }
   if (joined.junctionPaths > 0) {
     warnings.push(`${joined.junctionPaths} path(s) run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.`);
