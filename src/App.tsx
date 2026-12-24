@@ -12400,6 +12400,14 @@ export const App: React.FC = () => {
           onRepairDoc={(updater, logMsg) => {
             commitDocChange(updater, true, { onOutcome: (applied) => { if (applied) appendLogs([logMsg]); } });
           }}
+          onShowOnDrawing={(ids, p1, p2, logLine) => {
+            // An outline that does not close: close the Studio, select it and zoom to it (settings are kept).
+            setDialog(null);
+            setDialogTab(undefined);
+            setSelectedIds(new Set(ids));
+            handleZoomWindow(p1, p2);
+            appendLogs([logLine]);
+          }}
           onClose={() => setDialog(null)}
         />
       )}

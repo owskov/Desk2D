@@ -1,0 +1,241 @@
+// Suite 08 · 8.G[nesting_messy_file] — 2D Nesting on a messy workshop file (AGENTS.md §7: no dead end, visible result).
+// Synthetic DXF drawings from test-lab/fixtures/messy-nesting-dxf.mjs (no customer files), opened through File › Open:
+//   1. A plate of loose lines (bottom edge overlapping 40 mm, top edge drawn twice), a doubled hole and slot arc and a
+//      title block on CARTOUCHE. The window counts the duplicates, shows the outline that does not close with its
+//      numbers and the 6 loose discs inside it, and leaves the title block out with a 1-click "Nest it as a part".
+//      One click removes the duplicates: the plate becomes one part with 5 holes, and one Ctrl+Z restores the file.
+//      "Show on Drawing" closes the window, selects the outline and logs why.
+//   2. Three plates inside a frame block: the frame is left out; two outlines with 0.30 / 0.35 mm gaps are closed
+//      for nesting in one click each, then all three plates are parts with their holes.
+//   3. JOIN on the overlapping outline gives one closed 640 mm polyline, and a click on the word "Closed" in
+//      Properties toggles the box.
+
+import { joinOverlapLines, messyBracketDrawing, platesInFrameDrawing } from '../../fixtures/messy-nesting-dxf.mjs';
+
+export default {
+  id: 'nesting_messy_file',
+  title: '2D Nesting on a messy file: duplicates, outlines that do not close, title block and frame, gaps, JOIN overlap, Properties Closed label',
+  commands: ['NEST', 'JOIN'],
+  async run(ctx) {
+    const { assert, recordStep, getActiveDoc, clickRibbonTab, clickRibbonTool, waitRaf, inspectOpenModalForDeadEnd } = ctx;
+    const { page, context, guards } = await ctx.openWorkflowPage({ enablePreview: false });
+
+    const summary = () => page.evaluate(() => window.__DESK2D_TEST__.getStateSummary());
+    const lastLogs = async () => (await summary()).lastLogs.join('\n');
+    const panel = page.getByTestId('nest-prep-panel');
+    const openFile = async (name, dxf) => {
+      await page.setInputFiles('[data-testid="file-open-input"]', { name, mimeType: 'application/dxf', buffer: Buffer.from(dxf) });
+      await page.locator(`.doc-tab.active[title^="${name}"]`).waitFor({ timeout: 15000 });
+      await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount > 0, null, { timeout: 15000 });
+      await page.keyboard.press('Escape');
+      await waitRaf(page);
+    };
+    const openNesting = async () => {
+      await clickRibbonTab(page, 'Output');
+      await clickRibbonTool(page, /^2D Nesting$/i);
+      await page.waitForSelector('[data-testid="nest-part-row"]', { timeout: 20000 });
+      await waitRaf(page);
+    };
+    const closeNesting = async () => {
+      await page.keyboard.press('Escape');
+      const discard = page.getByTestId('nest-discard-close-btn');
+      await page.waitForTimeout(150);
+      if (await discard.isVisible().catch(() => false)) await discard.click();
+      await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 10000 });
+      await waitRaf(page);
+    };
+    /** Each part row: size, hole count, tags and whether it is on. */
+    const partRows = () =>
+      page.locator('[data-testid="nest-part-row"]').evaluateAll((rows) =>
+        rows.map((r) => {
+          const size = (r.querySelector('.nest-part-sub span')?.textContent ?? '').match(/([\d.]+)\s*×\s*([\d.]+)/);
+          const holeTag = [...r.querySelectorAll('.nest-tag')].map((t) => t.textContent ?? '').find((t) => /^\d+h$/.test(t));
+          return {
+            w: size ? Math.round(Number(size[1])) : NaN,
+            h: size ? Math.round(Number(size[2])) : NaN,
+            holes: holeTag ? Number(holeTag.slice(0, -1)) : 0,
+            on: !!r.querySelector('.col-check input')?.checked,
+            suspect: !!r.querySelector('[data-testid="nest-part-suspect-tag"]'),
+            inOpen: !!r.querySelector('[data-testid="nest-part-in-open-tag"]'),
+          };
+        }),
+      );
+    const fmtRows = (rows) => rows.map((r) => `${r.w}x${r.h}/${r.holes}h${r.on ? '' : ' off'}${r.suspect ? ' ?' : ''}${r.inOpen ? ' in-open' : ''}`).join(', ');
+    const findRow = (rows, w, h, holes) => rows.find((r) => r.w === w && r.h === h && (holes === undefined || r.holes === holes));
+    const noDeadEnd = async (label) => {
+      const info = await inspectOpenModalForDeadEnd(page);
+      assert(info?.open && !info.isDeadEnd, `${label}: the nesting window is a dead end: ${JSON.stringify(info).slice(0, 300)}`);
+    };
+
+    try {
+      const bracket = messyBracketDrawing();
+      let entitiesBefore = 0;
+
+      await recordStep('Messy file: what is wrong', 'File › Open › Ribbon › Output › 2D Nesting', 'Duplicates, open outline, discs, title block left out', async () => {
+        await openFile('Beslag-rodet.dxf', bracket.dxf);
+        entitiesBefore = (await summary()).entityCount;
+        await openNesting();
+        await panel.waitFor({ state: 'visible', timeout: 10000 });
+        const dup = await page.getByTestId('nest-prep-duplicates').innerText();
+        assert(/2 lines/.test(dup) && /1 arc/.test(dup) && /1 circle/.test(dup), `duplicate count: ${dup}`);
+        const open = page.getByTestId('nest-prep-open');
+        assert((await open.count()) === 1, `one outline does not close, got ${await open.count()}`);
+        assert((await open.getAttribute('data-objects')) === '6', `the outline has 6 objects, got ${await open.getAttribute('data-objects')}`);
+        const openText = await open.innerText();
+        assert(/200 × 120/.test(openText), `outline size: ${openText}`);
+        assert(/overlap by 40/.test(openText), `overlap with a number: ${openText}`);
+        assert(/6 loose discs/.test(openText), `discs inside the open outline: ${openText}`);
+        const suspect = page.getByTestId('nest-prep-suspect');
+        assert((await suspect.count()) === 1, `one title block, got ${await suspect.count()}`);
+        assert((await suspect.getAttribute('data-kind')) === 'title-block' && (await suspect.getAttribute('data-state')) === 'left-out',
+          `title block state: ${await suspect.getAttribute('data-kind')} ${await suspect.getAttribute('data-state')}`);
+        assert(/CARTOUCHE/.test(await suspect.innerText()), `the reason names the layer: ${await suspect.innerText()}`);
+        const rows = await partRows();
+        assert(!findRow(rows, 200, 60), `the title block is not a part: ${fmtRows(rows)}`);
+        assert(rows.filter((r) => r.inOpen).length === 6, `6 discs are tagged "in open outline": ${fmtRows(rows)}`);
+        const chip = page.getByTestId('nest-prep-chip');
+        assert(await chip.isVisible(), 'a warning next to Export says duplicates would be cut twice');
+        await noDeadEnd('messy file');
+        return `${dup.split('.')[0]}; outline 6 objects 200 × 120 overlap 40 mm with 6 discs; CARTOUCHE left out`;
+      });
+
+      await recordStep('Title block: let the user choose', 'Nest it as a part › Leave it out', 'Never removed silently', async () => {
+        const toggle = page.getByTestId('nest-prep-suspect-toggle');
+        await toggle.click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="nest-prep-suspect"]')?.getAttribute('data-state') === 'included', null, { timeout: 8000 });
+        let rows = await partRows();
+        const tb = findRow(rows, 200, 60);
+        assert(tb && tb.on && tb.suspect, `included on request, tagged: ${fmtRows(rows)}`);
+        await toggle.click();
+        await page.waitForFunction(() => document.querySelector('[data-testid="nest-prep-suspect"]')?.getAttribute('data-state') === 'left-out', null, { timeout: 8000 });
+        rows = await partRows();
+        assert(!findRow(rows, 200, 60), `left out again: ${fmtRows(rows)}`);
+        return 'title block in and out again in one click each';
+      });
+
+      await recordStep('Remove duplicates', 'Remove duplicates (one click)', 'Plate with 5 holes, one undo step', async () => {
+        const undo0 = (await summary()).undoDepth;
+        await page.getByTestId('nest-prep-remove-duplicates').click();
+        await page.waitForFunction(() => !document.querySelector('[data-testid="nest-prep-duplicates"]'), null, { timeout: 15000 });
+        await page.waitForFunction(() => !document.querySelector('[data-testid="nest-prep-open"]'), null, { timeout: 15000 });
+        const s = await summary();
+        assert(s.undoDepth === undo0 + 1, `one undo step, got ${s.undoDepth - undo0}`);
+        assert(s.entityCount === entitiesBefore - bracket.expect.afterRemove.removedObjects, `removed ${entitiesBefore - s.entityCount} objects`);
+        const rows = await partRows();
+        const plate = findRow(rows, 200, 120, 5);
+        const slot = findRow(rows, 80, 30, 0);
+        assert(plate?.on && slot?.on, `plate 200 × 120 with 5 holes and the slot are parts: ${fmtRows(rows)}`);
+        assert(!rows.some((r) => r.inOpen) && !findRow(rows, 10, 10) && !findRow(rows, 30, 30), `no loose discs left: ${fmtRows(rows)}`);
+        assert(!(await page.getByTestId('nest-prep-chip').isVisible().catch(() => false)), 'the duplicate warning is gone');
+        assert(/Removed duplicates/.test(await lastLogs()), 'the history says what was removed');
+        await noDeadEnd('after Remove duplicates');
+        await closeNesting();
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction((n) => window.__DESK2D_TEST__.getStateSummary().entityCount === n, entitiesBefore, { timeout: 8000 });
+        return `${fmtRows(rows)}; Ctrl+Z restored all ${entitiesBefore} objects`;
+      });
+
+      await recordStep('Show on Drawing', '2D Nesting › Show on Drawing', 'Window closes, outline selected', async () => {
+        await openNesting();
+        await page.getByTestId('nest-prep-show').click();
+        await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 10000 });
+        const s = await summary();
+        assert(s.selectionIds.length === 6, `the 6 objects of the outline are selected, got ${s.selectionIds.length}`);
+        assert(/does not close/.test(await lastLogs()), 'the command line says why');
+        await openNesting();
+        assert(await page.getByTestId('nest-prep-open').isVisible(), 'reopened: the outline is still explained');
+        await closeNesting();
+        return '6 objects selected and zoomed; reopening explains it again';
+      });
+
+      await recordStep('Frame and gaps', 'File › Open › 2D Nesting › Close gaps up to … mm', 'Frame left out, 3 plates with holes', async () => {
+        const frame = platesInFrameDrawing();
+        await openFile('Plader-ramme.dxf', frame.dxf);
+        await openNesting();
+        const suspect = page.locator('[data-testid="nest-prep-suspect"][data-kind="frame"]');
+        await suspect.waitFor({ state: 'visible', timeout: 10000 });
+        assert((await suspect.getAttribute('data-state')) === 'left-out', 'the frame block is left out');
+        assert(/A3-RAMME/.test(await suspect.innerText()), `names the block: ${await suspect.innerText()}`);
+        let rows = await partRows();
+        assert(!findRow(rows, 420, 297), `the frame is not a part: ${fmtRows(rows)}`);
+        const open = page.getByTestId('nest-prep-open');
+        assert((await open.count()) === 2, `two outlines do not close, got ${await open.count()}`);
+        const whys = await page.getByTestId('nest-prep-why').allInnerTexts();
+        assert(whys.some((t) => /0\.30* mm apart/.test(t)) && whys.some((t) => /0\.3[45]\d* mm apart/.test(t)), `gaps with numbers: ${whys.join(' | ')}`);
+        for (let i = 0; i < 2 && (await page.getByTestId('nest-prep-bridge').count()) > 0; i++) {
+          await page.getByTestId('nest-prep-bridge').first().click();
+          await page.getByTestId('nest-prep-bridged').waitFor({ state: 'visible', timeout: 15000 });
+          await waitRaf(page);
+        }
+        await page.waitForFunction(() => !document.querySelector('[data-testid="nest-prep-open"]'), null, { timeout: 15000 });
+        rows = await partRows();
+        const a = findRow(rows, 150, 100, 1);
+        const b = findRow(rows, 150, 100, 2);
+        const c = findRow(rows, 120, 80, 2);
+        assert(a?.on && b?.on && c?.on, `A 1 hole, B 2 holes, C 2 holes: ${fmtRows(rows)}`);
+        assert(!rows.some((r) => r.inOpen), `no loose discs: ${fmtRows(rows)}`);
+        await noDeadEnd('frame file');
+        await closeNesting();
+        return fmtRows(rows);
+      });
+
+      await recordStep('JOIN an outline with an overlap', 'Ctrl+A › Home › Join', 'One closed polyline, 640 mm', async () => {
+        await openFile('Join-overlap.dxf', joinOverlapLines().dxf);
+        const undo0 = (await summary()).undoDepth;
+        await page.locator('canvas').first().click({ position: { x: 5, y: 5 } }).catch(() => {});
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Control+A');
+        await waitRaf(page);
+        assert((await summary()).selectionIds.length === 5, 'the 5 lines are selected');
+        await clickRibbonTab(page, 'Home');
+        await page.locator('[data-ribbon-cmd="JOIN"]:visible').first().click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 }).catch(async () => {
+          await page.keyboard.press('Enter');
+          await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 1, null, { timeout: 8000 });
+        });
+        const doc = await getActiveDoc(page);
+        const pl = doc.entities[0];
+        assert(pl.type === 'polyline' && pl.closed, `one closed polyline, got ${pl.type} closed=${pl.closed}`);
+        let len = 0;
+        const n = pl.vertices.length;
+        for (let i = 0; i < n; i++) {
+          const p = pl.vertices[i];
+          const q = pl.vertices[(i + 1) % n];
+          len += Math.hypot(q.x - p.x, q.y - p.y);
+        }
+        assert(Math.abs(len - 640) < 0.01, `no double path: perimeter ${len.toFixed(2)} mm`);
+        assert((await summary()).undoDepth === undo0 + 1, 'JOIN is one undo step');
+        return `closed polyline, ${n} vertices, ${len.toFixed(2)} mm`;
+      });
+
+      await recordStep('Properties: the word Closed', 'Select › Properties › click "Closed"', 'The label toggles the box', async () => {
+        const doc = await getActiveDoc(page);
+        const id = doc.entities[0].id;
+        if ((await summary()).selectionIds.join() !== id) {
+          await page.keyboard.press('Control+A');
+          await waitRaf(page);
+        }
+        const props = page.locator('aside[data-side-panel="props"]');
+        if (!(await props.isVisible().catch(() => false))) await page.keyboard.press('Control+1');
+        await props.waitFor({ state: 'visible', timeout: 5000 });
+        const label = props.locator('label', { hasText: /^Closed$/ }).first();
+        const box = props.getByRole('checkbox', { name: 'Closed', exact: true });
+        assert(await box.isChecked(), 'the joined polyline shows Closed');
+        await label.click();
+        await page.waitForFunction(() => window.__DESK2D_TEST__ && true);
+        await waitRaf(page);
+        assert(!(await box.isChecked()), 'a click on the word clears the box');
+        assert((await getActiveDoc(page)).entities[0].closed === false, 'the polyline is open now');
+        await label.click();
+        await waitRaf(page);
+        assert(await box.isChecked() && (await getActiveDoc(page)).entities[0].closed === true, 'a second click closes it again');
+        return 'label click toggles Closed both ways';
+      });
+
+      assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
+        `Console/page errors: ${JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400)}`);
+    } finally {
+      await context.close();
+    }
+  },
+};
