@@ -23,8 +23,8 @@
           "tagEn": "DWG",
           "tagDa": "DWG",
           "commands": ["SAVEAS"],
-          "en": "A DWG you open is never overwritten; the first save goes to a new file and says what it lacks. Desk2D asks once before a DWG save turns content into loose lines, and DWG keeps real dimensions, exact colors and Default lineweights.",
-          "da": "En DWG, du åbner, bliver aldrig overskrevet; første gemning går til en ny fil og siger, hvad den mangler. Desk2D spørger én gang, før en DWG-gemning gør indhold til løse linjer, og DWG beholder rigtige mål, præcise farver og standardlinjetykkelser."
+          "en": "A DWG you open is never overwritten; the first save goes to a new file and says what it lacks. Desk2D asks once before a DWG save turns content into loose lines, and DWG keeps real dimensions, exact colors and Default lineweights. The dimension style Standard keeps its own values; DWG files already saved with the wrong values are not repaired, so check Standard in them.",
+          "da": "En DWG, du åbner, bliver aldrig overskrevet; første gemning går til en ny fil og siger, hvad den mangler. Desk2D spørger én gang, før en DWG-gemning gør indhold til løse linjer, og DWG beholder rigtige mål, præcise farver og standardlinjetykkelser. Målsætningsstilen Standard beholder sine egne værdier; DWG-filer, der allerede er gemt med forkerte værdier, repareres ikke, så kontrollér Standard i dem."
         },
         {
           "tagEn": "Nesting",

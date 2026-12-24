@@ -12,6 +12,7 @@
 - **Saving as DXF or DWG could drop block attribute text (earlier versions).** An attribute whose field is not in the block's definition, common in files from other CAD programs, was left out of the saved file without a word. If you saved such drawings as DXF or DWG, open the original file again and save it with this version.
 - **Hatch area could be wrong (since v1.0.0).** The area of a hatch with several pieces or with islands could be wrong or 0 in Properties, LIST, fields and data extraction. If you used such areas, for example in a table or a quote, measure them again.
 - **A hatch could lose its hole (since v1.0.0).** Moving, rotating or scaling a hatch together with only some of its boundaries, for example when a hole's boundary was on a locked layer, could fill the hole without a word. Check hatches with holes in drawings where boundaries are on locked, frozen or turned-off layers.
+- **Saving as DWG could change the dimension style Standard (earlier versions).** When another dimension style was active, Standard got that style's values, so dimensions in Standard could show other numbers after reopening, for example 200.0 instead of 100. DWG files already saved like this are not repaired: open them and check the dimension style Standard.
 
 ## Downloads
 
