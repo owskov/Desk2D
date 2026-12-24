@@ -3526,16 +3526,18 @@ const HelpModal: React.FC<{
     return s.at === 'ribbon' && `tab:${s.tab}` === fnFilter;
   }), [sections, fnFilter]);
 
-  // On close, hand focus back to where it was (the Help button, the command line), unless something took it.
-  useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    return () => {
-      if (!before) return;
-      requestAnimationFrame(() => {
-        if (before.isConnected && (document.activeElement === document.body || document.activeElement === null)) before.focus();
-      });
-    };
-  }, []);
+  // On close, hand focus back to where it was, or else to the command line so keyboard users stay in the
+  // drawing (as the Academy panel does), unless something else took it. Read during the first render: by the
+  // time effects run, the search field already has focus.
+  const [focusBefore] = useState<HTMLElement | null>(() =>
+    typeof document !== 'undefined' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null);
+  useEffect(() => () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== null) return;
+      const target = focusBefore?.isConnected ? focusBefore : document.querySelector<HTMLInputElement>('[data-testid="cli-input"]');
+      target?.focus({ preventScroll: true });
+    });
+  }, [focusBefore]);
   // Open fast: draw the first Ribbon sections at once and the remaining ~300 functions one frame later.
   const [fullList, setFullList] = useState(false);
   useEffect(() => {

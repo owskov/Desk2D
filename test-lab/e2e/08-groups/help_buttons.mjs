@@ -114,15 +114,19 @@ export default {
         return 'File menu closed, Help on top';
       });
 
-      await ctx.recordStep('F1 Help', 'Ribbon > Help, then Esc', 'Help has a name, and Esc hands focus back to the Help button', async () => {
+      await ctx.recordStep('F1 Help', 'Ribbon > Help, then Esc', 'Help has a name, and Esc hands focus back to the drawing', async () => {
         await page.keyboard.press('Escape');
         await openHelp();
         const name = await help.evaluate((d) => document.getElementById(d.getAttribute('aria-labelledby') || '')?.textContent ?? '');
         assert(/^Desk2D Help/.test(name), `The Help dialog must be named by its title, got »${name}«`);
         await page.keyboard.press('Escape');
-        await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'ribbon-help', null, { timeout: 2000 })
-          .catch(() => { throw new Error('Esc must hand focus back to the Help button'); });
-        return `»${name}«, focus back on Help`;
+        // The Help button gives up focus on click, so focus goes to the command line, as after the Academy panel.
+        await page.waitForFunction(() => ['ribbon-help', 'cli-input'].includes(document.activeElement?.getAttribute('data-testid') ?? ''), null, { timeout: 2000 })
+          .catch(() => { throw new Error('Esc must hand focus back (Help button or command line), not leave it on the page'); });
+        await page.keyboard.type('L');
+        assert(await page.getByTestId('cli-input').inputValue() === 'L', 'After closing Help, typing must reach the command line');
+        await page.getByTestId('cli-input').fill('');
+        return `»${name}«, focus back in the drawing (${await page.evaluate(() => document.activeElement?.getAttribute('data-testid'))})`;
       });
 
       await ctx.recordStep('F1 Help', 'Ribbon > Help > Status bar filter', 'A status-bar toggle', async () => {
