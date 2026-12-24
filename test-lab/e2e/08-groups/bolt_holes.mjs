@@ -316,6 +316,31 @@ export default {
             assert(!crosses.length, 'No horizontal cross arm on a hole off the axis: ' + crosses.length);
             return 'Center marks: 18 holes; Both: Ø180 × 12 and Ø120 × 6 pitch circles, no crosses on the holes';
           });
+
+          await recordStep('BOLTHOLES', 'Annotate > Bolt Holes', 'One hole off the circle: the bore and outline are not counted as a hole' + tag, async () => {
+            // The 12-hole flange of the reference with its second hole moved 2 mm (User Test r3 bank-f-060).
+            const holes = Array.from({ length: 12 }, (_, i) => {
+              const a = ((15 + 30 * i) * Math.PI) / 180;
+              return circle(90 * Math.cos(a) + (i === 1 ? 2 : 0), 90 * Math.sin(a), 7);
+            }).flat();
+            const off = ['0', 'SECTION', 2, 'ENTITIES', ...circle(0, 0, 110), ...circle(0, 0, 70), ...holes, 0, 'ENDSEC', 0, 'EOF', ''].join('\n');
+            await page.setInputFiles('[data-testid="file-open-input"]', { name: 'Flange-off.dxf', buffer: Buffer.from(off), mimeType: 'application/octet-stream' });
+            await page.locator('.doc-tab.active[title^="Flange-off.dxf"]').waitFor();
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().entityCount === 14);
+            await submitCli(page, 'ZE');
+            await page.keyboard.press('Escape');
+            await dragBox({ x: -125, y: 125 }, { x: 125, y: -125 });
+            assert((await summary()).selectionIds.length === 14, 'The box must pick all 14 circles');
+            await openRibbonTool();
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand?.step === 0, null, { timeout: 3000 });
+            const p = await prompt();
+            assert(p.includes('· 12 holes · Center marks · No pitch circle: The holes are not on one circle') &&
+              p.includes('the circles in the middle also get a center mark') && !p.includes('same center'), 'Off-circle count: ' + p);
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(() => window.__DESK2D_TEST__.getStateSummary().activeCommand === null, null, { timeout: 3000 });
+            assert(/Added center marks on 12 holes and a center mark in the middle/.test(await logs()), 'Result message: ' + await logs());
+            return '12 holes counted, the middle gets its mark, no counterbore note';
+          });
         }
         assert(!guards.telemetry.pageErrors.length && !guards.telemetry.consoleErrors.length,
           'Console/page errors: ' + JSON.stringify([...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors]).slice(0, 400));

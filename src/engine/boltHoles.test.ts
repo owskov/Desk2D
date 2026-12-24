@@ -620,6 +620,29 @@ describe('BOLTHOLES radial centerlines on a bolt pattern (F-060)', () => {
     expect(tried).toBeGreaterThan(200);
   });
 
+  it('with one hole off the circle the bore and outline are still not counted as a hole (User Test r3)', () => {
+    const doc = flange(12, 15);
+    const h1 = doc.entities.find((e) => e.id === 'h1') as CircleEntity;
+    h1.center = { x: h1.center.x + 2, y: h1.center.y };
+    const state = startCommand('BOLTHOLES', doc, new Set(doc.entities.map((e) => e.id))).nextState!;
+    expect(state.prompt).toContain('BOLTHOLES Preview · 12 holes · Center marks · No pitch circle: The holes are not on one circle: the hole at (' +
+      h1.center.x.toFixed(3).replace(/\.?0+$/, '') + ',');
+    expect(state.prompt).toContain('the circles in the middle also get a center mark ·');
+    expect(state.prompt).not.toContain('same center');
+    expect(state.promptDa).toContain('12 huller · Centermærker · Ingen delecirkel:');
+    expect(state.promptDa).toContain('cirklerne i midten får også et centermærke ·');
+    const res = handleCommandInput(state, '', doc, null, 1);
+    expect(res.logs?.[0]).toBe('BOLTHOLES: Added center marks on 12 holes and a center mark in the middle on the CENTER layer. Ctrl+Z undoes.');
+    expect(lines(added(doc, apply(doc, res)))).toHaveLength(26);
+    // Both without a pitch circle: the same count and note.
+    const both = handleCommandInput(state, 'BOTH', doc, null, 1).nextState!;
+    expect(both.prompt).toContain('· 12 holes ·');
+    expect(both.prompt).toContain('the circles in the middle also get a center mark');
+    // Leaving the off hole out gives the pattern back.
+    const left = startCommand('BOLTHOLES', doc, new Set(doc.entities.filter((e) => e.id !== 'h1').map((e) => e.id))).nextState!;
+    expect(left.prompt).toContain('· 11 holes ·');
+  });
+
   it('Center marks counts the bolt holes, not the outline and bore, and says the middle gets a mark too (User Test r2)', () => {
     const doc = flange(12, 15);
     const start = startCommand('BOLTHOLES', doc, new Set(doc.entities.map((e) => e.id))).nextState!;
