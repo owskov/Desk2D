@@ -149,6 +149,27 @@ export default {
         assert.deepEqual(guards.telemetry.consoleErrors, []);
         return 'Danish app: TEGNINGSTITEL in the PDF, no DRAWING TITLE';
       });
+
+      await recordStep('Chinese labels on a Latin drawing embed the font', '语言 ZH › 输出 › PDF › 下载矢量 PDF', 'Dialog → file', async () => {
+        // The drawing has no Chinese text, so only Desk2D's Chinese title block needs the bundled CJK font.
+        await page.getByTestId('lang-toggle-btn').click();
+        await page.getByTestId('lang-opt-zh').click();
+        await page.waitForFunction(() => document.documentElement.lang.startsWith('zh'), null, { timeout: 3000 });
+        await page.locator('[data-ribbon-tab="output"]').click();
+        await waitRaf(page);
+        const btn = page.locator('.cad-ribbon-strip [data-ribbon-cmd="PLOT"]').first();
+        await btn.click();
+        await waitRaf(page);
+        assert.equal(await plotBox().isChecked(), true, 'Sheet 1 should still print Desk2D\'s title block');
+        const pdf = await download(() => page.getByRole('button', { name: /下载矢量 PDF/ }).click());
+        assert.match(pdf.text, /\/CIDFontType0C/, 'The Chinese title block labels were not embedded (the CJK font was not loaded)');
+        assert.doesNotMatch(pdf.text, /\/F5 [\d.]+ Tf/, 'A label depends on the reader\'s own Chinese font');
+        assert.doesNotMatch(pdf.text, /\(DRAWING TITLE\)/, 'English title block in a Chinese app');
+        await selectLanguage(page, 'en');
+        assert.deepEqual(guards.telemetry.pageErrors, []);
+        assert.deepEqual(guards.telemetry.consoleErrors, []);
+        return 'Chinese app, Latin drawing: the PDF embeds the CJK font subset for the title block, no /F5 reference';
+      });
     } finally {
       await context.close();
     }

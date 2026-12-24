@@ -33,10 +33,13 @@ export {
   resolveCtbStyle,
   resolveStbStyle,
   summarizePdfExportSimplifications,
+  checkPdfCjkText,
+  type PdfCjkCheck,
   type PdfExportOptions,
   type TiledPdfOptions,
   type TiledPdfGrid,
 } from './multiPagePdf';
+export { loadCjkPdfFont, setCjkPdfFontBytes } from './cjkPdfFont';
 export { checkSheetFit, sheetFreeAreaMm, type SheetFitIssue } from './sheetFit';
 export { modelPlotExtents } from './multiPagePdf';
 export { createZipArchive, createETransmitPackage, createETransmitPackageWithListing, crc32, type ETransmitOptions } from './zipPackager';

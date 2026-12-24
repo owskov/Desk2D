@@ -27,6 +27,7 @@ import {
 } from '@core/index';
 import { paperLayoutsForPublishing } from '@core/paperSheet';
 import {
+  checkPdfCjkText,
   deserializeProject,
   deserializeTemplate,
   exportDocumentToPdf,
@@ -1402,6 +1403,7 @@ export async function executeAgentTool(
         }
 
         let bytes: Uint8Array;
+        let cjkWarning: string | undefined;
         if (format === 'dwg') {
           bytes = dwgCodec.writeDwg(session.doc);
         } else {
@@ -1418,6 +1420,13 @@ export async function executeAgentTool(
           }
           const effectiveLayout =
             args.monochrome !== undefined ? { ...layout, monochrome: args.monochrome === true } : layout;
+          // Chinese/Japanese/Korean text: load the bundled font first so its glyphs are embedded.
+          const cjk = await checkPdfCjkText([session.doc]);
+          if (!cjk.ok) {
+            cjkWarning = cjk.fontUnavailable
+              ? `The font for Chinese, Japanese and Korean could not be loaded; ${cjk.texts.length} text(s) are only readable where such fonts are installed.`
+              : `${cjk.texts.length} text(s) contain characters the PDF font does not include: ${cjk.texts.flatMap((t) => t.missing).slice(0, 40).join(' ')}.`;
+          }
           bytes = exportDocumentToPdf(session.doc, effectiveLayout);
         }
 
@@ -1445,7 +1454,7 @@ export async function executeAgentTool(
           data: {
             format,
             bytes: bytesWritten,
-            ...(nestWarning ? { warnings: [nestWarning] } : {}),
+            ...(nestWarning || cjkWarning ? { warnings: [nestWarning, cjkWarning].filter((w): w is string => Boolean(w)) } : {}),
             ...(savedPath ? { path: savedPath } : {}),
             ...(returnInline ? { content: bytesToBase64(bytes), encoding: 'base64' } : {}),
           },
