@@ -5667,5 +5667,20 @@
   "option::Opening width…": "Öppningsbredd…",
   "option::Use outline area": "Använd konturens area",
   "roomtag::This point is inside a wall or a column (too narrow or too small for a room) — click inside the room.": "Punkten ligger i en vägg eller pelare (för smal eller för liten för ett rum) — klicka inuti rummet.",
-  "roomname::Room": "Rum"
+  "roomname::Room": "Rum",
+  "Export the sheets only?": "Exportera bara skivorna?",
+  "The drawing holds both the original parts and their packed copies on the sheets. A file of the whole drawing makes the laser cut every part twice.": "Ritningen innehåller både de ursprungliga delarna och deras packade kopior på skivorna. Med en fil av hela ritningen skär lasern varje del två gånger.",
+  "Sheets only saves the packed parts ({count}) without the originals and sheet frames. Your drawing is not changed.": "Bara skivor sparar de packade delarna ({count}) utan originalen och skivramarna. Din ritning ändras inte.",
+  "Sheets only (recommended)": "Bara skivor (rekommenderas)",
+  "Warning: the file holds both the original parts and their packed copies, so a laser cuts every part twice. For the sheets only, click Export on the ribbon and choose Sheets only.": "Varning: Filen innehåller både de ursprungliga delarna och deras packade kopior, så en laser skär varje del två gånger. För bara skivorna klickar du på Exportera i menyfliksområdet och väljer Bara skivor.",
+  "Saved the whole drawing, with the originals and their packed copies. For the laser, export the sheets only.": "Hela ritningen har sparats med originalen och deras packade kopior. Exportera bara skivorna till lasern.",
+  "Nesting done. The originals are still in the drawing. For the laser, export the sheets only.": "Nestningen är klar. Originalen finns kvar i ritningen. Exportera bara skivorna till lasern.",
+  "Export sheets only (DXF)": "Exportera bara skivor (DXF)",
+  "Sheets only: “{file}” holds the packed parts ({count}) without the originals and sheet frames.": "Bara skivor: ”{file}” innehåller de packade delarna ({count}) utan originalen och skivramarna.",
+  "Sheets only (packed parts)": "Bara skivor (packade delar)",
+  "The drawing holds both the original parts and their packed copies: \"All parts\" cuts every part twice.": "Ritningen innehåller både de ursprungliga delarna och deras packade kopior: ”Alla delar” skär varje del två gånger.",
+  "Cut the sheets only": "Skär bara skivorna",
+  "Besides the packed parts, the drawing holds the sheet frames and labels. A file of the whole drawing makes the laser cut them too.": "Utöver de packade delarna innehåller ritningen skivramarna och etiketterna. Med en fil av hela ritningen skär lasern även dem.",
+  "Nesting done. For the laser, export the sheets only, without the sheet frames and labels.": "Nestningen är klar. Exportera bara skivorna till lasern, utan skivramar och etiketter.",
+  "Exported the whole drawing, as you chose earlier for this nest. For the laser, export the sheets only.": "Hela ritningen exporterades, som du valde tidigare för den här nestningen. Exportera bara skivorna till lasern."
 }
