@@ -12,6 +12,7 @@ import {
   MIN_CAMERA_ZOOM,
   sanitizeCustomProperties,
   upgradeLegacyAttributeKeys,
+  validateRegionCurves,
   withLayerTableSpelling,
 } from '@core/index';
 import { isMutantActive } from '@core/testHooks';
@@ -514,7 +515,8 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
       return (
         Array.isArray(e.loops) &&
         e.loops.every(isValidPointArray) &&
-        (e.fillOpacity === undefined || (isFiniteNum(e.fillOpacity) && e.fillOpacity >= 0 && e.fillOpacity <= 1))
+        (e.fillOpacity === undefined || (isFiniteNum(e.fillOpacity) && e.fillOpacity >= 0 && e.fillOpacity <= 1)) &&
+        (e.curves === undefined || validateRegionCurves(e.curves) !== undefined)
       );
     case 'dimension':
       return (

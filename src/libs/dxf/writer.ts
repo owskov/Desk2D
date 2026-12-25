@@ -20,6 +20,7 @@ import {
   bboxCenter,
   bboxSize,
   booleanLoops2D,
+  booleanLoopsWithCurves2D,
   clipArcToPolygons,
   clipCircleToPolygons,
   clipSegmentToPolygons,
@@ -48,6 +49,11 @@ import {
 import {
   aciToHex,
   ALL_LINETYPES,
+  encodeRegionCurvesXdata,
+  expandOperandEdgeCurves,
+  reconstructRegionCurves,
+  type RegionCurveSpan,
+  type RegionSourceCurve,
   arctextGlyphs,
   BlockDefinition,
   CadDocument,
@@ -2214,11 +2220,30 @@ function* writeEntity(
     case 'gradient':
     case 'region': {
       let loopsToWrite: Point2D[][] = e.loops;
+      let curvesToWrite: RegionCurveSpan[] | undefined = e.type === 'region' ? e.curves : undefined;
       if (isClipped) {
         loopsToWrite = e.loops.map((l) => l.map((p) => ({ x: p.x, y: p.y })));
-        for (const clip of activeClips) {
-          if (loopsToWrite.length === 0) break;
-          loopsToWrite = booleanLoops2D(loopsToWrite, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
+        if (e.type === 'region' && curvesToWrite && curvesToWrite.length > 0) {
+          const sourceTable: RegionSourceCurve[] = [];
+          let curEdgeCurves = expandOperandEdgeCurves(loopsToWrite, curvesToWrite, sourceTable);
+          for (const clip of activeClips) {
+            if (loopsToWrite.length === 0) break;
+            const step = booleanLoopsWithCurves2D(
+              loopsToWrite,
+              curEdgeCurves,
+              [clip.map((p) => ({ x: p.x, y: p.y }))],
+              [undefined],
+              'intersect',
+            );
+            loopsToWrite = step.loops;
+            curEdgeCurves = step.edgeCurves;
+          }
+          curvesToWrite = reconstructRegionCurves(loopsToWrite, curEdgeCurves, sourceTable);
+        } else {
+          for (const clip of activeClips) {
+            if (loopsToWrite.length === 0) break;
+            loopsToWrite = booleanLoops2D(loopsToWrite, [clip.map((p) => ({ x: p.x, y: p.y }))], 'intersect');
+          }
         }
       }
       const validLoops = loopsToWrite.filter((l) => l.length >= 3);
@@ -2248,7 +2273,7 @@ function* writeEntity(
         const fillOpacity = e.fillOpacity ?? 0.18;
         const fillEnt: CadEntity = { ...e, transparency: Math.min(0.9, Math.max(0, 1 - fillOpacity)) };
         emitDxfSolidHatch(b, fillEnt, validLoops, ownerHandle, inPaperSpace);
-        emitDesk2dXdata(b, 'REGION', [fillOpacity]);
+        emitDesk2dXdata(b, 'REGION', [fillOpacity], encodeRegionCurvesXdata(curvesToWrite));
       }
       for (const loop of validLoops) {
         b.pair(0, 'LWPOLYLINE');
