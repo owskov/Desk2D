@@ -293,6 +293,21 @@ function isValidLayerRecord(l: unknown): boolean {
   );
 }
 
+/**
+ * My Blocks (mine-blokke-vaek-01): a stored or loaded library entry is untrusted data. Its block, the blocks it
+ * holds and its layers pass the same checks as a .f2d drawing's blocks and layers, and its unit is a drawing unit.
+ */
+export function isValidBlockLibraryParts(blocks: unknown, layers: unknown, unit: unknown): boolean {
+  return (
+    isPlainObject(blocks) &&
+    Object.entries(blocks).every(([k, blk]) => isValidBlockDefinitionRecord(k, blk, 0)) &&
+    Array.isArray(layers) &&
+    layers.every(isValidLayerRecord) &&
+    typeof unit === 'string' &&
+    VALID_UNITS.has(unit)
+  );
+}
+
 function isValidClipPolygon(poly: unknown): boolean {
   return isValidPointArray(poly) && (poly as unknown[]).length >= 3;
 }

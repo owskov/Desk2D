@@ -57,6 +57,7 @@ import {
   AUTOSAVE_INDEX_KEY,
   BlockDefinition,
   blockReferencesTarget,
+  symbolUnitScale,
   boundsOfEntities,
   buildOneShotGapFill,
   insertFillInDrawOrder,
@@ -497,7 +498,9 @@ import {
   type SidePanelId,
   type SidePanelLayout,
 } from '@core/sidePanelLayout';
-import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
+import { MY_BLOCK_ID_PREFIX, SymbolPalettePanel } from './components/SymbolLibraryPanel';
+import { currentMyBlocks } from './components/useMyBlocks';
+import { insertConflicts, prepareInsert } from '@export/myBlocks';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
 import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
@@ -3744,6 +3747,69 @@ export const App: React.FC = () => {
       appendLogs([`SYMBOLS: Click on the canvas to place "${displayName}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).`]);
     },
     [doc.activeSpace, doc.activeTraceId, doc.blocks, currentTab.beditSession, appendLogs],
+  );
+
+  /**
+   * Place a My Blocks entry (kept on this computer): its nested blocks and layers come along with the first stamp.
+   * A name the drawing already has with other content asks Keep both (new name) or Replace, never overwrites silently.
+   * `scaleX`/`scaleY` already include the unit conversion.
+   */
+  const handleStartPlaceMyBlock = useCallback(
+    (entryId: string, scaleX: number, scaleY: number, rotDeg: number, workflowId?: UsageWorkflowId) => {
+      if (doc.activeSpace !== 'model') {
+        appendLogs(['SYMBOLS: Switch to Model Space before placing symbols on canvas.']);
+        return;
+      }
+      if (doc.activeTraceId) {
+        appendLogs(['TRACE mode active: exit Trace before placing new symbol block definitions.']);
+        return;
+      }
+      const entry = currentMyBlocks().find((e) => e.id === entryId);
+      if (!entry) {
+        appendLogs(['SYMBOLS: That block is no longer in My Blocks.']);
+        return;
+      }
+      const start = (choice: 'replace' | 'keep') => {
+        const prep = prepareInsert(doc, entry, choice);
+        const beditName = currentTab.beditSession?.blockName;
+        if (beditName && (prep.rootName === beditName || blockReferencesTarget({ ...doc.blocks, ...prep.defs }, prep.rootName, beditName))) {
+          appendLogs([`SYMBOLS: Cannot place "${entry.name}" inside "${beditName}" (circular block reference).`]);
+          return;
+        }
+        const pendingDef = doc.blocks[prep.rootName] ? undefined : prep.defs[prep.rootName];
+        const extras = {
+          ...(Object.keys(prep.defs).length ? { pendingBlockDefs: prep.defs } : {}),
+          ...(prep.layers.length ? { pendingLayers: prep.layers } : {}),
+          fromSymbolLibrary: true,
+        };
+        if (workflowId) pendingWorkflowDoneRef.current = { cmdName: 'PLACEBLOCK', workflowId };
+        setPlacingSymbol({ key: prep.rootName, label: entry.name, sourceName: entry.name });
+        const cur = activeCommandRef.current;
+        if (cur?.name === 'PLACEBLOCK') {
+          setActiveCommand({ ...switchPlaceBlockSymbol(cur, prep.rootName, scaleX, pendingDef), ...extras });
+          appendLogs([`SYMBOLS: Now placing "${entry.name}" — keep clicking on the canvas (R rotate 90° · F flip · Esc/Enter done).`]);
+          return;
+        }
+        setActiveCommand({ ...createPlaceBlockCommandState(prep.rootName, scaleX, scaleY, rotDeg, pendingDef), ...extras });
+        appendLogs([`SYMBOLS: Click on the canvas to place "${entry.name}" (live preview & OSNAP · R rotate 90° · F flip · Esc/Enter done).`]);
+      };
+      const conflicts = insertConflicts(doc, entry);
+      if (conflicts.length === 0) {
+        start('keep');
+        return;
+      }
+      setConfirmRequest({
+        title: trUi('Block name already in this drawing', uiLang, 'tekstfejl'),
+        message: trFmt('This drawing already has a different block called {names}.', { names: conflicts.map((n) => `“${n}”`).join(', ') }, uiLang, 'tekstfejl'),
+        detail: trUi('Keep both places the block from My Blocks under a new name. Replace changes every copy of that block in this drawing.', uiLang, 'tekstfejl'),
+        confirmLabel: trUi('Keep both', uiLang, 'tekstfejl'),
+        secondaryLabel: trUi('Replace', uiLang),
+        cancelLabel: trUi('Cancel', uiLang),
+        onConfirm: () => start('keep'),
+        onSecondary: () => start('replace'),
+      });
+    },
+    [doc, currentTab.beditSession, appendLogs, uiLang],
   );
 
   /** Canvas-first annotation placement (TABLE / FIELD / TOLERANCE / DATALINK) with ghost preview + OSNAP. */
@@ -12573,27 +12639,24 @@ export const App: React.FC = () => {
                   }
                 : null
             }
-            onPlaceSymbol={(block, displayName, scale, rotDeg) => {
-              handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+            onPlaceSymbol={(block, displayName, scale, rotDeg, symbolId) => {
+              if (symbolId?.startsWith(MY_BLOCK_ID_PREFIX)) handleStartPlaceMyBlock(symbolId.slice(MY_BLOCK_ID_PREFIX.length), scale, scale, rotDeg, 'palettes');
+              else handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
             }}
             onActiveSizeChange={(change) => {
               setActiveCommand((prev) => (prev ? rescalePlaceBlockState(prev, change) : prev));
               appendLogs(['SYMBOLS: The symbol on the cursor now uses the new size (the tile shows its real size).']);
             }}
             onOpenStandardParts={(kind) => openModal('v5Studio', kind ? `stdpart:${kind}` : 'stdpart')}
-            onSaveFolder={(name) => {
-              if (doc.activeTraceId) {
-                appendLogs(['TRACE mode active: exit Trace before saving custom symbol palette folders.']);
-                return;
+            onSaveFolder={(result) => {
+              // My Blocks are kept on this computer, not in the drawing (mine-blokke-vaek-01): the drawing does not change.
+              if (result.ok) {
+                appendLogs([`TOOLPALETTES: Saved ${result.count} drawing ${result.count === 1 ? 'block' : 'blocks'} to My Blocks on this computer.`]);
+              } else {
+                appendLogs([result.reason === 'quota'
+                  ? 'TOOLPALETTES: My Blocks were not saved: there is no room left on this computer.'
+                  : 'TOOLPALETTES: My Blocks were not saved: this browser does not allow storing them.']);
               }
-              commitDocChange(
-                (d) => ({
-                  ...d,
-                  paletteFolders: [...(d.paletteFolders ?? []), { id: createId('pal'), name, blocks: structuredClone(d.blocks) }],
-                }),
-                true,
-              );
-              appendLogs([`TOOLPALETTES: Saved ${Object.keys(doc.blocks).length} drawing ${Object.keys(doc.blocks).length === 1 ? 'block' : 'blocks'} to "${name}" (My Blocks).`]);
             }}
             onRotate={(delta) => handleCliSubmit(delta < 0 ? 'R-90' : 'R90')}
             onFlip={() => handleCliSubmit('F')}
@@ -13484,6 +13547,11 @@ export const App: React.FC = () => {
         }}
         onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {
           handleStartPlaceSymbol(block, displayName, scale, rotDeg, 'palettes');
+        }}
+        onStartPlaceMyBlock={(entryId, scaleX, scaleY, rotDeg) => {
+          const entry = currentMyBlocks().find((e) => e.id === entryId);
+          const unit = entry ? symbolUnitScale(entry.unit, doc.settings.units) : 1;
+          handleStartPlaceMyBlock(entryId, scaleX * unit, scaleY * unit, rotDeg, 'insert');
         }}
         selectedConstraintId={canvasSelectedConstraintId}
         onFocusConstraint={(id: string) => setConstraintFocusRequest({ id, nonce: Date.now() })}
