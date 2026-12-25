@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { PlotMemoryHandle } from '@core/plotChoices';
 import { AliasEditor } from './AliasEditor';
 import { historyLine, historyLineCount } from '@core/historyMessage';
 import { ToleranceBuilder } from './ToleranceBuilder';
@@ -41,6 +42,7 @@ import { ConstraintBuilderPanel, ParametersPanel } from './ParametricPanels';
 import { WireReportDialog } from './WireReportDialog';
 import { BomDialog, CompareDialog, CountDialog, PreflightDialog, TraceDialog } from './CompareDataDialogs';
 import type { CompareSession } from './CompareResultsPanel';
+import type { CompareFileFacts } from '@core/compareOrder';
 import { AttributesPanel, WBlockPanel } from './BlockXrefPanels';
 import type { ActiveCommandState } from '../engine/commandRunner';
 import { createClipState, type WBlockRequest } from '../engine/blockXrefCommands';
@@ -79,6 +81,7 @@ export interface V3DialogsProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   cursorWorld: Point2D;
   onClose: () => void;
@@ -143,6 +146,8 @@ export interface V3DialogsProps {
   onWBlockExport?: (req: WBlockRequest) => void;
   onUxOverlayChange?: (overlay: UxCanvasOverlay | null) => void;
   uiLang?: AppLanguage;
+  /** The PDF dialog's choices for the active drawing (Publish PDF shares the title-block choice of a model-only drawing). */
+  plotMemory?: PlotMemoryHandle;
 }
 
 export const V3Dialogs: React.FC<V3DialogsProps> = (props) => {
