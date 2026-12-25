@@ -963,6 +963,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // A click can arrive after layout changes but before ResizeObserver runs.
   // Share the observer's camera/size calculation with input, before hit testing.
   const syncViewport = useRef<((rect?: DOMRect) => void) | null>(null);
+  const layoutSyncRef = useRef<(() => void) | null>(null);
+  const pendingSizeSyncRef = useRef<{ width: number; height: number } | null>(null);
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -1054,13 +1056,38 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       flushSync(() => update(rect));
     };
     syncViewport.current = sync;
+    layoutSyncRef.current = () => {
+      const rect = el.getBoundingClientRect();
+      const prev = prevSizeRef.current;
+      const nextW = Math.max(100, Math.floor(rect.width));
+      const nextH = Math.max(100, Math.floor(rect.height));
+      if (
+        windowWidth === window.innerWidth &&
+        windowHeight === window.innerHeight &&
+        prev?.width === nextW &&
+        prev.height === nextH
+      ) {
+        return;
+      }
+      if (prev && (prev.width !== nextW || prev.height !== nextH)) {
+        pendingSizeSyncRef.current = { width: nextW, height: nextH };
+      }
+      update(rect);
+    };
     const ro = new ResizeObserver(() => sync());
     ro.observe(el);
     return () => {
       syncViewport.current = null;
+      layoutSyncRef.current = null;
       ro.disconnect();
     };
   }, []);
+
+  // Reconcile container size synchronously before PASS 1 paints when document changes mount/unmount bars
+  // (e.g. toggling a layer shows/hides VisibilityStatus), avoiding a stale-size double scene paint.
+  useLayoutEffect(() => {
+    layoutSyncRef.current?.();
+  }, [doc.layers, doc.entities, doc.activeSpace]);
 
   // Pane geometry helpers (identical coordinate system for Single & Split VPORTS!)
   const isHeavySingleModel =
@@ -1507,6 +1534,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // PASS 1: Scene Layer Render Effect — ONLY runs when geometry, camera, selection, theme, or viewport layout changes!
   // Moving the cursor, hovering, snapping, or drawing rubberbands NEVER triggers this pass!
   useEffect(() => {
+    const pendingSize = pendingSizeSyncRef.current;
+    if (pendingSize) {
+      if (pendingSize.width !== size.width || pendingSize.height !== size.height) {
+        return;
+      }
+      pendingSizeSyncRef.current = null;
+    }
     const canvas = canvasRefExternal.current;
     if (!canvas) return;
     liveCameraRef.current = null;
