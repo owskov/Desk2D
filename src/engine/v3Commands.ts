@@ -1594,10 +1594,27 @@ export function makeSelectedTextAnnotative(state: ActiveCommandState, doc: CadDo
     const pick = createVerbFirstPickState('CANNOSCALE', 'the text to make annotative', 'Pick unlocked text or multiline text.');
     return { ...pick, selection: new Set() };
   }
-  const markText = (drawing: CadDocument): CadDocument => ({
-    ...drawing,
-    entities: drawing.entities.map((entity) => ids.has(entity.id) ? { ...entity, annotative: true } : entity),
-  });
+  const markText = (drawing: CadDocument): CadDocument => {
+    const scale = getActiveAnnotationScale(drawing);
+    const convertScale = Number.isFinite(scale) && scale > 0 && Math.abs(scale - 1) > 1e-9 ? scale : 1;
+    return {
+      ...drawing,
+      entities: drawing.entities.map((entity) => {
+        if (!ids.has(entity.id)) return entity;
+        if (entity.annotative) return entity;
+        if (convertScale !== 1 && entity.type === 'text') {
+          const nextH = Math.max(1e-6, Number((entity.height / convertScale).toPrecision(6)));
+          return { ...entity, height: nextH, annotative: true };
+        }
+        if (convertScale !== 1 && entity.type === 'mtext') {
+          const nextH = Math.max(1e-6, Number((entity.height / convertScale).toPrecision(6)));
+          const nextW = entity.width > 0 ? Math.max(1e-6, Number((entity.width / convertScale).toPrecision(6))) : entity.width;
+          return { ...entity, height: nextH, width: nextW, annotative: true };
+        }
+        return { ...entity, annotative: true };
+      }),
+    };
+  };
   return {
     // Completing a canvas pick returns to the scale list so the user can try a scale immediately.
     nextState: state.step === -1 ? tryStartV3Command('CANNOSCALE', markText(doc), ids)?.nextState ?? null : null,

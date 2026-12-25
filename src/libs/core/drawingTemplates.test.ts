@@ -424,4 +424,54 @@ describe('drawingTemplates catalog & Empty Floor Plan Sheet (mm, 1:50)', () => {
       'Tomt plantegningsark (mm, 1:50): målestok 1:50, aktivt lag A-WALL.',
     );
   });
+
+  it('converts model text height to paper height when making 1:50 text annotative so visual size stays identical until scale changes (R2-F1)', () => {
+    const floor = createEmptyFloorPlanSheetMm('Plan');
+    const base = makeBaseProps(floor);
+    floor.entities = [
+      {
+        ...base,
+        id: 'room-txt',
+        type: 'text',
+        position: { x: 2000, y: 1500 },
+        text: 'STUE',
+        height: floor.settings.textHeight, // 180 mm in model (= 3.6 mm on 1:50 paper)
+        rotation: 0,
+        align: 'center',
+      },
+      {
+        ...base,
+        id: 'room-mtxt',
+        type: 'mtext',
+        position: { x: 2000, y: 1000 },
+        text: 'NOTE',
+        height: 180,
+        width: 1000,
+        rotation: 0,
+        lineSpacing: 1.35,
+      },
+    ];
+    const st = startCommand('CANNOSCALE', floor, new Set(['room-txt', 'room-mtxt'])).nextState!;
+    const res = handleCommandInput(st, 'MAKEANNO', floor, null, 1);
+    const marked = res.docPatch!(floor);
+    const txt = marked.entities.find((e) => e.id === 'room-txt');
+    const mtxt = marked.entities.find((e) => e.id === 'room-mtxt');
+    expect(txt?.type === 'text' && txt.annotative).toBe(true);
+    expect(txt?.type === 'text' && txt.height).toBeCloseTo(3.6, 4);
+    expect(mtxt?.type === 'mtext' && mtxt.annotative).toBe(true);
+    expect(mtxt?.type === 'mtext' && mtxt.height).toBeCloseTo(3.6, 4);
+    expect(mtxt?.type === 'mtext' && mtxt.width).toBeCloseTo(20, 4);
+
+    // Effective visual height at 1:50 stays 180 mm (not 9000 mm!), and at 1:100 scales cleanly to 360 mm
+    expect(txt?.type === 'text' ? txt.height * getAnnotativeScaleFactor(marked, txt) : 0).toBeCloseTo(180, 4);
+    const at100 = applyAnnotationScale(marked, 100);
+    const txt100 = at100.entities.find((e) => e.id === 'room-txt')!;
+    expect(txt100.type === 'text' ? txt100.height * getAnnotativeScaleFactor(at100, txt100) : 0).toBeCloseTo(360, 4);
+
+    // Running MAKEANNO again on already-annotative text must NOT divide a second time
+    const st2 = startCommand('CANNOSCALE', marked, new Set(['room-txt'])).nextState!;
+    const markedAgain = handleCommandInput(st2, 'MAKEANNO', marked, null, 1).docPatch!(marked);
+    const txtAgain = markedAgain.entities.find((e) => e.id === 'room-txt');
+    expect(txtAgain?.type === 'text' && txtAgain.height).toBeCloseTo(3.6, 4);
+  });
 });
