@@ -8,6 +8,8 @@ import fs from 'node:fs';
 // the same 100 mm and the same text. Loose line ends in a wiring diagram are not a reason to check the drawing
 // before a PDF (K3, finde-ux-20261224-1626); on a laser sheet they are, and the check shows where they are.
 // The Pre-Export Check and Clean & prepare prepare for cutting, so they list them even on layer 0 (gns-pdf-plot-02).
+// A drawing that is not cut work (most of its ends free, no cut layer) gets one short note with Select & zoom instead
+// of an item to check (kontrol-foer-eksport-laser-01).
 
 const PT_PER_MM = 72 / 25.4;
 const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
@@ -209,16 +211,17 @@ export default {
         return `Chip: ${chip.trim()}`;
       });
 
-      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are an item to check, said to matter only for laser and hatching, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
+      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are one short note for laser/CNC, not an error list, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
         await ctx.submitCli(page, 'PREEXPORTAUDIT');
         await waitRaf(page);
-        const item = page.getByTestId('preflight-openEnds');
-        await item.waitFor({ state: 'visible', timeout: 4000 });
-        const words = await item.innerText();
-        assert.match(words, /laser/i, `The explanation does not say it is about laser cutting: ${words}`);
-        assert.match(words, /hatch/i, `The explanation does not say it is about hatching: ${words}`);
-        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'The Pre-Export Check no longer asks to check loose line ends');
-        await item.getByRole('button', { name: /Select & zoom/ }).click();
+        const note = page.getByTestId('preflight-laser-note');
+        await note.waitFor({ state: 'visible', timeout: 4000 });
+        const words = await note.innerText();
+        assert.match(words, /laser\/CNC cutting: Loose line ends \(12\)/, `The note does not name the open ends for laser/CNC: ${words}`);
+        assert.match(words, /normal in plans and diagrams/, `The note does not say this is normal in diagrams: ${words}`);
+        assert.equal(await page.getByTestId('preflight-openEnds').count(), 0, 'The open ends of a wiring diagram are still listed as an item to check');
+        assert.doesNotMatch(await page.getByTestId('preflight-summary').innerText(), /item.? to check/, 'The wiring diagram is reported with items to check');
+        await note.getByRole('button', { name: /Select & zoom/ }).click();
         await waitRaf(page);
         const sel = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds;
         assert.ok(sel.length > 0, 'Select & zoom did not show where the ends are');
