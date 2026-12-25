@@ -1610,10 +1610,11 @@ export function applyDraftingToggle(
     case 'ORTHO': {
       const next = resolveBool(doc.settings.ortho);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for ORTHO (use ON or OFF).`] };
+      const turnedPolarOff = next && doc.settings.polar;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, ortho: next, polar: next ? false : d.settings.polar } }),
-        logs: [`ORTHO: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedPolarOff ? 'ORTHO: ON (POLAR OFF).' : `ORTHO: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'GRID': {
@@ -1638,10 +1639,11 @@ export function applyDraftingToggle(
     case 'POLAR': {
       const next = resolveBool(doc.settings.polar);
       if (next === null) return { nextState: null, logs: [`Invalid input "${rawArg}" for POLAR (use ON or OFF).`] };
+      const turnedOrthoOff = next && doc.settings.ortho;
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, settings: { ...d.settings, polar: next, ortho: next ? false : d.settings.ortho } }),
-        logs: [`POLAR: ${next ? 'ON' : 'OFF'}.`],
+        logs: [turnedOrthoOff ? 'POLAR: ON (ORTHO OFF).' : `POLAR: ${next ? 'ON' : 'OFF'}.`],
       };
     }
     case 'OSNAP': {

@@ -183,6 +183,7 @@ import {
   readCommandLearningHints,
   COMMAND_COMMA_STORAGE_KEY,
   decideTypedComma,
+  draftingToggleLogLines,
   isSinglePastedValue,
   formatCommaPoint,
   readCommandCommaMode,
@@ -11073,7 +11074,7 @@ export const App: React.FC = () => {
       // Function keys (AutoCAD standards!)
       if (e.key === 'F1') { e.preventDefault(); openModal('help'); return; }
       if (e.key === 'F2') { e.preventDefault(); setCliHistoryExpanded((v) => !v); return; }
-      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); updateSettings({ osnapEnabled: !doc.settings.osnapEnabled }); appendLogs([`OSNAP ${!doc.settings.osnapEnabled ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F3') { e.preventDefault(); showAcademyFilmForButtonRef.current('OSNAP'); const patch = { osnapEnabled: !doc.settings.osnapEnabled }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
       if (e.key === 'F5') {
         e.preventDefault();
         runCommandByName('ISOPLANE', false, undefined, 'shortcut');
@@ -11084,12 +11085,12 @@ export const App: React.FC = () => {
         runCommandByName('CONSTRAINTINFER', false, undefined, 'shortcut');
         return;
       }
-      if (e.key === 'F7') { e.preventDefault(); updateSettings({ gridVisible: !doc.settings.gridVisible }); appendLogs([`GRID ${!doc.settings.gridVisible ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F8') { e.preventDefault(); updateSettings({ ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }); appendLogs([`ORTHO ${!doc.settings.ortho ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F9') { e.preventDefault(); updateSettings({ snapEnabled: !doc.settings.snapEnabled }); appendLogs([`GRID SNAP ${!doc.settings.snapEnabled ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F10') { e.preventDefault(); updateSettings({ polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }); appendLogs([`POLAR ${!doc.settings.polar ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F11') { e.preventDefault(); updateSettings({ otrack: !doc.settings.otrack }); appendLogs([`OTRACK ${!doc.settings.otrack ? 'ON' : 'OFF'}`]); return; }
-      if (e.key === 'F12') { e.preventDefault(); updateSettings({ dynInput: !doc.settings.dynInput }); appendLogs([`DYNAMIC INPUT ${!doc.settings.dynInput ? 'ON' : 'OFF'}`]); return; }
+      if (e.key === 'F7') { e.preventDefault(); const patch = { gridVisible: !doc.settings.gridVisible }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F8') { e.preventDefault(); const patch = { ortho: !doc.settings.ortho, polar: doc.settings.ortho ? doc.settings.polar : false }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F9') { e.preventDefault(); const patch = { snapEnabled: !doc.settings.snapEnabled }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F10') { e.preventDefault(); const patch = { polar: !doc.settings.polar, ortho: doc.settings.polar ? doc.settings.ortho : false }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F11') { e.preventDefault(); const patch = { otrack: !doc.settings.otrack }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
+      if (e.key === 'F12') { e.preventDefault(); const patch = { dynInput: !doc.settings.dynInput }; updateSettings(patch); appendLogs(draftingToggleLogLines(doc.settings, patch)); return; }
 
       // Ctrl shortcuts
       if (e.ctrlKey || e.metaKey) {
@@ -13120,7 +13121,9 @@ export const App: React.FC = () => {
         activeZoom={activePaneZoom}
         onUpdateSettings={(patch) => {
           if ('osnapEnabled' in patch) showAcademyFilmForButtonRef.current('OSNAP');
+          const toggleLogs = draftingToggleLogLines(doc.settings, patch);
           updateSettings(patch);
+          if (toggleLogs.length) appendLogs(toggleLogs);
         }}
         onUpdateOsnap={updateOsnap}
         onRunCommand={runCommandByName}

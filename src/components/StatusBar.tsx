@@ -582,10 +582,14 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           className={`st-btn ${s.isometricSnap ? 'on' : ''}`}
           aria-pressed={Boolean(s.isometricSnap)}
           onClick={() => {
-            const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
-            const cur = s.isoplane ?? 'top';
-            const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
-            onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
+            if (onRunCommand) {
+              onRunCommand('ISOPLANE');
+            } else {
+              const order: Array<'top' | 'right' | 'left'> = ['top', 'right', 'left'];
+              const cur = s.isoplane ?? 'top';
+              const next = s.isometricSnap ? order[(order.indexOf(cur) + 1) % 3] : 'top';
+              onUpdateSettings({ isometricSnap: !(s.isometricSnap && cur === 'left'), isoplane: next });
+            }
           }}
           data-help-cmd="ISOPLANE" title={tr('Isometric Grid & Isoplane (ISOPLANE)')}
         >
