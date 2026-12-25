@@ -1362,11 +1362,15 @@ export function updateAssociativeArray(
   const remaining = doc.entities.filter((e) => e.arrayMeta?.arrayId !== arrayId);
   const strip = (e: CadEntity): CadEntity => ({ ...cloneEntity(e), arrayMeta: undefined });
 
-  /** Copies (without the sources) for a source set — the same generators the Array dialog used. */
-  // `legacy`: a path array as the releases before the closed-path fix placed it (only to recognise saved arrays).
-  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta, legacy = false): CadEntity[] | null => {
+  /**
+   * Copies (without the sources) for a source set — the same generators the Array dialog used. `older` places a path
+   * array as earlier releases did, only to recognise saved arrays: `start` counted from the path's start with the
+   * reference point on each place (before arraypath-kilde-paa-sti), `legacy` also before the closed-path fix.
+   */
+  type OlderPlaces = 'start' | 'legacy' | undefined;
+  const generate = (srcs: CadEntity[], m: AssociativeArrayMeta, older?: OlderPlaces): CadEntity[] | null => {
     if (m.kind === 'rect') {
-      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20);
+      return createRectangularArray(srcs, Math.max(1, m.rows ?? 2), Math.max(1, m.cols ?? 2), m.rowSpacing ?? 20, m.colSpacing ?? 20, m.angle ?? 0);
     }
     if (m.kind === 'polar' && m.center) {
       return createPolarArray(srcs, m.center, Math.max(2, m.count ?? 6), m.fillAngleDeg ?? 360, m.rotateItems ?? true, doc);
@@ -1374,9 +1378,10 @@ export function updateAssociativeArray(
     if (m.kind === 'path' && m.pathEntityId) {
       const pathEnt = remaining.find((e) => e.id === m.pathEntityId);
       if (!pathEnt) return null;
+      const options = older ? { fromPathStart: true, legacy: older === 'legacy' } : {};
       return m.pathMode === 'distance' && (m.pathSpacing ?? 0) > 0
-        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true, { legacy })
-        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true, { legacy });
+        ? createPathArray(srcs, pathEnt, doc, 'distance', m.pathSpacing!, m.rotateItems ?? true, options)
+        : createPathArray(srcs, pathEnt, doc, 'count', Math.max(2, m.count ?? 5), m.rotateItems ?? true, options);
     }
     return null;
   };
@@ -1512,8 +1517,8 @@ export function updateAssociativeArray(
   // (An older array reduced to one object is rebuilt from it, as before: nothing is overwritten.)
   let movedCenter: Point2D | undefined;
   if (oldMeta.sourceIds || members.length > 1) {
-    const verify = (m: AssociativeArrayMeta, legacy = false): 'added' | 'erased' | 'changed' | null => {
-      const regenerated = generate(sources, m, legacy);
+    const verify = (m: AssociativeArrayMeta, older?: OlderPlaces): 'added' | 'erased' | 'changed' | null => {
+      const regenerated = generate(sources, m, older);
       const expected = nSrc + (regenerated?.length ?? -1);
       if (!regenerated) return 'changed';
       resetRefs(regenerated);
@@ -1531,10 +1536,12 @@ export function updateAssociativeArray(
       return null;
     };
     let problem = verify(oldMeta);
-    // A path array saved before the closed-path fix: on a closed path it has one place on top of the original
-    // (and a vertex took the incoming direction). Opening the drawing keeps it as saved; when it is edited and it
-    // matches exactly what that release made, it is rebuilt below with the corrected places.
-    if (problem && oldMeta.kind === 'path' && verify(oldMeta, true) === null) problem = null;
+    // A path array saved by an earlier release: counted from the path's start, so a source elsewhere on the path had
+    // uneven places or a copy on top of it; before the closed-path fix also one place on top of the original (and a
+    // vertex took the incoming direction). Opening the drawing keeps it as saved; when it is edited and it matches
+    // exactly what that release made, it is rebuilt below with the places counted from the source.
+    if (problem && oldMeta.kind === 'path' && verify(oldMeta, 'start') === null) problem = null;
+    if (problem && oldMeta.kind === 'path' && verify(oldMeta, 'legacy') === null) problem = null;
     // A polar array moved as a whole (MOVE does not update the stored center): find the moved center by
     // matching the extents of the regenerated set to the members, and accept it only if EVERY copy then matches.
     if (problem === 'changed' && oldMeta.kind === 'polar' && oldMeta.center) {

@@ -28,6 +28,8 @@ export interface Layer {
   /** Source true colour paired with the explicit ACI. A colour edit invalidates the pair. */
   sourceTrueColor?: string;
   linetype: Exclude<LinetypeName, 'BYLAYER'>;
+  /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
+  linetypeName?: string;
   lineweight: number; // in mm e.g. 0.25
   /** The source DWG layer's lineweight was Default (shown as 0.25 mm). A DWG save keeps Default while it stays 0.25. */
   lineweightDefault?: true;
@@ -232,6 +234,20 @@ export interface DrawingSettings {
   dynInput: boolean;
   showLineweights: boolean;
   ltscale: number;
+  /**
+   * How linetype patterns are sized (`linetypeScale.ts`). `drawing`: in drawing units, as in DXF/DWG (set when one is
+   * opened). Missing or `paper` (Desk2D drawings, also older .f2d): one length on paper at any print scale.
+   */
+  linetypeUnits?: 'paper' | 'drawing';
+  /** PSLTSCALE of a DXF/DWG drawing: viewports size its linetypes in paper units (missing = on, as the file default). */
+  psltscale?: boolean;
+  /** MSLTSCALE 1 with CANNOSCALE 1:N in a DXF: model-space linetypes of a `drawing` drawing are N times longer. */
+  linetypeModelScale?: number;
+  /**
+   * linjetype-skala-03: a DXF/DWG drawing's own LTYPE patterns (group 49, drawing units; + dash, − gap, 0 dot), by the
+   * file's upper-case name. Objects and layers drawn with a name Desk2D has no built-in for carry it as `linetypeName`.
+   */
+  linetypePatterns?: Record<string, number[]>;
   pdmode: number; // 0=dot, 1=none, 2=plus, 3=X, 4=tick, +32 circle, +64 square (see pointMarker.ts)
   /** > 0: size in drawing units; 0 and < 0: relative, see plotPointMarkSizeMm in pointMarker.ts */
   pdsize: number;
@@ -240,6 +256,12 @@ export interface DrawingSettings {
   chamferDist2: number;
   offsetDist: number;
   hatchPattern: HatchPatternName;
+  /**
+   * maal-paa-valgt-lag-01: the layer for new dimensions and leaders, DIMLAYER in DXF/DWG. Missing: Automatic (the
+   * current layer unless it is 0 or holds drawing geometry, see annotationLayer.ts). '.': always the current layer.
+   * Any other value: that layer.
+   */
+  dimLayer?: string;
   hatchScale: number;
   hatchAngle: number;
   textHeight: number;
@@ -317,6 +339,8 @@ export interface AssociativeArrayMeta {
   cols?: number;
   rowSpacing?: number;
   colSpacing?: number;
+  /** Rectangular arrays: angle of the columns in radians CCW, the UCS X axis when it was made. Missing = 0. */
+  angle?: number;
   center?: Point2D;
   count?: number;
   fillAngleDeg?: number;
@@ -337,8 +361,13 @@ export interface NestCopyTag {
   sourceIds?: readonly string[];
   /** Part only: placement number within the run (one placed part can be several objects). */
   place?: number;
-  /** Part only: the sheet of the run it lies on (0 = sheet 1). */
+  /** The sheet of the run it lies on (0 = sheet 1). Parts, and the sheet frames and labels of newer nests. */
   sheet?: number;
+  /**
+   * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
+   * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).
+   */
+  sheetBox?: { x: number; y: number; w: number; h: number };
   /** Sheet only: what the run left off its sheets (parts that did not fit, text and open lines on the parts). */
   left?: { unplaced: number; texts: number; lines: number };
 }
@@ -357,6 +386,8 @@ export interface BaseEntity {
   /** True when the entity color was explicitly assigned as a 24-bit TrueColor (DXF group 420), even if its RGB matches an ACI palette entry. */
   colorTrueColor?: boolean;
   linetype: LinetypeName;
+  /** The file's own linetype name (upper case) when it differs from `linetype`; see `settings.linetypePatterns`. */
+  linetypeName?: string;
   lineweight: number; // -1 = BYLAYER, otherwise mm
   ltscale: number;
   visible?: boolean;
@@ -850,6 +881,19 @@ export interface ImageEntity extends BaseEntity {
   name: string;
   /** Optional world-space clip polygon (IMAGECLIP) */
   clipPolygon?: Point2D[];
+  /**
+   * billede-i-dxf-01: the picture file a DXF/DWG IMAGE links to, as the file gave it relative to the drawing
+   * (`images/scan.png`), or only its name: never a folder on the user's pc. `dataUrl` is empty while it is not found.
+   */
+  file?: string;
+  /** Pixel size of the linked picture, from the file (kept so the link can be saved again without the picture). */
+  pixels?: { w: number; h: number };
+  /**
+   * Shown as an underlay (default, also when missing): dimmed on the Model Space screen so lines drawn on top stay
+   * visible, which suits a scan. `false` shows the picture at its own opacity, as printed (photos, logos).
+   * Screen only: print, PDF, SVG and DXF/DWG use `opacity` either way.
+   */
+  underlay?: boolean;
 }
 
 export interface LayerSymbologyOverride {
@@ -870,6 +914,13 @@ export interface XrefEntity extends BaseEntity {
   visRetain?: boolean;
   lastModifiedMs?: number;
   layerOverrides?: Record<string, LayerSymbologyOverride>;
+  /**
+   * xbind-lagfarver-01: the referenced drawing's own layers that `entities` use (colour, linetype, lineweight, on,
+   * frozen, locked, plot), so its objects are drawn and plotted as in their own drawing and keep these on XBIND.
+   * A nested Xref's layers are named `NESTED|LAYER`. Layer 0 and DEFPOINTS are the host's. Missing in drawings saved
+   * before Desk2D kept it: the children then use the host drawing's layers of the same name.
+   */
+  layers?: Layer[];
   position: Point2D;
   scaleX: number;
   scaleY: number;
@@ -1214,6 +1265,11 @@ export interface CadDocument {
   customProperties?: Record<string, string>;
   createdAt: string;
   modifiedAt: string;
+  /**
+   * When the DXF/DWG file this drawing was opened from says it was last saved ($TDUPDATE), ISO time. Only set by
+   * the importers; DWG Compare uses it to tell the older from the newer revision.
+   */
+  sourceSavedAt?: string;
 }
 
 const FORBIDDEN_CUSTOM_PROP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -1523,7 +1579,8 @@ export function createDefaultLayouts(units: CadUnit = 'mm'): LayoutConfig[] {
       paperSize: sz2,
       orientation: 'landscape',
       scale: 0,
-      monochrome: true,
+      // The same as Layout 1 (ark-sorthvid-standard): a PDF of both sheets must not come out half in black and white.
+      monochrome: false,
       showTitleBlock: true,
       title: 'UNTITLED DRAWING',
       // Empty title-block fields: never print demo text ("Desk2D User / DWG-001 / Rev A") on a real sheet.

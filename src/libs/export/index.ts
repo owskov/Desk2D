@@ -1,4 +1,9 @@
 export { exportDocumentToSvg, type SvgExportOptions } from './svgExporter';
+export {
+  countConstructionLines,
+  svgConstructionLinesLeftOutText,
+  svgConstructionLinesNotice,
+} from './svgConstructionLines';
 export { exportDocumentToPdf } from './pdfExporter';
 export {
   collectChunksToBlob,
@@ -125,6 +130,10 @@ export {
   saveAllDwgLossFiles,
   withSaveAllF2dCopies,
   batchPdfPrintsNothing,
+  batchPdfPageCount,
+  batchPdfSheetCount,
+  BATCH_PDF_DEFAULTS,
+  planBatchPdf,
   buildBatchPdfExport,
   buildBatchFormatZip,
   cloneDocumentForDuplicateTab,
@@ -136,6 +145,8 @@ export {
   type SerializedDrawingFile,
   type SaveAllArtifact,
   type BatchPdfConfig,
+  type BatchPdfPage,
+  type BatchPdfPlan,
   type BatchExportResult,
   type BrowserDirectoryHandle,
 } from './batchFileOps';

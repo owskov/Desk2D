@@ -1,4 +1,6 @@
 import { planExportCleanup } from '@core/exportCleanup';
+import { annotationLayerFor } from '@core/annotationLayer';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -37,9 +39,11 @@ import {
   serializeProject,
 } from '@export/index';
 import { decodeDxfBytes, parseDxfWithStats, writeDxf } from '@dxf/index';
+import { imagesInDrawing } from '@core/imageExchange';
 import { inspectNestExport, NEST_EXPORT_AGENT_WARNING } from '../cam/nestExport';
 import * as dwgCodec from '@dwg/index';
 import { runCadLisp, runCadScript } from '@scripting/index';
+import { adaptRulesToMirror, adaptRulesToRotation, adaptRulesToScale } from '../parametric/transformRules';
 import {
   applyLaserCleanupToDocument,
   BUILTIN_LASER_PROFILES,
@@ -460,6 +464,9 @@ function buildEntityFromSpec(
         `entities[${idx}]: layer "${requestedName}" does not exist. Create it first or pass autoCreateLayers=true.`,
       );
     }
+  } else if (type === 'dimension' || type === 'leader') {
+    // maal-paa-valgt-lag-01: the same layer as the dimension commands (Dimension Styles choice, else Automatic).
+    layerName = annotationLayerFor(doc, 'dim');
   } else {
     const curLayerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName.toLowerCase());
     if (curLayerObj?.locked) {
@@ -1355,14 +1362,22 @@ export async function executeAgentTool(
         // A PDF can go to a laser as well (bank-f-054 rest); only .f2d, which keeps the nest, never warns.
         const nestWarning = format !== 'f2d' && inspectNestExport(session.doc).doubled
           ? NEST_EXPORT_AGENT_WARNING : '';
-        const withNestWarning = (summary: string) => (nestWarning ? `${summary} ${nestWarning}` : summary);
+        // billede-i-dxf-01: a DXF links each picture to its picture file (never inside the DXF, never a frame); a DWG
+        // leaves pictures out. Said, so the agent can send the picture files along or pick DXF.
+        const pictures = format === 'dxf' || format === 'dwg' ? imagesInDrawing(session.doc) : null;
+        const imageWarning = !pictures?.count ? ''
+          : format === 'dxf'
+            ? `The DXF links ${pictures.linkedCount} image(s) to their picture files (${pictures.linked.join(', ')}), which are not written: keep them next to the DXF.` +
+              (pictures.lostCount ? ` ${pictures.lostCount} image(s) without PNG, JPEG, GIF or BMP data are left out.` : '')
+            : `${pictures.count} image(s) are left out of the DWG (${pictures.names.join(', ')}); export DXF to keep them as images.`;
+        const withNestWarning = (summary: string) => [summary, nestWarning, imageWarning].filter(Boolean).join(' ');
 
         if (format === 'f2d' || format === 'dxf' || format === 'svg') {
           let text: string;
           if (format === 'f2d') {
             text = serializeProject(session.doc);
           } else if (format === 'dxf') {
-            text = writeDxf(session.doc);
+            text = writeDxf(session.doc, { xrefsAsBlocks: true });
           } else {
             text = exportDocumentToSvg(session.doc, {
               theme: args.theme === 'dark' ? 'dark' : 'light',
@@ -1396,7 +1411,7 @@ export async function executeAgentTool(
             data: {
               format,
               bytes: bytesWritten,
-              ...(nestWarning ? { warnings: [nestWarning] } : {}),
+              ...(nestWarning || imageWarning ? { warnings: [nestWarning, imageWarning].filter(Boolean) } : {}),
               ...(savedPath ? { path: savedPath } : {}),
               ...(returnInline ? { content: text, encoding: 'utf8' } : {}),
             },
@@ -1455,7 +1470,7 @@ export async function executeAgentTool(
           data: {
             format,
             bytes: bytesWritten,
-            ...(nestWarning || cjkWarning ? { warnings: [nestWarning, cjkWarning].filter((w): w is string => Boolean(w)) } : {}),
+            ...(nestWarning || cjkWarning || imageWarning ? { warnings: [nestWarning, cjkWarning, imageWarning].filter((w): w is string => Boolean(w)) } : {}),
             ...(savedPath ? { path: savedPath } : {}),
             ...(returnInline ? { content: bytesToBase64(bytes), encoding: 'base64' } : {}),
           },
@@ -1717,14 +1732,20 @@ export async function executeAgentTool(
           entities,
         };
         sessionMgr.setSessionDocument(sessionId, nextDoc, { recordUndo: true });
+        // maal-paa-valgt-lag-01: say where dimensions and leaders went, as the commands' history does.
+        const dimLayers = [...new Set(built.filter((e) => e.type === 'dimension' || e.type === 'leader').map((e) => e.layer))];
+        const dimLayerText = dimLayers.length
+          ? ` Dimensions on layer ${dimLayers.map((l) => `"${l}"`).join(', ')} (current layer: "${baseDoc.currentLayer}").`
+          : '';
 
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Added ${built.length} 2D entit${built.length === 1 ? 'y' : 'ies'}${pendingLayers.size > 0 ? ` (auto-created ${pendingLayers.size} layer(s))` : ''}. Total: ${nextDoc.entities.length}.`,
+          summary: `Added ${built.length} 2D entit${built.length === 1 ? 'y' : 'ies'}${pendingLayers.size > 0 ? ` (auto-created ${pendingLayers.size} layer(s))` : ''}. Total: ${nextDoc.entities.length}.${dimLayerText}`,
           data: {
             addedCount: built.length,
             addedIds: built.map((e) => e.id),
+            ...(dimLayers.length ? { dimensionLayers: dimLayers, currentLayer: baseDoc.currentLayer } : {}),
             ...(pendingLayers.size > 0 ? { createdLayers: Array.from(pendingLayers.keys()) } : {}),
             totalEntities: nextDoc.entities.length,
           },
@@ -1767,9 +1788,10 @@ export async function executeAgentTool(
             ok: false,
             mutated: false,
             summary: 'No modifiable entities matched the given IDs.',
+            // The same words as the app and scripts (laast-lag-besked-01), with the ids for the agent.
             error:
               skippedLockedIds.length > 0
-                ? `All matched entities are on locked layers (${skippedLockedIds.join(', ')}).`
+                ? `${lockedRefusalLine(undefined, splitLocked(doc, new Set(skippedLockedIds)))} (${skippedLockedIds.join(', ')})`
                 : `None of the given IDs exist in the drawing (${missingIds.slice(0, 10).join(', ')}).`,
           };
         }
@@ -2041,10 +2063,36 @@ export async function executeAgentTool(
         }
 
         const deletedSet = new Set(deletedIds);
-        const nextConstraints =
+        let nextConstraints =
           deletedSet.size > 0 && doc.constraints
             ? doc.constraints.filter((c) => !c.entityIds.some((eid) => deletedSet.has(eid)))
             : doc.constraints;
+        // ROTATE, SCALE and MIRROR of bound objects: the rules follow the edit exactly as for the user's own commands
+        // (transformRules.ts), so the drawing's next re-solve does not pull the objects back (parametrik-rest-01).
+        const ruleNotes: string[] = [];
+        let rulesRemoved = 0;
+        let rulesRescaled = 0;
+        if (modifiedIds.length > 0 && (nextConstraints?.length ?? 0) > 0 && (action === 'rotate' || action === 'scale' || action === 'mirror')) {
+          const moved = new Set(modifiedIds);
+          const transformed: CadDocument = { ...doc, entities: nextEntities, constraints: nextConstraints };
+          const adapted =
+            action === 'rotate'
+              ? adaptRulesToRotation(transformed, moved)
+              : action === 'scale'
+                ? adaptRulesToScale(transformed, moved, args.factor as number)
+                : adaptRulesToMirror(transformed, new Map(modifiedIds.map((id) => [id, id])));
+          nextConstraints = adapted.doc.constraints;
+          rulesRemoved = adapted.removed;
+          rulesRescaled = adapted.rescaled;
+          if (rulesRemoved > 0) {
+            ruleNotes.push(
+              action === 'rotate'
+                ? `${rulesRemoved} Horizontal/Vertical rule(s) no longer fit the turned objects and were removed`
+                : `${rulesRemoved} rule(s) did not fit the mirrored objects and were removed`,
+            );
+          }
+          if (rulesRescaled > 0) ruleNotes.push(`${rulesRescaled} dimension(s) on the scaled objects were multiplied by ${Number((args.factor as number).toPrecision(6))}`);
+        }
 
         const nextDoc: CadDocument = {
           ...doc,
@@ -2056,12 +2104,14 @@ export async function executeAgentTool(
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.`,
+          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.${ruleNotes.length ? ` Rules: ${ruleNotes.join('; ')}.` : ''}${skippedLockedIds.length ? ` ${lockedSkippedLine(undefined, skippedLockedIds.length)}` : ''}`,
           data: {
             action,
             modifiedIds,
             createdIds,
             deletedIds,
+            ...(rulesRemoved > 0 ? { rulesRemoved } : {}),
+            ...(rulesRescaled > 0 ? { rulesRescaled } : {}),
             ...(skippedLockedIds.length > 0 ? { skippedLockedIds } : {}),
             ...(missingIds.length > 0 ? { missingIds } : {}),
             totalEntities: nextDoc.entities.length,
@@ -2984,6 +3034,8 @@ export async function executeAgentTool(
           summary:
             `Laser cleanup: removed ${result.removedTotal} object(s) (${summarizeLaserCounts(result.counts)}); ${result.kept.length} cut object(s), ${contourNote}.` +
             (result.bendLines.length > 0 ? ` ${result.bendLines.length} bend line(s) kept on their own layer — not cut.` : '') +
+            (result.bendNotes.length > 0 ? ` ${result.bendNotes.length} bend note(s) kept with them.` : '') +
+            (result.bendNotesRemoved > 0 ? ` ${result.bendNotesRemoved} bend note(s) removed.` : '') +
             (warnings.length > 0 ? ` ${warnings.length} warning(s).` : '') +
             (exported ? ` Wrote cutter-ready DXF (${exported.format}) to "${exported.path}".` : '') +
             (args.apply === false ? ' Drawing not changed (apply=false).' : ''),
@@ -2996,6 +3048,8 @@ export async function executeAgentTool(
             openContours: result.openContours,
             ...(result.bendLines.length > 0 ? { bendLines: result.bendLines.length } : {}),
             ...(result.uncertainBends.length > 0 ? { uncertainBendObjects: result.uncertainBends.length } : {}),
+            ...(result.bendNotes.length > 0 ? { bendNotes: result.bendNotes.length } : {}),
+            ...(result.bendNotesRemoved > 0 ? { bendNotesRemoved: result.bendNotesRemoved } : {}),
             joinedSegments: result.joinedSegments,
             overlaps: result.overlaps,
             ...(warnings.length > 0 ? { warnings } : {}),

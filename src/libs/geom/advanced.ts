@@ -569,19 +569,19 @@ export interface SampleAlongOptions {
   legacy?: boolean;
 }
 
-/**
- * Places along a chain of primitives for ARRAYPATH. `count` = number of items (the first one is the start point);
- * `distance` = spacing from the start point. An open path keeps both ends. A closed path (a circle, or a chain that
- * ends where it starts — also a polyline without the closed flag) is a loop: n items sit L/n apart and no item lands
- * on the start point again. At a vertex the direction is the one the path goes on in, like at the start point.
- */
-export function sampleAlongPrimitives(
-  primitives: readonly CurvePrimitive[],
-  mode: 'count' | 'distance',
-  value: number,
-  options: SampleAlongOptions = {},
-): PathSample[] {
-  if (primitives.length === 0 || value <= 0) return [];
+/** Lengths of a chain of path primitives, and whether it is a loop. */
+interface PathMetrics {
+  segLens: number[];
+  /** Indices of the primitives with a length. */
+  used: number[];
+  totalLen: number;
+  /** Endpoints and places closer than this (relative to the path) are the same. */
+  tol: number;
+  closed: boolean;
+}
+
+function pathMetrics(primitives: readonly CurvePrimitive[], legacy: boolean): PathMetrics | null {
+  if (primitives.length === 0) return null;
   const segLens: number[] = [];
   for (const pr of primitives) {
     if (pr.kind === 'segment') segLens.push(dist(pr.p1, pr.p2));
@@ -590,9 +590,8 @@ export function sampleAlongPrimitives(
     else segLens.push(0);
   }
   const totalLen = segLens.reduce((a, b) => a + b, 0);
-  if (totalLen < EPS) return [];
+  if (totalLen < EPS) return null;
   const used = primitives.map((_, i) => i).filter((i) => segLens[i] >= EPS);
-  const legacy = options.legacy === true;
   // Endpoints closer than this (relative to the path) close the loop: snapped or imported ends are never exact.
   const tol = 1e-6 * Math.max(1, totalLen);
   const first = primitiveSampleAt(primitives[used[0]], 0);
@@ -601,6 +600,85 @@ export function sampleAlongPrimitives(
     !legacy &&
     ((used.length === 1 && primitives[used[0]].kind === 'circle') ||
       (first !== null && last !== null && dist(first.point, last.point) <= tol));
+  return { segLens, used, totalLen, tol, closed };
+}
+
+/** Point and direction at each arc-length distance along the chain. */
+function sampleAtDistances(primitives: readonly CurvePrimitive[], m: PathMetrics, distances: readonly number[], legacy: boolean): PathSample[] {
+  const out: PathSample[] = [];
+  for (const targetD of distances) {
+    let acc = 0;
+    for (let k = 0; k < m.used.length; k++) {
+      const i = m.used[k];
+      const sl = m.segLens[i];
+      // A place on a vertex belongs to the primitive that starts there (legacy: the one that ends there).
+      const here = legacy ? acc + sl >= targetD - 1e-5 : acc + sl > targetD + m.tol;
+      if (here || k === m.used.length - 1) {
+        const s = primitiveSampleAt(primitives[i], Math.max(0, Math.min(1, (targetD - acc) / sl)));
+        if (s) out.push(s);
+        break;
+      }
+      acc += sl;
+    }
+  }
+  return out;
+}
+
+/** Arc-length distance along the chain to the point of the path nearest to `p` (the first one on a tie). */
+function nearestAlong(primitives: readonly CurvePrimitive[], m: PathMetrics, p: Point2D): number {
+  let acc = 0;
+  let best = Infinity;
+  let at = 0;
+  for (const i of m.used) {
+    const pr = primitives[i];
+    const sl = m.segLens[i];
+    let d = Infinity;
+    let local = 0;
+    if (pr.kind === 'segment') {
+      const c = closestPointOnSegment(p, pr.p1, pr.p2);
+      d = c.dist;
+      local = c.t * sl;
+    } else if (pr.kind === 'arc') {
+      const c = closestPointOnArc(p, pr);
+      const sweep = pr.clockwise ? arcSweepCCW(pr.endAngle, pr.startAngle) : arcSweepCCW(pr.startAngle, pr.endAngle);
+      let rel = pr.clockwise ? pr.startAngle - c.angle : c.angle - pr.startAngle;
+      rel = ((rel % TWO_PI) + TWO_PI) % TWO_PI;
+      // Just before the start (within the on-arc tolerance) is the start, not the end.
+      if (rel > sweep) rel = rel - sweep < TWO_PI - rel ? sweep : 0;
+      d = c.dist;
+      local = sweep > 0 ? (rel / sweep) * sl : 0;
+    } else if (pr.kind === 'circle') {
+      const a = ((Math.atan2(p.y - pr.center.y, p.x - pr.center.x) % TWO_PI) + TWO_PI) % TWO_PI;
+      d = Math.abs(dist(p, pr.center) - pr.radius);
+      local = (a / TWO_PI) * sl;
+    }
+    if (d < best - 1e-12) {
+      best = d;
+      at = acc + local;
+    }
+    acc += sl;
+  }
+  return Math.max(0, Math.min(m.totalLen, at));
+}
+
+/**
+ * Places along a chain of primitives for ARRAYPATH. `count` = number of items (the first one is the start point);
+ * `distance` = spacing from the start point. An open path keeps both ends. A closed path (a circle, or a chain that
+ * ends where it starts — also a polyline without the closed flag) is a loop: n items sit L/n apart and no item lands
+ * on the start point again. At a vertex the direction is the one the path goes on in, like at the start point.
+ * (New arrays are placed from the source with `pathArrayPlaces`; this is kept for arrays saved before that.)
+ */
+export function sampleAlongPrimitives(
+  primitives: readonly CurvePrimitive[],
+  mode: 'count' | 'distance',
+  value: number,
+  options: SampleAlongOptions = {},
+): PathSample[] {
+  if (value <= 0) return [];
+  const legacy = options.legacy === true;
+  const m = pathMetrics(primitives, legacy);
+  if (!m) return [];
+  const { totalLen, tol, closed } = m;
 
   const distances: number[] = [];
   if (mode === 'count') {
@@ -613,24 +691,63 @@ export function sampleAlongPrimitives(
       distances.push(Math.min(d, totalLen));
     }
   }
+  return sampleAtDistances(primitives, m, distances, legacy);
+}
 
-  const out: PathSample[] = [];
-  for (const targetD of distances) {
-    let acc = 0;
-    for (let k = 0; k < used.length; k++) {
-      const i = used[k];
-      const sl = segLens[i];
-      // A place on a vertex belongs to the primitive that starts there (legacy: the one that ends there).
-      const here = legacy ? acc + sl >= targetD - 1e-5 : acc + sl > targetD + tol;
-      if (here || k === used.length - 1) {
-        const s = primitiveSampleAt(primitives[i], Math.max(0, Math.min(1, (targetD - acc) / sl)));
-        if (s) out.push(s);
-        break;
-      }
-      acc += sl;
+/** Where the source sits on the path (`anchor`) and the places of its copies, in the order they are made. */
+export interface PathArrayPlaces {
+  anchor: PathSample;
+  places: PathSample[];
+}
+
+/**
+ * The places of ARRAYPATH counted from the source's own place on the path: `from` (the source's reference point) is
+ * taken to the nearest point of the path, s0. The source is item 1 there.
+ * - Closed path: the copies sit at s0 + i·L/n (`count` n), or s0 + i·d for as long as i·d < L (`distance` d), so
+ *   none lands on the source or on another copy.
+ * - Open path: the copies go from the source to the farther end of the path (forward when both are as far): `count`
+ *   divides that stretch into n − 1 equal steps, the last copy on the end; `distance` steps d while on the path.
+ * A source at the path's start gives exactly the places of `sampleAlongPrimitives`.
+ */
+export function pathArrayPlaces(
+  primitives: readonly CurvePrimitive[],
+  mode: 'count' | 'distance',
+  value: number,
+  from: Point2D,
+): PathArrayPlaces | null {
+  if (!(value > 0)) return null;
+  const m = pathMetrics(primitives, false);
+  if (!m) return null;
+  const { totalLen: L, tol, closed } = m;
+  let s0 = nearestAlong(primitives, m, from);
+  if (closed && s0 > L - tol) s0 = 0;
+  const ds: number[] = [];
+  if (closed) {
+    const wrap = (d: number) => {
+      const x = d >= L ? d - L : d;
+      return x > L - tol ? 0 : x;
+    };
+    if (mode === 'count') {
+      const n = Math.max(2, Math.min(360, Math.round(value)));
+      for (let i = 1; i < n; i++) ds.push(wrap(s0 + (L * i) / n));
+    } else {
+      for (let i = 1; i * value < L - tol && ds.length < 359; i++) ds.push(wrap(s0 + i * value));
+    }
+  } else {
+    const forward = L - s0 >= s0 - tol;
+    const span = forward ? L - s0 : s0;
+    const sign = forward ? 1 : -1;
+    const clamp = (d: number) => Math.max(0, Math.min(L, d));
+    if (mode === 'count') {
+      const n = Math.max(2, Math.min(360, Math.round(value)));
+      for (let i = 1; i < n; i++) ds.push(clamp(s0 + (sign * span * i) / (n - 1)));
+    } else {
+      for (let i = 1; i * value <= span + 1e-6 && ds.length < 359; i++) ds.push(clamp(s0 + sign * i * value));
     }
   }
-  return out;
+  const [anchor] = sampleAtDistances(primitives, m, [s0], false);
+  if (!anchor) return null;
+  return { anchor, places: sampleAtDistances(primitives, m, ds, false) };
 }
 
 // ---------- PLANAR GRAPH MINIMAL ENCLOSED BOUNDARY TRACER (BOUNDARY + HATCH!) ----------

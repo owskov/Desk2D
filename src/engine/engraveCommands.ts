@@ -3,7 +3,7 @@
  * ghost preview + OSNAP) — feature group `dxf_engrave_filename`.
  */
 import type { Point2D } from '@geom/index';
-import { aciToHex, createId, type CadDocument, type CadEntity } from '@core/index';
+import { aciToHex, createId, parseAngleExpr, type CadDocument, type CadEntity } from '@core/index';
 import {
   applyEngravePlan,
   planEngraving,
@@ -181,7 +181,8 @@ export function tryHandleEngraveInput(state: ActiveCommandState, rawInput: strin
   if (up === 'C' || up === 'CANCEL' || up === '' || up === 'DONE') {
     return { nextState: null, logs: ['ENGRAVE: Cancelled — nothing was added.'] };
   }
-  const deg = Number(up.replace(/^R/, ''));
+  // Degrees as everywhere else: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
+  const deg = parseAngleExpr(up.replace(/^R/, '')) ?? NaN;
   if (Number.isFinite(deg) && up.length > 0) {
     return { nextState: { ...state, numbers: [deg], prompt: promptFor(p, deg) }, logs: [`ENGRAVE: Rotation ${deg}°.`] };
   }

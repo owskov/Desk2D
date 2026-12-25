@@ -34,13 +34,16 @@ import {
   TableEntity,
   TraceOverlay,
 } from '@core/index';
-import { CompareSession, compareChangeWindow, guessCurrentIsNewer } from './CompareResultsPanel';
+import { CompareSession, compareChangeWindow, compareSideDate, formatCompareSideDate, orderBasisText } from './CompareResultsPanel';
+import { suggestCompareOrder, type CompareFileFacts } from '@core/compareOrder';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import type { CommandOutcomeBanner } from './CommandOutcomeBar';
 import { useUiI18n } from './UiLanguageContext';
 import { NumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
 import { historyLine } from '@core/historyMessage';
+import { readShowPreviewFeatures } from '@core/appPreferences';
+import { isCommandVisibleInUi } from '@core/featureRegistry';
 
 /** Bundled sample drawings are never the default "other revision" in DWG Compare. */
 export const SAMPLE_DRAWING_NAMES = ['Studio_FloorPlan', 'Mounting_Flange_DN80'];
@@ -53,6 +56,8 @@ export interface CompareDataDialogProps {
   otherTabIds?: string[];
   currentTabIndex?: number;
   previousCompare?: CompareSession;
+  /** DWG Compare: what each tab knows about its file (current tab, then the other tabs in otherDocs order). */
+  compareFacts?: { current: CompareFileFacts; others: CompareFileFacts[] };
   selectedIds: Set<string>;
   /** True when rendered inside the modeless right ToolDock (no modal header/backdrop, stays open on Select & zoom). */
   modeless?: boolean;
@@ -99,9 +104,9 @@ function useDefaultSeparator(): ',' | ';' {
 // =============================================================================================
 
 export const CompareDialog: React.FC<CompareDataDialogProps> = ({
-  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
+  doc, otherDocs, otherTabIds, currentTabIndex, previousCompare, compareFacts, onClose, onLog, onSetCompareOverlay, onSetCompareSession, onZoomWindow, onRunHostAction,
 }) => {
-  const { tr } = useUiI18n();
+  const { tr, lang } = useUiI18n();
   const [selection, setSelection] = useState(() => {
     const index = initialTarget();
     return { index, id: otherTabIds?.[index] };
@@ -123,17 +128,30 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     `${d.entities.length} ${d.entities.length === 1 ? tr("object") : tr("objects")}`;
   const currentLabel = tabLabel(doc.name);
   const targetLabel = target ? tabLabel(target.name, targetIdx) : '';
-  // Which one is older? Guessed from the names (rev A < rev B, v2 < v3), always shown and changeable.
+  const currentFacts = compareFacts?.current ?? {};
+  const targetFacts = compareFacts?.others[targetIdx] ?? {};
+  // Which one is older? Suggested from the revision, the dates and the opening order; asked when nothing tells.
+  const suggestion = useMemo(
+    () => (target ? suggestCompareOrder({ name: doc.name, doc, ...currentFacts }, { name: target.name, doc: target, ...targetFacts }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [doc, target, currentFacts.fileName, currentFacts.savedAtMs, currentFacts.fileModifiedMs, currentFacts.openedAtMs,
+      targetFacts.fileName, targetFacts.savedAtMs, targetFacts.fileModifiedMs, targetFacts.openedAtMs],
+  );
   const [newerChoice, setNewerChoice] = useState<boolean | null>(() =>
     targetIdx >= 0 ? previousCompare?.currentIsNewer ?? null : null);
-  const currentIsNewer = newerChoice ?? (target ? guessCurrentIsNewer(doc.name, target.name) : false);
+  const currentIsNewer: boolean | null = newerChoice ?? suggestion?.currentIsNewer ?? null;
+  const known = currentIsNewer !== null;
+  const currentDate = compareSideDate(currentFacts), targetDate = compareSideDate(targetFacts);
+  const basis = newerChoice !== null ? orderBasisText({ chosen: true }, tr) : suggestion ? orderBasisText(suggestion, tr) : '';
 
   const run = () => {
-    if (!target) return;
-    const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true });
+    if (!target || currentIsNewer === null) return;
+    const raw = compareDrawings(doc, target, 1e-6, { skipHiddenLayers: skipHidden, detectMoves: true, detectChanges: true });
     const session: CompareSession = {
       raw, filter: 'all', currentName: doc.name, comparedName: target.name, comparedDocId: target.id,
       comparedTabId: otherTabIds?.[targetIdx], currentIsNewer, runId: Date.now() + Math.random(),
+      ...(currentDate ? { currentDate } : {}), ...(targetDate ? { comparedDate: targetDate } : {}),
+      orderBasis: newerChoice !== null ? 'chosen' : suggestion?.basis,
     };
     if (onSetCompareSession) onSetCompareSession(session);
     else onSetCompareOverlay(raw);
@@ -142,8 +160,8 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     const removed = currentIsNewer ? raw.onlyInB.length : raw.onlyInA.length;
     const outcome = raw.moveMatchingIncomplete
       ? 'Move matching incomplete. Run Compare again with fewer objects.'
-      : `${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.unchanged.length} unchanged.`;
-    onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}": ${outcome}`]);
+      : `${removed} removed, ${added} added, ${raw.moved?.length ?? 0} moved, ${raw.changed?.length ?? 0} changed, ${raw.unchanged.length} unchanged.`;
+    onLog([`DWGCOMPARE: "${doc.name}" (${currentIsNewer ? 'newer' : 'older'}) compared with "${target.name}" (${currentIsNewer ? 'older' : 'newer'}): ${outcome}`]);
     // §7.3 visible outcome: close the dialog and zoom to the changes; the small result panel stays open.
     // With the result panel, the panel itself zooms (it knows its own size and keeps the changes beside it).
     if (!onSetCompareSession) {
@@ -152,6 +170,14 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
     }
     onClose();
   };
+
+  const side = (label: string, date: ReturnType<typeof compareSideDate>, d: CadDocument, older: boolean, testId: string) => (
+    <div className="compare-flow-side" data-testid={testId}>
+      <span className={older ? 'compare-flow-tag' : 'compare-flow-tag accent'}>{older ? tr("Older (Base)") : tr("Newer (Target)")}</span>
+      <strong>{label}</strong>
+      <span className="compare-flow-count">{formatCompareSideDate(date, tr, lang)} · {countLabel(d)}</span>
+    </div>
+  );
 
   return (
     <>
@@ -172,9 +198,10 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
         ) : (
           <>
             <div className="compare-legend-row" aria-label={tr("Change color legend")}>
-              <span className="compare-legend-chip removed">{tr("● Red = removed")}</span>
-              <span className="compare-legend-chip added">{tr("● Green = added")}</span>
-              <span className="compare-legend-chip moved">{tr("● Blue = moved")}</span>
+              <span className="compare-legend-chip removed">{tr("− Red = removed")}</span>
+              <span className="compare-legend-chip added">{tr("+ Green = added")}</span>
+              <span className="compare-legend-chip moved">{tr("→ Blue = moved")}</span>
+              <span className="compare-legend-chip changed">{tr("Δ Orange = changed")}</span>
             </div>
             <label>
               <span>{tr("Compare this drawing (")}<strong>{currentLabel}</strong>{tr(") with:")}</span>
@@ -189,13 +216,11 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
                 ))}
               </select>
             </label>
-            {target && (
+            {target && known && (
               <div className="compare-flow-card" data-testid="compare-flow-card">
-                <div className="compare-flow-side">
-                  <span className="compare-flow-tag">{tr("Older (Base)")}</span>
-                  <strong>{currentIsNewer ? targetLabel : currentLabel}</strong>
-                  <span className="compare-flow-count">{countLabel(currentIsNewer ? target : doc)}</span>
-                </div>
+                {currentIsNewer
+                  ? side(targetLabel, targetDate, target, true, 'compare-flow-older')
+                  : side(currentLabel, currentDate, doc, true, 'compare-flow-older')}
                 <button
                   type="button"
                   className="mini-btn compare-swap-btn"
@@ -205,20 +230,29 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
                 >
                   {tr("⇄ Swap")}
                 </button>
-                <div className="compare-flow-side">
-                  <span className="compare-flow-tag accent">{tr("Newer (Target)")}</span>
-                  <strong>{currentIsNewer ? currentLabel : targetLabel}</strong>
-                  <span className="compare-flow-count">{countLabel(currentIsNewer ? doc : target)}</span>
-                </div>
+                {currentIsNewer
+                  ? side(currentLabel, currentDate, doc, false, 'compare-flow-newer')
+                  : side(targetLabel, targetDate, target, false, 'compare-flow-newer')}
+              </div>
+            )}
+            {target && known && basis && <p className="prop-hint" data-testid="compare-order-basis">{basis}</p>}
+            {target && !known && (
+              <div className="warning-box" role="status" data-testid="compare-order-question">
+                <strong>{tr("Which drawing is newer?")}</strong>{' '}
+                {suggestion?.conflict
+                  ? tr("The revision in the drawings and the revision in the file names point in opposite directions.")
+                  : tr("Neither a revision nor a date tells the two drawings apart.")}
+                <br />
+                {currentLabel}: {formatCompareSideDate(currentDate, tr, lang)} · {targetLabel}: {formatCompareSideDate(targetDate, tr, lang)}
               </div>
             )}
             <div className="scope-row" role="radiogroup" aria-label={tr("Which drawing is older")}>
               <span>{tr("This drawing is the")}</span>
               <label>
-                <input type="radio" name="compare-direction" data-testid="compare-current-older" checked={!currentIsNewer} onChange={() => setNewerChoice(false)} /> {tr("older revision")}
+                <input type="radio" name="compare-direction" data-testid="compare-current-older" checked={currentIsNewer === false} onChange={() => setNewerChoice(false)} /> {tr("older revision")}
               </label>
               <label>
-                <input type="radio" name="compare-direction" data-testid="compare-current-newer" checked={currentIsNewer} onChange={() => setNewerChoice(true)} /> {tr("newer revision")}
+                <input type="radio" name="compare-direction" data-testid="compare-current-newer" checked={currentIsNewer === true} onChange={() => setNewerChoice(true)} /> {tr("newer revision")}
               </label>
             </div>
             <label className="checkbox-row">
@@ -231,7 +265,8 @@ export const CompareDialog: React.FC<CompareDataDialogProps> = ({
       <div className="modal-footer">
         <button type="button" className="btn-secondary" onClick={onClose}>{tr("Cancel")}</button>
         {otherDocs.length > 0 && (
-          <button type="button" className="btn-primary" data-testid="compare-run-btn" disabled={!target} onClick={run}>{tr("Compare")}</button>
+          <button type="button" className="btn-primary" data-testid="compare-run-btn" disabled={!target || !known}
+            title={target && !known ? tr("Choose first whether this drawing is the older or the newer revision.") : undefined} onClick={run}>{tr("Compare")}</button>
         )}
       </div>
     </>
@@ -879,6 +914,28 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
   }, [confirmAudit, audit, onUxOverlayChange]);
 
   const problems = cats.filter(isPreExportIssue);
+  // A plan or diagram (not cut work): its open ends and double paths are one short note, not a list of items (K4).
+  const laserNotes = cats.filter((c) => c.laser && c.informational && c.count > 0);
+  const laserNoteCat: PreflightCategory | null = laserNotes.length > 0
+    ? {
+      key: laserNotes[0].key,
+      title: tr('Laser/CNC cutting'),
+      explanation: '',
+      count: laserNotes.reduce((n, c) => n + c.count, 0),
+      entityIds: [...new Set(laserNotes.flatMap((c) => c.entityIds))],
+      points: laserNotes.flatMap((c) => c.points),
+    }
+    : null;
+  // Laser Studio is a Preview feature: offer it only where the user can open it (never a button that does nothing).
+  const canOpenLaserStudio = !!onRunHostAction && isCommandVisibleInUi('AILASER', readShowPreviewFeatures());
+  const openLaserStudio = () => {
+    if (!onRunHostAction) return;
+    // Laser Studio works on the selection when there is one: clear it so the whole drawing is checked.
+    onSelectIds(new Set());
+    onUxOverlayChange?.(null);
+    onRunHostAction('command:AILASER');
+    if (!modeless) onClose();
+  };
 
   const publishCategoryOverlay = (c: PreflightCategory, focusIdx?: number) => {
     if (!onUxOverlayChange) return;
@@ -1008,11 +1065,26 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
           {problems.length === 0
             ? (proposal?.changed
               ? (tr("Review the proposed cleanup below."))
-              : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
+              : laserNotes.length > 0
+                ? tr("No drawing errors found.")
+                : (tr("No pre-export issues found. Use Clean & prepare to check for duplicate geometry.")))
             : problems.length === 1
               ? trFmt('{count} item to check before you send or export. Nothing changes until you choose a fix.', { count: 1 }, uiLang)
               : trFmt('{count} items to check before you send or export. Nothing changes until you choose a fix.', { count: problems.length }, uiLang)}
         </p>
+        {laserNoteCat && (
+          <div className="prop-hint preflight-laser-note" data-testid="preflight-laser-note" role="note">
+            <span>
+              {trFmt('For laser/CNC cutting: {list}. This is normal in plans and diagrams; check it only if this drawing is to be cut.', {
+                list: laserNotes.map((c) => `${shown(c).title} (${c.count})`).join(', '),
+              }, uiLang)}
+            </span>
+            <span className="mini-row" style={{ flexWrap: 'wrap' }}>
+              <button type="button" className="mini-btn" data-testid="preflight-laser-note-show" onClick={() => show(laserNoteCat)}>{tr("Select & zoom")}</button>
+              {canOpenLaserStudio && <button type="button" className="mini-btn" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid="preflight-laser-note-studio" onClick={openLaserStudio}>{tr("Clean up in Laser Studio…")}</button>}
+            </span>
+          </div>
+        )}
         {!traceActive && !confirmAudit && <div className="export-cleanup">
           {!cleaning && <button className="mini-btn accent" onClick={() => setCleaning(true)}>{tr("Clean & prepare…")}</button>}
           {cleanup && <>
@@ -1043,7 +1115,7 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
           </p>
         )}
         <ul className="preflight-list">
-          {cats.map((c) => {
+          {cats.filter((c) => !laserNotes.includes(c)).map((c) => {
             const stepTotal = c.entityIds.length > 0 ? c.entityIds.length : c.points.length;
             const showStepper = modeless && c.key !== 'hidden' && stepTotal > 1;
             const currentPos = activeCatKey === c.key ? Math.min(stepIdx, stepTotal - 1) : 0;
@@ -1073,6 +1145,9 @@ export const PreflightDialog: React.FC<StandaloneCompareToolProps> = ({
                       </div>
                     )}
                     {c.fix && <button type="button" className="mini-btn accent" disabled={traceActive} title={traceActive ? tr('Exit the review trace first') : undefined} onClick={() => fix(c)}>{shown(c).fixLabel}</button>}
+                    {c.action === 'laserStudio' && canOpenLaserStudio && (
+                      <button type="button" className="mini-btn accent" style={{ whiteSpace: 'nowrap', flex: 'none' }} data-testid={`preflight-action-${c.key}`} onClick={openLaserStudio}>{shown(c).actionLabel}</button>
+                    )}
                   </div>
                 )}
               </li>

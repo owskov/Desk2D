@@ -38,7 +38,7 @@
         "Brug værktøjslinjen Hurtig adgang øverst til at oprette en ny tom tegning (+ Ny), åbne en DWG/DXF/F2D-fil, gemme, eksportere DWG/PDF eller fortryde/gentage.",
         "Skift båndfane (Start, Indsæt, Noter, Parametrisk, Visning, Værktøjer, Udvidet, Eksport) for at få adgang til alle 2D-tegneværktøjer, eller skriv enhver kommando eller alias direkte i Kommandolinjen nederst.",
         "Åbn flere tegninger samtidig på tegningsfanelinjen over visningsvinduet.",
-        "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre.",
+        "Inspicér eller redigér valgt geometri i panelet Egenskaber til venstre og styr lag i Lagstyring til højre. Når flere ens objekter er valgt (seks huller, alle tekster), viser Egenskaber deres fælles mål: én rettelse ændrer dem alle i ét Fortryd-trin, og Filter afgrænser et blandet valg til én type.",
         "Har du lukket et sidepanel? Det efterlader en smal Egenskaber- eller Lag-fane langs skærmkanten — klik på den for at åbne panelet igen. I panelhovedet skifter nåleknappen mellem fastgjort og auto-skjul (glider ud når du peger på kantfanen), og pileknappen flytter panelet til den modsatte side.",
         "Slå tegnehjælpemidler til/fra (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) og skift mellem Modelrum og Papirrum-layouts på statuslinjen nederst."
       ],
@@ -121,6 +121,7 @@
         "Hold den midterste museknap nede og træk for at panorere visningen (eller kør kommandoen PAN og træk med venstre museknap).",
         "Dobbeltklik på den midterste museknap — eller skriv ZE / klik på zoom-%-knappen på statuslinjen — for at køre Zoom alt og tilpasse hele tegningen.",
         "Skriv ZW (Zoom vindue) og klik to hjørner for at zoome tæt ind på en bestemt detalje.",
+        "Skriv Z og derefter O og vælg objekter for at zoome til dem, eller P for at gå tilbage til den forrige visning. Selv en del på 0,001 mm kan fylde skærmen; meget langt fra 0,0 siger kommandolinjen, når koordinaterne sætter grænsen.",
         "Brug VPORTS på fanen Visning til at opdele Modelrum i 2 eller 4 uafhængige visningsvinduer (fx fuldt overblik side om side med en detaljevisning)."
       ],
       "tips": [
@@ -189,6 +190,7 @@
         "Direkte afstand: peg markøren langs en Orto- eller Polar-hjælpelinje, skriv et enkelt tal (for eksempel 250) og tryk Enter.",
         "Komma på kommandolinjen: som standard skiller et komma x og y, så 12,5 er punktet x=12, y=5 (skriv 12.5 for et tal). I Indstillinger kan du i stedet vælge Decimaltegn (12,5): så er 12,5 et tal, og et punkt skrives 10,5;20. Første gang du skriver 12,5, hvor Desk2D venter ét tal, spørger Desk2D. @ og < virker med begge valg; scripts, LISP og AI-kommandoer læser altid komma som x,y.",
         "Brøker i tegninger i tommer og fod: 6-3/4 og 6 3/4 er 6,75, og 3/4 er 0,75, også i @6-3/4<0, @1-1/2,2-1/4 og i talfelterne i Egenskaber og dialoger. I tegninger i millimeter er 100-3/4 100 minus 3/4 (skriv 100+3/4 for 100,75). Kommandohistorikken viser, hvilket tal der blev brugt. På kommandolinjen afslutter mellemrum indtastningen ligesom Enter, så skriv 6-3/4 uden mellemrum.",
+        "Vinkler er grader og læses ens i alle tegningsenheder: 45-1/2 er 45 minus 1/2 = 44,5 (skriv 45+1/2 for 45,5) på kommandolinjen, ved markøren, i @10<45-1/2 og i scripts, og kommandohistorikken siger det. Vinkelfelterne i Egenskaber og dialoger tager ikke 45-1/2; skriv 44,5. Der findes ingen vinkellås med <45: skriv længden og vinklen sammen (@10<45).",
         "Brug UCS til at flytte eller rotere arbejdskoordinatsystemets origo til skrå fløje eller roterede delsamlinger; klik på UCS-knappen på statuslinjen for at nulstille til WCS."
       ],
       "tips": [
@@ -747,10 +749,10 @@
         "audit"
       ],
       "steps": [
-        "Værktøjer › DWG-sammenlign: åbn begge revisioner og klik Sammenlign; dialogen gætter ud fra navnene hvilken tegning der er ældst (ret det om nødvendigt). Rød = fjernet, grøn = tilføjet, blå = flyttet, regnet fra den ældre til den nyere tegning. Resultatkortet bliver liggende ved siden af tegningen med filtre, Eksportér CSV og \"Kopiér tilføjede objekter\" (springer dubletter og nullængde-linjer over).",
+        "Værktøjer › DWG-sammenlign: åbn begge revisioner og klik Sammenlign; dialogen foreslår hvilken tegning der er ældst ud fra revisionen, datoen gemt i filen, filens dato eller rækkefølgen de blev åbnet i, spørger når intet afgør det, og Byt vender rækkefølgen. Rød − = fjernet, grøn + = tilføjet, blå → = flyttet, orange Δ = ændret (før → efter; klik på en linje i listen over ændringer for at zoome til den), regnet fra den ældre til den nyere tegning. Resultatkortet bliver liggende ved siden af tegningen med filtre, Eksportér CSV og \"Kopiér tilføjede objekter\" (springer dubletter og nullængde-linjer over).",
         "Værktøjer › Antal: optæller hele tegningen eller din markering, advarer om blokke der ligger oven på hinanden (\"Markér de ekstra kopier\" og tryk Delete), og placerer en optællingstabel der hvor du klikker. Blokke inde i andre blokke tælles også: en række viser fx \"TABURET 4 (1 i tegningen, 3 i andre blokke)\", og Vælg markerer de løse kopier og de blokke, der indeholder resten.",
         "Værktøjer › Stykliste (BOM): én række pr. blok med Antal og én kolonne pr. attribut (fx varenummer). Vælg rækker, bloktyper og kolonner, og klik derefter Hent CSV (brug \";\" til dansk/europæisk Excel) eller placér tabellen på tegningen med live-forhåndsvisning og objektsnap. \"Tæl blokke inde i andre blokke\" er slået til fra start: en blok, der indeholder andre (fx en køkkenø), har sin egen række, og hver blok inde i den tælles én gang i sin egen række, så intet tælles to gange. Slå det fra for kun at vise de blokke, der ligger direkte i tegningen. Antal, styklisten, dens tabel og CSV-filen giver de samme tal. Objekter på skjulte eller frosne lag tælles ikke, heller ikke inde i blokke, medmindre du sætter flueben ved \"Medtag objekter på skjulte lag\".",
-        "Værktøjer › Tjek før eksport → Rens & klargør forhåndsviser reparationer, overlappende linjer og valgfri Saml på samme lag (0,001 mm). Anvend én gang, fortryd med Ctrl+Z. Gennemgå eventuelle resterende fund før DXF-eksport. Tjekket viser tegningsfejl, nullængde-objekter, Z-højder, løse linjeender, overlappende målsætninger og ovenpåliggende kopier — hvert med \"Markér & zoom\" og en løsning. Kontrollér & ret spørger altid før noget slettes (Ctrl+Z fortryder). Åbnet fra PDF-dialogen nævner tjekket det punkt, der skal ses på, og tilbyder ‹ Tilbage til PDF-dialogen med dine valg bevaret.",
+        "Værktøjer › Tjek før eksport → Rens & klargør forhåndsviser reparationer, overlappende linjer og valgfri Saml på samme lag (0,001 mm). Anvend én gang, fortryd med Ctrl+Z. Gennemgå eventuelle resterende fund før DXF-eksport. Tjekket viser tegningsfejl, nullængde-objekter, Z-højder, løse linjeender, overlappende målsætninger og ovenpåliggende kopier — hvert med \"Markér & zoom\" og en løsning. Kontrollér & ret spørger altid før noget slettes (Ctrl+Z fortryder). Åbnet fra PDF-dialogen nævner tjekket det punkt, der skal ses på, og tilbyder ‹ Tilbage til PDF-dialogen med dine valg bevaret. Til laser og CNC følger åbne ender og dobbelte stier de samme regler som Laser Studio, med ét klik videre til oprydning i Laser Studio. En tegning, der ikke ligner skærearbejde, fx en plantegning, får i stedet én kort bemærkning. AUDIT kontrollerer kun tegningens data, ikke om filen kan skæres.",
         "Visning › Gennemgangsspor (Trace): et rødt kommentarlag oven på tegningen; selve tegningen ændres aldrig. Værktøjer › Del til gennemgang gemmer en offline HTML-side til din kunde; deres gemte .json hentes tilbage med Importér noter som et nyt (inaktivt) gennemgangslag."
       ]
     },
@@ -777,7 +779,7 @@
       "steps": [
         "Hvert åbent vindue har sin egen isolerede autosave-plads (sikkert ved flere faner og Windows RDS-flerbruger-servere).",
         "Små og mellemstore tegninger gemmes hurtigt automatisk i browserlageret; store tegninger (4.000+ topniveau-objekter eller 12.000+ blokobjekter) skifter automatisk til asynkron IndexedDB-autosave, så indtastning og panorering aldrig hakker.",
-        "Hvis et vindue lukker uventet med ugemte ændringer, klikker du Gendan Autosave i tegningsfanelinjen ved næste opstart.",
+        "Hvis et vindue lukker uventet med ugemte ændringer, viser startkortet de ugemte tegninger først ved næste opstart: klik Gendan alle eller Gendan på én linje. Intet slettes, medmindre du vælger Kassér og bekræfter; knappen i tegningsfanelinjen viser listen igen.",
         "Store tegninger bruger et 2D rumligt BVH-indeks, stilgrupperet Canvas2D-tegning, frustum-frasortering og tolags-opdatering, så markørbevægelse, snap, panorering og zoom forbliver glidende."
       ],
       "tips": [
@@ -1360,7 +1362,8 @@
         "Du kan indsætte et LISP-udtryk på en linje, fx (setq r 10), og derefter bruge !r som input."
       ],
       "tips": [
-        "Hvis et kommandonavn er stavet forkert, oplyser fejlen linjenummeret og foreslår den nærmeste kommando (CIRCEL → CIRCLE). Et script, der kører længere end 10 sekunder, stopper ved den linje, det nåede; det, der nåede at køre, beholdes, og ét Ctrl+Z fortryder det."
+        "Hvis et kommandonavn er stavet forkert, oplyser fejlen linjenummeret og foreslår den nærmeste kommando (CIRCEL → CIRCLE).",
+        "Et script kører færdigt, uanset længden. Et langt script viser, hvor langt det er nået (Linje n af m); Esc eller Stop stopper det mellem to kommandoer. Det, der er kørt, beholdes, ét Ctrl+Z fortryder det, og beskeden nævner linjen. LISP i et script stoppes efter 10 sekunder pr. udtryk."
       ]
     },
     "scripts-lisp": {

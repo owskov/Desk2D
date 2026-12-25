@@ -7,7 +7,9 @@ import { describeTitleFieldIssue } from '@core/titleBlockFile';
 import { describeBlockMetaDropped, describeLayoutViewportReport, writeDwgR2000WithReport } from '@dwg/r2000Writer';
 import { exportDocumentToDwgModern } from '@dwg/v4Writer';
 import { wireConnectionsLostOnSave } from '@core/wireNetExchange';
-import { arrayLossNote, arraysKeptNote, dimensionLinkLossNote } from './saveNotice';
+import { arrayLossNote, arraysKeptNote, dimensionLinkLossNote, imageLossNote, pdfUnderlayLossNote } from './saveNotice';
+import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
+import { imagesInDrawing } from '@core/imageExchange';
 
 function changesColor({ color }: { color?: string }) {
   if (!color || color === 'BYLAYER' || color === 'BYBLOCK') return false;
@@ -34,6 +36,12 @@ export function serializeDrawingDwg(doc: CadDocument): { bytes: Uint8Array; noti
   // Hidden objects are written hidden (DXF 60), so nothing is left out.
   const report = writeDwgR2000WithReport(doc);
   const notices: string[] = [];
+  // PDF underlays are left out, never written as loose lines (underlag-i-dxf-01): named first, with the way to get lines.
+  const underlays = pdfUnderlaysInDrawing(doc);
+  if (underlays.count) notices.push(pdfUnderlayLossNote(underlays.names, underlays.count));
+  // Pictures are left out, never written as a frame (billede-i-dxf-01): named, with DXF and eTransmit to keep them.
+  const images = imagesInDrawing(doc);
+  if (images.count) notices.push(imageLossNote(images.names, images.count));
   if (report.skipped) notices.push('Objects omitted (' + Object.keys(report.skippedByType).join(', ') + ')');
   if (Object.keys(report.simplified).length) notices.push(loweredNote(report.simplified));
   for (const note of [describeLayoutViewportReport(report.layoutViewports), describeBlockMetaDropped(report.blockMetaDropped)]) {

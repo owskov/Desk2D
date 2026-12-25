@@ -126,6 +126,7 @@ export const COMMAND_CATALOG: CommandMeta[] = [
   { name: 'COPYCLIP', aliases: ['COPYCLIP'], label: 'Copy to Clipboard', category: 'modify', description: 'Copy selected objects to clipboard', shortcut: 'Ctrl+C' },
   { name: 'CUTCLIP', aliases: ['CUT'], label: 'Cut to Clipboard', category: 'modify', description: 'Cut selected objects to clipboard', shortcut: 'Ctrl+X' },
   { name: 'PASTECLIP', aliases: ['PASTE'], label: 'Paste from Clipboard', category: 'modify', description: 'Paste clipboard objects into drawing or active Trace', shortcut: 'Ctrl+V' },
+  { name: 'PASTEORIG', aliases: [], label: 'Paste to Original Coordinates', category: 'modify', description: 'Paste objects copied in another drawing at the coordinates they were copied from' },
   { name: 'SELECT', aliases: ['SEL'], label: 'Select Objects', category: 'settings', description: 'Select objects interactively or via ALL/Last/Previous/Window/Crossing' },
   { name: 'SELECTALL', aliases: ['ALL'], label: 'Select All', category: 'settings', description: 'Select all unlocked visible objects', shortcut: 'Ctrl+A' },
   { name: 'QSELECT', aliases: ['QS'], label: 'Quick Select', category: 'settings', description: 'Select objects by type, layer, or color filter' },
@@ -432,6 +433,7 @@ export function resolveCommandName(input: string, customAliases?: Record<string,
         if (parts[1] === 'A' || parts[1] === 'ALL') return 'ZA';
         if (parts[1] === 'W' || parts[1] === 'WINDOW') return 'ZW';
         if (/^\d*\.?\d+(?:XP|X)?$/i.test(parts[1])) return 'ZOOM';
+        if (/^(P|PREVIOUS|O|OBJECT)$/.test(parts[1])) return 'ZOOM';
       }
       if (
         first &&

@@ -1,5 +1,5 @@
 import { isMutantActive } from '@core/testHooks';
-import { LIST_REPORT_HEADER } from '@core/commandDisplay';
+import { LIST_REPORT_HEADER, overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import {
   angleBetweenPoints,
   angleOf,
@@ -133,18 +133,30 @@ import {
   findFilletArcOtherLine,
   SnapResult,
   findStretchAffectedIds,
+  entityHasStretchPointInBoxes,
   stretchEntity,
   translateEntity,
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
   layerMakeCurrent,
+  auditAndRecoverDocument,
+  auditDrawing,
+  boundsOfEntities,
+  isPointWindow,
+  resolveCommandName,
+  type TableEntity,
+  attributeDefaultValues,
+  lengthReadingLine,
+  parseAngleExpr,
+  withInputUnits,
 } from '@core/index';
-import { auditAndRecoverDocument, auditDrawing, boundsOfEntities, resolveCommandName, type TableEntity } from '@core/index';
-import { attributeDefaultValues, lengthReadingLine, withInputUnits } from '@core/index';
+import { sameTableName, tableNameKey } from '@core/tableNames';
+import { isAngleInputStep, tryHandleAngleLockInput } from './angleInput';
 import { UNAVAILABLE_TEXT } from '@core/commandWords';
-import { overkillScope, overkillSummary, purgeRemovedText } from '@core/commandDisplay';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
+import { layerNameMatches } from '@core/layerFilter';
+import { LOCK_CHECKED_COMMANDS, lockedRefusalLine, lockedSkippedLine, splitLocked, type LockedSplit } from '@core/lockedLayers';
 import { healSmartWallOpenings, rerouteConnectedWires } from '@niche/index';
 import {
   AutoDimHint,
@@ -159,6 +171,8 @@ import {
   InferredConstraintPreview,
   type InteractiveConstraintPickSpec,
   pruneOrphanedConstraints,
+  countRulesUsing,
+  rulesRemovedLogs,
   resolveCoincidentPointIndices,
   solveConstraintsSafe,
   tryApplyConstraintSafely,
@@ -210,8 +224,9 @@ import {
   type SketchDimPayload,
 } from './sketchDimCommands';
 import { annotationLayerFor, createVerbFirstPickState } from './annotatePlacement';
-import { dimLayerNote } from '@core/annotationLayer';
+import { dimLayerNote, dimLayerOutcome } from '@core/annotationLayer';
 import { BOLTHOLES_CMD, boltHolesPicked, startBoltHoles } from './boltHoles';
+import { ARRAY_CLI_CMD, arrayObjectsPicked, handleArrayPromptInput, handleArrayPromptPoint, isArrayPromptPickStep, startArrayPrompts } from './arrayCommandLine';
 import { findBlocksNothingPicked, tryHandleFindBlocksInput, tryStartFindBlocksCommand } from './findBlocksCommand';
 import { isLayerMergePickStep, isLayerMergeTextStep, tryHandleLayerMergeInput, tryHandleLayerMergePoint, tryStartLayerMergeCommand } from './layerMergeCommand';
 import { isRenameTextStep, tryHandleRenameInput, tryStartRenameCommand } from './renameCommand';
@@ -227,6 +242,7 @@ import {
   tryStartEngraveCommand,
 } from './engraveCommands';
 import { tryComputeAnnotatePreview, tryComputeCursorFreeAnnotatePreview, tryHandleAnnotateInput, tryHandleAnnotatePoint } from './annotateDispatch';
+import type { PastePlacement } from './pastePlacement';
 import {
   tryComputeBlockXrefPreview,
   tryHandleBlockXrefInput,
@@ -285,6 +301,8 @@ export interface ActiveCommandState {
    * The on-canvas instruction shows it (in the UI language) until the next input (bank-f-049 #3).
    */
   notice?: string;
+  /** DCVERT / DCHORIZ on a whole selected figure: the height or width it binds and that edge's ends, lower / left first. */
+  dimFigurePart?: { part: 'height' | 'width'; pointIndices: [number, number] };
   /** Temporary numeric parameters */
   numbers?: number[];
   /** LAYMRG: the layers being merged away and, once chosen, the layer that stays (layerMergeCommand.ts). */
@@ -322,6 +340,8 @@ export interface ActiveCommandState {
   placeStamp?: { rotation: number; placed: number; shift?: Point2D };
   /** Base point for rubber-band / ortho / polar / direct-distance */
   basePoint?: Point2D | null;
+  /** `<45` was refused at this base point (no angle lock): the next bare number is not a length toward the cursor. */
+  refusedAngleLock?: { angle: string; at: Point2D };
   /** Snap metadata captured at command start (for >400 entity coincident/concentric parity) */
   startSnap?: SnapResult | null;
   /** Snap metadata captured at intermediate endpoint step (e.g. ARC SER/SEA/SED step 1) */
@@ -968,6 +988,33 @@ function boxSelectIds(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: bool
   return Array.from(ids);
 }
 
+/** Visible objects on locked layers that the same box would have taken (they are left out; laast-lag-besked-01). */
+function boxLockedEntities(doc: CadDocument, p1: Point2D, p2: Point2D, crossing: boolean): CadEntity[] {
+  const box = { minX: Math.min(p1.x, p2.x), minY: Math.min(p1.y, p2.y), maxX: Math.max(p1.x, p2.x), maxY: Math.max(p1.y, p2.y) };
+  return doc.entities.filter((ent) => isEntityVisible(ent, doc) && isEntityLocked(ent, doc) && entityMatchesBox(ent, box, crossing, doc));
+}
+
+/** The command does not take objects on locked layers: name the layer(s); the app adds the unlock button. */
+function lockedRefusal(state: ActiveCommandState | null, cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>): CommandActionResult {
+  const line = lockedRefusalLine(cmd, split);
+  return {
+    nextState: state,
+    logs: [line],
+    // The command has ended: the note stays until closed. While the command still waits for a click it hides itself.
+    outcome: { cmd, summary: line, tone: 'warn', zero: true, persistent: state === null, lockedLayers: [...split.layers] },
+  };
+}
+
+/** One clicked object on a locked layer. */
+function lockedPick(state: ActiveCommandState, cmd: string, hit: CadEntity, doc: CadDocument): CommandActionResult {
+  return lockedRefusal(state, cmd, splitLocked(doc, [hit]));
+}
+
+/** A box or ALL that left out `lockedCount` objects: the count follows the selection line. */
+function withLockedSkipped(res: CommandActionResult, cmd: string, lockedCount: number): CommandActionResult {
+  return lockedCount > 0 ? { ...res, logs: [...(res.logs ?? []), lockedSkippedLine(cmd, lockedCount)] } : res;
+}
+
 /**
  * True while a command expects free text, where a space is part of the text and never acts as Enter.
  * `typed` is what the command line holds so far: once a field value is being typed after NAME= (ATTDEF's next
@@ -995,6 +1042,7 @@ const SELECT_STEP_OWNERS: ReadonlySet<string> = new Set(['REGION', 'UNION', 'SUB
 export function isObjectPickStep(state: ActiveCommandState | null): boolean {
   if (!state || state.pointModifier) return false;
   if (state.name === 'UX_PICK' && state.mode === 'array-path') return true;
+  if (isArrayPromptPickStep(state)) return true;
   if (state.mode === 'SELECT' || state.mode === 'PICKOBJ') return true;
   if (isLayerMergePickStep(state)) return true;
   const powerPick = powerEditObjectPick(state);
@@ -1094,6 +1142,10 @@ export interface CommandActionOutcome {
   gapPoints?: Point2D[];
   details?: string[];
   hatchGapRepair?: HatchGapRepairOffer;
+  /** New dimensions went on this layer, not the current one: the banner offers to move them (maal-paa-valgt-lag-01). */
+  dimLayerMove?: { layer: string };
+  /** Everything chosen is on these locked layers: the app offers one button that unlocks them (laast-lag-besked-01). */
+  lockedLayers?: string[];
 }
 
 export interface CommandActionResult {
@@ -1173,7 +1225,7 @@ export interface CommandActionResult {
     | 'superhatch'
     | 'splitParts'
     | 'package';
-  zoomAction?: 'extents' | 'all' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
+  zoomAction?: 'extents' | 'all' | 'previous' | { window: [Point2D, Point2D]; onlyIfClipped?: boolean; restoreViewOnUndo?: boolean } | { factor: number };
   /** Open this (already normalized, safe-scheme) hyperlink in a new browser tab (GOTOURL › Open link). */
   openUrl?: string;
   exportAction?:
@@ -1209,7 +1261,12 @@ export interface CommandActionResult {
     | 'layUniso'
     | 'copyClip'
     | 'cutClip'
-    | 'pasteClip';
+    | 'pasteClip'
+    /** PASTEORIG: Desk2D's own copy at the coordinates it was copied from. */
+    | 'pasteOrig'
+    /** Paste placement (pastePlacement.ts) picked its point: paste the host's copy moved by `pastePlacement`. */
+    | 'pasteClipAt';
+  pastePlacement?: PastePlacement;
   /** What WBLOCK should write (block / selection / whole drawing, base point, file name). */
   wblockRequest?: WBlockRequest;
   togglePanel?: 'properties' | 'layers';
@@ -1221,6 +1278,41 @@ export interface CommandActionResult {
   rejected?: boolean;
   /** For commands asking for a simple text string (TEXT / LEADER) */
   expectText?: boolean;
+  /** A panel or dialog point pick (UX_PICK) got a typed point: the host uses it exactly like a click there. */
+  uxPickPoint?: Point2D;
+  /** Enter alone at a panel or dialog point pick: the pick ends and the point in the fields stays (like Esc). */
+  uxPickEnd?: boolean;
+}
+
+/** UX_PICK steps where a panel or dialog waits for one point on the drawing, with the command named in messages. */
+const UX_POINT_PICK_COMMAND: Readonly<Record<string, string>> = {
+  'array-center': 'ARRAY',
+  'block-base': 'BLOCK',
+  'mtext-point': 'MTEXT',
+};
+
+/**
+ * Typed text at a panel or dialog point pick (array-centrum-og-markering-01): x,y, @dx,dy from the point in the fields
+ * (the state's basePoint), distance<angle and x;y are read by the same parser and comma rules as every other point
+ * prompt, and the host uses the point like a click. Anything else is refused with a short hint, and the pick goes on.
+ */
+function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, doc: CadDocument, cursorWorld: Point2D | null): CommandActionResult | null {
+  const cmd = state.name === 'UX_PICK' && state.mode ? UX_POINT_PICK_COMMAND[state.mode] : undefined;
+  if (!cmd) return null;
+  const typed = rawInput.trim();
+  if (!typed) return { nextState: null, uxPickEnd: true };
+  const parsed = parseCadInput(typed, state.basePoint, cursorWorld, doc.ucs);
+  if (parsed.kind === 'point' && Number.isFinite(parsed.point.x) && Number.isFinite(parsed.point.y)) {
+    return { nextState: null, uxPickPoint: { x: parsed.point.x, y: parsed.point.y } };
+  }
+  return {
+    nextState: state,
+    logs: [
+      // The command is spelled out so the history-translation guard sees each line (historyUndoLines.test.ts).
+      `Invalid input "${typed}" for ${cmd === 'BLOCK' ? 'BLOCK' : cmd === 'MTEXT' ? 'MTEXT' : 'ARRAY'}.`,
+      historyLine('{cmd}: Click the point on the drawing, or type x,y, @dx,dy from the point in the fields, or distance<angle. Esc cancels.', { cmd }),
+    ],
+  };
 }
 
 function trimPickState(): ActiveCommandState {
@@ -1663,6 +1755,27 @@ export function startCommand(
   selectedIds: ReadonlySet<string>,
 ): CommandActionResult {
   const name = cmdName.toUpperCase();
+  // laast-lag-besked-01: an edit command never asks to select again what is already selected but locked. All locked:
+  // say so with the layer(s). Some locked: run on the rest and give the count.
+  const mutantKeepsLocked =
+    typeof __FREE2DCAD_MUTANT_HARNESS__ !== 'undefined' && __FREE2DCAD_MUTANT_HARNESS__ && isMutantActive('M15_LOCKED_LAYER_DELETE');
+  if (selectedIds.size > 0 && LOCK_CHECKED_COMMANDS.has(name) && !mutantKeepsLocked) {
+    const split = splitLocked(doc, selectedIds);
+    if (split.locked.length > 0) {
+      if (split.editable.length === 0) return lockedRefusal(null, name, split);
+      const res = startCommandInner(name, doc, new Set(split.editable.map((e) => e.id)));
+      return { ...res, logs: [lockedSkippedLine(name, split.locked.length), ...(res.logs ?? [])] };
+    }
+  }
+  return startCommandInner(cmdName, doc, selectedIds);
+}
+
+function startCommandInner(
+  cmdName: string,
+  doc: CadDocument,
+  selectedIds: ReadonlySet<string>,
+): CommandActionResult {
+  const name = cmdName.toUpperCase();
   const bxStart = tryStartBlockXrefCommand(name, doc, selectedIds);
   if (bxStart) return bxStart;
   const findBlocksStart = tryStartFindBlocksCommand(name, doc, selectedIds);
@@ -1680,6 +1793,7 @@ export function startCommand(
   const v3Start = tryStartV3Command(name, doc, selectedIds);
   if (v3Start) return v3Start;
   if (name === BOLTHOLES_CMD) return startBoltHoles(doc, selectedIds);
+  if (name === ARRAY_CLI_CMD) return startArrayPrompts(doc, selectedIds);
   const v4Start = tryStartV4Command(name, doc, selectedIds);
   if (v4Start) return v4Start;
   const v5Start = tryStartV5Command(name, doc, selectedIds);
@@ -1705,13 +1819,17 @@ export function startCommand(
         nextState: {
           name: 'ZOOM',
           step: 0,
-          prompt: 'ZOOM Specify first corner of window or [Extents/All/Window]:',
+          prompt: 'ZOOM Specify first corner of window or [Extents/All/Window/Object/Previous]:',
           options: [
             { label: 'Extents', keyword: 'E' },
             { label: 'All', keyword: 'A' },
             { label: 'Window', keyword: 'W' },
+            { label: 'Object', keyword: 'O' },
+            { label: 'Previous', keyword: 'P' },
           ],
           points: [],
+          // ZOOM O zooms straight to objects that were selected before ZOOM started (noun-first).
+          ...(selectedIds.size > 0 ? { entityIds: [...selectedIds] } : {}),
         },
       };
     case 'ZA':
@@ -1947,6 +2065,8 @@ export function startCommand(
       return { nextState: null, exportAction: 'cutClip' };
     case 'PASTECLIP':
       return { nextState: null, exportAction: 'pasteClip' };
+    case 'PASTEORIG':
+      return { nextState: null, exportAction: 'pasteOrig' };
     case 'LAYON':
       return {
         nextState: null,
@@ -1959,7 +2079,12 @@ export function startCommand(
     case 'LAYLCK':
     case 'LAYULK': {
       // The layer as the table spells it: an object may name it in another letter case ("Walls" for WALLS).
-      const targetLayer = selEntities[0] ? getLayer(doc, selEntities[0].layer).name : doc.currentLayer;
+      // LAYULK takes the selected object on a locked layer (selEntities leaves those out; laast-lag-besked-01).
+      const pickedForLayer =
+        name === 'LAYULK'
+          ? splitLocked(doc, selectedIds).locked[0] ?? selEntities[0]
+          : selEntities[0];
+      const targetLayer = pickedForLayer ? getLayer(doc, pickedForLayer.layer).name : doc.currentLayer;
       if (name === 'LAYISO') {
         return {
           nextState: null,
@@ -2215,7 +2340,10 @@ export function startCommand(
           selection: new Set(),
           erasedEntities: erased,
           erasedConstraints: erasedCons,
-          logs: [`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`],
+          logs: [
+            `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
+            ...rulesRemovedLogs('ERASE', countRulesUsing(doc, rm)),
+          ],
         };
       }
       return {
@@ -3239,9 +3367,10 @@ export { DIM_LAYER_NOTE } from '@core/annotationLayer';
  * New dimensions and leaders go where the drawing already keeps its dimensions (a received drawing's own dimension
  * layer, else a dimension layer by name, else the current layer), and the history says so (gns-lag-blokke-01).
  */
-function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[] } {
+function newDimLayer(doc: CadDocument, cmd: string): { layer: string; note: string[]; outcome?: CommandActionOutcome } {
   const layer = annotationLayerFor(doc, 'dim');
-  return { layer, note: dimLayerNote(doc, cmd, layer) };
+  // maal-paa-valgt-lag-01: shown above the command line too, with a one-click move to the current layer.
+  return { layer, note: dimLayerNote(doc, cmd, layer), outcome: dimLayerOutcome(doc, cmd, layer) };
 }
 
 export function handleCommandPoint(
@@ -3263,6 +3392,8 @@ function handleCommandPointInner(
 ): CommandActionResult {
   const layerMergePt = tryHandleLayerMergePoint(state, worldPt, doc, pickTol);
   if (layerMergePt) return layerMergePt;
+  const arrayPt = handleArrayPromptPoint(state, worldPt, doc, pickTol);
+  if (arrayPt) return arrayPt;
   if (state.name === 'ROTATE') {
     if (state.mode === 'REF_BASE') {
       return {
@@ -3495,12 +3626,12 @@ function handleCommandPointInner(
     const set = new Set(state.entityIds ?? []);
     for (const id of boxSelectIds(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing)) set.add(id);
     const arr = Array.from(set);
-    return {
+    return withLockedSkipped({
       nextState: { ...state, mode: 'SELECT', points: [], basePoint: null, entityIds: arr, prompt: state.name === 'SMARTDIM'
         ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
       selection: set,
       logs: [`${state.name}: ${arr.length} object(s) selected.`],
-    };
+    }, state.name, boxLockedEntities(doc, state.points[0] ?? worldPt, dragEnd ?? worldPt, isCrossing).length);
   }
 
   // Verb-noun object selection step for MOVE/COPY/ROTATE/SCALE/MIRROR/ALIGN/JOIN/ARRAY/BLOCK_PICK!
@@ -3509,12 +3640,12 @@ function handleCommandPointInner(
       const set = new Set(state.entityIds ?? []);
       for (const id of boxSelectIds(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing)) set.add(id);
       const arr = Array.from(set);
-      const boxRes: CommandActionResult = {
+      const boxRes: CommandActionResult = withLockedSkipped({
         nextState: { ...state, entityIds: arr, prompt: state.name === 'SMARTDIM'
           ? smartSelectionPrompt(arr.length) : `${state.name} ${arr.length} object(s) selected — click more or press Enter:` },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      };
+      }, state.name, boxLockedEntities(doc, worldPt, pointMeta.selectBoxTo, !!pointMeta.selectBoxCrossing).length);
       return isPowerBoxPick ? filterPowerEditSelection(state, boxRes, doc) : boxRes;
     }
     const hit = pickEntityAt(doc, worldPt, pickTol);
@@ -3529,9 +3660,7 @@ function handleCommandPointInner(
       };
     }
     if (!hit) return { nextState: state, logs: [`${state.name}: No object at click point. Click object or press Enter when done.`] };
-    if (isEntityLocked(hit, doc)) {
-      return { nextState: state, logs: [`${state.name}: Object is on a locked layer.`] };
-    }
+    if (isEntityLocked(hit, doc)) return lockedPick(state, state.name, hit, doc);
     const groupIds = hit.groupId
       ? doc.entities.filter((e) => e.groupId === hit.groupId && isEntityVisible(e, doc) && !isEntityLocked(e, doc)).map((e) => e.id)
       : [hit.id];
@@ -3628,12 +3757,12 @@ function handleCommandPointInner(
           nextState: { ...state, step: 1, points: [worldPt], basePoint: worldPt, prompt: 'ZOOM Specify opposite corner:' },
         };
       }
-      // A window only a few pixels wide (or both clicks OSNAP'ed onto the same point) used to be ignored silently.
-      // the canvas ignores windows under 0.001 drawing units (CadCanvas zoomSignal): never log a zoom that did not happen
-      const minSide = Math.max(1e-3, pickTol * 0.25);
+      // Model Space refuses only a window whose corners are one point (two clicks on one spot, or OSNAP pulling both
+      // corners together). Every other window is shown, at most as close as the coordinates allow: the bound
+      // depends on where the window is, never on the current zoom (viewLimits.ts, zoom-meget-smaa-dele-01).
       const dxw = Math.abs(worldPt.x - state.points[0].x), dyw = Math.abs(worldPt.y - state.points[0].y);
       // Paper Space zooms only windows over 8 units each way (the canvas ignores smaller ones): same rule here
-      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : dxw < minSide || dyw < minSide;
+      const tooSmall = doc.activeSpace !== 'model' ? dxw <= 8 || dyw <= 8 : isPointWindow(state.points[0], worldPt);
       if (tooSmall) {
         return {
           nextState: { ...state, prompt: 'ZOOM Specify opposite corner (drag the window larger):' },
@@ -4504,7 +4633,7 @@ function handleCommandPointInner(
     case 'ERASE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) return { nextState: state, logs: ['Object is on a locked layer.'] };
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'ERASE', hit, doc);
       const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.includes(hit.id));
       return {
         nextState: state,
@@ -4517,12 +4646,14 @@ function handleCommandPointInner(
         pushUndo: true,
         erasedEntities: [cloneEntity(hit)],
         erasedConstraints: erasedCons,
+        logs: rulesRemovedLogs('ERASE', countRulesUsing(doc, new Set([hit.id]))),
       };
     }
 
     case 'EXPLODE': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
-      if (!hit || isEntityLocked(hit, doc)) return { nextState: state };
+      if (!hit) return { nextState: state };
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXPLODE', hit, doc);
       const nested = { kept: 0, skewed: 0, clipped: 0 };
       const res = explodeOneLevel(hit, doc, nested);
       if (!res) return { nextState: state, logs: ['Cannot explode this entity type.'] };
@@ -4689,6 +4820,8 @@ function handleCommandPointInner(
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
         if (!hit) return { nextState: state, logs: ['OFFSET: No object at click point.'] };
+        // AutoCAD LT 2027 refuses it too: "The object is on a locked layer."
+        if (isEntityLocked(hit, doc)) return lockedPick(state, 'OFFSET', hit, doc);
         return {
           nextState: {
             ...state,
@@ -4731,9 +4864,7 @@ function handleCommandPointInner(
       if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
         return { nextState: state, logs: ['TRIM: Click a different object to trim against the boundary.'] };
       }
-      if (isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['TRIM: Object is on a locked layer.'] };
-      }
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
       }
@@ -4860,9 +4991,7 @@ function handleCommandPointInner(
     case 'EXTEND': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['EXTEND: Object is on a locked layer.'] };
-      }
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXTEND', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['EXTEND: Parametric FIX constraint prevents extending anchored object.'] };
       }
@@ -4916,9 +5045,7 @@ function handleCommandPointInner(
         // Outside the Polyline option a polyline edge can be picked too: two edges round the corner between them.
         state.mode === 'P' ? (e) => e.type === 'polyline' : (e) => e.type === 'line' || e.type === 'arc' || e.type === 'polyline',
       );
-      if (hit && isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['FILLET: Object is on a locked layer.'] };
-      }
+      if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'FILLET', hit, doc);
       // Polyline option: after one polyline (or a refusal) FILLET waits for the next pick, as after a pair of lines,
       // until Esc or Enter (bank-f-049 #2). Choose P again for the next whole polyline.
       if (state.mode === 'P') {
@@ -5132,9 +5259,7 @@ function handleCommandPointInner(
         // it sharp and another radius replaces the old rounding, exactly as when both lines are picked.
         const otherLine = findFilletArcOtherLine(doc, lineOnly, arcOnly);
         if (otherLine) {
-          if (isEntityLocked(otherLine, doc)) {
-            return { nextState: filletFirstPick(state, radius), logs: ['FILLET: Object is on a locked layer.'] };
-          }
+          if (isEntityLocked(otherLine, doc)) return lockedPick(filletFirstPick(state, radius), 'FILLET', otherLine, doc);
           const mid = (l: LineEntity): Point2D => ({ x: (l.p1.x + l.p2.x) / 2, y: (l.p1.y + l.p2.y) / 2 });
           return filletLinePair(lineOnly, otherLine, mid(lineOnly), mid(otherLine));
         }
@@ -5217,9 +5342,7 @@ function handleCommandPointInner(
       const d1 = state.numbers?.[0] ?? doc.settings.chamferDist1;
       const d2 = state.numbers?.[1] ?? doc.settings.chamferDist2;
       const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'line' || e.type === 'polyline');
-      if (hit && isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['CHAMFER: Object is on a locked layer.'] };
-      }
+      if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'CHAMFER', hit, doc);
       const firstPicked = state.entityIds?.length ? doc.entities.find((e) => e.id === state.entityIds![0]) : undefined;
       if ((!firstPicked && hit?.type === 'polyline') || firstPicked?.type === 'polyline') {
         return polylineCornerPick('CHAMFER', state, hit, worldPt, doc, {
@@ -5312,6 +5435,13 @@ function handleCommandPointInner(
       const completeStretchWindow = (p0: Point2D, p1: Point2D): CommandActionResult => {
         const box = bboxFromRect(p0, p1);
         const affectedIds = findStretchAffectedIds(doc, [box]);
+        const lockedInBox = doc.entities.filter(
+          (e) => isEntityVisible(e, doc) && isEntityLocked(e, doc) && entityHasStretchPointInBoxes(e, [box]),
+        );
+        if (affectedIds.length === 0 && lockedInBox.length > 0) {
+          return lockedRefusal({ ...state, step: 0, points: [], basePoint: null, entityIds: [], prompt: 'STRETCH Specify first corner of crossing window around vertices to stretch:' },
+            'STRETCH', splitLocked(doc, lockedInBox));
+        }
         if (affectedIds.length === 0) {
           return {
             nextState: {
@@ -5336,7 +5466,7 @@ function handleCommandPointInner(
             prompt: `STRETCH (${affectedIds.length} object(s) selected) Specify base point:`,
           },
           selection: new Set(affectedIds),
-          logs: [`STRETCH: ${affectedIds.length} object(s) selected.`],
+          logs: [`STRETCH: ${affectedIds.length} object(s) selected.`, ...(lockedInBox.length > 0 ? [lockedSkippedLine('STRETCH', lockedInBox.length)] : [])],
         };
       };
       if (state.points.length === 0) {
@@ -5393,9 +5523,7 @@ function handleCommandPointInner(
     case 'BREAK': {
       if (!state.entityIds || state.entityIds.length === 0) {
         const hit = pickEntityAt(doc, worldPt, pickTol);
-        if (hit && isEntityLocked(hit, doc)) {
-          return { nextState: state, logs: ['BREAK: Object is on a locked layer.'] };
-        }
+        if (hit && isEntityLocked(hit, doc)) return lockedPick(state, 'BREAK', hit, doc);
         if (!hit || (hit.type !== 'line' && hit.type !== 'polyline' && hit.type !== 'circle' && hit.type !== 'arc')) {
           return { nextState: state, logs: ['BREAK: Select a line, polyline, circle, or arc.'] };
         }
@@ -5443,7 +5571,9 @@ function handleCommandPointInner(
         };
       }
       const src = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!src || isEntityLocked(hit, doc)) return { nextState: state };
+      if (!src) return { nextState: state };
+      // The source is only read and may be on a locked layer; the destination would change.
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'MATCHPROP', hit, doc);
       const updated = cloneEntity(hit);
       updated.layer = src.layer;
       updated.color = src.color;
@@ -5547,6 +5677,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: [`${state.name} created${ent.assocRef1 || ent.assocRef2 ? ' (associative)' : ''}.`, ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5573,6 +5704,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMANGULAR created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5621,6 +5753,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: [`${state.name} created.`, ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5818,9 +5951,7 @@ function handleCommandPointInner(
     case 'LENGTHEN': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
       if (!hit) return { nextState: state };
-      if (isEntityLocked(hit, doc)) {
-        return { nextState: state, logs: ['LENGTHEN: Object is on a locked layer.'] };
-      }
+      if (isEntityLocked(hit, doc)) return lockedPick(state, 'LENGTHEN', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
         return { nextState: state, logs: ['LENGTHEN: Parametric FIX constraint prevents lengthening anchored object.'] };
       }
@@ -5956,6 +6087,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMARC created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -5981,6 +6113,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: ['DIMORDINATE created.', ...dimLayer.note],
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6056,6 +6189,7 @@ function handleCommandPointInner(
         docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
         pushUndo: true,
         logs: dimLayer.note,
+        ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
       };
     }
 
@@ -6067,6 +6201,22 @@ function handleCommandPointInner(
 /**
  * Handle typed text / numbers / coordinates / keywords / Enter inside an active command.
  */
+const ZOOM_OBJECT_PROMPT = 'ZOOM Select objects to zoom to, then press Enter:';
+
+/** ZOOM Object: frame the objects' extents like a zoom window (the canvas fits it to the view). */
+function zoomToObjects(doc: CadDocument, ids: Set<string>): CommandActionResult {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of doc.entities) {
+    if (!ids.has(e.id)) continue;
+    const b = entityBBox(e, doc);
+    if (![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+    minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+    maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+  }
+  if (!Number.isFinite(minX)) return { nextState: null, logs: ['ZOOM: The selected objects have no extents to zoom to.'] };
+  return { nextState: null, selection: ids, zoomAction: { window: [{ x: minX, y: minY }, { x: maxX, y: maxY }] }, logs: ['Zoomed to the selected objects.'] };
+}
+
 export function handleCommandInput(
   state: ActiveCommandState,
   rawInput: string,
@@ -6076,10 +6226,15 @@ export function handleCommandInput(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  // `<45` (an angle lock Desk2D does not have) is refused, and so is the bare number typed right after it.
+  const angleLock = tryHandleAngleLockInput(state, rawInput, isCommandTextStep(state, rawInput));
+  if (angleLock) return angleLock;
+  if (state.refusedAngleLock) state = { ...state, refusedAngleLock: undefined };
   // Lengths are read in the drawing's units (6-3/4 is 6.75 in inches, 6 minus 3/4 in millimetres), and the history
-  // says which number an ambiguous length became before the command answers (broek-indtastning-01).
+  // says which number an ambiguous length became before the command answers (broek-indtastning-01). A step that
+  // asks for an angle reads degrees the same way in every unit: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
   const { result: res, readings } = withInputUnits(doc.settings?.units ?? null, () =>
-    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta));
+    handleCommandInputInner(state, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta), isAngleInputStep(state));
   const out = withCornerNotice(state, isPowerEditSelectState(state) ? filterPowerEditSelection(state, res, doc) : res);
   if (!readings.length) return out;
   return { ...out, logs: [...readings.map(lengthReadingLine), ...(out.logs ?? [])] };
@@ -6094,6 +6249,10 @@ function handleCommandInputInner(
   prevSelectionIds?: Set<string>,
   inputMeta?: CommandPointMeta,
 ): CommandActionResult {
+  const uxPointIn = tryHandleUxPointPickInput(state, rawInput, doc, cursorWorld);
+  if (uxPointIn) return uxPointIn;
+  const arrayIn = handleArrayPromptInput(state, rawInput, doc, cursorWorld, pickTol);
+  if (arrayIn) return arrayIn;
   const sketchDimIn = tryHandleSketchDimInput(state, rawInput, doc);
   if (sketchDimIn) return sketchDimIn;
   // ELLIPSE has no isocircle: answer the I option users know with the half-axes, and keep waiting for the center.
@@ -6254,6 +6413,7 @@ function handleCommandInputInner(
       docPatch: (d) => ({ ...d, entities: [...d.entities, ent] }),
       pushUndo: true,
       logs: [`LEADER created: "${ent.text}".`, ...dimLayer.note],
+      ...(dimLayer.outcome ? { outcome: dimLayer.outcome } : {}),
     };
   }
 
@@ -6324,7 +6484,7 @@ function handleCommandInputInner(
     const isValidLayerName = (nm: string): boolean => nm.length > 0 && nm.length <= 255 && !DXF_INVALID_LAYER_NAME_RE.test(nm);
     if (state.mode === 'MAKE') {
       const lName = trimmed || doc.currentLayer;
-      const exists = doc.layers.find((l) => l.name.toLowerCase() === lName.toLowerCase());
+      const exists = doc.layers.find((l) => sameTableName(l.name, lName));
       if (!exists && !isValidLayerName(lName)) {
         return { nextState: menuState, logs: [`Invalid input: layer name "${lName}" contains forbidden DXF characters.`] };
       }
@@ -6362,15 +6522,33 @@ function handleCommandInputInner(
       if (badName) {
         return { nextState: menuState, logs: [`Invalid input: layer name "${badName}" contains forbidden DXF characters.`] };
       }
+      // A name the drawing has in any letter case ("DØR" after "dør") is that layer: nothing is created, and the
+      // history says so instead of "Created" (lag-navne-store-smaa-01).
+      const taken = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
+      const created: string[] = [];
+      const already: string[] = [];
+      for (const nm of names) {
+        const had = taken.get(tableNameKey(nm));
+        if (had !== undefined) {
+          if (!already.includes(had)) already.push(had);
+          continue;
+        }
+        taken.set(tableNameKey(nm), nm);
+        created.push(nm);
+      }
+      const newLogs = [
+        ...(created.length ? [`-LAYER: Created layer(s) ${created.join(', ')}.`] : []),
+        ...already.map((nm) => `-LAYER: Layer "${nm}" already exists. No layer created.`),
+      ];
       return {
         nextState: menuState,
         docPatch: (d) => {
-          const existing = new Set(d.layers.map((l) => l.name.toLowerCase()));
+          const existing = new Set(d.layers.map((l) => tableNameKey(l.name)));
           const nextLayers = [...d.layers];
           let addedCount = 0;
-          for (const nm of names) {
-            if (existing.has(nm.toLowerCase())) continue;
-            existing.add(nm.toLowerCase());
+          for (const nm of created) {
+            if (existing.has(tableNameKey(nm))) continue;
+            existing.add(tableNameKey(nm));
             nextLayers.push({
               name: nm,
               handle: allocateUniqueTableHandle(LAYER_HANDLE_PREFIX, { name: nm }, nextLayers),
@@ -6386,8 +6564,8 @@ function handleCommandInputInner(
           }
           return addedCount > 0 ? { ...d, layers: nextLayers } : d;
         },
-        pushUndo: true,
-        logs: [`-LAYER: Created layer(s) ${names.join(', ')}.`],
+        pushUndo: created.length > 0,
+        logs: newLogs,
       };
     }
     if (state.mode === 'SET') {
@@ -6420,7 +6598,7 @@ function handleCommandInputInner(
         docPatch: (d) => ({
           ...d,
           layers: d.layers.map((l) =>
-            matchAll || targetNames.includes(l.name.toLowerCase()) ? { ...l, color: hex } : l,
+            matchAll || targetNames.some((t) => layerNameMatches(t, l.name)) ? { ...l, color: hex } : l,
           ),
         }),
         pushUndo: true,
@@ -6447,7 +6625,7 @@ function handleCommandInputInner(
         docPatch: (d) => ({
           ...d,
           layers: d.layers.map((l) =>
-            matchAll || targetNames.includes(l.name.toLowerCase()) ? { ...l, printable } : l,
+            matchAll || targetNames.some((t) => layerNameMatches(t, l.name)) ? { ...l, printable } : l,
           ),
         }),
         pushUndo: true,
@@ -6460,9 +6638,11 @@ function handleCommandInputInner(
     const mode = state.mode;
     // The current layer is never frozen: new objects on it would be invisible (gns-lag-blokke-01).
     const current = doc.currentLayer.toLowerCase();
-    const freezesCurrent = mode === 'FREEZE' && (matchAll || targetNames.includes(current));
+    // E-* and other patterns with * or ? name every layer they match (lagfilter-moenster, the same rule as the filters).
+    const named = (layerName: string) => matchAll || targetNames.some((t) => layerNameMatches(t, layerName));
+    const freezesCurrent = mode === 'FREEZE' && named(doc.currentLayer);
     const refusal = freezesCurrent ? [historyLine(FREEZE_CURRENT_REFUSED, { cmd: '-LAYER', layer: doc.currentLayer })] : [];
-    if (freezesCurrent && !matchAll && targetNames.every((n) => n === current)) {
+    if (freezesCurrent && !doc.layers.some((l) => l.name.toLowerCase() !== current && named(l.name))) {
       return { nextState: menuState, logs: refusal };
     }
     return {
@@ -6470,7 +6650,7 @@ function handleCommandInputInner(
       docPatch: (d) => ({
         ...d,
         layers: d.layers.map((l) => {
-          if (!matchAll && !targetNames.includes(l.name.toLowerCase())) return l;
+          if (!named(l.name)) return l;
           if (mode === 'FREEZE' && l.name.toLowerCase() === d.currentLayer.toLowerCase()) return l;
           if (mode === 'ON') return { ...l, visible: true };
           if (mode === 'OFF') return { ...l, visible: false };
@@ -6512,7 +6692,7 @@ function handleCommandInputInner(
       const set = new Set(state.entityIds ?? []);
       for (const id of boxSelectIds(doc, state.points[0], boxPt.point, isCrossing)) set.add(id);
       const arr = Array.from(set);
-      return {
+      return withLockedSkipped({
         nextState: {
           ...state,
           mode: 'SELECT',
@@ -6523,7 +6703,7 @@ function handleCommandInputInner(
         },
         selection: set,
         logs: [`${state.name}: ${arr.length} object(s) selected.`],
-      };
+      }, state.name, boxLockedEntities(doc, state.points[0], boxPt.point, isCrossing).length);
     }
     if (upper === 'ALL') {
       // SUBTRACT step 2: the shape to cut FROM (picked in step 1) stays first, whatever the drawing order.
@@ -6532,7 +6712,8 @@ function handleCommandInputInner(
         .filter((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc) && e.id !== subtractBase)
         .map((e) => e.id);
       if (subtractBase) allIds.unshift(subtractBase);
-      return {
+      const lockedAll = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+      return withLockedSkipped({
         nextState: {
           ...state,
           entityIds: allIds,
@@ -6541,7 +6722,7 @@ function handleCommandInputInner(
         },
         selection: new Set(allIds),
         logs: [`${state.name}: Selected all ${allIds.length} unlocked visible object(s). ${state.name === 'SMARTDIM' ? 'Choose Done or press Enter.' : 'Press Enter to continue.'}`],
-      };
+      }, state.name, lockedAll);
     }
     if (upper === 'L' || upper === 'LAST') {
       const lastEnt = [...doc.entities].reverse().find((e) => isEntityVisible(e, doc) && !isEntityLocked(e, doc));
@@ -6621,6 +6802,10 @@ function handleCommandInputInner(
           logs: [historyLineCount(chosen.size, 'BLOCK: Selected 1 object — enter block name and base point.', 'BLOCK: Selected {count} objects — enter block name and base point.')],
         };
       }
+      if (state.name === 'ZOOM') {
+        if (chosen.size > 0) return zoomToObjects(doc, chosen);
+        return { nextState: { ...state, prompt: ZOOM_OBJECT_PROMPT }, logs: ['ZOOM: Select at least one object. Esc cancels.'] };
+      }
       if (state.name === 'LIST' && chosen.size === 0) {
         return {
           nextState: { ...state, prompt: LIST_PICK_PROMPT },
@@ -6649,6 +6834,7 @@ function handleCommandInputInner(
           logs: [`${state.name}: Cancelled (select at least ${minNeeded} object${minNeeded > 1 ? 's' : ''}).`],
         };
       }
+      if (state.name === ARRAY_CLI_CMD) return arrayObjectsPicked(state, doc, chosen);
       return startCommand(state.name, doc, chosen);
     }
     const pickCoord = parseCadInput(trimmed, state.basePoint, cursorWorld, doc.ucs);
@@ -6674,7 +6860,8 @@ function handleCommandInputInner(
       return handleCommandInputInner({ ...state, mode: 'PLACE' }, rawInput, doc, cursorWorld, pickTol, prevSelectionIds, inputMeta);
     }
     if (state.mode === 'ROTATE_INPUT') {
-      const parsedAng = parseFloat(trimmed);
+      // Degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
+      const parsedAng = parseAngleExpr(trimmed) ?? NaN;
       if (!Number.isFinite(parsedAng)) {
         return { nextState: { ...state, mode: 'PLACE', prompt: makePrompt(sx, sy, rotDeg, state.step) }, logs: ['PLACEBLOCK: Kept current rotation.'] };
       }
@@ -6829,7 +7016,14 @@ function handleCommandInputInner(
                 return last ? [last.id] : [];
               })();
       if (pickedIds.length === 0) {
+        // ALL over a drawing whose visible objects are all locked: name the layers instead of "nothing found".
+        const lockedVisible = upper === 'ALL' ? splitLocked(doc, doc.entities.filter((e) => isEntityVisible(e, doc))) : null;
+        if (lockedVisible && lockedVisible.locked.length > 0) return lockedRefusal(null, state.name, lockedVisible);
         return { nextState: null, logs: [`${state.name}: No unlocked visible objects found.`] };
+      }
+      if (upper === 'ALL') {
+        const lockedCount = doc.entities.filter((e) => isEntityVisible(e, doc) && isEntityLocked(e, doc)).length;
+        return withLockedSkipped(startCommand(state.name, doc, new Set(pickedIds)), state.name, lockedCount);
       }
       return startCommand(state.name, doc, new Set(pickedIds));
     }
@@ -7053,6 +7247,18 @@ function handleCommandInputInner(
   if (state.name === 'ZOOM') {
     if (upper === 'E' || upper === 'EXTENTS') return { nextState: null, zoomAction: 'extents', logs: ['Zoomed to Extents.'] };
     if (upper === 'A' || upper === 'ALL') return { nextState: null, zoomAction: 'all', logs: ['Zoomed All.'] };
+    if (state.points.length === 0 && (upper === 'P' || upper === 'PREVIOUS')) return { nextState: null, zoomAction: 'previous' };
+    if (state.points.length === 0 && (upper === 'O' || upper === 'OBJECT')) {
+      const picked = (state.entityIds ?? []).filter((id) => doc.entities.some((e) => e.id === id));
+      if (picked.length > 0) return zoomToObjects(doc, new Set(picked));
+      return {
+        nextState: {
+          name: 'ZOOM', step: -1, mode: 'SELECT', points: [], entityIds: [],
+          prompt: ZOOM_OBJECT_PROMPT,
+          options: [{ label: 'Done', labelDa: 'Færdig', keyword: 'DONE' }],
+        },
+      };
+    }
     if (upper === 'W' || upper === 'WINDOW') {
       return {
         nextState: {

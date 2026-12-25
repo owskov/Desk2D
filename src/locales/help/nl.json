@@ -44,7 +44,7 @@
         "Gebruik de werkbalk Snelle toegang bovenaan om een nieuwe lege tekening te maken (+ Nieuw), een DWG/DXF/F2D-bestand te openen, op te slaan, naar DWG/PDF te exporteren of Ongedaan maken / Opnieuw uit te voeren.",
         "Wissel tussen de Lint-tabbladen (Start, Invoegen, Annoteren, Parametrisch, Beeld, Extra, Power Edit, Uitvoer) voor alle 2D-tekengereedschappen, of typ een opdracht of alias rechtstreeks in de Opdrachtregel onderaan.",
         "Open meerdere tekeningen tegelijk in de balk met tekeningtabbladen boven de viewport.",
-        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts.",
+        "Inspecteer of bewerk geselecteerde geometrie in het paneel Eigenschappen links en beheer lagen in Laageigenschappen beheren rechts. Als je meerdere objecten van hetzelfde soort selecteert (zes gaten, alle teksten), toont Eigenschappen hun gedeelde maten: één wijziging past ze allemaal aan in één stap Ongedaan maken, en Filter beperkt een gemengde selectie tot één type.",
         "Een zijpaneel gesloten? Er blijft een smal tabblad Eigenschappen of Lagen aan de schermrand staan — klik erop om het paneel terug te halen. Met de punaise in de paneelkop schakel je tussen vastgezet (gedockt) en automatisch verbergen (schuift uit wanneer je het randtabblad aanwijst), en met de pijlknop verplaats je het paneel naar de andere kant.",
         "Schakel tekenhulpmiddelen (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) in of uit en wissel tussen Modelruimte en Papierruimte-lay-outs op de Statusbalk onderaan."
       ],
@@ -127,6 +127,7 @@
         "Houd de middelste muisknop ingedrukt en sleep om het beeld te pannen (of start de opdracht PAN en sleep met de linkermuisknop).",
         "Dubbelklik op de middelste muisknop — of typ ZE / klik op de zoom-%-knop op de Statusbalk — voor Zoom alles om de volledige tekening in beeld te brengen.",
         "Typ ZW (Zoom venster) en klik op twee hoekpunten om precies op een detail in te zoomen.",
+        "Typ Z en daarna O en selecteer objecten om erop in te zoomen, of P om terug te gaan naar de vorige weergave. Zelfs een onderdeel van 0,001 mm kan het scherm vullen; ver van 0,0 meldt de opdrachtregel wanneer de coördinaten het zoomen begrenzen.",
         "Gebruik VPORTS op het tabblad Beeld om de Modelruimte te splitsen in 2 of 4 onafhankelijke viewports (bijv. het totaaloverzicht naast een detailweergave)."
       ],
       "tips": [
@@ -197,6 +198,7 @@
         "Directe afstandsinvoer: wijs met de cursor langs een Ortho- of Polaire hulplijn, typ één getal (bijvoorbeeld 250) en druk op Enter.",
         "Komma op de opdrachtregel: standaard scheidt een komma x en y, dus 12,5 is het punt x=12, y=5 (typ 12.5 voor een getal). In Instellingen kunt u in plaats daarvan Decimaalteken (12,5) kiezen: dan is 12,5 een getal en typt u een punt als 10,5;20. De eerste keer dat u 12,5 typt waar één getal wordt verwacht, vraagt Desk2D het. @ en < werken met beide; scripts, LISP en AI-opdrachten lezen een komma altijd als x,y.",
         "Breuken in tekeningen in inch en voet: 6-3/4 en 6 3/4 zijn 6,75 en 3/4 is 0,75, ook in @6-3/4<0, @1-1/2,2-1/4 en in de getalvelden van Eigenschappen en dialoogvensters. In tekeningen in millimeters is 100-3/4 gelijk aan 100 min 3/4 (typ 100+3/4 voor 100,75). De opdrachtgeschiedenis laat zien welk getal is gebruikt. Op de opdrachtregel beëindigt een spatie de invoer net als Enter, dus typ 6-3/4 zonder spatie.",
+        "Hoeken zijn graden en worden in elke tekeningeenheid hetzelfde gelezen: 45-1/2 is 45 min 1/2 = 44,5 (typ 45+1/2 voor 45,5) op de opdrachtregel, bij de cursor, in @10<45-1/2 en in scripts, en de opdrachtgeschiedenis laat dat zien. De hoekvelden van Eigenschappen en dialoogvensters nemen 45-1/2 niet aan; typ 44,5. Er is geen hoekvergrendeling met <45: typ de lengte en de hoek samen (@10<45).",
         "Gebruik UCS om de oorsprong van het werkcoördinatenstelsel te verplaatsen of te roteren voor schuine vleugels of gedraaide samenstellingen; klik op de UCS-knop in de Statusbalk om terug te keren naar WCS."
       ],
       "tips": [
@@ -764,10 +766,10 @@
         "audit"
       ],
       "steps": [
-        "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster schat op basis van de namen welke tekening ouder is (pas dit zo nodig aan). Rood = verwijderd, groen = toegevoegd, blauw = verplaatst, geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over).",
+        "Extra › DWG vergelijken: open beide revisies en klik op Vergelijken; het dialoogvenster stelt voor welke tekening ouder is op basis van de revisie, de in het bestand opgeslagen datum, de bestandsdatum of de volgorde van openen, vraagt het als niets dat bepaalt, en Omwisselen draait de volgorde om. Rood − = verwijderd, groen + = toegevoegd, blauw → = verplaatst, oranje Δ = gewijzigd (voor → na; klik op een regel in de lijst met wijzigingen om erop in te zoomen), geteld van de oudere naar de nieuwere tekening. De resultatenkaart blijft naast de tekening staan met filters, CSV exporteren en \"Toegevoegde objecten kopiëren\" (slaat duplicaten en lijnen met lengte nul over).",
         "Extra › Tellen: telt de hele tekening of je selectie, waarschuwt bij op elkaar gestapelde blokken (\"Extra kopieën selecteren\" en daarna Delete), en plaatst een tel-tabel op de plek waar je klikt. Blokken in andere blokken worden ook geteld: een rij toont bijv. \"KRUK 4 (1 in de tekening, 3 in andere blokken)\", en Selecteren kiest de losse kopieën en de blokken die de rest bevatten.",
         "Extra › Onderdelenlijst (BOM): één rij per blok met Aantal en één kolom per attribuut (bijv. artikelnummer). Kies rijen, bloktypen en kolommen, en klik op CSV downloaden (gebruik \";\" voor Europese Excel-versies) of plaats de tabel op het tekenveld met transparant voorbeeld en objectsnaps. \"Blokken in andere blokken meetellen\" staat standaard aan: een blok dat andere bevat (bijv. een kookeiland) houdt een eigen rij, en elk blok daarin wordt één keer in een eigen rij geteld, zodat niets dubbel wordt geteld. Zet het uit om alleen de blokken te tonen die direct in de tekening staan. Tellen, de onderdelenlijst, de tabel en de CSV geven dezelfde aantallen. Objecten op verborgen of bevroren lagen worden niet geteld, ook niet in blokken, tenzij je \"Objecten op verborgen lagen opnemen\" aanvinkt.",
-        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan). Geopend vanuit het PDF-venster noemt de controle het punt om na te kijken en biedt ‹ Terug naar het PDF-venster met je keuzes bewaard.",
+        "Extra › Controle vóór export → Opschonen & voorbereiden toont vooraf reparaties, overlappende lijnen en optioneel Samenvoegen op dezelfde laag (0,001 mm). Pas eenmaal toe en maak ongedaan met Ctrl+Z. Controleer resterende meldingen vóór DXF-export. De controle meldt tekeningfouten, objecten met lengte nul, hoogtewaarden (Z), losse lijnuiteinden, overlappende maatvoeringen en gestapelde kopieën — elk met \"Selecteren & zoomen\" en een oplossing. Controleren & herstellen vraagt bevestiging voordat er iets wordt verwijderd (Ctrl+Z maakt ongedaan). Geopend vanuit het PDF-venster noemt de controle het punt om na te kijken en biedt ‹ Terug naar het PDF-venster met je keuzes bewaard. Voor laser en CNC volgen open einden en dubbele paden dezelfde regels als Laser Studio, met één klik naar het opschonen in Laser Studio; een tekening die geen snijwerk lijkt, zoals een plattegrond, krijgt in plaats daarvan één korte opmerking. AUDIT controleert alleen de gegevens van de tekening, niet of het bestand gesneden kan worden.",
         "Beeld › Revisielaag: een rode opmerkingenlaag boven op de tekening; de tekening zelf verandert nooit. Extra › Delen voor controle slaat een offline HTML-pagina op voor je klant; het door hen opgeslagen .json-bestand komt via Opmerkingen importeren terug als een nieuwe (inactieve) beoordelingslaag."
       ]
     },
@@ -795,7 +797,7 @@
       "steps": [
         "Elk geopend venster heeft een eigen geïsoleerde autosave-slot (veilig bij meerdere tabbladen en Windows RDS-servers met meerdere gebruikers).",
         "Kleine en middelgrote tekeningen worden snel automatisch opgeslagen in de browseropslag; grote tekeningen (4.000+ hoofdniveau-objecten of 12.000+ blokobjecten) schakelen automatisch over op asynchroon opslaan in IndexedDB zodat typen en pannen nooit blokkeren.",
-        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, klik dan bij de volgende start op Autosave herstellen in de balk met tekeningtabbladen.",
+        "Sluit een venster onverwacht met niet-opgeslagen wijzigingen, dan toont de startkaart bij de volgende start eerst de niet-opgeslagen tekeningen: klik op Alles herstellen of op Herstellen in één regel. Er wordt niets verwijderd tenzij je Weggooien kiest en bevestigt; de knop in de balk met tekeningtabbladen toont de lijst opnieuw.",
         "Grote tekeningen gebruiken een ruimtelijke 2D BVH-index, per stijl gegroepeerde Canvas2D-rendering, frustum culling en tweelaags canvas-updates zodat aanwijzen, snappen, pannen en zoomen vloeiend blijven."
       ],
       "tips": [
@@ -1377,7 +1379,8 @@
         "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken."
       ],
       "tips": [
-        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE). Een script dat langer dan 10 seconden loopt, stopt bij de regel die het heeft bereikt; wat al is uitgevoerd, blijft staan en één keer Ctrl+Z maakt het ongedaan."
+        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE).",
+        "Een script loopt tot het einde, hoe lang het ook is. Een lang script toont de voortgang (Regel n van m); Esc of Stoppen beëindigt het tussen twee opdrachten. Wat al is uitgevoerd, blijft staan, één keer Ctrl+Z maakt het ongedaan en de melding noemt de regel. LISP in een script wordt na 10 seconden per expressie gestopt."
       ]
     },
     "scripts-lisp": {

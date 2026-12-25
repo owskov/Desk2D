@@ -40,6 +40,10 @@ import {
   polarPoint,
   PolylineVertex,
   projectPointOnLine,
+  pt,
+  rotatePoint,
+  pathArrayPlaces,
+  type PathSample,
   sampleAlongPrimitives,
   type SampleAlongOptions,
   sampleEllipse,
@@ -1655,22 +1659,31 @@ export function cloneEntitySetWithRemap(
   });
 }
 
-/** Generate Rectangular Array copies */
+/**
+ * Generate Rectangular Array copies. `angleRad` turns the rows and columns: the X axis of the UCS the array was made
+ * in (tekst-i-drejet-ucs-01), so columns run along the UCS X axis and rows along its Y axis. 0 = world axes.
+ */
 export function createRectangularArray(
   entities: readonly CadEntity[],
   rows: number,
   cols: number,
   rowSpacing: number,
   colSpacing: number,
+  angleRad = 0,
 ): CadEntity[] {
   const out: CadEntity[] = [];
   const rCount = Math.max(1, Math.min(100, Math.round(rows)));
   const cCount = Math.max(1, Math.min(100, Math.round(cols)));
+  const turned = Number.isFinite(angleRad) && angleRad !== 0;
+  const cs = turned ? Math.cos(angleRad) : 1;
+  const sn = turned ? Math.sin(angleRad) : 0;
   for (let r = 0; r < rCount; r++) {
     for (let c = 0; c < cCount; c++) {
       if (r === 0 && c === 0) continue; // keep original in place
-      const dx = c * colSpacing;
-      const dy = r * rowSpacing;
+      const lx = c * colSpacing;
+      const ly = r * rowSpacing;
+      const dx = turned ? lx * cs - ly * sn : lx;
+      const dy = turned ? lx * sn + ly * cs : ly;
       out.push(...cloneEntitySetWithRemap(entities, (e) => translateEntity(e, dx, dy)));
     }
   }
@@ -2358,6 +2371,22 @@ export function overkillDocument(
 }
 
 /** AutoCAD ARRAYPATH: Array selected objects evenly along a curve entity */
+/** How an older release placed a path array: only to recognise arrays saved by it, never to place new items. */
+export interface PathArrayOptions extends SampleAlongOptions {
+  /**
+   * The places counted from the path's start, with each copy's reference point put on the path there (releases up to
+   * arraypath-kilde-paa-sti; with `legacy` also the sampling from before the closed-path fix).
+   */
+  fromPathStart?: boolean;
+}
+
+/**
+ * ARRAYPATH: copies of `entities` along `pathEntity`, counted from the source's own place on the path (see
+ * `pathArrayPlaces`). Each copy moves the way the path does from there: it is moved by P(σ) − P(s0) and, with
+ * `alignToPath`, turned about P(σ) by the change of the path's direction, so a source on the path gives copies on the
+ * path and a source beside it keeps its distance. Never a copy on the source or two on each other: should turning put
+ * two items in one place (a source in the centre of a circle path), the copies are only moved.
+ */
 export function createPathArray(
   entities: readonly CadEntity[],
   pathEntity: CadEntity,
@@ -2365,25 +2394,52 @@ export function createPathArray(
   mode: 'count' | 'distance',
   value: number,
   alignToPath = true,
-  /** `legacy`: the places older releases used (see sampleAlongPrimitives) — only to recognise saved arrays. */
-  options: SampleAlongOptions = {},
+  options: PathArrayOptions = {},
 ): CadEntity[] {
+  if (entities.length === 0) return [];
   const prims = entityToPrimitives(pathEntity, doc);
-  const samples = sampleAlongPrimitives(prims, mode, value, options);
-  if (samples.length < 2 || entities.length === 0) return [];
   const baseRef = getEntitySetRefPoint(entities, doc);
-  const baseAng = samples[0].tangentAngle;
+  let anchor: PathSample;
+  let places: PathSample[];
+  let anchorAt: Point2D;
+  if (options.fromPathStart) {
+    const samples = sampleAlongPrimitives(prims, mode, value, options);
+    if (samples.length < 2) return [];
+    anchor = samples[0];
+    places = samples.slice(1);
+    anchorAt = baseRef; // the older placement put the reference point itself on each place
+  } else {
+    const found = pathArrayPlaces(prims, mode, value, baseRef);
+    if (!found || found.places.length === 0) return [];
+    ({ anchor, places } = found);
+    anchorAt = anchor.point;
+  }
+  let turn = alignToPath;
+  if (turn && !options.fromPathStart) {
+    // Where the reference point of each item ends up; any two together → move only.
+    const at = [baseRef, ...places.map((s) => rotatePoint(pt(baseRef.x + s.point.x - anchorAt.x, baseRef.y + s.point.y - anchorAt.y), s.point, s.tangentAngle - anchor.tangentAngle))];
+    let span = 0;
+    for (const q of at) span = Math.max(span, Math.abs(q.x - baseRef.x), Math.abs(q.y - baseRef.y));
+    const tol = 1e-6 * Math.max(1, span);
+    outer: for (let i = 0; i < at.length; i++) {
+      for (let j = i + 1; j < at.length; j++) {
+        if (Math.abs(at[i].x - at[j].x) <= tol && Math.abs(at[i].y - at[j].y) <= tol) {
+          turn = false;
+          break outer;
+        }
+      }
+    }
+  }
 
   const out: CadEntity[] = [];
-  for (let i = 1; i < samples.length; i++) {
-    const s = samples[i];
-    const dx = s.point.x - baseRef.x;
-    const dy = s.point.y - baseRef.y;
+  for (const s of places) {
+    const dx = s.point.x - anchorAt.x;
+    const dy = s.point.y - anchorAt.y;
     out.push(
       ...cloneEntitySetWithRemap(entities, (e) => {
         let copy = translateEntity(e, dx, dy);
-        if (alignToPath) {
-          copy = rotateEntity(copy, s.point, s.tangentAngle - baseAng);
+        if (turn) {
+          copy = rotateEntity(copy, s.point, s.tangentAngle - anchor.tangentAngle);
         }
         return copy;
       }),

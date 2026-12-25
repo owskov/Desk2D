@@ -20,13 +20,16 @@ const read = async (name: string) => {
 describe('a DWG from another program', () => {
   it('counts the images, PDF underlays, shapes, 3D objects and tables that reading leaves out or lowers', async () => {
     const r2018 = await parseDwg(await read('r2018-ac1032-sample.dwg'), 'r2018-ac1032-sample.dwg');
-    expect(r2018.sourceLosses).toEqual({ dropped: { SHAPE: 1, IMAGE: 1, PDFUNDERLAY: 1, '3DSOLID': 2 }, omitted3d: 4, tables: 2 });
+    // billede-i-dxf-01: the IMAGE is read now, as a placeholder that links to its picture file (only its name).
+    expect(r2018.sourceLosses).toEqual({ dropped: { SHAPE: 1, PDFUNDERLAY: 1, '3DSOLID': 2 }, omitted3d: 4, tables: 2 });
+    const image = r2018.doc.entities.find((e) => e.type === 'image');
+    expect(image).toMatchObject({ file: 'image.JPG', name: 'image.JPG', dataUrl: '', pixels: { w: 994, h: 965 }, position: { x: 0, y: 15 } });
     const r2004 = await parseDwg(await read('r2004-ac1018-example.dwg'), 'r2004-ac1018-example.dwg');
     expect(r2004.sourceLosses).toEqual({ dropped: { '3DSOLID': 1, LIGHT: 1 }, omitted3d: 3, tables: 1 });
-    // The counts the command history already showed are unchanged.
-    expect([r2018.unknownEntityCount, r2004.unknownEntityCount]).toEqual([8, 4]);
+    // The counts the command history already showed are unchanged, but for the image, which is read now.
+    expect([r2018.unknownEntityCount, r2004.unknownEntityCount]).toEqual([7, 4]);
     expect(foreignDwgNote(r2018.sourceLosses!, 'en')).toBe('The new DWG has what you see in Desk2D. Some DWG-specific data is not ' +
-      'included, such as named views and styles. Left out when the original was opened: 1 image, 1 PDF underlay, ' +
+      'included, such as named views and styles. Left out when the original was opened: 1 PDF underlay, ' +
       '1 shape (SHAPE), and 6 3D objects. 2 tables became lines and text. Your original file is not changed.');
     expect(foreignDwgNote(r2004.sourceLosses!, 'da')).toBe('Den nye DWG har det, du ser i Desk2D. Nogle DWG-specifikke data kommer ' +
       'ikke med, fx navngivne visninger og stilarter. Udeladt, da originalen blev åbnet: 5 3D-objekter. ' +

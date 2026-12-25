@@ -1,4 +1,13 @@
+import { historyRestLine } from './historyRestText';
 import { trFmt, trUi, type AppLanguage } from './i18n';
+import {
+  parseScriptDashNoOptions,
+  parseScriptDialogStop,
+  SCRIPT_DASH_HINT,
+  SCRIPT_DASH_NO_OPTIONS,
+  SCRIPT_DIALOG_HINTS,
+  SCRIPT_DIALOG_STOP,
+} from './scriptDialogStop';
 
 /**
  * Texts of the Scripts & Macros console in the UI language. Every English source string is a catalog key.
@@ -131,22 +140,37 @@ const FIXED_ERRORS: ReadonlySet<string> = new Set([
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to undo base-model edits.',
   'TRACE mode active: base drawing is protected (read-only). Exit Trace to redo base-model edits.',
+  // script-lang-koersel-01: a long .scr stopped with Esc / Stop, or overtaken by a change from outside.
+  'Stopped by the user before this line.',
+  'Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.',
 ]);
 
 const LAYER_STATES = ['frozen', 'thawed', 'turned off', 'turned on'] as const;
 type LayerState = (typeof LAYER_STATES)[number];
 
 const RAN_BEFORE = / \((\d+) command\(s\) ran before the error\)$/;
+const KEPT_AFTER_STOP = / \((\d+) command\(s\) ran and are kept as one undo step\)$/;
+/** The engine's Stop error (scriptRunner SCRIPT_STOPPED_MESSAGE), after "Line N: ". */
+const STOPPED = 'Stopped by the user before this line.';
 
 /** The English error the panel shows when a script stopped part-way (kept English for the history). */
 export function ranBeforeErrorText(error: string, commands: number): string {
-  return commands ? `${error} (${commands} command(s) ran before the error)` : error;
+  if (!commands) return error;
+  // Stop is not an error: say that what ran is kept, as F1 does.
+  return error.endsWith(STOPPED)
+    ? `${error} (${commands} command(s) ran and are kept as one undo step)`
+    : `${error} (${commands} command(s) ran before the error)`;
 }
 
 /** A run error in the UI language: Desk2D's own messages are translated, engine errors stay as written. */
 export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string {
   if (lang === 'en' || !text) return text;
   let m: RegExpExecArray | null;
+  if ((m = KEPT_AFTER_STOP.exec(text))) {
+    const n = Number(m[1]);
+    return trFmt(n === 1 ? '{error} (1 command ran and is kept as one undo step)' : '{error} ({count} commands ran and are kept as one undo step)',
+      { error: scriptErrorText(text.slice(0, m.index), lang), count: n }, lang, TF);
+  }
   if ((m = RAN_BEFORE.exec(text))) {
     const n = Number(m[1]);
     return trFmt(n === 1 ? '{error} (1 command ran before the error)' : '{error} ({count} commands ran before the error)',
@@ -161,6 +185,8 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
   // broek-indtastning-01: "6 3/4" in a script, split by the space.
   if ((m = /^Invalid input "(.*)" after "(.*)": a space ends the input like Enter\. Type (.*) without a space\.$/s.exec(text)))
     return trFmt('Invalid input "{input}" after "{whole}": a space ends the input like Enter. Type {suggestion} without a space.', { input: m[1], whole: m[2], suggestion: m[3] }, lang, TF);
+  // vinkel-broek-og-valg-01: "<45" in a script (no angle lock), the same line as in the history.
+  if (/^Invalid input ".*": there is no angle lock with </s.test(text)) return historyRestLine(text, lang) ?? text;
   if ((m = /^Paper Space is active \("(.*)"\): JavaScript macros change Model Space geometry\. Switch to Model Space \(click "Model" or type MSPACE\) and run again\.$/s.exec(text)))
     return trFmt('Paper Space is active ("{layout}"): JavaScript macros change Model Space geometry. Switch to Model Space (click "Model" or type MSPACE) and run again.', { layout: m[1] }, lang, TF);
   if ((m = /^Paper Space is active \("(.*)"\): \(command "(.*)"\) targets Model Space geometry\. Switch to Model Space \(MSPACE\) first\.$/s.exec(text)))
@@ -173,6 +199,17 @@ export function scriptErrorText(text: string, lang: AppLanguage = 'en'): string 
     return trFmt(`Macro result discarded: layer "{layer}" was ${m[2]} while the macro ran, which changes the objects it could see. Run it again.`, { layer: m[1] }, lang, TF);
   if ((m = /^(.*): (Paper Space is active\. Switch to Model Space(?: \(MSPACE\))? first\.)$/s.exec(text)) && /^(entdel|entmod|entmake|entmakex)$/.test(m[1]))
     return `${m[1]}: ${trUi(m[2], lang, TF)}`;
+  // array-fra-script-01: a dialog or a dash word without options stopped the run.
+  const stop = parseScriptDialogStop(text);
+  if (stop) {
+    const parts = [trFmt(SCRIPT_DIALOG_STOP, { command: stop.command }, lang, TF)];
+    const dash = stop.hint ? /^Desk2D has no typed prompts for (.+) yet\.$/.exec(stop.hint) : null;
+    if (dash) parts.push(trFmt(SCRIPT_DASH_HINT, { command: dash[1] }, lang, TF));
+    else if (stop.hint) parts.push(Object.values(SCRIPT_DIALOG_HINTS).includes(stop.hint) ? trUi(stop.hint, lang, TF) : stop.hint);
+    return parts.join(' ');
+  }
+  const noOptions = parseScriptDashNoOptions(text);
+  if (noOptions) return trFmt(SCRIPT_DASH_NO_OPTIONS, { command: noOptions.command, rest: noOptions.rest }, lang, TF);
   return text;
 }
 

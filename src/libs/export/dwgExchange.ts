@@ -49,7 +49,7 @@ export function exportDwgExchange(
   return {
     dwgBytes,
     dwgVersion,
-    ...(includeDxf ? { dxfText: writeDxf(doc, { version: dxfVersion }), dxfVersion } : {}),
+    ...(includeDxf ? { dxfText: writeDxf(doc, { version: dxfVersion, xrefsAsBlocks: true }), dxfVersion } : {}),
     report,
   };
 }

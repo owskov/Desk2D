@@ -1,4 +1,5 @@
 import { fitDockedCamera, keepWholeOnShrink } from '../libs/ui/fitAroundPanels';
+import { clampModelZoom, extentsCamera, fitViewToBox } from '@core/viewLimits';
 import { filletBannerSlot, type BannerSlot } from '../libs/ui/commandBannerSlot';
 import { flushSync } from 'react-dom';
 import { commandHistoryLine, commandPrompt } from '@core/commandDisplay';
@@ -16,6 +17,7 @@ import {
   applyDynamicGripAction,
   applyEntityGripMove,
   BlockAttributeDef,
+  boxSelectionCandidates,
   CadDocument,
   type CadEntity,
   CameraState,
@@ -27,7 +29,6 @@ import {
   entityDistanceToPoint,
   entityMatchesBox,
   findStretchAffectedIds,
-  getDocumentSceneIndex,
   getDynamicBlockGrips,
   getEntityGrips,
   isEntityLocked,
@@ -38,6 +39,8 @@ import {
   MIN_CAMERA_ZOOM,
   parseCadInput,
   parseNumberExpr,
+  parseAngleExpr,
+  withInputUnits,
   pickBestEntity,
   resolveSnap,
   SnapResult,
@@ -81,7 +84,6 @@ import {
   type UxCanvasOverlay,
   PaperViewTransform,
   paperSheetPlacement,
-  darkModelDisplayLayers,
   renderCadOverlay,
   renderCadScene,
   screenToWorld,
@@ -162,6 +164,8 @@ interface CadCanvasProps {
     sheetMm?: boolean;
   } | null;
   onActiveZoomChange?: (zoom: number) => void;
+  /** A zoom stopped short because the coordinates allow no closer steady view here (viewLimits.ts). */
+  onViewLimit?: () => void;
   onSaveBedit?: () => void;
   blockEditorFields?: ReadonlyMap<string, BlockAttributeDef>;
   onCloseBedit?: () => void;
@@ -196,6 +200,11 @@ interface CadCanvasProps {
   onSketchDimValue?: (dimId: string, expression: string) => boolean | string | { message: string; blockers?: string[] };
   /** SKETCHDIM: make the dimension in the value box a driven one in parentheses (offered on a conflict). */
   onSketchDimMakeDriven?: (dimId: string) => void;
+  /**
+   * A double-click (no command, no Shift/Ctrl) on an object at `at` (world units, or sheet millimetres on a layout),
+   * `tol` in the same units: opens the edit that object already has (Properties field or ATTEDIT). `true` = handled.
+   */
+  onDoubleClickEdit?: (id: string, at: Point2D, tol: number) => boolean;
   /** Select a constraint badge from outside (e.g. the Parameters list). `nonce` re-triggers the same id. */
   constraintFocusRequest?: { id: string; nonce: number } | null;
   /** Reports the constraint selected on the canvas (badge click / Esc / delete). */
@@ -244,6 +253,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   gripCancelToken,
   zoomSignal,
   onActiveZoomChange,
+  onViewLimit,
   onSaveBedit,
   blockEditorFields,
   onCloseBedit,
@@ -267,6 +277,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onUpdateConstraint,
   onDeleteConstraint,
   onSketchDimValue,
+  onDoubleClickEdit,
   onSketchDimMakeDriven,
   constraintFocusRequest,
   onSelectedConstraintChange,
@@ -428,6 +439,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   camRef.current = doc.camera;
   const onCamChangeRef = useRef(onCameraChange);
   onCamChangeRef.current = onCameraChange;
+  const onViewLimitRef = useRef(onViewLimit);
+  onViewLimitRef.current = onViewLimit;
   const tiledVportsRef = useRef(doc.tiledVports);
   tiledVportsRef.current = doc.tiledVports;
   const docRef = useRef(doc);
@@ -533,19 +546,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = zoomSignal.onFrame ? panes[0] : panes[Math.min(activePaneIdx, panes.length - 1)] ?? panes[0];
     if (zoomSignal.kind === 'window' && zoomSignal.p1 && zoomSignal.p2) {
       const bb = bboxFromRect(zoomSignal.p1, zoomSignal.p2);
-      const sz = bboxSize(bb);
-      const c = bboxCenter(bb);
-      if (!(sz.width > 0 && sz.height > 0) || !isBBoxValid(bb)) return;
+      // One rule for every window (ZOOM W, ZOOM O, framed results): fit it, at most as close as the coordinates allow.
+      const fitted = isBBoxValid(bb) ? fitViewToBox(bb, pane.w, pane.h, 0.92) : null;
+      if (!fitted) return;
       if (zoomSignal.onlyIfClipped) {
         const cam = pane.index === 0 ? doc.camera : (paneCameras[pane.index] ?? pane.defaultCamera);
         const topLeft = worldToScreen({ x: bb.minX, y: bb.maxY }, cam, pane.w, pane.h);
         const bottomRight = worldToScreen({ x: bb.maxX, y: bb.minY }, cam, pane.w, pane.h);
         if (topLeft.x >= 2 && topLeft.y >= 2 && bottomRight.x <= pane.w - 2 && bottomRight.y <= pane.h - 2) return;
       }
-      const zoom = Math.max(
-        MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / sz.width, pane.h / sz.height) * 0.92),
-      );
+      const { zoom } = fitted;
+      const c = { x: fitted.x, y: fitted.y };
+      if (fitted.limited) onViewLimitRef.current?.();
       if (pane.index === 0) {
         const camera = { x: c.x, y: c.y, zoom };
         if (zoomSignal.onFrame) {
@@ -560,14 +572,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const bb = documentBBox(doc);
     let nextCam: CameraState = { x: 0, y: 0, zoom: 2 };
     if (isBBoxValid(bb)) {
-      const sz = bboxSize(bb);
-      const c = bboxCenter(bb);
-      const zoom = Math.max(
-        MIN_CAMERA_ZOOM,
-        Math.min(MAX_CAMERA_ZOOM, Math.min(pane.w / Math.max(sz.width, 10), pane.h / Math.max(sz.height, 10)) * 0.85),
-      );
       // beta.33 fitDockedCamera reframes between overlapping docks (also covers the candidate's flyout case).
-      nextCam = { x: c.x, y: c.y, zoom };
+      const fit = extentsCamera(bb, pane.w, pane.h);
+      if (fit.limited) onViewLimitRef.current?.();
+      nextCam = { x: fit.x, y: fit.y, zoom: fit.zoom };
       if (panes.length === 1) nextCam = fitDockedCamera(nextCam, canvasRefExternal.current);
     }
     if (pane.index === 0) onCamChangeRef.current(nextCam);
@@ -900,11 +908,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Use the same scalar as Enter for the preview, readout and placement click.
   const cliAngle = useMemo(() => {
     if (!rotateDegrees || !rotationDraft || (!referenceDirection && !doc.settings.dynInput)) return null;
-    const input = parseCadInput(rotationDraft);
+    // Degrees as Enter reads them: 45-1/2 is 44.5 in every unit (vinkel-broek-og-valg-01).
+    const input = withInputUnits(doc.settings.units, () => parseCadInput(rotationDraft), true).result;
     return input.kind === 'number' ? input.value : null;
-  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput]);
+  }, [rotateDegrees, referenceDirection, rotationDraft, doc.settings.dynInput, doc.settings.units]);
   const typedRotation = cliAngle ?? (rotateDegrees && dynFieldFocused === 'ang' && doc.settings.dynInput
-    ? parseNumberExpr(dynAng) : null);
+    ? parseAngleExpr(dynAng) : null);
   const typedReference = referenceDirection ? typedRotation : null;
   // A positive factor typed at the cursor. The preview and a click use it, like Enter.
   const typedFactorRaw = cursorKind === 'factor' && dynDist.trim() ? parseNumberExpr(normalizeCursorNumber(dynDist.trim())) : null;
@@ -987,7 +996,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           resizeBase = { width: windowWidth, height: windowHeight, zoom: cur.zoom, applied: cur.zoom };
         }
         const scale = Math.min(window.innerWidth / resizeBase.width, window.innerHeight / resizeBase.height);
-        const zoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, resizeBase.zoom * scale));
+        const zoom = clampModelZoom(resizeBase.zoom * scale, cur);
         if (Number.isFinite(zoom) && zoom !== cur.zoom) {
           resizeBase.applied = zoom;
           camRef.current = { ...cur, zoom };
@@ -1180,16 +1189,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return preview?.type === 'line' ? { entities, length: dist(preview.p1, preview.p2) } : null;
   }, [activeGrip, activeCommand, doc, snap, paperView, size.width, size.height]);
 
-  // Both the batched scene and hover pass must use the same display colors in dark Model Space.
-  const displayLayers = useMemo(
-    () => theme === 'dark' && doc.activeSpace === 'model'
-      ? darkModelDisplayLayers(doc.layers) : doc.layers,
-    [theme, doc.activeSpace, doc.layers],
-  );
-  const displayDoc = useMemo(
-    () => displayLayers === doc.layers ? doc : { ...doc, layers: displayLayers },
-    [doc, displayLayers],
-  );
+  // Model Space screen colours (black on the dark canvas, white on the light one) are set by the renderer itself
+  // (`screenInkColor`), the same for the batched scene and the hover pass; the drawing keeps its colours.
+  const displayDoc = doc;
 
   // Overlay drawing helper — renders ONLY the lightweight interactive overlay canvas (< 0.3 ms!)
   const selectedWire = useMemo(() => selectedWireConnection(doc, selectedIds), [doc, selectedIds]);
@@ -1795,14 +1797,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         else directIds.add(ent.id);
       }
     };
-    if (isLargeDocumentForIndex(doc)) {
-      const idx = getDocumentSceneIndex(doc);
-      idx.topBvh.forEachIntersecting(box.minX, box.minY, box.maxX, box.maxY, (entIdx) => {
-        visitEnt(doc.entities[entIdx]);
-      });
-    } else {
-      for (const ent of doc.entities) visitEnt(ent);
-    }
+    // Large drawings: the index hits, plus every XLINE/RAY and block or XREF that draws one (reaching outside its box).
+    boxSelectionCandidates(doc, box, visitEnt);
     for (const id of directIds) {
       if (shiftKey && selectedIds.has(id)) matched.delete(id);
       else matched.add(id);
@@ -2252,6 +2248,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return;
         }
       }
+      // An object that was already selected: the first press of a double-click on its grip made the grip live. The
+      // second press (no movement) opens the object's edit instead of finishing an unchanged grip move.
+      if (e.detail >= 2 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit && !activeCommand) {
+        const gripSp = paneWorldToScreen(liveGrip.point, targetPane);
+        if (Math.hypot(gripSp.x - sp.x, gripSp.y - sp.y) <= 6 && onDoubleClickEdit(liveGrip.entityId, wp, pickTol)) {
+          e.preventDefault();
+          blockGripPress.current = null;
+          setActiveGrip(null);
+          setSnap(null);
+          trackedPoints.current = [];
+          return;
+        }
+      }
       finishGripMove(liveGrip, wp, paneCam);
       return;
     }
@@ -2438,6 +2447,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // The second press of a double-click on an object the first press just selected: the object is selected, and this
     // press must not pick up its grip (a short text or a block's insertion point lies right under the cursor). Two
     // separate clicks still make a grip live on purpose.
+    // A double-click on a text, dimension, leader, table or block field opens the edit it already has (a field in
+    // Properties or ATTEDIT). Shift/Ctrl keep adding to the selection. The press never reaches the grips below.
+    // preventDefault keeps the browser from taking the focus back from that field.
+    if (e.detail >= 2 && e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit) {
+      const editId = findEntityAtWorld(wp, paneCam.zoom);
+      if (editId && onDoubleClickEdit(editId, wp, pickTol)) {
+        e.preventDefault();
+        return;
+      }
+    }
     if (e.detail >= 2 && selectedByLastPress) return;
 
     // Shift+click toggles the object under the cursor and never makes a grip live (shift-klik-fravaelg-01). On a grip
@@ -2518,6 +2537,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const pl = paperSheetPlacement(size.width, size.height, layout, paperView);
         const mm = { x: (sp.x - pl.sx) / pl.pxPerMm, y: (pl.sy + pl.sheetH - sp.y) / pl.pxPerMm };
         const hit = pickPaperBlockAt(doc, mm, 6 / pl.pxPerMm);
+        // A double-click on a field of a title block on the sheet opens ATTEDIT on that field.
+        if (hit && e.detail >= 2 && !e.shiftKey && !e.ctrlKey && !e.metaKey && onDoubleClickEdit?.(hit.id, mm, 6 / pl.pxPerMm)) return;
         onSelectChange(hit ? new Set([hit.id]) : new Set());
       }
       return;
@@ -2593,7 +2614,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const pane = getPaneAtScreen(sp);
     const paneCam = getPaneCamera(pane);
     const beforeWorld = paneScreenToWorld(sp, pane);
-    const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, paneCam.zoom * factor));
+    const nextZoom = clampModelZoom(paneCam.zoom * factor, beforeWorld);
+    if (factor > 1 && nextZoom < paneCam.zoom * factor && nextZoom > MIN_CAMERA_ZOOM) onViewLimitRef.current?.();
     const localX = sp.x - pane.x;
     const localY = sp.y - pane.y;
     const nextX = beforeWorld.x - (localX - pane.w * 0.5) / nextZoom;
@@ -2648,7 +2670,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const sz = sizeRef.current;
         // Keep the world point under the previous pinch midpoint anchored at the new pinch midpoint!
         const worldUnderPrev = screenToWorld({ x: prevLocalX, y: prevLocalY }, cam, sz.width, sz.height);
-        const nextZoom = Math.max(MIN_CAMERA_ZOOM, Math.min(MAX_CAMERA_ZOOM, cam.zoom * ratio));
+        const nextZoom = clampModelZoom(cam.zoom * ratio, worldUnderPrev);
+        if (ratio > 1 && nextZoom < cam.zoom * ratio) onViewLimitRef.current?.();
         const nextCam: CameraState = {
           x: worldUnderPrev.x - (curLocalX - sz.width * 0.5) / nextZoom,
           y: worldUnderPrev.y + (curLocalY - sz.height * 0.5) / nextZoom,

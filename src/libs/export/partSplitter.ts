@@ -1,3 +1,5 @@
+import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { withoutImages } from '@core/imageExchange';
 import {
   bboxCenter,
   bboxFromPoints,
@@ -2401,13 +2403,15 @@ export function splitGapUndoPartIds(
  * and associated material/quantity/label text entities according to the customer profile.
  */
 export function analyzeSplitParts(
-  doc: CadDocument,
+  sourceDoc: CadDocument,
   profile: SplitCustomerProfile,
   options?: {
     entityIds?: readonly string[];
     overrides?: SplitManualOverrides;
   },
 ): SplitAnalysisResult {
+  // A PDF underlay or a picture is never a part (underlag-i-dxf-01, billede-i-dxf-01), also inside an XREF or block.
+  const doc = withoutImages(withoutPdfUnderlays(sourceDoc));
   const scopeIds = options?.entityIds && options.entityIds.length > 0 ? new Set(options.entityIds) : null;
   const overrides = options?.overrides ?? {};
   // A user merge says "these parts are one" — it must not re-decide which labels belong to which part. Texts keep

@@ -39,7 +39,7 @@
         "Use the top Quick Access bar to create a new blank drawing (+ New), open a DWG/DXF/F2D file, save, export DWG/PDF, or undo/redo.",
         "Switch Ribbon tabs (Home, Insert, Annotate, Parametric, View, Tools, Power Edit, Output) to access all 2D drafting tools, or type any command or alias directly in the bottom Command Line.",
         "Open multiple drawings simultaneously in the Drawing Tabs bar above the viewport.",
-        "Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager.",
+        "Inspect or edit selected geometry on the left Properties panel and manage layers on the right Layer Properties Manager. With several objects of the same kind selected (six holes, all texts), Properties shows their shared sizes: one change sets them all as one Undo step, and Filter narrows a mixed selection to one type.",
         "Closed a side panel? It leaves a slim Properties or Layers tab on the screen edge — click it to bring the panel back. In the panel header, the pin button switches between pinned (docked) and auto-hide (slides out when you point at the edge tab), and the arrows button moves the panel to the other side.",
         "Toggle drafting aids (GRID, SNAP, ORTHO, POLAR, OSNAP, OTRACK, DYN, LWT, ISO) and switch between Model Space and Paper Space layouts along the bottom Status Bar."
       ],
@@ -120,6 +120,7 @@
         "Hold the middle mouse button and drag to pan the view (or run the PAN command and drag with the left mouse button).",
         "Double-click the middle mouse button — or type ZE / click the zoom % button on the Status Bar — to run Zoom Extents and fit the entire drawing.",
         "Type ZW (Zoom Window) and click two corners to zoom tightly into a specific detail.",
+        "Type Z, then O and pick objects to zoom to them, or P to return to the previous view. Even a part 0.001 mm wide can fill the screen; very far from 0,0 the Command Line says when the coordinates stop the zoom.",
         "Use VPORTS on the View tab to split Model Space into 2 or 4 independent viewports (e.g. full extents alongside a detail view)."
       ],
       "tips": [
@@ -188,6 +189,7 @@
         "Direct Distance Entry: point the cursor along an Ortho or Polar guide and type a single number (for example 250) then press Enter.",
         "Comma on the command line: by default a comma separates x and y, so 12,5 is the point x=12, y=5 (type 12.5 for a number). In Settings you can choose Decimal mark (12,5) instead: then 12,5 is a number and a point is typed 10,5;20. The first time you type 12,5 where one number is expected, Desk2D asks. @ and < work with both choices; scripts, LISP and AI commands always read a comma as x,y.",
         "Fractions in inch and foot drawings: 6-3/4 and 6 3/4 are 6.75 and 3/4 is 0.75, also in @6-3/4<0, @1-1/2,2-1/4 and in the number fields of Properties and dialogs. In millimetre drawings 100-3/4 is 100 minus 3/4 (type 100+3/4 for 100.75). The command history says which number was used. On the command line Space ends the input like Enter, so type 6-3/4 without a space.",
+        "Angles are degrees and read the same way in every drawing unit: 45-1/2 is 45 minus 1/2 = 44.5 (type 45+1/2 for 45.5) on the command line, at the cursor, in @10<45-1/2 and in scripts, and the command history says so. The angle fields of Properties and dialogs do not take 45-1/2; type 44.5. There is no angle lock with <45: type the length and the angle together (@10<45).",
         "Use UCS to move or rotate the working coordinate origin for angled wings or rotated sub-assemblies; click the UCS button in the Status Bar to reset to WCS."
       ],
       "tips": [
@@ -701,10 +703,10 @@
         "audit"
       ],
       "steps": [
-        "Tools › DWG Compare: open both revisions and click Compare; the dialog guesses which drawing is older from the names (change it if needed). Red = removed, green = added, blue = moved, counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and \"Copy added objects\" (skips duplicates and zero-length lines).",
+        "Tools › DWG Compare: open both revisions and click Compare; the dialog suggests which drawing is older from the revision, the date saved in the file, the file date or the opening order, asks when nothing tells, and Swap turns the order round. Red − = removed, green + = added, blue → = moved, orange Δ = changed (before → after; click a line in the list of changes to zoom to it), counted from the older to the newer drawing. The result card stays beside the drawing with filters, Export CSV and \"Copy added objects\" (skips duplicates and zero-length lines).",
         "Tools › Count: counts the whole drawing or your selection, warns about blocks stacked on top of each other (\"Select the extra copies\" then Delete), and places a count table where you click. Blocks inside other blocks are counted too: a row shows e.g. \"STOOL 4 (1 in the drawing, 3 inside other blocks)\", and Select picks the loose copies and the blocks that hold the others.",
         "Tools › Parts List (BOM): one row per block with Qty and one column per attribute (e.g. item number). Choose rows, block types and columns, then Download CSV (use \";\" for Danish/European Excel) or place the table on the canvas with ghost preview and object snaps. \"Count blocks inside other blocks\" is on by default: a block that holds others (e.g. a kitchen island) keeps its own row, and each block inside it is counted once in its own row, so nothing is counted twice. Turn it off to list only the blocks placed directly in the drawing. Count, the parts list, its table and the CSV give the same numbers. Objects on hidden or frozen layers are not counted, also inside blocks, unless you tick \"Include objects on hidden layers\".",
-        "Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with \"Select & zoom\" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept.",
+        "Tools › Pre-Export Check → Clean & prepare previews repairs, overlapping lines and optional same-layer Join (0.001 mm). Apply once, undo with Ctrl+Z. Review any remaining issues before DXF export. The check lists drawing errors, zero-length objects, height (Z) values, loose line ends, overlapping dimensions and stacked copies — each with \"Select & zoom\" and a fix. Audit & Fix asks before it deletes anything (Ctrl+Z undoes). Opened from the PDF dialog, it names the item to check and offers ‹ Back to PDF dialog with your choices kept. For laser and CNC, open ends and double paths follow the same rules as Laser Studio, with one click to Laser Studio to clean them up; a drawing that does not look like cut work, such as a floor plan, gets one short note instead. AUDIT checks the drawing data only, not whether the file can be cut.",
         "View › Review Trace: a red comment layer on top of the drawing; the drawing itself never changes. Tools › Share for Review saves an offline HTML page for your client; their saved .json comes back with Import Markups as a new (inactive) review layer."
       ]
     },
@@ -731,7 +733,7 @@
       "steps": [
         "Every open window has its own isolated autosave slot (safe for multiple tabs and Windows RDS multi-user servers).",
         "Small and medium drawings autosave rapidly to browser storage; large drawings (4,000+ top-level entities or 12,000+ block entities) automatically switch to asynchronous IndexedDB autosave so typing and panning never stall.",
-        "If a window closes unexpectedly with unsaved changes, click Restore Autosave in the Drawing Tabs bar on your next launch.",
+        "If a window closes unexpectedly with unsaved changes, your next launch shows the unsaved drawings first on the start card: click Restore all, or Restore on one line. Nothing is deleted unless you choose Discard and confirm; the button in the Drawing Tabs bar shows the list again.",
         "Large drawings use a 2D spatial BVH index, style-batched Canvas2D rendering, frustum culling, and dual-layer canvas updates so hovering, snapping, panning, and zooming stay smooth."
       ],
       "tips": [
@@ -1315,7 +1317,8 @@
         "You can put a LISP expression on a line, e.g. (setq r 10) and then use !r as input."
       ],
       "tips": [
-        "If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE). A script that runs longer than 10 seconds stops at the line it reached; what ran before is kept, and one Ctrl+Z undoes it."
+        "If a command name is mistyped, the error says the line number and suggests the closest command (CIRCEL → CIRCLE).",
+        "A script runs to its end, however long. A long script shows its progress (Line n of m); Esc or Stop ends it between two commands. What ran is kept, one Ctrl+Z undoes it, and the message names the line. LISP in a script is stopped after 10 seconds per expression."
       ]
     },
     "scripts-lisp": {

@@ -14,6 +14,7 @@ import {
   InsertEntity,
   isEntityVisible,
   makeBaseProps,
+  parseAngleExpr,
   parseCadInput,
   pickBestEntity,
   getInsertAttributeRows,
@@ -23,6 +24,7 @@ import {
   worldToAttributeLocal,
   worldToBlockLocal,
   XrefEntity,
+  xrefHasOwnLayers,
 } from '@core/index';
 import type { ActiveCommandState, CommandActionResult, CommandPreview } from './commandRunner';
 import { historyLine, historyLineCount, historyPart } from '@core/historyMessage';
@@ -58,7 +60,7 @@ export type BlockXrefPayload =
       param: Omit<DynamicBlockParam, 'id' | 'position'>;
       linkTag?: string;
     }
-  | { kind: 'xattach'; xref: XrefEntity; fileName: string }
+  | { kind: 'xattach'; xref: XrefEntity; fileName: string; linetypePatterns?: Record<string, number[]> }
   | { kind: 'wblock'; request: WBlockRequest };
 
 const PICK_PROMPTS: Record<string, string> = {
@@ -101,6 +103,20 @@ function xbindChoiceState(xr: XrefEntity): ActiveCommandState {
   };
 }
 
+/**
+ * xbind-lagfarver-01: an Xref saved before Desk2D kept its layer table cannot give XBIND its layer settings. The
+ * browser cannot read its file again on its own: the history says how to (Reload File), so the user can undo first.
+ */
+export function xbindWithoutLayersLines(xr: XrefEntity): string[] {
+  if (xrefHasOwnLayers(xr) || !xr.entities.some((e) => (e.layer || '0') !== '0')) return [];
+  return [
+    historyLine(
+      'XBIND: Xref "{name}" was saved without its own layer settings, so its layers got plain settings. To keep its colours, press Ctrl+Z, click "Reload File" for it in the XREF manager, choose its file, and bind again.',
+      { name: xr.name },
+    ),
+  ];
+}
+
 function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'): CommandActionResult {
   const xr = doc.entities.find((e): e is XrefEntity => e.id === xrefId && e.type === 'xref');
   if (!xr) return { nextState: null, logs: ['XBIND: The Xref no longer exists.'] };
@@ -113,6 +129,7 @@ function xbindResult(doc: CadDocument, xrefId: string, mode: 'bind' | 'insert'):
       mode === 'insert'
         ? historyLine('XBIND: Inserted Xref "{name}" as a block — its layers were merged into this drawing\'s layers (clipping kept).', { name: xr.name })
         : historyLine('XBIND: Bound Xref "{name}" as a block — its layers are kept apart as "{name}$0$<layer>" (clipping kept).', { name: xr.name }),
+      ...xbindWithoutLayersLines(xr),
     ],
   };
 }
@@ -291,7 +308,12 @@ function xattachPrompt(xr: XrefEntity): string {
 }
 
 /** Start ghost placement of a freshly loaded XREF (Enter = 0,0, so drawings sharing coordinates line up). */
-export function createXrefPlaceState(xref: XrefEntity, fileName: string): ActiveCommandState {
+export function createXrefPlaceState(
+  xref: XrefEntity,
+  fileName: string,
+  /** The attached drawing's linetype patterns this drawing lacks (linjetype-skala-03), added when it is placed. */
+  linetypePatterns?: Record<string, number[]>,
+): ActiveCommandState {
   return {
     name: 'XATTACH',
     step: 0,
@@ -300,7 +322,7 @@ export function createXrefPlaceState(xref: XrefEntity, fileName: string): Active
     options: XATTACH_OPTIONS,
     points: [],
     basePoint: { x: 0, y: 0 },
-    blockXref: { kind: 'xattach', xref, fileName },
+    blockXref: { kind: 'xattach', xref, fileName, ...(linetypePatterns ? { linetypePatterns } : {}) },
   };
 }
 
@@ -586,7 +608,7 @@ export function tryHandleBlockXrefPoint(
             : 'XATTACH: Type the angle and press Enter first (Enter = keep).'],
         };
       }
-      return placeXref(payload.xref, pt, payload.fileName);
+      return placeXref(payload.xref, pt, payload.fileName, payload.linetypePatterns);
     case 'wblock':
       return {
         nextState: null,
@@ -596,11 +618,17 @@ export function tryHandleBlockXrefPoint(
   }
 }
 
-function placeXref(xref: XrefEntity, pt: Point2D, fileName: string): CommandActionResult {
+function placeXref(xref: XrefEntity, pt: Point2D, fileName: string, linetypePatterns?: Record<string, number[]>): CommandActionResult {
   const placed: XrefEntity = { ...xref, position: { x: pt.x, y: pt.y } };
   return {
     nextState: null,
-    docPatch: (d) => ({ ...d, entities: [...d.entities, placed] }),
+    docPatch: (d) => ({
+      ...d,
+      ...(linetypePatterns
+        ? { settings: { ...d.settings, linetypePatterns: { ...linetypePatterns, ...d.settings.linetypePatterns } } }
+        : {}),
+      entities: [...d.entities, placed],
+    }),
     pushUndo: true,
     selection: new Set([placed.id]),
     logs: [
@@ -633,8 +661,9 @@ export function tryHandleBlockXrefInput(
     case 'xattach': {
       const xr = payload.xref;
       if (state.mode === 'SCALE_INPUT' || state.mode === 'ROT_INPUT') {
-        const v = parseFloat(trimmed);
         const isScale = state.mode === 'SCALE_INPUT';
+        // A rotation reads degrees as everywhere else: 45-1/2 is 44.5, never parseFloat's 45 (vinkel-broek-og-valg-01).
+        const v = isScale ? parseFloat(trimmed) : parseAngleExpr(trimmed) ?? NaN;
         const ok = Number.isFinite(v) && (!isScale || v > 0);
         const nextXr = !ok ? xr : isScale ? { ...xr, scaleX: v, scaleY: v } : { ...xr, rotation: normAngle(v * DEG2RAD) };
         return {
@@ -644,7 +673,7 @@ export function tryHandleBlockXrefInput(
             : isScale ? historyLine('XATTACH: Scale set to {value}.', { value: v }) : historyLine('XATTACH: Rotation set to {value}°.', { value: v })],
         };
       }
-      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName);
+      if (!upper || upper === 'ORIGIN' || upper === 'O') return placeXref(xr, { x: 0, y: 0 }, payload.fileName, payload.linetypePatterns);
       if (upper === 'S' || upper === 'SCALE') {
         return { nextState: { ...state, mode: 'SCALE_INPUT', options: [], prompt: `XATTACH: Enter scale factor <${xr.scaleX}>:` }, expectText: true };
       }
@@ -659,7 +688,7 @@ export function tryHandleBlockXrefInput(
       }
       if (upper === 'DONE' || upper === 'CANCEL') return { nextState: null, logs: ['XATTACH: Cancelled.'] };
       const coord = parseCadInput(trimmed, { x: 0, y: 0 }, null, doc.ucs);
-      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName);
+      if (coord.kind === 'point') return placeXref(xr, coord.point, payload.fileName, payload.linetypePatterns);
       return { nextState: state, logs: ['XATTACH: Click a point, type x,y, or press Enter for 0,0.'] };
     }
     case 'wblock': {

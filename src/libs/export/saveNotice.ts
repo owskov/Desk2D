@@ -38,6 +38,30 @@ export function arrayLossNote(count: number): string {
 }
 const arrayLossCount = (note: string) => Number(/^Arrays saved as separate objects \((\d+)\)$/.exec(note)?.[1] ?? 0);
 
+/**
+ * e.g. `PDF underlays left out (2: plan.pdf, el.pdf)` (underlag-i-dxf-01): DWG leaves PDF underlays out instead of
+ * writing them as loose lines among the user's own. Only file names, never a folder.
+ */
+export function pdfUnderlayLossNote(names: readonly string[], count = names.length): string {
+  return 'PDF underlays left out (' + count + ': ' + names.join(', ') + ')';
+}
+const pdfUnderlayLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^PDF underlays left out \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+
+/**
+ * e.g. `Images left out (1: scan.png)` (billede-i-dxf-01): Desk2D's DWG has no IMAGE, so it leaves pictures out
+ * instead of writing a frame among the user's own lines. Only file names, never a folder.
+ */
+export function imageLossNote(names: readonly string[], count = names.length): string {
+  return 'Images left out (' + count + ': ' + names.join(', ') + ')';
+}
+const imageLoss = (note: string): { n: number; names: string } | null => {
+  const m = /^Images left out \((\d+): (.*)\)$/s.exec(note);
+  return m ? { n: Number(m[1]), names: m[2] } : null;
+};
+
 /** Log-only note, e.g. `Arrays kept for Desk2D (3)`: Desk2D opens them as arrays again, other programs see the objects. Not a loss. */
 export function arraysKeptNote(count: number): string {
   return 'Arrays kept for Desk2D (' + count + ')';
@@ -341,6 +365,10 @@ function writerNote(note: string, lang: AppLanguage): string {
   if (arrays) return say(arrays === 1 ? 'arrayExchange.log.one' : 'arrayExchange.log.many', lang, { n: arrays });
   const links = xrefLinksLost(note);
   if (links) return xrefLinksSentence(links, lang);
+  const underlays = pdfUnderlayLoss(note);
+  if (underlays) return say(underlays.n === 1 ? 'pdfUnderlayLoss.log.one' : 'pdfUnderlayLoss.log.many', lang, underlays);
+  const images = imageLoss(note);
+  if (images) return say(images.n === 1 ? 'imageLink.log.one' : 'imageLink.log.many', lang, images);
   const parametric = parametricParts(note);
   if (parametric) return say('dwgAsk.notKept', lang, { list: joinAnd(parametricItems(parametric, lang), lang) });
   const titleNote = translateTitleFieldNote(note, lang);
@@ -476,10 +504,12 @@ function dwgLosses(notices: readonly string[]) {
   const custom = notices.includes('Custom properties omitted');
   const metadata = notices.includes('Drawing metadata omitted');
   const named = (n: string) => isPalette(n) || !!loweredParts(n) || !!viewportParts(n) || !!wireLossCount(n) || !!annotativeLossCount(n) ||
-    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) ||
+    !!layerStatesParts(n) || !!xrefBlocksCount(n) || !!xrefLinksLost(n) || !!parametricParts(n) || !!arrayLossCount(n) || !!pdfUnderlayLoss(n) || !!imageLoss(n) ||
     !!dimensionLinkLossCount(n) || n === 'Custom properties omitted' || n === 'Drawing metadata omitted';
   return {
     lowered: notices.map(loweredParts).find(Boolean) ?? null,
+    underlays: notices.map(pdfUnderlayLoss).find(Boolean) ?? null,
+    images: notices.map(imageLoss).find(Boolean) ?? null,
     // Arrays and dimensions without a link are named with their count, never as "other Desk2D data" (dwg-moenster-advarsel-01).
     arrays: notices.map(arrayLossCount).find(Boolean) ?? 0,
     links: notices.map(dimensionLinkLossCount).find(Boolean) ?? 0,
@@ -494,7 +524,7 @@ function dwgLosses(notices: readonly string[]) {
   };
 }
 type DwgLosses = ReturnType<typeof dwgLosses>;
-const anyLoss = (l: DwgLosses) => !!(l.lowered || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
+const anyLoss = (l: DwgLosses) => !!(l.lowered || l.underlays || l.images || l.arrays || l.xrefs || l.xrefLinks || l.viewports || l.states || l.wires || l.annotative ||
   l.parametric || l.links || l.custom || l.metadata || l.other);
 
 /** Constraints, variables, custom properties and drawing metadata: named in one list, so the question stays short. */
@@ -511,6 +541,8 @@ function dwgLossParts(notices: readonly string[], lang: AppLanguage): string[] {
   const l = dwgLosses(notices);
   const viewports = (l.viewports?.kept ?? 0) + (l.viewports?.dropped ?? 0);
   return [
+    ...(l.underlays ? [say(l.underlays.n === 1 ? 'pdfUnderlayLoss.part.one' : 'pdfUnderlayLoss.part.many', lang, l.underlays)] : []),
+    ...(l.images ? [say(l.images.n === 1 ? 'imageLink.part.one' : 'imageLink.part.many', lang, l.images)] : []),
     ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
     ...(l.xrefLinks ? [say(l.xrefLinks.n === 1 ? 'dwgAsk.part.xrefLinks.one' : 'dwgAsk.part.xrefLinks.many', lang, { n: l.xrefLinks.n })] : []),
     ...(l.lowered ? [say('dwgAsk.part.lowered', lang, { list: loweredList(l.lowered, lang) })] : []),
@@ -532,6 +564,12 @@ export function dwgLossQuestion(notices: readonly string[], lang: AppLanguage): 
   if (!anyLoss(losses)) return null;
   const { lowered, viewports, states, wires, annotative, other } = losses;
   const sentences: string[] = [];
+  // PDF underlays first (underlag-i-dxf-01): the file leaves them out, and the way to get their lines.
+  if (losses.underlays) {
+    sentences.push(say(losses.underlays.n === 1 ? 'pdfUnderlayLoss.dwgAsk.one' : 'pdfUnderlayLoss.dwgAsk.many', lang, losses.underlays));
+  }
+  // Pictures next (billede-i-dxf-01): the DWG leaves them out; DXF and eTransmit keep them as images.
+  if (losses.images) sentences.push(say(losses.images.n === 1 ? 'imageLink.dwgAsk.one' : 'imageLink.dwgAsk.many', lang, losses.images));
   if (lowered) {
     const text = say(loweredTotal(lowered) === 1 ? 'dwgAsk.lowered.one' : 'dwgAsk.lowered.many', lang, { list: loweredList(lowered, lang) });
     sentences.push(text.charAt(0).toUpperCase() + text.slice(1));
@@ -628,22 +666,82 @@ const DXF_EXPORT_NOTES: ReadonlySet<string> = new Set([
   'MLINEs exported as parallel lines',
   'MLINE wall openings kept as fixed geometry',
   'WIPEOUTs exported as boundary polylines',
-  'raster IMAGEs exported as boundary frames',
   'gradients/regions exported as solid hatch + outline',
   'ARCTEXT exploded to per-glyph TEXT',
   'arc-length/jogged dimensions exported as primitives',
 ]);
 
+/** One DXF export note in the UI language: `XREFs saved as blocks (4)` is said as `4 XREFs as blocks` (dxf-xref-tab-01). */
+function dxfExportNote(note: string, lang: AppLanguage): string {
+  const xrefs = xrefBlocksCount(note);
+  if (xrefs) return say(xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: xrefs });
+  return lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note;
+}
+
 /** A Batch export notice ("<file>: <note>; <note>") in the UI language. The file name and other notes stay as written. */
 export function batchNotice(notice: string, lang: AppLanguage): string {
   const m = /^([^:]+): (.+)$/s.exec(notice);
-  if (!m || lang === 'en') return notice;
-  return `${m[1]}: ${m[2].split('; ').map((note) => (DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ')}`;
+  if (!m) return notice;
+  return `${m[1]}: ${m[2].split('; ').map((note) => dxfExportNote(note, lang)).join('; ')}`;
 }
 
 /** The DXF export simplifications of one save, joined with "; ", each known one in the UI language. */
 export function dxfExportNotes(notes: readonly string[], lang: AppLanguage): string {
-  return notes.map((note) => (lang !== 'en' && DXF_EXPORT_NOTES.has(note) ? say2(note, lang) : note)).join('; ');
+  return notes.map((note) => dxfExportNote(note, lang)).join('; ');
+}
+
+/** What a DXF of a drawing cannot keep (`dxfLosses` in dxf/writer.ts). */
+export interface DxfLosses { xrefs: number; constraints: number; variables: number }
+
+/** The losses of one DXF file as short items, e.g. `4 XREFs as blocks`, `10 constraints`. */
+function dxfLossParts(l: DxfLosses, lang: AppLanguage): string[] {
+  return [
+    ...(l.xrefs ? [say(l.xrefs === 1 ? 'dwgAsk.part.xrefs.one' : 'dwgAsk.part.xrefs.many', lang, { n: l.xrefs })] : []),
+    ...parametricItems(l, lang),
+  ];
+}
+
+/**
+ * dxf-xref-tab-01: the question before a DXF save that loses something, with the DWG question's words and choices
+ * (Save as DXF, also save a .f2d, Cancel): XREFs saved as blocks, and the constraints and variables the DXF does not
+ * keep. Null when nothing is lost: then nothing is asked. Arrays, wires and the like keep their own question.
+ */
+export function dxfLossQuestion(l: DxfLosses, lang: AppLanguage): {
+  title: string; message: string; detail: string; saveDxf: string; alsoF2d: string; cancel: string;
+} | null {
+  if (!l.xrefs && !l.constraints && !l.variables) return null;
+  const sentences: string[] = [];
+  if (l.xrefs) sentences.push(say(l.xrefs === 1 ? 'dwgAsk.xrefs.one' : 'dwgAsk.xrefs.many', lang, { n: l.xrefs }));
+  const notKept = parametricItems(l, lang);
+  if (notKept.length) sentences.push(say('dxfAsk.notKept', lang, { list: joinAnd(notKept, lang) }));
+  return {
+    title: say('dxfAsk.title', lang),
+    message: sentences.join(' '),
+    detail: say('dwgAsk.detail', lang),
+    saveDxf: say('dxfAsk.saveDxf', lang),
+    alsoF2d: say('dwgAsk.alsoF2d', lang),
+    cancel: say('dwgAsk.cancel', lang),
+  };
+}
+
+/**
+ * The array question before a DXF save (arrays, wires, annotative objects or dimension links the DXF cannot keep) with
+ * what the DXF question would name added, so a drawing with both gets one question (dxf-xref-tab-02).
+ */
+export function withDxfLossText(arrayNotice: string, question: { message: string } | null): string {
+  return question ? arrayNotice + ' ' + question.message : arrayNotice;
+}
+
+/** The same question for several drawings at once (Batch export to DXF), as {@link dwgLossQuestionFiles} asks it. */
+export function dxfLossQuestionFiles(files: readonly { fileName: string; losses: DxfLosses }[], lang: AppLanguage) {
+  const lossy = files.filter((f) => dxfLossQuestion(f.losses, lang));
+  if (!lossy.length) return null;
+  const first = dxfLossQuestion(lossy[0].losses, lang)!;
+  const message = lossy.length === 1 ? lossy[0].fileName + ': ' + first.message : say('dxfAsk.files', lang, {
+    list: [...lossy.slice(0, 3).map((f) => f.fileName + ' (' + joinAnd(dxfLossParts(f.losses, lang), lang) + ')'),
+      ...(lossy.length > 3 ? [say(lossy.length === 4 ? 'dwgAsk.moreFiles.one' : 'dwgAsk.moreFiles.many', lang, { n: lossy.length - 3 })] : [])].join('; '),
+  });
+  return { ...first, message, detail: say('dwgAsk.detailFiles', lang), alsoF2d: say('dwgAsk.alsoF2dFiles', lang) };
 }
 
 /** SAVEALL to a folder failed: "<file> already exists" (export/batchFileOps.ts) in the UI language, anything else as written. */

@@ -11,8 +11,10 @@ import {
   type PaperSizeName,
   type PaperViewport,
   nothingToPrintLine,
+  mixedMonochromeText,
   nothingToPrintText,
   openLayersLabel,
+  untouchedSheetsLeftOutText,
   sheetPrintsNothing,
 } from '@core/index';
 import {
@@ -26,7 +28,6 @@ import {
   nextSheetName,
   paperLayoutsForPublishing,
   resolveSheetTitle,
-  sheetHasOwnTitleArea,
   sheetNameTaken,
   viewportsOffPaper,
   VIEWPORT_SCALE_PRESETS,
@@ -40,6 +41,9 @@ import { PdfExportButton } from './PdfExportButton';
 import { NestExportChoice } from './NestExportChoice';
 import { inspectNestExport, nestExportWarningLine, nestSheetsExportedLog, nestSheetsOnlyDoc } from '@cam/index';
 import { useUiI18n } from './UiLanguageContext';
+import { OwnTitleBlockHint } from './OwnTitleBlockHint';
+import { findOwnTitleBlock } from '@core/titleBlockDetect';
+import type { PlotMemoryHandle } from '@core/plotChoices';
 import { historyCount, historyLine, historyLineCount, historyPart, renderHistoryText } from '@core/historyMessage';
 
 /**
@@ -170,6 +174,8 @@ export interface SheetsDialogProps {
   onLog: (lines: string[]) => void;
   onDownloadBlob: (blob: Blob, filename: string) => void;
   onRunCommand?: (cmd: string) => void;
+  /** The PDF dialog's choices for this drawing: without sheets, Desk2D's title block is one choice in both dialogs. */
+  plotMemory?: PlotMemoryHandle;
 }
 
 function sanitizeFileBase(name: string): string {
@@ -186,6 +192,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   onLog,
   onDownloadBlob,
   onRunCommand,
+  plotMemory,
 }) => {
   const { tr } = useUiI18n();
   const da = uiLang === 'da';
@@ -248,7 +255,7 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
   const [publishName, setPublishName] = useState(sanitizeFileBase(drawingBaseName(publishDoc.name)));
   const [publishLayers, setPublishLayers] = useState(true);
   // Model only: the page is not a saved sheet, so the choice lives in the dialog (like Plot without sheets).
-  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(null);
+  const [modelTitleBlock, setModelTitleBlock] = useState<boolean | null>(() => plotMemory?.modelTitleBlock() ?? null);
   const [publishResult, setPublishResult] = useState<string | null>(null);
   // After NEST: Publish offers the sheets only like Export DXF and starts on it (nest-eksport-rest User Test R1 B2).
   const nestInfo = useMemo(() => inspectNestExport(sourceDoc), [sourceDoc]);
@@ -389,7 +396,12 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
 
   const selectedSheetIds = publishDoc.layouts.filter(l => publishIds.has(l.id)).map(l => l.id);
   // Desk2D's title block: the same per-sheet choice as Plot and Page setup (saved with the drawing).
-  const titleBlockOn = (l: LayoutConfig) => (modelOnly && modelTitleBlock !== null ? modelTitleBlock : l.showTitleBlock !== false);
+  // The drawing's own title block, per sheet (the same test as the PDF dialog and the import of a file).
+  const ownTitleOf = (l: LayoutConfig) => findOwnTitleBlock(publishDoc, l);
+  // Without sheets, or on an auto sheet nobody set up, the same rule as the PDF dialog: the drawing's own title block
+  // turns Desk2D's off unless it was ticked in this dialog or the PDF dialog.
+  const titleBlockOn = (l: LayoutConfig) =>
+    modelOnly || isPristineDefaultLayout(l) ? modelTitleBlock ?? (l.showTitleBlock !== false && ownTitleOf(l).status !== 'found') : l.showTitleBlock !== false;
   const selectedSheets = publishDoc.layouts.filter((l) => publishIds.has(l.id));
   // Every chosen sheet would be empty: its objects are all on Plot-off (DEFPOINTS), hidden or frozen layers.
   // publishDoc is rebuilt from sourceDoc on each render, so the memo follows sourceDoc.
@@ -400,13 +412,21 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
     return chosen.length > 0 && chosen.every((l) => sheetPrintsNothing(d, l));
   }, [sourceDoc, modelOnly, publishIds, publishSheetsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
   const titleBlockCount = selectedSheets.filter(titleBlockOn).length;
-  const ownTitleSheets = selectedSheets.filter((l) => sheetHasOwnTitleArea(publishDoc, l));
+  // Said before the export, the same as Export All as PDF: untouched default sheets not ticked, and mixed colour.
+  const publishUntouchedLeftOut = modelOnly ? 0 : publishDoc.layouts.filter((l) => isPristineDefaultLayout(l) && !publishIds.has(l.id)).length;
+  const publishBwSheets = selectedSheets.filter((l) => l.monochrome).length;
+  const ownTitleSheets = selectedSheets.filter((l) => ownTitleOf(l).status === 'found');
   const setPublishTitleBlock = (on: boolean) => {
     if (modelOnly) {
       setModelTitleBlock(on);
+      plotMemory?.setModelTitleBlock(on);
       return;
     }
     const ids = new Set(selectedSheetIds);
+    if (selectedSheets.some(isPristineDefaultLayout)) {
+      setModelTitleBlock(on);
+      plotMemory?.setModelTitleBlock(on);
+    }
     onCommitDoc((d) => ({ ...d, layouts: d.layouts.map((l) => (ids.has(l.id) ? { ...l, showTitleBlock: on } : l)) }), true);
   };
   const titleBlockBoxRef = React.useRef<HTMLInputElement>(null);
@@ -927,11 +947,23 @@ export const SheetsDialog: React.FC<SheetsDialogProps> = ({
               />
               {tr('Include Engineering Title Block')}
             </label>
-            {ownTitleSheets.length > 0 && (
+            {selectedSheets.length === 1 ? (
+              <OwnTitleBlockHint finding={ownTitleOf(selectedSheets[0])} on={titleBlockOn(selectedSheets[0])} testId="sheets-publish-own-title-block" />
+            ) : ownTitleSheets.length > 0 && (
               <span className="prop-hint" role="status" data-testid="sheets-publish-own-title-block">
                 {ownTitleSheets.some(titleBlockOn)
                   ? tr("Desk2D's title block will be printed over the sheet's own content.")
                   : tr("Sheets that already have their own title block are printed without Desk2D's.")}
+              </span>
+            )}
+            {publishUntouchedLeftOut > 0 && (
+              <span className="prop-hint" role="status" data-testid="sheets-publish-untouched">
+                {untouchedSheetsLeftOutText(publishUntouchedLeftOut, uiLang)}
+              </span>
+            )}
+            {publishBwSheets > 0 && publishBwSheets < selectedSheets.length && (
+              <span className="prop-hint" role="status" data-testid="sheets-publish-mixed-colour">
+                {mixedMonochromeText(publishBwSheets, selectedSheets.length, 'publish', uiLang)}
               </span>
             )}
             <NestExportChoice info={nestInfo} uiLang={uiLang} sheetsOnly={nestSheetsOnly} onChange={setNestSheetsOnly} name="publish-nest" />

@@ -163,6 +163,21 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   // MIRROR
   ["prompt.mirror.specifySecondPoint", "Specify second point of mirror line:"],
   ["prompt.mirror.eraseSourceObjects", "Erase source objects? {o0} <{d0}>:"],
+  // -ARRAY typed prompts (array-fra-script-01)
+  ["prompt.arraycli.type", "Enter array type {o0} <{d0}>:"],
+  ["prompt.arraycli.rows", "Enter the number of rows <{v0}>:"],
+  ["prompt.arraycli.columns", "Enter the number of columns <{v0}>:"],
+  ["prompt.arraycli.rowDistance", "Enter the distance between rows <{v0}>:"],
+  ["prompt.arraycli.columnDistance", "Enter the distance between columns <{v0}>:"],
+  ["prompt.arraycli.center", "Specify center point of array:"],
+  ["prompt.arraycli.count", "Enter the number of items in the array <{v0}>:"],
+  ["prompt.arraycli.fill", "Specify the angle to fill, negative for clockwise <{v0}>:"],
+  ["prompt.arraycli.rotate", "Rotate arrayed objects? {o0} <{d0}>:"],
+  ["prompt.arraycli.path", "Select the path curve (line, arc, circle, polyline or spline):"],
+  ["prompt.arraycli.method", "Enter method {o0} <{d0}>:"],
+  ["prompt.arraycli.pathCount", "Enter the number of items along the path <{v0}>:"],
+  ["prompt.arraycli.pathDistance", "Enter the distance between items <{v0}>:"],
+  ["prompt.arraycli.align", "Align items to the path? {o0} <{d0}>:"],
   // CHAMFER
   ["prompt.chamfer.dDSelect2", "(D{v0}={v1}, D{v2}={v3}) Select second line:"],
   // STRETCH
@@ -491,6 +506,9 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
 /** English words and phrases the engine puts into a prompt ({w0} …) → catalog key. */
 export const PROMPT_WORDS: ReadonlyArray<readonly [key: string, template: string]> = [
   ["prompt.word.object", "object"],
+  // PASTECLIP on the cursor (indsaet-med-punkt-01)
+  ["prompt.word.copiedObject", "copied object"],
+  ["prompt.word.copiedObjects", "{v0} copied objects"],
   ["prompt.word.gdtFrame", "GD&T frame"],
   ["prompt.word.table", "table ({v0}×{v1})"],
   ["prompt.word.linkedTable", "linked table ({v0}×{v1})"],

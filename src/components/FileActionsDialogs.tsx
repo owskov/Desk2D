@@ -2,16 +2,22 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AppLanguage,
   DefaultDrawingFormat,
+  mixedMonochromeText,
   nothingToPrintInDrawingsText,
   openLayersLabel,
   PAPER_SIZES_MM,
   PaperSizeName,
+  sheetsPrintNothingText,
+  untouchedSheetsLeftOutText,
 } from '@core/index';
 import {
+  BATCH_PDF_DEFAULTS,
   batchPdfPrintsNothing,
+  batchPdfSheetCount,
   BatchExportFormat,
   BatchPdfConfig,
   deduplicateBatchFileNames,
+  planBatchPdf,
   sanitizeDrawingBaseName,
   SaveAsFormat,
   supportsSaveToDirectoryPicker,
@@ -785,14 +791,14 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
   const [userEditedName, setUserEditedName] = useState(false);
 
   // PDF options
-  const [useDocLayoutSettings, setUseDocLayoutSettings] = useState(false);
-  const [paperSize, setPaperSize] = useState<PaperSizeName>('A3');
-  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>('landscape');
-  const [monochrome, setMonochrome] = useState(false);
-  const [includeTitleBlock, setIncludeTitleBlock] = useState(true);
-  const [includeLayers, setIncludeLayers] = useState(true);
-  const [pdfA, setPdfA] = useState(false);
-  const [includeAllLayouts, setIncludeAllLayouts] = useState(false);
+  const [useDocLayoutSettings, setUseDocLayoutSettings] = useState(BATCH_PDF_DEFAULTS.useDocLayoutSettings);
+  const [paperSize, setPaperSize] = useState<PaperSizeName>(BATCH_PDF_DEFAULTS.paperSize);
+  const [orientation, setOrientation] = useState<'landscape' | 'portrait'>(BATCH_PDF_DEFAULTS.orientation);
+  const [monochrome, setMonochrome] = useState(BATCH_PDF_DEFAULTS.monochrome);
+  const [includeTitleBlock, setIncludeTitleBlock] = useState(BATCH_PDF_DEFAULTS.includeTitleBlock);
+  const [includeLayers, setIncludeLayers] = useState(BATCH_PDF_DEFAULTS.includeLayers);
+  const [pdfA, setPdfA] = useState(BATCH_PDF_DEFAULTS.pdfA);
+  const [includeAllLayouts, setIncludeAllLayouts] = useState(BATCH_PDF_DEFAULTS.includeAllLayouts);
   const [failed, setFailed] = useState(false);
   const wasOpen = useRef(false);
 
@@ -815,6 +821,10 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     () => isPdf && batchPdfPrintsNothing(selectedTabs.map((t) => t.source), includeAllLayouts),
     [isPdf, selectedTabs, includeAllLayouts],
   );
+  // What the PDF gets, worked out the way the export does it: the page count, the sheets left out and the colour.
+  const pdfPlan = useMemo(() => isPdf ? planBatchPdf(selectedTabs.map((t) => t.source), {
+    paperSize, orientation, monochrome, includeTitleBlock, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts,
+  }) : null, [isPdf, selectedTabs, paperSize, orientation, monochrome, includeTitleBlock, includeLayers, pdfA, useDocLayoutSettings, includeAllLayouts]);
   const pdfSources = useMemo(() => isPdf ? selectedTabs.map(t => ({
     tabId: t.tabId, doc: t.source.doc, fileName: `${t.index + 1}. ${t.displayFileName}`, sheetNumber: '',
   })) : null, [isPdf, selectedTabs]);
@@ -834,9 +844,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
     const names = deduplicateBatchFileNames(selectedTabs.map(t => ({ baseName: t.docName, ext })));
     selectedTabs.forEach((t, i) => destinations.set(t.tabId, names[i]));
   }
-  const totalSheets = includeAllLayouts
-    ? selectedTabs.reduce((acc, t) => acc + Math.max(1, t.layoutCount), 0)
-    : selectedTabs.length;
+  const totalSheets = pdfPlan?.pages.length ?? 0;
   const outExt = format === 'pdf-merged' ? 'pdf' : 'zip';
   const outFileName = `${sanitizeDrawingBaseName(archiveBaseName, defaultArchiveNameForFormat(format))}.${outExt}`;
 
@@ -967,7 +975,11 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     </span>
                     <span className="batch-tab-meta">
                       {t.entityCount} {tr("ent.")}
-                      {isPdf && t.layoutCount > 1 ? ` · ${t.layoutCount} ${tr("sheets")}` : ''}
+                      {(() => {
+                        // The sheets this drawing puts in the PDF (untouched default sheets are left out).
+                        const n = isPdf ? batchPdfSheetCount(t.source.doc, includeAllLayouts) : 0;
+                        return n > 1 ? ` · ${n} ${tr("sheets")}` : '';
+                      })()}
                     </span>
                   </label>
                 );
@@ -982,6 +994,19 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                     onClick={() => { onClose(); onOpenLayers(selectedTabs[0].tabId); }}>
                     {openLayersLabel(uiLang)}
                   </button>
+                )}
+              </div>
+            )}
+            {pdfPlan && !pdfPrintsNothing && (pdfPlan.untouchedLeftOut > 0 || pdfPlan.emptyLeftOut.length > 0 || pdfPlan.mixedMonochromePages > 0) && (
+              <div role="status" className="file-action-notice" data-testid="batch-pdf-plan">
+                {pdfPlan.untouchedLeftOut > 0 && (
+                  <div data-testid="batch-pdf-untouched">{untouchedSheetsLeftOutText(pdfPlan.untouchedLeftOut, uiLang)}</div>
+                )}
+                {pdfPlan.emptyLeftOut.length > 0 && (
+                  <div data-testid="batch-pdf-empty">{sheetsPrintNothingText(pdfPlan.emptyLeftOut, uiLang)}</div>
+                )}
+                {pdfPlan.mixedMonochromePages > 0 && (
+                  <div data-testid="batch-pdf-mixed-colour">{mixedMonochromeText(pdfPlan.mixedMonochromePages, totalSheets, 'batch', uiLang)}</div>
                 )}
               </div>
             )}
@@ -1050,7 +1075,7 @@ export const BatchExportDialog: React.FC<BatchExportDialogProps> = ({
                       </select>
                     </label>
                     <span className="prop-hint" style={{ gridColumn: '1 / -1' }} data-testid="batch-own-paper-hint">
-                      {tr('Sheets drawn on their own paper keep their paper size and orientation.')}
+                      {tr('Sheets you have set up keep their own paper size and orientation. This paper is for drawings without their own sheets.')}
                     </span>
                   </div>
                 )}

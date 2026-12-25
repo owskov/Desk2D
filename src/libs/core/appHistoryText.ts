@@ -1,5 +1,6 @@
 import { trUi, UI_TRANSLATIONS, formatUi, appLanguageTag, type AppLanguage } from './i18n';
 import { catalogPrompt } from './commandPromptText';
+import { SVG_SKIPPED_LABELS, SVG_SUMMARY_IMPORTED, SVG_SUMMARY_NOT_IMPORTED, SVG_SUMMARY_TEXTS } from '../export/svgImportLabels';
 
 // oversaet-rest-app-01: the history lines the app writes itself (App.tsx: save and export, share for review,
 // redline import, purge, blocks, paste, PDF/xref import, autosave …), the PREEXPORTAUDIT dialog lines and the
@@ -59,11 +60,16 @@ const LINES: ReadonlySet<string> = new Set([
   'PASTE: Paste cut block fields back into the Block Editor session they came from.',
   'PASTE: A field from this clipboard is already in the block. Each field name can appear once.',
   'TRACE mode active: cannot import new block definitions while in Trace. Exit Trace to paste external blocks.',
+  // indsaet-med-punkt-01: PASTEORIG where the copy came from.
+  'PASTEORIG: The copy is from this drawing and would land exactly on the originals. Press Ctrl+V and click where it goes.',
   // kopi-enheder-01: objects from a drawing without declared units are pasted or attached unchanged.
   'PASTE: Not scaled: the copied drawing does not declare its units.',
   'PASTE: Not scaled: this drawing does not declare its units.',
   'XATTACH: Not scaled: the attached drawing does not declare its units.',
   'XATTACH: Not scaled: this drawing does not declare its units.',
+  // linjetype-skala-03: dashes that cannot keep their length in the target drawing's linetype rule.
+  "PASTE: Dashed lines follow this drawing's own linetype lengths, so they can look different from the copied drawing.",
+  "XATTACH: Dashed lines follow this drawing's own linetype lengths, so they can look different from the attached drawing.",
   'WIREREPORT: Click where the wire list table goes (top-left corner) · Esc = cancel.',
   'Opened Bug Report & Feature Request dialog.',
   'Opened Desk2D Software Update dialog and checked for updates.',
@@ -73,6 +79,7 @@ const LINES: ReadonlySet<string> = new Set([
   'Autosave warning: this drawing is too large for a recovery copy on this device (it could not be restored), so the recovery copy was not updated and any earlier one is older — please save manually (SAVE / Ctrl+S, e.g. as DXF).',
   'Autosave warning: Browser storage quota exceeded — existing recovery copies were preserved; please save manually (SAVE / Ctrl+S).',
   'Autosave warning: Browser storage unavailable — please save your drawing manually (SAVE / Ctrl+S).',
+  'Storage is full: the recovery copy is kept until you save the restored drawings (Ctrl+S).',
   'Grip edit applied.',
   'TRACE mode active: exit Trace before adding layers to the base drawing.',
   'TRACE mode active: exit Trace before modifying base layer properties (lock/color/linetype).',
@@ -268,6 +275,18 @@ const TEMPLATES: readonly Template[] = [
   [/^Error opening (".*"): (.*) \(Type FEEDBACK or click ⚑ Feedback to report with diagnostics\.\)$/s,
     'Error opening {file}: {error} (Type FEEDBACK or click ⚑ Feedback to report with diagnostics.)', ['file', 'error']],
   [/^Restore Autosave failed: (.*)$/s, 'Restore Autosave failed: {error}', ['error']],
+  // gendan-besked-01: restoring from the start card (the Swedish K3 finding showed these in English).
+  [/^Restored autosaved drawing (".*") \((\d+) objects?\)\.$/s,
+    (m) => one(m[2], 'Restored autosaved drawing {name} (1 object).', 'Restored autosaved drawing {name} ({count} objects).'), ['name', 'count']],
+  [/^Restored (\d+) autosaved drawings \((.*)\)\.$/s, 'Restored {count} autosaved drawings ({names}).', ['count', 'names']],
+  [/^Skipped (\d+) damaged drawings? inside the recovery copy\.$/,
+    (m) => one(m[1], 'Skipped 1 damaged drawing inside the recovery copy.', 'Skipped {count} damaged drawings inside the recovery copy.'), ['count']],
+  [/^(\d+) more unsaved drawings? (?:is|are) waiting: open the list with the button in the tab bar\.$/,
+    (m) => one(m[1], '1 more unsaved drawing is waiting: open the list with the button in the tab bar.',
+      '{count} more unsaved drawings are waiting: open the list with the button in the tab bar.'), ['count']],
+  [/^Restore Autosave: (".*") is damaged and cannot be opened; it was kept\.$/s,
+    'Restore Autosave: {name} is damaged and cannot be opened; it was kept.', ['name']],
+  [/^Restore Autosave: discarded the unsaved drawing (".*")\.$/s, 'Restore Autosave: discarded the unsaved drawing {name}.', ['name']],
   [/^Skipped dropped folder\(s\): (.*) — drop individual \.DWG, \.DXF, \.F2D, \.DWT, \.PDF, \.SVG, or image files\.$/s,
     'Skipped dropped folder(s): {names} — drop individual .DWG, .DXF, .F2D, .DWT, .PDF, .SVG, or image files.', ['names']],
   [/^TRACE: Exited active review trace\. New objects now draw on the base model\.(?: \(The unfinished ([A-Z0-9_-]+) was cancelled\.\))?$/,
@@ -309,6 +328,8 @@ const TEMPLATES: readonly Template[] = [
   [re(`PLACEBLOCK: Done \\((\\d+) placed\\) — starting ${CMD}\\.`), 'PLACEBLOCK: Done ({count} placed) — starting {cmd}.', ['count', 'cmd']],
   [/^SVGIMPORT: Imported (".*") \((\d+) entit(?:y|ies), (\d+) layers?\)\.$/s,
     (m) => `SVGIMPORT: Imported {file} (${one(m[2], '1 entity', '{count} entities')}, ${one(m[3], '1 layer', '{layers} layers')}).`, ['file', 'count', 'layers']],
+  [/^SVGIMPORT: (".*") was not imported \(cancelled\)\.$/s, 'SVGIMPORT: {file} was not imported (cancelled).', ['file']],
+  [/^Opening (".*") was cancelled\.$/s, 'Opening {file} was cancelled.', ['file']],
   [/^BLOCK (".*") defined \((\d+) entit(?:y|ies)\)\.$/s,
     (m) => one(m[2], 'BLOCK {name} defined (1 entity).', 'BLOCK {name} defined ({count} entities).'), ['name', 'count']],
   [/^FIND: Replaced (\d+) occurrences?(?:\(s\))? of (".*") with (".*")\.$/s,
@@ -317,6 +338,9 @@ const TEMPLATES: readonly Template[] = [
   // find-erstat-alt-01: Find & Replace never changes a locked layer and says so. {layers} are the layer names.
   [/^FIND: (\d+) on locked layers not changed \((.*)\)\. Unlock the layer in the Layers panel and replace again\.$/s,
     'FIND: {count} on locked layers not changed ({layers}). Unlock the layer in the Layers panel and replace again.', ['count', 'layers']],
+  // find-erstat-rest-01: text the drawing does not show, left out by the user.
+  [/^FIND: (\d+) not visible \(layer off or frozen, or hidden\) not changed \((.*)\)\.$/s,
+    'FIND: {count} not visible (layer off or frozen, or hidden) not changed ({layers}).', ['count', 'layers']],
 ];
 
 function re(source: string, flags = ''): RegExp {
@@ -416,6 +440,30 @@ function importSummary(line: string, lang: AppLanguage): string | null {
   return summary;
 }
 
+/** A UI catalog key (no history prefix) in the UI language, or null when the catalog does not have it. */
+function uiText(key: string, lang: AppLanguage, values: Record<string, string> = {}): string | null {
+  if (!Object.prototype.hasOwnProperty.call(UI_TRANSLATIONS.en, key)) return null;
+  return formatUi(trUi(key, lang), values);
+}
+
+const SVG_LABELS: ReadonlySet<string> = new Set(SVG_SKIPPED_LABELS.map(([, label]) => label));
+
+/** svg-import-kurver-01: the SVG import summary lines (svgImportSummary), with the import notice's own keys. */
+function svgSummaryLine(line: string, lang: AppLanguage): string | null {
+  const mark = new Intl.NumberFormat(appLanguageTag(lang)).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.';
+  let m = /^SVG imported: (\d+) objects, (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm\.$/.exec(line);
+  if (m) return uiText(SVG_SUMMARY_IMPORTED, lang, { count: m[1], width: m[2].replace('.', mark), height: m[3].replace('.', mark) });
+  m = /^Texts as single-line text \(font not kept\): (\d+)\.$/.exec(line);
+  if (m) return uiText(SVG_SUMMARY_TEXTS, lang, { count: m[1] });
+  m = /^Not imported: (.+)\.$/s.exec(line);
+  if (!m) return null;
+  const items = m[1].split(', ').map((item) => {
+    const part = /^(.+): (\d+)$/.exec(item);
+    return part && SVG_LABELS.has(part[1]) ? `${uiText(part[1], lang) ?? part[1]}: ${part[2]}` : null;
+  });
+  return items.every((item) => item !== null) ? uiText(SVG_SUMMARY_NOT_IMPORTED, lang, { list: items.join(', ') }) : null;
+}
+
 const UNIT_WORDS = '(millimeters|centimeters|meters|inches|feet)';
 const UNIT_SCALE_LINE = new RegExp(`^(PASTE|XATTACH): Scaled (1/)?(\\d+(?:\\.\\d+)?): ${UNIT_WORDS} to ${UNIT_WORDS}\\.$`);
 
@@ -473,7 +521,7 @@ function smartDimLine(line: string, lang: AppLanguage): string | null {
 export function appHistoryLine(line: string, lang: AppLanguage): string | null {
   if (lang === 'en') return null;
   if (LINES.has(line)) return lookup(line, lang);
-  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? unitScaleLine(line, lang) ?? smartDimLine(line, lang);
+  return preExportFocus(line, lang) ?? placementLine(line, lang) ?? fill(line, lang) ?? importSummary(line, lang) ?? unitScaleLine(line, lang) ?? svgSummaryLine(line, lang) ?? smartDimLine(line, lang);
 }
 
 /** Every catalog key this file uses (without the prefix), for the catalog test. */

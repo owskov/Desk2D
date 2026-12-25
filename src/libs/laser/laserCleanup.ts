@@ -16,6 +16,9 @@ import {
   aciToHex,
   createBlankDocument,
   createId,
+  exchangeLinetypeName,
+  exchangeLinetypePattern,
+  exchangeLtscale,
   explodeEntity,
   getCachedEllipsePoints,
   getCachedSplinePoints,
@@ -31,16 +34,20 @@ import {
   type CircleEntity,
   type EllipseEntity,
   type InsertEntity,
+  type Layer,
   type LineEntity,
+  type LinetypeName,
   type PolylineEntity,
   type SplineEntity,
 } from '@core/index';
-import { CUT_WORDS, hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
+import { hasCutWord, tokenizeCadName } from '../core/cutLayerNames';
 import { TEXT_CHAR_WIDTH } from '../core/textMetrics';
 import { encodeDxfSpecialChars, parseDxfWithStats, unsupportedDxfUnitsReason, writeDxf } from '@dxf/index';
 import { polylineIsClosedLoop, type Point2D, type PolylineVertex } from '@geom/index';
 
 export { hasCutWord, tokenizeCadName };
+import { classifyCadName, isBendNoteText, WORD_SETS, type NameCategory } from './layerRoles';
+export { classifyCadName };
 
 // ---------------------------------------------------------------------------------------------
 // Rules, categories & profiles
@@ -227,103 +234,6 @@ export function effectiveLaserRules(
   return rules;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Name dictionaries (EN / DA / DE / SV / NO)
-// ---------------------------------------------------------------------------------------------
-
-type NameCategory = 'titleblock' | 'text' | 'dimension' | 'bend' | 'centerline' | 'countersink' | 'thread' | 'hatch' | 'construction' | 'hidden';
-
-/**
- * Distinctive words: a layer/block name matches when any of its tokens is one of these
- * (`AM_7_DIM_ISO`, `TEKST-1`, `BUKKELINJER`).
- */
-const NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['title', 'titleblock', 'titel', 'tittel', 'tegningshoved', 'tegnhoved', 'schriftfeld', 'zeichnungsrahmen', 'formatramme', 'blankett', 'titelblok', 'titleblk', 'titelblock', 'drawingframe'],
-  text: ['text', 'texts', 'txt', 'tekst', 'tekster', 'note', 'notes', 'anno', 'annotation', 'beschriftung', 'attrib', 'attribute', 'stykliste', 'bom'],
-  dimension: ['dim', 'dims', 'dimension', 'dimensions', 'dimensioning', 'maal', 'mål', 'maalsaetning', 'målsætning', 'bemaal', 'bemål', 'bemaaling', 'bemåling', 'bemassung', 'bemaßung', 'gdt', 'leader', 'leaders'],
-  bend: ['bend', 'bends', 'bendline', 'bendlines', 'buk', 'bukke', 'bukkelinje', 'bukkelinjer', 'bukning', 'foldline', 'foldlines', 'kantbuk', 'kantbukning', 'biegelinie', 'biegelinien', 'bockning', 'bendup', 'benddown', 'tangent', 'tangents'],
-  centerline: ['centerline', 'centerlines', 'centreline', 'centrelines', 'midtlinje', 'midtlinjer', 'mittellinie', 'mittellinien', 'centermark', 'centermarks', 'centremark'],
-  countersink: ['csk', 'countersink', 'countersinks', 'countersunk', 'undersænk', 'undersaenk', 'undersænkning', 'undersaenkning', 'forsænk', 'forsaenk', 'forsænkning', 'forsaenkning', 'senkung', 'forsenkning', 'försänkning'],
-  thread: ['thread', 'threads', 'gevind', 'gew', 'gewinde', 'cosmetic', 'gänga', 'gjenge'],
-  hatch: ['hatch', 'hatching', 'skravering', 'skravur', 'schraffur'],
-  construction: ['construction', 'constr', 'hjælp', 'hjaelp', 'hjælpelinje', 'hjælpelinjer', 'hjaelpelinje', 'hjaelpelinjer', 'auxiliary', 'defpoints', 'viewport', 'vport', 'hilfslinie', 'hilfslinien', 'xref'],
-  hidden: ['hidden', 'skjult', 'skjulte', 'verdeckt', 'phantom', 'dashed', 'stiplet', 'dold'],
-};
-
-/**
- * Ambiguous words that are also common part names (`DOOR_FRAME`, `CENTER_PLATE`, `RAMME_3MM`,
- * `GUIDE_BAR`): they only match when they are the WHOLE name, ignoring digits and paper sizes
- * (`FRAME`, `A3_RAMME`, `CENTER`, `AXIS`, `TAP`).
- */
-const WHOLE_NAME_WORDS: Record<NameCategory, string[]> = {
-  titleblock: ['frame', 'border', 'ramme', 'rahmen', 'tb', 'stamp', 'stempel'],
-  text: ['label', 'labels'],
-  dimension: ['mass', 'masse', 'measure', 'tol', 'tolerance'],
-  bend: ['fold', 'folds', 'biege', 'bock'],
-  centerline: ['center', 'centre', 'cl', 'axis', 'axes', 'akse', 'akser', 'midt', 'mitte', 'centrum', 'centers', 'centres'],
-  countersink: ['senk', 'cbore', 'counterbore'],
-  thread: ['tap', 'tapping'],
-  hatch: ['fill'],
-  construction: ['const', 'aux', 'ref', 'reference', 'guide', 'guides', 'help'],
-  hidden: [],
-};
-
-/** Long, distinctive words that also match inside compound names (`PLADE_BUKKELINJER2`). */
-const SUBSTRING_WORDS: ReadonlyArray<[string, NameCategory]> = [
-  ['titleblock', 'titleblock'], ['tegningshoved', 'titleblock'], ['schriftfeld', 'titleblock'], ['zeichnungsrahmen', 'titleblock'], ['formatramme', 'titleblock'],
-  ['dimension', 'dimension'], ['maalsaetning', 'dimension'], ['målsætning', 'dimension'], ['bemaaling', 'dimension'], ['bemassung', 'dimension'], ['bemaßung', 'dimension'],
-  ['bukkelinje', 'bend'], ['bendline', 'bend'], ['foldline', 'bend'], ['biegelinie', 'bend'],
-  ['centerline', 'centerline'], ['centreline', 'centerline'], ['midtlinje', 'centerline'], ['mittellinie', 'centerline'],
-  ['countersink', 'countersink'], ['undersænk', 'countersink'], ['undersaenk', 'countersink'], ['forsænk', 'countersink'], ['forsaenk', 'countersink'],
-  ['gewinde', 'thread'],
-  ['skravering', 'hatch'], ['schraffur', 'hatch'],
-  ['hjælpelinje', 'construction'], ['hjaelpelinje', 'construction'], ['hilfslinie', 'construction'], ['defpoints', 'construction'], ['construction', 'construction'],
-];
-
-
-const WORD_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
-  (Object.keys(NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(NAME_WORDS[k])]),
-) as Record<NameCategory, Set<string>>;
-const WHOLE_SETS: Record<NameCategory, Set<string>> = Object.fromEntries(
-  (Object.keys(WHOLE_NAME_WORDS) as NameCategory[]).map((k) => [k, new Set(WHOLE_NAME_WORDS[k])]),
-) as Record<NameCategory, Set<string>>;
-
-const NAME_ORDER: readonly NameCategory[] = ['titleblock', 'dimension', 'text', 'bend', 'countersink', 'thread', 'centerline', 'hatch', 'construction', 'hidden'];
-
-
-/**
- * Which semantic category a layer/block name belongs to (null = looks like cut geometry).
- * `wholeNameOnly` (used for BLOCK names, which are often part names such as `BOM_ARM` or
- * `TITLE_PLATE`): only a name that consists of a single marking word matches (`TITLEBLOCK`, `A3_RAMME`).
- */
-export function classifyCadName(name: string | undefined, wholeNameOnly = false): NameCategory | null {
-  if (!name) return null;
-  const lower = name.toLowerCase();
-  if (lower === '0') return null;
-  const tokens = tokenizeCadName(name);
-  if (tokens.some((t) => CUT_WORDS.has(t))) return null;
-  // Core = tokens without numbers and paper sizes ("A3_RAMME" → ["ramme"]). Other single letters
-  // stay: `H_FRAME`, `U_FOLD` and `T_STAMP` are part names, not a frame / fold / stamp layer.
-  const core: string[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (/^[0-9]+$/.test(t)) continue;
-    if (t === 'a' && /^[0-5]$/.test(tokens[i + 1] ?? '')) continue; // tokenizer splits "A3" → a, 3
-    core.push(t);
-  }
-  if (wholeNameOnly) {
-    if (core.length !== 1) return null;
-    for (const cat of NAME_ORDER) if (WORD_SETS[cat].has(core[0]) || WHOLE_SETS[cat].has(core[0])) return cat;
-    return null;
-  }
-  for (const cat of NAME_ORDER) {
-    if (tokens.some((t) => WORD_SETS[cat].has(t))) return cat;
-    if (core.length === 1 && WHOLE_SETS[cat].has(core[0])) return cat;
-  }
-  for (const [w, cat] of SUBSTRING_WORDS) if (lower.includes(w)) return cat;
-  return null;
-}
-
 /** `*`-wildcard, comma-separated, case-insensitive layer pattern matching. */
 export function matchesLayerPatterns(name: string, patterns: string): boolean {
   const list = patterns
@@ -392,7 +302,17 @@ export interface LaserBendLine {
   aci: number;
   /** Top-level drawing object it came from. */
   sourceId: string;
+  /** Linetype the object is drawn with in the source (its own or its layer's), kept on the bend layer. */
+  linetype?: string;
+  /** The file's own name of that linetype, when it differs (see `DrawingSettings.linetypePatterns`). */
+  linetypeName?: string;
 }
+
+/** Keep the bend notes with the kept bend lines (default) or leave them out of the file. */
+export type LaserBendNotesChoice = 'keep' | 'remove';
+
+/** How the source drawing draws its linetypes: the writers give the bend layers the same pattern. */
+export type LaserLinetypeSource = Pick<CadDocument['settings'], 'units' | 'ltscale' | 'linetypeUnits' | 'linetypePatterns' | 'psltscale' | 'linetypeModelScale'>;
 
 /** What to do with objects on a bend layer that are not straight lines. */
 export type LaserUncertainBendChoice = 'bend' | 'cut';
@@ -439,6 +359,17 @@ export interface LaserCleanupResult {
   uncertainBends: CadEntity[];
   /** The user's choice for `uncertainBends` (`LaserCleanupOptions.uncertainBends`), or null while undecided. */
   uncertainChoice: LaserUncertainBendChoice | null;
+  /**
+   * Notes for the press brake (»BEND UP 90 R2«) that go with a kept bend line: written on its bend layer, never on the
+   * cut layer. Empty when the user removes them (`LaserCleanupOptions.bendNotes`).
+   */
+  bendNotes: LaserBendLine[];
+  /** Bend notes left out while bend lines are kept (by choice, or because their own bend line was removed). */
+  bendNotesRemoved: number;
+  /** The choice for the bend notes this result was made with. */
+  bendNotesChoice: LaserBendNotesChoice;
+  /** The source drawing's linetype settings (bend layers keep their pattern in the written file). */
+  linetypes?: LaserLinetypeSource;
   rules: Record<LaserRuleId, boolean>;
   preview: LaserPreview;
 }
@@ -1000,11 +931,13 @@ function classifyByTypeAndName(item: FlatItem, ctx: ClassifyCtx): LaserCategory 
     case 'leader':
     case 'tolerance':
       return rules.dimension ? 'dimension' : (classifyByNameRules(item, ctx) ?? null);
+    case 'image':
+    case 'pdfunderlay':
+      // A raster picture or PDF underlay is a reference, never a cut (underlag-i-dxf-01): it goes also when fills are kept.
+      return rules.hatch ? 'hatch' : 'unsupported';
     case 'hatch':
     case 'gradient':
     case 'wipeout':
-    case 'image':
-    case 'pdfunderlay':
       // A wide polyline in a non-uniformly scaled block is exploded to a filled outline — it is
       // not a hatch the user drew, so it is reported (unsupported) instead of silently dropped.
       if (item.scaled === 'wide') return 'unsupported';
@@ -2458,6 +2391,27 @@ export interface LaserCleanupOptions {
   removedLayerKeys?: ReadonlySet<string>;
   /** The user's choice for objects on a bend layer that are not straight lines (see `uncertainBends`). */
   uncertainBends?: LaserUncertainBendChoice;
+  /** Bend notes with kept bend lines: kept on the bend layer (default) or removed. */
+  bendNotes?: LaserBendNotesChoice;
+}
+
+const TEXT_TYPES = new Set(['text', 'mtext']);
+
+function textOf(e: CadEntity): string {
+  return e.type === 'text' || e.type === 'mtext' ? e.text ?? '' : '';
+}
+
+/** A text's anchor point (for the nearest bend line). */
+function textAnchor(e: CadEntity): Point2D | null {
+  return e.type === 'text' || e.type === 'mtext' ? e.position : null;
+}
+
+/** The linetype an object is drawn with (own, else its layer's) and the file's own name for it. */
+function drawnLinetype(e: CadEntity, doc: CadDocument): { linetype: string; linetypeName?: string } {
+  const linetype = resolveEntityLinetype(e, doc);
+  const own = e.linetype !== 'BYLAYER' && (e.linetype as string) !== 'BYBLOCK';
+  const linetypeName = own ? e.linetypeName : getLayer(doc, e.layer)?.linetypeName;
+  return linetypeName && linetypeName !== linetype ? { linetype, linetypeName } : { linetype };
 }
 
 /**
@@ -2525,10 +2479,16 @@ export function cleanDocumentForLaser(
       uncertainBends.push(it.e);
       if (uncertainChoice === 'cut') return null;
     }
-    return { entity: it.e, layer: sanitizeLayerName(named?.layer ?? '') || LASER_BEND_LAYER, aci: entityAci(it.e, doc), sourceId: it.sourceId };
+    return { entity: it.e, layer: sanitizeLayerName(named?.layer ?? '') || LASER_BEND_LAYER, aci: entityAci(it.e, doc), sourceId: it.sourceId, ...drawnLinetype(it.e, doc) };
   };
+  // Bend notes are decided after the bend lines (they follow the line they belong to).
+  const noteItems = flat.filter((it) => TEXT_TYPES.has(it.e.type) && (isBendNoteText(textOf(it.e)) || bendByName(it) !== null));
+  const noteSet = new Set(noteItems);
+  const removedBendLines: CadEntity[] = [];
   for (const it of flat) {
     if (it.exploded) sourceExploded.add(it.sourceId);
+    if (noteSet.has(it)) continue;
+    if (it.cat === 'bend' && CUT_TYPES.has(it.e.type)) removedBendLines.push(it.e);
     if (it.cat) {
       counts[it.cat] += 1;
       removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
@@ -2541,6 +2501,45 @@ export function cleanDocumentForLaser(
       arr.push(it.e);
       keptBySource.set(it.sourceId, arr);
     }
+  }
+  // A bend note goes with its nearest bend line (kept or removed): on that line's bend layer when it is kept, else out.
+  // It is never cut — also when texts are kept (»Texts & attributes« off).
+  const bendNotesChoice: LaserBendNotesChoice = options.bendNotes === 'remove' ? 'remove' : 'keep';
+  const bendNotes: LaserBendLine[] = [];
+  let bendNotesRemoved = 0;
+  const keptBendByEntity = new Map(bendLines.filter((b) => uncertainChoice !== null || !uncertainBends.includes(b.entity)).map((b) => [b.entity, b]));
+  for (const it of noteItems) {
+    const at = textAnchor(it.e);
+    let owner: LaserBendLine | undefined;
+    const named = bendByName(it);
+    if (named?.layer) owner = [...keptBendByEntity.values()].find((b) => b.layer.toLowerCase() === sanitizeLayerName(named.layer ?? '').toLowerCase());
+    if (!owner && at) {
+      let best = Infinity;
+      let bestEntity: CadEntity | null = null;
+      for (const e of [...keptBendByEntity.keys(), ...removedBendLines]) {
+        const d = distToEntity(at, e);
+        if (d < best) {
+          best = d;
+          bestEntity = e;
+        }
+      }
+      owner = bestEntity ? keptBendByEntity.get(bestEntity) : undefined;
+    }
+    if (owner && bendNotesChoice === 'keep') {
+      bendNotes.push({ entity: it.e, layer: owner.layer, aci: owner.aci, sourceId: it.sourceId, linetype: owner.linetype, linetypeName: owner.linetypeName });
+      it.cat = null;
+      keptSourceIds.set(it.e, it.sourceId);
+      const arr = keptBySource.get(it.sourceId) ?? [];
+      arr.push(it.e);
+      keptBySource.set(it.sourceId, arr);
+      continue;
+    }
+    if (keptBendByEntity.size > 0) bendNotesRemoved += 1;
+    // Out of the file: counted where the text rule counts it, or with the bend lines when texts are kept.
+    const cat: LaserCategory = it.cat ?? 'bend';
+    it.cat = cat;
+    counts[cat] += 1;
+    removedBySource.set(it.sourceId, (removedBySource.get(it.sourceId) ?? 0) + 1);
   }
   const joined = joinContours(keptRaw, ctx.tol, profile.joinContours, exactEps(units));
   const consumedSet = new Set(joined.consumed);
@@ -2588,6 +2587,11 @@ export function cleanDocumentForLaser(
     const layers = [...new Set(decidedBends.map((b) => b.layer))].slice(0, 4).join(', ');
     notes.push(`${decidedBends.length} bend line(s) kept on their own layer (${layers}) — not cut.`);
   }
+  if (bendNotes.length > 0) {
+    const layers = [...new Set(bendNotes.map((b) => b.layer))].slice(0, 4).join(', ');
+    notes.push(`${bendNotes.length} bend note(s) kept on the bend layer (${layers}) — not cut.`);
+  }
+  if (bendNotesRemoved > 0) notes.push(`${bendNotesRemoved} bend note(s) removed — they are not in the file.`);
   if (joined.junctionPaths > 0) {
     warnings.push(`${joined.junctionPaths} path(s) run between T/X junctions (shared edges or lines crossing a part) — not simple closed contours; check the preview.`);
   }
@@ -2688,6 +2692,17 @@ export function cleanDocumentForLaser(
     bendLines,
     uncertainBends,
     uncertainChoice,
+    bendNotes,
+    bendNotesRemoved,
+    bendNotesChoice,
+    linetypes: {
+      units: doc.settings.units,
+      ltscale: doc.settings.ltscale,
+      linetypeUnits: doc.settings.linetypeUnits,
+      linetypePatterns: doc.settings.linetypePatterns,
+      psltscale: doc.settings.psltscale,
+      linetypeModelScale: doc.settings.linetypeModelScale,
+    },
     rules,
     preview: {
       bbox,
@@ -2749,29 +2764,69 @@ function deg(rad: number): number {
   return ((d % 360) + 360) % 360;
 }
 
-/** A non-cut layer written next to the cut layer (kept bend lines). */
+/** A non-cut layer written next to the cut layer (kept bend lines and their notes). */
 export interface LaserMarkLayer {
   name: string;
   colorAci: number;
   entities: readonly CadEntity[];
+  /** The layer's linetype: the one its bend lines are drawn with in the source (DASHED …), else CONTINUOUS. */
+  linetype: string;
+  /** The file's own name for it, when it differs. */
+  linetypeName?: string;
+  /** Per entity: its own linetype when it differs from the layer's (written on the object). */
+  entityLinetypes: ReadonlyArray<{ linetype: string; linetypeName?: string } | undefined>;
 }
 
 /**
  * The layers the kept bend lines are written on: never the cut layer (a bend layer with the cut layer's name gets
  * `_LINES`), and never in the cut colour. R12 layer names are kept to the characters every R12 reader accepts.
  */
-export function laserBendLayers(bends: readonly LaserBendLine[], out: LaserOutputOptions): LaserMarkLayer[] {
+export function laserBendLayers(bends: readonly LaserBendLine[], out: LaserOutputOptions, notes: readonly LaserBendLine[] = []): LaserMarkLayer[] {
   const cut = (sanitizeLayerName(out.layerName) || 'CUT').toLowerCase();
-  const byName = new Map<string, { name: string; colorAci: number; entities: CadEntity[] }>();
-  for (const b of bends) {
+  type Layer = { name: string; colorAci: number; entities: CadEntity[]; items: LaserBendLine[]; linetype: string; linetypeName?: string; entityLinetypes: LaserMarkLayer['entityLinetypes'] };
+  const byName = new Map<string, Layer>();
+  // Lines first: they give the layer its linetype; a note goes on the layer of the line it belongs to.
+  for (const b of [...bends, ...notes]) {
     let name = out.format === 'R12' ? b.layer.replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31) || LASER_BEND_LAYER : b.layer;
     if (name.toLowerCase() === cut || name === '0') name = `${name === '0' ? LASER_BEND_LAYER : name}_LINES`;
     const key = name.toLowerCase();
-    const layer = byName.get(key) ?? { name, colorAci: b.aci >= 1 && b.aci <= 255 && b.aci !== out.colorAci ? b.aci : out.colorAci === 1 ? 3 : 1, entities: [] };
+    const layer: Layer = byName.get(key) ?? {
+      name,
+      colorAci: b.aci >= 1 && b.aci <= 255 && b.aci !== out.colorAci ? b.aci : out.colorAci === 1 ? 3 : 1,
+      entities: [],
+      items: [],
+      linetype: b.linetype ?? 'CONTINUOUS',
+      linetypeName: b.linetypeName,
+      entityLinetypes: [],
+    };
     layer.entities.push(b.entity);
+    layer.items.push(b);
     byName.set(key, layer);
   }
-  return [...byName.values()];
+  return [...byName.values()].map(({ items, ...layer }) => ({
+    ...layer,
+    // Texts take no linetype; a line drawn with another linetype than its layer carries its own.
+    entityLinetypes: items.map((b) => (TEXT_TYPES.has(b.entity.type) || (b.linetype ?? 'CONTINUOUS') === layer.linetype && b.linetypeName === layer.linetypeName
+      ? undefined
+      : { linetype: b.linetype ?? 'CONTINUOUS', linetypeName: b.linetypeName })),
+  }));
+}
+
+/** Settings that draw `source`'s linetypes (a blank Desk2D drawing when the result has none). */
+function linetypeSettings(source: LaserLinetypeSource | undefined, units: CadUnit): CadDocument['settings'] {
+  const base = createBlankDocument('laser', units).settings;
+  return source ? { ...base, ...source, units } : base;
+}
+
+/** Plain one-line text of an MTEXT (formatting codes dropped) for an R12 TEXT. */
+function plainMText(text: string): string {
+  return text
+    .replace(/\\P/g, ' ')
+    .replace(/\\[A-Za-z][^;\\]*;/g, '')
+    .replace(/\\[A-Za-z]/g, '')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Minimal, maximally compatible AutoCAD R12 (AC1009) ASCII DXF writer for cut geometry (plus non-cut mark layers). */
@@ -2780,7 +2835,19 @@ export function writeLaserDxfR12(
   units: CadUnit,
   out: LaserOutputOptions,
   marks: readonly LaserMarkLayer[] = [],
+  linetypes?: LaserLinetypeSource,
 ): { text: string; approximated: number } {
+  const ltSettings = linetypeSettings(linetypes, units);
+  // Every linetype the mark layers and their objects use, under the name the file had (DASHED, HIDDEN2 …).
+  const ltName = (lt: string, name?: string) => (lt === 'CONTINUOUS' ? 'CONTINUOUS' : exchangeLinetypeName(ltSettings, lt, name).replace(/[^A-Za-z0-9_$-]/g, '_').slice(0, 31));
+  const usedLinetypes = new Map<string, number[]>();
+  for (const m of marks) {
+    for (const lt of [{ linetype: m.linetype, linetypeName: m.linetypeName }, ...m.entityLinetypes]) {
+      if (!lt || lt.linetype === 'CONTINUOUS') continue;
+      const n = ltName(lt.linetype, lt.linetypeName);
+      if (!usedLinetypes.has(n)) usedLinetypes.set(n, exchangeLinetypePattern(ltSettings, lt.linetypeName && n === lt.linetypeName ? n : lt.linetype));
+    }
+  }
   const L: string[] = [];
   const p = (code: number, value: string | number) => {
     L.push(String(code).padStart(3, ' '));
@@ -2804,12 +2871,17 @@ export function writeLaserDxfR12(
   p(9, '$EXTMAX');
   p(10, bb.maxX);
   p(20, bb.maxY);
+  if (usedLinetypes.size > 0) {
+    // The pattern length other programs draw the bend layers with: the same as in the source drawing.
+    p(9, '$LTSCALE');
+    p(40, exchangeLtscale({ settings: ltSettings, layouts: [] }));
+  }
   p(0, 'ENDSEC');
   p(0, 'SECTION');
   p(2, 'TABLES');
   p(0, 'TABLE');
   p(2, 'LTYPE');
-  p(70, 1);
+  p(70, 1 + usedLinetypes.size);
   p(0, 'LTYPE');
   p(2, 'CONTINUOUS');
   p(70, 0);
@@ -2817,28 +2889,41 @@ export function writeLaserDxfR12(
   p(72, 65);
   p(73, 0);
   p(40, 0);
+  for (const [name, elements] of usedLinetypes) {
+    p(0, 'LTYPE');
+    p(2, name);
+    p(70, 0);
+    p(3, name);
+    p(72, 65);
+    p(73, elements.length);
+    p(40, elements.reduce((acc, v) => acc + Math.abs(v), 0));
+    for (const v of elements) p(49, v);
+  }
   p(0, 'ENDTAB');
   p(0, 'TABLE');
   p(2, 'LAYER');
-  const layerRecords: Array<[string, number]> = [...(layer === '0' ? [['0', out.colorAci]] : [['0', 7], [layer, out.colorAci]]) as Array<[string, number]>,
-    ...marks.map((m): [string, number] => [m.name, m.colorAci])];
+  const layerRecords: Array<[string, number, string]> = [...(layer === '0' ? [['0', out.colorAci, 'CONTINUOUS']] : [['0', 7, 'CONTINUOUS'], [layer, out.colorAci, 'CONTINUOUS']]) as Array<[string, number, string]>,
+    ...marks.map((m): [string, number, string] => [m.name, m.colorAci, ltName(m.linetype, m.linetypeName)])];
   p(70, layerRecords.length);
-  for (const [name, color] of layerRecords) {
+  for (const [name, color, lt] of layerRecords) {
     p(0, 'LAYER');
     p(2, name);
     p(70, 0);
     p(62, color);
-    p(6, 'CONTINUOUS');
+    p(6, lt);
   }
   p(0, 'ENDTAB');
   p(0, 'ENDSEC');
   p(0, 'SECTION');
   p(2, 'ENTITIES');
   let approximated = 0;
+  // A mark object drawn with another linetype than its layer: written on the object (after the colour).
+  let ownLinetype: string | null = null;
   const head = (type: string) => {
     p(0, type);
     p(8, layer);
     p(62, 256);
+    if (ownLinetype) p(6, ownLinetype);
   };
   const writePoly = (verts: readonly PolylineVertex[], closed: boolean) => {
     head('POLYLINE');
@@ -2943,7 +3028,15 @@ export function writeLaserDxfR12(
   for (const e of entities) writeEntity(e);
   for (const m of marks) {
     layer = m.name;
-    for (const e of m.entities) writeEntity(e);
+    m.entities.forEach((e, i) => {
+      const own = m.entityLinetypes[i];
+      ownLinetype = own ? ltName(own.linetype, own.linetypeName) : null;
+      // R12 has no MTEXT: a bend note written as MTEXT becomes one TEXT line, so the operator still reads it.
+      writeEntity(e.type === 'mtext'
+        ? ({ ...e, type: 'text', text: plainMText(e.text ?? ''), align: 'left', rotation: e.rotation ?? 0 } as unknown as CadEntity)
+        : e);
+    });
+    ownLinetype = null;
   }
   layer = cutLayer;
   p(0, 'ENDSEC');
@@ -2954,18 +3047,22 @@ export function writeLaserDxfR12(
 /** Write the cleaned geometry as DXF (R12 or R2000): the cut on one layer / one colour, kept bend lines on their own layer. */
 export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOptions, name = 'laser'): { text: string; notices: string[] } {
   const notices: string[] = [];
-  const marks = laserBendLayers(result.bendLines ?? [], out);
+  const marks = laserBendLayers(result.bendLines ?? [], out, result.bendNotes ?? []);
   if (out.format === 'R12') {
-    const { text, approximated } = writeLaserDxfR12(result.kept, result.units, out, marks);
+    const { text, approximated } = writeLaserDxfR12(result.kept, result.units, out, marks, result.linetypes);
     if (approximated > 0) notices.push(`${approximated} ellipse/spline(s) written as fine polylines (R12 has no ELLIPSE/SPLINE).`);
     return { text, notices };
   }
   const layerName = sanitizeLayerName(out.layerName) || 'CUT';
   const doc = createBlankDocument(name, result.units);
+  // The bend layers draw with the source drawing's pattern lengths (DXF/DWG table, LTSCALE).
+  if (marks.length > 0) doc.settings = linetypeSettings(result.linetypes, result.units);
   const color = aciToHex(out.colorAci);
   const cutLayer = { name: layerName, color, linetype: 'CONTINUOUS' as const, lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true };
   doc.layers = layerName === '0' ? [{ ...doc.layers[0], ...cutLayer }] : [{ ...doc.layers[0], name: '0' }, cutLayer];
-  for (const m of marks) doc.layers.push({ ...cutLayer, name: m.name, color: aciToHex(m.colorAci) });
+  for (const m of marks) {
+    doc.layers.push({ ...cutLayer, name: m.name, color: aciToHex(m.colorAci), linetype: m.linetype as Layer['linetype'], ...(m.linetypeName ? { linetypeName: m.linetypeName } : {}) });
+  }
   doc.currentLayer = layerName;
   // Model space only: no paper-space layouts/viewports or title-block metadata in a CAM file.
   doc.layouts = [];
@@ -2993,7 +3090,14 @@ export function writeLaserDxf(result: LaserCleanupResult, out: LaserOutputOption
       ltscale: 1,
     })) as CadEntity[];
   };
-  doc.entities = [...onLayer(result.kept, layerName, out.colorAci), ...marks.flatMap((m) => onLayer(m.entities, m.name, m.colorAci))];
+  // A mark object drawn with another linetype than its layer keeps its own (and its own linetype scale).
+  const marked = marks.flatMap((m) =>
+    m.entities.flatMap((src, i) => onLayer([src], m.name, m.colorAci).map((e) => {
+      const lt = m.entityLinetypes[i];
+      const ltscale = Number.isFinite(src.ltscale) && src.ltscale > 0 ? src.ltscale : 1;
+      return { ...e, ltscale, ...(lt ? { linetype: lt.linetype, linetypeName: lt.linetypeName } : {}) } as CadEntity;
+    })));
+  doc.entities = [...onLayer(result.kept, layerName, out.colorAci), ...marked];
   return { text: writeDxf(doc, { version: 'AC1015' }), notices };
 }
 
@@ -3028,13 +3132,20 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   const consumed = new Set(result.joinedSources);
   const consumedIds = new Set(result.joinedSources.map((e) => e.id));
   // Kept bend lines go to their bend layer (a dashed line on 0 → BEND), so the drawing matches "After".
-  const bendLayer = new Map<CadEntity, LaserBendLine>((result.bendLines ?? []).map((b) => [b.entity, b]));
-  const bendById = new Map((result.bendLines ?? []).filter((b) => b.sourceId === b.entity.id).map((b) => [b.entity.id, b]));
+  // Their notes go with them (»BEND UP 90 R2« from NOTES onto BEND).
+  const marks = [...(result.bendLines ?? []), ...(result.bendNotes ?? [])];
+  const bendLayer = new Map<CadEntity, LaserBendLine>(marks.map((b) => [b.entity, b]));
+  const bendById = new Map(marks.filter((b) => b.sourceId === b.entity.id).map((b) => [b.entity.id, b]));
   const usedBendLayers = new Map<string, LaserBendLine>();
   const onBendLayer = <T extends CadEntity>(e: T, b: LaserBendLine | undefined): T => {
     if (!b) return e;
-    usedBendLayers.set(b.layer.toLowerCase(), b);
-    return e.layer === b.layer ? e : { ...e, layer: b.layer };
+    // The first bend line on a new layer gives it its linetype (a note never does).
+    const key = b.layer.toLowerCase();
+    if (!usedBendLayers.has(key) || (TEXT_TYPES.has(usedBendLayers.get(key)!.entity.type) && !TEXT_TYPES.has(e.type))) usedBendLayers.set(key, b);
+    if (e.layer === b.layer) return e;
+    // A ByLayer line keeps the dash it was drawn with on its old layer.
+    const keepDash = !TEXT_TYPES.has(e.type) && e.linetype === 'BYLAYER' && b.linetype && b.linetype !== 'CONTINUOUS';
+    return { ...e, layer: b.layer, ...(keepDash ? { linetype: b.linetype as LinetypeName, ...(b.linetypeName ? { linetypeName: b.linetypeName } : {}) } : {}) };
   };
   const entities: CadEntity[] = [];
   for (const e of doc.entities) {
@@ -3052,7 +3163,11 @@ export function applyLaserCleanupToDocument(doc: CadDocument, result: LaserClean
   for (const [key, b] of usedBendLayers) {
     if (layers.some((l) => l.name.toLowerCase() === key)) continue;
     const aci = b.aci >= 1 && b.aci <= 255 && b.aci !== 7 ? b.aci : 1;
-    layers = [...layers, { name: b.layer, color: aciToHex(aci), colorAci: aci, linetype: 'CONTINUOUS', lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true }];
+    const linetype = (TEXT_TYPES.has(b.entity.type) ? undefined : b.linetype) ?? 'CONTINUOUS';
+    layers = [...layers, {
+      name: b.layer, color: aciToHex(aci), colorAci: aci, linetype: linetype as Layer['linetype'], ...(b.linetypeName && linetype !== 'CONTINUOUS' ? { linetypeName: b.linetypeName } : {}),
+      lineweight: 0.25, visible: true, frozen: false, locked: false, printable: true,
+    }];
   }
   // Only objects that joining created are new — untouched blocks stay block references. They keep
   // the id the result gave them, so applying the same result twice adds nothing the second time.

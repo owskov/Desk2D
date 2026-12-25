@@ -42,6 +42,20 @@ import {
   translateEntity,
 } from './entityOps';
 import { syncBlockAttrParamLinks } from './v4BlockAndDataOps';
+import { sameBlockContent, tableNameKey } from './tableNames';
+import {
+  applyLayerSymbologyOverride,
+  BOUND_XREF_SEPARATOR,
+  boundXrefLayerName,
+  boundXrefLinetypeName,
+  insertedXrefLayerName,
+  isHostSharedLayer,
+  nestedXrefLayerName,
+  usedLayerTable,
+  withOwnXrefLinetypes,
+  xrefHasOwnLayers,
+} from './xrefLayers';
+import { clipboardLinetypesOf, collectLinetypeKeys, planPasteLinetypes } from './linetypePatterns';
 export { resolveBlockAttributeTexts } from './entityOps';
 
 // ============================================================================
@@ -462,7 +476,8 @@ export function resolveDynamicInsertEntities(
     // Compute auto-wipeout bounds from the EVALUATED world-space entities (after stretch/flip/visibility!)
     let bb = emptyBBox();
     for (const ent of resolved) {
-      if (ent.type === 'wipeout') continue;
+      // A construction line (XLINE/RAY) has no extents: the wipeout covers the block's finite contents only.
+      if (ent.type === 'wipeout' || ent.type === 'xline' || ent.type === 'ray') continue;
       bb = bboxUnion(bb, entityBBox(ent, doc));
     }
     if (isBBoxValid(bb)) {
@@ -1096,41 +1111,58 @@ function extractXrefBaseName(fileName: string, fallbackName: string): string {
   return base || fallbackName || 'XREF';
 }
 
+/**
+ * The objects of a referenced drawing as an Xref shows them, flattened (blocks and nested Xrefs resolved), and the
+ * layers they use. xbind-lagfarver-01: objects on layers that are off or frozen in that drawing are kept, because the
+ * Xref keeps its layer table (`XrefEntity.layers`): they stay hidden through it, and XBIND keeps them on their layer.
+ * A nested Xref's own layers are named `nested|LAYER`; an INSERT or nested Xref on a hidden layer is left out.
+ */
 function collectSnapshotEntities(
   entities: readonly CadEntity[],
   refDoc: CadDocument,
+  nestedLayers: Layer[],
   depth = 0,
 ): CadEntity[] {
   if (depth > 8) return [];
   const out: CadEntity[] = [];
   for (const e of entities) {
-    // Respect the referenced drawing's own layer & entity visibility at EVERY nesting depth
-    // (including block -> XREF -> hidden layer and XREF -> INSERT -> block!), because hostDoc
-    // does not inherit refDoc's layer table or block definitions.
-    if (!isEntityVisible(e, refDoc)) continue;
     if (e.type === 'insert') {
+      if (!isEntityVisible(e, refDoc)) continue;
       let resolved = resolveDynamicInsertEntities(e, refDoc);
       if (e.clipPolygon && e.clipPolygon.length >= 3) {
         resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, depth + 1));
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
     } else if (e.type === 'xref') {
-      if (!e.loaded) continue;
+      if (!e.loaded || !isEntityVisible(e, refDoc)) continue;
       const m = matBlockTransform(e.position, e.rotation, e.scaleX, e.scaleY, { x: 0, y: 0 });
       let resolved = e.entities.map((ch) => transformEntityByMatrix(ch, m));
       if (e.clipPolygon && e.clipPolygon.length >= 3) {
         resolved = clipEntitiesToPolygon(resolved, e.clipPolygon, refDoc);
       }
-      out.push(...collectSnapshotEntities(resolved, refDoc, depth + 1));
-    } else {
+      if (xrefHasOwnLayers(e)) {
+        // The nested Xref's own layers, with its overrides in this drawing, under `nested|LAYER`.
+        for (const l of e.layers!) {
+          nestedLayers.push({ ...applyLayerSymbologyOverride(l, e.layerOverrides), name: nestedXrefLayerName(e.name, l.name) });
+        }
+        resolved = resolved.map((ch) => {
+          const layer = nestedXrefLayerName(e.name, ch.layer || '0');
+          return layer === ch.layer ? ch : { ...ch, layer };
+        });
+      }
+      out.push(...collectSnapshotEntities(resolved, refDoc, nestedLayers, depth + 1));
+    } else if (e.visible !== false) {
+      // Hidden by its layer: kept, the Xref's layer table hides it. Hidden itself (or in a hidden INSERT): left out.
       out.push(cloneEntity(e, true));
     }
   }
   return out;
 }
 
-function snapshotRefDocumentEntities(refDoc: CadDocument): CadEntity[] {
-  return collectSnapshotEntities(refDoc.entities, refDoc, 0);
+function snapshotRefDocument(refDoc: CadDocument): { entities: CadEntity[]; layers: Layer[] } {
+  const nested: Layer[] = [];
+  const entities = collectSnapshotEntities(refDoc.entities, refDoc, nested, 0);
+  return { entities, layers: usedLayerTable(entities, refDoc.layers, nested) };
 }
 
 /** `XATTACH`: Create an `XrefEntity` snapshot referencing an external `CadDocument`. */
@@ -1166,8 +1198,33 @@ export function createXrefFromDocument(
     rotation,
     opacity: 0.75,
     loaded: true,
-    entities: snapshotRefDocumentEntities(refDoc),
+    ...snapshotRefDocument(refDoc),
   };
+}
+
+/**
+ * `XATTACH` with linetypes: the Xref of `createXrefFromDocument` with its dashes kept at their length in the host
+ * (linjetype-skala-03), `patterns` to add to the host's table, and `note` when the host's rule cannot keep them. A
+ * linetype the host names another length keeps the Xref's own pattern as `X$0$NAME` (xbind-lagfarver-01).
+ */
+export function createXrefWithLinetypes(
+  hostDoc: CadDocument,
+  refDoc: CadDocument,
+  fileName: string,
+  position: Point2D,
+  scale = 1,
+): { xref: XrefEntity; patterns?: Record<string, number[]>; note: boolean } {
+  const attached = createXrefFromDocument(hostDoc, refDoc, fileName, position, scale);
+  const plan = planPasteLinetypes(
+    clipboardLinetypesOf(refDoc.settings), hostDoc.settings, scale, collectLinetypeKeys(attached.entities, attached.layers ?? refDoc.layers),
+  );
+  const f = plan.ltscaleFactor;
+  const scaled = f !== 1 && Number.isFinite(f) && f > 0
+    ? { ...attached, entities: attached.entities.map((e) => ({ ...e, ltscale: (e.ltscale > 0 ? e.ltscale : 1) * f })) }
+    : attached;
+  const own = withOwnXrefLinetypes(scaled, plan.conflicts);
+  const patterns = plan.patterns || Object.keys(own.patterns).length ? { ...plan.patterns, ...own.patterns } : undefined;
+  return { xref: own.xref, ...(patterns ? { patterns } : {}), note: plan.note === 'rule' || (plan.note === 'conflict' && !plan.conflicts) };
 }
 
 /** `XCLIP`: Apply or clear a world-space polygonal clipping boundary on an `XrefEntity`. */
@@ -1187,6 +1244,12 @@ export function clipXrefEntity(
 /**
  * `XBIND`: Convert an `XrefEntity` into a permanent `BlockDefinition` + `InsertEntity`,
  * merging referenced layers cleanly (`'bind'` prefixes `${xrefName}$0$${layer}`, `'insert'` merges directly).
+ *
+ * xbind-lagfarver-01 (measured in another CAD program's console): Bind gives `x$0$A` the Xref's own colour, linetype
+ * (its pattern as `X$0$NAME`), lineweight, on, frozen, locked and plot, with the Xref Manager's overrides; a nested
+ * Xref's `y|A` becomes `y$0$A`. Insert puts objects on the host's layer of the same name (any letter case), which
+ * keeps its values, and makes the other layers with the Xref's values; the host's linetype of the same name wins.
+ * An Xref without a layer table (saved before Desk2D kept one) still gets the plain bound layers it got before.
  */
 export function bindXrefIntoDocument(
   doc: CadDocument,
@@ -1198,50 +1261,90 @@ export function bindXrefIntoDocument(
   );
   if (!xref) return doc;
 
-  const rawBlockName = xref.name || 'XREF';
-  let blockName = rawBlockName;
-  let idx = 1;
-  while (doc.blocks[blockName]) {
-    blockName = `${rawBlockName}_${idx++}`;
-  }
-
   const mapLayerName = (layerName: string): string => {
     const clean = layerName || '0';
-    if (clean === '0') return '0';
-    return mode === 'bind' ? `${xref.name}$0$${clean}` : clean;
+    if (isHostSharedLayer(clean)) return clean;
+    return mode === 'bind' ? boundXrefLayerName(xref.name, clean) : insertedXrefLayerName(clean);
   };
 
-  const knownLayers = new Set(doc.layers.map((l) => l.name));
+  // The Xref's own layers as it shows them (with its overrides), by name in any letter case.
+  const ownLayers = new Map<string, Layer>();
+  for (const l of xref.layers ?? []) ownLayers.set(tableNameKey(l.name), applyLayerSymbologyOverride(l, xref.layerOverrides));
+
+  // Linetypes: Bind gives the Xref's own patterns their `X$0$NAME`; Insert keeps the name and the host's pattern wins.
+  const table = doc.settings.linetypePatterns;
+  let patterns: Record<string, number[]> | undefined;
+  const ownPrefix = `${xref.name.toUpperCase()}${BOUND_XREF_SEPARATOR}`;
+  const mapLinetype = <T extends { linetype: string; linetypeName?: string }>(o: T): T => {
+    if (!table || o.linetype === 'BYLAYER' || o.linetype === 'BYBLOCK' || o.linetype === 'CONTINUOUS') return o;
+    const key = o.linetypeName ?? o.linetype;
+    if (!Object.prototype.hasOwnProperty.call(table, key)) return o;
+    let to = key;
+    if (mode === 'bind') to = boundXrefLinetypeName(xref.name, key);
+    else if (key.toUpperCase().startsWith(ownPrefix)) to = key.slice(ownPrefix.length);
+    if (to === key) return o;
+    if (!Object.prototype.hasOwnProperty.call(patterns ?? table, to)) (patterns ??= { ...table })[to] = [...table[key]];
+    const { linetypeName: _old, ...rest } = o;
+    return (to === o.linetype ? rest : { ...rest, linetypeName: to }) as T;
+  };
+
+  // A layer the drawing has in another letter case is that layer, spelled as the drawing spells it ("WALL" lands on
+  // "Wall", as "Wall" does), so no second spelling is ever added (lag-navne-store-smaa-01).
+  const knownLayers = new Map(doc.layers.map((l) => [tableNameKey(l.name), l.name] as const));
   const mergedLayers: Layer[] = [...doc.layers];
 
   const boundEntities = xref.entities.map((child) => {
-    const mappedLayer = mapLayerName(child.layer);
-    if (!knownLayers.has(mappedLayer)) {
-      knownLayers.add(mappedLayer);
-      mergedLayers.push({
-        name: mappedLayer,
-        color: '#94a3b8',
-        linetype: 'CONTINUOUS',
-        lineweight: 0.25,
-        visible: true,
-        frozen: false,
-        locked: false,
-        printable: true,
-        description: `Bound from XREF ${xref.name}`,
-      });
+    const wanted = mapLayerName(child.layer);
+    const mappedLayer = knownLayers.get(tableNameKey(wanted)) ?? wanted;
+    if (!knownLayers.has(tableNameKey(mappedLayer))) {
+      knownLayers.set(tableNameKey(mappedLayer), mappedLayer);
+      const own = ownLayers.get(tableNameKey(child.layer || '0'));
+      if (own) {
+        const { handle: _h, ...values } = own;
+        mergedLayers.push(mapLinetype({ ...values, name: mappedLayer }));
+      } else {
+        mergedLayers.push({
+          name: mappedLayer,
+          color: '#94a3b8',
+          linetype: 'CONTINUOUS',
+          lineweight: 0.25,
+          visible: true,
+          frozen: false,
+          locked: false,
+          printable: true,
+          description: `Bound from XREF ${xref.name}`,
+        });
+      }
     }
-    return {
+    return mapLinetype({
       ...cloneEntity(child, true),
       layer: mappedLayer,
-    };
+    }) as CadEntity;
   });
 
-  const blockDef: BlockDefinition = {
-    name: blockName,
+  const rawBlockName = xref.name || 'XREF';
+  const content: BlockDefinition = {
+    name: rawBlockName,
     basePoint: { x: 0, y: 0 },
     description: `Bound from external reference ${xref.fileName}`,
     entities: boundEntities,
   };
+  // A block name in another letter case is the same name ("Plan" and "PLAN"): never a twin (lag-navne-store-smaa-01).
+  // The block an earlier bind of the same content made is used again, so binding again never adds a copy (-02).
+  const blockByKey = new Map(Object.entries(doc.blocks).map(([n, b]) => [tableNameKey(n), { name: n, def: b }] as const));
+  let blockName = rawBlockName;
+  let reused = false;
+  for (let idx = 1; ; idx++) {
+    const taken = blockByKey.get(tableNameKey(blockName));
+    if (!taken) break;
+    if (sameBlockContent(taken.def, content)) {
+      blockName = taken.name;
+      reused = true;
+      break;
+    }
+    blockName = `${rawBlockName}_${idx}`;
+  }
+  const blockDef: BlockDefinition = { ...content, name: blockName };
 
   const replacementInsert: InsertEntity = {
     id: createId('ins'),
@@ -1268,10 +1371,8 @@ export function bindXrefIntoDocument(
     ...doc,
     entities: nextEntities,
     layers: mergedLayers,
-    blocks: {
-      ...doc.blocks,
-      [blockName]: blockDef,
-    },
+    blocks: reused ? doc.blocks : { ...doc.blocks, [blockName]: blockDef },
+    ...(patterns ? { settings: { ...doc.settings, linetypePatterns: patterns } } : {}),
     modifiedAt: new Date().toISOString(),
   };
 }
@@ -1289,7 +1390,7 @@ export function reloadXrefEntity(
     return {
       ...cloneEntity(e),
       loaded: true,
-      entities: snapshotRefDocumentEntities(freshRefDoc),
+      ...snapshotRefDocument(freshRefDoc),
     };
   });
 

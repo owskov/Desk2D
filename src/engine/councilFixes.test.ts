@@ -89,6 +89,8 @@ import {
   unmarkLiveInstance,
   wouldCreateBlockCycle,
   writeInstanceAutosave,
+  isEntityVisible,
+  xrefChildDoc,
 } from '@core/index';
 import { repairDimensionVertexRefs, syncAssociativeDimensions, syncAssociativeHatches } from '@parametric/index';
 import { computeFilletLines, dist, generateHatchSegments, intersectCircleCircle, intersectInfiniteLineCircle, intersectSegmentArc, intersectSegments, matBlockTransform, pointInPolygon, polygonArea, polygonBooleanArea, triangulateLoops2D } from '@geom/index';
@@ -1897,12 +1899,10 @@ describe('Council R7 Regression Suite — Mirror Parity, Unified Resolver, Non-U
     expect(mImg.clipPolygon).toBeDefined();
     expect(Math.min(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-70, 3);
     expect(Math.max(...mImg.clipPolygon!.map((p) => p.x))).toBeCloseTo(-30, 3);
-    // DWG export emits clipped image frame (-70..-30), NOT full unclipped (-120..-20)!
+    // billede-i-dxf-01: the DWG has no images, so the picture is left out: never a frame (clipped or not) to cut.
     doc.entities.push(mImg);
     const dwgImgDoc = (await parseDwg(writeDwg(doc), 'img.dwg')).doc;
-    const dwgImgBB = entityBBox(dwgImgDoc.entities[0], dwgImgDoc);
-    expect(dwgImgBB.minX).toBeCloseTo(-70, 2);
-    expect(dwgImgBB.maxX).toBeCloseTo(-30, 2);
+    expect(dwgImgDoc.entities).toHaveLength(0);
 
     // 3. 45-degree text mirrored across x=0 flips to 315 deg (-45 deg) and right-aligned
     const txt = {
@@ -2416,9 +2416,12 @@ describe('Council R9 Regression Suite — MTEXT Baselines, DWG SOLID Triangulati
     const dxfClip = parseDxf(writeDxf(clipDoc), 'clips.dxf');
     const dwgClip = (await parseDwg(writeDwg(clipDoc), 'clips.dwg')).doc;
     expect(dxfClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThanOrEqual(2);
+    // The wipeout's frame is a polyline. The picture never is (billede-i-dxf-01): with no picture data to link it is
+    // left out of the DXF, and the DWG has no images.
+    expect(dxfClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
     expect(dwgClip.entities.some((e) => e.type === 'hatch' && e.pattern === 'SOLID')).toBe(true);
-    expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBeGreaterThanOrEqual(2);
+    expect(dwgClip.entities.filter((e) => e.type === 'polyline').length).toBe(1);
+    expect([...dxfClip.entities, ...dwgClip.entities].some((e) => e.type === 'image')).toBe(false);
 
     // 2. Concave U-shaped image clip intersected with horizontal bar produces 2 disconnected image islands!
     const uImg = {
@@ -5001,7 +5004,8 @@ describe('Council R17 Regression Suite — Layout Plot Rotation/Units, LibreDWG 
     const pDoc = createBlankDocument('PaperLisp', 'mm');
     pDoc.activeSpace = pDoc.layouts[0].id;
     const calRes = runAutoLisp('(command "CAL" "1+1")', pDoc);
-    expect(calRes.error).toMatch(/unknown command "1\+1"/i);
+    // CAL opens its calculator: LISP stops there and says so (array-fra-script-01), so "1+1" never runs as a command.
+    expect(calRes.error).toMatch(/^CAL opens a dialog, which a script cannot fill in\./);
     const msPsRes = runAutoLisp('(progn (command "MSPACE") (command "LINE" \'(0 0) \'(10 0) "") (command "PSPACE"))', pDoc);
     expect(msPsRes.error).toBeUndefined();
     expect(msPsRes.doc.entities).toHaveLength(1);
@@ -9401,11 +9405,15 @@ describe('Council R35 Regression Suite — Non-Leaking Nested INSERT Visibility,
     }
 
     // 5. XATTACH snapshot respects source drawing visibility (Sol P2-1: hidden source layers never leak onto host layer '0'!)
+    // xbind-lagfarver-01: a line on the hidden layer is kept on it, hidden by the Xref's own layer table (so XBIND keeps
+    // it); geometry of a hidden INSERT is still left out.
     const hostDoc = createBlankDocument('HostR35', 'mm');
     const xref = createXrefFromDocument(hostDoc, doc, 'nested.f2d', { x: 0, y: 0 });
     expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 33) < 1e-3)).toBeDefined();
     expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 77.125) < 1e-3)).toBeUndefined();
-    expect(xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 55) < 1e-3)).toBeUndefined();
+    const hidLine = xref.entities.find((e) => e.type === 'line' && Math.abs(e.p2.x - 55) < 1e-3);
+    expect(hidLine?.layer).toBe('HID');
+    expect(isEntityVisible(hidLine!, xrefChildDoc({ ...hostDoc, entities: [xref] }, xref))).toBe(false);
     expect(xref.entities.every((e) => e.visible !== false)).toBe(true);
 
     // 6. Depth-2+ layer-0 inheritance: with layer '0' OFF and 'A' ON, A -> INSERT(0) -> INSERT(0) -> line(0) stays VISIBLE!
@@ -9962,9 +9970,12 @@ describe('Council R37 Regression Suite — Intersection OSNAP Isolation, XREF OS
 
     const hostDoc = createBlankDocument('BlankHostR37', 'mm');
     const attached = createXrefFromDocument(hostDoc, srcDoc, 'src.f2d', { x: 0, y: 0 });
-    expect(attached.entities).toHaveLength(1);
-    expect(attached.entities[0].type).toBe('line');
-    expect(attached.entities[0].layer).toBe('0');
+    // xbind-lagfarver-01: the SECRET line is kept on its layer and stays hidden through the Xref's own layer table.
+    const shown = attached.entities.filter((e) => isEntityVisible(e, xrefChildDoc(hostDoc, attached)));
+    expect(shown).toHaveLength(1);
+    expect(shown[0].type).toBe('line');
+    expect(shown[0].layer).toBe('0');
+    expect(attached.entities.find((e) => e.layer === 'SECRET')).toBeDefined();
   });
 
   it('eliminates phantom negative-discriminant FENCE hits, preserves long-segment huge-radius crossings, and keeps circle-circle intersection symmetric & cancellation-free', () => {

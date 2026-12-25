@@ -4,7 +4,8 @@ import { SEGOE_UI_CAP_EM } from '../core/textMetrics';
 import { STANDARD_SYMBOL_LIBRARY } from '../core/symbolLibrary';
 import { closestPointOnSegment, type Point2D } from '@geom/index';
 import { createSheetSetProject, generateSheetSetTocTable } from '../export/sheetSetOps';
-import { darkModelDisplayLayers, renderCadScene } from './canvasRenderer';
+import { renderCadScene } from './canvasRenderer';
+import { screenInkColor } from '../core/colors';
 import {
   ArcTextEntity,
   CadDocument,
@@ -161,11 +162,12 @@ beforeEach(resetCtx);
 
 describe('SHEETSET index on the model canvas', () => {
   it.each([
-    ['dark', '#111122', 'BYLAYER', false, '#e6edf3'],
+    ['dark', '#111122', 'BYLAYER', false, screenInkColor('#111122', 'dark')],
     ['light', '#111122', 'BYLAYER', false, '#111122'],
     ['dark', '#111122', 'BYLAYER', true, '#60a5fa'],
     ['dark', '#36bc87', 'BYLAYER', false, '#36bc87'],
-    ['dark', '#111122', '#101020', false, '#101020'],
+    // sort-paa-moerkt-01: an object's own near-black colour (e.g. from SVG or PDF) is shown visibly too.
+    ['dark', '#111122', '#101020', false, screenInkColor('#101020', 'dark')],
   ] as const)('renders %s layer %s with %s (selected %s)', (theme, ink, color, selected, expected) => {
     const doc = createBlankDocument('Frame', 'mm');
     doc.camera = { x: 0, y: 0, zoom: 2 };
@@ -254,7 +256,6 @@ describe('Dark Model Space layer contrast (BEDIT & inserted blocks)', () => {
       ? line('added', { x: -40, y: -30 }, { x: 40, y: 30 })
       : { ...base('added'), type: 'circle', center: { x: 0, y: 0 }, radius: 40 };
     doc.entities.push(entity);
-    const layers = darkModelDisplayLayers(doc.layers);
     const draw = (scene: CadDocument, theme: 'dark' | 'light' = 'dark') => {
       resetCtx();
       renderCadScene(ctx, 800, 600, scene, {
@@ -264,13 +265,18 @@ describe('Dark Model Space layer contrast (BEDIT & inserted blocks)', () => {
       });
       return rec.named('stroke').map(call => call.state.strokeStyle);
     };
-    expect(draw({ ...doc, layers })).toContain('#e6edf3');
-    expect(draw({ ...doc, layers })).not.toContain('#111122');
+    const shown = screenInkColor('#111122', 'dark');
+    expect(draw(doc)).toContain(shown);
+    expect(draw(doc)).not.toContain('#111122');
     expect(draw(doc, 'light')).toContain('#111122');
     expect(doc.layers[0].color).toBe('#111122');
     expect(entity.color).toBe('BYLAYER');
+    // sort-paa-moerkt-01: an explicit near-black colour is shown visibly as well, in its own (distinct) shade.
     entity.color = '#101020';
-    expect(draw({ ...doc, layers })).toContain('#101020');
+    expect(draw(doc)).toContain(screenInkColor('#101020', 'dark'));
+    expect(draw(doc)).not.toContain('#101020');
+    expect(screenInkColor('#101020', 'dark')).not.toBe(shown);
+    expect(entity.color).toBe('#101020');
   });
 
   it('shows BYLAYER and BYBLOCK geometry inside inserted blocks after BSAVE in dark Model Space while keeping explicit colors and light/saved colors intact', () => {
@@ -292,7 +298,6 @@ describe('Dark Model Space layer contrast (BEDIT & inserted blocks)', () => {
       { ...base('ins-1'), type: 'insert', blockName: 'CROSS', position: { x: -30, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 },
       { ...base('ins-2'), type: 'insert', blockName: 'CROSS', position: { x: 30, y: 0 }, scaleX: 1, scaleY: 1, rotation: 0 },
     );
-    const layers = darkModelDisplayLayers(doc.layers);
     const draw = (scene: CadDocument, theme: 'dark' | 'light' = 'dark') => {
       resetCtx();
       renderCadScene(ctx, 800, 600, scene, {
@@ -302,8 +307,8 @@ describe('Dark Model Space layer contrast (BEDIT & inserted blocks)', () => {
       });
       return rec.named('stroke').map(call => call.state.strokeStyle);
     };
-    const darkStrokes = draw({ ...doc, layers }, 'dark');
-    expect(darkStrokes).toContain('#e6edf3');
+    const darkStrokes = draw(doc, 'dark');
+    expect(darkStrokes).toContain(screenInkColor('#111122', 'dark'));
     expect(darkStrokes).toContain('#ff4444');
     expect(darkStrokes).not.toContain('#111122');
 
@@ -314,10 +319,10 @@ describe('Dark Model Space layer contrast (BEDIT & inserted blocks)', () => {
     expect(doc.layers[0].color).toBe('#111122');
   });
 
-  it('keeps visible layer colors intact and avoids allocating a new array when unchanged', () => {
-    const doc = createBlankDocument('Frame', 'mm');
-    doc.layers[0].color = '#36bc87';
-    expect(darkModelDisplayLayers(doc.layers)).toBe(doc.layers);
+  it('keeps colours that are already visible unchanged', () => {
+    expect(screenInkColor('#36bc87', 'dark')).toBe('#36bc87');
+    expect(screenInkColor('#ff4444', 'dark')).toBe('#ff4444');
+    expect(screenInkColor('#111122', 'light')).toBe('#111122');
   });
 });
 

@@ -1,5 +1,6 @@
 import {
   CadDocument,
+  dashCommandName,
   layersStructurallyEqual,
   preserveViewLayerFlags,
   resolveCommandName,
@@ -7,6 +8,7 @@ import {
   suggestCommands,
   withScriptCommaReading,
   spaceSplitFraction,
+  parseAngleExpr,
 } from '@core/index';
 import { hasCollapsedConstrainedEntity } from '@parametric/index';
 import { isPdfClipInput } from '@core/pdfClipText';
@@ -21,6 +23,9 @@ import {
   startCommand,
   syncCommandStateWithDoc,
 } from '../../engine/commandRunner';
+import { isAngleInputStep, readTypedAngle } from '../../engine/angleInput';
+import { ARRAY_CLI_CMD, scriptArrayPreset, startArrayPrompts } from '../../engine/arrayCommandLine';
+import { isDashWord, scriptDashNoOptionsText, scriptDialogStopText } from '@core/scriptDialogStop';
 import {
   finalizeScriptDocMutation,
   HostActionSnapshot,
@@ -28,7 +33,6 @@ import {
   LispEnv,
   runAutoLisp,
   SCRIPT_TIME_LIMIT_MS,
-  scriptTimeLimitMessage,
   UndoControlMode,
   OBJECTS_FIRST_COMMANDS,
 } from './lisp';
@@ -57,8 +61,6 @@ export interface CadScriptResult {
   lispEnv?: Map<string, unknown>;
   error?: string;
 }
-
-const MAX_SCRIPT_STEPS = 250000;
 
 interface ScriptToken {
   value: string;
@@ -305,6 +307,12 @@ function isPlainNumberToken(tok: ScriptToken | undefined): boolean {
   return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(tok.value.trim());
 }
 
+/** A plain number or a calculation in degrees (45-1/2), for TEXT's rotation argument. */
+function isAngleToken(tok: ScriptToken | undefined): boolean {
+  if (!tok || tok.quoted || tok.isLisp) return false;
+  return isPlainNumberToken(tok) || (/^[+-]?[\d.(]/.test(tok.value.trim()) && parseAngleExpr(tok.value) !== null);
+}
+
 function unwrapScriptLispValue(v: unknown): unknown {
   if (v && typeof v === 'object' && '__real' in v && typeof (v as unknown as { value?: unknown }).value === 'number') {
     return (v as unknown as { value: number }).value;
@@ -338,15 +346,112 @@ function unknownCommandMessage(token: string, lispNames: Iterable<string>): stri
   return `Unknown command "${token}".${sugg.length ? ` Did you mean ${sugg.join(' or ')}?` : ''}`;
 }
 
-/**
- * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine.
- * A comma is always x,y here, whatever the "Comma on the command line" choice (#252).
- */
-export function runCadScript(...args: Parameters<typeof runCadScriptInner>): CadScriptResult {
-  return withScriptCommaReading(() => runCadScriptInner(...args));
+/** Where a running script is: the script line of the next input, out of all lines (as numbered in the editor). */
+export interface ScriptProgress {
+  line: number;
+  total: number;
 }
 
-function runCadScriptInner(
+/** The error of a run stopped with Esc or Stop; the runner puts "Line N: " in front (the first line that did not run). */
+export const SCRIPT_STOPPED_MESSAGE = 'Stopped by the user before this line.';
+
+/**
+ * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine, in one go.
+ * A comma is always x,y here, whatever the "Comma on the command line" choice (#252).
+ * A .scr has no loops, so it always runs to its end; only LISP inside it is stopped after `timeLimitMs`
+ * per expression (script-lang-koersel-01).
+ */
+export function runCadScript(...args: Parameters<typeof runCadScriptSteps>): CadScriptResult {
+  return withScriptCommaReading(() => {
+    const steps = runCadScriptSteps(...args);
+    let step = steps.next();
+    while (!step.done) step = steps.next(false);
+    return step.value;
+  });
+}
+
+export interface CadScriptRunOptions {
+  hostHistory?: HostHistoryState;
+  lispEnv?: LispEnv;
+  /** Objects selected before the script ran (PICKFIRST). */
+  selection?: Iterable<string>;
+  /** Command shortcuts in effect (ALIASEDIT / drawing aliases). */
+  aliases?: Record<string, string>;
+  /** Limit for each LISP expression in the script (default SCRIPT_TIME_LIMIT_MS). */
+  lispTimeLimitMs?: number;
+}
+
+/** A script run that can be carried out in slices, so the app keeps drawing the screen and can take a Stop. */
+export interface CadScriptJob {
+  /** Run for about `budgetMs` (checked between two inputs). Returns the result once the script has ended. */
+  runFor(budgetMs: number): CadScriptResult | null;
+  /** The line the run has reached. */
+  readonly progress: ScriptProgress;
+  /** Stop at the next point between two commands; what ran is kept, as after an error. */
+  requestStop(): void;
+}
+
+const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** Start a .scr run that the caller drives slice by slice (same steps and result as `runCadScript`). */
+export function startCadScript(scriptText: string, doc: CadDocument, opts: CadScriptRunOptions = {}): CadScriptJob {
+  const steps = runCadScriptSteps(scriptText, doc, opts.hostHistory, opts.lispEnv, opts.selection, opts.aliases, opts.lispTimeLimitMs);
+  let result: CadScriptResult | null = null;
+  let stop = false;
+  let progress: ScriptProgress = { line: 0, total: 0 };
+  return {
+    get progress() {
+      return progress;
+    },
+    requestStop() {
+      stop = true;
+    },
+    runFor(budgetMs: number) {
+      if (result) return result;
+      return withScriptCommaReading(() => {
+        const end = clockNow() + budgetMs;
+        for (;;) {
+          const step = steps.next(stop);
+          if (step.done) {
+            result = step.value;
+            progress = { line: progress.total, total: progress.total };
+            return result;
+          }
+          progress = step.value;
+          if (clockNow() >= end) return null;
+        }
+      });
+    },
+  };
+}
+
+/** Run a .scr in slices of about `sliceMs`, pausing between them (default: one macrotask). */
+export async function runCadScriptInSlices(
+  scriptText: string,
+  doc: CadDocument,
+  opts: CadScriptRunOptions & {
+    sliceMs?: number;
+    onProgress?: (p: ScriptProgress) => void;
+    shouldStop?: () => boolean;
+    pause?: () => Promise<void>;
+  } = {},
+): Promise<CadScriptResult> {
+  const job = startCadScript(scriptText, doc, opts);
+  const pause = opts.pause ?? (() => new Promise<void>((r) => setTimeout(r, 0)));
+  for (;;) {
+    if (opts.shouldStop?.()) job.requestStop();
+    const res = job.runFor(opts.sliceMs ?? 40);
+    if (res) return res;
+    opts.onProgress?.(job.progress);
+    await pause();
+  }
+}
+
+/**
+ * The script engine as steps: it yields where it is before each input and receives `true` when the user asked to
+ * stop. A stop takes effect only between two commands, so no command is left half-done.
+ */
+function* runCadScriptSteps(
   scriptText: string,
   doc: CadDocument,
   hostHistory?: HostHistoryState,
@@ -355,11 +460,9 @@ function runCadScriptInner(
   initialSelection?: Iterable<string>,
   /** Command shortcuts in effect (ALIASEDIT / drawing aliases), applied to command words like on the command line. */
   aliases?: Record<string, string>,
-  /** Stop the whole run (inline LISP included) after this many ms; default SCRIPT_TIME_LIMIT_MS. */
+  /** Stop each LISP expression in the script after this many ms; default SCRIPT_TIME_LIMIT_MS. */
   timeLimitMs: number = SCRIPT_TIME_LIMIT_MS,
-): CadScriptResult {
-  const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const deadline = clockNow() + timeLimitMs;
+): Generator<ScriptProgress, CadScriptResult, boolean | undefined> {
   const { tokens, lines, error: lexError } = tokenizeScript(scriptText);
   if (lexError) {
     return { doc, logs: [], commandsExecuted: 0, error: lexError };
@@ -604,16 +707,25 @@ function runCadScriptInner(
   };
 
   let errTokIdx = -1;
+  const totalLines = lines.length;
+  /** What follows token `at` on the same script line, as written (for a dash word that takes no options). */
+  const restOfLine = (at: number): string => {
+    const parts: string[] = [];
+    for (let j = at + 1; j < tokens.length && tokens[j].lineIdx === tokens[at].lineIdx; j++) {
+      if (tokens[j].value.trim() !== '') parts.push(tokens[j].value);
+    }
+    return parts.join(' ');
+  };
+  /** The command and input that opened a dialog in the middle of a command: "HATCH S", or "BLOCK" after Enter. */
+  const midCommandWord = (state: ActiveCommandState, input: string): string =>
+    `${state.name.replace(/_PICK$/, '')} ${input.trim()}`.trim();
   for (let i = 0; i < tokens.length; i++) {
     errTokIdx = i;
-    if (i >= MAX_SCRIPT_STEPS) {
-      error = `Script step limit (${MAX_SCRIPT_STEPS}) exceeded.`;
-      break;
-    }
-    // Only between commands, so no command is left half-done.
-    if (i > 0 && activeState === null && clockNow() > deadline) {
-      // .scr has no loops, so this is a very long script: what ran so far is kept as one undo step.
-      error = scriptTimeLimitMessage(timeLimitMs, 'scr');
+    // A .scr cannot loop, so there is no step or time limit: it runs to its end (script-lang-koersel-01).
+    const stopAsked = yield { line: tokens[i].lineIdx + 1, total: totalLines };
+    // Only between commands, so no command is left half-done; what ran so far is kept, as after an error.
+    if (stopAsked && activeState === null && suspendedStack.length === 0) {
+      error = SCRIPT_STOPPED_MESSAGE;
       break;
     }
 
@@ -626,7 +738,7 @@ function runCadScriptInner(
         hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
           ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
           : undefined;
-      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection, deadline, timeLimitMs });
+      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection, timeLimitMs });
       if (lispRes.error) {
         error = `CAD LISP Error: ${lispRes.error}`;
         break;
@@ -687,6 +799,10 @@ function runCadScriptInner(
         if (feed !== null) {
           const cur: ActiveCommandState = activeState;
           const cmdRes = handleCommandInput(cur, feed, currentDoc, null, 5, prevSelection);
+          if (cmdRes.openDialog) {
+            error = scriptDialogStopText(midCommandWord(cur, feed), cmdRes.openDialog);
+            break;
+          }
           const inv = cmdRes.logs?.some((l) => l.startsWith('Invalid input'));
           applyResult(cmdRes, cur.name);
           if (inv) {
@@ -730,7 +846,7 @@ function runCadScriptInner(
           hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
             ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
             : undefined;
-        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection, deadline, timeLimitMs });
+        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection, timeLimitMs });
         if (lispRes.error) {
           error = `CAD LISP Error: ${lispRes.error}`;
           break;
@@ -768,12 +884,15 @@ function runCadScriptInner(
         commandsExecuted++;
         continue;
       }
-      const isDashLayer = /^'?[_.]*-(LAYER|LA)$/i.test(rawUp);
-      const cmdName = isDashLayer ? '-LAYER' : resolveCommandName(token);
+      let cmdName = dashCommandName(rawUp) ?? resolveCommandName(token);
       if (!cmdName) {
         error = unknownCommandMessage(token, registeredCommands);
         break;
       }
+      // A script cannot fill in the Array panel: ARRAY, ARRAYRECT, ARRAYPOLAR and ARRAYPATH answer the -ARRAY
+      // prompts on the next lines instead (array-fra-script-01).
+      const arrayPreset = cmdName === 'ARRAY' ? scriptArrayPreset(token) : undefined;
+      if (cmdName === 'ARRAY') cmdName = ARRAY_CLI_CMD;
       if (currentDoc.activeSpace !== 'model' && !PAPER_SPACE_SAFE_SCRIPT_COMMANDS.has(cmdName)) {
         const layoutName = currentDoc.layouts.find((l) => l.id === currentDoc.activeSpace)?.name ?? 'Paper Space';
         error = `Paper Space is active ("${layoutName}"): "${cmdName}" targets Model Space geometry. Switch to Model Space (MSPACE) first.`;
@@ -947,12 +1066,21 @@ function runCadScriptInner(
         if (i + 1 < tokens.length && !tokens[i + 1].quoted && TOGGLE_ARG_RE.test(tokens[i + 1].value.trim())) {
           arg = tokens[++i].value.trim();
         }
+        // "-OSNAP END": the mode list after the dash word would run as commands.
+        const toggleRest = arg === undefined && isDashWord(token) ? restOfLine(i) : '';
+        if (toggleRest) {
+          error = scriptDashNoOptionsText(token, toggleRest);
+          break;
+        }
         const res = applyDraftingToggle(cmdName, arg, currentDoc);
         applyResult(res);
         commandsExecuted++;
         continue;
       }
-      let res = startCommand(cmdName, currentDoc, selection);
+      const startName = cmdName;
+      const begin = (sel: ReadonlySet<string>) =>
+        startName === ARRAY_CLI_CMD ? startArrayPrompts(currentDoc, sel, arrayPreset) : startCommand(startName, currentDoc, sel);
+      let res = begin(selection);
       // Objects selected before the run act as PICKFIRST and skip "Select objects:". When the script names its
       // own selection right after the command (`MOVE P`, `ERASE L`, `COPY ALL`), ask for it instead.
       const nextSel = i + 1 < tokens.length ? tokens[i + 1] : undefined;
@@ -965,7 +1093,17 @@ function runCadScriptInner(
         !nextSel.isLisp &&
         /^(P|PREVIOUS|L|LAST|ALL)$/i.test(nextSel.value.trim())
       ) {
-        res = startCommand(cmdName, currentDoc, new Set<string>());
+        res = begin(new Set<string>());
+      }
+      // A dialog cannot be answered from a script: stop here, so its answers on the next lines never run as commands.
+      if (res.openDialog) {
+        error = scriptDialogStopText(token, res.openDialog);
+        break;
+      }
+      const dashRest = res.nextState === null && isDashWord(token) ? restOfLine(i) : '';
+      if (dashRest) {
+        error = scriptDashNoOptionsText(token, dashRest);
+        break;
       }
       const unknown = res.logs?.some((l) => l.startsWith('Unknown command'));
       applyResult(res, cmdName);
@@ -1013,12 +1151,14 @@ function runCadScriptInner(
       curState.step === 1 &&
       isPlainNumberToken(tok) &&
       Number(tok.value) > 0 &&
-      isPlainNumberToken(tokens[i + 1]) &&
+      isAngleToken(tokens[i + 1]) &&
       i + 2 < tokens.length &&
       tokens[i + 2].value.trim() !== ''
     ) {
       const h = parseFloat(tok.value);
-      const rotDeg = parseFloat(tokens[i + 1].value);
+      // The rotation is degrees as on the command line: 45-1/2 is 44.5 (vinkel-broek-og-valg-01).
+      const rot = readTypedAngle(tokens[i + 1].value, currentDoc.settings?.units ?? null);
+      const rotDeg = rot.value ?? 0;
       let txtVal = tokens[i + 2].value;
       const textLine = tokens[i + 2].lineIdx;
       const wasQuoted = tokens[i + 2].quoted;
@@ -1034,7 +1174,7 @@ function runCadScriptInner(
       }
       const tweakedState: ActiveCommandState = { ...curState, numbers: [h, rotDeg] };
       const res = handleCommandInput(tweakedState, txtVal, currentDoc, null, 5, prevSelection);
-      applyResult(res, 'TEXT');
+      applyResult(rot.logs.length ? { ...res, logs: [...rot.logs, ...(res.logs ?? [])] } : res, 'TEXT');
       continue;
     }
 
@@ -1063,7 +1203,7 @@ function runCadScriptInner(
     // used and show how to write it (broek-indtastning-01).
     const nextTok = i + 1 < tokens.length ? tokens[i + 1] : undefined;
     const split = !isLiteralTextStep && !tok.quoted && nextTok && !nextTok.quoted && !nextTok.isLisp && nextTok.lineIdx === tok.lineIdx
-      ? spaceSplitFraction(resolvedToken, nextTok.value, currentDoc.settings?.units ?? null) : null;
+      ? spaceSplitFraction(resolvedToken, nextTok.value, isAngleInputStep(curState) ? null : currentDoc.settings?.units ?? null) : null;
     if (split) {
       errTokIdx = i + 1;
       error = `Invalid input "${split.rest}" after "${split.whole}": a space ends the input like Enter. Type ${split.suggestion} without a space.`;
@@ -1071,6 +1211,10 @@ function runCadScriptInner(
     }
 
     const res = handleCommandInput(curState, resolvedToken, currentDoc, null, 5, prevSelection);
+    if (res.openDialog) {
+      error = scriptDialogStopText(midCommandWord(curState, resolvedToken), res.openDialog);
+      break;
+    }
     const invalid = res.logs?.some((l) => l.startsWith('Invalid input'));
     applyResult(res, curState.name);
 
@@ -1089,7 +1233,8 @@ function runCadScriptInner(
   if (!error && activeState !== null) {
     const finalState: ActiveCommandState = activeState;
     const res = handleCommandInput(finalState, '', currentDoc, null, 5, prevSelection);
-    applyResult(res, finalState.name);
+    if (res.openDialog) error = scriptDialogStopText(midCommandWord(finalState, ''), res.openDialog);
+    else applyResult(res, finalState.name);
   }
 
   const requestedHostActions: HostActionSnapshot[] = requestedHostActionsRaw.map((h) => ({

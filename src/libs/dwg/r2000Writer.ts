@@ -1,4 +1,5 @@
 import { DESK2D_TEXT_CAP_APPID, lineSpacingToDxfFactor, TABLE_TITLE_ROW, TABLE_TITLE_SCALE, tableTextBaseline } from '@core/textMetrics';
+import { resolveTableNameCase } from '@core/tableNames';
 import { isMutantActive } from '@core/testHooks';
 import { filledTitleFields, isDesk2dTitleBlock, sheetFieldsForFile, titleFieldIssues, withFileTitleBlocks, type TitleFieldIssue } from '@core/titleBlockFile';
 import { originalFont } from '@core/cadExchange';
@@ -56,7 +57,6 @@ import {
   effectiveLinearRotation,
   effectiveDimLineIncrement,
   explodeEntity,
-  getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   aciToHex,
   hexToClosestAci,
@@ -65,6 +65,10 @@ import {
   Layer,
   LayoutConfig,
   LINETYPE_DASHES,
+  exchangeLinetypeName,
+  exchangeLinetypePattern,
+  extraLinetypeNames,
+  exchangeLtscale,
   PAPER_SIZES_MM,
   insertAttributeSlots,
   resolveBlockAttributeTexts,
@@ -80,7 +84,11 @@ import { evaluateFieldText } from '@scripting/index';
 import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { dimensionDstyleEntries } from '@dxf/writer';
 import { WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetRoles, wireNetXdataStrings } from '@core/wireNetExchange';
+import { XREF_LAYER_SEPARATOR, XREF_UNSAFE_NAME, xrefCopyKey, xrefFileForFile, xrefFileMeta, xrefHelperLayer, xrefXdataChunks } from '@core/xrefExchange';
 import { planArrayExchange } from '@core/arrayExchange';
+import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
+import { withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
+import { withoutImages } from '@core/imageExchange';
 
 export interface WriteDwgR2000Options {
   /**
@@ -100,23 +108,8 @@ export const DESK2D_DWG_APPID = 'DESK2D';
  */
 export const DESK2D_COLOR_APPID = 'DESK2D_COLOR';
 
-/**
- * Between the XREF name and the source layer name in the layers of an XREF written as a block, e.g. `slup-S1$0$SLUP`,
- * as other programs name the layers of a bound XREF. `slup-S1|SLUP` is only allowed for a real attached XREF:
- * the AUDIT of other programs reports such a name on an ordinary layer as an error.
- */
-export const XREF_LAYER_SEPARATOR = '$0$';
-
-/**
- * The source of an XREF as it is written to a file: a relative path as Desk2D stores it, otherwise only the file
- * name. Never a full path (drive, root or home folder), so no personal folder names end up in the file.
- */
-export function xrefFileForDwg(e: Pick<XrefEntity, 'fileName' | 'relativePath'>): string {
-  const raw = String(e.relativePath || e.fileName || '').trim().replace(/\\/g, '/');
-  const absolute = /^([a-z]:|\/|~)/i.test(raw) || raw.includes('//');
-  const rel = raw.replace(/^(\.\/)+/, '');
-  return absolute || !rel ? raw.split('/').pop() ?? '' : rel;
-}
+/** See `@core/xrefExchange`: the DXF writer names and stores XREFs the same way (dxf-xref-tab-01). */
+export { XREF_LAYER_SEPARATOR, xrefFileForFile as xrefFileForDwg } from '@core/xrefExchange';
 
 // ============================================================================
 // CRC-16 (reflected polynomial 0xA001) as used by every DWG R13–R15 section
@@ -451,6 +444,8 @@ const CLASS_PLACEHOLDER = 501;
 const CLASS_LAYOUT = 502;
 /** Only listed when the drawing has a dimension link (DIMASSOC). */
 const CLASS_DIMASSOC = 503;
+/** Only listed when the drawing sets DIMLAYER (maal-paa-valgt-lag-01). */
+const CLASS_DICTIONARYVAR = 504;
 
 const R2000_CLASSES: ReadonlyArray<{ num: number; cpp: string; dxf: string }> = [
   { num: CLASS_DICTIONARYWDFLT, cpp: 'AcDbDictionaryWithDefault', dxf: 'ACDBDICTIONARYWDFLT' },
@@ -903,7 +898,8 @@ export function describeBlockMetaDropped(names: readonly string[]): string {
  */
 export function writeDwgR2000WithReport(doc: CadDocument, opts: WriteDwgR2000Options = {}): DwgR2000WriteReport {
   // Sheets showing Desk2D's title block get it as a block with attributes, so other programs show the fields.
-  const fileDoc = withFileTitleBlocks(doc);
+  // A name twice in another letter case would be dropped (one layer, one block): write the second under a free name.
+  const fileDoc = withFileTitleBlocks(resolveTableNameCase(doc).doc);
   const builder = new R2000Builder(fileDoc, opts);
   const bytes = builder.build();
   return {
@@ -1053,6 +1049,7 @@ class R2000Builder {
   private readonly dimAssocLinks = new Map<number, { reactors: number[]; xdic: number }>();
   private pendingDimAssoc: { reactors: number[]; xdic: number } | undefined;
   private dimAssocUsed = false;
+  private dictVarUsed = false;
   dimensionLinksLost = 0;
   /** Associative arrays kept as Desk2D XDATA on their objects, and those written as separate objects (dwg-moenster-advarsel-01). */
   arraysKept = 0;
@@ -1063,7 +1060,8 @@ class R2000Builder {
     this.opts = opts;
     let bb: BBox | null = null;
     try {
-      const raw = documentBBox(doc);
+      // The extents fit what the file holds: PDF underlays are left out (underlag-i-dxf-01).
+      const raw = documentBBox(withoutImages(withoutPdfUnderlays(doc)));
       bb = isBBoxValid(raw) ? raw : null;
     } catch {
       bb = null;
@@ -1123,10 +1121,11 @@ class R2000Builder {
     this.ltypeByKey.set('CONTINUOUS', this.H_LT_CONTINUOUS);
     this.ltypeByKey.set('BYBLOCK', this.H_LT_BYBLOCK);
     this.ltypeByKey.set('BYLAYER', this.H_LT_BYLAYER);
-    for (const [name, dashes] of Object.entries(LINETYPE_DASHES)) {
+    // linjetype-skala-03: built-in linetypes with the drawing's own lengths, then the file's other dashed linetypes.
+    for (const name of [...Object.keys(LINETYPE_DASHES), ...extraLinetypeNames(doc.settings)]) {
       if (name === 'CONTINUOUS') continue;
       const h = this.alloc();
-      this.ltypes.push({ handle: h, name, desc: name, dashes: dashes.slice(0, 12) });
+      this.ltypes.push({ handle: h, name, desc: name, dashes: exchangeLinetypePattern(doc.settings, name) });
       this.ltypeByKey.set(name.toUpperCase(), h);
     }
 
@@ -1496,7 +1495,7 @@ class R2000Builder {
     this.simplified[type] = (this.simplified[type] ?? 0) + 1;
   }
 
-  private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number }): Sty {
+  private styOf(e: Pick<CadEntity, 'layer' | 'color' | 'linetype' | 'lineweight' | 'ltscale'> & { colorAci?: number; linetypeName?: string }): Sty {
     const layer = this.layerByKey.get((e.layer || '0').toLowerCase()) ?? this.layer0;
     let color = 256;
     let rgb: string | undefined;
@@ -1511,7 +1510,7 @@ class R2000Builder {
     if (lt === 'BYBLOCK') ltFlag = 1;
     else if (lt !== 'BYLAYER') {
       ltFlag = 3;
-      ltype = this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
+      ltype = this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, lt, e.linetypeName)) ?? this.ltypeByKey.get(lt) ?? this.H_LT_CONTINUOUS;
     }
     return {
       layer,
@@ -1831,16 +1830,10 @@ class R2000Builder {
           if (loop.length >= 3) this.pushPolyline(out, sty, loop, true);
         }
         return;
-      case 'image': {
-        this.noteSimplified(e.type, depth);
-        const c = Math.cos(e.rotation || 0);
-        const s = Math.sin(e.rotation || 0);
-        const rot = (x: number, y: number): Point2D => ({ x: e.position.x + x * c - y * s, y: e.position.y + x * s + y * c });
-        let loops: Point2D[][] = [[rot(0, 0), rot(e.width, 0), rot(e.width, e.height), rot(0, e.height)]];
-        if (e.clipPolygon && e.clipPolygon.length >= 3) loops = [e.clipPolygon.map((p) => ({ x: p.x, y: p.y }))];
-        for (const loop of loops) this.pushPolyline(out, sty, loop, true);
+      case 'image':
+        // billede-i-dxf-01: never a frame among the user's own lines. Desk2D's R2000 DWG has no IMAGE object, so the
+        // picture is left out; serializeDrawingDwg names it in the question (DXF keeps it as an IMAGE).
         return;
-      }
       case 'table': {
         this.noteSimplified(e.type, depth);
         const totalW = e.colWidths.reduce((a, b) => a + b, 0);
@@ -1908,8 +1901,8 @@ class R2000Builder {
         this.lowerXref(out, e, depth, sty);
         return;
       case 'pdfunderlay':
-        this.noteSimplified(e.type, depth);
-        recurse(getPdfUnderlayWorldEntities(e, true, doc).map((c) => c.entity));
+        // underlag-i-dxf-01: never loose lines among the user's own. R2000 has no PDFUNDERLAY and Desk2D keeps no PDF
+        // file to point at, so the DWG leaves the underlay out; serializeDrawingDwg names it in the question.
         return;
       default:
         if (e.type === 'dimension' && e.dimType === 'arcLength' && e.p3) {
@@ -2079,23 +2072,8 @@ class R2000Builder {
       block = anon.header;
       placed = { p: { x: 0, y: 0 }, sx: 1, sy: 1, rot: 0 };
     }
-    const meta: Record<string, unknown> = {
-      name: e.name,
-      block: def.out.name,
-      file: xrefFileForDwg(e),
-      ...(e.pathMode ? { pathMode: e.pathMode } : {}),
-      opacity: e.opacity,
-      ...(e.loaded ? {} : { loaded: false }),
-      ...(e.autoReload !== undefined ? { autoReload: e.autoReload } : {}),
-      ...(e.visRetain !== undefined ? { visRetain: e.visRetain } : {}),
-      ...(e.lastModifiedMs !== undefined ? { lastModifiedMs: e.lastModifiedMs } : {}),
-      ...(e.layerOverrides && Object.keys(e.layerOverrides).length ? { layerOverrides: e.layerOverrides } : {}),
-      ...(clip ? { clip, position: e.position, scaleX: e.scaleX, scaleY: e.scaleY, rotation: e.rotation } : {}),
-      ...(Object.keys(def.renamed).length ? { layers: def.renamed } : {}),
-    };
     // Very large layer settings or clip outlines that do not fit in one object's XDATA: the copy stays a block.
-    const chunks = jsonEedChunks({ v: 1, xref: meta }) ??
-      jsonEedChunks({ v: 1, xref: { ...meta, layerOverrides: undefined } });
+    const chunks = xrefXdataChunks(xrefFileMeta(e, def.out.name, def.renamed));
     out.push({
       k: 'insert',
       sty: e.loaded ? sty : { ...sty, invisible: true },
@@ -2111,12 +2089,12 @@ class R2000Builder {
   private xrefBlockFor(e: XrefEntity): { out: BlockOut; children: CadEntity[]; renamed: Record<string, string> } {
     const overrides = e.layerOverrides ?? {};
     // Copies (COPY, ARRAY) have new object ids but the same content: they share the block.
-    const key = JSON.stringify([e.name, e.entities, overrides], (k, v) => (k === 'id' ? undefined : v));
+    const key = xrefCopyKey(e);
     const cached = this.xrefByKey.get(key);
     if (cached) return cached;
     const name = uniqueName(sanitizeSymbolName(e.name, 'XREF'), this.usedBlockNames);
     const out = this.newBlockOut(name, 0, { x: 0, y: 0 });
-    out.description = encodeText(xrefFileForDwg(e));
+    out.description = encodeText(xrefFileForFile(e));
     const usedLayers = new Set(this.layers.map((l) => l.name.toUpperCase()));
     const layerFor = new Map<string, string>();
     const renamed: Record<string, string> = {};
@@ -2129,23 +2107,8 @@ class R2000Builder {
       const wanted = `${name}${XREF_LAYER_SEPARATOR}${sanitizeSymbolName(src, 'LAYER')}`;
       const layerName = uniqueName(wanted, usedLayers);
       // The drawing already has a layer of that name (an XREF bound earlier): the source name is kept in the data.
-      if (layerName !== wanted || /[<>/":;?*|=,`\\]/.test(src)) renamed[layerName] = src;
-      // The layer the objects are drawn with in Desk2D (the drawing's own layer of that name, else the default),
-      // with this copy's layer settings.
-      const host = this.doc.layers.find((l) => l.name === src);
-      const base: Layer = host ?? {
-        name: src, color: '#ffffff', linetype: 'CONTINUOUS', lineweight: 0.25, lineweightDefault: true,
-        visible: true, frozen: false, locked: false, printable: true,
-      };
-      const ov = Object.prototype.hasOwnProperty.call(overrides, src) ? overrides[src] : undefined;
-      const layer: Layer = {
-        ...base,
-        name: layerName,
-        ...(ov?.color ? { color: ov.color, colorAci: undefined, sourceTrueColor: undefined } : {}),
-        ...(ov?.linetype ? { linetype: ov.linetype } : {}),
-        ...(ov?.lineweight !== undefined ? { lineweight: ov.lineweight, lineweightDefault: undefined } : {}),
-        ...(ov?.visible !== undefined ? { visible: ov.visible } : {}),
-      };
+      if (layerName !== wanted || XREF_UNSAFE_NAME.test(src)) renamed[layerName] = src;
+      const layer: Layer = xrefHelperLayer(this.doc.layers, src, layerName, overrides, e.layers);
       const h = this.alloc();
       this.layers.push({ handle: h, name: layerName, layer });
       this.layerByKey.set(layerName.toLowerCase(), h);
@@ -2384,7 +2347,7 @@ class R2000Builder {
       w.RC(0x41); // 'A' alignment
       w.RC(dashes.length);
       for (let i = 0; i < dashes.length; i++) {
-        w.BD(i % 2 === 0 ? Math.abs(dashes[i]) : -Math.abs(dashes[i]));
+        w.BD(dashes[i]); // signed: + dash, − gap, 0 dot
         w.BS(0); // complex shapecode
         w.RD(0); // x offset
         w.RD(0); // y offset
@@ -2415,7 +2378,8 @@ class R2000Builder {
       w.CMC(layerColorAci(layer));
       this.tableHandles(w, sizePos, this.H_LAYER_CONTROL);
       w.H(5, this.H_PLACEHOLDER); // plot style
-      w.H(5, this.ltypeByKey.get(String(layer.linetype || 'CONTINUOUS').toUpperCase()) ?? this.H_LT_CONTINUOUS);
+      const layerLt = String(layer.linetype || 'CONTINUOUS').toUpperCase();
+      w.H(5, this.ltypeByKey.get(exchangeLinetypeName(this.doc.settings, layerLt, layer.linetypeName)) ?? this.ltypeByKey.get(layerLt) ?? this.H_LT_CONTINUOUS);
       this.finish(handle, w);
     }
 
@@ -2724,6 +2688,9 @@ class R2000Builder {
   }
 
   private writeDictionariesAndLayouts(): void {
+    // maal-paa-valgt-lag-01: the layer chosen for new dimensions, as DIMLAYER in AcDbVariableDictionary.
+    const dimLayer = dimLayerToWrite(this.doc);
+    const varDict = dimLayer ? this.alloc() : 0;
     // Named object dictionary (entries sorted like AutoCAD)
     this.writeDictionary(this.H_NOD, 0, [
       ['ACAD_GROUP', this.H_GROUP_DICT],
@@ -2731,7 +2698,21 @@ class R2000Builder {
       ['ACAD_MLINESTYLE', this.H_MLSTYLE_DICT],
       ['ACAD_PLOTSETTINGS', this.H_PLOTSETTINGS_DICT],
       ['ACAD_PLOTSTYLENAME', this.H_PLOTSTYLE_DICT],
+      ...(varDict ? [[VARIABLE_DICTIONARY, varDict] as [string, number]] : []),
     ]);
+    if (dimLayer && varDict) {
+      const variable = this.alloc();
+      this.writeDictionary(varDict, this.H_NOD, [[DIM_LAYER_VARIABLE, variable]]);
+      const layerKey = dimLayer.toLowerCase();
+      const written = dimLayer === '.' ? '.' : this.layers.find((l) => l.handle === this.layerByKey.get(layerKey))?.name
+        ?? sanitizeSymbolName(dimLayer, 'LAYER');
+      const { w, sizePos } = this.beginObject(CLASS_DICTIONARYVAR, variable, [varDict]);
+      w.RC(0); // schema
+      w.TV(written);
+      this.objectHandles(w, sizePos, varDict, [varDict]);
+      this.finish(variable, w);
+      this.dictVarUsed = true;
+    }
     this.writeDictionary(this.H_PLOTSETTINGS_DICT, this.H_NOD, []);
     this.writeDictionary(
       this.H_LAYOUT_DICT,
@@ -3227,7 +3208,7 @@ class R2000Builder {
     w.B(1); // REGENMODE
     w.B(1); // FILLMODE
     w.B(0); // QTEXTMODE
-    w.B(1); // PSLTSCALE
+    w.B(s?.linetypeUnits === 'drawing' && s?.psltscale === false ? 0 : 1); // PSLTSCALE
     w.B(0); // LIMCHECK
     w.B(1); // USRTIMER
     w.B(0); // SKPOLY
@@ -3263,7 +3244,7 @@ class R2000Builder {
     w.BS(4); // ISOLINES
     w.BS(0); // CMLJUST
     w.BS(50); // TEXTQLTY
-    w.BD(s?.ltscale > 0 ? s.ltscale : 1); // LTSCALE
+    w.BD(s ? exchangeLtscale(doc) : 1); // LTSCALE: the pattern Desk2D shows (linetypeScale.ts)
     w.BD(s?.textHeight > 0 ? s.textHeight : 2.5); // TEXTSIZE
     w.BD(1); // TRACEWID
     w.BD(1); // SKETCHINC
@@ -3379,7 +3360,12 @@ class R2000Builder {
 
   private classesData(): Uint8Array {
     const w = new BitWriter(512);
-    const classes = this.dimAssocUsed ? [...R2000_CLASSES, { num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : R2000_CLASSES;
+    const classes = [
+      ...R2000_CLASSES,
+      // Class numbers stay consecutive: DICTIONARYVAR (504) also lists the DIMASSOC class (503), used or not.
+      ...(this.dimAssocUsed || this.dictVarUsed ? [{ num: CLASS_DIMASSOC, cpp: 'AcDbDimAssoc', dxf: 'DIMASSOC' }] : []),
+      ...(this.dictVarUsed ? [{ num: CLASS_DICTIONARYVAR, cpp: 'AcDbDictionaryVar', dxf: 'DICTIONARYVAR' }] : []),
+    ];
     for (const c of classes) {
       w.BS(c.num);
       w.BS(0); // proxy flags

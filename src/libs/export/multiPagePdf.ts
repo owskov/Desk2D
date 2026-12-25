@@ -21,6 +21,7 @@ import {
 } from '@geom/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
+  applyAutoDarkenDocForPlot,
   arctextGlyphs,
   CadDocument,
   CadEntity,
@@ -36,6 +37,8 @@ import {
   computeDimensionTicks,
   computeMLineOutlineSegments,
   createDefaultLayouts,
+  constructionLinesOf,
+  constructionLineStarts,
   entityBBox,
   GdtSymbol,
   getPdfUnderlayFrameCorners,
@@ -53,7 +56,10 @@ import {
   LayoutConfig,
   lowerLayerSet,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
+  entityLinetypeFactor,
+  linetypeUnitLength,
+  linetypesFollowPrintScale,
   mtextLineBaselines,
   NamedPlotStyleEntry,
   PAPER_SIZES_MM,
@@ -65,10 +71,12 @@ import {
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
+  sheetDarkensLightColors,
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
@@ -1790,6 +1798,8 @@ interface RenderTarget {
   /** World units -> page points */
   tx: (p: Point2D) => Point2D;
   ptPerUnit: number;
+  /** One linetype pattern unit (LTSCALE applied) in this target's world units (`linetypeUnitLength`). */
+  linetypeUnit: number;
   /** Lower-cased layer names hidden in this viewport */
   frozen: Set<string>;
   /** Length (world units) long enough for XLINE / RAY to cross the clip window */
@@ -1915,10 +1925,15 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
   }
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, ltKey) ? LINETYPE_DASHES[ltKey] : [];
+  // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
+  const dashes = entityLinetypeDashes(entity, doc, ltKey);
+  // linjetype-skala-02: pattern × LTSCALE × object (and block) scale in world units, then onto the page.
+  const dashPt = dashes.length > 0 ? t.linetypeUnit * entityLinetypeFactor(entity, doc.settings) * ptPerUnit : 0;
+  // A Desk2D pattern keeps its old 0.8 pt floor so short dots print as before; a DXF/DWG pattern keeps its proportions.
+  const dashMinPt = linetypesFollowPrintScale(doc.settings) ? 0.8 : 0.001;
   const dashOp =
-    dashes.length > 0
-      ? `[${dashes.map((d) => n(Math.max(0.8, d * 0.45 * doc.settings.ltscale * entity.ltscale))).join(' ')}] 0 d`
+    dashes.length > 0 && Number.isFinite(dashPt) && dashPt * dashes.reduce((a, d) => a + d, 0) >= 0.3
+      ? `[${dashes.map((d) => n(Math.max(dashMinPt, d * dashPt))).join(' ')}] 0 d`
       : '[] 0 d';
 
   /** (Re)apply this entity's pen — needed after recursing into child entities */
@@ -2362,16 +2377,9 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       if (!entity.loaded) break;
       const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY);
       const clip = entity.clipPolygon;
-      const xrefTarget =
-        entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-          ? {
-              ...t,
-              ctx: {
-                ...ctx,
-                doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) },
-              },
-            }
-          : t;
+      // The Xref's own layers and overrides (xbind-lagfarver-01).
+      const xrefDoc = xrefChildDoc(doc, entity);
+      const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
       for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
       if (clip && clip.length >= 3) ops.push('Q');
@@ -2640,6 +2648,8 @@ function renderModelWindow(
   clipPolygonPt?: Point2D[],
   imageRegistry?: PdfImageRegistry,
   ocgByLayer?: Map<string, string>,
+  /** A sheet viewport sizes DXF/DWG linetypes by PSLTSCALE; a plotted model window as model space. */
+  linetypeKind: 'plot' | 'viewport' = 'plot',
 ): void {
   const { doc } = ctx;
   const frozen = lowerLayerSet(frozenLayers);
@@ -2704,6 +2714,7 @@ function renderModelWindow(
     ctx,
     ops,
     ptPerUnit,
+    linetypeUnit: linetypeUnitLength(doc, { kind: linetypeKind, paperMmPerUnit: ptPerUnit / MM_TO_PT }),
     frozen,
     tx: (p) => ({ x: cx + (p.x - viewCenter.x) * ptPerUnit, y: cy + (p.y - viewCenter.y) * ptPerUnit }),
     reach: (rect.width + rect.height) / ptPerUnit + Math.hypot(bb.maxX - bb.minX, bb.maxY - bb.minY) + Math.hypot(viewCenter.x, viewCenter.y),
@@ -2723,6 +2734,15 @@ function renderModelWindow(
     // XLINE / RAY origins may sit far outside the window
     if (e.type === 'xline' || e.type === 'ray') {
       const away = Math.hypot(e.origin.x - viewCenter.x, e.origin.y - viewCenter.y);
+      renderEntity({ ...target, reach: target.reach + away }, e);
+    } else if (constructionLinesOf(e, doc).length > 0) {
+      // A block or XREF with an XLINE/RAY: its box leaves the construction line out, so never cull it, and let the
+      // line reach the window from a start point far outside it.
+      const starts = constructionLineStarts(e, doc);
+      const away = isBBoxValid(starts)
+        ? Math.max(Math.abs(starts.minX - viewCenter.x), Math.abs(starts.maxX - viewCenter.x)) +
+          Math.max(Math.abs(starts.minY - viewCenter.y), Math.abs(starts.maxY - viewCenter.y))
+        : 0;
       renderEntity({ ...target, reach: target.reach + away }, e);
     } else {
       // Per-window / per-tile BBox culling keeps multi-sheet tiled PDFs compact!
@@ -2830,7 +2850,7 @@ function renderLayoutPage(
               doc: { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, vp.layerOverrides)) },
             }
           : ctx;
-      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer);
+      renderModelWindow(vpCtx, ops, rect, vp.scale, vp.camera, vp.frozenLayers ?? [], clip, imageRegistry, ocgByLayer, 'viewport');
 
       ops.push('0.55 0.58 0.62 RG [] 0 d 0.35 w');
       ops.push(
@@ -2857,6 +2877,7 @@ function renderLayoutPage(
       ctx,
       ops,
       ptPerUnit: MM_TO_PT,
+      linetypeUnit: linetypeUnitLength(doc, { kind: 'paper' }),
       frozen: new Set(),
       tx: (p) => ({ x: p.x * MM_TO_PT, y: p.y * MM_TO_PT }),
       reach: long * 4,
@@ -3313,6 +3334,20 @@ function assemblePdfBinary(
  * published in document order; otherwise pages follow the order of `layoutIds`.
  * Supports toggleable PDF OCG CAD layers (`includeLayers`) and PDF/A archival profile (`pdfA`).
  */
+/**
+ * The drawing each page prints: light colours darkened when its sheet asks for it (`sheetDarkensLightColors`), worked
+ * out once per drawing however many of its sheets are in the file.
+ */
+function pageDocs(): (doc: CadDocument, layout: LayoutConfig) => CadDocument {
+  const darkened = new Map<CadDocument, CadDocument>();
+  return (doc, layout) => {
+    if (!sheetDarkensLightColors(layout)) return doc;
+    let d = darkened.get(doc);
+    if (!d) darkened.set(doc, (d = applyAutoDarkenDocForPlot(doc)));
+    return d;
+  };
+}
+
 export function exportMultiLayoutPdf(
   doc: CadDocument,
   layoutIds?: string[],
@@ -3343,8 +3378,9 @@ function exportMultiLayoutPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
 
   const imageRegistry = createPdfImageRegistry();
+  const pageDoc = pageDocs();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(pageDoc(doc, layout), layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3374,8 +3410,9 @@ function exportMultiDocumentPdfPages(
     ? buildOcgRegistry(sheets.map((s) => s.doc))
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
+  const pageDoc = pageDocs();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(pageDoc(s.doc, s.layout), s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,

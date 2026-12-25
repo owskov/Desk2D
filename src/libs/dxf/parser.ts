@@ -1,7 +1,8 @@
 import { DESK2D_TEXT_CAP_APPID, dxfFactorToLineSpacing, estimateTextWidth, mtextLinePitch, restoreLegacyDesk2dMTextSpacing, TEXT_CHAR_WIDTH } from '@core/textMetrics';
 import { importedFont } from '@core/cadExchange';
-import { applyOwnTitleBlockDefault } from '@core/paperSheet';
+import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { parseBlockPinsXdata, parseWireNetXdata, restoreWireNets, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, type WireNetXdata } from '@core/wireNetExchange';
+import { parseXrefFileMeta, restoreXrefsFromBlocks, XREF_LAYER_SEPARATOR, type XrefFileMeta } from '@core/xrefExchange';
 import { restoreFileTitleBlocks } from '@core/titleBlockFile';
 import {
   angleBetweenPoints,
@@ -43,6 +44,7 @@ import {
   aciToHex,
   ALL_LINETYPES,
   BlockDefinition,
+  InsertEntity,
   CadDocument,
   CadEntity,
   CadUnit,
@@ -73,10 +75,15 @@ import {
 import { isFullEllipseSweep, unsupportedInsunitsReason } from './declaredUnits';
 import { DxfPairReader, type DxfPair } from './pairReader';
 import { paperEntitiesToMm, paperUnitMm } from './paperUnits';
+import { getTableRecord, putTableRecord, resolveTableNameCase } from '@core/tableNames';
+import { julianDateToMs } from '@core/compareOrder';
 import { emptyOpenReplacements, noteHatchPattern, noteLinetype, noteSolidFill, type OpenReplacements } from '@core/openReplacements';
 import { applyFileObjects } from '@core/fileObjects';
+import { cleanLinetypePattern, mapDxfLinetype } from '@core/linetypePatterns';
 import { applyFileDimensionAssociations, type FileDimAssoc, type FileDimAssocRef } from '@core/dimensionAssociation';
+import { fileDimLayer } from '@core/dimLayerFile';
 import { parseArrayXdata, restoreArraysFromFile, type ArrayFileTag } from '@core/arrayExchange';
+import { imageFromFileRecord, PENDING_IMAGE_DEF, resolveImageFiles } from '@core/imageExchange';
 
 /** Infer font family + bold/italic from a DXF/DWG STYLE font filename and optional ACAD TrueType XDATA (`1000` family / `1071` flags). */
 export function inferTextStyleFontMeta(
@@ -745,6 +752,27 @@ function decodeMifEscape(codepageNum: string, hex4: string): string {
   return Number.isFinite(n) ? String.fromCharCode(n) : '';
 }
 
+/**
+ * How many drawing units one paper unit is at a named annotation scale (`$CANNOSCALE`): "1:50" → 50, "2:1" → 0.5,
+ * `1/4" = 1'-0"` → 48. Undefined for a name that is not a scale.
+ */
+export function annotationScaleRatio(name: string): number | undefined {
+  const t = name.trim();
+  const ratio = /^(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)$/.exec(t);
+  if (ratio) {
+    const paper = Number(ratio[1]);
+    const model = Number(ratio[2]);
+    return paper > 0 && model > 0 ? model / paper : undefined;
+  }
+  const imperial = /^(\d+)(?:\/(\d+))?"\s*=\s*(\d+)'(?:\s*-?\s*(\d+)")?$/.exec(t);
+  if (imperial) {
+    const paperIn = Number(imperial[1]) / (imperial[2] ? Number(imperial[2]) : 1);
+    const modelIn = Number(imperial[3]) * 12 + (imperial[4] ? Number(imperial[4]) : 0);
+    return paperIn > 0 && modelIn > 0 ? modelIn / paperIn : undefined;
+  }
+  return undefined;
+}
+
 /** The Desk2D linetype for a DXF name; a name it does not have is counted in `replaced` (dxf-besked-erstattet-01). */
 function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = false): LinetypeName {
   const mapped = mapDxfLinetype(raw);
@@ -752,39 +780,14 @@ function parseLinetype(raw?: string, replaced?: OpenReplacements, onLayer = fals
   return mapped;
 }
 
-/** The Desk2D linetype a DXF or DWG linetype name is read as (the DWG reader uses the same rule). */
-export function mapDxfLinetype(raw?: string): LinetypeName {
-  if (!raw) return 'BYLAYER';
-  const u = raw.toUpperCase();
-  if (u === 'BYLAYER') return 'BYLAYER';
-  if (u === 'BYBLOCK') return 'BYBLOCK' as LinetypeName;
-  if ((ALL_LINETYPES as string[]).includes(u)) return u as LinetypeName;
-  // ISO 128 linetypes from the metric templates (ACAD_ISO02W100 … ACAD_ISO15W100, JIS/ISO variants).
-  const iso = /ISO0?(\d{1,2})W\d+/.exec(u);
-  if (iso) {
-    const n = Number(iso[1]);
-    if (n === 2 || n === 3) return 'DASHED';
-    if (n === 4 || n === 8 || n === 10 || n === 11 || n === 12) return 'CENTER';
-    if (n === 7) return 'DOT';
-    if (n >= 5 && n <= 15) return 'PHANTOM';
-  }
-  // JIS Z 8312 (Japanese templates): 02 dashed, 08 chain (centre), 09 double chain (phantom).
-  const jis = /JIS_0?(\d{1,2})/.exec(u);
-  if (jis) {
-    const n = Number(jis[1]);
-    if (n === 2 || n === 3) return 'DASHED';
-    if (n === 8) return 'CENTER';
-    if (n === 9) return 'PHANTOM';
-  }
-  if (u.includes('DASHDOT') || u.includes('DOTDASH') || u.includes('DASH_DOT')) return 'DASHDOT';
-  if (u.includes('CENTER') || u.includes('CENTRE')) return 'CENTER';
-  if (u.startsWith('BORDER')) return 'BORDER';
-  if (u.startsWith('DIVIDE')) return 'DIVIDE';
-  if (u.includes('HIDDEN')) return 'HIDDEN';
-  if (u.includes('DASH')) return 'DASHED';
-  if (u.includes('DOT')) return 'DOT';
-  if (u.includes('PHANTOM')) return 'PHANTOM';
-  return 'CONTINUOUS';
+/** The Desk2D linetype a DXF or DWG linetype name is read as (core `linetypePatterns.ts`, shared with the DWG reader). */
+export { mapDxfLinetype };
+
+/** The file's own linetype name to keep beside the built-in one (linjetype-skala-03), when they differ. */
+function linetypeNameOf(raw: string | undefined, mapped: LinetypeName): { linetypeName?: string } {
+  if (!raw || mapped === 'BYLAYER' || (mapped as string) === 'BYBLOCK' || mapped === 'CONTINUOUS') return {};
+  const u = raw.trim().toUpperCase();
+  return u && u !== mapped ? { linetypeName: u } : {};
 }
 
 function parseColor(aci?: number, trueColor?: number): EntityColor {
@@ -1320,6 +1323,18 @@ function desk2dXdata(pairs: readonly DxfPair[]): { tag: string; reals: number[];
   return { tag, reals, strings };
 }
 
+/** INSERTs of XREFs saved by Desk2D (dxf-xref-tab-01), turned back into XREFs by `restoreXrefsFromBlocks`. */
+const dxfXrefMeta = new WeakMap<InsertEntity, XrefFileMeta>();
+
+/** The XREF data (`{"v":1,"xref":…}`) in an INSERT's DESK2D XDATA, as the DWG reader reads it. */
+function desk2dXrefXdata(pairs: readonly DxfPair[]): XrefFileMeta | undefined {
+  const i = pairs.findIndex((p) => p.code === 1001 && p.value.trim().toUpperCase() === 'DESK2D');
+  if (i < 0) return undefined;
+  const strings: string[] = [];
+  for (let k = i + 1; k < pairs.length && pairs[k].code !== 1001; k++) if (pairs[k].code === 1000) strings.push(pairs[k].value);
+  return strings[0]?.startsWith('{') ? parseXrefFileMeta(strings.join('')) : undefined;
+}
+
 /** Wire and pipe connections (FR-044) found on model-space objects, restored once the whole file is read. */
 const dxfWireMeta = new WeakMap<CadEntity, WireNetXdata>();
 const dxfWireLabelMeta = new WeakMap<CadEntity, string>();
@@ -1442,6 +1457,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         ? { colorAci: absAci }
         : {}),
     linetype: parseLinetype(linetypeRaw, ctx?.replaced),
+    ...linetypeNameOf(linetypeRaw, mapDxfLinetype(linetypeRaw)),
     lineweight,
     ltscale,
     visible,
@@ -1758,7 +1774,7 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
       const sx = num(41, 1) || 1;
       const sy = num(42, 1) || 1;
       const rawRot = num(50, 0) * DEG2RAD;
-      return {
+      const ins: InsertEntity = {
         ...base,
         type: 'insert',
         blockName,
@@ -1767,6 +1783,10 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         scaleY: sy,
         rotation: flipOcsX ? normalizeAngle(-rawRot) : rawRot,
       };
+      // An XREF saved by Desk2D (dxf-xref-tab-01): turned back into an XREF once the whole file is read.
+      const xrefMeta = desk2dXrefXdata(pairs);
+      if (xrefMeta) dxfXrefMeta.set(ins, xrefMeta);
+      return ins;
     }
 
     case 'LEADER': {
@@ -1884,6 +1904,35 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
         points: pts,
         showFrame: true,
       };
+    }
+
+    case 'IMAGE': {
+      // billede-i-dxf-01: a raster picture that links to its picture file (IMAGEDEF in OBJECTS, resolved by
+      // `resolveDxfImageFiles`). It opens as a placeholder until the picture file is given: never a cut line.
+      const clip: Point2D[] = [];
+      for (let k = 0; k < pairs.length; k++) {
+        if (pairs[k].code === 14) clip.push({ x: parseFloat(pairs[k].value) || 0, y: 0 });
+        else if (pairs[k].code === 24 && clip.length) clip[clip.length - 1].y = parseFloat(pairs[k].value) || 0;
+      }
+      const clipOn = num(280, 0) === 1 && (num(70, 0) & 4) === 4;
+      const image = imageFromFileRecord({
+        position: { x: num(10), y: num(20) },
+        u: { x: num(11, 1), y: num(21, 0) },
+        v: { x: num(12, 0), y: num(22, 1) },
+        pixels: { w: num(13, 1), h: num(23, 1) },
+        ...(clipOn ? { clip } : {}),
+        file: '',
+      });
+      if (!image) return null;
+      const fade = num(283, 0);
+      return {
+        ...base,
+        type: 'image',
+        ...image,
+        opacity: Math.max(0.05, Math.min(1, 1 - fade / 100)),
+        // The IMAGEDEF's handle until OBJECTS is read (see resolveDxfImageFiles).
+        file: PENDING_IMAGE_DEF + normalizeObjectHandle(str(340)),
+      } as CadEntity;
     }
 
     case 'HATCH': {
@@ -2165,8 +2214,8 @@ function parseEntityRecord(rec: RawEntityBlock, skipPaperSpace = false, ctx?: Pa
     case 'TOLERANCE': {
       const parsed = parseGdtControlFrameText(str(1, ''));
       const dstyleOv = parseDxfXdataDstyle(pairs);
-      const styleRef = decodeDxfSymbolName(str(3, '').trim()).toUpperCase();
-      const refDs = (styleRef && ctx?.dimStyles?.get(styleRef)) || ctx?.defaultDimStyle;
+      const styleRef = decodeDxfSymbolName(str(3, '').trim());
+      const refDs = (styleRef && ctx?.dimStyles && getTableRecord(ctx.dimStyles, styleRef)) || ctx?.defaultDimStyle;
       let height: number;
       if (dstyleOv.dimTxt !== undefined) {
         height = dstyleOv.dimTxt * (dstyleOv.dimScale ?? refDs?.scale ?? 1);
@@ -2594,6 +2643,7 @@ function parseEntitySequence(pairs: DxfPair[], opts: EntitySeqOptions = {}): Cad
           layer,
           color: parseColor(aci),
           linetype: parseLinetype(polyPairs.find((p) => p.code === 6)?.value, opts.replaced),
+          ...linetypeNameOf(polyPairs.find((p) => p.code === 6)?.value, mapDxfLinetype(polyPairs.find((p) => p.code === 6)?.value)),
           lineweight: -1,
           ltscale: 1,
           visible: visFlag !== 1,
@@ -3104,18 +3154,26 @@ function* parseDxfCore(
   const layersMap = new Map<string, Layer>();
   const sourceLayerNames = new Set<string>();
   for (const l of doc.layers) layersMap.set(l.name.toUpperCase(), l);
+  // The blank drawing's layers and text styles give way to the file's own; a second spelling of a file's name does not.
+  const starterLayerKeys = new Set(layersMap.keys());
   const layerHandleToName = new Map<string, string>();
   const dimStylesMap = new Map<string, DimStyle>();
   const textStylesMap = new Map<string, TextStyle>();
   for (const ts of doc.textStyles ?? []) {
     if (ts.name) textStylesMap.set(ts.name.toUpperCase(), { ...ts });
   }
+  const starterStyleKeys = new Set(textStylesMap.keys());
   const headerDimPatch: Partial<DimStyle> = {};
   const headerSettingsPatch: Partial<DrawingSettings> = {};
   let detectedUnits: CadUnit | null = null;
   let rawInsunits: number | null = null;
   let headerMeasurement: number | undefined;
+  // linjetype-skala-02: linetype scaling of the file (PSLTSCALE, MSLTSCALE with CANNOSCALE).
+  let headerPsltscale: number | undefined;
+  let headerMsltscale: number | undefined;
+  let headerCannoscale: number | undefined;
   let headerClayer = '';
+  let headerSavedAt: string | undefined;
   let headerUserI4: number | undefined;
   let headerUserI5: number | undefined;
   let headerLunits: number | undefined;
@@ -3141,11 +3199,16 @@ function* parseDxfCore(
   const blockRecordHandleToName = new Map<string, string>();
   // grupper-lagtilstande-gem-01: dictionaries, GROUP and XRECORD objects and linetype handles, for groups and layer states.
   const ltypeHandleToName = new Map<string, string>();
+  const ltypePatterns: Record<string, number[]> = {};
   const objectDicts = new Map<string, Array<[string, string]>>();
   const objectGroups = new Map<string, { description: string; unnamed: boolean; selectable: boolean; handles: string[] }>();
   const objectXrecords = new Map<string, DxfPair[]>();
+  // maal-paa-valgt-lag-01: drawing variables kept as DICTIONARYVAR objects (DIMLAYER), by handle.
+  const objectDictVars = new Map<string, string>();
   // maal-kobling-dxf-dwg-01: the DIMASSOC objects (associative dimensions), by the handle of their dimension.
   const objectDimAssocs: Array<{ dimension: string; assoc: FileDimAssoc }> = [];
+  // billede-i-dxf-01: IMAGEDEF objects by handle: the picture file each IMAGE links to.
+  const objectImageDefs = new Map<string, { file: string }>();
   const blockPinsByName = new Map<string, NonNullable<BlockDefinition['connectionPins']>>();
   const nativeLayouts: NativeDxfLayoutRecord[] = [];
   const skipped = { count: 0, types: new Set<string>() };
@@ -3302,6 +3365,9 @@ function* parseDxfCore(
             if (Number.isFinite(codeNum)) rawInsunits = codeNum;
             const u = unitFromInsunitsCode(codeNum);
             if (u) detectedUnits = u;
+          } else if (varName === '$TDUPDATE') {
+            const savedMs = julianDateToMs(parseFloat(valStr));
+            if (savedMs !== null) headerSavedAt = new Date(savedMs).toISOString();
           } else if (varName === '$MEASUREMENT') {
             headerMeasurement = parseInt(valStr, 10);
           } else if (varName === '$CLAYER') {
@@ -3316,6 +3382,12 @@ function* parseDxfCore(
             headerUserI5 = parseInt(valStr, 10);
           } else if (varName === '$LUNITS') {
             headerLunits = parseInt(valStr, 10);
+          } else if (varName === '$PSLTSCALE') {
+            headerPsltscale = parseInt(valStr, 10);
+          } else if (varName === '$MSLTSCALE') {
+            headerMsltscale = parseInt(valStr, 10);
+          } else if (varName === '$CANNOSCALE') {
+            headerCannoscale = annotationScaleRatio(valStr);
           } else if (varName === '$LTSCALE') {
             const v = parseFloat(valStr);
             if (Number.isFinite(v) && v > 0) headerSettingsPatch.ltscale = Math.min(1e6, v);
@@ -3459,6 +3531,7 @@ function* parseDxfCore(
             let trueColor: number | undefined;
             let flags = 0;
             let lt: Exclude<LinetypeName, 'BYLAYER'> = 'CONTINUOUS';
+            let ltRaw: string | undefined;
             let lw = 0.25;
             let plotFlag = 1;
             while (k < secPairs.length && secPairs[k].code !== 0) {
@@ -3472,6 +3545,7 @@ function* parseDxfCore(
               else if (p.code === 6) {
                 const parsed = parseLinetype(p.value, replaced, true);
                 lt = parsed === 'BYLAYER' ? 'CONTINUOUS' : parsed;
+                ltRaw = p.value;
               } else if (p.code === 370) {
                 const w = parseInt(p.value, 10);
                 if (w >= 0) lw = w / 100;
@@ -3482,29 +3556,35 @@ function* parseDxfCore(
               sourceLayerNames.add(name.toUpperCase());
               const layerHex = trueColor !== undefined ? dxfTrueColorToHex(trueColor) : aciToHex(Math.abs(aci));
               const absAci = Math.abs(aci);
-              layersMap.set(name.toUpperCase(), {
+              putTableRecord(layersMap, {
                 name,
                 color: layerHex,
                 ...(absAci >= 1 && absAci <= 255 ? { colorAci: absAci } : {}),
                 ...(trueColor !== undefined ? { sourceTrueColor: layerHex } : {}),
                 linetype: lt,
+                ...linetypeNameOf(ltRaw, lt),
                 lineweight: lw,
                 visible: aci >= 0,
                 frozen: (flags & 1) === 1,
                 locked: (flags & 4) === 4,
                 printable: plotFlag !== 0 && name.toUpperCase() !== 'DEFPOINTS',
-              });
+              }, starterLayerKeys);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'LTYPE') {
             k++;
             let handle = '';
             let name = '';
+            const elements: number[] = [];
             while (k < secPairs.length && secPairs[k].code !== 0) {
               const p = secPairs[k++];
               if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
               else if (p.code === 2) name = decodeDxfSymbolName(p.value);
+              else if (p.code === 49) elements.push(parseFloat(p.value));
             }
             if (handle && name) ltypeHandleToName.set(handle, name);
+            // linjetype-skala-03: the file's own pattern lengths (drawing units), kept by the upper-case name.
+            const pattern = cleanLinetypePattern(elements);
+            if (name && pattern) ltypePatterns[name.trim().toUpperCase()] = pattern;
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'DIMSTYLE') {
             k++;
             const ds: DimStyle = createDefaultDimStyle(resolvedUnitsNow);
@@ -3589,7 +3669,7 @@ function* parseDxfCore(
               }
               if (dsTp !== undefined) ds.toleranceUpper = dsTp;
               if (dsTm !== undefined) ds.toleranceLower = dsTm;
-              dimStylesMap.set(dsName.toUpperCase(), ds);
+              putTableRecord(dimStylesMap, ds);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'STYLE') {
             k++;
@@ -3620,7 +3700,7 @@ function* parseDxfCore(
             if (sName && (sFlags & 1) === 0) {
               const fontMeta = inferTextStyleFontMeta(sFont, sTtFamily, sTtFlags);
               const strokeFont = /^ENGRAVE_/i.test(sName) ? shxFileToStrokeFont(sFont) : undefined;
-              textStylesMap.set(sName.toUpperCase(), {
+              putTableRecord(textStylesMap, {
                 name: sName,
                 ...importedFont(sFont, sTtFamily, { ...fontMeta, strokeFont }),
                 ...(strokeFont ? { strokeFont } : {}),
@@ -3630,7 +3710,7 @@ function* parseDxfCore(
                 obliqueDeg: sObl,
                 bold: fontMeta.bold,
                 italic: fontMeta.italic,
-              });
+              }, starterStyleKeys);
             }
           } else if (secPairs[k].code === 0 && secPairs[k].value.toUpperCase() === 'BLOCK_RECORD') {
             k++;
@@ -3768,12 +3848,33 @@ function* parseDxfCore(
                 blockRecHandle,
               });
             }
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'IMAGEDEF') {
+            // billede-i-dxf-01: the picture file an IMAGE links to.
+            k++;
+            let handle = '';
+            let file = '';
+            while (k < secPairs.length && secPairs[k].code !== 0) {
+              const p = secPairs[k++];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 1) file = p.value;
+            }
+            if (handle) objectImageDefs.set(handle, { file });
           } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DIMASSOC') {
             k++;
             const start = k;
             while (k < secPairs.length && secPairs[k].code !== 0) k++;
             const read = readDxfDimAssoc(secPairs.slice(start, k));
             if (read) objectDimAssocs.push(read);
+          } else if (secPairs[k].code === 0 && secPairs[k].value.trim().toUpperCase() === 'DICTIONARYVAR') {
+            k++;
+            let handle = '';
+            let value: string | null = null;
+            for (; k < secPairs.length && secPairs[k].code !== 0; k++) {
+              const p = secPairs[k];
+              if (p.code === 5 && !handle) handle = normalizeObjectHandle(p.value);
+              else if (p.code === 1 && value === null) value = p.value;
+            }
+            if (handle && value !== null) objectDictVars.set(handle, value);
           } else if (secPairs[k].code === 0 && ['DICTIONARY', 'GROUP', 'XRECORD'].includes(secPairs[k].value.toUpperCase())) {
             const kind = secPairs[k++].value.toUpperCase();
             let handle = '';
@@ -3844,6 +3945,13 @@ function* parseDxfCore(
     ...createDefaultSettings(finalUnits),
     ...headerSettingsPatch,
     units: finalUnits,
+    // Patterns of a DXF are drawing units (linetypeScale.ts).
+    linetypeUnits: 'drawing',
+    ...(Object.keys(ltypePatterns).length > 0 ? { linetypePatterns: ltypePatterns } : {}),
+    ...(headerPsltscale === 0 ? { psltscale: false } : {}),
+    ...(headerMsltscale === 1 && headerCannoscale !== undefined && Math.abs(headerCannoscale - 1) > 1e-9
+      ? { linetypeModelScale: headerCannoscale }
+      : {}),
   };
   doc.camera.zoom =
     finalUnits === 'in' ? 40 : finalUnits === 'ft' ? 30 : finalUnits === 'm' ? 80 : finalUnits === 'cm' ? 15 : 2.0;
@@ -4063,13 +4171,13 @@ function* parseDxfCore(
   }
   const hasDimStyles = dimStylesMap.size > 0;
   const defaultUnitDim = createDefaultDimStyle(finalUnits);
-  const activeKey = (headerDimStyleName || defaultUnitDim.name || 'ISO-25').toUpperCase();
   const baseActive =
-    dimStylesMap.get(activeKey) ??
+    getTableRecord(dimStylesMap, headerDimStyleName || defaultUnitDim.name || 'ISO-25') ??
     (dimStylesMap.size > 0 && !headerDimStyleName ? Array.from(dimStylesMap.values())[0] : undefined) ??
     defaultUnitDim;
   doc.dimStyle = { ...baseActive, ...headerDimPatch };
-  dimStylesMap.set((doc.dimStyle.name || defaultUnitDim.name).toUpperCase(), doc.dimStyle);
+  putTableRecord(dimStylesMap, { ...doc.dimStyle, name: doc.dimStyle.name || defaultUnitDim.name });
+  doc.dimStyle = getTableRecord(dimStylesMap, doc.dimStyle.name || defaultUnitDim.name) ?? doc.dimStyle;
   doc.dimStyles = Array.from(dimStylesMap.values());
   for (const [sheet, f] of paperToMm) sheet.paperEntities = paperEntitiesToMm(sheet.paperEntities ?? [], f, doc);
   if (textStylesMap.size > 0) {
@@ -4077,8 +4185,9 @@ function* parseDxfCore(
   }
 
   doc.layers = Array.from(layersMap.values());
+  if (headerSavedAt) doc.sourceSavedAt = headerSavedAt;
   if (headerClayer) {
-    const matchedLayer = layersMap.get(headerClayer.toUpperCase());
+    const matchedLayer = getTableRecord(layersMap, headerClayer);
     if (matchedLayer) doc.currentLayer = matchedLayer.name;
   }
   const hasExplicitUnits = Boolean(
@@ -4106,7 +4215,12 @@ function* parseDxfCore(
     restoreLegacyDesk2dMTextSpacing([entities, ...Object.values(blocks).map((b) => b.entities)]);
   }
   applyDxfGroupsAndLayerStates(doc, objectDicts, objectGroups, objectXrecords, layerHandleToName, ltypeHandleToName, replaced);
+  const dimLayer = fileDimLayer(objectDicts, objectDictVars, decodeDxfSymbolName);
+  if (dimLayer) doc.settings = { ...doc.settings, dimLayer };
   applyFileDimensionAssociations(doc, objectDimAssocs, dxfObjectsByHandle(doc));
+  resolveImageFiles(doc, objectImageDefs);
+  // After the groups: an XREF keeps the group of the INSERT it was written as (dxf-xref-tab-01, as in DWG).
+  restoreXrefsFromBlocks(doc, (ins) => dxfXrefMeta.get(ins), decodeDxfSymbolName, XREF_LAYER_SEPARATOR);
   // Desk2D's title block written for other programs: back into the sheet's fields, off the sheet.
   restoreFileTitleBlocks(doc);
   restoreDxfWireNets(doc, blockPinsByName);
@@ -4141,9 +4255,12 @@ function* parseDxfCore(
     doc.customProperties = headerCustomProperties;
   }
   doc.layers = withoutUnusedStarterLayers(doc, sourceLayerNames);
+  // "Wall" and "WALL" are one name elsewhere: keep both records' properties (lag-navne-store-smaa-01).
+  const caseNames = resolveTableNameCase(doc);
+  if (caseNames.changes.length) replaced.names = [...caseNames.changes];
   // Group 8 is free text: other programs write "Walls" for the layer WALLS. Use the table's spelling (laymrg-retning-01).
   return {
-    doc: withLayerTableSpelling(doc),
+    doc: withLayerTableSpelling(caseNames.doc),
     skippedCount: skipped.count,
     skippedTypes: Array.from(skipped.types),
     replaced,

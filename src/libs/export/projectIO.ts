@@ -288,7 +288,8 @@ function isValidLayerRecord(l: unknown): boolean {
     (l.transparency === undefined || (isFiniteNum(l.transparency) && l.transparency >= 0 && l.transparency <= 1)) &&
     (l.handle === undefined || typeof l.handle === 'string') &&
     (l.description === undefined || typeof l.description === 'string') &&
-    (l.plotStyleName === undefined || typeof l.plotStyleName === 'string')
+    (l.plotStyleName === undefined || typeof l.plotStyleName === 'string') &&
+    (l.linetypeName === undefined || (typeof l.linetypeName === 'string' && l.linetypeName.length <= 255))
   );
 }
 
@@ -354,6 +355,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
     typeof e.layer !== 'string' ||
     !isValidColorString(e.color) ||
     typeof e.linetype !== 'string' ||
+    (e.linetypeName !== undefined && (typeof e.linetypeName !== 'string' || e.linetypeName.length > 255)) ||
     !isFiniteNum(e.lineweight) ||
     !isFiniteNum(e.ltscale) ||
     (e.visible !== undefined && typeof e.visible !== 'boolean') ||
@@ -660,7 +662,11 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         isFiniteNum(e.opacity) &&
         e.opacity >= 0 &&
         e.opacity <= 1 &&
-        isValidImageDataUrl(e.dataUrl)
+        (e.underlay === undefined || typeof e.underlay === 'boolean') &&
+        isValidImageDataUrl(e.dataUrl) &&
+        // billede-i-dxf-01: the linked picture file and its pixel size, when read from a DXF or DWG.
+        (e.file === undefined || typeof e.file === 'string') &&
+        (e.pixels === undefined || (isPlainObject(e.pixels) && isFiniteNum(e.pixels.w) && e.pixels.w > 0 && isFiniteNum(e.pixels.h) && e.pixels.h > 0))
       );
     case 'xref':
       return (
@@ -675,6 +681,7 @@ function isValidEntityRecord(e: unknown, depth = 0): boolean {
         e.opacity <= 1 &&
         typeof e.loaded === 'boolean' &&
         isValidLayerOverrideMap(e.layerOverrides) &&
+        (e.layers === undefined || (Array.isArray(e.layers) && e.layers.every(isValidLayerRecord))) &&
         Array.isArray(e.entities) &&
         e.entities.every((child: unknown) => isValidEntityRecord(child, depth + 1))
       );
@@ -866,12 +873,24 @@ function isValidDrawingSettings(s: unknown): boolean {
     }
   }
   if (s.ltscale !== undefined && (!isFiniteNum(s.ltscale) || s.ltscale <= 0 || s.ltscale > 1e6)) return false;
+  if (s.linetypeUnits !== undefined && s.linetypeUnits !== 'paper' && s.linetypeUnits !== 'drawing') return false;
+  if (s.psltscale !== undefined && typeof s.psltscale !== 'boolean') return false;
+  if (s.linetypeModelScale !== undefined && (!isFiniteNum(s.linetypeModelScale) || s.linetypeModelScale <= 0 || s.linetypeModelScale > 1e6)) return false;
+  if (s.linetypePatterns !== undefined) {
+    if (!isPlainObject(s.linetypePatterns)) return false;
+    const entries = Object.entries(s.linetypePatterns);
+    if (entries.length > 4096) return false;
+    for (const [k, v] of entries) {
+      if (isForbiddenKey(k) || k.length > 255 || !Array.isArray(v) || v.length > 64 || !v.every((x) => isFiniteNum(x))) return false;
+    }
+  }
   if (s.pdmode !== undefined && (typeof s.pdmode !== 'number' || !Number.isInteger(s.pdmode) || s.pdmode < 0 || s.pdmode > 100)) return false;
   if (s.pdsize !== undefined && (!isFiniteNum(s.pdsize) || s.pdsize < -1000 || s.pdsize > 1e6)) return false;
   for (const k of ['filletRadius', 'chamferDist1', 'chamferDist2', 'offsetDist', 'donutInner', 'donutOuter']) {
     if (s[k] !== undefined && (!isFiniteNum(s[k]) || (s[k] as number) < 0 || (s[k] as number) > 1e9)) return false;
   }
   if (s.hatchPattern !== undefined && (typeof s.hatchPattern !== 'string' || isForbiddenKey(s.hatchPattern))) return false;
+  if (s.dimLayer !== undefined && (typeof s.dimLayer !== 'string' || s.dimLayer.length > 255)) return false;
   if (s.hatchScale !== undefined && (!isFiniteNum(s.hatchScale) || s.hatchScale <= 0 || s.hatchScale > 1e6)) return false;
   if (s.hatchAngle !== undefined && !isFiniteNum(s.hatchAngle)) return false;
   if (s.textHeight !== undefined && (!isFiniteNum(s.textHeight) || s.textHeight <= 0 || s.textHeight > 1e9)) return false;

@@ -1,5 +1,21 @@
-import { DEG2RAD, dist, Point2D, polarPoint, sub } from '@geom/index';
+import { DEG2RAD, dist, Point2D, polarPoint, RAD2DEG, sub } from '@geom/index';
 import type { CadUnit, UcsState } from './types';
+
+/**
+ * Angle of the current UCS X axis in radians CCW, 0 without a UCS (tekst-i-drejet-ucs-01). Angles typed in a command
+ * and the default direction of new objects (text, blocks, rectangles, polygons, hatch patterns, arrays, construction
+ * lines, leader text) are measured from it, as in AutoCAD LT. Without a rotated UCS it is exactly 0, so nothing changes.
+ */
+export function ucsRotation(ucs?: UcsState | null): number {
+  const r = ucs?.rotation;
+  return typeof r === 'number' && Number.isFinite(r) ? r : 0;
+}
+
+/** {@link ucsRotation} in degrees. */
+export function ucsRotationDeg(ucs?: UcsState | null): number {
+  const r = ucsRotation(ucs);
+  return r === 0 ? 0 : r * RAD2DEG;
+}
 
 function ucsLocalToWorld(p: Point2D, ucs?: UcsState | null): Point2D {
   if (!ucs) return p;
@@ -32,6 +48,8 @@ export function isImperialUnits(units: CadUnit | null | undefined): boolean {
 let activeInputUnits: CadUnit | null = null;
 let scopedInputUnits: CadUnit | null | undefined;
 let lengthReadings: LengthReading[] | null = null;
+// vinkel-broek-og-valg-01: the command step asks for an angle, so a bare number is degrees (see parseAngleExpr).
+let scopedAngleStep = false;
 
 /** The units of the drawing on screen, for the number fields and previews that read typed text outside a command. */
 export function setActiveInputUnits(units: CadUnit | null): void {
@@ -46,18 +64,27 @@ export function currentInputUnits(): CadUnit | null {
 /**
  * Read typed lengths in `fn` (one synchronous engine call) with the units of the drawing it works on, and collect
  * which ambiguous lengths were read how, so the history can show the number that was used.
+ * `angleStep`: the step asks for an angle, so a bare number typed there (parseCadInput) is read in degrees by
+ * `parseAngleExpr`. Lengths inside a typed point (@6-3/4,0) still follow the units.
  */
-export function withInputUnits<T>(units: CadUnit | null, fn: () => T): { result: T; readings: LengthReading[] } {
+export function withInputUnits<T>(
+  units: CadUnit | null,
+  fn: () => T,
+  angleStep = false,
+): { result: T; readings: LengthReading[] } {
   const prevUnits = scopedInputUnits;
   const prevReadings = lengthReadings;
+  const prevAngle = scopedAngleStep;
   scopedInputUnits = units;
   lengthReadings = [];
+  scopedAngleStep = angleStep;
   try {
     const result = fn();
     return { result, readings: lengthReadings };
   } finally {
     scopedInputUnits = prevUnits;
     lengthReadings = prevReadings;
+    scopedAngleStep = prevAngle;
   }
 }
 
@@ -109,9 +136,17 @@ export function parseNumberExpr(raw: string): number | null {
   return mixed !== undefined ? mixed : parseArithmetic(raw);
 }
 
-/** Degrees: arithmetic only, as before ("45-1/2" is 44.5). */
-function parseAngleExpr(raw: string): number | null {
-  return parseArithmetic(raw);
+/**
+ * Degrees, read the same way in every unit and every place an angle is typed (vinkel-broek-og-valg-01): arithmetic
+ * as in beta.38, so "45-1/2" is 45 minus 1/2 = 44.5, and "45 1/2" is not a number. Where "45-1/2" could also mean
+ * 45 and 1/2, the history says which number was used and that 45+1/2 gives 45.5.
+ */
+export function parseAngleExpr(raw: string): number | null {
+  const s = raw.trim();
+  const value = parseArithmetic(s);
+  const m = value === null ? null : MIXED_NUMBER.exec(s);
+  if (m && m[1] !== '-' && m[3] === '-') noteLengthReading({ raw: s, as: 'subtraction', value: value! });
+  return value;
 }
 
 function parseArithmetic(raw: string): number | null {
@@ -357,7 +392,7 @@ export function parseCadInput(
   // Typed with the decimal comma choice: "12,5" and "-(2,5+1)" are numbers. Comma lists that could only be points
   // ("12,5,3", "@10,5") are refused instead of guessing which comma splits x and y; x;y and dist<angle work above.
   if (typedCommaMode === 'decimal' && body.includes(',') && !body.includes('<') && !body.includes(';')) {
-    const n = !isRelative && !isAbsoluteForced ? parseNumberExpr(s) : null;
+    const n = !isRelative && !isAbsoluteForced ? (scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s)) : null;
     if (n !== null) {
       noteCommaReading({ raw: s, as: 'number', value: n });
       return { kind: 'number', value: n };
@@ -391,8 +426,8 @@ export function parseCadInput(
     }
   }
 
-  // Plain numeric value (can be radius, distance, angle, OR direct distance entry!)
-  const num = parseNumberExpr(s);
+  // Plain numeric value (can be radius, distance, angle, OR direct distance entry!). An angle step reads degrees.
+  const num = scopedAngleStep ? parseAngleExpr(s) : parseNumberExpr(s);
   if (num !== null) {
     return { kind: 'number', value: num };
   }

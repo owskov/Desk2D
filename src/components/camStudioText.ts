@@ -273,3 +273,95 @@ export const camDuplicateOutlinesText = (n: number, lang: AppLanguage) => n === 
 /** gns-cam-laser-01: the whole job has one cut depth, so a blind hole or an engraving is cut through. */
 export const camSameDepthText = (depth: number, units: string, lang: AppLanguage) =>
   f('Holes and open paths are cut to the same depth as the parts: {v0} {v1}. A hole or engraving that must stop part way (e.g. a hinge cup) would be cut through. Put it on its own layer and turn that layer off for this file. Then turn it on, select only it, and export it as a separate file with its own depth.', { v0: depth, v1: units }, lang);
+
+// cam-plader-nulpunkt-01: after 2D Nesting, one file per sheet with X0 Y0 at the sheet's lower-left corner.
+const sheetItem = (n: number, count: string | number, lang: AppLanguage) => trFmt('sheet {n}: {count}', { n, count }, lang, 'nestFiles');
+
+/** Where X0 Y0 lies and how many files come. `sheets` are 1-based sheet numbers; `rest` = outlines on no sheet. */
+export const camOriginNoteText = (sheets: readonly number[], rest: number, unknown: readonly number[], lang: AppLanguage) => {
+  // Without a sheet the whole job is one file in the drawing's coordinates
+  const files = sheets.length === 0 ? 1 : sheets.length + (rest > 0 ? 1 : 0);
+  const out: string[] = [];
+  if (sheets.length === 0) out.push(f("X0 Y0 is the drawing's origin: the file uses the drawing's coordinates.", {}, lang));
+  else if (sheets.length === 1) out.push(f('X0 Y0 is the lower-left corner of the sheet (sheet {v0}).', { v0: sheets[0] }, lang));
+  else out.push(f('X0 Y0 is the lower-left corner of each sheet.', {}, lang));
+  if (sheets.length > 1) out.push(f('{v0} sheets: {v1} files (ZIP).', { v0: sheets.length, v1: files }, lang));
+  else out.push(files === 1 ? f('1 file.', {}, lang) : f('{v0} files (ZIP).', { v0: files }, lang));
+  if (sheets.length > 0 && rest > 0) {
+    out.push(rest === 1
+      ? f("1 outline is not on a sheet: it goes in its own file in the drawing's coordinates.", {}, lang)
+      : f("{v0} outlines are not on a sheet: they go in their own file in the drawing's coordinates.", { v0: rest }, lang));
+  }
+  for (const n of unknown) {
+    out.push(f("Sheet {v0}: the sheet corner is not known (nested with an older version), so its file uses the drawing's coordinates. Nest again to zero it.", { v0: n }, lang));
+  }
+  return out.join(' ');
+};
+
+/** "Sheet 2" (the simulation choice), or "Not on a sheet" for outlines on no sheet. */
+export const camSheetName = (n: number | null, lang: AppLanguage) => (n === null ? f('Not on a sheet', {}, lang) : f('Sheet {v0}', { v0: n }, lang));
+
+export const camSimSheetLabel = (lang: AppLanguage) => f('Sheet to simulate', {}, lang);
+
+export const camSavedAsText = (file: string, lang: AppLanguage) => f('Saved as “{v0}”.', { v0: file }, lang);
+
+/** "Toolpaths per file: sheet 1: 10 toolpaths, 1 pass, ≈ 2 min; sheet 2: …" (`n` null = the file of outlines on no sheet). */
+export const camPerFileText = (kind: 'gcode' | 'cut', items: readonly { n: number | null; text: string | number }[], lang: AppLanguage) => {
+  const list = items.map((i) => (i.n === null ? f('not on a sheet: {v0}', { v0: i.text }, lang) : sheetItem(i.n, i.text, lang))).join('; ');
+  return kind === 'gcode' ? f('Toolpaths per file: {v0}.', { v0: list }, lang) : f('Cut paths per file: {v0}.', { v0: list }, lang);
+};
+
+/** A sheet's cut reaches past the sheet edge (parts moved after nesting, a long lead-in). */
+export const camOffSheetText = (
+  n: number, w: number, h: number, units: string, x0: number, x1: number, y0: number, y1: number, lang: AppLanguage,
+) => f('⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.', {
+  v0: n, v1: w, v2: h, v3: units, v4: x0, v5: x1, v6: y0, v7: y1,
+}, lang);
+
+// cam-tommer-afstand-01: packed parts closer than the router bit needs (pre-check), and the blocked export named.
+const n4 = (v: number) => Number(v.toPrecision(4));
+
+/** Shown as soon as the Studio opens on a nest: the gap, the bit and the gap that is needed. */
+export const camNestGapText = (gap: number, bit: number, need: number, units: string, tabs: boolean, lang: AppLanguage) => {
+  const vars = { v0: n4(gap), v1: n4(bit), v2: n4(need), v3: units };
+  return tabs
+    ? f('The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}. With holding tabs, nest them at least {v2} {v3} apart, or choose a narrower bit.', vars, lang)
+    : f('The parts lie {v0} {v3} apart, and the bit is Ø{v1} {v3}, so it would cut into the part next to it. Nest them at least {v2} {v3} apart, or choose a narrower bit.', vars, lang);
+};
+
+export const camNestAgainButtonText = (gap: number, units: string, lang: AppLanguage) =>
+  f('Nest again {v0} {v1} apart…', { v0: n4(gap), v1: units }, lang);
+
+export const camUseBitButtonText = (bit: number, units: string, lang: AppLanguage) =>
+  f('Use the Ø{v0} {v1} bit', { v0: n4(bit), v1: units }, lang);
+
+/** Why the G-code export stopped when a cut would remove the holding tabs of the part next to it (K2). */
+export const camTabClashText = (sheet: number | null, gap: number, bit: number, need: number, units: string, lang: AppLanguage) => {
+  if (gap <= 1e-9) {
+    return sheet === null
+      ? f('Two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.', {}, lang)
+      : f('On sheet {v0}, two outlines lie on top of each other, so one cuts away the holding tabs of the other. Remove the duplicate in step 1, or set holding tabs to 0.', { v0: sheet }, lang);
+  }
+  const vars = { v0: n4(gap), v1: n4(bit), v2: n4(need), v3: units };
+  return sheet === null
+    ? f('The cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.', vars, lang)
+    : f('On sheet {v4}, the cut next to a part would cut away its holding tabs: the parts are {v0} {v3} apart, and with holding tabs the Ø{v1} {v3} bit needs at least {v2} {v3} between them.', { ...vars, v4: sheet }, lang);
+};
+
+export const camShowTwoPartsText = (lang: AppLanguage) => f('Show the 2 parts on the canvas', {}, lang);
+
+/** After the G-code export: open ends and double paths by the shared cut-path check. A warning; nothing is blocked. */
+export const camCutPathWarningText = (openEnds: number, doubles: number, lang: AppLanguage) => {
+  const out: string[] = [];
+  if (openEnds > 0) out.push(openEnds === 1
+    ? f('⚠ 1 open end in the cut: that path does not close, so it is cut as an open line without tabs.', {}, lang)
+    : f('⚠ {v0} open ends in the cut: those paths do not close, so they are cut as open lines without tabs.', { v0: openEnds }, lang));
+  if (doubles > 0) out.push(doubles === 1
+    ? f('⚠ 1 double path in the cut: the bit cuts there twice.', {}, lang)
+    : f('⚠ {v0} double paths in the cut: the bit cuts there twice.', { v0: doubles }, lang));
+  return out.join(' ');
+};
+
+/** Nesting Studio opened by "Nest again" from CNC / CAM Studio. */
+export const camNestAgainNoteText = (gap: number, units: string, parts: number, lang: AppLanguage) =>
+  f('Nesting again for the router: {v0} {v1} between the parts. Apply to Drawing replaces the earlier nest ({v2} parts) and its kerf toolpaths.', { v0: n4(gap), v1: units, v2: parts }, lang);

@@ -8,6 +8,8 @@ import fs from 'node:fs';
 // the same 100 mm and the same text. Loose line ends in a wiring diagram are not a reason to check the drawing
 // before a PDF (K3, finde-ux-20261224-1626); on a laser sheet they are, and the check shows where they are.
 // The Pre-Export Check and Clean & prepare prepare for cutting, so they list them even on layer 0 (gns-pdf-plot-02).
+// A drawing that is not cut work (most of its ends free, no cut layer) gets one short note with Select & zoom instead
+// of an item to check (kontrol-foer-eksport-laser-01).
 
 const PT_PER_MM = 72 / 25.4;
 const base = { color: 'BYLAYER', linetype: 'BYLAYER', lineweight: -1, ltscale: 1 };
@@ -24,6 +26,12 @@ function strokes(text) {
   return out;
 }
 const longest = (text) => strokes(text).sort((a, b) => b.len - a.len)[0];
+/** Every dash pattern `[a b ..] 0 d` set in the page, in mm (full lines left out). */
+const dashesMm = (text) => [...text.matchAll(/\[([\d. ]+)\] 0 d/g)].map((m) => m[1].trim().split(/\s+/).map((v) => Number(v) / PT_PER_MM));
+/** A plan from DXF: header LTSCALE and one 5 m DASHED line (linjetype-skala-02). */
+const dxfPlan = (ltscale) => ['0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$INSUNITS', '70', '4', '9', '$LTSCALE', '40', String(ltscale),
+  '0', 'ENDSEC', '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '5', 'A1', '8', '0', '6', 'DASHED', '62', '7', '10', '0', '20', '0', '30', '0', '11', '5000', '21', '0', '31', '0',
+  '0', 'ENDSEC', '0', 'EOF', ''].join('\r\n');
 const mediaMm = (text) => {
   const box = /\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/.exec(text);
   assert.ok(box, 'The PDF has no MediaBox');
@@ -64,6 +72,10 @@ export default {
       fixture.document.layouts = [{ id: 'layout-1', name: 'Layout 1 (A3)', paperSize: 'A3', orientation: 'landscape', scale: 1, monochrome: false,
         showTitleBlock: false, title: name.toUpperCase(), author: '', drawingNumber: '', revision: '', ...(viewports ? { viewports } : {}) }];
       fixture.document.entities = entities;
+      // A Desk2D drawing, even when the tab before was opened from DXF (linjetype-skala-02).
+      delete fixture.document.settings.linetypeUnits;
+      delete fixture.document.settings.psltscale;
+      delete fixture.document.settings.linetypeModelScale;
       await page.getByTestId('file-open-input').setInputFiles({
         name: `${name}.f2d`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(fixture)),
       });
@@ -148,6 +160,24 @@ export default {
         return `${pdf.name}: ${w.toFixed(1)} × ${h.toFixed(1)} mm, wall ${(bar.len / PT_PER_MM).toFixed(2)} mm`;
       });
 
+      // linjetype-skala-02 (F5): a Desk2D plan keeps its readable pattern at 1:50; a DXF plan follows LTSCALE as in DXF.
+      await openDrawing('Dashed plan', { entities: [line('hidden', 0, 0, 5000, 0, { linetype: 'DASHED' })] });
+      await recordStep('Desk2D plan, LTSCALE 1, at 1:50: DASHED stays 1.905 / 0.953 mm on paper (readable, as before)', 'Output › Plot PDF › A3, Landscape, 1:50', 'Dialog → file', async () => {
+        const pdf = await plot({ size: 'A3', orient: 'landscape', scale: '1:50' });
+        const d = dashesMm(pdf.text)[0];
+        assert.ok(d && near(d[0], 1.905, 0.01) && near(d[1], 0.953, 0.01), `${pdf.name}: DASHED is ${d?.map((v) => v.toFixed(3)).join(' / ')} mm, expected 1.905 / 0.953 mm`);
+        return `${pdf.name}: DASHED ${d.map((v) => v.toFixed(3)).join(' / ')} mm`;
+      });
+      await page.getByTestId('file-open-input').setInputFiles({ name: 'dxf-plan-ltscale50.dxf', mimeType: 'application/dxf', buffer: Buffer.from(dxfPlan(50), 'latin1') });
+      await page.waitForFunction(() => /dxf-plan-ltscale50/i.test(window.__DESK2D_TEST__.getStateSummary().activeTabName));
+      await recordStep('DXF plan with LTSCALE 50 at 1:50: DASHED is 12 / 6 mm on paper, as in other CAD programs (was 95 mm)', 'File › Open DXF › Output › Plot PDF › 1:50', 'File → dialog → file', async () => {
+        const pdf = await plot({ size: 'A3', orient: 'landscape', scale: '1:50' });
+        const d = dashesMm(pdf.text)[0];
+        assert.ok(d && near(d[0], 12, 0.02) && near(d[1], 6, 0.02), `${pdf.name}: DASHED is ${d?.map((v) => v.toFixed(3)).join(' / ')} mm, expected 12 / 6 mm`);
+        const wall = longest(pdf.text);
+        return `${pdf.name}: DASHED ${d.map((v) => v.toFixed(2)).join(' / ')} mm, line ${(wall?.len / PT_PER_MM).toFixed(1)} mm`;
+      });
+
       await recordStep('A0 landscape and ANSI D: the sheet has the paper size chosen', 'Output › Plot PDF › A0 / ANSI D', 'Dialog → file', async () => {
         const a0 = await plot({ size: 'A0', orient: 'landscape', scale: '1:50' });
         const [w0, h0] = mediaMm(a0.text);
@@ -209,16 +239,17 @@ export default {
         return `Chip: ${chip.trim()}`;
       });
 
-      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are an item to check, said to matter only for laser and hatching, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
+      await recordStep('Pre-Export Check of the wiring diagram: loose line ends are one short note for laser/CNC, not an error list, and shown on the drawing', 'Command PREEXPORTAUDIT › Select & zoom', 'Dialog → canvas', async () => {
         await ctx.submitCli(page, 'PREEXPORTAUDIT');
         await waitRaf(page);
-        const item = page.getByTestId('preflight-openEnds');
-        await item.waitFor({ state: 'visible', timeout: 4000 });
-        const words = await item.innerText();
-        assert.match(words, /laser/i, `The explanation does not say it is about laser cutting: ${words}`);
-        assert.match(words, /hatch/i, `The explanation does not say it is about hatching: ${words}`);
-        assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'The Pre-Export Check no longer asks to check loose line ends');
-        await item.getByRole('button', { name: /Select & zoom/ }).click();
+        const note = page.getByTestId('preflight-laser-note');
+        await note.waitFor({ state: 'visible', timeout: 4000 });
+        const words = await note.innerText();
+        assert.match(words, /laser\/CNC cutting: Loose line ends \(12\)/, `The note does not name the open ends for laser/CNC: ${words}`);
+        assert.match(words, /normal in plans and diagrams/, `The note does not say this is normal in diagrams: ${words}`);
+        assert.equal(await page.getByTestId('preflight-openEnds').count(), 0, 'The open ends of a wiring diagram are still listed as an item to check');
+        assert.doesNotMatch(await page.getByTestId('preflight-summary').innerText(), /item.? to check/, 'The wiring diagram is reported with items to check');
+        await note.getByRole('button', { name: /Select & zoom/ }).click();
         await waitRaf(page);
         const sel = (await page.evaluate(() => window.__DESK2D_TEST__.getStateSummary())).selectionIds;
         assert.ok(sel.length > 0, 'Select & zoom did not show where the ends are');
@@ -254,6 +285,8 @@ export default {
         const item = page.getByTestId('preflight-openEnds');
         await item.waitFor({ state: 'visible', timeout: 4000 });
         assert.equal(await item.evaluate((el) => el.classList.contains('has-issue')), true, 'The open contour of a plate on layer 0 is not flagged before DXF export');
+        // One click on to the cleanup (kontrol-foer-eksport-laser-01): Laser Studio is in Core, so the button is there
+        assert.equal(await page.getByTestId('preflight-action-openEnds').isVisible(), true, 'The open ends have no button to Laser Studio');
         const panel = page.locator('.export-cleanup');
         assert.equal(await panel.getByRole('button', { name: 'Export DXF' }).count(), 0, 'The check offers DXF export with an open contour');
         await panel.getByRole('button', { name: /Clean & prepare/ }).click();

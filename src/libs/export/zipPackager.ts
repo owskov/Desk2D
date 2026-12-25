@@ -1,4 +1,6 @@
+import { imageLinkFile } from '@core/imageExchange';
 import { CadDocument, CadEntity, ImageEntity } from '@core/index';
+import { pdfUnderlayFileName } from '@core/pdfUnderlayExchange';
 import { describeLayoutViewportReport } from '@dwg/r2000Writer';
 import { writeDxf } from '@dxf/writer';
 import { describeDwgVersion, exportDwgExchange, type DwgExchangeResult } from './dwgExchange';
@@ -211,6 +213,11 @@ function buildManifest(
       entities.flatMap((e) => (e.type === 'xref' ? [`${e.name} <- ${e.fileName}${e.loaded ? '' : ' (unloaded)'}`] : [])),
     ),
     ...section('Images', images),
+    // underlag-i-dxf-01: DWG and DXF leave PDF underlays out; only the .f2d has them. File names only, never a folder.
+    ...section(
+      'PDF underlays (only in the .f2d, not in DWG or DXF)',
+      entities.flatMap((e) => (e.type === 'pdfunderlay' ? [`${pdfUnderlayFileName(e.fileName)} (page ${e.pageNumber})`] : [])),
+    ),
     '',
     'Note: DWG and DXF are exchange copies; the .f2d file is the complete Desk2D drawing.',
     '',
@@ -244,27 +251,13 @@ export function createETransmitPackageWithListing(
   const dwgName = `${base}.dwg`;
   const dwg = exportDwgExchange(pkgDoc, { includeDxf: false });
 
-  const files: Array<{ name: string; data: Uint8Array | string }> = [
-    { name: dwgName, data: dwg.dwgBytes },
-    { name: `${base}.dxf`, data: writeDxf(pkgDoc) },
-    { name: `${base}.f2d`, data: serializeProject(pkgDoc) },
-  ];
-  const used = new Set<string>(files.map((f) => f.name.toLowerCase()));
-  const includePlotStyles = options.includePlotStyles ?? true;
-  if (includePlotStyles && (pkgDoc.ctbTable?.length ?? 0) > 0) {
-    files.push({ name: uniqueName(`plotstyles/${base}.ctb`, used), data: serializeCtbFile(pkgDoc.ctbTable ?? []) });
-  }
-  if (includePlotStyles && (pkgDoc.stbTable?.length ?? 0) > 0) {
-    files.push({ name: uniqueName(`plotstyles/${base}.stb`, used), data: serializeStbFile(pkgDoc.stbTable ?? []) });
-  }
-  for (const extra of options.extraFiles ?? []) {
-    files.push({ name: uniqueName(safeZipPath(extra.name), used), data: extra.data });
-  }
+  const used = new Set<string>([dwgName, `${base}.dxf`, `${base}.f2d`].map((n) => n.toLowerCase()));
 
+  // Pictures go in images/, and the DXF's IMAGEs link to them there (billede-i-dxf-01): unzipped, the DXF finds them.
   const entities = allEntities(pkgDoc);
   const seen = new Map<string, string>(); // dataUrl -> packaged path
   const imageRows: string[] = [];
-
+  const imageFiles: Array<{ name: string; data: Uint8Array }> = [];
   for (const image of entities.filter((e): e is ImageEntity => e.type === 'image')) {
     const existing = seen.get(image.dataUrl);
     if (existing !== undefined) continue;
@@ -278,9 +271,29 @@ export function createETransmitPackageWithListing(
     const stem = safeZipPath((image.name || 'image').replace(/[\\/]/g, '_')).replace(/\.(png|jpe?g|gif|webp|bmp|tiff?|svg|bin)$/i, '');
     const path = uniqueName(`images/${stem}.${ext}`, used);
     seen.set(image.dataUrl, path);
-    files.push({ name: path, data: decoded.data });
+    imageFiles.push({ name: path, data: decoded.data });
     imageRows.push(`${image.name} -> ${path} (${decoded.data.length} bytes)`);
   }
+  if (imageRows.length) imageRows.push('The DXF links each image to its file in images/. The DWG has no images.');
+  const imageFile = (e: ImageEntity) => seen.get(e.dataUrl) ?? imageLinkFile(e);
+
+  const files: Array<{ name: string; data: Uint8Array | string }> = [
+    { name: dwgName, data: dwg.dwgBytes },
+    { name: `${base}.dxf`, data: writeDxf(pkgDoc, { xrefsAsBlocks: true, imageFile }) },
+    { name: `${base}.f2d`, data: serializeProject(pkgDoc) },
+  ];
+  const includePlotStyles = options.includePlotStyles ?? true;
+  if (includePlotStyles && (pkgDoc.ctbTable?.length ?? 0) > 0) {
+    files.push({ name: uniqueName(`plotstyles/${base}.ctb`, used), data: serializeCtbFile(pkgDoc.ctbTable ?? []) });
+  }
+  if (includePlotStyles && (pkgDoc.stbTable?.length ?? 0) > 0) {
+    files.push({ name: uniqueName(`plotstyles/${base}.stb`, used), data: serializeStbFile(pkgDoc.stbTable ?? []) });
+  }
+  for (const extra of options.extraFiles ?? []) {
+    files.push({ name: uniqueName(safeZipPath(extra.name), used), data: extra.data });
+  }
+
+  files.push(...imageFiles);
 
   const manifestName = `${base}_manifest.txt`;
   const packaged = [...files.map((f) => f.name), manifestName];

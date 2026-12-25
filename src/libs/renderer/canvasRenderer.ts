@@ -14,13 +14,12 @@ import {
   Point2D,
   polarPoint,
   RAD2DEG,
-  sampleArc,
   sampleEllipse,
   sampleEllipticalArc,
   Segment2D,
 } from '@geom/index';
 import {
-  applyAutoDarkenDocForPlot,
+  plotDocForSheet,
   CadDocument,
   CadEntity,
   CameraState,
@@ -49,7 +48,6 @@ import {
   getEntityGrips,
   getLayerMap,
   HatchEntity,
-  hexToRgb,
   SplineEntity,
   isEntityLocked,
   hasRichMTextCodes,
@@ -62,14 +60,22 @@ import {
   isLargeDocumentForIndex,
   LayoutConfig,
   layoutStrokeTextSegments,
-  LINETYPE_DASHES,
+  entityLinetypeDashes,
+  entityLinetypeFactor,
+  linetypeDashesLookup,
+  type LinetypeDashesLookup,
+  linetypeUnitLength,
+  type LinetypeSpace,
+  MODEL_LINETYPE_SPACE,
   MAX_BLOCK_RECURSION_DEPTH,
   MIN_CAMERA_ZOOM,
   PAPER_SIZES_MM,
   resolveDimStyle,
   resolveDynamicInsertEntities,
   resolveEffectiveLayerStyle,
+  xrefChildDoc,
   resolveEntityColor,
+  screenInkColor,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
   getPdfUnderlayWorldEntities,
@@ -125,7 +131,9 @@ import {
 } from './advancedDraw';
 import { clearDemoTitleFields, computePaperSheetTransform, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels } from '@core/paperSheet';
 import type { AppLanguage } from '@core/i18n';
+import { imagePlaceholderLabel } from '@core/imageExchange';
 import { pdfUnderlayLabel } from '@core/pdfClipText';
+import { SCREEN_GUARD_PX, ScreenPath, type PathSink } from './screenPath';
 
 export interface SelectionBoxState {
   startWorld: Point2D;
@@ -238,6 +246,12 @@ export interface RenderOverlayState {
     ignoredLayers?: string[];
     /** Drawing A is the newer revision: A-only objects are "added" (green), B-only "removed" (red). */
     currentIsNewer?: boolean;
+    /** Objects changed in place (radius, length, text, layer): `from` in A, `to` in B. */
+    changed?: ReadonlyArray<{ from: CadEntity; to: CadEntity }>;
+    /** World box of every change ("A:id" / "B:id"). */
+    changeBoxes?: Record<string, { minX: number; minY: number; maxX: number; maxY: number }>;
+    /** The change picked in the result list ("A:id" / "B:id"). */
+    focusKey?: string;
   } | null;
   lassoOrFence?: { points: Point2D[]; mode: LassoMode } | null;
   activePaneIdx?: number;
@@ -400,6 +414,13 @@ export function computeWheelZoomFactor(
 
 // Bounded LRU image cache for attached raster underlays (IMAGEATTACH) — prevents unbounded GPU/RAM growth
 const IMAGE_CACHE_MAX = 64;
+/**
+ * Model Space on screen shows a raster image at 40 % of its opacity (billede-underlag-01). A light scan in the dark theme
+ * and a dark one in the light theme then no longer hide the lines drawn on top; the opacity still has a visible effect.
+ * Plot preview, paper layouts, PDF, SVG and files keep the image's own opacity. An image with `underlay: false`
+ * (Properties › Show as underlay off, for photos and logos) is shown at its own opacity on screen too (sort-paa-moerkt-01).
+ */
+export const SCREEN_IMAGE_DIM = 0.4;
 const imageCache = new Map<string, HTMLImageElement>();
 const EMPTY_SELECTED_SET: ReadonlySet<string> = new Set();
 
@@ -464,7 +485,43 @@ interface StrokeBucket {
   segs: number[];
   /** Flat screen-space arcs `[cx, cy, r, sAngle, eAngle, ccwFlag]` */
   arcs: number[];
+  /**
+   * Dashed buckets only: whole objects as one path each, so the pattern runs on along a curve or polyline instead of
+   * starting over at every tessellated piece. Ops: `PATH_MOVE x y`, `PATH_LINE x y`, `PATH_ARC cx cy r sa ea ccw`.
+   */
+  paths: number[];
   ops: number;
+}
+
+const PATH_MOVE = 0;
+const PATH_LINE = 1;
+const PATH_ARC = 2;
+
+/** A linetype pattern shorter than this on screen is drawn as a full line (linjetype-skala-02). */
+export const MIN_SCREEN_DASH_PERIOD_PX = 4;
+
+/** Screen dash array for a pattern at `unitPx` pixels per pattern unit, or [] when it is too fine to show. */
+const dashPatternIds = new WeakMap<readonly number[], number>();
+let nextDashPatternId = 1;
+
+/** A small stable number per pattern array (built-in or a drawing's own), for the stroke bucket key. */
+function dashPatternId(pattern: readonly number[]): number {
+  let id = dashPatternIds.get(pattern);
+  if (id === undefined) {
+    id = nextDashPatternId++;
+    dashPatternIds.set(pattern, id);
+  }
+  return id;
+}
+
+export function screenDashes(pattern: readonly number[], unitPx: number): number[] {
+  if (pattern.length === 0 || !Number.isFinite(unitPx) || unitPx <= 0) return [];
+  let period = 0;
+  for (let i = 0; i < pattern.length; i++) period += pattern[i];
+  if (period * unitPx < MIN_SCREEN_DASH_PERIOD_PX) return [];
+  const out = new Array<number>(pattern.length);
+  for (let i = 0; i < pattern.length; i++) out[i] = Math.max(0.5, pattern[i] * unitPx);
+  return out;
 }
 
 const BATCH_FLUSH_THRESHOLD = 4096;
@@ -475,8 +532,6 @@ const BATCH_FLUSH_THRESHOLD = 4096;
  * looks jagged once zoomed in.
  */
 const CURVE_TOLERANCE_PX = 0.25;
-/** Bulge arcs larger than this on screen keep the sampled path (canvas arcs with huge radii are not reliable). */
-const NATIVE_ARC_MAX_RADIUS_PX = 1e7;
 
 /** Straight segments per full turn that keep a curve of on-screen radius `rPx` within CURVE_TOLERANCE_PX. */
 export function curveSegmentsPerTurn(rPx: number): number {
@@ -543,6 +598,10 @@ class StrokeBatcher {
   private readonly theme: 'dark' | 'light';
   private readonly monochrome: boolean;
   private readonly layerMap: Map<string, CadDocument['layers'][number]>;
+  /** Screen pixels per linetype pattern unit (LTSCALE applied), before the object's own scale. */
+  private readonly dashUnitPx: number;
+  /** The drawing's linetype patterns, bound once per frame (linjetype-skala-03). */
+  private readonly dashesFor: LinetypeDashesLookup;
 
   constructor(
     camX: number,
@@ -553,6 +612,7 @@ class StrokeBatcher {
     doc: CadDocument,
     theme: 'dark' | 'light',
     monochrome = false,
+    linetypeSpace: LinetypeSpace = MODEL_LINETYPE_SPACE,
   ) {
     this.camX = camX;
     this.camY = camY;
@@ -563,10 +623,12 @@ class StrokeBatcher {
     this.theme = theme;
     this.monochrome = monochrome;
     this.layerMap = getLayerMap(doc);
+    this.dashUnitPx = linetypeUnitLength(doc, linetypeSpace) * zoom;
+    this.dashesFor = linetypeDashesLookup(doc);
   }
 
   private getBucket(entity: CadEntity, parentColor?: string, overrideColor?: string, widthBoost = 0): StrokeBucket {
-    const rawColor = resolveEntityColor(entity, this.doc, this.theme, parentColor);
+    const rawColor = entityInk(entity, this.doc, this.theme, parentColor);
     const color = overrideColor ?? (this.monochrome ? '#111827' : rawColor);
     const lt = resolveEntityLinetype(entity, this.doc);
     const lwMm = resolveEntityLineweight(entity, this.doc);
@@ -577,29 +639,34 @@ class StrokeBatcher {
     let alpha = effTransparency > 0 ? Math.max(0.08, 1 - effTransparency) : 1;
     if (layerObj?.locked) alpha *= 0.52;
 
-    const rawDashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
-    let dashKey = '';
-    let dashes: number[] = [];
+    // linjetype-skala-02: the pattern in drawing units (as printed), on screen. The dash array is only built for a
+    // new bucket; the key carries the linetype and its quantised pixel scale.
+    // linjetype-skala-03: a DXF/DWG drawing's own pattern (one bucket per pattern, keyed by its id).
+    const rawDashes = this.dashesFor(entity, lt, layerObj);
+    let unitQ: number;
     if (rawDashes.length > 0) {
-      const scalePx = Math.max(
-        0.4,
-        this.doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, this.zoom * 0.45)),
-      );
-      dashes = rawDashes.map((d) => Math.max(1.5, Math.round(d * scalePx * 2) * 0.5));
-      dashKey = dashes.join(',');
-    }
+      const unitPx = this.dashUnitPx * entityLinetypeFactor(entity, this.doc.settings);
+      let period = 0;
+      for (let i = 0; i < rawDashes.length; i++) period += rawDashes[i];
+      // 1/4096 of an octave: dash lengths within 0.02 % of the exact pattern, few distinct buckets.
+      if (Number.isFinite(unitPx) && period * unitPx >= MIN_SCREEN_DASH_PERIOD_PX) unitQ = Math.round(Math.log2(unitPx) * 4096);
+      else unitQ = NaN;
+    } else unitQ = NaN;
 
-    const key = `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${dashKey}`;
+    const key = Number.isFinite(unitQ)
+      ? `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|${dashPatternId(rawDashes)}:${unitQ}`
+      : `${color}|${lineWidth.toFixed(2)}|${alpha.toFixed(2)}|`;
     let bucket = this.buckets.get(key);
     if (!bucket) {
-      bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], ops: 0 };
+      const dashes = Number.isFinite(unitQ) ? screenDashes(rawDashes, 2 ** (unitQ / 4096)) : [];
+      bucket = { color, lineWidth, alpha, dashes, segs: [], arcs: [], paths: [], ops: 0 };
       this.buckets.set(key, bucket);
     }
     return bucket;
   }
 
   private flushBucket(ctx: CanvasRenderingContext2D, b: StrokeBucket): void {
-    if (b.segs.length === 0 && b.arcs.length === 0) return;
+    if (b.segs.length === 0 && b.arcs.length === 0 && b.paths.length === 0) return;
     ctx.save();
     ctx.strokeStyle = b.color;
     ctx.lineWidth = b.lineWidth;
@@ -611,9 +678,19 @@ class StrokeBatcher {
     if (b.segs.length > 0) {
       ctx.beginPath();
       const s = b.segs;
+      // Segments far off screen are clipped in 64-bit numbers first (screenPath.ts); others draw as before.
+      let path: ScreenPath | null = null;
       for (let i = 0; i < s.length; i += 4) {
-        ctx.moveTo(s[i], s[i + 1]);
-        ctx.lineTo(s[i + 2], s[i + 3]);
+        const x1 = s[i], y1 = s[i + 1], x2 = s[i + 2], y2 = s[i + 3];
+        if (x1 >= -SCREEN_GUARD_PX && x1 <= SCREEN_GUARD_PX && y1 >= -SCREEN_GUARD_PX && y1 <= SCREEN_GUARD_PX &&
+          x2 >= -SCREEN_GUARD_PX && x2 <= SCREEN_GUARD_PX && y2 >= -SCREEN_GUARD_PX && y2 <= SCREEN_GUARD_PX) {
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          continue;
+        }
+        path ??= new ScreenPath(ctx);
+        path.moveTo(x1, y1);
+        path.lineTo(x2, y2);
       }
       ctx.stroke();
       s.length = 0;
@@ -629,15 +706,65 @@ class StrokeBatcher {
         const sa = a[i + 3];
         const ea = a[i + 4];
         const ccw = a[i + 5] === 1;
-        ctx.moveTo(cx + r * Math.cos(sa), cy + r * Math.sin(sa));
-        ctx.arc(cx, cy, r, sa, ea, ccw);
+        if (Math.abs(cx) <= SCREEN_GUARD_PX && Math.abs(cy) <= SCREEN_GUARD_PX && r <= SCREEN_GUARD_PX) {
+          ctx.moveTo(cx + r * Math.cos(sa), cy + r * Math.sin(sa));
+          ctx.arc(cx, cy, r, sa, ea, ccw);
+        } else {
+          // A huge arc is drawn only where it crosses the screen guard, sampled within the curve tolerance.
+          new ScreenPath(ctx).arc(cx, cy, r, sa, ea, ccw);
+        }
       }
       ctx.stroke();
       a.length = 0;
     }
 
+    if (b.paths.length > 0) {
+      ctx.beginPath();
+      const p = b.paths;
+      // Any point or arc beyond the screen guard sends the whole path through ScreenPath (clipped in 64-bit numbers).
+      let far = false;
+      for (let i = 0; i < p.length && !far;) {
+        if (p[i] === PATH_ARC) {
+          far = !(Math.abs(p[i + 1]) <= SCREEN_GUARD_PX && Math.abs(p[i + 2]) <= SCREEN_GUARD_PX && p[i + 3] <= SCREEN_GUARD_PX);
+          i += 7;
+        } else {
+          far = !(Math.abs(p[i + 1]) <= SCREEN_GUARD_PX && Math.abs(p[i + 2]) <= SCREEN_GUARD_PX);
+          i += 3;
+        }
+      }
+      const sink: PathSink = far ? new ScreenPath(ctx) : ctx;
+      let i = 0;
+      while (i < p.length) {
+        const op = p[i];
+        if (op === PATH_ARC) {
+          sink.arc(p[i + 1], p[i + 2], p[i + 3], p[i + 4], p[i + 5], p[i + 6] === 1);
+          i += 7;
+        } else {
+          if (op === PATH_MOVE) sink.moveTo(p[i + 1], p[i + 2]);
+          else sink.lineTo(p[i + 1], p[i + 2]);
+          i += 3;
+        }
+      }
+      ctx.stroke();
+      p.length = 0;
+    }
+
     b.ops = 0;
     ctx.restore();
+  }
+
+  /** A tessellated curve as one path in a dashed bucket (the pattern does not restart at each piece). */
+  private pushPointPath(b: StrokeBucket, pts: readonly Point2D[], closed: boolean): void {
+    const z = this.zoom;
+    const cx = this.camX;
+    const cy = this.camY;
+    const scx = this.screenCx;
+    const scy = this.screenCy;
+    const p = b.paths;
+    p.push(PATH_MOVE, scx + (pts[0].x - cx) * z, scy - (pts[0].y - cy) * z);
+    for (let i = 1; i < pts.length; i++) p.push(PATH_LINE, scx + (pts[i].x - cx) * z, scy - (pts[i].y - cy) * z);
+    if (closed) p.push(PATH_LINE, scx + (pts[0].x - cx) * z, scy - (pts[0].y - cy) * z);
+    b.ops += pts.length;
   }
 
   flushAll(ctx: CanvasRenderingContext2D): void {
@@ -739,6 +866,27 @@ class StrokeBatcher {
           if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
           return true;
         }
+        if (b.dashes.length > 0) {
+          // One path for the whole polyline: the pattern runs on over its vertices, as in the PDF.
+          const p = b.paths;
+          for (let pi = 0; pi < pieces.length; pi++) {
+            const pc = pieces[pi];
+            if (pc.kind === 'line') {
+              if (pi === 0) p.push(PATH_MOVE, scx + (pc.p1.x - cx) * z, scy - (pc.p1.y - cy) * z);
+              p.push(PATH_LINE, scx + (pc.p2.x - cx) * z, scy - (pc.p2.y - cy) * z);
+            } else {
+              const a = pc.arc;
+              if (pi === 0) {
+                p.push(PATH_MOVE, scx + (a.center.x + a.radius * Math.cos(a.startAngle) - cx) * z, scy - (a.center.y + a.radius * Math.sin(a.startAngle) - cy) * z);
+              }
+              // Exact at any zoom; a huge arc is sampled where it shows when the bucket is drawn (screenPath.ts).
+              p.push(PATH_ARC, scx + (a.center.x - cx) * z, scy - (a.center.y - cy) * z, a.radius * z, -a.startAngle, -a.endAngle, a.clockwise ? 0 : 1);
+            }
+          }
+          b.ops += pieces.length;
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
         for (let pi = 0; pi < pieces.length; pi++) {
           const pc = pieces[pi];
           if (pc.kind === 'line') {
@@ -750,31 +898,17 @@ class StrokeBatcher {
             );
             b.ops++;
           } else {
-            const rPx = pc.arc.radius * z;
-            if (rPx < NATIVE_ARC_MAX_RADIUS_PX) {
-              // Exact at any zoom, like CIRCLE and ARC (screen Y is inverted: negate angles, invert the direction).
-              b.arcs.push(
-                scx + (pc.arc.center.x - cx) * z,
-                scy - (pc.arc.center.y - cy) * z,
-                rPx,
-                -pc.arc.startAngle,
-                -pc.arc.endAngle,
-                pc.arc.clockwise ? 0 : 1,
-              );
-              b.ops++;
-              continue;
-            }
-            const segCount = rPx < 6 ? 4 : rPx < 24 ? 8 : 14;
-            const pts = sampleArc(pc.arc, undefined, segCount);
-            for (let i = 0; i < pts.length - 1; i++) {
-              b.segs.push(
-                scx + (pts[i].x - cx) * z,
-                scy - (pts[i].y - cy) * z,
-                scx + (pts[i + 1].x - cx) * z,
-                scy - (pts[i + 1].y - cy) * z,
-              );
-              b.ops++;
-            }
+            // Exact at any zoom, like CIRCLE and ARC (screen Y is inverted: negate angles, invert the direction).
+            // An arc too large for a canvas arc is sampled where it shows when the bucket is drawn (screenPath.ts).
+            b.arcs.push(
+              scx + (pc.arc.center.x - cx) * z,
+              scy - (pc.arc.center.y - cy) * z,
+              pc.arc.radius * z,
+              -pc.arc.startAngle,
+              -pc.arc.endAngle,
+              pc.arc.clockwise ? 0 : 1,
+            );
+            b.ops++;
           }
         }
         if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
@@ -799,6 +933,11 @@ class StrokeBatcher {
         const pts = getCachedEllipsePoints(entity, ellipseScreenSteps(effSpan));
         if (pts.length < 2) return true;
         const closed = entity.startAngle === undefined || entity.endAngle === undefined;
+        if (b.dashes.length > 0) {
+          this.pushPointPath(b, pts, closed);
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
         for (let i = 0; i < pts.length - 1; i++) {
           b.segs.push(
             scx + (pts[i].x - cx) * z,
@@ -843,6 +982,11 @@ class StrokeBatcher {
         }
         const pts = getCachedSplinePoints(entity, splineScreenSegmentsPerSpan(splineSpan, entity));
         if (pts.length < 2) return true;
+        if (b.dashes.length > 0) {
+          this.pushPointPath(b, pts, Boolean(entity.closed));
+          if (b.ops >= BATCH_FLUSH_THRESHOLD) this.flushBucket(ctx, b);
+          return true;
+        }
         for (let i = 0; i < pts.length - 1; i++) {
           b.segs.push(
             scx + (pts[i].x - cx) * z,
@@ -894,7 +1038,7 @@ function drawCompiledInsertCulled(
     applyClipPolygon(ctx, entity.clipPolygon!, dc.toScreen);
   }
 
-  const rawColor = resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  const rawColor = entityInk(entity, doc, dc.theme, dc.parentColor);
   const childDc: DrawCtx = { ...dc, parentColor: rawColor };
   const layerMap = getLayerMap(doc);
   const canBatch = !dc.selected && !dc.hovered && !dc.ghost;
@@ -1017,6 +1161,7 @@ function drawDocumentEntitiesFast(
     doc,
     dcBase.theme,
     Boolean(dcBase.monochrome),
+    dcBase.linetypeSpace,
   );
   const layerMap = getLayerMap(doc);
   const useIndex = isLargeDocumentForIndex(doc);
@@ -1126,23 +1271,6 @@ function drawDocumentEntitiesFast(
   batcher.flushAll(ctx);
 }
 
-function darkCanvasInk(color: string): string {
-  const [r, g, b] = hexToRgb(color);
-  return Math.max(r, g, b) <= 64 ? '#e6edf3' : color;
-}
-
-/** Display-only layer palette for dark Model Space (including BEDIT and inserted blocks). Never change drawing or plot colors. */
-export function darkModelDisplayLayers(layers: CadDocument['layers']): CadDocument['layers'] {
-  let changed = false;
-  const mapped = layers.map(layer => {
-    const color = darkCanvasInk(layer.color);
-    if (color === layer.color) return layer;
-    changed = true;
-    return { ...layer, color };
-  });
-  return changed ? mapped : layers;
-}
-
 /** DWG Compare: the "other drawing" view (its blocks + layers), cached per compare result. */
 const compareDocBCache = new WeakMap<object, { doc: CadDocument; docB: CadDocument }>();
 const compareDocACache = new WeakMap<object, { doc: CadDocument; docA: CadDocument }>();
@@ -1195,7 +1323,35 @@ export function renderCadViewport(
 // passes, hover and highlight redraws) labels PDF underlays in the same language.
 let canvasLabelLang: AppLanguage = 'en';
 
+// sort-paa-moerkt-01: true only while Model Space is drawn on the screen canvas. Drawing colours are then shown with
+// `screenInkColor` (black visible on the dark canvas, white on the light one). The paper sheet, the plot preview and
+// every export draw outside it and keep the colours themselves (colour 7 still prints dark, as on paper).
+let screenInk = false;
+
+/** An object's colour as drawn by this renderer: the screen ink in Model Space, otherwise as on paper. */
+function entityInk(entity: CadEntity, doc: CadDocument, theme: 'dark' | 'light', parentColor?: string): string {
+  return screenInk
+    ? screenInkColor(resolveEntityColor(entity, doc, 'dark', parentColor), theme)
+    : resolveEntityColor(entity, doc, theme, parentColor);
+}
+
 function renderCadInternal(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  doc: CadDocument,
+  overlay: RenderOverlayState,
+  pass: 'scene' | 'overlay' | 'both',
+): void {
+  screenInk = doc.activeSpace === 'model' || !doc.layouts.some((l) => l.id === doc.activeSpace);
+  try {
+    renderCadPass(ctx, width, height, doc, overlay, pass);
+  } finally {
+    screenInk = false;
+  }
+}
+
+function renderCadPass(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -1373,6 +1529,7 @@ function renderModelPaneScene(
       zoom: camera.zoom,
       theme: overlay.theme,
       viewDiagWorld,
+      screenImageDim: true,
     },
     camera.x,
     camera.y,
@@ -1472,6 +1629,9 @@ function renderModelPaneScene(
     drawCompareOverlay(ctx, co.onlyInA, co.onlyInB, co.revClouds, toScreen, drawEntityA, co.moved ?? [], {
       drawEntityB,
       currentIsNewer: co.currentIsNewer,
+      changed: co.changed,
+      changeBoxes: co.changeBoxes,
+      focusKey: co.focusKey,
     });
   }
 
@@ -1545,6 +1705,7 @@ function renderModelPaneOverlay(
           hovered: true,
           ghost: false,
           viewDiagWorld,
+          highlightOnly: true,
         });
       }
     }
@@ -1619,6 +1780,7 @@ function renderModelPaneOverlay(
           ghost: false,
           viewDiagWorld,
           bulkSelection: bulk,
+          highlightOnly: true,
         });
         if (++drawn >= LIVE_CAP) break;
       }
@@ -1761,7 +1923,8 @@ function renderModelPaneOverlay(
   // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
   if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
     for (const e of doc.entities) {
-      if (!overlay.selectedIds.has(e.id)) continue;
+      // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
+      if (!overlay.selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
       const grips = getEntityGrips(e);
       for (const g of grips) {
         const sp = toScreen(g.point);
@@ -2004,6 +2167,10 @@ interface DrawCtx {
   selected: boolean;
   hovered: boolean;
   ghost: boolean;
+  /** Model Space on screen: raster images are dimmed so lines drawn over them stay visible (never in plot/PDF). */
+  screenImageDim?: boolean;
+  /** A highlight on the overlay canvas: a raster image draws only its frame, so it never covers the lines below. */
+  highlightOnly?: boolean;
   solidGhost?: boolean;
   referenceDirection?: boolean;
   viewDiagWorld: number;
@@ -2012,6 +2179,8 @@ interface DrawCtx {
   /** Overlay colour forced onto the object and every nested block child (DWG Compare red/green/blue). */
   forceColor?: string;
   isPaperSpace?: boolean;
+  /** Where linetypes are drawn (sheet viewport, plotted sheet, sheet objects); model space when missing. */
+  linetypeSpace?: LinetypeSpace;
   /**
    * Drawn as on paper (plot preview, sheet tab): point marks take their printed size, as in the PDF.
    * `windowHeightMm` is the height of the model area, viewport or sheet the point is printed in.
@@ -2167,6 +2336,22 @@ function clipArcLengthLabel(
   ctx.clip('evenodd');
 }
 
+/**
+ * Stroke a path traced in screen px. A configured fill uses the path as traced (unchanged); the stroke goes through
+ * ScreenPath, so a part far off screen at a high zoom is clipped in 64-bit numbers instead of moving or vanishing.
+ * Inside the guard both are the same calls as before.
+ */
+function strokeWithFill(ctx: CanvasRenderingContext2D, fill: (() => void) | null, trace: (sink: PathSink) => void): void {
+  if (fill) {
+    ctx.beginPath();
+    trace(ctx);
+    fill();
+  }
+  ctx.beginPath();
+  trace(new ScreenPath(ctx));
+  ctx.stroke();
+}
+
 function drawEntity(
   ctx: CanvasRenderingContext2D,
   entity: CadEntity,
@@ -2180,7 +2365,7 @@ function drawEntity(
   const secStyle = entity.sectionStyleId
     ? doc.sectionStyles?.find((s) => s.id === entity.sectionStyleId || s.name === entity.sectionStyleId)
     : undefined;
-  const rawColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, dc.theme, dc.parentColor);
+  const rawColor = secStyle?.strokeColor ?? entityInk(entity, doc, dc.theme, dc.parentColor);
   // FR-019: Color-code constrained entities by parametric DOF status when showConstraints is enabled
   const dofReport = !dc.ghost && !dc.selected && !dc.monochrome ? getCachedDof(doc)?.entities[entity.id] : undefined;
   const dofColor = dofStatusColor(dofReport?.status);
@@ -2201,7 +2386,7 @@ function drawEntity(
     : 1.35;
   const strokeWidth = dc.selected ? Math.max(baseWidth + 1.1, 2.3) : dc.hovered ? baseWidth + 0.9 : baseWidth;
 
-  const dashes = Object.prototype.hasOwnProperty.call(LINETYPE_DASHES, lt) ? LINETYPE_DASHES[lt] : [];
+  const dashes = entityLinetypeDashes(entity, doc, lt);
   ctx.save();
   const layerObj = getLayerMap(doc).get(entity.layer.toLowerCase());
   const effTransparency = entity.transparency ?? layerObj?.transparency ?? 0;
@@ -2242,12 +2427,14 @@ function drawEntity(
       ctx.shadowBlur = 4;
     }
   } else if (dashes.length > 0) {
-    const scalePx = Math.max(0.4, doc.settings.ltscale * entity.ltscale * Math.min(2.5, Math.max(0.55, zoom * 0.45)));
-    ctx.setLineDash(dashes.map((d) => Math.max(1.5, d * scalePx)));
+    // linjetype-skala-02: the printed pattern relative to the geometry; too fine to show → a full line.
+    const unitPx = linetypeUnitLength(doc, dc.linetypeSpace ?? MODEL_LINETYPE_SPACE) * entityLinetypeFactor(entity, doc.settings) * zoom;
+    ctx.setLineDash(screenDashes(dashes, unitPx));
   } else {
     ctx.setLineDash([]);
   }
 
+  const sectionFill = secStyle?.fillColor && !dc.ghost && !dc.monochrome ? () => fillSectionPathIfConfigured() : null;
   const fillSectionPathIfConfigured = () => {
     if (!secStyle?.fillColor || dc.ghost || dc.monochrome) return;
     const op = secStyle.fillOpacity ?? 1;
@@ -2264,8 +2451,9 @@ function drawEntity(
       const a = toScreen(entity.p1);
       const b = toScreen(entity.p2);
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      const path = new ScreenPath(ctx);
+      path.moveTo(a.x, a.y);
+      path.lineTo(b.x, b.y);
       ctx.stroke();
       break;
     }
@@ -2276,30 +2464,22 @@ function drawEntity(
       if (entity.width && entity.width > 0) {
         ctx.lineWidth = Math.max(strokeWidth, entity.width * zoom);
       }
-      ctx.beginPath();
-      const first = toScreen(pieces[0].p1);
-      ctx.moveTo(first.x, first.y);
-      for (const pc of pieces) {
-        if (pc.kind === 'line') {
-          const p2 = toScreen(pc.p2);
-          ctx.lineTo(p2.x, p2.y);
-        } else if (pc.arc.radius * zoom < NATIVE_ARC_MAX_RADIUS_PX) {
-          // Exact at any zoom; the arc starts where the previous piece ended, so the path stays continuous.
-          const c = toScreen(pc.arc.center);
-          ctx.arc(c.x, c.y, pc.arc.radius * zoom, -pc.arc.startAngle, -pc.arc.endAngle, !pc.arc.clockwise);
-        } else {
-          const pts = sampleArc(pc.arc, undefined, 14);
-          for (let i = 1; i < pts.length; i++) {
-            const sp = toScreen(pts[i]);
-            ctx.lineTo(sp.x, sp.y);
+      const trace = (sink: PathSink) => {
+        const first = toScreen(pieces[0].p1);
+        sink.moveTo(first.x, first.y);
+        for (const pc of pieces) {
+          if (pc.kind === 'line') {
+            const p2 = toScreen(pc.p2);
+            sink.lineTo(p2.x, p2.y);
+          } else {
+            // Exact at any zoom; the arc starts where the previous piece ended, so the path stays continuous.
+            const c = toScreen(pc.arc.center);
+            sink.arc(c.x, c.y, pc.arc.radius * zoom, -pc.arc.startAngle, -pc.arc.endAngle, !pc.arc.clockwise);
           }
         }
-      }
-      if (entity.closed) {
-        ctx.closePath();
-        fillSectionPathIfConfigured();
-      }
-      ctx.stroke();
+        if (entity.closed) sink.closePath();
+      };
+      strokeWithFill(ctx, entity.closed ? sectionFill : null, trace);
       break;
     }
 
@@ -2307,10 +2487,7 @@ function drawEntity(
       const c = toScreen(entity.center);
       const r = entity.radius * zoom;
       if (r < 0.3) break;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-      fillSectionPathIfConfigured();
-      ctx.stroke();
+      strokeWithFill(ctx, sectionFill, (sink) => sink.arc(c.x, c.y, r, 0, Math.PI * 2));
       break;
     }
 
@@ -2323,7 +2500,7 @@ function drawEntity(
       const eAngle = -entity.endAngle;
       const ccwScreen = !entity.clockwise; // CAD CCW = canvas anticlockwise=true!
       ctx.beginPath();
-      ctx.arc(c.x, c.y, r, sAngle, eAngle, ccwScreen);
+      new ScreenPath(ctx).arc(c.x, c.y, r, sAngle, eAngle, ccwScreen);
       ctx.stroke();
       break;
     }
@@ -2331,18 +2508,16 @@ function drawEntity(
     case 'ellipse': {
       const pts = getCachedEllipsePoints(entity, ellipseScreenSteps(Math.max(entity.rx, entity.ry) * 2 * zoom));
       if (pts.length < 2) break;
-      ctx.beginPath();
-      const p0 = toScreen(pts[0]);
-      ctx.moveTo(p0.x, p0.y);
-      for (let i = 1; i < pts.length; i++) {
-        const sp = toScreen(pts[i]);
-        ctx.lineTo(sp.x, sp.y);
-      }
-      if (entity.startAngle === undefined || entity.endAngle === undefined) {
-        ctx.closePath();
-        fillSectionPathIfConfigured();
-      }
-      ctx.stroke();
+      const closed = entity.startAngle === undefined || entity.endAngle === undefined;
+      strokeWithFill(ctx, closed ? sectionFill : null, (sink) => {
+        const p0 = toScreen(pts[0]);
+        sink.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          sink.lineTo(sp.x, sp.y);
+        }
+        if (closed) sink.closePath();
+      });
       break;
     }
 
@@ -2350,18 +2525,15 @@ function drawEntity(
       const bb = getCachedSplineBBox(entity);
       const pts = getCachedSplinePoints(entity, splineScreenSegmentsPerSpan(Math.max(bb.maxX - bb.minX, bb.maxY - bb.minY) * zoom, entity));
       if (pts.length < 2) break;
-      ctx.beginPath();
-      const p0 = toScreen(pts[0]);
-      ctx.moveTo(p0.x, p0.y);
-      for (let i = 1; i < pts.length; i++) {
-        const sp = toScreen(pts[i]);
-        ctx.lineTo(sp.x, sp.y);
-      }
-      if (entity.closed) {
-        ctx.closePath();
-        fillSectionPathIfConfigured();
-      }
-      ctx.stroke();
+      strokeWithFill(ctx, entity.closed ? sectionFill : null, (sink) => {
+        const p0 = toScreen(pts[0]);
+        sink.moveTo(p0.x, p0.y);
+        for (let i = 1; i < pts.length; i++) {
+          const sp = toScreen(pts[i]);
+          sink.lineTo(sp.x, sp.y);
+        }
+        if (entity.closed) sink.closePath();
+      });
       if (entity.mode === 'cv' && ((dc.selected && !dc.bulkSelection) || dc.hovered)) {
         drawSplineControlPolygon(ctx, entity, toScreen);
       }
@@ -2373,8 +2545,9 @@ function drawEntity(
       const a = toScreen({ x: entity.origin.x - entity.dir.x * far, y: entity.origin.y - entity.dir.y * far });
       const b = toScreen({ x: entity.origin.x + entity.dir.x * far, y: entity.origin.y + entity.dir.y * far });
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      const path = new ScreenPath(ctx);
+      path.moveTo(a.x, a.y);
+      path.lineTo(b.x, b.y);
       ctx.stroke();
       break;
     }
@@ -2384,8 +2557,9 @@ function drawEntity(
       const a = toScreen(entity.origin);
       const b = toScreen({ x: entity.origin.x + entity.dir.x * far, y: entity.origin.y + entity.dir.y * far });
       ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+      const path = new ScreenPath(ctx);
+      path.moveTo(a.x, a.y);
+      path.lineTo(b.x, b.y);
       ctx.stroke();
       break;
     }
@@ -2553,7 +2727,8 @@ function drawEntity(
             const spItalic = sp.italic ? 'italic ' : '';
             const inlineColor = dc.selected || dc.monochrome || dc.forceColor ? undefined : sp.color;
             let spColor = inlineColor ?? color;
-            if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
+            if (inlineColor && screenInk) spColor = screenInkColor(inlineColor, dc.theme);
+            else if (inlineColor && dc.theme === 'light' && (spColor.toLowerCase() === '#e6edf3' || spColor.toLowerCase() === '#ffffff')) {
               spColor = '#111827';
             }
             ctx.fillStyle = spColor;
@@ -2903,13 +3078,8 @@ function drawEntity(
         applyClipPolygon(ctx, entity.clipPolygon, toScreen);
       }
       if (entity.loaded) {
-        const xrefDoc =
-          entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-            ? {
-                ...doc,
-                layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)),
-              }
-            : doc;
+        // The Xref's own layers and overrides (xbind-lagfarver-01).
+        const xrefDoc = xrefChildDoc(doc, entity);
         const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
         for (const ch of entity.entities) {
           if (!isEntityVisible(ch, xrefDoc)) continue;
@@ -2991,14 +3161,6 @@ function drawEntity(
       const tl = toScreen(entity.position);
       const br = toScreen({ x: entity.position.x + totalW, y: entity.position.y - totalH });
       ctx.save();
-      // Keep inherited near-black grid lines and text visible on the dark model canvas.
-      // Paper, explicit entity colors and interaction highlights retain their own ink.
-      if (
-        entity.color === 'BYLAYER' && dc.theme === 'dark' && !dc.isPaperSpace &&
-        !dc.monochrome && !dc.forceColor && !dc.selected && !dc.ghost && !dofColor
-      ) {
-        ctx.strokeStyle = ctx.fillStyle = darkCanvasInk(color);
-      }
       ctx.setLineDash(dc.selected ? [6, 4] : []);
       ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
 
@@ -3076,11 +3238,29 @@ function drawEntity(
       }
       ctx.translate(p.x, p.y);
       ctx.rotate(-entity.rotation);
-      ctx.globalAlpha = entity.opacity ?? 0.65;
-      const img = getCachedImage(entity.dataUrl);
+      ctx.globalAlpha = (entity.opacity ?? 0.65) * (dc.screenImageDim && entity.underlay !== false ? SCREEN_IMAGE_DIM : 1);
+      // The selection glow would shine through the whole semi-transparent picture; the frame below marks it instead.
+      ctx.shadowBlur = 0;
+      // A hover on the overlay draws only the frame below; the picture itself stays in the scene, under the lines.
+      const img = dc.highlightOnly || !entity.dataUrl ? null : getCachedImage(entity.dataUrl);
       if (img) {
         ctx.drawImage(img, 0, -hPx, wPx, hPx);
-      } else {
+      } else if (!dc.highlightOnly && !entity.dataUrl) {
+        // billede-i-dxf-01: the picture file of a file's IMAGE was not found. A clear placeholder (a dashed, crossed
+        // frame that names the missing file); it is a picture, never a cut line.
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(0, -hPx, wPx, hPx);
+        ctx.beginPath();
+        ctx.moveTo(0, -hPx);
+        ctx.lineTo(wPx, 0);
+        ctx.moveTo(0, 0);
+        ctx.lineTo(wPx, -hPx);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '11px Inter, sans-serif';
+        ctx.fillText(imagePlaceholderLabel(entity, canvasLabelLang), 6, -hPx + 16);
+      } else if (!dc.highlightOnly) {
         ctx.strokeRect(0, -hPx, wPx, hPx);
         ctx.font = '11px Inter, sans-serif';
         ctx.fillText(entity.name || 'Image', 6, -hPx + 16);
@@ -3447,7 +3627,7 @@ export function paperSheetPlacement(
   return { sx, sy, sheetW: pw * pxPerMm, sheetH: ph * pxPerMm, pxPerMm, pw, ph };
 }
 
-function renderPaperSpaceLayout(
+export function renderPaperSpaceLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -3474,13 +3654,14 @@ function renderPaperSpaceLayout(
   ctx.restore();
 
   const margin = 10 * pxPerMm;
-  const tbH = layout.showTitleBlock ? Math.max(22 * pxPerMm, 42) : 0;
-
-  // Inner drawing area
-  const drawX = sx + margin + 4;
-  const drawY = sy + margin + 4;
-  const drawW = sheetW - margin * 2 - 8;
-  const drawH = sheetH - margin * 2 - tbH - 8;
+  // The sheet exactly as the PDF lays it out, on the canvas and in the PDF dialog's preview alike: a 22 mm title block
+  // and the model window 4 pt inside the border, also when zoomed out (pdf-alle-ark-01: no taller band on screen).
+  const tbH = layout.showTitleBlock ? 22 * pxPerMm : 0;
+  const inset = (4 / 72) * 25.4 * pxPerMm;
+  const drawX = sx + margin + inset;
+  const drawY = sy + margin + inset;
+  const drawW = sheetW - margin * 2 - 2 * inset;
+  const drawH = sheetH - margin * 2 - tbH - 2 * inset;
 
   // The sheet frames what prints, exactly as the PDF does (a DEFPOINTS frame far away does not shrink the part).
   const bb = plotExtents(doc) ?? { minX: -50, minY: -50, maxX: 50, maxY: 50 };
@@ -3572,6 +3753,7 @@ function renderPaperSpaceLayout(
           viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
           monochrome: layout.monochrome,
           isPaperSpace: true,
+          linetypeSpace: { kind: 'viewport', paperMmPerUnit: vpZoom / pxPerMm },
           pointPlot: { pxPerMm, windowHeightMm: vh / pxPerMm },
         },
         vpCenter.x,
@@ -3618,6 +3800,7 @@ function renderPaperSpaceLayout(
         viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
         monochrome: layout.monochrome,
         isPaperSpace: true,
+        linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
         pointPlot: { pxPerMm, windowHeightMm: drawH / pxPerMm },
       },
       ctr.x,
@@ -3649,6 +3832,7 @@ function renderPaperSpaceLayout(
         ghost: false,
         viewDiagWorld: Math.hypot(pw, ph) * 2,
         monochrome: layout.monochrome,
+        linetypeSpace: { kind: 'paper' },
         pointPlot: { pxPerMm, windowHeightMm: ph },
       });
     }
@@ -3993,7 +4177,7 @@ export interface PlotPreviewTileGrid {
 
 /**
  * Wave 1B: Live paper & tiled-poster preview for Plot PDF modal.
- * Shares `renderPaperSpaceLayout` and `applyAutoDarkenDocForPlot` so preview matches vector PDF output 1:1.
+ * Shares `renderPaperSpaceLayout` and `plotDocForSheet` so preview matches vector PDF output 1:1.
  */
 export function renderPlotPreview(
   ctx: CanvasRenderingContext2D,
@@ -4003,10 +4187,7 @@ export function renderPlotPreview(
   layout: LayoutConfig,
   tileGrid?: PlotPreviewTileGrid | null,
 ): void {
-  const plotDoc =
-    !layout.monochrome && layout.autoDarkenLightColors !== false
-      ? applyAutoDarkenDocForPlot(doc)
-      : doc;
+  const plotDoc = plotDocForSheet(doc, layout);
 
   if (!layout.tiledPrint || !tileGrid) {
     renderPaperSpaceLayout(ctx, width, height, plotDoc, layout);
@@ -4080,6 +4261,7 @@ export function renderPlotPreview(
       viewDiagWorld: Math.hypot(sz.width, sz.height) * 2,
       monochrome: layout.monochrome,
       isPaperSpace: true,
+      linetypeSpace: { kind: 'plot', paperMmPerUnit: zoom / pxPerMm },
       // The printable height of one tile (10 mm margins, as computeTiledPdfGrid uses by default).
       pointPlot: { pxPerMm, windowHeightMm: Math.max(20, tileGrid.sheetH - 20) },
     },

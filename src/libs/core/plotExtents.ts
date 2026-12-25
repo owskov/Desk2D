@@ -6,9 +6,9 @@
 import { bboxFromPoints, bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox } from '@geom/index';
 import type { CadDocument, CadEntity, LayoutConfig } from './types';
 import { getLayer, isEntityVisible } from './colors';
-import { clipEntitiesToPolygon, entityBBox, transformEntityByMatrix } from './entityOps';
+import { clipEntitiesToPolygon, entityBBox, entityExtentsBBox, someConstructionLine, transformEntityByMatrix } from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
-import { resolveEffectiveLayerStyle } from './v4BlockAndDataOps';
+import { xrefChildDoc } from './xrefLayers';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -43,7 +43,8 @@ function hasPlotOffLayer(doc: CadDocument): boolean {
 
 /** Bounds of the printed part of one object (already known to print itself). */
 function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<string>, depth: number): BBox {
-  if (depth > MAX_PLOT_DEPTH) return emptyBBox();
+  // An XLINE/RAY prints, but has no extents: also inside a block or XREF it never pushes the sheet.
+  if (depth > MAX_PLOT_DEPTH || entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
   if (entity.type === 'insert') {
     // The automatic wipeout covers the whole block, also its non-printing contents: entityBBox leaves it out too.
     const autoWipe = `autowipe_${entity.id}`;
@@ -62,9 +63,7 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     // An unloaded reference prints nothing; a clipped one prints its clip area, as entityBBox says.
     if (!entity.loaded) return emptyBBox();
     if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
-    const xdoc = entity.layerOverrides && Object.keys(entity.layerOverrides).length > 0
-      ? { ...doc, layers: doc.layers.map((l) => resolveEffectiveLayerStyle(l, entity.layerOverrides)) }
-      : doc;
+    const xdoc = xrefChildDoc(doc, entity);
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
     let bb = emptyBBox();
     for (const child of entity.entities) {
@@ -101,17 +100,21 @@ export function plotExtents(
   for (const e of entities) {
     if (e.type === 'xline' || e.type === 'ray') continue;
     if (!isEntityPlotted(e, doc, frozen)) continue;
-    const eb = options.bounds?.(e) ?? (deep ? printedBBox(e, doc, frozen, 0) : entityBBox(e, doc));
+    const eb = options.bounds?.(e) ?? (deep ? printedBBox(e, doc, frozen, 0) : entityExtentsBBox(e, doc));
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : null;
 }
 
-/** True when any of these objects puts ink on the paper (an XLINE or RAY counts). */
+/** True when any of these objects puts ink on the paper (an XLINE or RAY counts, also one in a block or XREF). */
 export function plotsAnything(doc: CadDocument, entities: readonly CadEntity[] = doc.entities, frozenLayers?: Iterable<string>): boolean {
   if (plotExtents(doc, entities, { frozenLayers })) return true;
   const frozen = lowerLayerSet(frozenLayers);
-  return entities.some((e) => (e.type === 'xline' || e.type === 'ray') && isEntityPlotted(e, doc, frozen));
+  return entities.some((e) =>
+    (e.type === 'xline' || e.type === 'ray')
+      ? isEntityPlotted(e, doc, frozen)
+      : (e.type === 'insert' || e.type === 'xref') && isEntityPlotted(e, doc, frozen) &&
+        someConstructionLine(e, doc, (c, scope) => isEntityPlotted(c, scope, frozen)));
 }
 
 /**
@@ -157,6 +160,28 @@ export function openLayersLabel(lang: AppLanguage): string {
 /** Batch Export: one sheet of several printed nothing and was left out of the file. */
 export function sheetLeftOutText(name: string, lang: AppLanguage): string {
   return trFmt('{name}: nothing on this sheet prints, so it was left out.', { name }, lang);
+}
+
+/**
+ * Export All as PDF and Publish PDF, before the export: Desk2D's untouched default sheets that are not printed and why
+ * (pdf-alle-ark-01). Nothing is drawn or set up on them, so they would only print the model a second time.
+ */
+export function untouchedSheetsLeftOutText(count: number, lang: AppLanguage): string {
+  return count === 1
+    ? trUi('1 untouched default sheet is left out: nothing is drawn or set up on it, so it would only print the model again.', lang)
+    : trFmt('{count} untouched default sheets are left out: nothing is drawn or set up on them, so they would only print the model again.', { count }, lang);
+}
+
+/** Export All as PDF, before the export: the sheets that are left out because nothing on them prints. */
+export function sheetsPrintNothingText(names: readonly string[], lang: AppLanguage): string {
+  return trFmt('Left out because nothing on them prints: {names}', { names: names.join(', ') }, lang);
+}
+
+/** Before a PDF of several sheets: some pages print in black and white and the others in colour (ark-sorthvid-standard). */
+export function mixedMonochromeText(bw: number, count: number, where: 'batch' | 'publish', lang: AppLanguage): string {
+  return where === 'batch'
+    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Use each drawing\'s own layout & paper settings” to print them all the same way.', { bw, count }, lang)
+    : trFmt('{bw} of {count} sheets print in black and white and the others in colour. Change it per sheet with “Black & white” under Page setup.', { bw, count }, lang);
 }
 
 /** Send as ZIP: the package was written without its PDF. */
