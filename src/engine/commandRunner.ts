@@ -4837,7 +4837,7 @@ function handleCommandPointInner(
             summary,
             tone: 'warn',
             zero: true,
-            persistent: true,
+            persistent: detected.leakPoints.length > 0,
             gapPoints: detected.leakPoints.slice(0, 12),
             hatchGapRepair: {
               command: 'HATCH',

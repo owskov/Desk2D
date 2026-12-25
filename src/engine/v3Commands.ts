@@ -3305,7 +3305,7 @@ export function tryHandleV3CommandPoint(
             summary,
             tone: 'warn',
             zero: true,
-            persistent: true,
+            persistent: area.leakPoints.length > 0,
             gapPoints: area.leakPoints.slice(0, 12),
             hatchGapRepair: {
               command: 'GRADIENT',
