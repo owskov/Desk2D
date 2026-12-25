@@ -279,6 +279,17 @@ describe('Smart Dimension notes, imports and the download check (UT r1)', () => 
     const ai = commandHistoryLine('AIIMPORT: Imported "logo.ai" [Legacy PostScript .ai] (2 artboard(s), 40 vectors (2 circles, 1 arc), 1 texts — 2 layer(s): Cut, Engrave).', 'pl');
     expect(ai).toContain('Cut, Engrave');
     expect(ai).not.toMatch(/artboard|circles|layer\(s\)/);
+    // pdf-import-bogstaver-01: how many pieces the import joined into how many texts, in every language.
+    for (const lang of OTHER_LANGS) {
+      for (const [line, texts] of [['PDFIMPORT: Joined 248 text pieces into 47 texts.', '47'], ['PDFIMPORT: Joined 3 text pieces into 1 text.', '1']] as const) {
+        const shown = commandHistoryLine(line, lang);
+        expect(shown, `${lang}: ${line}`).not.toBe(line);
+        expect(shown, lang).toContain(line.includes('248') ? '248' : '3');
+        expect(shown, lang).toContain(texts);
+        expect(shown, lang).not.toMatch(/Joined|pieces/);
+      }
+    }
+    expect(commandHistoryLine('PDFIMPORT: Joined 248 text pieces into 47 texts.', 'da')).toBe('PDFIMPORT: Samlede 248 tekststykker til 47 tekster.');
     expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).toContain('"Door"');
     expect(commandHistoryLine('BLOCK "Door" defined (12 entities).', 'de')).not.toContain('defined');
   });

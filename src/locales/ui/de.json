@@ -3133,6 +3133,8 @@
   "app.history::1 text": "1 Text",
   "app.history::{count} texts": "{count} Texte",
   "app.history::PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).": "PDFIMPORT: {file} importiert ({pages}, {vectors}, {texts}).",
+  "app.history::PDFIMPORT: Joined {pieces} into {texts}.": "PDFIMPORT: {pieces} zu {texts} zusammengefügt.",
+  "app.history::{count} text pieces": "{count} Textstücke",
   "app.history::1 artboard": "1 Zeichenfläche",
   "app.history::{count} artboards": "{count} Zeichenflächen",
   "app.history::{count} layers": "{count} Layer",

@@ -3133,6 +3133,8 @@
   "app.history::1 text": "1 tekst",
   "app.history::{count} texts": "{count} tekster",
   "app.history::PDFIMPORT: Imported {file} ({pages}, {vectors}, {texts}).": "PDFIMPORT: Importerte {file} ({pages}, {vectors}, {texts}).",
+  "app.history::PDFIMPORT: Joined {pieces} into {texts}.": "PDFIMPORT: Slo sammen {pieces} til {texts}.",
+  "app.history::{count} text pieces": "{count} tekstbiter",
   "app.history::1 artboard": "1 tegnebrett",
   "app.history::{count} artboards": "{count} tegnebrett",
   "app.history::{count} layers": "{count} lag",
