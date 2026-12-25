@@ -1360,7 +1360,8 @@
         "Du kan indsætte et LISP-udtryk på en linje, fx (setq r 10), og derefter bruge !r som input."
       ],
       "tips": [
-        "Hvis et kommandonavn er stavet forkert, oplyser fejlen linjenummeret og foreslår den nærmeste kommando (CIRCEL → CIRCLE). Et script, der kører længere end 10 sekunder, stopper ved den linje, det nåede; det, der nåede at køre, beholdes, og ét Ctrl+Z fortryder det."
+        "Hvis et kommandonavn er stavet forkert, oplyser fejlen linjenummeret og foreslår den nærmeste kommando (CIRCEL → CIRCLE).",
+        "Et script kører færdigt, uanset længden. Et langt script viser, hvor langt det er nået (Linje n af m); Esc eller Stop stopper det mellem to kommandoer. Det, der er kørt, beholdes, ét Ctrl+Z fortryder det, og beskeden nævner linjen. LISP i et script stoppes efter 10 sekunder pr. udtryk."
       ]
     },
     "scripts-lisp": {

@@ -9515,5 +9515,11 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw}, {whole} ve {frac} = {value} olarak okundu. {whole} eksi {frac} için ({whole})-{frac} yazın.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw}, {whole} ve {frac} = {value} olarak okundu.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw}, {whole} eksi {frac} = {value} olarak hesaplandı. {whole} ve {frac} için {whole}+{frac} yazın.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "\"{whole}\" sonrasında geçersiz giriş \"{input}\": boşluk girişi Enter gibi bitirir. {suggestion} değerini boşluksuz yazın.",
+  "Line {line} of {total}": "Satır {line} / {total}",
+  "Esc or Stop ends the script between two commands. What has run is kept as one undo step.": "Esc veya Durdur, betiği iki komut arasında sonlandırır. Çalışmış olan kısım tek bir geri alma adımı olarak korunur.",
+  "tekstfejl::Stopped by the user before this line.": "Kullanıcı tarafından bu satırdan önce durduruldu.",
+  "tekstfejl::{error} (1 command ran and is kept as one undo step)": "{error} (1 komut çalıştı, tek bir geri alma adımı olarak korunuyor)",
+  "tekstfejl::{error} ({count} commands ran and are kept as one undo step)": "{error} ({count} komut çalıştı, tek bir geri alma adımı olarak korunuyor)",
+  "tekstfejl::Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.": "Betik sonucu atıldı: betik çalışırken çizim değişti. Hiçbir şey değiştirilmedi. Yeniden çalıştırın."
 }

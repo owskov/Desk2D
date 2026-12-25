@@ -28,7 +28,6 @@ import {
   LispEnv,
   runAutoLisp,
   SCRIPT_TIME_LIMIT_MS,
-  scriptTimeLimitMessage,
   UndoControlMode,
   OBJECTS_FIRST_COMMANDS,
 } from './lisp';
@@ -57,8 +56,6 @@ export interface CadScriptResult {
   lispEnv?: Map<string, unknown>;
   error?: string;
 }
-
-const MAX_SCRIPT_STEPS = 250000;
 
 interface ScriptToken {
   value: string;
@@ -338,15 +335,112 @@ function unknownCommandMessage(token: string, lispNames: Iterable<string>): stri
   return `Unknown command "${token}".${sugg.length ? ` Did you mean ${sugg.join(' or ')}?` : ''}`;
 }
 
-/**
- * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine.
- * A comma is always x,y here, whatever the "Comma on the command line" choice (#252).
- */
-export function runCadScript(...args: Parameters<typeof runCadScriptInner>): CadScriptResult {
-  return withScriptCommaReading(() => runCadScriptInner(...args));
+/** Where a running script is: the script line of the next input, out of all lines (as numbered in the editor). */
+export interface ScriptProgress {
+  line: number;
+  total: number;
 }
 
-function runCadScriptInner(
+/** The error of a run stopped with Esc or Stop; the runner puts "Line N: " in front (the first line that did not run). */
+export const SCRIPT_STOPPED_MESSAGE = 'Stopped by the user before this line.';
+
+/**
+ * Execute an AutoCAD `.scr` batch script against Free2dCad's command engine, in one go.
+ * A comma is always x,y here, whatever the "Comma on the command line" choice (#252).
+ * A .scr has no loops, so it always runs to its end; only LISP inside it is stopped after `timeLimitMs`
+ * per expression (script-lang-koersel-01).
+ */
+export function runCadScript(...args: Parameters<typeof runCadScriptSteps>): CadScriptResult {
+  return withScriptCommaReading(() => {
+    const steps = runCadScriptSteps(...args);
+    let step = steps.next();
+    while (!step.done) step = steps.next(false);
+    return step.value;
+  });
+}
+
+export interface CadScriptRunOptions {
+  hostHistory?: HostHistoryState;
+  lispEnv?: LispEnv;
+  /** Objects selected before the script ran (PICKFIRST). */
+  selection?: Iterable<string>;
+  /** Command shortcuts in effect (ALIASEDIT / drawing aliases). */
+  aliases?: Record<string, string>;
+  /** Limit for each LISP expression in the script (default SCRIPT_TIME_LIMIT_MS). */
+  lispTimeLimitMs?: number;
+}
+
+/** A script run that can be carried out in slices, so the app keeps drawing the screen and can take a Stop. */
+export interface CadScriptJob {
+  /** Run for about `budgetMs` (checked between two inputs). Returns the result once the script has ended. */
+  runFor(budgetMs: number): CadScriptResult | null;
+  /** The line the run has reached. */
+  readonly progress: ScriptProgress;
+  /** Stop at the next point between two commands; what ran is kept, as after an error. */
+  requestStop(): void;
+}
+
+const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** Start a .scr run that the caller drives slice by slice (same steps and result as `runCadScript`). */
+export function startCadScript(scriptText: string, doc: CadDocument, opts: CadScriptRunOptions = {}): CadScriptJob {
+  const steps = runCadScriptSteps(scriptText, doc, opts.hostHistory, opts.lispEnv, opts.selection, opts.aliases, opts.lispTimeLimitMs);
+  let result: CadScriptResult | null = null;
+  let stop = false;
+  let progress: ScriptProgress = { line: 0, total: 0 };
+  return {
+    get progress() {
+      return progress;
+    },
+    requestStop() {
+      stop = true;
+    },
+    runFor(budgetMs: number) {
+      if (result) return result;
+      return withScriptCommaReading(() => {
+        const end = clockNow() + budgetMs;
+        for (;;) {
+          const step = steps.next(stop);
+          if (step.done) {
+            result = step.value;
+            progress = { line: progress.total, total: progress.total };
+            return result;
+          }
+          progress = step.value;
+          if (clockNow() >= end) return null;
+        }
+      });
+    },
+  };
+}
+
+/** Run a .scr in slices of about `sliceMs`, pausing between them (default: one macrotask). */
+export async function runCadScriptInSlices(
+  scriptText: string,
+  doc: CadDocument,
+  opts: CadScriptRunOptions & {
+    sliceMs?: number;
+    onProgress?: (p: ScriptProgress) => void;
+    shouldStop?: () => boolean;
+    pause?: () => Promise<void>;
+  } = {},
+): Promise<CadScriptResult> {
+  const job = startCadScript(scriptText, doc, opts);
+  const pause = opts.pause ?? (() => new Promise<void>((r) => setTimeout(r, 0)));
+  for (;;) {
+    if (opts.shouldStop?.()) job.requestStop();
+    const res = job.runFor(opts.sliceMs ?? 40);
+    if (res) return res;
+    opts.onProgress?.(job.progress);
+    await pause();
+  }
+}
+
+/**
+ * The script engine as steps: it yields where it is before each input and receives `true` when the user asked to
+ * stop. A stop takes effect only between two commands, so no command is left half-done.
+ */
+function* runCadScriptSteps(
   scriptText: string,
   doc: CadDocument,
   hostHistory?: HostHistoryState,
@@ -355,11 +449,9 @@ function runCadScriptInner(
   initialSelection?: Iterable<string>,
   /** Command shortcuts in effect (ALIASEDIT / drawing aliases), applied to command words like on the command line. */
   aliases?: Record<string, string>,
-  /** Stop the whole run (inline LISP included) after this many ms; default SCRIPT_TIME_LIMIT_MS. */
+  /** Stop each LISP expression in the script after this many ms; default SCRIPT_TIME_LIMIT_MS. */
   timeLimitMs: number = SCRIPT_TIME_LIMIT_MS,
-): CadScriptResult {
-  const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
-  const deadline = clockNow() + timeLimitMs;
+): Generator<ScriptProgress, CadScriptResult, boolean | undefined> {
   const { tokens, lines, error: lexError } = tokenizeScript(scriptText);
   if (lexError) {
     return { doc, logs: [], commandsExecuted: 0, error: lexError };
@@ -604,16 +696,14 @@ function runCadScriptInner(
   };
 
   let errTokIdx = -1;
+  const totalLines = lines.length;
   for (let i = 0; i < tokens.length; i++) {
     errTokIdx = i;
-    if (i >= MAX_SCRIPT_STEPS) {
-      error = `Script step limit (${MAX_SCRIPT_STEPS}) exceeded.`;
-      break;
-    }
-    // Only between commands, so no command is left half-done.
-    if (i > 0 && activeState === null && clockNow() > deadline) {
-      // .scr has no loops, so this is a very long script: what ran so far is kept as one undo step.
-      error = scriptTimeLimitMessage(timeLimitMs, 'scr');
+    // A .scr cannot loop, so there is no step or time limit: it runs to its end (script-lang-koersel-01).
+    const stopAsked = yield { line: tokens[i].lineIdx + 1, total: totalLines };
+    // Only between commands, so no command is left half-done; what ran so far is kept, as after an error.
+    if (stopAsked && activeState === null && suspendedStack.length === 0) {
+      error = SCRIPT_STOPPED_MESSAGE;
       break;
     }
 
@@ -626,7 +716,7 @@ function runCadScriptInner(
         hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
           ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
           : undefined;
-      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection, deadline, timeLimitMs });
+      const lispRes = runAutoLisp(token, currentDoc, lispEnv, lispHist, { selection, timeLimitMs });
       if (lispRes.error) {
         error = `CAD LISP Error: ${lispRes.error}`;
         break;
@@ -730,7 +820,7 @@ function runCadScriptInner(
           hostHistoryProvided || undoStack.length > 0 || redoStack.length > 0 || undoGroupStarts.length > 0 || undoMarks.length > 0 || undoControl !== 'ALL' || !undoAuto
             ? { undoStack, redoStack, undoGroupStarts, undoMarks, undoControl, undoAuto }
             : undefined;
-        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection, deadline, timeLimitMs });
+        const lispRes = runAutoLisp(`(${lispCmdKey})`, currentDoc, lispEnv, lispHist, { selection, timeLimitMs });
         if (lispRes.error) {
           error = `CAD LISP Error: ${lispRes.error}`;
           break;

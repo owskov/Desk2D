@@ -1347,7 +1347,8 @@
         "Du kan sette et LISP-uttrykk på en linje, f.eks. (setq r 10), og deretter bruke !r som inndata."
       ],
       "tips": [
-        "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE). Et skript som kjører lenger enn 10 sekunder, stopper ved linjen det nådde; det som rakk å kjøre, beholdes, og én Ctrl+Z angrer det."
+        "Hvis et kommandonavn er feilstavet, viser feilmeldingen linjenummeret og foreslår nærmeste kommando (CIRCEL → CIRCLE).",
+        "Et skript kjører ferdig uansett lengde. Et langt skript viser hvor langt det har kommet (Linje n av m); Esc eller Stopp stopper det mellom to kommandoer. Det som er kjørt, beholdes, én Ctrl+Z angrer det, og meldingen nevner linjen. LISP i et skript stoppes etter 10 sekunder per uttrykk."
       ]
     },
     "scripts-lisp": {

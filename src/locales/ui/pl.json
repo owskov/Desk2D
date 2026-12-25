@@ -9467,5 +9467,11 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} odczytano jako {whole} i {frac} = {value}. Aby odjąć {frac} od {whole}, wpisz ({whole})-{frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} odczytano jako {whole} i {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} obliczono jako {whole} minus {frac} = {value}. Aby uzyskać {whole} i {frac}, wpisz {whole}+{frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Nieprawidłowe dane \"{input}\" po \"{whole}\": spacja kończy wpisywanie jak Enter. Wpisz {suggestion} bez spacji.",
+  "Line {line} of {total}": "Wiersz {line} z {total}",
+  "Esc or Stop ends the script between two commands. What has run is kept as one undo step.": "Esc lub Zatrzymaj kończy skrypt między dwoma poleceniami. To, co już wykonano, zostaje zachowane jako jeden krok cofania.",
+  "tekstfejl::Stopped by the user before this line.": "Zatrzymane przez użytkownika przed tym wierszem.",
+  "tekstfejl::{error} (1 command ran and is kept as one undo step)": "{error} (wykonane polecenia: 1, zachowane jako jeden krok cofania)",
+  "tekstfejl::{error} ({count} commands ran and are kept as one undo step)": "{error} (wykonane polecenia: {count}, zachowane jako jeden krok cofania)",
+  "tekstfejl::Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.": "Wynik skryptu odrzucono: rysunek zmienił się podczas działania skryptu. Nic nie zostało zmienione. Uruchom go ponownie."
 }

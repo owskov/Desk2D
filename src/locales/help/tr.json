@@ -1310,7 +1310,8 @@
         "Bir satıra LISP ifadesi koyabilirsiniz, örn. (setq r 10), ardından girdi olarak !r kullanabilirsiniz."
       ],
       "tips": [
-        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE). 10 saniyeden uzun süren bir betik ulaştığı satırda durur; o ana kadar çalışan kısım korunur ve tek bir Ctrl+Z bunu geri alır."
+        "Bir komut adı yanlış yazılırsa hata iletisi satır numarasını belirtir ve en yakın komutu önerir (CIRCEL → CIRCLE).",
+        "Bir betik, uzunluğu ne olursa olsun sonuna kadar çalışır. Uzun bir betik ilerlemesini gösterir (Satır n / m); Esc veya Durdur onu iki komut arasında sonlandırır. Çalışmış olan kısım korunur, tek bir Ctrl+Z bunu geri alır ve ileti satırı belirtir. Betikteki LISP, ifade başına 10 saniye sonra durdurulur."
       ]
     },
     "scripts-lisp": {

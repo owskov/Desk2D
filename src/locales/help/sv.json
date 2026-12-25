@@ -1354,7 +1354,8 @@
         "Du kan lägga ett LISP-uttryck på en rad, t.ex. (setq r 10), och sedan använda !r som indata."
       ],
       "tips": [
-        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE). Ett skript som körs längre än 10 sekunder stoppar på raden det nådde; det som hann köras behålls, och ett Ctrl+Z ångrar det."
+        "Om ett kommandonamn är felstavat visar felet radnumret och föreslår närmaste kommando (CIRCEL → CIRCLE).",
+        "Ett skript körs till slutet, oavsett längd. Ett långt skript visar hur långt det har kommit (Rad n av m); Esc eller Stoppa avslutar det mellan två kommandon. Det som har körts behålls, ett Ctrl+Z ångrar det, och meddelandet anger raden. LISP i ett skript stoppas efter 10 sekunder per uttryck."
       ]
     },
     "scripts-lisp": {

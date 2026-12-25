@@ -1377,7 +1377,8 @@
         "Je kunt een LISP-expressie op een regel zetten, bijv. (setq r 10), en daarna !r als invoer gebruiken."
       ],
       "tips": [
-        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE). Een script dat langer dan 10 seconden loopt, stopt bij de regel die het heeft bereikt; wat al is uitgevoerd, blijft staan en één keer Ctrl+Z maakt het ongedaan."
+        "Bij een typfout in een opdrachtnaam meldt de foutmelding het regelnummer en stelt de dichtstbijzijnde opdracht voor (CIRCEL → CIRCLE).",
+        "Een script loopt tot het einde, hoe lang het ook is. Een lang script toont de voortgang (Regel n van m); Esc of Stoppen beëindigt het tussen twee opdrachten. Wat al is uitgevoerd, blijft staan, één keer Ctrl+Z maakt het ongedaan en de melding noemt de regel. LISP in een script wordt na 10 seconden per expressie gestopt."
       ]
     },
     "scripts-lisp": {

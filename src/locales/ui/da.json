@@ -9507,5 +9507,11 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} blev læst som {whole} og {frac} = {value}. Skriv ({whole})-{frac} for {whole} minus {frac}.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} blev læst som {whole} og {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} blev regnet som {whole} minus {frac} = {value}. Skriv {whole}+{frac} for {whole} og {frac}.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig indtastning \"{input}\" efter \"{whole}\": et mellemrum afslutter indtastningen ligesom Enter. Skriv {suggestion} uden mellemrum."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ugyldig indtastning \"{input}\" efter \"{whole}\": et mellemrum afslutter indtastningen ligesom Enter. Skriv {suggestion} uden mellemrum.",
+  "Line {line} of {total}": "Linje {line} af {total}",
+  "Esc or Stop ends the script between two commands. What has run is kept as one undo step.": "Esc eller Stop stopper scriptet mellem to kommandoer. Det, der er kørt, beholdes som ét Fortryd.",
+  "tekstfejl::Stopped by the user before this line.": "Stoppet af brugeren før denne linje.",
+  "tekstfejl::{error} (1 command ran and is kept as one undo step)": "{error} (1 kommando blev kørt og beholdes som ét Fortryd)",
+  "tekstfejl::{error} ({count} commands ran and are kept as one undo step)": "{error} ({count} kommandoer blev kørt og beholdes som ét Fortryd)",
+  "tekstfejl::Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.": "Scriptets resultat blev kasseret: tegningen blev ændret, mens scriptet kørte. Intet er ændret. Kør det igen."
 }

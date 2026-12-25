@@ -9467,5 +9467,11 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} wurde als {whole} und {frac} = {value} gelesen. Für {whole} minus {frac} geben Sie ({whole})-{frac} ein.",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} wurde als {whole} und {frac} = {value} gelesen.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} wurde als {whole} minus {frac} = {value} berechnet. Für {whole} und {frac} geben Sie {whole}+{frac} ein.",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein."
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ungültige Eingabe \"{input}\" nach \"{whole}\": Ein Leerzeichen beendet die Eingabe wie Enter. Geben Sie {suggestion} ohne Leerzeichen ein.",
+  "Line {line} of {total}": "Zeile {line} von {total}",
+  "Esc or Stop ends the script between two commands. What has run is kept as one undo step.": "Esc oder Stopp beendet das Skript zwischen zwei Befehlen. Was bereits ausgeführt wurde, bleibt als ein Rückgängig-Schritt erhalten.",
+  "tekstfejl::Stopped by the user before this line.": "Vom Benutzer vor dieser Zeile gestoppt.",
+  "tekstfejl::{error} (1 command ran and is kept as one undo step)": "{error} (1 Befehl wurde ausgeführt und bleibt als ein Rückgängig-Schritt erhalten)",
+  "tekstfejl::{error} ({count} commands ran and are kept as one undo step)": "{error} ({count} Befehle wurden ausgeführt und bleiben als ein Rückgängig-Schritt erhalten)",
+  "tekstfejl::Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.": "Skriptergebnis verworfen: Die Zeichnung wurde geändert, während das Skript lief. Es wurde nichts geändert. Führen Sie es erneut aus."
 }

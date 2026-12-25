@@ -9516,5 +9516,11 @@
   "{raw} was read as {whole} and {frac} = {value}. For {whole} minus {frac}, type ({whole})-{frac}.": "{raw} 被读作 {whole} 又 {frac} = {value}。如需 {whole} 减 {frac}，请输入 ({whole})-{frac}。",
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} 被读作 {whole} 又 {frac} = {value}。",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} 被计算为 {whole} 减 {frac} = {value}。如需 {whole} 又 {frac}，请输入 {whole}+{frac}。",
-  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "无效输入 \"{input}\"（在 \"{whole}\" 之后）：空格会像 Enter 一样结束输入。请不带空格输入 {suggestion}。"
+  "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "无效输入 \"{input}\"（在 \"{whole}\" 之后）：空格会像 Enter 一样结束输入。请不带空格输入 {suggestion}。",
+  "Line {line} of {total}": "第 {line} 行，共 {total} 行",
+  "Esc or Stop ends the script between two commands. What has run is kept as one undo step.": "按 Esc 或“停止”会在两条命令之间结束脚本。已运行的部分保留为一步撤销。",
+  "tekstfejl::Stopped by the user before this line.": "已由用户在此行之前停止。",
+  "tekstfejl::{error} (1 command ran and is kept as one undo step)": "{error}（已运行 1 条命令，保留为一步撤销）",
+  "tekstfejl::{error} ({count} commands ran and are kept as one undo step)": "{error}（已运行 {count} 条命令，保留为一步撤销）",
+  "tekstfejl::Script result discarded: the drawing changed while the script ran. Nothing was changed. Run it again.": "脚本结果已丢弃：脚本运行期间图纸已更改。未做任何更改。请重新运行。"
 }
