@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  cloneEntity,
+  cloneEntitySetWithRemap,
   createBlankDocument,
   createId,
   DEFAULT_SUPERHATCH_OPTIONS,
   makeBaseProps,
+  translateEntity,
   type ArcTextEntity,
   type BlockDefinition,
   type CadDocument,
@@ -19,10 +22,14 @@ import {
   type XrefEntity,
 } from '@core/index';
 import { loadAppLanguage } from '@core/i18n';
+import { scalePayloadForUnits } from '@core/pasteUnits';
+import { parseDwg, writeDwgR2000 } from '@dwg/index';
 import { applySuperHatchFill } from '../../engine/v3Commands';
+import { deserializeProject } from '../export/projectIO';
+import { dxfExportNotes, saveDetail } from '../export/saveNotice';
+import { createETransmitPackageWithListing } from '../export/zipPackager';
 import { parseDxfWithStats } from './parser';
 import { inspectDxfExport, writeDxf } from './writer';
-import { dxfExportNotes, saveDetail } from '../export/saveNotice';
 
 type Pair = { code: number; value: string };
 
@@ -609,5 +616,221 @@ describe('DXF export warnings and info notes (Requirement B)', () => {
       const translatedLoss = saveDetail(res.notes[0], lang);
       expect(translatedLoss, `saveDetail(${lang}) must translate DXF loss notes`).not.toBe(res.notes[0]);
     }
+  });
+});
+
+/** Read Store-method (method 0) PKZIP entries produced by createETransmitPackageWithListing. */
+function readZipEntries(zip: Uint8Array): Map<string, Uint8Array> {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const dec = new TextDecoder();
+  const entries = new Map<string, Uint8Array>();
+  let pos = 0;
+  while (pos + 30 <= zip.byteLength && view.getUint32(pos, true) === 0x04034b50) {
+    const compSize = view.getUint32(pos + 18, true);
+    const nameLen = view.getUint16(pos + 26, true);
+    const extraLen = view.getUint16(pos + 28, true);
+    const name = dec.decode(zip.subarray(pos + 30, pos + 30 + nameLen));
+    const dataStart = pos + 30 + nameLen + extraLen;
+    entries.set(name, zip.subarray(dataStart, dataStart + compSize));
+    pos = dataStart + compSize;
+  }
+  return entries;
+}
+
+describe('DWG, eTransmit, cross-drawing Copy/Paste, and beta.38 compatibility (Requirement C)', () => {
+  const reopenDwg = async (doc: CadDocument) => (await parseDwg(writeDwgR2000(doc), `${doc.name}.dwg`)).doc;
+
+  it('keeps ALL whole and cut SUPERHATCH edge tiles inside SUPERHATCH_1 in DWG across save and reopen twice (mm, in, locked layer)', async () => {
+    for (const units of ['mm', 'in'] as const) {
+      const { doc, wholeCount } = makeSuperHatchDoc(units);
+      const lockedDoc: CadDocument = {
+        ...doc,
+        layers: doc.layers.map((l) => (l.name === 'HATCH' ? { ...l, locked: true } : l)),
+      };
+      const once = await reopenDwg(lockedDoc);
+      const twice = await reopenDwg(once);
+      for (const reopened of [once, twice]) {
+        expect(reopened.settings.units).toBe(units);
+        expect(reopened.layers.find((l) => l.name === 'HATCH')?.locked).toBe(true);
+        const groupEntry = Object.entries(reopened.groups ?? {}).find(([, g]) => g.name === 'SUPERHATCH_1');
+        expect(groupEntry).toBeTruthy();
+        const [gid] = groupEntry!;
+        const fill = reopened.entities.filter((e) => e.layer === 'HATCH');
+        expect(fill.filter((e) => e.groupId !== gid)).toEqual([]);
+        expect(fill.filter((e) => e.type === 'insert').length).toBe(wholeCount);
+        expect(fill.filter((e) => e.type !== 'insert').length).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('keeps multiple SUPERHATCH fills, sheet fills, and block fills intact in DWG', async () => {
+    const { doc: first } = makeSuperHatchDoc('mm');
+    const b2: PolylineEntity = {
+      ...makeBaseProps(first),
+      id: 'b2',
+      type: 'polyline',
+      closed: true,
+      vertices: rectLoop(100, 0, 148, 35),
+    };
+    const withB2 = { ...first, entities: [...first.entities, b2] };
+    const both = applySuperHatchFill(
+      withB2,
+      [b2.vertices],
+      { ...DEFAULT_SUPERHATCH_OPTIONS, items: ['TILE_ARC'], spacingX: 0, spacingY: 0, edge: 'cut' },
+      {},
+    ).docPatch!(withB2);
+
+    const reopenedMulti = await reopenDwg(both);
+    expect(Object.values(reopenedMulti.groups ?? {}).map((g) => g.name).sort()).toEqual(['SUPERHATCH_1', 'SUPERHATCH_2']);
+    expect(reopenedMulti.entities.filter((e) => e.layer === 'HATCH' && !e.groupId)).toEqual([]);
+
+    // Primary and extra paper-space sheets in DWG
+    const fill1 = first.entities.filter((e) => e.layer === 'HATCH');
+    const gid2 = createId('grp');
+    const fill2 = fill1.map((e) => ({ ...e, id: createId(), groupId: gid2 }));
+    const sheetDoc: CadDocument = {
+      ...first,
+      entities: first.entities.filter((e) => e.layer !== 'HATCH'),
+      groups: { ...(first.groups ?? {}), [gid2]: { name: 'SUPERHATCH_SHEET2' } },
+      layouts: [
+        { ...first.layouts[0], id: 'l1', name: 'Layout1', paperEntities: fill1 },
+        { ...first.layouts[0], id: 'l2', name: 'Layout2', paperEntities: fill2 },
+      ],
+    };
+    const reopenedSheet = await reopenDwg(sheetDoc);
+    const s1 = reopenedSheet.layouts.find((l) => l.name === 'Layout1')?.paperEntities ?? [];
+    const s2 = reopenedSheet.layouts.find((l) => l.name === 'Layout2')?.paperEntities ?? [];
+    expect(s1.length).toBeGreaterThan(fill1.length);
+    expect(s1.every((e) => Boolean(e.groupId))).toBe(true);
+    expect(new Set(s1.map((e) => e.groupId)).size).toBe(1);
+    expect(s2.length).toBeGreaterThan(fill2.length);
+    expect(s2.every((e) => Boolean(e.groupId))).toBe(true);
+    expect(new Set(s2.map((e) => e.groupId)).size).toBe(1);
+
+    // SUPERHATCH inside a BLOCK definition in DWG
+    const blockHost: CadDocument = {
+      ...first,
+      groups: {},
+      blocks: {
+        ...first.blocks,
+        TILED_PANEL: { name: 'TILED_PANEL', basePoint: { x: 0, y: 0 }, entities: fill1 },
+      },
+      entities: [
+        {
+          ...makeBaseProps(first),
+          id: 'panel_dwg',
+          type: 'insert',
+          blockName: 'TILED_PANEL',
+          position: { x: 10, y: 10 },
+          scaleX: 1,
+          scaleY: 1,
+          rotation: 0,
+        },
+      ],
+    };
+    const reopenedBlk = await reopenDwg(blockHost);
+    expect(Object.keys(reopenedBlk.groups ?? {})).toEqual([]);
+    expect(reopenedBlk.blocks.TILED_PANEL.entities.length).toBeGreaterThan(fill1.length);
+  });
+
+  it('preserves SUPERHATCH_1 in all three files (.dxf, .dwg, .f2d) inside an eTransmit ZIP package', async () => {
+    const { doc, wholeCount } = makeSuperHatchDoc('mm');
+    const pkg = createETransmitPackageWithListing(doc);
+    const entries = readZipEntries(pkg.zip);
+    const dxfBytes = entries.get('SuperHatchTest.dxf');
+    const dwgBytes = entries.get('SuperHatchTest.dwg');
+    const f2dBytes = entries.get('SuperHatchTest.f2d');
+    expect(dxfBytes).toBeTruthy();
+    expect(dwgBytes).toBeTruthy();
+    expect(f2dBytes).toBeTruthy();
+
+    const fromDxf = parseDxfWithStats(new TextDecoder().decode(dxfBytes!), 'SuperHatchTest.dxf').doc;
+    const fromDwg = (await parseDwg(dwgBytes!, 'SuperHatchTest.dwg')).doc;
+    const fromF2d = deserializeProject(new TextDecoder().decode(f2dBytes!), 'SuperHatchTest.f2d');
+
+    for (const [label, opened] of [['DXF', fromDxf], ['DWG', fromDwg], ['F2D', fromF2d]] as const) {
+      const grp = Object.entries(opened.groups ?? {}).find(([, g]) => g.name === 'SUPERHATCH_1');
+      expect(grp, `${label}: missing SUPERHATCH_1`).toBeTruthy();
+      const fill = opened.entities.filter((e) => e.layer === 'HATCH');
+      expect(fill.filter((e) => e.groupId !== grp![0]), `${label}: loose HATCH entities`).toEqual([]);
+      expect(fill.filter((e) => e.type === 'insert').length, `${label}: whole insert count`).toBeGreaterThanOrEqual(wholeCount);
+    }
+  });
+
+  it('keeps whole and cut SUPERHATCH tiles in ONE group when copied and pasted between drawings (mm→mm and mm→in)', async () => {
+    const { doc: src, wholeCount, cutCount } = makeSuperHatchDoc('mm');
+    const fill = src.entities.filter((e) => e.layer === 'HATCH');
+    const srcGroupId = fill[0].groupId!;
+    const payload = {
+      entities: fill.map((e) => cloneEntity(e)),
+      blocks: { TILE_ARC: structuredClone(src.blocks.TILE_ARC) },
+      textStyles: [],
+      dimStyles: [],
+    };
+
+    for (const [units, factor] of [['mm', 1], ['in', 1 / 25.4]] as const) {
+      const scaled = scalePayloadForUnits(payload, factor);
+      const pasted = cloneEntitySetWithRemap(scaled.entities, (e) => translateEntity(cloneEntity(e, false), 10, 5));
+      expect(pasted.length).toBe(wholeCount + cutCount);
+      const pastedGroupIds = new Set(pasted.map((e) => e.groupId));
+      expect(pastedGroupIds.size).toBe(1);
+      const pastedGid = [...pastedGroupIds][0]!;
+      expect(pastedGid).toBeTruthy();
+      expect(pastedGid).not.toBe(srcGroupId);
+      // Cut tiles retained translated+scaled clipPolygon.
+      expect(pasted.filter((e): e is InsertEntity => e.type === 'insert' && Boolean(e.clipPolygon?.length)).length).toBe(cutCount);
+
+      const target = createBlankDocument(`Target_${units}`, units);
+      target.blocks = { ...target.blocks, ...scaled.blocks };
+      target.layers = [...target.layers, src.layers.find((l) => l.name === 'HATCH')!];
+      target.entities = pasted;
+
+      // Both DXF and DWG saves of the pasted target drawing keep all whole + cut pieces in one group.
+      const fromDxf = reopenDxf(target);
+      const fromDwg = await reopenDwg(target);
+      for (const opened of [fromDxf, fromDwg]) {
+        const hatchEnts = opened.entities.filter((e) => e.layer === 'HATCH');
+        expect(hatchEnts.length).toBeGreaterThan(wholeCount + cutCount);
+        expect(hatchEnts.every((e) => Boolean(e.groupId))).toBe(true);
+        expect(new Set(hatchEnts.map((e) => e.groupId)).size).toBe(1);
+      }
+    }
+  });
+
+  it('opens a legacy beta.38-style DXF (where cut tiles lacked group reactors) without losing any geometry or group membership', () => {
+    const { doc, wholeCount } = makeSuperHatchDoc('mm');
+    // Simulate a beta.38 DXF where only whole INSERTs were listed in SUPERHATCH_1 and cut primitives had no reactor.
+    const currentDxf = writeDxf(doc);
+    const dict = rootEntry(currentDxf, 'ACAD_GROUP')!;
+    const [, gHandle] = dictionary(currentDxf, dict).find(([n]) => n === 'SUPERHATCH_1')!;
+    const insertHandles = new Set(records(currentDxf, 'INSERT').map((r) => val(r, 5)!));
+    const lines = currentDxf.split('\n');
+    const out: string[] = [];
+    let inGroupRec = false;
+    let curRecordKind = '';
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      const code = lines[i].trim();
+      const value = lines[i + 1].trim();
+      if (code === '0') {
+        curRecordKind = value;
+        inGroupRec = value === 'GROUP';
+      }
+      // Strip non-INSERT 340 members from GROUP and strip group reactors from non-INSERT entities to mirror beta.38.
+      if (inGroupRec && code === '340' && !insertHandles.has(value)) continue;
+      if (curRecordKind !== 'INSERT' && curRecordKind !== 'GROUP' && code === '102' && value === '{ACAD_REACTORS' && lines[i + 2]?.trim() === '330' && lines[i + 3]?.trim() === gHandle) {
+        i += 4; // skip 330 <gHandle> and 102 }
+        continue;
+      }
+      out.push(lines[i], lines[i + 1]);
+    }
+    const beta38Dxf = out.join('\n');
+    const opened = parseDxfWithStats(beta38Dxf, 'beta38.dxf').doc;
+    const totalEntities = opened.entities.length;
+    const wholeGrouped = opened.entities.filter((e) => e.type === 'insert' && Boolean(e.groupId)).length;
+    expect(wholeGrouped).toBe(wholeCount);
+    // Re-saving preserves at least every entity and every group membership (never worse than beta.38).
+    const resaved = reopenDxf(opened);
+    expect(resaved.entities.length).toBe(totalEntities);
+    expect(resaved.entities.filter((e) => e.type === 'insert' && Boolean(e.groupId)).length).toBe(wholeCount);
   });
 });
