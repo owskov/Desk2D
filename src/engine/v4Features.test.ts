@@ -500,7 +500,9 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
   it('FR-030 – FR-035: Modern DWG export, SVGIMPORT, 2P calibration, raster trace, canonical Git .f2d, plot color safety & worker pool', async () => {
     const svg = `<svg viewBox="0 0 100 100"><g id="CUT"><rect x="10" y="10" width="40" height="20" stroke="#ff0000"/><circle cx="70" cy="50" r="10"/><path d="M0 0 L20 0 Q30 10 20 20 Z"/></g></svg>`;
     const imp = importSvgToCadDocument(svg, 'Part');
-    expect(imp.entityCount).toBe(3);
+    expect(imp.entityCount).toBe(4);
+    expect(imp.fillCount).toBe(3);
+    expect(imp.doc.entities.filter(e => e.type !== 'hatch').map(e => e.color)).toEqual(['#ff0000']);
     expect(imp.layersCreated).toContain('CUT');
 
     // FR-030 Modern DWG export (graceful AC1004 fallback in Node)
@@ -819,7 +821,8 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
       <g style="stroke:#00ff00"><path d="M10 25 A10 10 0 0130 25"/><text x="5" y="10">A &amp; B 90&#xB0;</text></g>
     </svg>`;
     const svgRes = importSvgToCadDocument(trickySvg, 'Tricky', { targetUnits: 'mm' });
-    expect(svgRes.entityCount).toBe(2); // <defs> rect skipped!
+    expect(svgRes.entityCount).toBe(3); // Arc, its implicit fill and text. The defs rectangle stays out.
+    expect(svgRes.fillCount).toBe(1);
     const svgTextEnt = svgRes.doc.entities.find((e) => e.type === 'text') as Extract<CadEntity, { type: 'text' }>;
     expect(svgTextEnt.text).toBe('A & B 90°');
     expect(svgTextEnt.color).toBe('#00ff00');
@@ -1084,7 +1087,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect((safeRes.doc.entities[0] as LineEntity).p2.x).toBe(15); // unchanged!
 
     // 11. SVG preserveAspectRatio (xMidYMid meet preserves circle!) + Z followed by L segment preserved!
-    const svgPar = `<svg width="200mm" height="100mm" viewBox="0 0 100 100"><circle cx="50" cy="50" r="10"/><path d="M 0 0 L 10 0 L 10 10 Z L 20 20"/></svg>`;
+    const svgPar = `<svg stroke="black" fill="none" width="200mm" height="100mm" viewBox="0 0 100 100"><circle cx="50" cy="50" r="10"/><path d="M 0 0 L 10 0 L 10 10 Z L 20 20"/></svg>`;
     const svgRes = importSvgToCadDocument(svgPar, 'ParTest', { targetUnits: 'mm' });
     const importedCircle = svgRes.doc.entities.find((e) => e.type === 'circle');
     expect(importedCircle).toBeTruthy();
@@ -1532,7 +1535,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(appliedTemp.doc.entities).toHaveLength(1);
 
     // 8. SVG unified vertex cap enforces <= 250,000 vertices (sheared circles stay exact ellipses) AND warns when geometry follows a full polyline!
-    const shearedCircles = `<svg width="100mm" height="100mm" viewBox="0 0 100 100">${'<circle cx="10" cy="10" r="5" transform="skewX(20)"/>'.repeat(7000)}</svg>`;
+    const shearedCircles = `<svg stroke="black" fill="none" width="100mm" height="100mm" viewBox="0 0 100 100">${'<circle cx="10" cy="10" r="5" transform="skewX(20)"/>'.repeat(7000)}</svg>`;
     const shearedImp = importSvgToCadDocument(shearedCircles, 'ShearCap', { targetUnits: 'mm' });
     const totalImportedVerts = shearedImp.doc.entities.reduce(
       (s, e) => s + (e.type === 'polyline' ? e.vertices.length : 1),
@@ -1544,7 +1547,7 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
     expect(shearedImp.doc.entities).toHaveLength(7000);
     expect(shearedImp.doc.entities.every((e) => e.type === 'ellipse')).toBe(true);
 
-    const exactPolyPlusRect = `<svg width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${Array.from({ length: 250_000 }, (_, i) => `${i % 100},0`).join(' ')}"/><rect x="0" y="0" width="10" height="10"/></svg>`;
+    const exactPolyPlusRect = `<svg stroke="black" fill="none" width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${Array.from({ length: 250_000 }, (_, i) => `${i % 100},0`).join(' ')}"/><rect x="0" y="0" width="10" height="10"/></svg>`;
     const afterFullImp = importSvgToCadDocument(exactPolyPlusRect, 'AfterFull', { targetUnits: 'mm' });
     expect(afterFullImp.doc.entities).toHaveLength(1);
     expect(afterFullImp.warnings.some((w) => w.toLowerCase().includes('vertex'))).toBe(true);
@@ -1743,12 +1746,12 @@ describe('Desk2D v4.0 Complete 46-Feature Suite (FR-001 – FR-046)', () => {
 
     // 7. SVG budget boundary topology: 3-vertex closed path with 3 verts left stays closed; 4-vertex polygon with 3 verts left imports open!
     const fillerPts = Array.from({ length: 249_997 }, (_, i) => `${i % 100},0`).join(' ');
-    const svgClosePath = `<svg width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${fillerPts}"/><path d="M 0 0 L 10 0 L 10 10 Z"/></svg>`;
+    const svgClosePath = `<svg stroke="black" fill="none" width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${fillerPts}"/><path d="M 0 0 L 10 0 L 10 10 Z"/></svg>`;
     const impClosePath = importSvgToCadDocument(svgClosePath, 'CloseZ', { targetUnits: 'mm' });
     expect(impClosePath.doc.entities).toHaveLength(2);
     expect((impClosePath.doc.entities[1] as PolylineEntity).closed).toBe(true);
 
-    const svgTruncPoly = `<svg width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${fillerPts}"/><polygon points="0,0 10,0 10,10 0,10"/></svg>`;
+    const svgTruncPoly = `<svg stroke="black" fill="none" width="100mm" height="100mm" viewBox="0 0 100 100"><polyline points="${fillerPts}"/><polygon points="0,0 10,0 10,10 0,10"/></svg>`;
     const impTruncPoly = importSvgToCadDocument(svgTruncPoly, 'TruncPoly', { targetUnits: 'mm' });
     expect(impTruncPoly.doc.entities).toHaveLength(2);
     expect((impTruncPoly.doc.entities[1] as PolylineEntity).closed).toBe(false);
