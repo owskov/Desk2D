@@ -1,6 +1,7 @@
 import { importedFont } from '@core/cadExchange';
 import { applyOwnTitleBlockDefault } from '@core/titleBlockDetect';
 import { applySheetFieldsFromFile, restoreFileTitleBlocks } from '@core/titleBlockFile';
+import { julianDateToMs } from '@core/compareOrder';
 import type {
   DwgArcEntity,
   DwgBlockRecordTableEntry,
@@ -2342,6 +2343,9 @@ function convertDwgDatabase(
     (hdr?.USERI4 === 0x4632 ? unitFromDwgCode(hdr?.USERI5) : null) ??
     (hdr?.LUNITS === 3 || hdr?.LUNITS === 4 ? 'in' : 'mm');
   const doc = createBlankDocument(name, detectedUnits);
+  // When the file says it was last saved: DWG Compare uses it to tell older from newer (sammenlign-retning-01).
+  const savedMs = dwgHeaderDateMs(hdr?.TDUPDATE);
+  if (savedMs !== null) doc.sourceSavedAt = new Date(savedMs).toISOString();
   const hdrSettings: Partial<DrawingSettings> = {};
   if (hdr?.LTSCALE && hdr.LTSCALE > 0) hdrSettings.ltscale = hdr.LTSCALE;
   if (hdr?.TEXTSIZE && hdr.TEXTSIZE > 0) hdrSettings.textHeight = hdr.TEXTSIZE;
@@ -3677,4 +3681,19 @@ export async function convertDwgToDxf(
     throw new Error('Failed to convert DWG to DXF.');
   }
   return new TextDecoder().decode(dxfBytes);
+}
+
+/** A DWG header date ($TDUPDATE) as LibreDWG gives it (Date, Julian number or {days, ms}) → ms, or null. */
+export function dwgHeaderDateMs(value: unknown): number | null {
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 1000) * 1000 : null;
+  }
+  if (typeof value === 'number') return julianDateToMs(value);
+  if (value && typeof value === 'object') {
+    const v = value as { days?: unknown; ms?: unknown; value?: unknown };
+    if (typeof v.value === 'number') return julianDateToMs(v.value);
+    if (typeof v.days === 'number') return julianDateToMs(v.days + (typeof v.ms === 'number' ? v.ms / 86400000 : 0));
+  }
+  return null;
 }
