@@ -9476,6 +9476,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} lästes som {whole} och {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} räknades som {whole} minus {frac} = {value}. Skriv {whole}+{frac} för {whole} och {frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Ogiltig inmatning \"{input}\" efter \"{whole}\": ett mellanslag avslutar inmatningen som Enter. Skriv {suggestion} utan mellanslag.",
+  "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "Objektet ligger på det låsta lagret \"{layer}\". Lås upp lagret i panelen Lager för att redigera det.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 konstruktionslinje (XLINE/RAY) ritas beskuren till SVG-ramen.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} konstruktionslinjer (XLINE/RAY) ritas beskurna till SVG-ramen.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 konstruktionslinje (XLINE/RAY) utelämnas ur skärfilen, så den skärs aldrig.",

@@ -9525,6 +9525,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} 被读作 {whole} 又 {frac} = {value}。",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} 被计算为 {whole} 减 {frac} = {value}。如需 {whole} 又 {frac}，请输入 {whole}+{frac}。",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "无效输入 \"{input}\"（在 \"{whole}\" 之后）：空格会像 Enter 一样结束输入。请不带空格输入 {suggestion}。",
+  "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "该对象位于锁定图层“{layer}”上。请在图层面板中解锁该图层后再编辑。",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 条构造线（XLINE/RAY）已按 SVG 边框裁剪后绘制。",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} 条构造线（XLINE/RAY）已按 SVG 边框裁剪后绘制。",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 条构造线（XLINE/RAY）未写入切割文件，因此绝不会被切割。",

@@ -9476,6 +9476,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} foi lido como {whole} e {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} foi calculado como {whole} menos {frac} = {value}. Para {whole} e {frac}, digite {whole}+{frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Entrada inválida \"{input}\" depois de \"{whole}\": um espaço encerra a entrada como Enter. Digite {suggestion} sem espaço.",
+  "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "O objeto está na camada bloqueada \"{layer}\". Desbloqueie a camada no painel Camadas para editá-lo.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 linha de construção (XLINE/RAY) é desenhada recortada na moldura do SVG.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} linhas de construção (XLINE/RAY) são desenhadas recortadas na moldura do SVG.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 linha de construção (XLINE/RAY) fica fora do arquivo de corte, então nunca é cortada.",

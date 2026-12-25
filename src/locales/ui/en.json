@@ -9476,6 +9476,7 @@
   "{raw} was read as {whole} and {frac} = {value}.": "{raw} was read as {whole} and {frac} = {value}.",
   "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.": "{raw} was calculated as {whole} minus {frac} = {value}. For {whole} and {frac}, type {whole}+{frac}.",
   "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.": "Invalid input \"{input}\" after \"{whole}\": a space ends the input like Enter. Type {suggestion} without a space.",
+  "cmd.history::This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.": "This object is on the locked layer \"{layer}\". Unlock the layer in the Layers panel to edit it.",
   "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.": "1 construction line (XLINE/RAY) is drawn trimmed to the SVG frame.",
   "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.": "{v0} construction lines (XLINE/RAY) are drawn trimmed to the SVG frame.",
   "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.": "1 construction line (XLINE/RAY) is left out of the cutting file, so it is never cut.",
