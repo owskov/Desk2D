@@ -1,4 +1,5 @@
 import { planExportCleanup } from '@core/exportCleanup';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import { BBox, DEG2RAD, HatchPatternName, isBBoxValid, Point2D, polygonArea, PolylineVertex } from '@geom/index';
 import {
   ALL_LINETYPES,
@@ -1768,9 +1769,10 @@ export async function executeAgentTool(
             ok: false,
             mutated: false,
             summary: 'No modifiable entities matched the given IDs.',
+            // The same words as the app and scripts (laast-lag-besked-01), with the ids for the agent.
             error:
               skippedLockedIds.length > 0
-                ? `All matched entities are on locked layers (${skippedLockedIds.join(', ')}).`
+                ? `${lockedRefusalLine(undefined, splitLocked(doc, new Set(skippedLockedIds)))} (${skippedLockedIds.join(', ')})`
                 : `None of the given IDs exist in the drawing (${missingIds.slice(0, 10).join(', ')}).`,
           };
         }
@@ -2083,7 +2085,7 @@ export async function executeAgentTool(
         return await notifyIfMutated({
           ok: true,
           mutated: true,
-          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.${ruleNotes.length ? ` Rules: ${ruleNotes.join('; ')}.` : ''}`,
+          summary: `Applied "${action}"${copyMode ? ' (copy)' : ''}: modified=${modifiedIds.length}, created=${createdIds.length}, deleted=${deletedIds.length}${skippedLockedIds.length ? `, skippedLocked=${skippedLockedIds.length}` : ''}.${ruleNotes.length ? ` Rules: ${ruleNotes.join('; ')}.` : ''}${skippedLockedIds.length ? ` ${lockedSkippedLine(undefined, skippedLockedIds.length)}` : ''}`,
           data: {
             action,
             modifiedIds,

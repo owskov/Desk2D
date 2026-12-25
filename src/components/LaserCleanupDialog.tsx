@@ -33,6 +33,7 @@ import type { Point2D } from '@geom/index';
 import { useUiI18n } from './UiLanguageContext';
 import { CommitNumberInput } from './NumberInput';
 import { trFmt } from '@core/i18n';
+import { filterByLayerName } from '@core/layerFilter';
 
 const PROFILE_STORE_KEY = 'desk2d.laserCleanup.profiles.v1';
 const ACTIVE_PROFILE_KEY = 'desk2d.laserCleanup.activeProfile.v1';
@@ -201,13 +202,13 @@ function BatchLayers({
       <p className="bfs-dim">{tr("Select a layer to highlight matching files and its geometry in Before. Remove affects every matching file in this batch.")}</p>
       {(layers.length > 0 || activeLayer !== null || removedLayers.size > 0) && (
         <div className="laser-layer-tools">
-          <input type="search" className="bfs-search" aria-label={tr("Search batch layers")} placeholder={tr("Search layers…")} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" className="bfs-search" aria-label={tr("Search batch layers")} placeholder={tr("Search layers…")} title={tr("Begins with the text. * stands for any characters, ? for one character.")} value={query} onChange={(event) => setQuery(event.target.value)} />
           {activeLayer !== null && <button type="button" className="mini-btn" onClick={() => selectLayer(null)}>{tr("Clear highlight")}</button>}
           {removedLayers.size > 0 && <button type="button" className="mini-btn" onClick={resetRemovals}>{tr("Reset removals")}</button>}
         </div>
       )}
       <ul className="laser-layer-list">
-        {layers.filter(([key]) => key.includes(query.trim().toLowerCase())).map(([key, { name, count }]) => (
+        {filterByLayerName(layers, query, ([, { name }]) => name).map(([key, { name, count }]) => (
           <li key={key}>
             <button type="button" className={`mini-btn ${activeLayer === key ? 'accent' : ''}`} aria-pressed={activeLayer === key}
               onClick={() => selectLayer(activeLayer === key ? null : key)} title={name}>

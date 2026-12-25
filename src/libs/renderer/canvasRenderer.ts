@@ -1898,7 +1898,8 @@ function renderModelPaneOverlay(
   // 7. Interactive Blue Grips & Cyan Dynamic Block Grips on Selected Entities
   if (overlay.selectedIds.size > 0 && overlay.selectedIds.size <= 40 && !overlay.activeCommand) {
     for (const e of doc.entities) {
-      if (!overlay.selectedIds.has(e.id)) continue;
+      // A selected object on a locked layer gets no grips: they could not be used (laast-lag-besked-01).
+      if (!overlay.selectedIds.has(e.id) || isEntityLocked(e, doc)) continue;
       const grips = getEntityGrips(e);
       for (const g of grips) {
         const sp = toScreen(g.point);
