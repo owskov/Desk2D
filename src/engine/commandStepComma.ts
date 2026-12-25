@@ -95,9 +95,10 @@ export function commandStepCommaRole(state: ActiveCommandState | null | undefine
       return mode && ARRAY_NUMBER_MODES.has(mode) ? 'number-only' : 'point';
 
     case 'LENGTHEN':
-      // Every LENGTHEN step accepts one number (either directly updating the active mode or answering WAIT_*).
-      // Scripts and LISP still pick objects by coordinate outside typed comma mode (commandRunner.ts).
-      return 'number-only';
+      // WAIT_* steps expect ONLY one number (Delta/Percent/Total value).
+      // Once a value is active (delta/percent/total), typed coordinates (9.5,0 or 9,5;0) pick objects
+      // while plain numbers still update the active value.
+      return state.mode?.startsWith('WAIT_') ? 'number-only' : 'point';
 
     case 'TEXT':
       return step === 0 && mode === 'H' ? 'number-only' : 'point';

@@ -7,6 +7,50 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 
+// Own Ribbon icon check (kept in this group file so an isolated test stage needs no extra helper module).
+/**
+ * Reads the icon of a visible Ribbon button as the user sees it: its rendered size, its SVG markup and the number
+ * of pixels in a given colour when the same SVG is drawn at that size and device pixel ratio.
+ * Used by Suite 08 groups that check a tool has its own recognisable icon (not one borrowed from another tool).
+ */
+async function inspectRibbonIcon(page, cmd, { colour = '#ea580c', tolerance = 60 } = {}) {
+  const btn = page.locator(`.cad-ribbon-strip .cad-tool-btn[data-ribbon-cmd="${cmd}"]`).first();
+  await btn.waitFor({ state: 'visible', timeout: 5000 });
+  return btn.evaluate(async (b, { colour, tolerance }) => {
+    const svg = b.querySelector('svg');
+    if (!svg) return { missing: true };
+    const box = svg.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+    clone.setAttribute('color', getComputedStyle(b).color);
+    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = url; });
+    const w = Math.round(box.width * dpr), h = Math.round(box.height * dpr);
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext('2d');
+    g.drawImage(img, 0, 0, w, h);
+    const { data } = g.getImageData(0, 0, w, h);
+    const want = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16));
+    let hits = 0, ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 128) continue;
+      ink++;
+      if (Math.abs(data[i] - want[0]) + Math.abs(data[i + 1] - want[1]) + Math.abs(data[i + 2] - want[2]) <= tolerance) hits++;
+    }
+    return { w: box.width, h: box.height, dpr, html: svg.innerHTML, colourPixels: hits, inkPixels: ink };
+  }, { colour, tolerance });
+}
+
+/** Signatures of icons a laser tool must not borrow: Text (T glyph), Trim (cutting cross) and the unknown-icon square. */
+const BORROWED_ICON_SIGNATURES = {
+  TEXT: 'points="5,7 5,5 19,5 19,7"',
+  TRIM: 'x1="12" y1="3" x2="12" y2="21"',
+  fallback: '<rect x="5" y="5" width="14" height="14" rx="2"',
+};
+
 const PEN = 3;
 const LAYER = 'GRAVUR';
 const PEN_RGB = 0x34c759;
@@ -248,6 +292,16 @@ export default {
       await submitCli(page, 'ZE');
       await waitRaf(page);
       const cleanScenePixels = await canvasColourPixels(page);
+
+      await recordStep('Engrave Name', 'Ribbon > Output > Engrave Name', 'Own Ribbon icon: a name tag with a number and the laser writing it, not the Text icon', async () => {
+        await clickRibbonTab(page, 'Output');
+        const icon = await inspectRibbonIcon(page, 'ENGRAVETEXT');
+        assert(!icon.missing && icon.w >= 14 && icon.w <= 21 && icon.h === icon.w, 'Icon size: ' + JSON.stringify({ w: icon.w, h: icon.h }));
+        for (const [name, sig] of Object.entries(BORROWED_ICON_SIGNATURES)) assert(!icon.html.includes(sig), `Engrave Name must not use the ${name} icon: ${icon.html}`);
+        assert(icon.html.includes('M6.5 8.5h13a2 2 0 0 1 2 2v9') && /M8\.2 13\.4l1\.5-1\.2v6\.6/.test(icon.html), 'Expected a name tag with the number 12: ' + icon.html);
+        assert(icon.colourPixels >= 6, `The laser beam must be visible at ${icon.w} px: ${icon.colourPixels} orange of ${icon.inkPixels} pixels`);
+        return `icon: name tag + 12 + laser (${icon.w} px, ${icon.colourPixels} laser pixels)`;
+      });
 
       await recordStep('Engrave Name', 'Ribbon > Output > Engrave Name', 'Verb-First (0 selection) → studio, no dead end', async () => {
         await openStudio();

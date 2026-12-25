@@ -92,7 +92,7 @@
       "tips": [
         "Les enregistrements DWG utilisent le format R2000. Dans l'application de bureau Windows, Enregistrer sous peut générer une copie 2018 vérifiée à l'aide d'une console CAD Core installée (accoreconsole.exe). Conservez le fichier .f2d pour garder toutes les données Desk2D modifiables.",
         "AIIMPORT conserve les calques Adobe Illustrator (Cut, Engrave, Score…), reconnaît les arcs circulaires et cercles lisses pour la découpe laser et prend en charge les fichiers .ai CS+ compatibles PDF ainsi que les anciens fichiers .ai PostScript. Dans Illustrator, gardez l'option « Créer un fichier compatible PDF » activée lors de l'enregistrement.",
-        "Utilisez AI → Laser Studio (Outils → AI → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
+        "Utilisez Illustrator → Laser Studio (Outils → Illustrator → Laser ou AILASER) pour transformer automatiquement des fichiers .ai complexes en fichiers DXF/SVG 100 % prêts pour la découpe laser (fermeture automatique des jeux, redirection des détails internes ouverts vers SCORE, fusion des découpes superposées, ajout de ponts de pochoir sur les îlots flottants et ajustement d'arcs lisses).",
         "Utilisez TEMPLATE (DWT) pour enregistrer les calques, styles de texte, styles de cote et cartouches de votre entreprise dans un gabarit réutilisable."
       ]
     },
@@ -477,7 +477,7 @@
       "steps": [
         "Sélectionnez des objets et lancez BLOCK (B) pour enregistrer une définition de bloc réutilisable avec un point de base, puis placez des occurrences avec INSERT (I).",
         "Insertion › Éditeur de blocs (BEDIT) › Modifier la géométrie dans la zone de dessin ouvre le bloc. Vous pouvez dessiner, effacer ou déplacer une étiquette de champ directement sur le dessin. Enregistrer le bloc (BSAVE) met à jour toutes les copies. Ajouter des poignées (DYNBLOCKEDITOR) ajoute des poignées d'étirement, d'inversion ou de rotation : cliquez sur le bloc à l'emplacement souhaité de la poignée ; l'aperçu montre ce qui se déplace.",
-        "Insertion › Ajouter un champ (ATTDEF) place un attribut partagé sur le bloc avec sa hauteur de texte. Modifier les valeurs (ATTEDIT) ou Propriétés change la valeur d'une copie et ajoute automatiquement une valeur manquante. Synchroniser les champs (ATTSYNC) affiche un aperçu des copies qui gagneront ou perdront des attributs avant d'appliquer la mise à jour.",
+        "Insertion › Ajouter un champ (ATTDEF) place un attribut partagé sur le bloc avec sa hauteur de texte. Sans bloc, le champ est placé sur le dessin et affiche son nom ; sélectionnez-le avec le dessin et utilisez BLOCK pour en faire un champ du bloc. INSERT vous demande les valeurs avant que vous placiez la copie, puis dans une petite zone à chaque copie suivante (Enter conserve les dernières valeurs). Modifier les valeurs (ATTEDIT) ou Propriétés change la valeur d'une copie et ajoute automatiquement une valeur manquante. Synchroniser les champs (ATTSYNC) affiche un aperçu des copies qui gagneront ou perdront des attributs avant d'appliquer la mise à jour.",
         "WBLOCK enregistre un bloc (avec ses champs et poignées), des objets sélectionnés ou le dessin entier en fichier .DWG (format R2000, lisible dans d'autres logiciels CAO) ; sans sélection préalable, il demande quoi enregistrer, le point de base et le nom de fichier.",
         "Insertion › Attacher une XREF (XATTACH) permet de cliquer l'emplacement du fichier ou d'appuyer sur Enter pour 0,0. Délimiter la XREF (XCLIP) et Lier la XREF (XBIND) vous invitent à choisir une référence si rien n'est sélectionné. Dans Lier une Xref, choisissez Insérer pour fusionner ses calques dans les vôtres ou Lier pour conserver ses calques séparés. Nommer les blocs (RENAMEANONBLOCKS) permet de nommer les blocs *U… issus d'autres logiciels CAO.",
         "EXPLODE décompose un bloc niveau par niveau : ses propres objets deviennent des objets libres, et chaque bloc qu'il contient reste un bloc que vous pouvez décomposer ensuite.",
@@ -1086,11 +1086,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "Studio AI → Laser — Fichiers Illustrator (.ai) prêts pour le laser (AILASER)",
+      "title": "Studio Illustrator → Laser — Fichiers Illustrator (.ai) prêts pour le laser (AILASER)",
       "summary": "Préparez automatiquement des fichiers Adobe Illustrator (.ai), SVG, PDF ou des dessins CAD ouverts pour la découpe laser sans perte de détail : mappage calque/opération (CUT / SCORE / ENGRAVE), fermeture des micro-espaces, union des chevauchements, ponts de pochoir automatiques sur les îlots flottants, lissage en arcs tangents et export DXF/SVG en 1 clic.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "découpe",
@@ -1117,7 +1118,7 @@
         "comparer"
       ],
       "steps": [
-        "Ouvrez Outils → AI → Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .ai/.svg/.pdf.",
+        "Ouvrez Outils → Illustrator → Laser (ou tapez AILASER / AILASERSTUDIO). Si un dessin est ouvert ou des objets sont sélectionnés, le chargement est immédiat ; sur un dessin vide, cliquez sur + Ajouter fichiers ou déposez un ou plusieurs fichiers .ai/.svg/.pdf.",
         "Comparez Avant et Après côte à côte ou avec le curseur de balayage. Afficher les modifications (activé par défaut) grise tout ce qui n'a pas changé dans Après et ne surligne que ce qui a changé — doubles coupes supprimées (pointillés, ✕), espaces fermés et segments joints (○), tracés déplacés vers SCORE/ENGRAVE (◇), contours réparés ou fusionnés (□), ponts d'attache ajoutés (■) et zones nécessitant encore votre attention (▲) — chacun avec sa propre couleur, son style de ligne et son symbole. Les tracés lissés (courbes converties en arcs, pointillés fins) forment aussi une catégorie. Cliquez sur une pastille de légende pour masquer ou afficher une catégorie ; désactivez Afficher les modifications pour retrouver les couleurs normales CUT/SCORE/ENGRAVE. Dans Avant, la légende explique aussi les anomalies détectées dans l'original : îlots flottants (violet pointillé), extrémités ouvertes (points rouges) et croisements (anneaux orange).",
         "Cliquez sur n'importe quelle ligne du résumé des modifications (par exemple « 1 doublon supprimé… ») pour zoomer Avant et Après exactement sur l'endroit concerné ; cliquez de nouveau pour passer à l'occurrence suivante (1/3, 2/3…). Appuyez sur Esc ou Ajuster tout pour effacer la mise en évidence et dézoomer.",
         "Consultez le tableau de bord (Coupes ouvertes, Croisements, Îlots, Arcs ajustés, Nœuds, Taille en mm) et remplacez directement le rôle de n'importe quel calque Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignorer).",

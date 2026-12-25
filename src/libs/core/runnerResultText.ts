@@ -136,6 +136,7 @@ const LINES: ReadonlySet<string> = new Set([
   'LENGTHEN: Closed objects cannot be lengthened — use BREAK first to open it.',
   'LENGTHEN: New length must be greater than zero.',
   'LENGTHEN: Arc cannot be lengthened to a full circle.',
+  'LENGTHEN: This spline cannot be lengthened accurately and was left unchanged.',
   'LENGTHEN: Rejected because retained parametric constraints could not be satisfied.',
   ...LENGTHEN_EXACT_LOG_LINES,
   'CENTERMARK: Click a circle or arc, including one in a block.',

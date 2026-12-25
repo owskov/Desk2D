@@ -91,7 +91,7 @@
       "tips": [
         "I salvataggi DWG usano il formato R2000. Nell'app desktop Windows, Salva con nome può creare una copia 2018 verificata utilizzando una CAD Core Console installata (accoreconsole.exe). Conserva il file .f2d per i dati modificabili di Desk2D.",
         "AIIMPORT conserva i layer Adobe Illustrator (Cut, Engrave, Score…), riconosce archi circolari e cerchi fluidi per il taglio laser e supporta sia i file CS+ compatibili PDF sia i file .ai PostScript legacy. In Illustrator, mantieni attiva l'opzione \"Crea file compatibile PDF\" al salvataggio.",
-        "Usa AI → Laser Studio (Strumenti → AI → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
+        "Usa Illustrator → Laser Studio (Strumenti → Illustrator → Laser o AILASER) per trasformare automaticamente file .ai complessi in file DXF/SVG pronti al 100% per il taglio laser (chiusura automatica delle aperture, instradamento dei dettagli interni aperti su SCORE, fusione dei tagli sovrapposti, aggiunta di ponticelli stencil alle isole interne e adattamento di archi fluidi).",
         "Usa TEMPLATE (DWT) per salvare i layer aziendali, gli stili di testo, gli stili di quota e i cartigli come modello riutilizzabile."
       ]
     },
@@ -424,7 +424,7 @@
       "steps": [
         "Seleziona gli oggetti ed esegui BLOCK (B) per salvare una definizione di blocco riutilizzabile con un punto base, quindi inserisci istanze con INSERT (I).",
         "Inserisci › Editor blocchi (BEDIT) › Modifica geometria nell'area grafica apre il blocco. Puoi disegnare, cancellare o spostare un'etichetta campo nell'area grafica. Salva blocco (BSAVE) aggiorna tutte le copie. Aggiungi grip (DYNBLOCKEDITOR) aggiunge grip di stiramento, ribaltamento o rotazione: fai clic sul blocco dove posizionare il grip e l'anteprima mostra cosa si sposta.",
-        "Inserisci › Aggiungi campo (ATTDEF) inserisce un campo condiviso sul blocco usando la sua altezza testo. Modifica valori (ATTEDIT) o Proprietà cambia il valore su una copia e aggiunge automaticamente eventuali valori mancanti. Sincronizza campi (ATTSYNC) mostra in anteprima quali copie acquisiranno o perderanno campi prima di applicare l'aggiornamento.",
+        "Inserisci › Aggiungi campo (ATTDEF) inserisce un campo condiviso sul blocco usando la sua altezza testo. Senza blocco, il campo viene posizionato nel disegno e mostra il suo nome; selezionalo insieme al disegno e usa BLOCK per farlo diventare un campo del blocco. INSERT ti chiede i valori prima di posizionare la copia e, a ogni copia successiva, in un piccolo riquadro (Enter mantiene gli ultimi valori). Modifica valori (ATTEDIT) o Proprietà cambia il valore su una copia e aggiunge automaticamente eventuali valori mancanti. Sincronizza campi (ATTSYNC) mostra in anteprima quali copie acquisiranno o perderanno campi prima di applicare l'aggiornamento.",
         "WBlock salva un blocco (con i suoi campi e grip), gli oggetti selezionati o l'intero disegno come file .DWG (formato R2000, apribile in altri programmi CAD); senza selezione chiede cosa salvare, il punto base e il nome file.",
         "Inserisci › Allega XREF (XATTACH) consente di fare clic sul punto di inserimento oppure premere Invio per 0,0. Ritaglia XREF (XCLIP) e Incorpora XREF (XBIND) chiedono di selezionare un riferimento se nulla è selezionato. In Incorpora XREF, scegli Inserisci per fondere i layer nei tuoi oppure Unisci per mantenerli separati. Denomina blocchi (RENAMEANONBLOCKS) permette di assegnare un nome ai blocchi *U… provenienti da altri CAD.",
         "EXPLODE scompone un blocco un livello alla volta: i suoi oggetti diventano oggetti sciolti e ogni blocco al suo interno resta un blocco che puoi scomporre dopo.",
@@ -997,11 +997,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Da Illustrator (.ai) a file pronti per il laser (AILASER)",
+      "title": "Illustrator → Laser Studio — Da file Illustrator (.ai) a file pronti per il laser (AILASER)",
       "summary": "Prepara automaticamente file Adobe Illustrator (.ai), SVG, PDF o disegni CAD aperti per il taglio laser senza perdita di dettagli: mappatura layer/operazioni (CUT / SCORE / ENGRAVE), chiusura micro-aperture, unione sovrapposizioni, ponticelli stencil automatici sulle isole flottanti, adattamento archi tangenti fluidi ed esportazione DXF/SVG in 1 clic.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "taglio",
@@ -1025,7 +1026,7 @@
         "confronta"
       ],
       "steps": [
-        "Apri Strumenti → AI → Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .ai/.svg/.pdf.",
+        "Apri Strumenti → Illustrator → Laser (oppure digita AILASER / AILASERSTUDIO). Con un disegno aperto o oggetti selezionati si carica subito; su un disegno vuoto fai clic su + Aggiungi file o trascina uno o più file .ai/.svg/.pdf.",
         "Confronta Prima e Dopo affiancati o con lo slider a tendina. Mostra modifiche (attivo per impostazione predefinita) attenua in grigio tutto ciò che è rimasto invariato in Dopo ed evidenzia solo ciò che è cambiato — tagli doppi rimossi (tratteggiato, ✕), aperture chiuse e segmenti uniti (○), percorsi spostati su SCORE/ENGRAVE (◇), contorni riparati o fusi (□), ponticelli aggiunti (■) e punti che richiedono ancora attenzione (▲) — ciascuno con colore, tipo di linea e simbolo dedicati. Anche i percorsi levigati (curve riadattate ad archi, punteggiato) hanno una categoria propria. Fai clic su un chip della legenda per nascondere o mostrare una categoria; disattiva Mostra modifiche per vedere i normali colori CUT/SCORE/ENGRAVE. In Prima, la legenda spiega anche i marcatori di anomalia rilevati nell'originale: isole flottanti (viola tratteggiato), estremità aperte (punti rossi) e incroci (anelli arancioni).",
         "Fai clic su qualsiasi riga del riepilogo modifiche (ad esempio \"Rimosso 1 duplicato…\") per eseguire lo zoom su Prima e Dopo nel punto esatto dell'intervento; fai clic di nuovo per passare al punto successivo (1/3, 2/3 …). Premi Esc o Adatta tutto per rimuovere l'evidenziazione e tornare alla vista completa.",
         "Controlla il riepilogo metriche (Tagli aperti, Incroci, Isole, Archi adattati, Nodi, Dimensioni in mm) e sovrascrivi direttamente il ruolo di qualsiasi layer Illustrator (Auto / CUT / SCORE / ENGRAVE / Ignora).",

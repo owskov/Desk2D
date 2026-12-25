@@ -318,6 +318,9 @@ import {
   type AcademyView,
   type HelpVideoOpenResult,
   attributeDefaultValues,
+  newCopyValues,
+  splitBlockSource,
+  writeAskEachCopy,
 } from '@core/index';
 import { pdfUnderlaysInDrawing } from '@core/pdfUnderlayExchange';
 import { fillLinkedImages, isPictureFileName, linkedImageNames, missingImageFiles, pictureFileKey, pictureMimeType, planOpenTogether, unmatchedBatchPictures } from '@core/imageExchange';
@@ -445,6 +448,8 @@ import {
   createConstrainPickCommandState,
   createDialogPickCommandState,
   createPlaceBlockCommandState,
+  applyPlaceBlockFieldValues,
+  PLACEBLOCK_FIELD_VALUES,
   createPlaceTableCommandState,
   rescalePlaceBlockState,
   createPlaceEntitiesCommandState,
@@ -3196,6 +3201,8 @@ export const App: React.FC = () => {
         placementView?: PlacementView;
         allowBlockFieldRemoval?: boolean;
         undoLabel?: string;
+        /** Without a new undo step: the change completes the last one (a placed copy's values) and is unsaved work. */
+        amendsLastStep?: boolean;
       },
     ) => {
       if (getAppUpdateState().status === 'installing') {
@@ -3521,7 +3528,7 @@ export const App: React.FC = () => {
         recordOutcome(true, Array.from(warningSet), false, nextDoc);
         if (undoSnapshot) nameUndoStep(undoSnapshot, opts?.undoLabel);
         // A setting or named view changed without undo history is still unsaved work (Undo cannot restore it).
-        const edited = pushUndo || changesSavedContentWithoutUndo(tab.doc, nextDoc);
+        const edited = pushUndo || Boolean(opts?.amendsLastStep) || changesSavedContentWithoutUndo(tab.doc, nextDoc);
         const nextTab: DocTabState = {
           ...tab,
           doc: nextDoc,
@@ -6838,7 +6845,7 @@ export const App: React.FC = () => {
         const layerList = res.layers.length > 0 ? ` — ${res.layers.length} ${res.layers.length === 1 ? 'layer' : 'layers'}: ${res.layers.slice(0, 8).join(', ')}${res.layers.length > 8 ? '…' : ''}` : '';
         appendLogs([
           `AIIMPORT: Imported "${file.name}" [${formatLabel}] (${res.artboardCount} ${res.artboardCount === 1 ? 'artboard' : 'artboards'}, ${res.vectorCount} ${res.vectorCount === 1 ? 'vector' : 'vectors'}${curveDetail}, ${res.textCount} ${res.textCount === 1 ? 'text' : 'texts'}${layerList}).`,
-          'Tip: Open Tools -> AI -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
+          'Tip: Open Tools -> Illustrator -> Laser (or type AILASER) to auto-close gaps, merge overlaps, add stencil bridges, fit smooth arcs & export laser-ready DXF/SVG.',
           ...res.warnings.map((w) => `AIIMPORT warning: ${w}`),
         ]);
         return true;
@@ -7768,6 +7775,7 @@ export const App: React.FC = () => {
           ...(res.preSolved ? { skipConstraintSolve: true } : {}),
           allowBlockFieldRemoval: Boolean(res.erasedEntities?.length),
           undoLabel: res.undoLabel,
+          ...(res.amendsLastStep ? { amendsLastStep: true } : {}),
           onOutcome: (applied, rejected, finalDoc) => {
             if (engravePark && engraveParkRef.current === engravePark) {
               engraveParkRef.current = null;
@@ -9137,6 +9145,8 @@ export const App: React.FC = () => {
     if (q) cliActions.current?.restore(q.raw);
   }, [commaQuestion]);
 
+  /** Values typed in the value box of the copy just placed, not yet confirmed with Enter (insert-feltvaerdier-01). */
+  const placeFieldDraftRef = useRef<Record<string, string> | null>(null);
   const handleCanvasPoint = useCallback(
     (worldPt: Point2D, pickTol: number, pointMeta?: CommandPointMeta) => {
       spaceWholeRef.current = null;
@@ -9229,6 +9239,16 @@ export const App: React.FC = () => {
           return;
         }
       }
+      // insert-feltvaerdier-01: values typed in the box of the last copy (not yet confirmed with Enter) go to that copy
+      // before the click places the next one.
+      const draft = placeFieldDraftRef.current;
+      placeFieldDraftRef.current = null;
+      if (draft && activeCommand.name === 'PLACEBLOCK' && activeCommand.mode === PLACEBLOCK_FIELD_VALUES) {
+        const typed = applyPlaceBlockFieldValues(activeCommand, draft);
+        applyActionResult(typed);
+        if (typed.nextState) applyActionResult(handleCommandPoint(typed.nextState, worldPt, doc, pickTol, pointMeta));
+        return;
+      }
       const res = handleCommandPoint(activeCommand, worldPt, doc, pickTol, pointMeta);
       applyActionResult(res);
     },
@@ -9236,6 +9256,20 @@ export const App: React.FC = () => {
   );
   canvasPointRef.current = handleCanvasPoint;
   restorePlotSpaceRef.current = (space: string) => commitDocChange((d) => ({ ...d, activeSpace: space }), false);
+
+  /** The value box at a new copy: Enter writes the values to that copy (same undo step) and to the next copies. */
+  const handlePlaceFieldValues = useCallback(
+    (values: Record<string, string>, stopAsking: boolean) => {
+      placeFieldDraftRef.current = null;
+      if (!activeCommand || activeCommand.name !== 'PLACEBLOCK') return;
+      applyActionResult(applyPlaceBlockFieldValues(activeCommand, values, stopAsking));
+      if (stopAsking) writeAskEachCopy(false);
+    },
+    [activeCommand, applyActionResult],
+  );
+  const handlePlaceFieldDraft = useCallback((values: Record<string, string> | null) => {
+    placeFieldDraftRef.current = values;
+  }, []);
 
   // Review Trace switched (banner Exit, Trace dialog Draw On / Exit / hide / delete) in the same tab: an unfinished
   // drawing command must not carry on into the other target (e.g. a LINE started on the comment layer).
@@ -12796,6 +12830,8 @@ export const App: React.FC = () => {
          
           onFinishOrRepeat={() => handleCliSubmit('')}
           onCancelCommand={handleCancel}
+          onPlaceFieldValues={handlePlaceFieldValues}
+          onPlaceFieldDraft={handlePlaceFieldDraft}
           onGripCommit={(gripEntityId, gripHandleId, newPos) => {
             if (doc.activeTraceId) {
               appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to edit base geometry.']);
@@ -13808,13 +13844,17 @@ export const App: React.FC = () => {
             return;
           }
           const finishCreateBlock = () => {
-            const blockEnts = cloneEntitySetWithRemap(src, (e) => cloneEntity(e, false));
+            // Fields placed before the block (free ATTDEF) become the block's fields (insert-feltvaerdier-01).
+            const { geometry, attDefs } = splitBlockSource(src, basePoint);
+            const blockEnts = cloneEntitySetWithRemap(geometry, (e) => cloneEntity(e, false));
             const blockDef = {
               name,
               description,
               basePoint,
               entities: blockEnts,
+              ...(attDefs.length ? { attDefs } : {}),
             };
+            const values = newCopyValues(blockDef);
             const rmIds = new Set(src.map((e) => e.id));
             // The objects become one insert, so their rules go (Ctrl+Z gives them back): say how many.
             const rulesGone = convertSelection ? countRulesUsing(doc, rmIds) : 0;
@@ -13826,6 +13866,7 @@ export const App: React.FC = () => {
               scaleX: 1,
               scaleY: 1,
               rotation: 0,
+              ...(values ? { attributes: values } : {}),
             };
             commitDocChange(
               (d) => ({
@@ -13846,7 +13887,12 @@ export const App: React.FC = () => {
             if (convertSelection) setSelectedIds(new Set([ins.id]));
             setBlockCreateDraft(null);
             appendLogs([
-              `BLOCK "${name}" defined (${src.length} ${src.length === 1 ? 'entity' : 'entities'}).`,
+              `BLOCK "${name}" defined (${geometry.length} ${geometry.length === 1 ? 'entity' : 'entities'}).`,
+              ...(attDefs.length === 1
+                ? ['BLOCK: 1 field placed before the block became its field. INSERT asks for its value.']
+                : attDefs.length > 1
+                  ? [`BLOCK: ${attDefs.length} fields placed before the block became its fields. INSERT asks for their values.`]
+                  : []),
               ...rulesRemovedLogs('BLOCK', rulesGone),
             ]);
           };
@@ -13865,7 +13911,7 @@ export const App: React.FC = () => {
           }
           finishCreateBlock();
         }}
-        onInsertBlock={(name, pos, scaleX, scaleY, rotDeg) => {
+        onInsertBlock={(name, pos, scaleX, scaleY, rotDeg, fieldValues) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['INSERT: Switch to Model Space before inserting blocks.']);
             return;
@@ -13880,7 +13926,7 @@ export const App: React.FC = () => {
             return;
           }
           const blockDef = doc.blocks[name];
-          const attributes = attributeDefaultValues(blockDef?.attDefs);
+          const attributes = fieldValues ? newCopyValues(blockDef, fieldValues) : attributeDefaultValues(blockDef?.attDefs);
           const ins: CadEntity = {
             ...makeBaseProps(doc),
             type: 'insert',
@@ -13899,7 +13945,7 @@ export const App: React.FC = () => {
           setSelectedIds(new Set([ins.id]));
           appendLogs([`INSERT: Placed block "${name}" at (${pos.x}, ${pos.y}).`]);
         }}
-        onStartPlaceBlock={(name, scaleX, scaleY, rotDeg) => {
+        onStartPlaceBlock={(name, scaleX, scaleY, rotDeg, fieldEntry) => {
           if (doc.activeSpace !== 'model') {
             appendLogs(['INSERT: Switch to Model Space before placing blocks on canvas.']);
             return;
@@ -13914,7 +13960,8 @@ export const App: React.FC = () => {
             return;
           }
           pendingWorkflowDoneRef.current = { cmdName: 'PLACEBLOCK', workflowId: 'insert' };
-          setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg));
+          if (fieldEntry) writeAskEachCopy(fieldEntry.ask);
+          setActiveCommand(createPlaceBlockCommandState(name, scaleX, scaleY, rotDeg, undefined, fieldEntry));
           appendLogs([`PLACEBLOCK: Click on the canvas to place "${name}" (R rotate 90° · F flip · Esc/Enter done).`]);
         }}
         onStartPlaceSymbol={(block, displayName, scale, rotDeg) => {

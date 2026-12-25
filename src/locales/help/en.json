@@ -91,7 +91,7 @@
       "tips": [
         "DWG saves use R2000. In the Windows desktop app, Save As can make a verified 2018 copy using an installed CAD Core Console (accoreconsole.exe). Keep the .f2d for editable Desk2D data.",
         "AIIMPORT preserves Adobe Illustrator layers (Cut, Engrave, Score…), recognizes smooth circular arcs/circles for laser cutting, and supports both PDF-compatible CS+ and legacy PostScript .ai files. In Illustrator, keep \"Create PDF Compatible File\" enabled when saving.",
-        "Use AI → Laser Studio (Tools → AI → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
+        "Use Illustrator → Laser Studio (Tools → Illustrator → Laser or AILASER) to automatically turn complex .ai files into 100% laser-cut-ready DXF/SVG files (auto-close gaps, route internal open details to SCORE, merge overlapping cuts, add stencil bridges to floating islands, and fit smooth arcs).",
         "Use TEMPLATE (DWT) to save your company layers, text styles, dim styles, and title blocks as a reusable template."
       ]
     },
@@ -428,7 +428,7 @@
       "steps": [
         "Select objects and run BLOCK (B) to store a reusable block definition with a base point, then place instances with INSERT (I).",
         "Insert › Block Editor (BEDIT) › Edit Geometry in Canvas opens the block. You can draw, erase or move a field label on the canvas. Save Block (BSAVE) updates every copy. Add Grips (DYNBLOCKEDITOR) adds stretch, flip or rotate grips. Click the block where the grip should go. The preview shows what moves.",
-        "Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.",
+        "Insert › Add Field (ATTDEF) places a shared field on the block using its text height. Without a block, the field is placed on the drawing and shows its name; select it with the drawing and use BLOCK to make it a field of the block. INSERT asks for the values before you place the copy, and in a small box at each further copy (Enter keeps the last values). Edit Values (ATTEDIT) or Properties changes the value on one copy and adds a missing value automatically. Sync Fields (ATTSYNC) previews which copies will gain or lose fields before you apply the update.",
         "WBlock saves a block (with its fields and grips), selected objects or the whole drawing as a .DWG file (R2000 format, opens in other CAD programs); without a selection it asks what to save, the base point and the file name.",
         "Insert › Attach Xref (XATTACH) lets you click where the file goes or press Enter for 0,0. Clip Xref (XCLIP) and Bind Xref (XBIND) prompt you to pick a reference when nothing is selected. In Bind Xref, choose Insert to merge its layers into yours or Bind to keep its layers separate. Name Blocks (RENAMEANONBLOCKS) lets you name *U… blocks from other CAD programs.",
         "EXPLODE opens a block one level at a time: its own objects become loose objects, and each block inside it stays a block that you can explode next.",
@@ -1004,11 +1004,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser Studio — Illustrator (.ai) to Laser-Ready Files (AILASER)",
+      "title": "Illustrator → Laser Studio — Illustrator Files (.ai) to Laser-Ready Files (AILASER)",
       "summary": "Automatically prepare complex Adobe Illustrator (.ai), SVG, PDF, or open CAD drawings for laser cutting with zero detail loss: layer/operation mapping (CUT / SCORE / ENGRAVE), micro-gap closing, overlap union, automatic stencil bridges on floating islands, smooth tangent arc fitting, and 1-click DXF/SVG export.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1032,7 +1033,7 @@
         "compare"
       ],
       "steps": [
-        "Open Tools → AI → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.",
+        "Open Tools → Illustrator → Laser (or type AILASER / AILASERSTUDIO). With a drawing open or objects selected it loads immediately; on an empty drawing click + Add files or drop one or more .ai/.svg/.pdf files.",
         "Compare Before and After side by side or with the swipe slider. Show changes (on by default) greys out everything that stayed the same in After and highlights only what changed — removed double cuts (dashed, ✕), closed gaps and joined segments (○), paths moved to SCORE/ENGRAVE (◇), repaired or merged contours (□), added bridge tabs (■) and spots that still need attention (▲) — each with its own colour, line style and symbol. Smoothed paths (curves refitted as arcs, dotted) are a category too. Click a legend chip to hide or show a category; turn Show changes off for the normal CUT/SCORE/ENGRAVE colours. In Before, the legend also explains the problem marks found in the original: floating islands (dashed purple), open ends (red dots) and crossings (orange rings).",
         "Click any line in the change summary (for example \"Removed 1 duplicate…\") to zoom Before and After to exactly where it happened; click it again to jump to the next spot (1/3, 2/3 …). Press Esc or Fit full to clear the highlighted spot and zoom out.",
         "Inspect the scoreboard (Open cuts, Crossings, Islands, Fitted arcs, Nodes, Size in mm) and override any Illustrator layer role directly (Auto / CUT / SCORE / ENGRAVE / Ignore).",

@@ -90,7 +90,7 @@
       "tips": [
         "DWG gemmes som R2000. I Windows-desktopappen kan Gem som lave en verificeret 2018-kopi ved hjælp af en installeret CAD Core Console (accoreconsole.exe). Gem også .f2d-filen til redigerbare Desk2D-data.",
         "AIIMPORT bevarer Adobe Illustrator-lag (Cut, Engrave, Score…), genkender glatte cirkelbuer/cirkler til laserskæring og understøtter både PDF-kompatible CS+- og ældre PostScript .ai-filer. Behold \"Create PDF Compatible File\" slået til ved gemning i Illustrator.",
-        "Brug AI → Laser-studie (Værktøjer → AI → Laser eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
+        "Brug Illustrator → Laser-studie (Værktøjer → Illustrator → Laser eller AILASER) til automatisk at omdanne komplekse .ai-filer til 100 % laserklare DXF/SVG-filer (auto-lukning af gab, indvendige åbne detaljer til SCORE, forening af overlappende snit, stencilbroer til løse øer og glat buetilpasning).",
         "Brug TEMPLATE (DWT) til at gemme firmaets lag, tekststile, målsætningsstile og tegnehoveder som en genanvendelig skabelon."
       ]
     },
@@ -463,7 +463,7 @@
       "steps": [
         "Markér objekter og kør BLOCK (B) for at gemme en genanvendelig blokdefinition med basispunkt, og placér derefter kopier med INSERT (I).",
         "Indsæt › Blok-editor (BEDIT) › Redigér geometri på tegningen åbner blokken. Du kan tegne, slette eller flytte et feltmærke direkte på tegningen. Gem blok (BSAVE) opdaterer alle kopier. Tilføj greb (DYNBLOCKEDITOR) tilføjer stræk-, vend- eller rotér-greb. Klik på blokken, hvor grebet skal sidde. Forhåndsvisningen viser hvad der flyttes.",
-        "Indsæt › Tilføj felt (ATTDEF) placerer et delt felt på blokken med dens teksthøjde. Redigér værdier (ATTEDIT) eller Egenskaber ændrer værdien på én kopi og tilføjer automatisk en manglende værdi. Synk. felter (ATTSYNC) forhåndsviser hvilke kopier der får eller mister felter, før du anvender opdateringen.",
+        "Indsæt › Tilføj felt (ATTDEF) placerer et delt felt på blokken med dens teksthøjde. Uden en blok placeres feltet på tegningen og viser sit navn; markér det sammen med tegningen og brug BLOCK, så bliver det et felt i blokken. INSERT spørger om værdierne, før du placerer kopien, og i en lille boks ved hver ny kopi (Enter beholder de sidste værdier). Redigér værdier (ATTEDIT) eller Egenskaber ændrer værdien på én kopi og tilføjer automatisk en manglende værdi. Synk. felter (ATTSYNC) forhåndsviser hvilke kopier der får eller mister felter, før du anvender opdateringen.",
         "WBlock gemmer en blok (med felter og greb), valgte objekter eller hele tegningen som en .DWG-fil (R2000-format, åbner i andre CAD-programmer); uden markering spørger den hvad der skal gemmes, basispunktet og filnavnet.",
         "Indsæt › Vedhæft Xref (XATTACH) lader dig klikke placeringen eller trykke Enter for 0,0. Afskær Xref (XCLIP) og Indlejr Xref (XBIND) beder dig vælge en reference, hvis intet er valgt. I Indlejr Xref vælger du Indsæt for at flette lagene ind i dine, eller Indlejr for at holde dem adskilt. Navngiv blokke (RENAMEANONBLOCKS) lader dig give læsbare navne til *U…-blokke fra andre CAD-programmer.",
         "EXPLODE åbner en blok ét niveau ad gangen: blokkens egne objekter bliver løse objekter, og hver blok inden i den forbliver en blok, som du kan sprænge bagefter.",
@@ -1048,11 +1048,12 @@
       ]
     },
     "ai-to-laser-studio": {
-      "title": "AI → Laser-studie — Illustrator (.ai) til laserklare filer (AILASER)",
+      "title": "Illustrator → Laser-studie — Illustrator-filer (.ai) til laserklare filer (AILASER)",
       "summary": "Klargør automatisk komplekse Adobe Illustrator (.ai)-, SVG-, PDF- eller åbne CAD-tegninger til laserskæring uden detaljetab: lag-/operationsfordeling (CUT / SCORE / ENGRAVE), lukning af mikrogab, forening af overlap, automatiske stencilbroer på løse øer, glat tangent-buetilpasning og 1-kliks DXF/SVG-eksport.",
       "keywords": [
         "ai",
         "illustrator",
+        "ai → laser",
         "ailaser",
         "laser",
         "cut",
@@ -1075,7 +1076,7 @@
         "sammenlign"
       ],
       "steps": [
-        "Åbn Værktøjer → AI → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åben tegning eller markerede objekter indlæses den straks; på en tom tegning klikker du + Tilføj filer eller slipper en eller flere .ai/.svg/.pdf-filer.",
+        "Åbn Værktøjer → Illustrator → Laser (eller skriv AILASER / AILASERSTUDIO). Med en åben tegning eller markerede objekter indlæses den straks; på en tom tegning klikker du + Tilføj filer eller slipper en eller flere .ai/.svg/.pdf-filer.",
         "Sammenlign Før og Efter side om side eller med skyderen. Vis ændringer (slået til som standard) nedtoner alt uændret i Efter og fremhæver kun det ændrede — fjernede dobbeltsnit (stiplet, ✕), lukkede gab og samlede segmenter (○), baner flyttet til SCORE/ENGRAVE (◇), reparerede eller flettede konturer (□), tilføjede brotappe (■) samt steder der stadig kræver opmærksomhed (▲) — hver med egen farve, stregstil og symbol. Udglattede baner (kurver omregnet til buer, prikket) er også en kategori. Klik på en forklaringschip for at skjule eller vise en kategori; slå Vis ændringer fra for almindelige CUT/SCORE/ENGRAVE-farver. I Før forklarer oversigten også de problemmærker, der blev fundet i originalen: løse øer (stiplet lilla), åbne ender (røde prikker) og krydsninger (orange ringe).",
         "Klik på enhver linje i ændringsoversigten (for eksempel \"Fjernede 1 dublet…\") for at zoome Før og Efter præcis hen til stedet; klik igen for at hoppe til næste sted (1/3, 2/3 …). Tryk Esc eller Tilpas fuld for at fjerne markeringen og zoome ud.",
         "Tjek nøgletallene (Åbne snit, Krydsninger, Øer, Tilpassede buer, Knudepunkter, Størrelse i mm) og tilsidesæt enhver Illustrator-lagrolle direkte (Auto / CUT / SCORE / ENGRAVE / Ignorér).",

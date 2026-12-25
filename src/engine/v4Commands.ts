@@ -539,9 +539,9 @@ export function tryStartV4Command(
         logs: [
           selectedIds.size > 0
             ? historyLineCount(selectedIds.size,
-              'AILASER: Preparing 1 selected object in AI → Laser Studio — review before/after, then Apply or Save.',
-              'AILASER: Preparing {count} selected objects in AI → Laser Studio — review before/after, then Apply or Save.')
-            : 'AILASER: Opened AI → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
+              'AILASER: Preparing 1 selected object in Illustrator → Laser Studio — review before/after, then Apply or Save.',
+              'AILASER: Preparing {count} selected objects in Illustrator → Laser Studio — review before/after, then Apply or Save.')
+            : 'AILASER: Opened Illustrator → Laser Studio — drop .ai/.svg/.pdf files or review the current drawing, then Apply or Save.',
         ],
       };
     case 'SAVEGIT':

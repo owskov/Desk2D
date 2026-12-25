@@ -74,6 +74,7 @@ import {
   LinetypeName,
   PaperViewport,
   attributeKey,
+  TextEntity,
   TextStyle,
   translateEntity,
 } from '@core/index';
@@ -922,6 +923,18 @@ function convertDwgEntity(
         ...(styleName || isAlignedOrFit || Math.abs(widthFactor - 1) > 1e-9 ? { widthFactor } : {}),
         ...(styleName || Math.abs(obliqueDeg) > 1e-4 ? { obliqueDeg } : {}),
       };
+      if (fieldTag) {
+        // A free field keeps its question, default and flags, so BLOCK can make it a field (insert-feltvaerdier-01).
+        const flags = Number(e.flags ?? 0) || 0;
+        (textEnt as TextEntity).attDef = {
+          tag: fieldTag,
+          prompt: decodeAutoCadText(String(e.prompt ?? '')) || fieldTag,
+          defaultValue: decodeAutoCadText(rawText),
+          ...(flags & 1 ? { invisible: true } : {}),
+          ...(flags & 2 ? { constant: true } : {}),
+          ...(flags & ~3 & 0xff ? { otherFlags: flags & ~3 & 0xff } : {}),
+        };
+      }
       if (ent.type === 'TEXT') noteDwgWireXdata(textEnt, e.xdata);
       return [textEnt];
     }
