@@ -46,6 +46,7 @@ import {
   resolveSnap,
   SnapResult,
   type AppLanguage,
+  type TypedCommaMode,
 } from '@core/index';
 import {
   computeApplicableConstraints,
@@ -215,6 +216,8 @@ interface CadCanvasProps {
   /** "+N" badge pill clicked: show these hidden constraints (Parameters panel, filtered; selection untouched). */
   onShowHiddenConstraints?: (constraintIds: string[]) => void;
   uiLang?: AppLanguage;
+  /** "Comma on the command line" choice: with decimal mark, prompts show points as x;y. */
+  commaMode?: TypedCommaMode | null;
   onQuickApplyConstraint?: (
     category: 'geometric' | 'dimensional',
     kind: ConstraintKind,
@@ -286,6 +289,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onSelectedConstraintChange,
   onShowHiddenConstraints,
   uiLang = 'en',
+  commaMode = null,
   onQuickApplyConstraint,
   onCursorMove,
   onZoomExtents,
@@ -1407,11 +1411,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
     // FILLET / CHAMFER: show the first picked line (or only the picked edge of a polyline) as selected while the user
-    // aims for the second.
+    // aims for the second. TRIM / EXTEND (Boundary): highlight the chosen boundary edge.
     if (!stretchOverlay && cornerTool && activeCommand?.entityIds?.length) {
       stretchOverlay = cornerPickEdge
         ? { extraEntities: [cornerPickEdge] }
         : { liveEntityIds: new Set(activeCommand.entityIds) };
+    } else if (
+      !stretchOverlay &&
+      activeCommand &&
+      (activeCommand.name === 'TRIM' || activeCommand.name === 'EXTEND') &&
+      activeCommand.mode === 'LIMITED' &&
+      activeCommand.entityIds?.length
+    ) {
+      stretchOverlay = { liveEntityIds: new Set(activeCommand.entityIds) };
     }
 
     renderCadOverlay(ctx, size.width, size.height, overlayDoc, {
@@ -3466,7 +3478,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               </button>
             )}
             <span className="cmd-badge">{promptName}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <span className="cmd-prompt">
+              {(() => {
+                const raw = stripLeadingCommandName(promptName ?? activeCommand.name, commandPrompt(activeCommand, uiLang));
+                return commaMode === 'decimal' ? raw.replace(/\bx,y\b/g, 'x;y') : raw;
+              })()}
+            </span>
             {activeCommand.notice && (
               // A refusal or a removed-constraint note, where the user is looking (bank-f-049 #3). Also in the history.
               <span className="cmd-notice" role="status" data-testid="command-notice">
@@ -3497,7 +3514,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {paperPickCommand && activeCommand && (
           <div className="canvas-command-banner" data-testid="paper-command-banner">
             <span className="cmd-badge">{activeCommand.name}</span>
-            <span className="cmd-prompt">{stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang))}</span>
+            <span className="cmd-prompt">
+              {(() => {
+                const raw = stripLeadingCommandName(activeCommand.name, commandPrompt(activeCommand, uiLang));
+                return commaMode === 'decimal' ? raw.replace(/\bx,y\b/g, 'x;y') : raw;
+              })()}
+            </span>
             <button type="button" className="cmd-cancel-x" onClick={onCancelCommand} title={__tr("Cancel (Esc)")}>
               ✕
             </button>

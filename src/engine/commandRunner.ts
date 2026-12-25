@@ -150,6 +150,9 @@ import {
   entityHasStretchPointInBoxes,
   stretchEntity,
   translateEntity,
+  closedCurveHasSingleCut,
+  isClosedCurveEntity,
+  isTrimmableCurve,
   trimEntityAtPoint,
   UserParameter,
   FREEZE_CURRENT_REFUSED,
@@ -1369,11 +1372,53 @@ function tryHandleUxPointPickInput(state: ActiveCommandState, rawInput: string, 
   };
 }
 
-function trimPickState(): ActiveCommandState {
+const TRIM_BOUNDARY_KEYWORDS = new Set([
+  'B', 'BOUNDARY',
+  // Localized boundary/edge words across all supported UI languages
+  'GRÆNSE', 'SKÆREKANT', 'AFGRÆNSNING', 'VÆLG GRÆNSE', 'VÆLG SKÆREKANT',
+  'BEGRENZUNG', 'UMGRENZUNG', 'SCHNITTKANTE', 'GRENZE', 'KANTE',
+  'LÍMITE', 'LIMITE', 'CONTORNO', 'BORDE',
+  'FRONTIÈRE', 'FRONTIERE', 'ARÊTE', 'ARETE',
+  'BORDO',
+  'GRENS', 'OMTREK', 'SNIJLIJN',
+  'GRENSE', 'SKJÆREKANT', 'AVGRENSNING',
+  'GRANICA', 'OBWIEDNIA', 'KRAWĘDŹ', 'KRAWEDZ',
+  'ARESTA',
+  'GRÄNS', 'GRANS', 'SKÄRKANT', 'SKARKANT', 'KONTUR',
+  'SINIR', 'SINIR SEÇ', 'KESME',
+  '边界', '选择边界', '剪切边',
+]);
+
+function isBoundaryOptionInput(raw: string): boolean {
+  const key = raw.trim().toLocaleUpperCase('en-US');
+  if (!key) return false;
+  if (TRIM_BOUNDARY_KEYWORDS.has(key)) return true;
+  // Turkish dotted/dotless İ/I normalization ("Sınır" -> "SINIR")
+  const folded = key.replace(/İ/g, 'I').replace(/I\u0307/g, 'I');
+  return TRIM_BOUNDARY_KEYWORDS.has(folded);
+}
+
+function trimExtendRefusal(state: ActiveCommandState, cmd: 'TRIM' | 'EXTEND', summary: string): CommandActionResult {
   return {
-    name: 'TRIM', step: 0, points: [],
-    prompt: 'TRIM Click a segment to trim at the nearest intersections or [Boundary] for one cut:',
+    nextState: state,
+    logs: [summary],
+    outcome: { cmd, summary, tone: 'warn', zero: true },
+  };
+}
+
+function trimPickState(step = 0): ActiveCommandState {
+  return {
+    name: 'TRIM', step, points: [],
+    prompt: 'TRIM Click trims right away (all objects are cutting edges, or type x,y) · [Boundary]:',
     options: [{ label: 'Pick boundary', labelDa: 'Vælg skærekant', keyword: 'Boundary' }],
+  };
+}
+
+function extendPickState(step = 0): ActiveCommandState {
+  return {
+    name: 'EXTEND', step, points: [],
+    prompt: 'EXTEND Click near an open end to extend right away (all objects are boundaries, or type x,y) · [Boundary]:',
+    options: [{ label: 'Pick boundary', labelDa: 'Vælg grænse', keyword: 'Boundary' }],
   };
 }
 
@@ -2924,15 +2969,7 @@ function startCommandInner(
       return { nextState: trimPickState() };
 
     case 'EXTEND':
-      return {
-        nextState: {
-          name: 'EXTEND',
-          step: 0,
-          prompt: 'EXTEND Click near end of line/arc/polyline to extend to boundary (Esc/Enter to finish):',
-          options: [],
-          points: [],
-        },
-      };
+      return { nextState: extendPickState() };
 
     case 'FILLET':
       return {
@@ -5118,21 +5155,55 @@ function handleCommandPointInner(
 
     case 'TRIM': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
-      if (!hit) return { nextState: state };
+      if (!hit) {
+        return trimExtendRefusal(
+          state,
+          'TRIM',
+          state.mode === 'BOUNDARY'
+            ? 'TRIM: No object here — click a curve as the cutting boundary.'
+            : 'TRIM: No object here — click a segment to trim.',
+        );
+      }
       if (state.mode === 'BOUNDARY') {
-        if (!entityToPrimitives(hit, doc).length) return { nextState: state, logs: ['TRIM: Pick a curve as the cutting boundary.'] };
-        return { nextState: { ...state, mode: 'LIMITED', entityIds: [hit.id],
-          prompt: 'TRIM Click the segment to cut against this boundary only (Esc cancels):' } };
+        if (!entityToPrimitives(hit, doc).length) {
+          return trimExtendRefusal(state, 'TRIM', 'TRIM: Pick a curve as the cutting boundary.');
+        }
+        return {
+          nextState: {
+            ...state,
+            mode: 'LIMITED',
+            entityIds: [hit.id],
+            prompt: 'TRIM Click the segment to cut against this boundary only (or type x,y · Esc cancels):',
+          },
+          logs: ['TRIM: Cutting boundary set — click the segment to trim.'],
+        };
       }
       if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
-        return { nextState: state, logs: ['TRIM: Click a different object to trim against the boundary.'] };
+        return trimExtendRefusal(state, 'TRIM', 'TRIM: Click a different object to trim against the boundary.');
       }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'TRIM', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
-        return { nextState: state, logs: ['TRIM: Parametric FIX constraint prevents trimming anchored object.'] };
+        return trimExtendRefusal(state, 'TRIM', 'TRIM: Parametric FIX constraint prevents trimming anchored object.');
       }
-      const res = trimEntityAtPoint(doc, hit, worldPt, state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined);
-      if (!res) return { nextState: state, logs: ['TRIM: No cutting intersections found on clicked entity.'] };
+      if (!isTrimmableCurve(hit)) {
+        return trimExtendRefusal(
+          state,
+          'TRIM',
+          'TRIM: This object cannot be trimmed — click a line, arc, circle, ellipse, polyline, or spline.',
+        );
+      }
+      const cuttingEdgeIds = state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined;
+      const res = trimEntityAtPoint(doc, hit, worldPt, cuttingEdgeIds);
+      if (!res) {
+        const reason =
+          isClosedCurveEntity(hit) && closedCurveHasSingleCut(doc, hit, cuttingEdgeIds)
+            ? 'TRIM: A closed curve needs two cutting intersections.'
+            : state.mode === 'LIMITED'
+              ? 'TRIM: Chosen boundary does not cross this object.'
+              : 'TRIM: No cutting intersections found on clicked entity.';
+        return trimExtendRefusal(state, 'TRIM', reason);
+      }
+      const wasClosed = isClosedCurveEntity(hit);
       const rm = new Set(res.removeIds);
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
@@ -5229,31 +5300,84 @@ function handleCommandPointInner(
       const previewTrimDoc = applyTrim(doc);
       const trimTouchedIds = res.addEntities.map((e) => e.id);
       if (curveEditPreflightFails(doc, previewTrimDoc, trimTouchedIds)) {
-        return { nextState: state, logs: ['TRIM: Rejected because retained parametric constraints could not be satisfied.'] };
+        return trimExtendRefusal(state, 'TRIM', 'TRIM: Rejected because retained parametric constraints could not be satisfied.');
       }
       const nextTrimConIds = new Set((previewTrimDoc.constraints ?? []).map((c) => c.id));
       const removedCons = (doc.constraints ?? []).reduce((acc, c) => acc + (nextTrimConIds.has(c.id) ? 0 : 1), 0);
+      const trimHead =
+        res.addEntities.length >= 2
+          ? 'TRIM: Split object into 2 pieces'
+          : wasClosed
+            ? 'TRIM: Opened closed curve'
+            : state.mode === 'LIMITED'
+              ? 'TRIM: Trimmed to chosen boundary'
+              : 'TRIM: Trimmed object';
+      const trimLog =
+        removedCons > 0
+          ? `${trimHead} (removed ${removedCons} invalidated constraint(s)).`
+          : `${trimHead}.`;
       return {
-        nextState: state.mode === 'LIMITED' ? trimPickState() : state,
+        nextState: state.mode === 'LIMITED' ? trimPickState(state.step + 1) : { ...state, step: state.step + 1 },
         docPatch: applyTrim,
         pushUndo: true,
-        logs: [
-          removedCons > 0
-            ? `TRIM: Trimmed object (removed ${removedCons} invalidated constraint(s)).`
-            : 'TRIM: Trimmed object.',
-        ],
+        logs: [trimLog],
+        ...(removedCons > 0 ? { outcome: { cmd: 'TRIM', summary: trimLog, tone: 'info' as const } } : {}),
       };
     }
 
     case 'EXTEND': {
       const hit = pickEntityAt(doc, worldPt, pickTol);
-      if (!hit) return { nextState: state };
+      if (!hit) {
+        return trimExtendRefusal(
+          state,
+          'EXTEND',
+          state.mode === 'BOUNDARY'
+            ? 'EXTEND: No object here — click a curve as the boundary.'
+            : 'EXTEND: No object here — click near the end of an open curve to extend.',
+        );
+      }
+      if (state.mode === 'BOUNDARY') {
+        if (!entityToPrimitives(hit, doc).length) {
+          return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Pick a curve as the boundary.');
+        }
+        return {
+          nextState: {
+            ...state,
+            mode: 'LIMITED',
+            entityIds: [hit.id],
+            prompt: 'EXTEND Click near an open end to extend to this boundary only (or type x,y · Esc cancels):',
+          },
+          logs: ['EXTEND: Boundary set — click near an open end to extend.'],
+        };
+      }
+      if (state.mode === 'LIMITED' && hit.id === state.entityIds?.[0]) {
+        return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Click a different object to extend to the boundary.');
+      }
       if (isEntityLocked(hit, doc)) return lockedPick(state, 'EXTEND', hit, doc);
       if ((doc.constraints ?? []).some((c) => isWholeEntityFix(c) && c.entityIds.includes(hit.id))) {
-        return { nextState: state, logs: ['EXTEND: Parametric FIX constraint prevents extending anchored object.'] };
+        return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Parametric FIX constraint prevents extending anchored object.');
       }
-      const updated = extendEntityAtPoint(doc, hit, worldPt);
-      if (!updated) return { nextState: state, logs: ['EXTEND: No boundary edge found along extension path.'] };
+      if (!isTrimmableCurve(hit)) {
+        return trimExtendRefusal(
+          state,
+          'EXTEND',
+          'EXTEND: This object cannot be extended — click an open line, arc, ellipse arc, polyline, or spline.',
+        );
+      }
+      if (isClosedCurveEntity(hit)) {
+        return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Closed objects have no open end to extend.');
+      }
+      const boundaryIds = state.mode === 'LIMITED' ? new Set(state.entityIds) : undefined;
+      const updated = extendEntityAtPoint(doc, hit, worldPt, boundaryIds);
+      if (!updated) {
+        return trimExtendRefusal(
+          state,
+          'EXTEND',
+          state.mode === 'LIMITED'
+            ? 'EXTEND: This end does not reach the chosen boundary.'
+            : 'EXTEND: No boundary edge found along extension path.',
+        );
+      }
       const resolvePairFast = (a: CadEntity, b: CadEntity, includeCenter: boolean): [number, number] =>
         resolveCoincidentPointIndices(a, b, undefined, undefined, undefined, includeCenter);
       const applyExtend = (d: CadDocument): CadDocument => {
@@ -5277,18 +5401,23 @@ function handleCommandPointInner(
       };
       const previewExtendDoc = applyExtend(doc);
       if (curveEditPreflightFails(doc, previewExtendDoc, [hit.id])) {
-        return { nextState: state, logs: ['EXTEND: Rejected because retained parametric constraints could not be satisfied.'] };
+        return trimExtendRefusal(state, 'EXTEND', 'EXTEND: Rejected because retained parametric constraints could not be satisfied.');
       }
       const removedCons = (doc.constraints?.length ?? 0) - (previewExtendDoc.constraints?.length ?? 0);
+      const extendHead =
+        state.mode === 'LIMITED'
+          ? 'EXTEND: Extended to chosen boundary'
+          : 'EXTEND: Extended object to boundary';
+      const extendLog =
+        removedCons > 0
+          ? `${extendHead} (removed ${removedCons} invalidated constraint(s)).`
+          : `${extendHead}.`;
       return {
-        nextState: state,
+        nextState: state.mode === 'LIMITED' ? extendPickState(state.step + 1) : { ...state, step: state.step + 1 },
         docPatch: applyExtend,
         pushUndo: true,
-        logs: [
-          removedCons > 0
-            ? `EXTEND: Extended object to boundary (removed ${removedCons} invalidated constraint(s)).`
-            : 'EXTEND: Extended object to boundary.',
-        ],
+        logs: [extendLog],
+        ...(removedCons > 0 ? { outcome: { cmd: 'EXTEND', summary: extendLog, tone: 'info' as const } } : {}),
       };
     }
 
@@ -6850,9 +6979,13 @@ function handleCommandInputInner(
       ? 'ROTATE: Pick the first reference point, or type the reference angle in degrees.'
       : 'ROTATE: Pick the second reference point, or type the reference angle in degrees.'] };
   }
-  if (state.name === 'TRIM' && /^(b|boundary)$/i.test(rawInput.trim())) {
-    return { nextState: { ...trimPickState(), mode: 'BOUNDARY', options: [],
-      prompt: 'TRIM Click the cutting boundary to use for the next cut:' } };
+  if (state.name === 'TRIM' && isBoundaryOptionInput(rawInput)) {
+    return { nextState: { ...trimPickState(state.step), mode: 'BOUNDARY', options: [],
+      prompt: 'TRIM Click the cutting boundary to use for the next cut (or type x,y):' } };
+  }
+  if (state.name === 'EXTEND' && isBoundaryOptionInput(rawInput)) {
+    return { nextState: { ...extendPickState(state.step), mode: 'BOUNDARY', options: [],
+      prompt: 'EXTEND Click the boundary edge to extend to (or type x,y):' } };
   }
   if (state.name === 'OFFSET' && state.step === 0 && /^(s|source|c|current)$/i.test(rawInput.trim())) {
     const offsetLayer = /^s/i.test(rawInput.trim()) ? 'Source' : 'Current';
@@ -7622,6 +7755,24 @@ function handleCommandInputInner(
 
   // Empty Enter finishes multi-point commands or accepts defaults
   if (!trimmed) {
+    // K6 (trim-extend-01): CAD switchers often type TR + Enter (or EX + Enter) expecting "select all cutting edges".
+    // Before the first edit, Enter stays in TRIM/EXTEND and says all objects are already edges; after ≥1 edit, Enter finishes as before.
+    if (state.name === 'TRIM' && (state.mode === 'BOUNDARY' || (!state.mode && state.step === 0))) {
+      const msg = 'TRIM: All objects are already cutting edges — click the segment to trim (Esc cancels).';
+      return {
+        nextState: state.mode === 'BOUNDARY' ? trimPickState(state.step) : state,
+        logs: [msg],
+        outcome: { cmd: 'TRIM', summary: msg, tone: 'info', zero: true },
+      };
+    }
+    if (state.name === 'EXTEND' && (state.mode === 'BOUNDARY' || (!state.mode && state.step === 0))) {
+      const msg = 'EXTEND: All objects are already boundaries — click near an open end to extend (Esc cancels).';
+      return {
+        nextState: state.mode === 'BOUNDARY' ? extendPickState(state.step) : state,
+        logs: [msg],
+        outcome: { cmd: 'EXTEND', summary: msg, tone: 'info', zero: true },
+      };
+    }
     // SELECT and numeric reference entry already handle Enter above.
     if (state.name === 'ROTATE' && (state.step === 0 || state.step === 1)) {
       const hint = state.step === 0

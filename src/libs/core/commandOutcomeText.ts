@@ -18,6 +18,10 @@ export const TOAST_KEYS: ReadonlyArray<readonly [key: string, template: string]>
   ['toast.style.applied', 'Applied text style "{t0}" to {v0} text objects'],
   ['toast.dimstyle.appliedOne', 'Applied dim style "{t0}" to {v0} dimension'],
   ['toast.dimstyle.applied', 'Applied dim style "{t0}" to {v0} dimensions'],
+  ['toast.trim.one', 'Trimmed 1 segment.'],
+  ['toast.trim.many', 'Trimmed {v0} segments.'],
+  ['toast.extend.one', 'Extended 1 segment.'],
+  ['toast.extend.many', 'Extended {v0} segments.'],
 ];
 
 function catalogToast(summary: string, lang: AppLanguage): string | null {

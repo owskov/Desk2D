@@ -85,11 +85,13 @@ export const PROMPT_KEYS: ReadonlyArray<readonly [key: string, template: string]
   ['prompt.rectang.rotOpposite', '(Rot={v0}°) Specify opposite corner or {o0}:'],
   ['prompt.rectang.height', '(Width={v0}) Specify height (Y):'],
   // TRIM, EXTEND
-  ['prompt.trim.segment', 'Click a segment to trim at the nearest intersections or {o0} for one cut:'],
-  ['prompt.trim.boundary', 'Click the cutting boundary to use for the next cut:'],
-  ['prompt.trim.oneCut', 'Click the segment to cut against this boundary only (Esc cancels):'],
+  ['prompt.trim.segment', 'Click trims right away (all objects are cutting edges, or type x,y) · {o0}:'],
+  ['prompt.trim.boundary', 'Click the cutting boundary to use for the next cut (or type x,y):'],
+  ['prompt.trim.oneCut', 'Click the segment to cut against this boundary only (or type x,y · Esc cancels):'],
   ['prompt.trim.atIntersections', 'Click object segment to trim at intersections (Esc/Enter to finish):'],
-  ['prompt.extend.end', 'Click near end of line/arc/polyline to extend to boundary (Esc/Enter to finish):'],
+  ['prompt.extend.end', 'Click near an open end to extend right away (all objects are boundaries, or type x,y) · {o0}:'],
+  ['prompt.extend.boundary', 'Click the boundary edge to extend to (or type x,y):'],
+  ['prompt.extend.oneEdge', 'Click near an open end to extend to this boundary only (or type x,y · Esc cancels):'],
   // OFFSET. "Current" and "Source" are the option keywords of [Source/Current]; each layer choice has its own key.
   ['prompt.offset.distance', 'Specify distance <{v0}> or click object · Layer: Current {o0}:'],
   ['prompt.offset.distanceSource', 'Specify distance <{v0}> or click object · Layer: Source {o0}:'],
