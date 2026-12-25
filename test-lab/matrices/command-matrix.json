@@ -1,6 +1,6 @@
 {
   "sourceHashes": {
-    "commands.ts": "aaa8c9900687b58092126bdd887e5faf97048a39314d4b89ce319a94605862fa",
+    "commands.ts": "2f2ec9c16d745a0c4be9022efa4c2481cc1e39f89617a0e23ea05e6b6ea8c46b",
     "featureRegistry.ts": "e0c49dee0cc5830932a55f8610984522e5b341d71cd22b811491a64f6a5cb347"
   },
   "cleanGroups": [
@@ -163,7 +163,7 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-25T20:53:59.407Z",
+  "generatedAt": "2026-12-25T21:10:26.678Z",
   "totals": {
     "declared": 305,
     "v1Active": 302,
@@ -5656,9 +5656,10 @@
     {
       "canonicalName": "XCLIP",
       "aliases": [
-        "XC"
+        "XC",
+        "CLIP"
       ],
-      "label": "Clip Xref / Image",
+      "label": "Clip Block / Xref / Image",
       "category": "blocks",
       "v1Active": true,
       "v2Active": true,

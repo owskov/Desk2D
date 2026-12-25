@@ -1298,7 +1298,11 @@ export function danishHistoryLine(line: string): string {
   if (line.startsWith('POLYGON ')) return line
     .replace(/^POLYGON created \((\d+) sides, R=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, R=$2).')
     .replace(/^POLYGON \(Edge\) created \((\d+) sides, edge=(.+)\)\.$/, 'POLYGON oprettet ($1 sider, kantlængde $2).');
-  if (line.startsWith('OFFSET: ')) return line.replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.');
+  if (line.startsWith('OFFSET: ')) return line
+    .replace(/^OFFSET: Created offset copy at distance (.+)\.$/, 'OFFSET: Parallel kopi oprettet med afstanden $1.')
+    .replace(/^OFFSET: Created (\d+) offset parts at distance (.+)\.$/, 'OFFSET: $1 parallelle dele oprettet med afstanden $2.')
+    .replace(/^OFFSET: Source shape crosses itself — offset skipped\.$/, 'OFFSET: Kildeformen krydser sig selv — forskydning sprunget over.')
+    .replace(/^OFFSET: No room left at this distance\.$/, 'OFFSET: Ingen plads tilbage ved denne afstand.');
   if (line.startsWith('NEW: ')) return line.replace(/^NEW: Opened blank (\w+) drawing (".+" \([^)]+\))\.$/, 'Åbnede en tom $1-tegning $2.');
   if (line.startsWith('DIM')) return line.replace(/^(DIMLINEAR|DIMALIGNED) created( \(associative\))?\.$/,
     (_, name, linked) => name + (linked ? ' oprettet (associativt).' : ' oprettet.'));

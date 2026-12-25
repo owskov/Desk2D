@@ -38,6 +38,7 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.attedit.clickBlockWhose", "Click the block whose values you want to edit:"],
   // XCLIP
   ["prompt.xclip.clickXrefImage", "Click the Xref (or image) to clip:"],
+  ["prompt.xclip.clickBlockXrefImage", "Click the block, Xref or image to clip:"],
   // IMAGECLIP
   ["prompt.imageclip.clickImageXref", "Click the image (or Xref) to clip:"],
   // XBIND
@@ -48,6 +49,10 @@ export const PROMPT_KEYS_REST: ReadonlyArray<readonly [key: string, template: st
   ["prompt.xbind.insertMergeLayers", "Insert to merge layers, or Bind to prefix them:"],
   // clip (any command)
   ["prompt.clip.pickFirstCorner", "Pick first corner of clip boundary (or {o0} to remove clip):"],
+  ["prompt.clip.pickFirstCornerBlock", "Pick first corner of a rectangular clip boundary, or {o0}:"],
+  ["prompt.clip.pickFirstCornerXref", "Pick first corner of clip boundary, or {o0} (or {o1} to remove clip):"],
+  ["prompt.clip.polygonFirst", "Click the first corner of the clip polygon:"],
+  ["prompt.clip.polygonNext", "Click the next corner of the clip polygon ({v0} so far), or {o0}:"],
   // WBLOCK
   ["prompt.wblock.objectPickBase", "({v0} object): Pick the base point the new file will use as {v1},{v2} (Enter = {v3},{v4}):"],
   ["prompt.wblock.objectsPickBase", "({v0} objects): Pick the base point the new file will use as {v1},{v2} (Enter = {v3},{v4}):"],

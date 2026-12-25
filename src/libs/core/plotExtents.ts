@@ -4,12 +4,21 @@
 // must not push or shrink the drawing on the sheet. Zoom on screen keeps using documentBBox (everything visible).
 
 import { bboxFromPoints, bboxUnion, emptyBBox, isBBoxValid, matBlockTransform, type BBox } from '@geom/index';
-import type { CadDocument, CadEntity, LayoutConfig, PlotAreaChoice } from './types';
+import type { CadDocument, CadEntity, InsertEntity, LayoutConfig, PlotAreaChoice, XrefEntity } from './types';
 import { resolvePlotArea } from './plotArea';
-import { getLayer, isEntityVisible } from './colors';
-import { clipEntitiesToPolygon, entityBBox, entityExtentsBBox, someConstructionLine, transformEntityByMatrix } from './entityOps';
+import { getLayer } from './colors';
+import {
+  clipEntitiesToPolygon,
+  entityBBox,
+  entityExtentsBBox,
+  getDocumentSceneIndex,
+  isLargeDocumentForIndex,
+  someConstructionLine,
+  transformEntityByMatrix,
+} from './entityOps';
 import { resolveDynamicInsertEntities } from './blockOps';
 import { xrefChildDoc } from './xrefLayers';
+import { xrefChildFrozen } from './xrefLayerTable';
 import { trFmt, trUi, type AppLanguage } from './i18n';
 import { historyLine, historyPart } from './historyMessage';
 
@@ -28,18 +37,77 @@ export function lowerLayerSet(names?: Iterable<string>): Set<string> {
  * `frozenLayers` holds lower-cased names frozen in the viewport being plotted.
  */
 export function isEntityPlotted(entity: CadEntity, doc: CadDocument, frozenLayers?: ReadonlySet<string>): boolean {
-  if (!isEntityVisible(entity, doc)) return false;
-  const lower = entity.layer.toLowerCase();
-  if (frozenLayers && frozenLayers.size > 0 && frozenLayers.has(lower)) return false;
-  // getLayer falls back to layer 0 for an unknown name: only the layer of that exact name decides Plot.
+  if (entity.visible === false) return false;
   const layer = getLayer(doc, entity.layer);
-  return !(layer && layer.name.toLowerCase() === lower && layer.printable === false);
+  if (layer && (!layer.visible || layer.frozen)) return false;
+  const hasFrozen = Boolean(frozenLayers && frozenLayers.size > 0);
+  const maybeNonPrintable = Boolean(layer && layer.printable === false);
+  if (!hasFrozen && !maybeNonPrintable) return true;
+  const lower = entity.layer.toLowerCase();
+  if (hasFrozen && frozenLayers!.has(lower)) return false;
+  // getLayer falls back to layer 0 for an unknown name: only the layer of that exact name decides Plot.
+  return !(maybeNonPrintable && layer!.name.toLowerCase() === lower);
 }
 
-/** Does any layer keep its objects off the plot? Without one, every visible object prints. */
+/** Does any layer (including loaded XREF child layers) keep its objects off the plot? */
 function hasPlotOffLayer(doc: CadDocument): boolean {
   for (const l of doc.layers) if (l.printable === false) return true;
+  for (const e of doc.entities) {
+    if (e.type !== 'xref' || !e.loaded) continue;
+    if (e.layers?.some((l) => l.printable === false)) return true;
+  }
   return false;
+}
+
+/** True when an XREF itself is unloaded or carries any Plot-off layer in its own layer table. */
+function xrefHasOwnPlotExclusion(xref: XrefEntity): boolean {
+  if (!xref.loaded) return true;
+  if (xref.layers) {
+    for (let i = 0; i < xref.layers.length; i++) {
+      if (xref.layers[i].printable === false) return true;
+    }
+  }
+  return false;
+}
+
+function entitiesHavePlotExcludedXref(
+  entities: readonly CadEntity[],
+  doc: CadDocument,
+  seenBlocks: Set<string>,
+  depth: number,
+): boolean {
+  if (depth > MAX_PLOT_DEPTH) return false;
+  for (let i = 0; i < entities.length; i++) {
+    const e = entities[i];
+    if (e.type === 'xref') {
+      if (xrefHasOwnPlotExclusion(e) || entitiesHavePlotExcludedXref(e.entities, doc, seenBlocks, depth + 1)) return true;
+    } else if (e.type === 'insert') {
+      if (seenBlocks.has(e.blockName)) continue;
+      seenBlocks.add(e.blockName);
+      const blk = Object.prototype.hasOwnProperty.call(doc.blocks, e.blockName) ? doc.blocks[e.blockName] : undefined;
+      if (blk && entitiesHavePlotExcludedXref(blk.entities, doc, seenBlocks, depth + 1)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * True when an INSERT contains (at any depth) an unloaded XREF or an XREF with its own Plot-off layer.
+ * Uses the scene index's collected XREFs in large drawings so ordinary blocks stay O(1).
+ */
+function insertHasPlotExcludedXref(ins: InsertEntity, doc: CadDocument): boolean {
+  if (isLargeDocumentForIndex(doc)) {
+    const compiled = getDocumentSceneIndex(doc).compiledInserts.get(ins.id);
+    if (compiled) {
+      for (let i = 0; i < compiled.xrefs.length; i++) {
+        if (xrefHasOwnPlotExclusion(compiled.xrefs[i])) return true;
+      }
+      return false;
+    }
+  }
+  const blk = Object.prototype.hasOwnProperty.call(doc.blocks, ins.blockName) ? doc.blocks[ins.blockName] : undefined;
+  if (!blk) return false;
+  return entitiesHavePlotExcludedXref(blk.entities, doc, new Set([ins.blockName]), 0);
 }
 
 /** Bounds of the printed part of one object (already known to print itself). */
@@ -61,16 +129,27 @@ function printedBBox(entity: CadEntity, doc: CadDocument, frozen: ReadonlySet<st
     return bb;
   }
   if (entity.type === 'xref') {
-    // An unloaded reference prints nothing; a clipped one prints its clip area, as entityBBox says.
+    // An unloaded reference prints nothing; a clipped one prints its clip area when any child prints.
     if (!entity.loaded) return emptyBBox();
-    if (entity.clipPolygon && entity.clipPolygon.length >= 3) return entityBBox(entity, doc, depth);
     const xdoc = xrefChildDoc(doc, entity);
+    // The host's A frozen in a viewport is not the Xref's A (`x|A`, xref-lag-i-laglisten-01).
+    const inside = xrefChildFrozen(frozen, entity) ?? frozen;
     const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+    if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
+      for (const child of entity.entities) {
+        if (!isEntityPlotted(child, xdoc, inside)) continue;
+        if (child.type === 'xline' || child.type === 'ray') return entityBBox(entity, doc, depth);
+        const eb = printedBBox(transformEntityByMatrix(child, m), xdoc, inside, depth + 1);
+        if (isBBoxValid(eb)) return entityBBox(entity, doc, depth);
+      }
+      return emptyBBox();
+    }
     let bb = emptyBBox();
     for (const child of entity.entities) {
+      if (child.type === 'xline' || child.type === 'ray') continue;
+      if (!isEntityPlotted(child, xdoc, inside)) continue;
       const c = transformEntityByMatrix(child, m);
-      if (!isEntityPlotted(c, xdoc, frozen)) continue;
-      const eb = printedBBox(c, xdoc, frozen, depth + 1);
+      const eb = printedBBox(c, xdoc, inside, depth + 1);
       if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
     }
     return bb;
@@ -87,7 +166,8 @@ export interface PlotExtentsOptions {
 
 /**
  * Extents of what a plot of these objects prints: no Plot-off (DEFPOINTS), hidden or frozen layers, no hidden
- * objects, also inside blocks (layer 0 contents take the block's layer), and no XLINE/RAY. Null when nothing prints.
+ * objects, also inside blocks (layer 0 contents take the block's layer) and XREFs (their own Plot-off layers and
+ * unloaded XREFs), and no XLINE/RAY. Null when nothing prints.
  */
 export function plotExtents(
   doc: CadDocument,
@@ -95,13 +175,18 @@ export function plotExtents(
   options: PlotExtentsOptions = {},
 ): BBox | null {
   const frozen = lowerLayerSet(options.frozenLayers);
-  // Without a Plot-off or viewport-frozen layer, the printed part of every visible object is its visible part.
+  // Without a Plot-off or viewport-frozen host layer, ordinary visible objects print as drawn; XREFs (and blocks
+  // containing unloaded or Plot-off-layer XREFs) still go through printedBBox.
   const deep = frozen.size > 0 || hasPlotOffLayer(doc);
   let bb = emptyBBox();
   for (const e of entities) {
     if (e.type === 'xline' || e.type === 'ray') continue;
     if (!isEntityPlotted(e, doc, frozen)) continue;
-    const eb = options.bounds?.(e) ?? (deep ? printedBBox(e, doc, frozen, 0) : entityExtentsBBox(e, doc));
+    const eb =
+      options.bounds?.(e) ??
+      (deep || e.type === 'xref' || (e.type === 'insert' && insertHasPlotExcludedXref(e, doc))
+        ? printedBBox(e, doc, frozen, 0)
+        : entityExtentsBBox(e, doc));
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : null;
@@ -198,7 +283,7 @@ export function sheetsPrintNothingText(names: readonly string[], lang: AppLangua
 /** Before a PDF of several sheets: some pages print in black and white and the others in colour (ark-sorthvid-standard). */
 export function mixedMonochromeText(bw: number, count: number, where: 'batch' | 'publish', lang: AppLanguage): string {
   return where === 'batch'
-    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Use each drawing\'s own layout & paper settings” to print them all the same way.', { bw, count }, lang)
+    ? trFmt('{bw} of {count} pages print in black and white and the others in colour, as each sheet is set up. Untick “Also use each sheet\'s own colour and title block” to print them all the same way.', { bw, count }, lang)
     : trFmt('{bw} of {count} sheets print in black and white and the others in colour. Change it per sheet with “Black & white” under Page setup.', { bw, count }, lang);
 }
 

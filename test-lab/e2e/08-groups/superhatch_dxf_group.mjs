@@ -70,7 +70,7 @@ export default {
         const ungrouped = fill.filter((e) => e.groupId !== gid);
         assert(ungrouped.length === 0, `${where}: found ${ungrouped.length} loose HATCH entities outside SUPERHATCH_1`);
 
-        // Pick a point on a cut edge entity (after DXF/DWG reopen: a non-insert primitive; before save: a clipped insert).
+        // Pick a point on a cut edge entity: a clipped insert, also after DXF/DWG reopen (a non-insert primitive only if asked).
         let pickPt = null;
         if (expectPrimitives) {
           const line = fill.find((e) => e.type === 'line' && Math.hypot(e.p2.x - e.p1.x, e.p2.y - e.p1.y) > 2);
@@ -167,7 +167,8 @@ export default {
             await reopen(bytes, `reopened-dxf-${round}.dxf`);
             const doc = await getActiveDoc(page);
             assert(doc.entities.some((e) => e.type === 'gradient'), `Round ${round}: GRADIENT must survive DXF round-trip`);
-            seen.push(await clickCutTileSelectsAll(`DXF reopen ${round}`, true));
+            // A cut tile is saved as a clipped INSERT (SPATIAL_FILTER), so it comes back as one.
+            seen.push(await clickCutTileSelectsAll(`DXF reopen ${round}`, false));
           }
           return seen.join(' | ');
         });
@@ -186,7 +187,7 @@ export default {
           }, null, { timeout: 10000 });
           const bytes = await storedBytes('superhatch-dwg.dwg');
           await reopen(bytes, 'reopened-superhatch.dwg');
-          return await clickCutTileSelectsAll('DWG reopen', true);
+          return await clickCutTileSelectsAll('DWG reopen', false);
         });
 
       assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,

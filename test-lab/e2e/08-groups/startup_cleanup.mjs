@@ -75,12 +75,13 @@ export default {
       assert(!await share.count() && await industry.inputValue() === 'unknown', 'Changing purpose kept stale industry');
       await industry.selectOption('metal');
       assert(!await share.isChecked() && await saved() === null, 'Editing answers submitted a choice');
-      const selects = setup.locator('select');
-      await selects.nth(0).selectOption('blank');
-      await selects.nth(1).selectOption('light');
-      await selects.nth(2).selectOption('da');
-      await selects.nth(3).selectOption('in');
-      assert(await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).isVisible(), 'Language did not change immediately');
+      const startupSelects = setup.locator('.startup-fields select');
+      await setup.getByTestId('welcome-template-blank-mm').click();
+      await startupSelects.nth(0).selectOption('light');
+      await setup.getByTestId('settings-language-select').selectOption('da');
+      await setup.getByTestId('startup-units-select').selectOption('in');
+      await setup.getByRole('heading', { name: 'Hurtigopsætning', exact: true }).waitFor({ timeout: 2000 })
+        .catch(() => { throw new Error('Language did not change immediately'); });
       await setup.getByRole('button', { name: 'Gem svar' }).click();
       const retry = setup.getByRole('button', { name: 'Prøv igen' });
       await retry.waitFor();
@@ -98,7 +99,7 @@ export default {
       const blank = await getActiveDoc(page);
       await setup.waitFor();
       assert(await survey.isVisible() && await purpose.inputValue() === 'unknown' && await saved() === null, 'Unavailable answers must be retryable without persisting the draft');
-      assert(blank.settings.units === 'in' && await selects.nth(2).inputValue() === 'da' && await pulse() === 'none',
+      assert(blank.settings.units === 'in' && await setup.getByTestId('settings-language-select').inputValue() === 'da' && await pulse() === 'none',
         'Confirmed setup must return with saved values and no pulse');
       await hide.check();
       await setup.locator('.btn-primary').click();
@@ -124,13 +125,13 @@ export default {
       await setup.locator('.btn-primary').click();
       await page.reload();
       await setup.waitFor();
-      await selects.first().selectOption('sample');
+      await setup.getByTestId('welcome-template-floorplan').click();
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).entities.length > 0, 'Returning setup could not switch from blank to sample');
       await page.reload();
       await setup.waitFor();
-      await selects.first().selectOption('blank');
+      await setup.getByTestId('welcome-template-blank-in').click();
       await setup.locator('.btn-primary').click();
       await waitRaf(page);
       assert((await getActiveDoc(page)).entities.length === 0, 'Returning setup could not switch back to blank');
@@ -139,8 +140,8 @@ export default {
       await capture('area');
       for (let i=0; i<2; ++i) { await cli('LINE','0,0','100,0'); await esc(); }
       await welcome.click();
-      await selects.nth(0).selectOption('sample');
-      await selects.nth(3).selectOption('mm');
+      await setup.getByTestId('welcome-template-floorplan').click();
+      await setup.getByTestId('startup-units-select').selectOption('mm');
       await capture('welcome-reopened');
       await setup.locator('.btn-primary').click();
       const dirty = await getActiveDoc(page);
@@ -201,7 +202,7 @@ export default {
       await fresh.page.locator('.doc-tab').filter({hasText:'second.dxf'}).first().waitFor({timeout:5000});
       assert(await fresh.page.locator('.doc-tab').count() === 2,'Second drop replaced a user drawing');
       await fresh.page.getByTestId('open-welcome').click();
-      await fresh.page.locator('.quick-setup select').first().selectOption('blank');
+      await fresh.page.locator('.quick-setup').getByTestId('welcome-template-blank-mm').click();
       await fresh.page.locator('.quick-setup .usage-choice').first().click();
       assert(await fresh.page.evaluate(() => localStorage.getItem('desk2d_usage_counter_enabled_v1') === '0'
         && localStorage.getItem('desk2d_progress_opt_v1') === 'no' && !localStorage.getItem('desk2d_progress_v1')),

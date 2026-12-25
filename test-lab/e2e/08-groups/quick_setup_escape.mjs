@@ -22,10 +22,10 @@ export default {
 
       await ctx.recordStep('Quick setup', 'First launch → choose Deutsch → Escape', 'Escape keeps the language like Skip', async () => {
         assert(await theme() === 'dark', 'Fresh profile must start dark');
-        await selects.nth(0).selectOption('blank');
-        await selects.nth(1).selectOption('light');
+        await setup.getByTestId('welcome-template-blank-mm').click();
+        await selects.nth(0).selectOption('light');
         await language.selectOption('de');
-        await selects.nth(3).selectOption('in');
+        await setup.getByTestId('startup-units-select').selectOption('in');
         await setup.getByRole('checkbox').first().check();
         await strip.getByText('Kreis', { exact: true }).first().waitFor();
         await language.focus();
@@ -44,8 +44,9 @@ export default {
         await page.reload();
         await setup.waitFor();
         assert(await language.inputValue() === 'de', 'Escape lost the chosen language after restart');
-        assert(await selects.nth(0).inputValue() === 'sample' && await selects.nth(1).inputValue() === 'dark' &&
-          await selects.nth(3).inputValue() === 'mm', 'Escape saved an unconfirmed drawing, theme or unit');
+        assert(await setup.getByTestId('welcome-template-floorplan').getAttribute('aria-pressed') === 'true' &&
+          await selects.nth(0).inputValue() === 'dark' &&
+          await setup.getByTestId('startup-units-select').inputValue() === 'mm', 'Escape saved an unconfirmed drawing, theme or unit');
         assert(!await setup.getByRole('checkbox').first().isChecked(), 'Escape opted out of the welcome screen');
         assert(JSON.stringify(await privacy()) === JSON.stringify(before), 'Escape changed the statistics choices after restart');
         return 'setup returns in Deutsch with the other defaults';

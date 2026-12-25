@@ -315,7 +315,8 @@ export default {
         await page.getByTestId('sheets-section-publish').click();
         const sheetsBox = page.getByTestId('sheets-publish');
         for (const l of (await getActiveDoc(page)).layouts) {
-          const box = sheetsBox.locator('label.check-inline', { hasText: `${l.name} (` }).locator('input[type="checkbox"]');
+          const escapedName = l.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const box = sheetsBox.locator('label.check-inline', { hasText: new RegExp(`^\\s*${escapedName}(?:\\s+\\(|\\s+—|$)`) }).locator('input[type="checkbox"]');
           if (l.id === layout.id) await box.check();
           else await box.uncheck();
         }

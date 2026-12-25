@@ -24,6 +24,7 @@ import {
   midpointLineEndpoints,
   normalizeAngleSigned,
   offsetLineSymmetricGeom,
+  offsetPolylineSigned,
   offsetVertexChain,
   Point2D,
   pointInPolygon,
@@ -116,57 +117,55 @@ export function offsetEntitySymmetric(
   }
 
   if (ent.type === 'polyline' && ent.vertices.length >= 2) {
-    const rawPts = samplePolyline(ent.vertices, ent.closed);
-    // Strip duplicated closing seam point so closed offset chains don't get a zero-length closing segment
-    const pts =
-      ent.closed && rawPts.length > 2 && dist(rawPts[0], rawPts[rawPts.length - 1]) < 1e-6
-        ? rawPts.slice(0, -1)
-        : rawPts;
-    const leftPts = offsetVertexChain(pts, distance, ent.closed);
-    const rightPts = offsetVertexChain(pts, -distance, ent.closed);
+    const leftRes = offsetPolylineSigned(ent.vertices, ent.closed, distance);
+    if (leftRes.status === 'self-intersecting') return [];
+    const rightRes = offsetPolylineSigned(ent.vertices, ent.closed, -distance);
+    if (rightRes.status === 'self-intersecting') return [];
 
     if (!ent.closed && closeEnds !== 'none') {
       const capBulge = closeEnds === 'arc' ? -1 : 0;
-      const verts: PolylineVertex[] = leftPts.map((p, i) => ({
-        x: p.x,
-        y: p.y,
-        bulge: i === leftPts.length - 1 ? capBulge : 0,
-      }));
-      for (let i = rightPts.length - 1; i >= 0; i--) {
-        verts.push({
-          x: rightPts[i].x,
-          y: rightPts[i].y,
-          bulge: i === 0 ? capBulge : 0,
-        });
+      const leftOpen = leftRes.polylines.length === 1 && !leftRes.polylines[0].closed ? leftRes.polylines[0].vertices : null;
+      const rightOpen = rightRes.polylines.length === 1 && !rightRes.polylines[0].closed ? rightRes.polylines[0].vertices : null;
+      if (leftOpen && rightOpen) {
+        const verts: PolylineVertex[] = leftOpen.map((v, i) => ({
+          x: v.x,
+          y: v.y,
+          bulge: i === leftOpen.length - 1 ? capBulge : (v.bulge ?? 0),
+        }));
+        for (let i = rightOpen.length - 1; i >= 0; i--) {
+          verts.push({
+            x: rightOpen[i].x,
+            y: rightOpen[i].y,
+            bulge: i === 0 ? capBulge : -(rightOpen[i - 1].bulge ?? 0),
+          });
+        }
+        return [
+          {
+            ...base,
+            layer: ent.layer,
+            color: ent.color,
+            linetype: ent.linetype,
+            lineweight: ent.lineweight,
+            ltscale: ent.ltscale,
+            id: createId(),
+            type: 'polyline',
+            vertices: verts,
+            closed: true,
+          },
+        ];
       }
-      return [
-        {
-          ...base,
-          layer: ent.layer,
-          color: ent.color,
-          linetype: ent.linetype,
-          lineweight: ent.lineweight,
-          ltscale: ent.ltscale,
-          id: createId(),
-          type: 'polyline',
-          vertices: verts,
-          closed: true,
-        },
-      ];
     }
 
-    return [
-      {
+    const out: CadEntity[] = [];
+    for (const part of [...leftRes.polylines, ...rightRes.polylines]) {
+      out.push({
         ...ent,
         id: createId(),
-        vertices: leftPts.map((p) => ({ x: p.x, y: p.y })),
-      },
-      {
-        ...ent,
-        id: createId(),
-        vertices: rightPts.map((p) => ({ x: p.x, y: p.y })),
-      },
-    ];
+        vertices: part.vertices,
+        closed: part.closed,
+      });
+    }
+    return out;
   }
 
   if (ent.type === 'circle') {

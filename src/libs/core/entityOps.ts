@@ -3314,7 +3314,7 @@ export function constructionLineDistance(entity: CadEntity, p: Point2D, doc: Cad
  */
 export function entityExtentsBBox(entity: CadEntity, doc: CadDocument, skipSceneIndex = false, ignoreLayerVis = false): BBox {
   if (entity.type === 'xline' || entity.type === 'ray') return emptyBBox();
-  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex);
+  if (entity.type === 'insert') return insertContentsBBox(entity, doc, 0, skipSceneIndex, ignoreLayerVis);
   if (entity.type === 'xref') return xrefContentsBBox(entity, doc, 0, ignoreLayerVis);
   return entityBBox(entity, doc, 0, skipSceneIndex, false, ignoreLayerVis);
 }
@@ -3411,7 +3411,7 @@ function collectXrefs(e: CadEntity, doc: CadDocument, out: XrefEntity[], seenBlo
   } else if (e.type === 'insert') {
     if (seenBlocks.has(e.blockName)) return;
     seenBlocks.add(e.blockName);
-    const ents = doc.blocks[e.blockName]?.entities;
+    const ents = blockOf(doc, e.blockName)?.entities;
     if (!ents) return;
     for (let i = 0; i < ents.length; i++) {
       const c = ents[i];
@@ -3420,7 +3420,7 @@ function collectXrefs(e: CadEntity, doc: CadDocument, out: XrefEntity[], seenBlo
   }
 }
 
-/** True when an XREF's own layer table or its layer overrides turn a layer off or freeze it. */
+/** True when an XREF's own layer table or its layer overrides (the host's x|A settings) turn a layer off or freeze it. */
 function xrefHasHiddenLayer(x: XrefEntity): boolean {
   const own = x.layers;
   if (own) {
@@ -3428,7 +3428,7 @@ function xrefHasHiddenLayer(x: XrefEntity): boolean {
   }
   const ov = x.layerOverrides;
   if (ov) {
-    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) return true;
+    for (const k in ov) if (Object.prototype.hasOwnProperty.call(ov, k) && (ov[k]?.visible === false || ov[k]?.frozen === true)) return true;
   }
   return false;
 }
@@ -3455,7 +3455,9 @@ function hiddenXrefLayerSignature(xrefs: readonly XrefEntity[]): string {
     const ov = x.layerOverrides;
     if (ov) {
       for (const k in ov) {
-        if (Object.prototype.hasOwnProperty.call(ov, k) && ov[k]?.visible === false) sig += `${k.length}:${k}:v;`;
+        if (Object.prototype.hasOwnProperty.call(ov, k) && (ov[k]?.visible === false || ov[k]?.frozen === true)) {
+          sig += `${k.length}:${k}:${ov[k]?.frozen === true ? 'F' : 'v'};`;
+        }
       }
     }
     sig += ']';
@@ -3513,10 +3515,10 @@ function compiledInsertVisibleConstructionStarts(compiled: CompiledInsert, doc: 
   return starts;
 }
 
-function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean): BBox {
+function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: number, skipSceneIndex: boolean, ignoreLayerVis = false): BBox {
   if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
     const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
-    if (compiled) return compiledInsertExtents(compiled, doc);
+    if (compiled) return ignoreLayerVis ? compiled.bbox : compiledInsertExtents(compiled, doc);
   }
   let children = resolveInsertEntities(entity, doc);
   if (entity.clipPolygon && entity.clipPolygon.length >= 3) {
@@ -3525,8 +3527,10 @@ function insertContentsBBox(entity: InsertEntity, doc: CadDocument, depth: numbe
   if (children.length === 0) return bboxFromPoints([entity.position]);
   let bb = emptyBBox();
   for (const c of children) {
-    if (c.type === 'xline' || c.type === 'ray' || !isEntityVisible(c, doc)) continue;
-    bb = bboxUnion(bb, entityBBox(c, doc, depth + 1, true));
+    if (c.type === 'xline' || c.type === 'ray') continue;
+    if (ignoreLayerVis ? c.visible === false : !isEntityVisible(c, doc)) continue;
+    const eb = entityBBox(c, doc, depth + 1, true, false, ignoreLayerVis);
+    if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return bb;
 }
@@ -3546,7 +3550,7 @@ function xrefContentsBBox(entity: XrefEntity, doc: CadDocument, depth: number, i
   for (const child of entity.entities) {
     if (child.type === 'xline' || child.type === 'ray') continue;
     if (ignoreLayerVis ? child.visible === false : !isEntityVisible(child, xdoc)) continue;
-    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, false, false, ignoreLayerVis);
+    const eb = entityBBox(transformEntityByMatrix(child, m), xdoc, depth + 1, true, false, ignoreLayerVis);
     if (isBBoxValid(eb)) bb = bboxUnion(bb, eb);
   }
   return isBBoxValid(bb) ? bb : emptyBBox();
@@ -4071,7 +4075,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       if (!skipSceneIndex && depth === 0 && isLargeDocumentForIndex(doc)) {
         const compiled = getDocumentSceneIndex(doc).compiledInserts.get(entity.id);
         if (compiled) {
-          if (!hasHiddenOrFrozenLayer(doc) && !anyXrefHasHiddenLayer(compiled.xrefs)) {
+          if (ignoreLayerVis || (!hasHiddenOrFrozenLayer(doc) && !anyXrefHasHiddenLayer(compiled.xrefs))) {
             return isBBoxValid(compiled.bbox) || !isBBoxValid(compiled.constructionStarts) ? compiled.bbox : compiled.constructionStarts;
           }
           const visBb = compiledInsertVisibleBBox(compiled, doc);
@@ -4083,7 +4087,7 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
           return visBb;
         }
       }
-      const bb = insertContentsBBox(entity, doc, depth, true);
+      const bb = insertContentsBBox(entity, doc, depth, true, ignoreLayerVis);
       return depth === 0 ? withConstructionStarts(bb, entity, doc) : bb;
     }
   }
@@ -4864,10 +4868,11 @@ function xrefFrameCorners(entity: XrefEntity, doc: CadDocument, depth = 0): Poin
   }
   if (entity.entities.length === 0) return [];
   const m = matBlockTransform(entity.position, entity.rotation, entity.scaleX, entity.scaleY, { x: 0, y: 0 });
+  const xdoc = xrefChildDoc(doc, entity);
   let lbb = emptyBBox();
   for (const ch of entity.entities) {
     if (ch.type === 'xline' || ch.type === 'ray') continue;
-    const cb = entityBBox(ch, doc, depth + 1);
+    const cb = entityBBox(ch, xdoc, depth + 1, true, false, true);
     if (isBBoxValid(cb)) lbb = bboxUnion(lbb, cb);
   }
   if (!isBBoxValid(lbb)) return [];

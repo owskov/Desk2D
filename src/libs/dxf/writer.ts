@@ -7,7 +7,7 @@ import { arcLengthPrimitives } from '@export/arcLengthDimension';
 import { emitPaperSpaceViewports } from './paperSpaceWriter';
 import { boundXrefChild, originalFont } from '@core/cadExchange';
 import { XREF_BLOCK_CLIPS, XREF_INSERT_XDATA, xrefsToBlocks } from '@core/xrefExchange';
-import { xrefBlocksNote } from '@export/saveNotice';
+import { blockClipLossSentence, xrefBlocksNote } from '@export/saveNotice';
 import { blockPinsXdataStrings, wireConnectionsLostOnSave, WIRE_LABEL_XDATA_TAG, WIRE_NET_XDATA_TAG, wireNetXdataStrings, wireNetRoles } from '@core/wireNetExchange';
 import { planArrayExchange, type ArrayExchangePlan } from '@core/arrayExchange';
 import { pdfUnderlaysInDrawing, withoutPdfUnderlays } from '@core/pdfUnderlayExchange';
@@ -108,6 +108,8 @@ import { dimensionAssociationsLostOnSave, planDimensionAssociations, writtenAsFi
 import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawingGroups';
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
+import { clipFilterToWrite, unreadableClipBlocks } from '@core/blockClip';
+import type { InsertClipFilter } from '@core/types';
 
 const MAX_SAFE_HANDLE = Number.MAX_SAFE_INTEGER;
 const MAX_SAFE_HANDLE_BIG = BigInt(MAX_SAFE_HANDLE);
@@ -135,6 +137,11 @@ interface HandleSeq {
   dimAssoc?: DimAssocWriteState;
   /** The drawing's settings: the file linetype names and patterns to write back (linjetype-skala-03). */
   settings?: DrawingSettings;
+  /**
+   * blok-beskaering-01: set for a drawing file (not a file for a machine): a clipped block copy stays an INSERT with
+   * its clip (SPATIAL_FILTER), written in OBJECTS with its extension dictionary.
+   */
+  clipFilters?: Array<{ insert: string; xdict: string; filter: InsertClipFilter }>;
   /** The pictures being written as IMAGE (billede-i-dxf-01). */
   images?: ImageWriteState;
 }
@@ -212,6 +219,11 @@ class DxfBuilder {
 
   get names(): DxfNames {
     return (this.handleSeq.names ??= new DxfNames());
+  }
+
+  /** The clips being written as SPATIAL_FILTER, or undefined when clipped copies are written as their visible part. */
+  get clipFilters(): HandleSeq['clipFilters'] {
+    return this.handleSeq.clipFilters;
   }
 
   get settings(): DrawingSettings | undefined {
@@ -905,14 +917,106 @@ function writeDimAssocObjects(b: DxfBuilder, state: DimAssocWriteState): void {
   }
 }
 
-function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPaperSpace = false): string {
+/**
+ * blok-beskaering-01: per clipped copy, its extension dictionary → ACAD_FILTER dictionary → SPATIAL → SPATIAL_FILTER,
+ * as other programs write XCLIP; an inverted clip also gets the filter's own dictionary with its round-trip record.
+ */
+function writeClipFilterObjects(b: DxfBuilder, clips: NonNullable<HandleSeq['clipFilters']>): void {
+  for (const { insert, xdict, filter: f } of clips) {
+    const fd = b.nextHandle();
+    const sf = b.nextHandle();
+    const sx = f.inverted ? b.nextHandle() : undefined;
+    b.pair(0, 'DICTIONARY');
+    b.pair(5, xdict);
+    b.pair(330, insert);
+    b.pair(100, 'AcDbDictionary');
+    b.pair(280, 1);
+    b.pair(281, 1);
+    b.pair(3, 'ACAD_FILTER');
+    b.pair(360, fd);
+    b.pair(0, 'DICTIONARY');
+    b.pair(5, fd);
+    b.pair(102, '{ACAD_REACTORS');
+    b.pair(330, xdict);
+    b.pair(102, '}');
+    b.pair(330, xdict);
+    b.pair(100, 'AcDbDictionary');
+    b.pair(280, 1);
+    b.pair(281, 1);
+    b.pair(3, 'SPATIAL');
+    b.pair(360, sf);
+    b.pair(0, 'SPATIAL_FILTER');
+    b.pair(5, sf);
+    if (sx) {
+      b.pair(102, '{ACAD_XDICTIONARY');
+      b.pair(360, sx);
+      b.pair(102, '}');
+    }
+    b.pair(102, '{ACAD_REACTORS');
+    b.pair(330, fd);
+    b.pair(102, '}');
+    b.pair(330, fd);
+    b.pair(100, 'AcDbFilter');
+    b.pair(100, 'AcDbSpatialFilter');
+    b.pair(70, f.points.length);
+    for (const p of f.points) {
+      b.pair(10, p.x);
+      b.pair(20, p.y);
+    }
+    const n = f.normal ?? { x: 0, y: 0, z: 1 };
+    const o = f.origin ?? { x: 0, y: 0, z: 0 };
+    b.pair(210, n.x);
+    b.pair(220, n.y);
+    b.pair(230, n.z);
+    b.pair(11, o.x);
+    b.pair(21, o.y);
+    b.pair(31, o.z);
+    b.pair(71, f.off ? 0 : 1);
+    b.pair(72, f.front !== undefined ? 1 : 0);
+    if (f.front !== undefined) b.pair(40, f.front);
+    b.pair(73, f.back !== undefined ? 1 : 0);
+    if (f.back !== undefined) b.pair(41, f.back);
+    for (const v of f.inverse) b.pair(40, v);
+    for (const v of f.transform) b.pair(40, v);
+    if (sx && f.inverted) {
+      const xr = b.nextHandle();
+      b.pair(0, 'DICTIONARY');
+      b.pair(5, sx);
+      b.pair(330, sf);
+      b.pair(100, 'AcDbDictionary');
+      b.pair(280, 1);
+      b.pair(281, 1);
+      b.pair(3, 'ACAD_XREC_ROUNDTRIP');
+      b.pair(360, xr);
+      b.pair(0, 'XRECORD');
+      b.pair(5, xr);
+      b.pair(102, '{ACAD_REACTORS');
+      b.pair(330, sx);
+      b.pair(102, '}');
+      b.pair(330, sx);
+      b.pair(100, 'AcDbXrecord');
+      b.pair(280, 1);
+      for (const [marker, list] of [['ACAD_INVERTEDCLIP_ROUNDTRIP', f.inverted], ['ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE', f.points]] as const) {
+        b.pair(102, marker);
+        for (const p of list) {
+          b.pair(10, p.x);
+          b.pair(20, p.y);
+          b.pair(30, 0);
+        }
+      }
+    }
+  }
+}
+
+function writeCommonProps(b: DxfBuilder, e: CadEntity, ownerHandle: string, inPaperSpace = false, xdict?: string): string {
   const handle = b.claimHandle(e.dxfHandle);
   b.pair(5, handle);
   const group = b.groupReactor(e, ownerHandle, handle);
   const assoc = b.dimAssocLinks(e, ownerHandle, handle);
-  if (assoc?.dict) {
+  const ownDict = assoc?.dict ?? xdict;
+  if (ownDict) {
     b.pair(102, '{ACAD_XDICTIONARY');
-    b.pair(360, assoc.dict);
+    b.pair(360, ownDict);
     b.pair(102, '}');
   }
   if (group || assoc?.reactors.length) {
@@ -1742,7 +1846,9 @@ function* writeEntity(
 
     case 'insert': {
       const hasClip = Boolean(e.clipPolygon && e.clipPolygon.length >= 3);
-      if (isClipped || dxfWritesInsertAsGeometry(e)) {
+      // blok-beskaering-01: in a drawing file a clipped copy stays a copy with its clip, as other programs write it.
+      const clipFilter = b.clipFilters && !isClipped && !dxfWritesInsertAsGeometry(e, true) ? clipFilterToWrite(e, doc) : undefined;
+      if (!clipFilter && (isClipped || dxfWritesInsertAsGeometry(e))) {
         const children = resolveDynamicInsertEntities(e, doc, { applyLayerVisibility: false });
         if (hasClip) activeClips.push(e.clipPolygon!);
         try {
@@ -1763,7 +1869,9 @@ function* writeEntity(
       const attById = new Map(attTexts.map(t => [t.id, t]));
       const hasAttribs = slots.some(s => attById.has(`${e.id}_att_${s.key}`));
       b.pair(0, 'INSERT');
-      const insHandle = writeCommonProps(b, e, ownerHandle, inPaperSpace);
+      const clipDict = clipFilter ? b.nextHandle() : undefined;
+      const insHandle = writeCommonProps(b, e, ownerHandle, inPaperSpace, clipDict);
+      if (clipFilter && clipDict) b.clipFilters!.push({ insert: insHandle, xdict: clipDict, filter: clipFilter });
       b.pair(100, 'AcDbBlockReference');
       if (hasAttribs) b.pair(66, 1);
       b.pair(2, b.names.block(e.blockName));
@@ -2479,8 +2587,8 @@ export function annotativeObjectCount(doc: CadDocument): number {
   return n;
 }
 
-function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>): boolean {
-  if (e.clipPolygon && e.clipPolygon.length >= 3) return true;
+function dxfWritesInsertAsGeometry(e: Extract<CadEntity, { type: 'insert' }>, keepsClip = false): boolean {
+  if (!keepsClip && e.clipPolygon && e.clipPolygon.length >= 3) return true;
   const dyn = e.dynamicValues;
   return Boolean(
     dyn &&
@@ -2525,11 +2633,20 @@ export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, versio
  * Without it they are bound as loose objects, which files for machines (laser, CAM, nesting) need: a cutting program
  * may not draw what is inside a block.
  */
-/**
- * `imageFile` (billede-i-dxf-01): the file each picture's IMAGE links to, e.g. its path inside an eTransmit ZIP.
- * Default: the picture's own name, next to the DXF.
- */
-export interface DxfWriteOptions { version?: DxfExportVersion; xrefsAsBlocks?: boolean; imageFile?: (e: ImageEntity) => string | null }
+export interface DxfWriteOptions {
+  version?: DxfExportVersion;
+  xrefsAsBlocks?: boolean;
+  /**
+   * blok-beskaering-01: clipped block copies stay copies with their clip (SPATIAL_FILTER), as other programs write
+   * them. Defaults to `xrefsAsBlocks` (a drawing file); a file for a machine gets only the visible part of each copy.
+   */
+  clipFilters?: boolean;
+  /**
+   * `imageFile` (billede-i-dxf-01): the file each picture's IMAGE links to, e.g. its path inside an eTransmit ZIP.
+   * Default: the picture's own name, next to the DXF.
+   */
+  imageFile?: (e: ImageEntity) => string | null;
+}
 
 export function writeDxf(doc: CadDocument, options?: DxfWriteOptions): string {
   return buildDxfFile(doc, options).toString();
@@ -2643,6 +2760,7 @@ function* buildDxfSteps(
     ...(spill ? { spill } : {}),
     names: new DxfNames(doc),
     settings: doc.settings,
+    ...((options?.clipFilters ?? options?.xrefsAsBlocks) ? { clipFilters: [] } : {}),
   };
   const names = handleSeq.names!;
   const b = new DxfBuilder(handleSeq);
@@ -3564,6 +3682,7 @@ function* buildDxfSteps(
     for (const m of members) b.pair(340, m);
   }
   writeDimAssocObjects(b, dimAssoc);
+  writeClipFilterObjects(b, handleSeq.clipFilters ?? []);
   if (layerXdict) {
     b.pair(0, 'DICTIONARY');
     b.pair(5, layerXdict.dict);
@@ -3793,6 +3912,9 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
   const underlayText = underlays.count
     ? formatUi(tUi(underlays.count === 1 ? 'pdfUnderlayLoss.dxf.one' : 'pdfUnderlayLoss.dxf.many', lang),
       { n: underlays.count, names: underlays.names.join(', ') }) : undefined;
+  // Block clips the opened file had but Desk2D could not read (blok-beskaering-01): the copies are saved whole.
+  const lostClips = unreadableClipBlocks(doc);
+  const clipText = lostClips.length ? blockClipLossSentence(lostClips, lang) : undefined;
   // Pictures (billede-i-dxf-01): an IMAGE links to its picture file, which never is inside a DXF. The file must go
   // with it; eTransmit packs both. One without picture data of a known size is left out.
   const images = imagesInDrawing(doc);
@@ -3802,7 +3924,7 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', ver
     images.lostCount ? formatUi(tUi(images.lostCount === 1 ? 'imageLink.dxfLost.one' : 'imageLink.dxfLost.many', lang),
       { n: images.lostCount, names: images.lost.join(', ') }) : '',
   ].filter(Boolean).join(' ') || undefined;
-  const losses = [underlayText, imageText, arrayText, wireText, annotativeText, linkText];
+  const losses = [underlayText, imageText, clipText, arrayText, wireText, annotativeText, linkText];
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));

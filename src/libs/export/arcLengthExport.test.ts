@@ -247,7 +247,11 @@ for (const [format, roundTrip] of Object.entries(read)) {
       doc.entities = [{ ...makeBaseProps(doc), type: 'insert', blockName: 'A',
         position: { x: 0, y: 0 }, rotation: 0, scaleX: 1, scaleY: 1,
         clipPolygon: [{ x: -90, y: -1 }, { x: 50, y: -1 }, { x: 50, y: 66 }, { x: -90, y: 66 }] }];
-      const parts = arcs(await roundTrip(doc));
+      const result = await roundTrip(doc);
+      // DWG keeps the copy with its clip (blok-beskaering-01): a cut file holds only what the clip leaves visible.
+      const kept = result.entities.find(e => e.type === 'insert');
+      if (kept?.type === 'insert') expect(kept.clipPolygon).toHaveLength(4);
+      const parts = arcs(kept ? parseDxf(writeDxf(result)) : result);
       expect(parts).toHaveLength(3);
       expect(parts[0].endAngle).toBeCloseTo(65 * rad - 2.25 / 80, 8);
       expect(parts[1].startAngle).toBeCloseTo(65 * rad + 2.25 / 80, 8);

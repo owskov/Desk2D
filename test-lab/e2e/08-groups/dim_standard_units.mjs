@@ -68,12 +68,25 @@ export default {
       }
     });
 
-    await recordStep('Quick setup in meters, DIMSCALE CLI, and PDF too-large warning + one-click fix', 'Quick setup › m › DIMSCALE › PLOT 1:10 too-large fix', '1280x720 desktop', async () => {
-      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 720 }, enablePreview: false });
+    await recordStep('Quick setup in meters, DIMSCALE CLI, and PDF too-large warning + one-click fix', 'Quick setup › m › DIMSCALE › PLOT 1:10 too-large fix', '1280x800 desktop', async () => {
+      const { page, context, guards } = await ctx.openWorkflowPage({ viewport: { width: 1280, height: 800 }, enablePreview: false });
       try {
         const setup = page.locator('#quick-setup');
         await setup.waitFor({ state: 'visible', timeout: 8000 });
+        await setup.getByTestId('settings-language-select').selectOption('sv');
         await setup.getByTestId('startup-units-select').selectOption('m');
+        await waitRaf(page);
+        // Verify Quick setup stays unclipped at 1280x800 even when the custom Blank drawing (m) chip wraps.
+        const bodyBox = await setup.locator('.quick-setup-body').boundingBox();
+        const usageBtns = await setup.locator('.usage-actions button').all();
+        assert(bodyBox && usageBtns.length === 2, 'Expected both usage action buttons inside Quick setup');
+        for (const btn of usageBtns) {
+          const bb = await btn.boundingBox();
+          assert(bb && bb.y >= bodyBox.y - 1 && bb.y + bb.height <= bodyBox.y + bodyBox.height + 1,
+            `Quick setup button clipped at 1280x800 when meters chosen: btn=${JSON.stringify(bb)} body=${JSON.stringify(bodyBox)}`);
+        }
+        await setup.getByTestId('settings-language-select').selectOption('en');
+        await waitRaf(page);
         await setup.locator('.btn-primary').click();
         await setup.waitFor({ state: 'detached', timeout: 5000 });
 
