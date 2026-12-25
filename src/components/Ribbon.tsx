@@ -1696,7 +1696,7 @@ export const Ribbon: React.FC<RibbonProps> = React.memo((props) => {
               <div className="ribbon-group-body">
                 <RibbonHintButton
                   hintCmd="MEASUREGEOM"
-                  hintLabel="Measure"
+                  hintLabel="Quick Meas"
                   suppressHintOnClick={props.quickMeasureActive}
                   aria-pressed={props.quickMeasureActive}
                   className={`cad-tool-btn large ${props.quickMeasureActive ? 'active' : ''}`}

@@ -10066,7 +10066,7 @@
   "option::Object": "Objekt",
   "option::Calculate": "Beregn",
   "cmdDesc::Measure Distance, Radius, Angle, Area, or live Quick clearances without drawing — stays active until Esc or Exit": "Mål afstand, radius, vinkel, areal eller hurtige frigange uden at tegne — forbliver aktiv til Esc eller Afslut",
-  "prompt.measuregeom.quick": "(Hurtig) Hold markøren over geometrien, eller klik inde i et område {o0}:",
+  "prompt.measuregeom.quick": "(Hurtig) Peg på geometri eller klik i område {o0}:",
   "prompt.measuregeom.distFirst": "(Afstand) Angiv første punkt eller {o0}:",
   "prompt.measuregeom.distSecond": "(Afstand) Angiv andet punkt:",
   "prompt.measuregeom.radius": "(Radius) Vælg cirkel, bue eller buet stykke, eller {o0}:",
