@@ -8169,7 +8169,7 @@
   "LENGTHEN ({mode}={value}): Updated arc ({removed}).": "LENGTHEN ({mode}={value}) : l'arc a été mis à jour ({removed}).",
   "CENTERMARK: Click a circle or arc, including one in a block.": "CENTERMARK : cliquez sur un cercle ou un arc, y compris dans un bloc.",
   "CENTERMARK: Added center cross lines.": "CENTERMARK : croix de centre ajoutée.",
-  "CENTERLINE: Click a Line entity.": "CENTERLINE : cliquez sur une ligne.",
+  "CENTERLINE: Click a line or straight polyline segment, including one in a block.": "CENTERLINE : cliquez sur une ligne ou un segment droit de polyligne, y compris dans un bloc.",
   "CENTERLINE: Added centerline bisector.": "CENTERLINE : trait d'axe bissecteur ajouté.",
   "DIMARC: Click an Arc entity.": "DIMARC : cliquez sur un arc.",
   "DIMARC: That polyline segment is straight. Click an arc or a curved segment.": "DIMARC : Ce segment de polyligne est droit. Cliquez sur un arc ou un segment courbe.",

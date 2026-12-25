@@ -8158,7 +8158,7 @@
   "LENGTHEN ({mode}={value}): Updated arc ({removed}).": "LENGTHEN ({mode}={value})：已更新圆弧（{removed}）。",
   "CENTERMARK: Click a circle or arc, including one in a block.": "CENTERMARK：请单击圆或圆弧（包括块中的）。",
   "CENTERMARK: Added center cross lines.": "CENTERMARK：已添加圆心十字线。",
-  "CENTERLINE: Click a Line entity.": "CENTERLINE：请单击一条直线。",
+  "CENTERLINE: Click a line or straight polyline segment, including one in a block.": "CENTERLINE：请单击一条直线或直线多段线线段（包括块中的）。",
   "CENTERLINE: Added centerline bisector.": "CENTERLINE：已添加平分中心线。",
   "DIMARC: Click an Arc entity.": "DIMARC：请单击一条圆弧。",
   "DIMARC: That polyline segment is straight. Click an arc or a curved segment.": "DIMARC：该多段线段是直线。请单击圆弧或弧线段。",

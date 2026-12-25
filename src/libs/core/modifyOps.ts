@@ -1875,11 +1875,22 @@ export function divideOrMeasureEntity(
     }
   } else if (entity.type === 'circle') {
     const total = TWO_PI * entity.radius;
-    const count = mode === 'divide' ? Math.max(2, Math.round(value)) : Math.floor(total / value);
-    for (let i = 0; i < count; i++) {
-      const a = mode === 'divide' ? (TWO_PI * i) / count : (i * value) / entity.radius;
-      if (a >= TWO_PI - 1e-6) break;
-      pts.push(polarPoint(entity.center, entity.radius, a));
+    if (total < EPS) return [];
+    if (mode === 'divide') {
+      const count = Math.max(2, Math.round(value));
+      for (let i = 0; i < count; i++) {
+        pts.push(polarPoint(entity.center, entity.radius, (TWO_PI * i) / count));
+      }
+    } else {
+      for (let k = 1; ; k++) {
+        const d = k * value;
+        if (d < total - 1e-5) {
+          pts.push(polarPoint(entity.center, entity.radius, d / entity.radius));
+        } else {
+          if (Math.abs(d - total) <= 1e-5) pts.push(polarPoint(entity.center, entity.radius, 0));
+          break;
+        }
+      }
     }
   } else if (entity.type === 'arc') {
     const total = arcLength(entity);
@@ -1900,16 +1911,28 @@ export function divideOrMeasureEntity(
     const targets: number[] = [];
     if (mode === 'divide') {
       const n = Math.max(2, Math.round(value));
-      for (let i = 1; i < n; i++) targets.push((total * i) / n);
+      for (let i = entity.closed ? 0 : 1; i < n; i++) targets.push((total * i) / n);
     } else {
-      for (let d = value; d < total - 1e-5; d += value) targets.push(d);
+      for (let k = 1; ; k++) {
+        const d = k * value;
+        if (d < total - 1e-5) {
+          targets.push(d);
+        } else {
+          if (entity.closed && Math.abs(d - total) <= 1e-5) targets.push(0);
+          break;
+        }
+      }
     }
     for (const targetD of targets) {
+      if (targetD <= 1e-7 && entity.vertices.length > 0) {
+        pts.push({ x: entity.vertices[0].x, y: entity.vertices[0].y });
+        continue;
+      }
       let acc = 0;
       for (let i = 0; i < pieces.length; i++) {
         const sl = segLens[i];
         if (acc + sl >= targetD - 1e-6) {
-          const localT = sl > EPS ? (targetD - acc) / sl : 0;
+          const localT = sl > EPS ? Math.max(0, Math.min(1, (targetD - acc) / sl)) : 0;
           const pc = pieces[i];
           if (pc.kind === 'line') {
             pts.push({
@@ -1952,7 +1975,15 @@ export function divideOrMeasureEntity(
       const n = Math.max(2, Math.round(value));
       for (let i = isClosed ? 0 : 1; i < n; i++) targets.push((total * i) / n);
     } else {
-      for (let d = value; d < total - 1e-5; d += value) targets.push(d);
+      for (let k = 1; ; k++) {
+        const d = k * value;
+        if (d < total - 1e-5) {
+          targets.push(d);
+        } else {
+          if (isClosed && Math.abs(d - total) <= 1e-5) targets.push(0);
+          break;
+        }
+      }
     }
     for (const targetD of targets) {
       if (targetD <= 1e-7) {
@@ -2695,22 +2726,119 @@ export function createCenterMark(target: CircleEntity | ArcEntity, doc: CadDocum
   ];
 }
 
-/** AutoCAD CENTERLINE: Create centerline bisector between two Line entities */
+/** Standard centerline overhang beyond endpoints in drawing units (3.5 mm metric, 0.12 in imperial). */
+function centerlineExtensionForUnits(units: CadDocument['settings']['units']): number {
+  switch (units) {
+    case 'cm':
+      return 0.35;
+    case 'm':
+      return 0.0035;
+    case 'in':
+      return 0.12;
+    case 'ft':
+      return 0.01;
+    default:
+      return 3.5;
+  }
+}
+
+/** AutoCAD CENTERLINE: Create centerline bisector between two Line segments */
 export function createCenterLineBetweenLines(
-  l1: LineEntity,
-  l2: LineEntity,
+  l1: LineEntity | Pick<LineEntity, 'p1' | 'p2'>,
+  l2: LineEntity | Pick<LineEntity, 'p1' | 'p2'>,
   doc: CadDocument,
+  pick1?: Point2D,
+  pick2?: Point2D,
 ): LineEntity {
-  // Orient l2 endpoints consistently with l1 direction
   const d1 = unitDir(l1.p1, l1.p2);
   const d2 = unitDir(l2.p1, l2.p2);
-  const sameDir = d1.x * d2.x + d1.y * d2.y >= 0;
-  const b1 = sameDir ? l2.p1 : l2.p2;
-  const b2 = sameDir ? l2.p2 : l2.p1;
-  const m1 = midpoint(l1.p1, b1);
-  const m2 = midpoint(l1.p2, b2);
-  const dir = unitDir(m1, m2);
-  const ext = Math.max(4, dist(m1, m2) * 0.12);
+  const cross = d1.x * d2.y - d1.y * d2.x;
+  const ext = centerlineExtensionForUnits(doc.settings.units);
+
+  let sPt: Point2D;
+  let ePt: Point2D;
+  let dir: Point2D;
+
+  if (Math.abs(cross) < 1e-9) {
+    // Parallel (or collinear) lines
+    const sameDir = d1.x * d2.x + d1.y * d2.y >= 0;
+    const b1 = sameDir ? l2.p1 : l2.p2;
+    const b2 = sameDir ? l2.p2 : l2.p1;
+    const perpDist = Math.abs((l2.p1.x - l1.p1.x) * d1.y - (l2.p1.y - l1.p1.y) * d1.x);
+    const mid1 = midpoint(l1.p1, l1.p2);
+    const mid2 = midpoint(l2.p1, l2.p2);
+    if (perpDist < 1e-7 && dist(mid1, mid2) > 1e-7) {
+      sPt = mid1;
+      ePt = mid2;
+    } else {
+      sPt = midpoint(l1.p1, b1);
+      ePt = midpoint(l1.p2, b2);
+    }
+    dir = dist(sPt, ePt) > EPS ? unitDir(sPt, ePt) : d1;
+  } else {
+    // Intersecting (or nearly parallel) lines: compute true angle bisector through the intersection I.
+    const dx = l2.p1.x - l1.p1.x;
+    const dy = l2.p1.y - l1.p1.y;
+    const tI = (dx * d2.y - dy * d2.x) / cross;
+    const I: Point2D = { x: l1.p1.x + tI * d1.x, y: l1.p1.y + tI * d1.y };
+
+    const dot = (p: Point2D, v: Point2D) => (p.x - I.x) * v.x + (p.y - I.y) * v.y;
+    const mid1 = midpoint(l1.p1, l1.p2);
+    const mid2 = midpoint(l2.p1, l2.p2);
+
+    let r1 = pick1 ? dot(pick1, d1) : 0;
+    if (Math.abs(r1) < 1e-6) r1 = dot(mid1, d1);
+    let r2 = pick2 ? dot(pick2, d2) : 0;
+    if (Math.abs(r2) < 1e-6) r2 = dot(mid2, d2);
+
+    const s1 = Math.abs(r1) >= 1e-6 ? (r1 >= 0 ? 1 : -1) : 1;
+    const v1: Point2D = { x: d1.x * s1, y: d1.y * s1 };
+    const s2 =
+      Math.abs(r2) >= 1e-6
+        ? r2 >= 0
+          ? 1
+          : -1
+        : v1.x * d2.x + v1.y * d2.y >= 0
+          ? 1
+          : -1;
+    const v2: Point2D = { x: d2.x * s2, y: d2.y * s2 };
+
+    const bx = v1.x + v2.x;
+    const by = v1.y + v2.y;
+    const blen = Math.hypot(bx, by);
+    const bisector: Point2D = blen > 1e-12 ? { x: bx / blen, y: by / blen } : { x: -v1.y, y: v1.x };
+
+    const t1a = dot(l1.p1, v1);
+    const t1b = dot(l1.p2, v1);
+    const [a1, tA1, a2, tA2] = t1a <= t1b ? [l1.p1, t1a, l1.p2, t1b] : [l1.p2, t1b, l1.p1, t1a];
+
+    const t2a = dot(l2.p1, v2);
+    const t2b = dot(l2.p2, v2);
+    const [b1, tB1, b2, tB2] = t2a <= t2b ? [l2.p1, t2a, l2.p2, t2b] : [l2.p2, t2b, l2.p1, t2a];
+
+    // Intersect paired endpoint chords with the bisector via convex combination (avoids cancellation
+    // for nearly parallel lines), clamping opposite-sign pairs at the intersection I.
+    const bisectorPoint = (pa: Point2D, ta: number, pb: Point2D, tb: number): Point2D => {
+      if (ta * tb > 0) {
+        const lambda = ta / (ta + tb);
+        return { x: pa.x + lambda * (pb.x - pa.x), y: pa.y + lambda * (pb.y - pa.y) };
+      }
+      return { x: I.x, y: I.y };
+    };
+
+    sPt = bisectorPoint(a1, tA1, b1, tB1);
+    ePt = bisectorPoint(a2, tA2, b2, tB2);
+
+    if (dist(sPt, ePt) < 1e-6) {
+      const projs = [l1.p1, l1.p2, l2.p1, l2.p2].map((p) => dot(p, bisector));
+      const pMin = Math.min(...projs);
+      const pMax = Math.max(...projs);
+      sPt = { x: I.x + bisector.x * pMin, y: I.y + bisector.y * pMin };
+      ePt = { x: I.x + bisector.x * pMax, y: I.y + bisector.y * pMax };
+    }
+    dir = dist(sPt, ePt) > EPS ? unitDir(sPt, ePt) : bisector;
+  }
+
   const layer = doc.layers.some((l) => l.name === 'CENTER') ? 'CENTER' : doc.currentLayer;
   return {
     id: createId(),
@@ -2720,8 +2848,8 @@ export function createCenterLineBetweenLines(
     linetype: 'CENTER',
     lineweight: -1,
     ltscale: 1,
-    p1: { x: m1.x - dir.x * ext, y: m1.y - dir.y * ext },
-    p2: { x: m2.x + dir.x * ext, y: m2.y + dir.y * ext },
+    p1: { x: sPt.x - dir.x * ext, y: sPt.y - dir.y * ext },
+    p2: { x: ePt.x + dir.x * ext, y: ePt.y + dir.y * ext },
   };
 }
 

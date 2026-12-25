@@ -6314,16 +6314,88 @@ function handleCommandPointInner(
     }
 
     case 'CENTERLINE': {
-      const hit = pickEntityAt(doc, worldPt, pickTol, (e) => e.type === 'line');
-      if (!hit || hit.type !== 'line') {
-        return { nextState: state, logs: ['CENTERLINE: Click a Line entity.'] };
+      const pickCenterLineSegment = (
+        entities: readonly CadEntity[],
+      ): { p1: Point2D; p2: Point2D } | null => {
+        let bestDist = pickTol;
+        let bestSeg: { p1: Point2D; p2: Point2D } | null = null;
+        let bestIsArc = false;
+        const considerEntity = (e: CadEntity) => {
+          if (e.type === 'line') {
+            if (dist(e.p1, e.p2) <= 1e-7) return;
+            const d = distPointToSegment(worldPt, e.p1, e.p2);
+            if (d <= bestDist) {
+              bestDist = d;
+              bestSeg = { p1: e.p1, p2: e.p2 };
+              bestIsArc = false;
+            }
+          } else if (e.type === 'polyline') {
+            const verts = e.vertices;
+            const segCount = e.closed ? verts.length : verts.length - 1;
+            for (let i = 0; i < segCount; i++) {
+              const a = verts[i];
+              const b = verts[(i + 1) % verts.length];
+              if (dist(a, b) <= 1e-7) continue;
+              const bulge = a.bulge ?? 0;
+              if (Math.abs(bulge) < 1e-9) {
+                const d = distPointToSegment(worldPt, a, b);
+                if (d <= bestDist) {
+                  bestDist = d;
+                  bestSeg = { p1: { x: a.x, y: a.y }, p2: { x: b.x, y: b.y } };
+                  bestIsArc = false;
+                }
+              } else {
+                const arc = bulgeToArc(a, b, bulge);
+                if (arc) {
+                  const d = closestPointOnArc(worldPt, arc).dist;
+                  if (d < bestDist - 1e-6) {
+                    bestDist = d;
+                    bestSeg = null;
+                    bestIsArc = true;
+                  }
+                }
+              }
+            }
+          }
+        };
+        const subDoc = { ...doc, entities: entities as CadEntity[] };
+        const direct = pickBestEntity(subDoc, worldPt, pickTol, (e) => e.type === 'line' || e.type === 'polyline');
+        if (direct) considerEntity(direct);
+        if (!bestSeg && !bestIsArc) {
+          const block = pickEntityAt(subDoc, worldPt, pickTol, (e) => e.type === 'insert');
+          if (block?.type === 'insert') {
+            for (const child of resolveInsertEntities(block, doc)) {
+              if (child.type === 'line' || child.type === 'polyline') considerEntity(child);
+            }
+          }
+        }
+        return bestSeg;
+      };
+
+      const seg = pickCenterLineSegment(doc.entities);
+      if (!seg) {
+        return {
+          nextState: state,
+          logs: ['CENTERLINE: Click a line or straight polyline segment, including one in a block.'],
+        };
       }
-      if (!state.entityIds || state.entityIds.length === 0) {
-        return { nextState: { ...state, step: 1, entityIds: [hit.id], prompt: 'CENTERLINE Select second line:' } };
+      if (state.points.length < 3) {
+        return {
+          nextState: {
+            ...state,
+            step: 1,
+            points: [seg.p1, seg.p2, worldPt],
+            prompt: 'CENTERLINE Select second line:',
+          },
+        };
       }
-      const l1 = doc.entities.find((e) => e.id === state.entityIds![0]);
-      if (!l1 || l1.type !== 'line' || l1.id === hit.id) return { nextState: state };
-      const cl = createCenterLineBetweenLines(l1, hit, doc);
+      const seg1 = { p1: state.points[0], p2: state.points[1] };
+      const pick1 = state.points[2];
+      const sameSegment =
+        (dist(seg1.p1, seg.p1) < 1e-5 && dist(seg1.p2, seg.p2) < 1e-5) ||
+        (dist(seg1.p1, seg.p2) < 1e-5 && dist(seg1.p2, seg.p1) < 1e-5);
+      if (sameSegment) return { nextState: state };
+      const cl = createCenterLineBetweenLines(seg1, seg, doc, pick1, worldPt);
       return {
         nextState: null,
         docPatch: (d) => ({ ...d, entities: [...d.entities, cl] }),

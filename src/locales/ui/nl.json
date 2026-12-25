@@ -8169,7 +8169,7 @@
   "LENGTHEN ({mode}={value}): Updated arc ({removed}).": "LENGTHEN ({mode}={value}): De boog is bijgewerkt ({removed}).",
   "CENTERMARK: Click a circle or arc, including one in a block.": "CENTERMARK: Klik op een cirkel of boog, ook in een blok.",
   "CENTERMARK: Added center cross lines.": "CENTERMARK: Middelpuntkruis toegevoegd.",
-  "CENTERLINE: Click a Line entity.": "CENTERLINE: Klik op een lijn.",
+  "CENTERLINE: Click a line or straight polyline segment, including one in a block.": "CENTERLINE: Klik op een lijn of een recht polylijnsegment, ook in een blok.",
   "CENTERLINE: Added centerline bisector.": "CENTERLINE: Hartlijn als bissectrice toegevoegd.",
   "DIMARC: Click an Arc entity.": "DIMARC: Klik op een boog.",
   "DIMARC: That polyline segment is straight. Click an arc or a curved segment.": "DIMARC: Dat polylijnsegment is recht. Klik op een boog of een gebogen segment.",
