@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "fuori dalle lamiere: {v0}",
   "Toolpaths per file: {v0}.": "Percorsi per file: {v0}.",
   "Cut paths per file: {v0}.": "Percorsi di taglio per file: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Lamiera {v0}: il taglio esce dalla lamiera di {v1} × {v2} {v3} (X da {v4} a {v5}, Y da {v6} a {v7}). Controlla la posizione dei pezzi e l’attacco prima di tagliare."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Lamiera {v0}: il taglio esce dalla lamiera di {v1} × {v2} {v3} (X da {v4} a {v5}, Y da {v6} a {v7}). Controlla la posizione dei pezzi e l’attacco prima di tagliare.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "L’oggetto è sul layer bloccato \"{layer}\" (sola lettura). Sblocca il layer per modificarlo.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "I {count} oggetti selezionati sono sul layer bloccato \"{layer}\" (sola lettura). Sblocca il layer per modificarli.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "I {count} oggetti selezionati sono su layer bloccati (sola lettura): {layers}. Sblocca i layer per modificarli.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 oggetto su un layer bloccato è stato saltato.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} oggetti su layer bloccati sono stati saltati.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Layer \"{layer}\" sbloccato — Ctrl+Z lo blocca di nuovo.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "{count} layer sbloccati: {layers} — Ctrl+Z li blocca di nuovo.",
+  "Unlock layer \"{v0}\"": "Sblocca il layer \"{v0}\"",
+  "Unlock {v0} layers": "Sblocca {v0} layer",
+  "Begins with the text. * stands for any characters, ? for one character.": "Inizia con il testo. * sta per qualsiasi carattere, ? per un solo carattere."
 }

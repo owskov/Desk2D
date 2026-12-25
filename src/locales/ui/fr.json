@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "hors des tôles : {v0}",
   "Toolpaths per file: {v0}.": "Trajectoires par fichier : {v0}.",
   "Cut paths per file: {v0}.": "Tracés de coupe par fichier : {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Tôle {v0} : la coupe dépasse la tôle de {v1} × {v2} {v3} (X {v4} à {v5}, Y {v6} à {v7}). Vérifiez la position des pièces et l’entrée avant de couper."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Tôle {v0} : la coupe dépasse la tôle de {v1} × {v2} {v3} (X {v4} à {v5}, Y {v6} à {v7}). Vérifiez la position des pièces et l’entrée avant de couper.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "L’objet se trouve sur le calque verrouillé \"{layer}\" (lecture seule). Déverrouillez le calque pour le modifier.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "Les {count} objets sélectionnés se trouvent sur le calque verrouillé \"{layer}\" (lecture seule). Déverrouillez le calque pour les modifier.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "Les {count} objets sélectionnés se trouvent sur des calques verrouillés (lecture seule) : {layers}. Déverrouillez les calques pour les modifier.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 objet sur un calque verrouillé a été ignoré.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} objets sur des calques verrouillés ont été ignorés.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Calque \"{layer}\" déverrouillé — Ctrl+Z le verrouille à nouveau.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "{count} calques déverrouillés : {layers} — Ctrl+Z les verrouille à nouveau.",
+  "Unlock layer \"{v0}\"": "Déverrouiller le calque \"{v0}\"",
+  "Unlock {v0} layers": "Déverrouiller {v0} calques",
+  "Begins with the text. * stands for any characters, ? for one character.": "Commence par le texte. * remplace n’importe quels caractères, ? un seul caractère."
 }

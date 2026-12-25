@@ -9686,5 +9686,15 @@
   "not on a sheet: {v0}": "不在板材上：{v0}",
   "Toolpaths per file: {v0}.": "每个文件的刀具路径：{v0}。",
   "Cut paths per file: {v0}.": "每个文件的切割路径：{v0}。",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ 板材 {v0}：切割超出 {v1} × {v2} {v3} 板材（X {v4} 至 {v5}，Y {v6} 至 {v7}）。切割前请检查零件位置和引入线。"
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ 板材 {v0}：切割超出 {v1} × {v2} {v3} 板材（X {v4} 至 {v5}，Y {v6} 至 {v7}）。切割前请检查零件位置和引入线。",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "该对象位于锁定图层“{layer}”上（只读）。请解锁该图层后再编辑。",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "所选的 {count} 个对象位于锁定图层“{layer}”上（只读）。请解锁该图层后再编辑。",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "所选的 {count} 个对象位于锁定图层上（只读）：{layers}。请解锁这些图层后再编辑。",
+  "cmd.history::1 object on a locked layer was skipped.": "已跳过锁定图层上的 1 个对象。",
+  "cmd.history::{count} objects on locked layers were skipped.": "已跳过锁定图层上的 {count} 个对象。",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "已解锁图层“{layer}”— 按 Ctrl+Z 可重新锁定。",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "已解锁 {count} 个图层：{layers} — 按 Ctrl+Z 可重新锁定。",
+  "Unlock layer \"{v0}\"": "解锁图层“{v0}”",
+  "Unlock {v0} layers": "解锁 {v0} 个图层",
+  "Begins with the text. * stands for any characters, ? for one character.": "以该文本开头。* 代表任意多个字符，? 代表一个字符。"
 }

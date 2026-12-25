@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "not on a sheet: {v0}",
   "Toolpaths per file: {v0}.": "Toolpaths per file: {v0}.",
   "Cut paths per file: {v0}.": "Cut paths per file: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 object on a locked layer was skipped.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} objects on locked layers were skipped.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Unlocked layer \"{layer}\" — Ctrl+Z locks it again.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "Unlocked {count} layers: {layers} — Ctrl+Z locks them again.",
+  "Unlock layer \"{v0}\"": "Unlock layer \"{v0}\"",
+  "Unlock {v0} layers": "Unlock {v0} layers",
+  "Begins with the text. * stands for any characters, ? for one character.": "Begins with the text. * stands for any characters, ? for one character."
 }

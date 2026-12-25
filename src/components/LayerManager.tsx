@@ -12,6 +12,7 @@ import {
 } from '@core/index';
 import { useUiI18n } from './UiLanguageContext';
 import { trFmt } from '@core/i18n';
+import { filterByLayerName } from '@core/layerFilter';
 import { dockCloseTitle } from './dockCloseTitle';
 
 interface LayerManagerProps {
@@ -235,10 +236,12 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
         {(doc.layers.length > 6 || layerFilter) && (
           <input type="search" className="layer-filter" value={layerFilter}
             aria-label={tr("Filter layers")} placeholder={tr("Filter layers…")}
+            title={tr("Begins with the text. * stands for any characters, ? for one character.")}
+            data-testid="layer-filter"
             onChange={(e) => setLayerFilter(e.currentTarget.value)} />
         )}
         <div className="layer-list">
-          {doc.layers.filter((layer) => layer.name.toLowerCase().includes(layerFilter.trim().toLowerCase())).map((layer) => {
+          {filterByLayerName(doc.layers, layerFilter, (layer) => layer.name).map((layer) => {
             const isCurrent = doc.currentLayer === layer.name;
             const count = countByLayer.get(layer.name.toLowerCase()) ?? 0;
             return (

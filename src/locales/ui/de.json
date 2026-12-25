@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "auf keiner Platte: {v0}",
   "Toolpaths per file: {v0}.": "Werkzeugwege pro Datei: {v0}.",
   "Cut paths per file: {v0}.": "Schnittbahnen pro Datei: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Platte {v0}: Der Schnitt reicht über die Platte {v1} × {v2} {v3} hinaus (X {v4} bis {v5}, Y {v6} bis {v7}). Prüfen Sie vor dem Schneiden die Lage der Teile und die Anfahrbewegung."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Platte {v0}: Der Schnitt reicht über die Platte {v1} × {v2} {v3} hinaus (X {v4} bis {v5}, Y {v6} bis {v7}). Prüfen Sie vor dem Schneiden die Lage der Teile und die Anfahrbewegung.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "Das Objekt liegt auf dem gesperrten Layer \"{layer}\" (schreibgeschützt). Entsperren Sie den Layer, um es zu bearbeiten.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "Die {count} ausgewählten Objekte liegen auf dem gesperrten Layer \"{layer}\" (schreibgeschützt). Entsperren Sie den Layer, um sie zu bearbeiten.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "Die {count} ausgewählten Objekte liegen auf gesperrten Layern (schreibgeschützt): {layers}. Entsperren Sie die Layer, um sie zu bearbeiten.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 Objekt auf einem gesperrten Layer wurde übersprungen.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} Objekte auf gesperrten Layern wurden übersprungen.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Layer \"{layer}\" entsperrt — Ctrl+Z sperrt ihn wieder.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "{count} Layer entsperrt: {layers} — Ctrl+Z sperrt sie wieder.",
+  "Unlock layer \"{v0}\"": "Layer \"{v0}\" entsperren",
+  "Unlock {v0} layers": "{v0} Layer entsperren",
+  "Begins with the text. * stands for any characters, ? for one character.": "Beginnt mit dem Text. * steht für beliebige Zeichen, ? für ein Zeichen."
 }

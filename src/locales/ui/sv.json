@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "inte på en skiva: {v0}",
   "Toolpaths per file: {v0}.": "Verktygsbanor per fil: {v0}.",
   "Cut paths per file: {v0}.": "Skärbanor per fil: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Skiva {v0}: snittet går utanför skivan på {v1} × {v2} {v3} (X {v4} till {v5}, Y {v6} till {v7}). Kontrollera delarnas placering och inloppet innan du skär."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Skiva {v0}: snittet går utanför skivan på {v1} × {v2} {v3} (X {v4} till {v5}, Y {v6} till {v7}). Kontrollera delarnas placering och inloppet innan du skär.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "Objektet ligger på det låsta lagret \"{layer}\" (skrivskyddat). Lås upp lagret för att redigera det.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "De {count} markerade objekten ligger på det låsta lagret \"{layer}\" (skrivskyddade). Lås upp lagret för att redigera dem.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "De {count} markerade objekten ligger på låsta lager (skrivskyddade): {layers}. Lås upp lagren för att redigera dem.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 objekt på ett låst lager hoppades över.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} objekt på låsta lager hoppades över.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Lagret \"{layer}\" är upplåst — Ctrl+Z låser det igen.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "{count} lager är upplåsta: {layers} — Ctrl+Z låser dem igen.",
+  "Unlock layer \"{v0}\"": "Lås upp lagret \"{v0}\"",
+  "Unlock {v0} layers": "Lås upp {v0} lager",
+  "Begins with the text. * stands for any characters, ? for one character.": "Börjar med texten. * står för valfria tecken, ? för ett tecken."
 }

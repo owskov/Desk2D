@@ -9677,5 +9677,15 @@
   "not on a sheet: {v0}": "ikke på en plade: {v0}",
   "Toolpaths per file: {v0}.": "Baner pr. fil: {v0}.",
   "Cut paths per file: {v0}.": "Skærebaner pr. fil: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plade {v0}: Snittet går uden for pladen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontrollér emnernes placering og indløbet, før du skærer."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Plade {v0}: Snittet går uden for pladen på {v1} × {v2} {v3} (X {v4} til {v5}, Y {v6} til {v7}). Kontrollér emnernes placering og indløbet, før du skærer.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "Objektet ligger på det låste lag \"{layer}\" (skrivebeskyttet). Lås laget op for at redigere det.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "De {count} valgte objekter ligger på det låste lag \"{layer}\" (skrivebeskyttet). Lås laget op for at redigere dem.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "De {count} valgte objekter ligger på låste lag (skrivebeskyttet): {layers}. Lås lagene op for at redigere dem.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 objekt på et låst lag blev sprunget over.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} objekter på låste lag blev sprunget over.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Laget \"{layer}\" er låst op — Ctrl+Z låser det igen.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "{count} lag er låst op: {layers} — Ctrl+Z låser dem igen.",
+  "Unlock layer \"{v0}\"": "Lås laget \"{v0}\" op",
+  "Unlock {v0} layers": "Lås {v0} lag op",
+  "Begins with the text. * stands for any characters, ? for one character.": "Begynder med teksten. * står for vilkårlige tegn, ? for ét tegn."
 }

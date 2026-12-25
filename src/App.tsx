@@ -490,7 +490,7 @@ import {
 import { SymbolPalettePanel } from './components/SymbolLibraryPanel';
 import { isToolPanelId, type ToolPanelId } from './components/ToolDock';
 import { QuickCalcPanel, ToolDockHost } from './components/Wave1ToolPanels';
-import { CommandOutcomeBar, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
+import { CommandOutcomeBar, type CommandOutcomeAction, type CommandOutcomeBanner } from './components/CommandOutcomeBar';
 import { AcademyPanel } from './components/AcademyPanel';
 import { ConfirmDialog, type ConfirmDialogRequest } from './components/ConfirmDialog';
 import { CommaChoiceDialog } from './components/CommaChoiceDialog';
@@ -499,6 +499,7 @@ import { batchNotice, browserDownloadNote, copyWarning, dxfExportNotes, dwgLossQ
 import { fitDockedCamera, boundsToPaddedWindow, fitWindowInCurrentCanvas } from './libs/ui/fitAroundPanels';
 import { installMouseFocusMarker, isMouseFocusedPanelControl, isPanelButton } from './libs/ui/mouseFocus';
 import { historyJoin, historyLine } from '@core/historyMessage';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked, unlockedLayersLine, unlockLayers, type LockedSplit } from '@core/lockedLayers';
 import { commandHistoryLine, drawingCounts, languageSwitchedLine, purgeFoundText } from '@core/commandDisplay';
 import { openReplacementsLine, pastedReplacementsLine, pasteNameCaseParts, type OpenReplacements } from '@core/openReplacements';
 import { addPastedTables } from '@core/pasteTables';
@@ -1490,6 +1491,8 @@ export const App: React.FC = () => {
   const [plotReturnDraft, setPlotReturnDraft] = useState<{ tabId: string; draft: PlotDraft } | null>(null);
   const [uxOverlay, setUxOverlay] = useState<UxCanvasOverlay | null>(null);
   const [commandOutcome, setCommandOutcome] = useState<CommandOutcomeBanner | null>(null);
+  /** Set below once the outcome bar helpers exist; Ctrl+X (declared earlier) uses it (laast-lag-besked-01). */
+  const showLockedRefusalRef = useRef<((cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => void) | null>(null);
   const outcomeSeqRef = useRef(0);
   const [confirmRequest, setConfirmRequest] = useState<ConfirmDialogRequest | null>(null);
   const rightDockBeforeToolRef = useRef<{ layers: boolean; symbols: boolean }>({ layers: false, symbols: false });
@@ -6663,11 +6666,14 @@ export const App: React.FC = () => {
       appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to cut base geometry.']);
       return;
     }
-    const ents = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
+    const split = splitLocked(doc, selectedIds);
+    const ents = split.editable;
     if (ents.length === 0) {
-      appendLogs(['CUTCLIP: No unlocked objects selected.']);
+      if (split.locked.length > 0) showLockedRefusalRef.current?.('CUTCLIP', split);
+      else appendLogs(['CUTCLIP: No unlocked objects selected.']);
       return;
     }
+    if (split.locked.length > 0) appendLogs([lockedSkippedLine('CUTCLIP', split.locked.length)]);
     handleCopyClip(ents);
     const rm = new Set(ents.map((e) => e.id));
     const erasedClones = ents.map((e) => cloneEntity(e));
@@ -7045,6 +7051,38 @@ export const App: React.FC = () => {
     [doc, currentTab.tabId],
   );
 
+  // laast-lag-besked-01: everything chosen is on locked layers. One button unlocks those layers in one Undo step; the
+  // selection stays, so the same command can run again right away.
+  const unlockLayersAction = useCallback(
+    (layers: readonly string[]): CommandOutcomeAction => ({
+      label: layers.length === 1
+        ? trFmt('Unlock layer "{v0}"', { v0: layers[0] }, uiLang)
+        : trFmt('Unlock {v0} layers', { v0: layers.length }, uiLang),
+      tone: 'primary',
+      testId: 'outcome-unlock-layers-btn',
+      onClick: () => {
+        setCommandOutcome(null);
+        commitDocChange((d) => unlockLayers(d, layers), true, {
+          onOutcome: (applied, rejected) => {
+            if (applied && !rejected) appendLogs([unlockedLayersLine(layers)]);
+          },
+        });
+      },
+    }),
+    [commitDocChange, appendLogs, uiLang],
+  );
+
+  /** The shared refusal for the Delete key, Ctrl+X and double-click (the commands return it from the engine). */
+  const showLockedRefusal = useCallback(
+    (cmd: string, split: Pick<LockedSplit, 'locked' | 'layers'>) => {
+      const line = lockedRefusalLine(cmd || undefined, split);
+      appendLogs([line]);
+      publishOutcome({ cmd, summary: line, tone: 'warn', zero: true, persistent: true, extraAction: unlockLayersAction(split.layers) });
+    },
+    [appendLogs, publishOutcome, unlockLayersAction],
+  );
+  showLockedRefusalRef.current = showLockedRefusal;
+
   // The Preview notice belongs to the command that was typed: the next command step replaces it, so it never stays
   // on screen under a running tool (User Test R1, finding 3).
   useEffect(() => {
@@ -7302,6 +7340,7 @@ export const App: React.FC = () => {
               details: res.outcome.details,
               extraAction:
                 hatchExtraAction ??
+                (res.outcome.lockedLayers && res.outcome.lockedLayers.length > 0 ? unlockLayersAction(res.outcome.lockedLayers) : undefined) ??
                 (res.outcome.cmd === 'OVERKILL' && res.outcome.scope === 'selection' && res.outcome.zero
                   ? {
                       label: trBi("Run on whole drawing", "Kør på hele tegningen", uiLang),
@@ -7490,6 +7529,7 @@ export const App: React.FC = () => {
       confirmArrayCopy,
       uiLang,
       exportWithNestChoice,
+      unlockLayersAction,
     ],
   );
 
@@ -8642,8 +8682,13 @@ export const App: React.FC = () => {
       appendLogs(['TRACE mode active: base drawing is protected (read-only). Exit Trace to erase base geometry.']);
       return;
     }
-    const erased = doc.entities.filter((e) => selectedIds.has(e.id) && !isEntityLocked(e, doc));
-    if (erased.length === 0) return;
+    const split = splitLocked(doc, selectedIds);
+    const erased = split.editable;
+    if (erased.length === 0) {
+      // The Delete key on objects that are all on locked layers says so (laast-lag-besked-01), never nothing.
+      if (split.locked.length > 0) showLockedRefusal('ERASE', split);
+      return;
+    }
     const rm = new Set(erased.map((e) => e.id));
     const erasedClones = erased.map((e) => cloneEntity(e));
     const erasedCons = (doc.constraints ?? []).filter((c) => c.entityIds.some((id) => rm.has(id)));
@@ -8665,8 +8710,11 @@ export const App: React.FC = () => {
       { allowBlockFieldRemoval: true },
     );
     setSelectedIds(new Set());
-    appendLogs([`ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`]);
-  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs]);
+    appendLogs([
+      ...(split.locked.length > 0 ? [lockedSkippedLine('ERASE', split.locked.length)] : []),
+      `ERASE: Deleted ${rm.size} ${rm.size === 1 ? 'object' : 'objects'}. (Type OOPS to restore.)`,
+    ]);
+  }, [activeCommand, doc, selectedIds, mutateTab, commitDocChange, setSelectedIds, appendLogs, showLockedRefusal]);
 
   const handleUpdateConstraint = useCallback(
     (
@@ -8807,7 +8855,7 @@ export const App: React.FC = () => {
       if (!edit) return false;
       setSelectedIds(new Set([id]));
       if (edit.kind === 'locked') {
-        appendLogs([historyLine('This object is on the locked layer "{layer}". Unlock the layer in the Layers panel to edit it.', { layer: edit.layer })]);
+        if (entity) showLockedRefusal('', splitLocked(doc, [entity]));
         return true;
       }
       if (edit.kind === 'attribute') {
@@ -8818,7 +8866,7 @@ export const App: React.FC = () => {
       setPropsEditFocus({ id, edit, nonce: Date.now() });
       return true;
     },
-    [doc, setSelectedIds, appendLogs, openModal],
+    [doc, setSelectedIds, appendLogs, openModal, showLockedRefusal],
   );
 
   // SKETCHDIM: a value typed into a double-clicked dimension. A driving one updates its rule (same path, conflict help
@@ -10513,7 +10561,14 @@ export const App: React.FC = () => {
             appendLogs(['SELECTALL: Switch to Model Space to select model geometry.']);
             return;
           }
-          setSelectedIds(new Set(doc.entities.filter((ent) => isEntityVisible(ent, doc) && !isEntityLocked(ent, doc)).map((ent) => ent.id)));
+          const visible = splitLocked(doc, doc.entities.filter((ent) => isEntityVisible(ent, doc)));
+          setSelectedIds(new Set(visible.editable.map((ent) => ent.id)));
+          // Ctrl+A leaves out objects on locked layers: say how many (laast-lag-besked-01).
+          if (visible.locked.length > 0) {
+            const line = lockedSkippedLine('SELECTALL', visible.locked.length);
+            appendLogs([line]);
+            publishOutcome({ cmd: 'SELECTALL', summary: line, tone: 'info', zero: true });
+          }
           return;
         }
         if (k === 'c' && !blockedByInput) { e.preventDefault(); handleCopyClip(); return; }
@@ -10734,6 +10789,7 @@ export const App: React.FC = () => {
     closePropsPanelByUser,
     safeIdx,
     activeCommand,
+    publishOutcome,
   ]);
 
   // Tab management

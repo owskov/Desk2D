@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "poza arkuszami: {v0}",
   "Toolpaths per file: {v0}.": "Ścieżki w pliku: {v0}.",
   "Cut paths per file: {v0}.": "Ścieżki cięcia w pliku: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Arkusz {v0}: cięcie wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Przed cięciem sprawdź położenie części i dojazd."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Arkusz {v0}: cięcie wychodzi poza arkusz {v1} × {v2} {v3} (X od {v4} do {v5}, Y od {v6} do {v7}). Przed cięciem sprawdź położenie części i dojazd.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "Obiekt jest na zablokowanej warstwie \"{layer}\" (tylko do odczytu). Odblokuj warstwę, aby go edytować.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "Zaznaczone obiekty ({count}) są na zablokowanej warstwie \"{layer}\" (tylko do odczytu). Odblokuj warstwę, aby je edytować.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "Zaznaczone obiekty ({count}) są na zablokowanych warstwach (tylko do odczytu): {layers}. Odblokuj warstwy, aby je edytować.",
+  "cmd.history::1 object on a locked layer was skipped.": "Pominięto 1 obiekt na zablokowanej warstwie.",
+  "cmd.history::{count} objects on locked layers were skipped.": "Pominięto obiekty na zablokowanych warstwach: {count}.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Odblokowano warstwę \"{layer}\" — Ctrl+Z blokuje ją ponownie.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "Odblokowano warstwy ({count}): {layers} — Ctrl+Z blokuje je ponownie.",
+  "Unlock layer \"{v0}\"": "Odblokuj warstwę \"{v0}\"",
+  "Unlock {v0} layers": "Odblokuj warstwy ({v0})",
+  "Begins with the text. * stands for any characters, ? for one character.": "Zaczyna się od tekstu. * oznacza dowolne znaki, ? jeden znak."
 }

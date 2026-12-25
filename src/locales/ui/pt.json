@@ -9637,5 +9637,15 @@
   "not on a sheet: {v0}": "fora das chapas: {v0}",
   "Toolpaths per file: {v0}.": "Percursos por arquivo: {v0}.",
   "Cut paths per file: {v0}.": "Trajetos de corte por arquivo: {v0}.",
-  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Chapa {v0}: o corte sai da chapa de {v1} × {v2} {v3} (X {v4} a {v5}, Y {v6} a {v7}). Verifique a posição das peças e a entrada antes de cortar."
+  "⚠ Sheet {v0}: the cut reaches outside the {v1} × {v2} {v3} sheet (X {v4} to {v5}, Y {v6} to {v7}). Check the part positions and the lead-in before cutting.": "⚠ Chapa {v0}: o corte sai da chapa de {v1} × {v2} {v3} (X {v4} a {v5}, Y {v6} a {v7}). Verifique a posição das peças e a entrada antes de cortar.",
+  "cmd.history::The object is on the locked layer \"{layer}\" (read-only). Unlock the layer to edit it.": "O objeto está na camada bloqueada \"{layer}\" (somente leitura). Desbloqueie a camada para editá-lo.",
+  "cmd.history::The {count} selected objects are on the locked layer \"{layer}\" (read-only). Unlock the layer to edit them.": "Os {count} objetos selecionados estão na camada bloqueada \"{layer}\" (somente leitura). Desbloqueie a camada para editá-los.",
+  "cmd.history::The {count} selected objects are on locked layers (read-only): {layers}. Unlock the layers to edit them.": "Os {count} objetos selecionados estão em camadas bloqueadas (somente leitura): {layers}. Desbloqueie as camadas para editá-los.",
+  "cmd.history::1 object on a locked layer was skipped.": "1 objeto em uma camada bloqueada foi ignorado.",
+  "cmd.history::{count} objects on locked layers were skipped.": "{count} objetos em camadas bloqueadas foram ignorados.",
+  "cmd.history::Unlocked layer \"{layer}\" — Ctrl+Z locks it again.": "Camada \"{layer}\" desbloqueada — Ctrl+Z a bloqueia de novo.",
+  "cmd.history::Unlocked {count} layers: {layers} — Ctrl+Z locks them again.": "{count} camadas desbloqueadas: {layers} — Ctrl+Z as bloqueia de novo.",
+  "Unlock layer \"{v0}\"": "Desbloquear a camada \"{v0}\"",
+  "Unlock {v0} layers": "Desbloquear {v0} camadas",
+  "Begins with the text. * stands for any characters, ? for one character.": "Começa com o texto. * representa quaisquer caracteres, ? um único caractere."
 }
