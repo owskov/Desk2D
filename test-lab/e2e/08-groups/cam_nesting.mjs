@@ -876,7 +876,8 @@ export default {
         await clickRibbonTool(page, /^CNC \/ CAM$/i);
         await page.waitForSelector('[data-testid="cam-simulate"]', { timeout: 4000 });
         assert(/G20 inch|\(in\)/i.test(await page.locator('.modal-card').innerText()), 'inch drawing does not show inch G-code units');
-        assert((await page.locator('select:has(option[value="em-1-4in"])').inputValue()) === 'em-1-4in', 'inch drawing does not default to the 1/4" bit');
+        // cam-tommer-afstand-01: 1/8" (as 3 mm in metric), so 2 × bit fits the 0.25 in router gap of 2D Nesting
+        assert((await page.locator('select:has(option[value="em-1-8in"])').inputValue()) === 'em-1-8in', 'inch drawing does not default to the 1/8" bit');
         await page.locator('[data-testid="cam-simulate"]').click();
         assert(/Nothing to cut/i.test(await page.locator('[data-testid="cam-status"]').innerText()), 'empty drawing: no actionable message');
         await page.keyboard.press('Escape');
@@ -900,7 +901,7 @@ export default {
         assert(/^G[23] /m.test(gcode), 'circle not written as G2/G3 arcs');
         await page.keyboard.press('Escape');
         await page.waitForFunction(() => !document.querySelector('.modal-card'), null, { timeout: 3000 });
-        return 'inch drawing → 1/4" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
+        return 'inch drawing → 1/8" bit default, G20 only + G2/G3; empty drawing → "Nothing to cut" + KERFCOMP guidance';
       });
 
       ctx.assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0, `Console/page errors: ${JSON.stringify(guards.telemetry).slice(0, 300)}`);
