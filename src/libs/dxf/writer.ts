@@ -63,6 +63,9 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveMTextWidth,
+  effectiveTextHeight,
+  getAnnotativeScaleFactor,
   getToleranceDisplayRows,
   hexToClosestAci,
   layerColorAci,
@@ -82,6 +85,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
+  scaleRichMTextAbsHeights,
   tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
@@ -1496,6 +1500,7 @@ function* writeEntity(
 
     case 'text': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
@@ -1505,7 +1510,7 @@ function* writeEntity(
         b,
         e,
         e.position,
-        e.height,
+        effH,
         resolved,
         e.rotation,
         activeClips,
@@ -1526,14 +1531,17 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, e, inPaperSpace);
+      const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
-        for (const line of mtextLineBaselines(e, resolved)) {
+        for (const line of mtextLineBaselines(e, resolved, effH)) {
           emitDxfText(
             b,
             e,
             line.pos,
-            e.height,
+            effH,
             line.text,
             e.rotation,
             activeClips,
@@ -1554,15 +1562,15 @@ function* writeEntity(
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
-      b.pair(40, e.height);
-      b.pair(41, e.width);
+      b.pair(40, effH);
+      b.pair(41, effW);
       b.pair(71, 1);
       if (safeStyle) b.pair(7, safeStyle);
       b.pair(50, e.rotation * RAD2DEG);
       b.pair(73, 1);
       // Group 44 is the AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35, 5/3 × height between baselines).
       b.pair(44, Math.max(0.25, Math.min(4.0, lineSpacingToDxfFactor(e.lineSpacing))));
-      const mtextChunks = splitMTextChunks(encodeDxfMText(resolved), 250);
+      const mtextChunks = splitMTextChunks(encodeDxfMText(scaleRichMTextAbsHeights(resolved, annoScale)), 250);
       for (let ci = 0; ci < mtextChunks.length - 1; ci++) {
         b.pair(3, mtextChunks[ci]);
       }

@@ -378,6 +378,7 @@
         "Transformera markerade objekt med MOVE (M), COPY (CO), ROTATE (RO), MIRROR (MI), SCALE (SC), ALIGN (AL) och STRETCH (S).",
         "I TRIM kan du använda Välj skärkant för att begränsa nästa snitt till en kontur. Det hjälper när originalet och en förskjuten kopia korsar samma cirkel.",
         "Städa upp korsningar med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) och JOIN (J).",
+        "TRIM och BREAK fungerar även på ellipser, ellipsbågar samt öppna och slutna splines; STRETCH flyttar en ändpunkt på en båge medan den andra änden och båghöjden bevaras; JOIN slår samman kollineära linjer till en linje och bågar på samma cirkel till en båge; och LENGTHEN fungerar på öppna polylinjer (med bevarat centrum och radie på ändbågar) och öppna splines.",
         "Använd BREAKATPOINT för att dela ett objekt vid en enskild vald punkt.",
         "Skapa parallell geometri med OFFSET (O) eller mönsterkopior med ARRAY (rektangulär, polär eller längs bana).",
         "Markera valfritt objekt i viloläge för att visa blå grepp; klicka på ett grepp för att sträcka ändpunkter, centrum eller radier direkt.",
@@ -648,7 +649,7 @@
       "steps": [
         "Växla från Modell till en layoutflik (t.ex. Layout1 / Layout2) i statusfältet längst ned för att förhandsgranska bladet med ramar och ritningshuvud.",
         "Använd LAYOUT och MVIEW för att ställa in pappersformat (A4–A0, ANSI/Arch), orientering, skala (1:1, 1:50, 1:100, Anpassa), monokrom plottstil och flera skalade vyfönster.",
-        "Tryck på Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF direkt från webbläsaren eller skrivbordsappen. Vid fast skala varnar dialogen när ritningen skulle hamna utanför arket eller under namnrutan och rättar det med ett klick: vänd arket, större ark eller mindre skala. Varje punkt från kontroll före export som den nämner öppnar kontrollen på just den punkten; ‹ Tillbaka till PDF-dialogen går tillbaka med dina val kvar.",
+        "Tryck på Ctrl+P eller kör PLOT för att exportera en skarp, sökbar vektor-PDF direkt från webbläsaren eller skrivbordsappen. ”Gör ljusa färger mörkare” mörkar bara ljusa linjer, texter och linjeskraveringar (heldragna fyllningar och toningar behåller sin ljushet, utom färg 7 som förblir mörk på papper), och Monokrom skriver ut ytfyllningar i gråskala så att rumsnamn förblir läsbara; dina egna CTB- och STB-regler gäller alltid först. Vid fast skala varnar dialogen när ritningen skulle hamna utanför arket eller under namnrutan och rättar det med ett klick: vänd arket, större ark eller mindre skala. Varje punkt från kontroll före export som den nämner öppnar kontrollen på just den punkten; ‹ Tillbaka till PDF-dialogen går tillbaka med dina val kvar.",
         "Använd PUBLISH för att exportera flera layouter samtidigt, eller ETRANSMIT för att paketera DWG, DXF, F2D, rasterunderlag och innehållsförteckning i ett ZIP-arkiv.",
         "Arkiv › Exportera alla som PDF… (EXPORTALLPDF) exporterar alla öppna ritningar: varje blad du har ställt in blir en egen sida i sin egen pappersstorlek och orientering. Orörda standardblad utelämnas, och dialogen säger hur många sidor PDF:en får."
       ]

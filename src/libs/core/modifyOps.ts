@@ -127,7 +127,7 @@ function closestEllipseParam(el: EllipseEntity, pt: Point2D): number {
   const dt = sweep / steps;
   let lo = isFull ? bestT - dt : Math.max(start, bestT - dt);
   let hi = isFull ? bestT + dt : Math.min(start + sweep, bestT + dt);
-  for (let iter = 0; iter < 10; iter++) {
+  for (let iter = 0; iter < 24; iter++) {
     const m1 = lo + (hi - lo) / 3;
     const m2 = hi - (hi - lo) / 3;
     if (dist(pt, pointOnEllipse(el, m1)) < dist(pt, pointOnEllipse(el, m2))) hi = m2;
@@ -347,11 +347,14 @@ export function trimEntityAtPoint(
   const cutterPrims = cutters.flatMap((c) => entityToPrimitives(c, doc));
   if (cutterPrims.length === 0) return null;
 
-  // Preserve full entity metadata (transparency, groupId, url, annotative) across TRIM!
+  // Preserve full entity metadata (colorAci, colorTrueColor, linetypeName, plotStyleName, transparency, groupId, url, annotative) across TRIM!
   const style = {
     layer: target.layer,
     color: target.color,
+    ...(target.colorAci !== undefined ? { colorAci: target.colorAci } : {}),
+    ...(target.colorTrueColor !== undefined ? { colorTrueColor: target.colorTrueColor } : {}),
     linetype: target.linetype,
+    ...(target.linetypeName !== undefined ? { linetypeName: target.linetypeName } : {}),
     lineweight: target.lineweight,
     ltscale: target.ltscale,
     visible: target.visible,
@@ -359,6 +362,7 @@ export function trimEntityAtPoint(
     ...(target.groupId !== undefined ? { groupId: target.groupId } : {}),
     ...(target.url !== undefined ? { url: target.url } : {}),
     ...(target.annotative !== undefined ? { annotative: target.annotative } : {}),
+    ...(target.plotStyleName !== undefined ? { plotStyleName: target.plotStyleName } : {}),
   };
 
   if (target.type === 'line') {
@@ -1307,7 +1311,109 @@ export function chamferTwoLines(
   return { updated1, updated2, chamfer };
 }
 
-/** Break a line, circle, arc, or polyline between two points (or split at a single point if p1 ~= p2) */
+type PolylinePiece = ReturnType<typeof decomposePolyline>[number];
+
+function buildPolylineArcLengthTable(entity: PolylineEntity): {
+  pieces: PolylinePiece[];
+  starts: number[];
+  lens: number[];
+  totalLen: number;
+  paramOfPoint: (pt: Point2D) => number;
+} | null {
+  const rawPieces = decomposePolyline(entity.vertices, entity.closed);
+  const pieces = rawPieces.filter((pc) => (pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc)) > EPS);
+  if (pieces.length === 0) return null;
+  const lens: number[] = [];
+  const starts: number[] = [];
+  let totalLen = 0;
+  for (const pc of pieces) {
+    starts.push(totalLen);
+    const len = pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc);
+    lens.push(len);
+    totalLen += len;
+  }
+  if (totalLen < EPS) return null;
+
+  const paramOfPoint = (pt: Point2D): number => {
+    let bestS = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < pieces.length; i++) {
+      const pc = pieces[i];
+      if (pc.kind === 'line') {
+        const cp = closestPointOnSegment(pt, pc.p1, pc.p2);
+        if (cp.dist < bestD) {
+          bestD = cp.dist;
+          bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
+        }
+      } else {
+        const cp = closestPointOnArc(pt, pc.arc);
+        if (cp.dist < bestD) {
+          bestD = cp.dist;
+          const absSweep = pc.arc.clockwise
+            ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+            : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+          let delta = pc.arc.clockwise
+            ? normalizeAngle(pc.arc.startAngle - cp.angle)
+            : normalizeAngle(cp.angle - pc.arc.startAngle);
+          if (delta > absSweep) delta = TWO_PI - delta < delta - absSweep ? 0 : absSweep;
+          bestS = starts[i] + (absSweep > EPS ? Math.max(0, Math.min(1, delta / absSweep)) : 0) * lens[i];
+        }
+      }
+    }
+    return entity.closed && bestS >= totalLen - 1e-6 ? 0 : bestS;
+  };
+
+  return { pieces, starts, lens, totalLen, paramOfPoint };
+}
+
+function slicePolylinePiecesToVerts(
+  pieces: readonly PolylinePiece[],
+  starts: readonly number[],
+  lens: readonly number[],
+  ranges: ReadonlyArray<[number, number]>,
+): PolylineVertex[] {
+  const segs: { p1: Point2D; p2: Point2D; bulge: number }[] = [];
+  for (const [lo, hi] of ranges) {
+    if (hi - lo < 1e-5) continue;
+    for (let i = 0; i < pieces.length; i++) {
+      const segStart = starts[i];
+      const segEnd = segStart + lens[i];
+      if (segEnd <= lo + 1e-5 || segStart >= hi - 1e-5) continue;
+      const u0 = Math.max(0, (lo - segStart) / lens[i]);
+      const u1 = Math.min(1, (hi - segStart) / lens[i]);
+      if (u1 - u0 < 1e-6) continue;
+      const pc = pieces[i];
+      if (pc.kind === 'line') {
+        segs.push({
+          p1: { x: pc.p1.x + (pc.p2.x - pc.p1.x) * u0, y: pc.p1.y + (pc.p2.y - pc.p1.y) * u0 },
+          p2: { x: pc.p1.x + (pc.p2.x - pc.p1.x) * u1, y: pc.p1.y + (pc.p2.y - pc.p1.y) * u1 },
+          bulge: 0,
+        });
+      } else {
+        const sweep = pc.arc.clockwise
+          ? -arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
+          : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
+        const a0 = pc.arc.startAngle + sweep * u0;
+        const a1 = pc.arc.startAngle + sweep * u1;
+        segs.push({
+          p1: polarPoint(pc.arc.center, pc.arc.radius, a0),
+          p2: polarPoint(pc.arc.center, pc.arc.radius, a1),
+          bulge: Math.tan((sweep * (u1 - u0)) / 4),
+        });
+      }
+    }
+  }
+  if (segs.length === 0) return [];
+  const verts: PolylineVertex[] = segs.map((sg) => ({
+    x: sg.p1.x,
+    y: sg.p1.y,
+    ...(Math.abs(sg.bulge) > 1e-7 ? { bulge: sg.bulge } : {}),
+  }));
+  verts.push({ x: segs[segs.length - 1].p2.x, y: segs[segs.length - 1].p2.y });
+  return verts;
+}
+
+/** Break a line, circle, arc, polyline, ellipse, or spline between two points (or split at a single point if p1 ~= p2) */
 export function breakEntityAtPoints(
   entity: CadEntity,
   p1: Point2D,
@@ -1316,7 +1422,10 @@ export function breakEntityAtPoints(
   const style = {
     layer: entity.layer,
     color: entity.color,
+    ...(entity.colorAci !== undefined ? { colorAci: entity.colorAci } : {}),
+    ...(entity.colorTrueColor !== undefined ? { colorTrueColor: entity.colorTrueColor } : {}),
     linetype: entity.linetype,
+    ...(entity.linetypeName !== undefined ? { linetypeName: entity.linetypeName } : {}),
     lineweight: entity.lineweight,
     ltscale: entity.ltscale,
     visible: entity.visible,
@@ -1324,6 +1433,7 @@ export function breakEntityAtPoints(
     ...(entity.groupId !== undefined ? { groupId: entity.groupId } : {}),
     ...(entity.url !== undefined ? { url: entity.url } : {}),
     ...(entity.annotative !== undefined ? { annotative: entity.annotative } : {}),
+    ...(entity.plotStyleName !== undefined ? { plotStyleName: entity.plotStyleName } : {}),
   };
 
   if (entity.type === 'line') {
@@ -1344,7 +1454,8 @@ export function breakEntityAtPoints(
   if (entity.type === 'circle') {
     const a1 = normalizeAngle(angleBetweenPoints(entity.center, p1));
     const a2 = normalizeAngle(angleBetweenPoints(entity.center, p2));
-    if (Math.abs(a1 - a2) < 1e-4) return null;
+    const diff = normalizeAngle(a1 - a2);
+    if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
     // Remove CCW arc from a1 to a2, keep CCW arc from a2 to a1
     return [
       {
@@ -1397,90 +1508,11 @@ export function breakEntityAtPoints(
   }
 
   if (entity.type === 'polyline') {
-    const rawPieces = decomposePolyline(entity.vertices, entity.closed);
-    const pieces = rawPieces.filter((pc) => (pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc)) > EPS);
-    if (pieces.length === 0) return null;
-    const lens: number[] = [];
-    const starts: number[] = [];
-    let totalLen = 0;
-    for (const pc of pieces) {
-      starts.push(totalLen);
-      const len = pc.kind === 'line' ? dist(pc.p1, pc.p2) : arcLength(pc.arc);
-      lens.push(len);
-      totalLen += len;
-    }
-    if (totalLen < EPS) return null;
-
-    const paramOfPoint = (pt: Point2D): number => {
-      let bestS = 0;
-      let bestD = Infinity;
-      for (let i = 0; i < pieces.length; i++) {
-        const pc = pieces[i];
-        if (pc.kind === 'line') {
-          const cp = closestPointOnSegment(pt, pc.p1, pc.p2);
-          if (cp.dist < bestD) {
-            bestD = cp.dist;
-            bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
-          }
-        } else {
-          const cp = closestPointOnArc(pt, pc.arc);
-          if (cp.dist < bestD) {
-            bestD = cp.dist;
-            const absSweep = pc.arc.clockwise
-              ? arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
-              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
-            let delta = pc.arc.clockwise
-              ? normalizeAngle(pc.arc.startAngle - cp.angle)
-              : normalizeAngle(cp.angle - pc.arc.startAngle);
-            if (delta > absSweep) delta = TWO_PI - delta < delta - absSweep ? 0 : absSweep;
-            bestS = starts[i] + (absSweep > EPS ? Math.max(0, Math.min(1, delta / absSweep)) : 0) * lens[i];
-          }
-        }
-      }
-      return entity.closed && bestS >= totalLen - 1e-6 ? 0 : bestS;
-    };
-
-    const sliceRangesToVerts = (ranges: Array<[number, number]>): PolylineVertex[] => {
-      const segs: { p1: Point2D; p2: Point2D; bulge: number }[] = [];
-      for (const [lo, hi] of ranges) {
-        if (hi - lo < 1e-5) continue;
-        for (let i = 0; i < pieces.length; i++) {
-          const segStart = starts[i];
-          const segEnd = segStart + lens[i];
-          if (segEnd <= lo + 1e-5 || segStart >= hi - 1e-5) continue;
-          const u0 = Math.max(0, (lo - segStart) / lens[i]);
-          const u1 = Math.min(1, (hi - segStart) / lens[i]);
-          if (u1 - u0 < 1e-6) continue;
-          const pc = pieces[i];
-          if (pc.kind === 'line') {
-            segs.push({
-              p1: { x: pc.p1.x + (pc.p2.x - pc.p1.x) * u0, y: pc.p1.y + (pc.p2.y - pc.p1.y) * u0 },
-              p2: { x: pc.p1.x + (pc.p2.x - pc.p1.x) * u1, y: pc.p1.y + (pc.p2.y - pc.p1.y) * u1 },
-              bulge: 0,
-            });
-          } else {
-            const sweep = pc.arc.clockwise
-              ? -arcSweepCCW(pc.arc.endAngle, pc.arc.startAngle)
-              : arcSweepCCW(pc.arc.startAngle, pc.arc.endAngle);
-            const a0 = pc.arc.startAngle + sweep * u0;
-            const a1 = pc.arc.startAngle + sweep * u1;
-            segs.push({
-              p1: polarPoint(pc.arc.center, pc.arc.radius, a0),
-              p2: polarPoint(pc.arc.center, pc.arc.radius, a1),
-              bulge: Math.tan((sweep * (u1 - u0)) / 4),
-            });
-          }
-        }
-      }
-      if (segs.length === 0) return [];
-      const verts: PolylineVertex[] = segs.map((sg) => ({
-        x: sg.p1.x,
-        y: sg.p1.y,
-        ...(Math.abs(sg.bulge) > 1e-7 ? { bulge: sg.bulge } : {}),
-      }));
-      verts.push({ x: segs[segs.length - 1].p2.x, y: segs[segs.length - 1].p2.y });
-      return verts;
-    };
+    const tbl = buildPolylineArcLengthTable(entity);
+    if (!tbl) return null;
+    const { pieces, starts, lens, totalLen, paramOfPoint } = tbl;
+    const sliceRangesToVerts = (ranges: Array<[number, number]>): PolylineVertex[] =>
+      slicePolylinePiecesToVerts(pieces, starts, lens, ranges);
 
     const s1 = paramOfPoint(p1);
     const s2 = paramOfPoint(p2);
@@ -1530,7 +1562,8 @@ export function breakEntityAtPoints(
     const t2 = closestEllipseParam(entity, p2);
     const { isFull, start, end, sweep } = ellipseSpanInfo(entity);
     if (isFull) {
-      if (Math.abs(t1 - t2) < 1e-4) return null;
+      const diff = normalizeAngle(t1 - t2);
+      if (diff < 1e-4 || TWO_PI - diff < 1e-4) return null;
       return [
         {
           ...style,
@@ -2077,23 +2110,30 @@ export function refilletPolylineEntity(pl: PolylineEntity, radius: number): { po
   return { polyline: copy, replaced: res.replaced };
 }
 
-/** AutoCAD LENGTHEN (Delta / Percent / Total) on Lines & Arcs */
-export function lengthenEntity(
+export type LengthenRejectReason = 'unsupported' | 'closed' | 'too_short' | 'arc_full';
+
+/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines, with rejection reason. */
+export function lengthenEntityDetailed(
   entity: CadEntity,
   mode: 'delta' | 'percent' | 'total',
   value: number,
   clickPoint: Point2D,
-): CadEntity | null {
+): { entity: CadEntity | null; reason?: LengthenRejectReason } {
+  const computeTargetLen = (curLen: number): number =>
+    mode === 'delta' ? curLen + value : mode === 'percent' ? (curLen * value) / 100 : value;
+
+  if (entity.type === 'circle') {
+    return { entity: null, reason: 'closed' };
+  }
+  if (entity.type === 'ellipse') {
+    return { entity: null, reason: isFullEllipse(entity) ? 'closed' : 'unsupported' };
+  }
+
   if (entity.type === 'line') {
     const curLen = dist(entity.p1, entity.p2);
-    if (curLen < EPS) return null;
-    const newLen =
-      mode === 'delta'
-        ? curLen + value
-        : mode === 'percent'
-          ? (curLen * value) / 100
-          : value;
-    if (newLen <= 1e-4) return null;
+    if (curLen < EPS) return { entity: null, reason: 'too_short' };
+    const newLen = computeTargetLen(curLen);
+    if (!Number.isFinite(newLen) || newLen <= 1e-4) return { entity: null, reason: 'too_short' };
     const extendStart = dist(clickPoint, entity.p1) < dist(clickPoint, entity.p2);
     const copy = cloneEntity(entity);
     if (extendStart) {
@@ -2103,20 +2143,17 @@ export function lengthenEntity(
       const dir = unitDir(entity.p1, entity.p2);
       copy.p2 = { x: entity.p1.x + dir.x * newLen, y: entity.p1.y + dir.y * newLen };
     }
-    return copy;
+    return { entity: copy };
   }
+
   if (entity.type === 'arc') {
     const start = entity.clockwise ? normalizeAngle(entity.endAngle) : normalizeAngle(entity.startAngle);
     const end = entity.clockwise ? normalizeAngle(entity.startAngle) : normalizeAngle(entity.endAngle);
     const sweep = arcSweepCCW(start, end);
     const curLen = entity.radius * sweep;
-    const newLen =
-      mode === 'delta'
-        ? curLen + value
-        : mode === 'percent'
-          ? (curLen * value) / 100
-          : value;
-    if (newLen <= 1e-4 || newLen >= TWO_PI * entity.radius - 1e-4) return null;
+    const newLen = computeTargetLen(curLen);
+    if (!Number.isFinite(newLen) || newLen <= 1e-4) return { entity: null, reason: 'too_short' };
+    if (newLen >= TWO_PI * entity.radius - 1e-4) return { entity: null, reason: 'arc_full' };
     const newSweep = newLen / entity.radius;
     const { start: sp, end: ep } = arcEndpoints(entity);
     const extendStart = dist(clickPoint, sp) < dist(clickPoint, ep);
@@ -2140,9 +2177,154 @@ export function lengthenEntity(
         copy.endAngle = normalizeAngle(start + newSweep);
       }
     }
-    return copy;
+    return { entity: copy };
   }
-  return null;
+
+  if (entity.type === 'polyline') {
+    if (entity.closed) return { entity: null, reason: 'closed' };
+    const tbl = buildPolylineArcLengthTable(entity);
+    if (!tbl) return { entity: null, reason: 'too_short' };
+    const { pieces, starts, lens, totalLen, paramOfPoint } = tbl;
+    const newLen = computeTargetLen(totalLen);
+    if (!Number.isFinite(newLen) || newLen <= 1e-4) return { entity: null, reason: 'too_short' };
+    const deltaLen = newLen - totalLen;
+    if (Math.abs(deltaLen) <= 1e-9) return { entity: cloneEntity(entity) };
+    const clickS = paramOfPoint(clickPoint);
+    const extendStart = clickS < totalLen * 0.5;
+
+    if (deltaLen < 0) {
+      const cut = -deltaLen;
+      const keepRange: [number, number] = extendStart ? [cut, totalLen] : [0, totalLen - cut];
+      const nextVerts = slicePolylinePiecesToVerts(pieces, starts, lens, [keepRange]);
+      if (nextVerts.length < 2) return { entity: null, reason: 'too_short' };
+      const copy = cloneEntity(entity);
+      copy.vertices = nextVerts;
+      return { entity: copy };
+    }
+
+    // Lengthen open polyline from start or end along the end segment (line or arc preserving center & radius)
+    const copy = cloneEntity(entity);
+    const verts: PolylineVertex[] = copy.vertices.map((v) => ({ ...v }));
+    while (verts.length > 2 && dist(verts[0], verts[1]) <= EPS) verts.shift();
+    while (verts.length > 2 && dist(verts[verts.length - 2], verts[verts.length - 1]) <= EPS) verts.pop();
+    if (verts.length < 2 || dist(verts[0], verts[1]) <= EPS) return { entity: null, reason: 'too_short' };
+
+    if (extendStart) {
+      const b = verts[0].bulge ?? 0;
+      if (Math.abs(b) > 1e-7) {
+        const arc = bulgeToArc(verts[0], verts[1], b);
+        if (!arc || arc.radius <= EPS) return { entity: null, reason: 'too_short' };
+        const curSweep = arc.clockwise
+          ? arcSweepCCW(arc.endAngle, arc.startAngle)
+          : arcSweepCCW(arc.startAngle, arc.endAngle);
+        const dAngle = deltaLen / arc.radius;
+        const newSweep = curSweep + dAngle;
+        if (newSweep >= TWO_PI - 1e-4) return { entity: null, reason: 'arc_full' };
+        const newStartAngle = arc.clockwise ? arc.startAngle + dAngle : arc.startAngle - dAngle;
+        const newStartPt = polarPoint(arc.center, arc.radius, newStartAngle);
+        const newBulge = (arc.clockwise ? -1 : 1) * Math.tan(newSweep / 4);
+        verts[0] = { ...verts[0], x: newStartPt.x, y: newStartPt.y, bulge: newBulge };
+      } else {
+        const dir = unitDir(verts[1], verts[0]);
+        verts[0] = { ...verts[0], x: verts[0].x + dir.x * deltaLen, y: verts[0].y + dir.y * deltaLen };
+      }
+    } else {
+      const lastIdx = verts.length - 1;
+      const prevIdx = lastIdx - 1;
+      const b = verts[prevIdx].bulge ?? 0;
+      if (Math.abs(b) > 1e-7) {
+        const arc = bulgeToArc(verts[prevIdx], verts[lastIdx], b);
+        if (!arc || arc.radius <= EPS) return { entity: null, reason: 'too_short' };
+        const curSweep = arc.clockwise
+          ? arcSweepCCW(arc.endAngle, arc.startAngle)
+          : arcSweepCCW(arc.startAngle, arc.endAngle);
+        const dAngle = deltaLen / arc.radius;
+        const newSweep = curSweep + dAngle;
+        if (newSweep >= TWO_PI - 1e-4) return { entity: null, reason: 'arc_full' };
+        const newEndAngle = arc.clockwise ? arc.endAngle - dAngle : arc.endAngle + dAngle;
+        const newEndPt = polarPoint(arc.center, arc.radius, newEndAngle);
+        const newBulge = (arc.clockwise ? -1 : 1) * Math.tan(newSweep / 4);
+        verts[prevIdx] = { ...verts[prevIdx], bulge: newBulge };
+        verts[lastIdx] = { ...verts[lastIdx], x: newEndPt.x, y: newEndPt.y };
+      } else {
+        const dir = unitDir(verts[prevIdx], verts[lastIdx]);
+        verts[lastIdx] = { ...verts[lastIdx], x: verts[lastIdx].x + dir.x * deltaLen, y: verts[lastIdx].y + dir.y * deltaLen };
+      }
+    }
+    copy.vertices = verts;
+    return { entity: copy };
+  }
+
+  if (entity.type === 'spline') {
+    if (entity.closed) return { entity: null, reason: 'closed' };
+    const built = buildSplinePieces(entity);
+    if (!built) return { entity: null, reason: 'too_short' };
+    const { segs, starts, lens, totalLen } = built;
+    const newLen = computeTargetLen(totalLen);
+    if (!Number.isFinite(newLen) || newLen <= 1e-4) return { entity: null, reason: 'too_short' };
+    const deltaLen = newLen - totalLen;
+    if (Math.abs(deltaLen) <= 1e-9) return { entity: cloneEntity(entity) };
+
+    let bestS = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < segs.length; i++) {
+      const cp = closestPointOnSegment(clickPoint, segs[i].p1, segs[i].p2);
+      if (cp.dist < bestD) {
+        bestD = cp.dist;
+        bestS = starts[i] + Math.max(0, Math.min(1, cp.t)) * lens[i];
+      }
+    }
+    const extendStart = bestS < totalLen * 0.5;
+
+    const copy = cloneEntity(entity);
+    delete copy.knots;
+    delete copy.weights;
+    copy.closed = false;
+    copy.mode = 'fit';
+    copy.degree = 3;
+
+    if (deltaLen < 0) {
+      const cut = -deltaLen;
+      const keepRange: [number, number] = extendStart ? [cut, totalLen] : [0, totalLen - cut];
+      const nextPts = sampleSplineRangesToFitPoints(segs, starts, lens, [keepRange]);
+      if (nextPts.length < 2) return { entity: null, reason: 'too_short' };
+      copy.points = nextPts;
+      return { entity: copy };
+    }
+
+    // Smooth tangent extension preserving original curve shape and exact added length
+    const basePts = sampleSplineRangesToFitPoints(segs, starts, lens, [[0, totalLen]]);
+    if (basePts.length < 2) return { entity: null, reason: 'too_short' };
+    const tanDir = extendStart
+      ? unitDir(segs[0].p2, segs[0].p1)
+      : unitDir(segs[segs.length - 1].p1, segs[segs.length - 1].p2);
+    const anchor = extendStart ? basePts[0] : basePts[basePts.length - 1];
+    const stepHint = Math.max(EPS, totalLen / 20);
+    const nExt = Math.max(2, Math.min(20, Math.ceil(deltaLen / stepHint)));
+    const dists: number[] = [];
+    if (deltaLen / nExt > stepHint * 2) {
+      dists.push(Math.min(stepHint, deltaLen * 0.1));
+    }
+    for (let k = 1; k <= nExt; k++) {
+      const d = (deltaLen * k) / nExt;
+      if (dists.length === 0 || d - dists[dists.length - 1] > 1e-6) dists.push(d);
+    }
+    const extPts = dists.map((d) => ({ x: anchor.x + tanDir.x * d, y: anchor.y + tanDir.y * d }));
+    copy.points = extendStart ? [...extPts.reverse(), ...basePts] : [...basePts, ...extPts];
+    return { entity: copy };
+  }
+
+  return { entity: null, reason: 'unsupported' };
+}
+
+/** AutoCAD LENGTHEN (Delta / Percent / Total) on open Lines, Arcs, Polylines, and Splines */
+export function lengthenEntity(
+  entity: CadEntity,
+  mode: 'delta' | 'percent' | 'total',
+  value: number,
+  clickPoint: Point2D,
+): CadEntity | null {
+  return lengthenEntityDetailed(entity, mode, value, clickPoint).entity;
 }
 
 /** Shared winding- and start-independent key. Destructive cleanup keeps even tiny arc differences. */
@@ -2606,11 +2788,23 @@ export function powerTrimAlongStroke(
         ent.type !== 'line' &&
         ent.type !== 'arc' &&
         ent.type !== 'circle' &&
-        ent.type !== 'polyline'
+        ent.type !== 'polyline' &&
+        ent.type !== 'ellipse' &&
+        ent.type !== 'spline'
       ) {
         continue;
       }
       if (!isEntityVisible(ent, curDoc) || isEntityLocked(ent, curDoc)) continue;
+      if (
+        (curDoc.constraints ?? []).some(
+          (c) =>
+            c.kind === 'fix' &&
+            !(c.pointIndices?.length && c.anchorPoints?.length === c.pointIndices.length) &&
+            c.entityIds.includes(ent.id),
+        )
+      ) {
+        continue;
+      }
       // Fast broad-phase BBox cull before decomposing entity into primitives
       const eb = getEntBBox(ent, curDoc);
       if (
