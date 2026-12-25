@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   blockEntitiesInUcs,
+  computeDimensionGeometry,
+  type DimensionEntity,
   createBlankDocument,
   createRectangularArray,
   dialogPointFromWorld,
@@ -29,6 +31,7 @@ import {
   startCommand,
   type ActiveCommandState,
 } from './commandRunner';
+import { pointStyleAfterHistoryStep } from './pointStyleCommand';
 
 /**
  * tekst-i-drejet-ucs-01 (K3 of finde-fejl-20261225-0220, K2 of -0133, K1/K2 of -0319).
@@ -278,6 +281,32 @@ describe('Other drawing commands in UCS 30 (K2 of 0319)', () => {
     expect(ends[1]).toBeCloseTo(210, 4);
   });
 
+  it('ELLIPSE 50,80 70,80 5 (centre first): centre (3.3013, 94.282), major axis at 30°, ratio 0.25', () => {
+    const e = last<CadEntity & { center: Point2D; rx: number; ry: number; rotation: number }>(run(docIn(R30), 'ELLIPSE', ['50,80', '70,80', '5']).doc);
+    near(e.center, { x: 3.3013, y: 94.282 });
+    expect(degOf(e.rotation)).toBeCloseTo(30, 6);
+    expect(e.ry / e.rx).toBeCloseTo(0.25, 9);
+  });
+
+  it('ARC centre, start, angle 90 (CSA): 30° → 120°, as ARC C … A 90 in the answer key', () => {
+    const a = last<CadEntity & { startAngle: number; endAngle: number; radius: number }>(run(docIn(R30), 'ARC', ['CSA', '1000,1000', '1010,1000', '90']).doc);
+    expect(a.radius).toBeCloseTo(10, 6);
+    expect(degOf(a.startAngle)).toBeCloseTo(30, 4);
+    expect(degOf(a.endAngle)).toBeCloseTo(120, 4);
+  });
+
+  it('DIMLINEAR with an edited text in UCS 30 and in the moved UCS: measures 100 along the UCS X axis, shows the text, text at 30°', () => {
+    for (const ucs of [R30, MR30, MOVED]) {
+      const out = run(docIn(ucs), 'DIMLINEAR', ['1000,1000', '1100,1000', '1050,1090']);
+      const d = { ...(last<DimensionEntity>(out.doc)), textOverride: 'ABC' } as DimensionEntity;
+      const g = computeDimensionGeometry(d, out.doc);
+      expect(g.value).toBeCloseTo(100, 6);
+      expect(g.label).toBe('ABC');
+      const want = ucs.rotation / DEG;
+      expect(Math.min(Math.abs(degOf(g.textAngle) - want), Math.abs(degOf(g.textAngle) - want - 180) % 360)).toBeLessThan(1e-6);
+    }
+  });
+
   it('PLACEBLOCK (INSERT on canvas): rotation 30°, typed 20 → 50°, the ghost shows the same', () => {
     const doc = docIn(R30);
     doc.blocks = { ...doc.blocks, B1: { name: 'B1', basePoint: { x: 0, y: 0 }, entities: [] } as never };
@@ -376,6 +405,20 @@ describe('UCS options and PDMODE/PDSIZE on the command line (K2 of 0133)', () =>
     const bad = run(docIn(WORLD), 'PDMODE', ['7.5']);
     expect(bad.doc.settings.pdmode).toBe(docIn(WORLD).settings.pdmode);
     expect(bad.logs.join('\n')).toContain('PDMODE: Type a whole number from 0 to 100');
+  });
+});
+
+describe('PDMODE and PDSIZE undo', () => {
+  it('one Ctrl+Z gives the previous point style back and Ctrl+Y the new one; a drawing step keeps the current style', () => {
+    const before = docIn(WORLD);
+    const after = run(before, 'PDMODE', ['3']).doc;
+    // Undo: the step before PDMODE 3 is `before` (same drawing objects, other settings)
+    expect(pointStyleAfterHistoryStep(after, before, after.settings).pdmode).toBe(before.settings.pdmode);
+    // Redo: back to 3
+    expect(pointStyleAfterHistoryStep(before, after, before.settings).pdmode).toBe(3);
+    // A step that also changed the drawing leaves the current settings alone (granular undo, as before)
+    const drawn = run(after, 'LINE', ['0,0', '10,0', '']).doc;
+    expect(pointStyleAfterHistoryStep(drawn, before, drawn.settings)).toBe(drawn.settings);
   });
 });
 

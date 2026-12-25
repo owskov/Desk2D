@@ -140,7 +140,7 @@ export default {
             return '"Quick note" placed at once, turned 30°';
           });
 
-        await recordStep('PDMODE 3, UCS X message, UCS P back to World', 'PDMODE 3 > Ctrl+Z > UCS X > UCS P (keyboard)',
+        await recordStep('PDMODE 3, UCS X message, UCS P back to World', 'PDMODE 3 > Ctrl+Z > Ctrl+Y > UCS X > UCS P (keyboard)',
           `K2 of 0133, ${viewport.width}`, async () => {
             await fresh();
             const before = (await getActiveDoc(page)).settings.pdmode;
@@ -150,12 +150,14 @@ export default {
             await key('Escape');
             await key('Control+z');
             assert((await getActiveDoc(page)).settings.pdmode === before, 'Ctrl+Z must restore the point style');
+            await key('Control+y');
+            assert((await getActiveDoc(page)).settings.pdmode === 3, 'Ctrl+Y must give PDMODE 3 back');
             for (const input of ['UCS', 'X']) await typeOnCli(input);
             assert(await historyHas('is not available, because Desk2D draws in 2D'), 'UCS X must explain that Desk2D draws in 2D');
             await typeOnCli('P');
             const doc = await getActiveDoc(page);
             assert(Math.abs(doc.ucs.rotation) < 1e-12 && doc.ucs.origin.x === 0 && doc.ucs.origin.y === 0, `UCS P must return to World, got ${JSON.stringify(doc.ucs)}`);
-            return `PDMODE 3 (Ctrl+Z back to ${before}); UCS X explained; UCS P → World`;
+            return `PDMODE 3 (Ctrl+Z back to ${before}, Ctrl+Y 3 again); UCS X explained; UCS P → World`;
           });
         assert(guards.telemetry.pageErrors.length === 0 && guards.telemetry.consoleErrors.length === 0,
           `Console/page errors: ${[...guards.telemetry.pageErrors, ...guards.telemetry.consoleErrors].join(' | ').slice(0, 400)}`);

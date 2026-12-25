@@ -1,6 +1,6 @@
 /**
  * PDMODE and PDSIZE on the command line (tekst-i-drejet-ucs-01): the point style and size with the same numbers as
- * Units & Styles and DXF/DWG files. PDMODE 0 = dot, 1 = nothing, 2 = +, 3 = X, 4 = tick; add 32 for a circle and 64
+ * Units & Styles and DXF/DWG files. PDMODE 0 = dot, 1 = nothing, 2 = +, 3 = X, 4 = short line; add 32 for a circle and 64
  * for a square (34 = circle with +). PDSIZE 0 = 5 % of the view, a negative number = that percent of the view, a
  * positive number = drawing units. Enter keeps the current value. One Ctrl+Z gives the previous value back.
  */
@@ -61,4 +61,18 @@ export function tryHandlePointStyleInput(state: ActiveCommandState, rawInput: st
     undoLabel: 'Point size',
     logs: [`PDSIZE set to ${fmt(value)}.`],
   };
+}
+
+/**
+ * Undo and Redo keep the current drawing settings (granular undo), so a PDMODE or PDSIZE step would undo nothing.
+ * When the step changed only the settings (the drawing, layers, blocks and sheets are the same objects) and its point
+ * style differs, the step's PDMODE and PDSIZE are taken: one Ctrl+Z gives the previous value back, Ctrl+Y the new one.
+ */
+export function pointStyleAfterHistoryStep(current: CadDocument, step: CadDocument, settings: CadDocument['settings']): CadDocument['settings'] {
+  const settingsOnly =
+    step.entities === current.entities && step.layers === current.layers && step.blocks === current.blocks && step.layouts === current.layouts;
+  if (!settingsOnly) return settings;
+  const { pdmode, pdsize } = step.settings;
+  if (pdmode === settings.pdmode && pdsize === settings.pdsize) return settings;
+  return { ...settings, pdmode, pdsize };
 }
