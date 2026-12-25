@@ -194,6 +194,8 @@ export {
   type DetectedFrameCandidate,
   type DetectedSplitPart,
   type SplitLayerStat,
+  type SplitFilteredCategory,
+  type SplitFilteredOutItem,
   type SplitAnalysisResult,
   type ResolvedSplitPartForExport,
   type SplitExportArtifact,

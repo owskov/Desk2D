@@ -185,12 +185,21 @@ export const AttributeValuesEditor: React.FC<AttributeValuesEditorProps> = ({
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commit();
-              } else if (e.key === 'Escape' && dirtyTags.length > 0) {
+                // In docked Properties (`commitOnBlur`), leave the field on Enter like DraftTextField / DraftNumberInput
+                // and hand focus to the Command Line (never BODY) so typing or Esc works right away.
+                if (commitOnBlur) {
+                  const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                  if (cli) cli.focus({ preventScroll: true });
+                  else (e.currentTarget as HTMLInputElement).blur();
+                }
+              } else if (e.key === 'Escape' && (dirtyTags.length > 0 || commitOnBlur)) {
                 e.preventDefault();
                 e.stopPropagation();
                 cancelBlurRef.current = true;
                 cancel();
-                (e.currentTarget as HTMLInputElement).blur();
+                const cli = commitOnBlur ? document.querySelector<HTMLElement>('[data-testid="cli-input"]') : null;
+                if (cli) cli.focus({ preventScroll: true });
+                else (e.currentTarget as HTMLInputElement).blur();
               }
             }}
           />
@@ -732,7 +741,7 @@ const AttributeEditPanel: React.FC<AttributesPanelProps> = ({
               <p className="prop-hint">
                 {doc.activeSpace === 'model'
                   ? `"${blkName}" is not placed in the drawing yet — insert a copy first, then add its fields.`
-                  : `"${blkName}" is not on this layout — insert a copy (this switches to Model Space), then add its fields there.`}
+                  : `"${blkName}" is not on this layout — switch to the Model tab to insert a copy, then add its fields there.`}
               </p>
               {onStartCommandState && (
                 <button

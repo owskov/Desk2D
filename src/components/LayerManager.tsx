@@ -96,9 +96,9 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
     setLayerFilter('');
     setNewName('');
     // Hand focus back to the command line after creating a layer so typing the next CAD command works immediately.
-    addInputRef.current?.blur();
     const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
-    cli?.focus({ preventScroll: true });
+    if (cli) cli.focus({ preventScroll: true });
+    else addInputRef.current?.blur();
   };
 
   const countByLayer = useMemo(() => {
@@ -158,6 +158,12 @@ export const LayerManager: React.FC<LayerManagerProps> = React.memo(({
                     const clean = lsName.trim() || `State_${layerStates.length + 1}`;
                     onSaveLayerState(clean);
                     setLsName(`State_${layerStates.length + 2}`);
+                    const active = document.activeElement;
+                    if (active instanceof HTMLElement && e.currentTarget.contains(active)) {
+                      const cli = document.querySelector<HTMLElement>('[data-testid="cli-input"]');
+                      if (cli) cli.focus({ preventScroll: true });
+                      else active.blur();
+                    }
                   }}
                 >
                   <input

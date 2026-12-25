@@ -63,6 +63,9 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveMTextWidth,
+  effectiveTextHeight,
+  getAnnotativeScaleFactor,
   getToleranceDisplayRows,
   hexToClosestAci,
   layerColorAci,
@@ -82,6 +85,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
+  scaleRichMTextAbsHeights,
   tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
@@ -1496,6 +1500,7 @@ function* writeEntity(
 
     case 'text': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
@@ -1505,7 +1510,7 @@ function* writeEntity(
         b,
         e,
         e.position,
-        e.height,
+        effH,
         resolved,
         e.rotation,
         activeClips,
@@ -1526,14 +1531,17 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, e, inPaperSpace);
+      const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
       const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
-        for (const line of mtextLineBaselines(e, resolved)) {
+        for (const line of mtextLineBaselines(e, resolved, effH)) {
           emitDxfText(
             b,
             e,
             line.pos,
-            e.height,
+            effH,
             line.text,
             e.rotation,
             activeClips,
@@ -1554,15 +1562,15 @@ function* writeEntity(
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
-      b.pair(40, e.height);
-      b.pair(41, e.width);
+      b.pair(40, effH);
+      b.pair(41, effW);
       b.pair(71, 1);
       if (safeStyle) b.pair(7, safeStyle);
       b.pair(50, e.rotation * RAD2DEG);
       b.pair(73, 1);
       // Group 44 is the AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35, 5/3 × height between baselines).
       b.pair(44, Math.max(0.25, Math.min(4.0, lineSpacingToDxfFactor(e.lineSpacing))));
-      const mtextChunks = splitMTextChunks(encodeDxfMText(resolved), 250);
+      const mtextChunks = splitMTextChunks(encodeDxfMText(scaleRichMTextAbsHeights(resolved, annoScale)), 250);
       for (let ci = 0; ci < mtextChunks.length - 1; ci++) {
         b.pair(3, mtextChunks[ci]);
       }
@@ -2473,7 +2481,7 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
-    if (xref) userBlocksBuilder.pair(1, xref.path);
+    if (xref) userBlocksBuilder.pair(1, encodeDxfSymbolName(xref.path));
     // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
     emitDesk2dBlockData(userBlocksBuilder, blk);
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
@@ -2991,12 +2999,12 @@ function* buildDxfSteps(
     b.pair(50, ts.obliqueDeg ?? 0);
     b.pair(71, 0);
     b.pair(42, ts.height > 0 ? ts.height : 2.5);
-    b.pair(3, fontInfo.file);
+    b.pair(3, encodeDxfSymbolName(fontInfo.file));
     b.pair(4, '');
     // SHX stroke fonts carry no TrueType XDATA (AutoCAD would otherwise treat the style as TrueType).
     if (fontInfo.family) {
       b.pair(1001, 'ACAD');
-      b.pair(1000, fontInfo.family);
+      b.pair(1000, encodeDxfSymbolName(fontInfo.family));
       b.pair(1071, fontInfo.ttFlags);
     }
   };
@@ -3252,7 +3260,7 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbDictionary');
     b.pair(281, 1);
     for (const [file, def] of images.defs) {
-      b.pair(3, entryName(file));
+      b.pair(3, encodeDxfSymbolName(entryName(file)));
       b.pair(350, def.handle);
     }
     for (const [file, def] of images.defs) {
@@ -3265,7 +3273,7 @@ function* buildDxfSteps(
       b.pair(330, images.dict);
       b.pair(100, 'AcDbRasterImageDef');
       b.pair(90, 0);
-      b.pair(1, file);
+      b.pair(1, encodeDxfSymbolName(file));
       b.pair(10, def.pixels.w);
       b.pair(20, def.pixels.h);
       b.pair(11, 1);

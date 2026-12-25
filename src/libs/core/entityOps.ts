@@ -47,7 +47,9 @@ import {
   tagExactLoop,
   eqPt,
   EPS,
+  findBoundaryLeakPoints,
   generateHatchSegments,
+  getTracedLoopExactMeasure,
   isAngleOnArc,
   isArcFullyInsidePolygons,
   isBBoxValid,
@@ -62,6 +64,7 @@ import {
   midpoint,
   mirrorPoint,
   normalizeAngle,
+  pointInBulgePolyline,
   pointInPolygon,
   pointInsideAllPolygons,
   pointOnEllipse,
@@ -76,6 +79,7 @@ import {
   RAD2DEG,
   rotatePoint,
   sampleArc,
+  sampleBulgeLoopForFill,
   sampleCircleWithClipIntersections,
   sampleEllipse,
   sampleEllipticalArc,
@@ -86,6 +90,8 @@ import {
   segmentIntersectsRect,
   sub,
   traceEnclosedCycle,
+  traceEnclosedPolyline,
+  traceEnclosedPolylineWithGapTolerance,
   TWO_PI,
   unitDir,
 } from '@geom/index';
@@ -120,6 +126,7 @@ import {
   XrefEntity,
 } from './types';
 import { getLayer, isEntityLocked, isEntityVisible, layerColorAci, resolveEntityLinetype } from './colors';
+import { layoutToleranceCell, parseToleranceCellTokens } from './gdtFrameText';
 import { xrefChildDoc } from './xrefLayers';
 import { setBlockLinetypeScale } from './linetypeScale';
 import { entityLinetypeName } from './linetypePatterns';
@@ -331,22 +338,52 @@ export function makeBaseProps(doc: CadDocument): Omit<CadEntity, 'type'> {
 
 /** Resolve all child entities of a Block Insert into world space (honoring Dynamic Block values!) */
 /**
+ * Effective height of a `text` or `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.height`) in paper space.
+ */
+export function effectiveTextHeight(
+  doc: CadDocument,
+  entity: Pick<TextEntity | MTextEntity, 'height' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.height;
+  const factor = doc.settings.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.height * factor : entity.height;
+}
+
+/**
+ * Effective frame width of an `mtext` entity in drawing units: multiplied by `doc.settings.annotativeScale`
+ * when `entity.annotative` is true in model space, and kept raw (`entity.width`) in paper space.
+ */
+export function effectiveMTextWidth(
+  doc: CadDocument,
+  entity: Pick<MTextEntity, 'width' | 'annotative'>,
+  inPaperSpace = false,
+): number {
+  if (inPaperSpace || !entity.annotative) return entity.width;
+  const factor = doc.settings.annotativeScale ?? 1;
+  return Number.isFinite(factor) && factor > 0 ? entity.width * factor : entity.width;
+}
+
+/**
  * Compute world-space bottom-left text baseline positions for each line of a top-anchored `MTextEntity`.
  * Shared across PDF, DWG, clipped DXF, and `clipEntitiesToPolygon` so MTEXT aligns identically to Canvas & SVG!
  */
 export function mtextLineBaselines(
   e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing'>,
   overrideText?: string,
+  heightOverride?: number,
 ): Array<{ text: string; pos: Point2D }> {
+  const effH = heightOverride ?? e.height;
   const richLines = parseRichMText(overrideText ?? e.text, { height: e.height });
-  const step = mtextLinePitch(e.height, e.lineSpacing);
+  const step = mtextLinePitch(effH, e.lineSpacing);
   const upAngle = e.rotation + Math.PI * 0.5;
   return richLines.map((rl, i) => {
     const plain = rl.spans
       .map((sp) => (sp.stack ? `${sp.stack.top}${sp.stack.divider}${sp.stack.bottom}` : sp.text))
       .join('');
-    const indent = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(e.height);
-    const basePos = polarPoint(e.position, -(e.height + i * step), upAngle);
+    const indent = ((rl.indentEm ?? 0) + (rl.isBullet ? 0.25 : 0)) * textEmSize(effH);
+    const basePos = polarPoint(e.position, -(effH + i * step), upAngle);
     return {
       text: plain,
       pos: indent !== 0 ? polarPoint(basePos, indent, e.rotation) : basePos,
@@ -397,10 +434,16 @@ export function mtextShownWidth(richLines: ReturnType<typeof parseRichMText>, he
 }
 
 /** Corners of an MTEXT's frame (world): its width or the widest shown line, down to the descenders of the last line. */
-export function mtextShownCorners(e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing' | 'width'>): Point2D[] {
+export function mtextShownCorners(
+  e: Pick<MTextEntity, 'position' | 'text' | 'height' | 'rotation' | 'lineSpacing' | 'width'>,
+  heightOverride?: number,
+  widthOverride?: number,
+): Point2D[] {
+  const effH = heightOverride ?? e.height;
+  const effW = widthOverride ?? e.width;
   const richLines = parseRichMText(e.text, { height: e.height });
-  const w = Math.max(e.width, mtextShownWidth(richLines, e.height), e.height * 3);
-  const h = mtextShownHeight(richLines.length, e.height, e.lineSpacing);
+  const w = Math.max(effW, mtextShownWidth(richLines, effH), effH * 3);
+  const h = mtextShownHeight(richLines.length, effH, e.lineSpacing);
   return [
     { x: e.position.x, y: e.position.y },
     { x: e.position.x + w, y: e.position.y },
@@ -3319,7 +3362,7 @@ function* buildSceneIndex(d: CadDocument, layerVisSig: string): Generator<void, 
   };
 }
 
-export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false): BBox {
+export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipSceneIndex = false, inPaperSpace = false): BBox {
   if (depth > MAX_BLOCK_RECURSION_DEPTH) return emptyBBox();
   switch (entity.type) {
     case 'line':
@@ -3397,11 +3440,18 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const corners = textShownCorners(entity, entity.widthFactor ?? tStyle?.widthFactor, entity.obliqueDeg ?? tStyle?.obliqueDeg);
+      const effH = effectiveTextHeight(doc, entity, inPaperSpace);
+      const corners = textShownCorners(
+        effH === entity.height ? entity : { ...entity, height: effH },
+        entity.widthFactor ?? tStyle?.widthFactor,
+        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+      );
       return bboxFromPoints(corners);
     }
     case 'mtext': {
-      const corners = mtextShownCorners(entity);
+      const effH = effectiveTextHeight(doc, entity, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, entity, inPaperSpace);
+      const corners = mtextShownCorners(entity, effH, effW);
       return bboxFromPoints(corners);
     }
     case 'hatch':
@@ -3415,7 +3465,13 @@ export function entityBBox(entity: CadEntity, doc: CadDocument, depth = 0, skipS
       const rowH = entity.height * 2;
       const allRows = getToleranceDisplayRows(entity);
       const rowWidths = allRows.map((cells) =>
-        cells.reduce((acc, cell) => acc + Math.max(rowH, estimateTextWidth(cell, entity.height) + entity.height * 0.9), 0),
+        cells.reduce(
+          (acc, cell) =>
+            acc +
+            layoutToleranceCell(parseToleranceCellTokens(cell), entity.height, (t) => estimateTextWidth(t, entity.height))
+              .cellWidth,
+          0,
+        ),
       );
       const maxW = Math.max(entity.height * 9, ...rowWidths);
       const minY = -(Math.max(1, allRows.length) - 1) * rowH;
@@ -4424,11 +4480,18 @@ export function entityMatchesBox(
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
-      const corners = textShownCorners(entity, entity.widthFactor ?? tStyle?.widthFactor, entity.obliqueDeg ?? tStyle?.obliqueDeg);
+      const effH = effectiveTextHeight(doc, entity);
+      const corners = textShownCorners(
+        effH === entity.height ? entity : { ...entity, height: effH },
+        entity.widthFactor ?? tStyle?.widthFactor,
+        entity.obliqueDeg ?? tStyle?.obliqueDeg,
+      );
       return loopsIntersectRect([corners], box);
     }
     case 'mtext': {
-      const corners = mtextShownCorners(entity);
+      const effH = effectiveTextHeight(doc, entity);
+      const effW = effectiveMTextWidth(doc, entity);
+      const corners = mtextShownCorners(entity, effH, effW);
       return loopsIntersectRect([corners], box);
     }
     case 'circle': {
@@ -6333,6 +6396,10 @@ export function entityHasStretchPointInBoxes(entity: CadEntity, boxes: readonly 
   switch (entity.type) {
     case 'line':
       return pointInAnyBox(entity.p1, boxes) || pointInAnyBox(entity.p2, boxes);
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      return pointInAnyBox(start, boxes) || pointInAnyBox(end, boxes) || pointInAnyBox(entity.center, boxes);
+    }
     case 'polyline':
       return entity.vertices.some((v) => pointInAnyBox(v, boxes));
     case 'spline':
@@ -6390,6 +6457,13 @@ export function collectStretchPointsInBoxes(
       pushIf(entity.p1);
       pushIf(entity.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(entity);
+      pushIf(start);
+      pushIf(end);
+      pushIf(entity.center);
+      break;
+    }
     case 'polyline':
       for (const v of entity.vertices) {
         if (out.length >= cap) break;
@@ -6475,6 +6549,34 @@ export function stretchEntityMulti<T extends CadEntity>(
       e.p1 = mvIf(e.p1);
       e.p2 = mvIf(e.p2);
       break;
+    case 'arc': {
+      const { start, end } = arcEndpoints(e);
+      const startIn = pointInAnyBox(start, boxes);
+      const endIn = pointInAnyBox(end, boxes);
+      const centerIn = pointInAnyBox(e.center, boxes);
+      if ((startIn && endIn) || centerIn) {
+        return translateEntity(e, delta.x, delta.y);
+      }
+      if (startIn || endIn) {
+        const oldChord = dist(start, end);
+        const newStart = startIn ? { x: start.x + delta.x, y: start.y + delta.y } : start;
+        const newEnd = endIn ? { x: end.x + delta.x, y: end.y + delta.y } : end;
+        const newChord = dist(newStart, newEnd);
+        if (oldChord > EPS && newChord > EPS) {
+          const oldBulge = arcToBulge(e.startAngle, e.endAngle, !!e.clockwise);
+          const signedSagitta = oldBulge * (oldChord * 0.5);
+          const nextArc = bulgeToArc(newStart, newEnd, (2 * signedSagitta) / newChord);
+          if (nextArc && Number.isFinite(nextArc.radius) && nextArc.radius > EPS) {
+            e.center = nextArc.center;
+            e.radius = nextArc.radius;
+            e.startAngle = nextArc.startAngle;
+            e.endAngle = nextArc.endAngle;
+            e.clockwise = nextArc.clockwise;
+          }
+        }
+      }
+      break;
+    }
     case 'polyline':
       e.vertices = e.vertices.map((v) => {
         const np = mvIf(v);
@@ -7733,6 +7835,173 @@ export function joinEntities(
 }
 
 /**
+ * JOIN command wrapper: delegates chain assembly to `joinEntities`, then simplifies open chains
+ * made purely of collinear lines into one `LineEntity` and open chains made purely of cocircular
+ * arcs (< 360°) into one `ArcEntity`. Keeps `joinEntities` untouched for Laser Clean, Nesting,
+ * Hatch, and BOUNDARY.
+ */
+export function joinEntitiesForCommand(
+  entities: readonly CadEntity[],
+  tol = 1e-3,
+): { joined: (PolylineEntity | LineEntity | ArcEntity)[]; consumedIds: Set<string> } {
+  const copyStyle = (tmpl: CadEntity) => ({
+    layer: tmpl.layer,
+    color: tmpl.color,
+    ...(tmpl.colorAci !== undefined ? { colorAci: tmpl.colorAci } : {}),
+    ...(tmpl.colorTrueColor !== undefined ? { colorTrueColor: tmpl.colorTrueColor } : {}),
+    linetype: tmpl.linetype,
+    ...(tmpl.linetypeName !== undefined ? { linetypeName: tmpl.linetypeName } : {}),
+    lineweight: tmpl.lineweight,
+    ltscale: tmpl.ltscale,
+    ...(tmpl.visible !== undefined ? { visible: tmpl.visible } : {}),
+    ...(tmpl.transparency !== undefined ? { transparency: tmpl.transparency } : {}),
+    ...(tmpl.groupId !== undefined ? { groupId: tmpl.groupId } : {}),
+    ...(tmpl.url !== undefined ? { url: tmpl.url } : {}),
+    ...(tmpl.annotative !== undefined ? { annotative: tmpl.annotative } : {}),
+    ...(tmpl.plotStyleName !== undefined ? { plotStyleName: tmpl.plotStyleName } : {}),
+  });
+
+  const { joined: rawJoined, consumedIds: rawConsumed, consumedIdsByChain } = joinEntities(entities, tol, false);
+  const byId = new Map<string, CadEntity>();
+  for (const e of entities) byId.set(e.id, e);
+
+  const consumedIds = new Set<string>(rawConsumed);
+  const out: (PolylineEntity | LineEntity | ArcEntity)[] = [];
+
+  for (let i = 0; i < rawJoined.length; i++) {
+    const poly = rawJoined[i];
+    const chainIds = consumedIdsByChain[i];
+    const sources: CadEntity[] = [];
+    if (chainIds) {
+      for (const id of chainIds) {
+        const s = byId.get(id);
+        if (s) sources.push(s);
+      }
+    }
+    const tmpl = sources[0] ?? poly;
+    const style = copyStyle(tmpl);
+
+    // 1. Open chain made solely of collinear LineEntity pieces -> single LineEntity
+    if (!poly.closed && sources.length >= 2 && sources.every((s) => s.type === 'line') && poly.vertices.length >= 2) {
+      const hasBulge = poly.vertices.some((v) => Math.abs(v.bulge ?? 0) > 1e-7);
+      if (!hasBulge) {
+        const pStart = poly.vertices[0];
+        const pEnd = poly.vertices[poly.vertices.length - 1];
+        const span = dist(pStart, pEnd);
+        if (span > tol) {
+          const ux = (pEnd.x - pStart.x) / span;
+          const uy = (pEnd.y - pStart.y) / span;
+          const perpTol = Math.max(tol, span * 1e-6);
+          let collinear = true;
+          let prevProj = 0;
+          for (let k = 1; k < poly.vertices.length - 1; k++) {
+            const v = poly.vertices[k];
+            const dx = v.x - pStart.x;
+            const dy = v.y - pStart.y;
+            const perp = Math.abs(dx * uy - dy * ux);
+            const proj = dx * ux + dy * uy;
+            if (perp > perpTol || proj < prevProj - tol || proj > span + tol) {
+              collinear = false;
+              break;
+            }
+            prevProj = proj;
+          }
+          if (collinear) {
+            out.push({
+              ...style,
+              id: poly.id,
+              type: 'line',
+              p1: { x: pStart.x, y: pStart.y },
+              p2: { x: pEnd.x, y: pEnd.y },
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    // 2. Open chain made solely of cocircular ArcEntity pieces (< 360°) -> single ArcEntity
+    if (!poly.closed && sources.length >= 2 && sources.every((s): s is ArcEntity => s.type === 'arc') && poly.vertices.length >= 2) {
+      const ref = sources[0];
+      const sameCircle = sources.every(
+        (a) => dist(a.center, ref.center) <= tol && Math.abs(a.radius - ref.radius) <= tol,
+      );
+      if (sameCircle && ref.radius > EPS) {
+        let sign = 0;
+        let totalSweep = 0;
+        let consistentArcs = true;
+        for (let k = 0; k < poly.vertices.length - 1; k++) {
+          const b = poly.vertices[k].bulge ?? 0;
+          if (Math.abs(b) <= 1e-7) {
+            consistentArcs = false;
+            break;
+          }
+          const s = Math.sign(b);
+          if (sign === 0) sign = s;
+          else if (s !== sign) {
+            consistentArcs = false;
+            break;
+          }
+          totalSweep += 4 * Math.atan(Math.abs(b));
+        }
+        if (consistentArcs && totalSweep > 1e-4 && totalSweep < Math.PI * 2 - 1e-4) {
+          const pStart = poly.vertices[0];
+          const pEnd = poly.vertices[poly.vertices.length - 1];
+          const aStart = normalizeAngle(angleBetweenPoints(ref.center, pStart));
+          const aEnd = normalizeAngle(angleBetweenPoints(ref.center, pEnd));
+          const outStart = sign > 0 ? aStart : aEnd;
+          const outEnd = sign > 0 ? aEnd : aStart;
+          const outSweep = arcSweepCCW(outStart, outEnd);
+          const sweepTol = Math.max(1e-2, (tol / ref.radius) * 4);
+          if (Math.abs(outSweep - totalSweep) <= sweepTol) {
+            out.push({
+              ...style,
+              id: poly.id,
+              type: 'arc',
+              center: { ...ref.center },
+              radius: ref.radius,
+              startAngle: outStart,
+              endAngle: outEnd,
+              clockwise: false,
+            });
+            continue;
+          }
+        }
+      }
+    }
+
+    // 3. Otherwise keep as PolylineEntity (preserving full style metadata from template)
+    out.push({
+      ...style,
+      id: poly.id,
+      type: 'polyline',
+      vertices: poly.vertices,
+      closed: poly.closed,
+    });
+  }
+
+  // 4. Standalone overlapping collinear line groups not chained to any third object
+  const overlapMerged = mergeOverlappingJoinLines(entities, tol);
+  for (const [keepId, merged] of overlapMerged) {
+    if (!merged || consumedIds.has(keepId)) continue;
+    const keepEnt = byId.get(keepId);
+    if (!keepEnt || keepEnt.type !== 'line') continue;
+    if (merged.alsoConsumes.some((id) => consumedIds.has(id))) continue;
+    consumedIds.add(keepId);
+    for (const id of merged.alsoConsumes) consumedIds.add(id);
+    out.push({
+      ...copyStyle(keepEnt),
+      id: createId(),
+      type: 'line',
+      p1: { x: merged.p1.x, y: merged.p1.y },
+      p2: { x: merged.p2.x, y: merged.p2.y },
+    });
+  }
+
+  return { joined: out, consumedIds };
+}
+
+/**
  * JOIN helper: lines that lie on top of a collinear line (overlapping by more than `tol`, or identical) become one
  * line. The map gives, per line id, the merged line (on the first line of a group, with the ids it absorbs) or
  * null for a line absorbed by another. Lines that only touch end to end are not in the map.
@@ -8196,6 +8465,151 @@ export function detectEnclosedLoops(
   return [outer.loop, ...islands];
 }
 
+/**
+ * Extract exact closed `PolylineVertex[]` (preserving true circular arc bulges and original vertices)
+ * from a single closed entity for `BOUNDARY`. Full ellipses and closed splines are sampled finely.
+ */
+export function extractClosedPolylineVertices(entity: CadEntity): PolylineVertex[] | null {
+  if (entity.type === 'polyline') {
+    if (!polylineIsClosedLoop(entity.vertices, entity.closed)) return null;
+    const verts: PolylineVertex[] = entity.vertices.map((v) =>
+      v.bulge && Math.abs(v.bulge) > 1e-9 ? { x: v.x, y: v.y, bulge: v.bulge } : { x: v.x, y: v.y },
+    );
+    const first = verts[0];
+    const last = verts[verts.length - 1];
+    if (verts.length >= 4 && !last.bulge && first.x === last.x && first.y === last.y) {
+      const second = verts.find((p) => p.x !== first.x || p.y !== first.y);
+      if (second && verts.some((p) => (p.x !== first.x || p.y !== first.y) && (p.x !== second.x || p.y !== second.y))) {
+        verts.pop();
+      }
+    }
+    return verts;
+  }
+  if (entity.type === 'circle') {
+    if (!(entity.radius > 1e-7)) return null;
+    return [
+      { x: entity.center.x + entity.radius, y: entity.center.y, bulge: 1 },
+      { x: entity.center.x - entity.radius, y: entity.center.y, bulge: 1 },
+    ];
+  }
+  if (entity.type === 'ellipse' && (entity.startAngle === undefined || (entity.endAngle !== undefined && isFullEllipseSweep(entity.startAngle, entity.endAngle)))) {
+    const pts = sampleEllipse(entity, 256);
+    if (pts.length > 3 && eqPt(pts[0], pts[pts.length - 1], 1e-9)) pts.pop();
+    return pts.map(({ x, y }) => ({ x, y }));
+  }
+  if (entity.type === 'spline' && entity.points.length >= 3 && splineIsClosed(entity)) {
+    const pts = sampleSplineEntity(entity, 24);
+    if (pts.length > 3 && eqPt(pts[0], pts[pts.length - 1], 1e-9)) pts.pop();
+    return pts.map(({ x, y }) => ({ x, y }));
+  }
+  if (entity.type === 'wipeout' && entity.points.length >= 3) {
+    return entity.points.map(({ x, y }) => ({ x, y }));
+  }
+  return null;
+}
+
+/**
+ * Single-pass exact curved boundary detection for `BOUNDARY` (including `HPGAPTOL` gap bridging).
+ * Preserves true circular arcs as polyline bulges and original endpoints across lines, arcs, circles,
+ * polylines with bulges, and blocks, while sampling only elliptical/spline spans finely.
+ */
+export function detectEnclosedBoundary(
+  doc: CadDocument,
+  seedPoint: Point2D,
+  gapTolerance = 0,
+): { vertices: PolylineVertex[] | null; leakPoints: Point2D[]; usedGapBridge: boolean } {
+  const candidates: Array<{ vertices: PolylineVertex[]; area: number; isSingleEntity: boolean }> = [];
+  const allPrims: CurvePrimitive[] = [];
+
+  for (const e of boundaryCandidateEntities(doc)) {
+    if (!isEntityVisible(e, doc)) continue;
+    if (
+      e.type === 'hatch' ||
+      e.type === 'gradient' ||
+      e.type === 'region' ||
+      e.type === 'text' ||
+      e.type === 'mtext' ||
+      e.type === 'dimension' ||
+      e.type === 'image' ||
+      e.type === 'table' ||
+      e.type === 'tolerance' ||
+      e.type === 'leader' ||
+      e.type === 'arctext'
+    ) {
+      continue;
+    }
+
+    const single = extractClosedPolylineVertices(e);
+    if (single && single.length >= 2 && pointInBulgePolyline(seedPoint, single)) {
+      const area = Math.abs(polylineSignedArea(single, true));
+      if (area > 1e-6) {
+        candidates.push({ vertices: single, area, isSingleEntity: true });
+      }
+    }
+
+    // Collect exact primitives in the same pass (finer sampling for ellipses & splines only).
+    if (e.type === 'ellipse') {
+      const pts =
+        e.startAngle !== undefined && e.endAngle !== undefined
+          ? sampleEllipticalArc(e, 128)
+          : sampleEllipse(e, 256);
+      for (let i = 0; i < pts.length - 1; i++) {
+        allPrims.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+    } else if (e.type === 'spline') {
+      const pts = sampleSplineEntity(e, 24);
+      for (let i = 0; i < pts.length - 1; i++) {
+        allPrims.push({ kind: 'segment', p1: pts[i], p2: pts[i + 1] });
+      }
+    } else if (e.type === 'wipeout') {
+      for (let i = 0; i < e.points.length; i++) {
+        allPrims.push({ kind: 'segment', p1: e.points[i], p2: e.points[(i + 1) % e.points.length] });
+      }
+    } else {
+      allPrims.push(...entityToPrimitives(e, doc));
+    }
+  }
+
+  const traced = traceEnclosedPolyline(allPrims, seedPoint);
+  if (traced && traced.length >= 2) {
+    const tracedArea = Math.abs(polylineSignedArea(traced, true));
+    const tracedBB = bboxFromPoints(sampleBulgeLoopForFill(traced));
+    const duplicatesSingle = candidates.some((c) => {
+      if (!c.isSingleEntity) return false;
+      const areaDiff = Math.abs(c.area - tracedArea) / Math.max(c.area, 1e-6);
+      if (areaDiff > 0.01) return false;
+      const cb = bboxFromPoints(sampleBulgeLoopForFill(c.vertices));
+      const span = Math.max(cb.maxX - cb.minX, cb.maxY - cb.minY, 1);
+      return (
+        Math.abs(cb.minX - tracedBB.minX) <= span * 0.02 &&
+        Math.abs(cb.maxX - tracedBB.maxX) <= span * 0.02 &&
+        Math.abs(cb.minY - tracedBB.minY) <= span * 0.02 &&
+        Math.abs(cb.maxY - tracedBB.maxY) <= span * 0.02
+      );
+    });
+    if (!duplicatesSingle && tracedArea > 1e-6) {
+      candidates.push({ vertices: traced, area: tracedArea, isSingleEntity: false });
+    }
+  }
+
+  if (candidates.length > 0) {
+    candidates.sort((a, b) => a.area - b.area);
+    return { vertices: candidates[0].vertices, leakPoints: [], usedGapBridge: false };
+  }
+
+  if (gapTolerance > 0) {
+    const bridged = traceEnclosedPolylineWithGapTolerance(allPrims, seedPoint, gapTolerance);
+    if (bridged.loop && bridged.loop.length >= 2) {
+      return { vertices: bridged.loop, leakPoints: [], usedGapBridge: true };
+    }
+    const leakTol = Math.max(1e-3, gapTolerance * 0.1);
+    const leaks = leakTol <= 1.001e-4 ? bridged.leaks : findBoundaryLeakPoints(allPrims, leakTol);
+    return { vertices: null, leakPoints: leaks, usedGapBridge: false };
+  }
+
+  return { vertices: null, leakPoints: findBoundaryLeakPoints(allPrims, 1e-3), usedGapBridge: false };
+}
+
 // ---------- INQUIRY / LIST SUMMARY ----------
 
 export interface EntityMetrics {
@@ -8332,6 +8746,11 @@ export function exactLoopMeasure(
       const m = fromEntity(e);
       if (m) return m;
     }
+  }
+  const tracedExact = getTracedLoopExactMeasure(loop);
+  if (tracedExact) {
+    const sign = sampled < 0 ? -1 : 1;
+    return { signedArea: sign * tracedExact.area, length: tracedExact.length, exact: true };
   }
   return { signedArea: sampled, length: closedPathLength(loop), exact: false };
 }

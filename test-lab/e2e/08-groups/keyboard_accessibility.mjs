@@ -254,10 +254,14 @@ export default {
         await waitRaf(page);
         const escapedSelect = await page.evaluate(() => ({
           tag: document.activeElement?.tagName,
+          inCli: document.activeElement?.getAttribute('data-testid') === 'cli-input',
           inLayers: Boolean(document.activeElement?.closest('[data-side-panel="layers"]')),
         }));
-        assert(escapedSelect.tag !== 'SELECT' && escapedSelect.inLayers, `F8: Escape on LayerManager <select> must leave select to panel (got ${JSON.stringify(escapedSelect)})`);
-        return 'New layer Enter releases focus to CLI; Escape exits LayerManager <select> to panel';
+        assert(
+          escapedSelect.tag !== 'SELECT' && escapedSelect.tag !== 'BODY' && (escapedSelect.inCli || escapedSelect.inLayers),
+          `F8: Escape on LayerManager <select> must leave select cleanly to CLI or panel (got ${JSON.stringify(escapedSelect)})`,
+        );
+        return 'New layer Enter releases focus to CLI; Escape exits LayerManager <select> cleanly';
       });
 
       // ─── GROUP A: F10 BatchFileStudio & ToolDock focus restoration ──────────

@@ -26,8 +26,20 @@ describe('files imported by tests have no #! line', () => {
     for (const dir of ['src', 'mcp-server', 'test-lab']) {
       for (const test of testFiles(path.join(ROOT, dir))) {
         const text = readFileSync(test, 'utf8');
-        for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+\.m?js)['"]/g)) {
-          const target = path.resolve(path.dirname(test), m[1]);
+        const specifiers = new Set();
+        for (const m of text.matchAll(/(?:from|import)\s*\(?\s*(?:\/\*[\s\S]*?\*\/\s*)?['"](\.{1,2}\/[^'"]+\.m?js)['"]/g)) {
+          specifiers.add(m[1]);
+        }
+        const varPaths = new Map();
+        for (const m of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*['"](\.{1,2}\/[^'"]+\.m?js)['"]/g)) {
+          varPaths.set(m[1], m[2]);
+        }
+        for (const m of text.matchAll(/\bimport\s*\(\s*(?:\/\*[\s\S]*?\*\/\s*)?([A-Za-z_$][\w$]*)\s*\)/g)) {
+          const resolved = varPaths.get(m[1]);
+          if (resolved) specifiers.add(resolved);
+        }
+        for (const spec of specifiers) {
+          const target = path.resolve(path.dirname(test), spec);
           if (!existsSync(target)) continue;
           checked++;
           if (readFileSync(target).subarray(0, 2).toString() === '#!') bad.push(`${path.relative(ROOT, target)} (imported by ${path.relative(ROOT, test)})`);
