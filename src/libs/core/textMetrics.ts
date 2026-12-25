@@ -126,9 +126,13 @@ export const DESK2D_TEXT_CAP_APPID = 'DESK2D_TEXTCAP';
  * `lineSpacing`, which reading turned into `factor × 1.35`. Undo that so the lines keep the spacing they were drawn with.
  */
 export function restoreLegacyDesk2dMTextSpacing(lists: Iterable<ReadonlyArray<{ type: string; lineSpacing?: number }>>): void {
+  const seen = new Set<object>();
   for (const list of lists) {
     for (const e of list) {
-      if (e.type === 'mtext' && e.lineSpacing && e.lineSpacing > 0) e.lineSpacing = e.lineSpacing / MTEXT_SINGLE_SPACING;
+      if (e.type === 'mtext' && e.lineSpacing && e.lineSpacing > 0 && !seen.has(e)) {
+        seen.add(e);
+        e.lineSpacing = e.lineSpacing / MTEXT_SINGLE_SPACING;
+      }
     }
   }
 }

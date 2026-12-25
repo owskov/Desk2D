@@ -1694,7 +1694,11 @@
       "posterSm": "/media/yt-t4-workingdrawing-640.webp",
       "posterW": 1280,
       "posterH": 720,
-      "commands": ["SMARTDIM", "LAYOUT", "PLOT"],
+      "commands": [
+        "SMARTDIM",
+        "LAYOUT",
+        "PLOT"
+      ],
       "en": {
         "kicker": "Command guide · 1 min",
         "langBadge": "Audio in 6 languages · Subtitles in 19",
@@ -3975,6 +3979,819 @@
         "langBadge": "Lyd på 6 sprog · Undertekster på 19",
         "title": "Tegn en symmetrisk guitarkrop: Spline og Mirror",
         "summary": "Tegn den ene glatte halvdel af en guitarkrop med SPLINE, spejl den over midterlinjen, kontrollér bredden, og print en 1:1-skabelon på A4."
+      }
+    },
+    {
+      "id": "cmd-leader",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "kSUsB87dAtE",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-leader-1280.webp",
+      "posterSm": "/media/yt-t4-leader-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LEADER"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LEADER (LE)",
+        "summary": "Place clean callout arrows and production notes on chamfers, bores and plate edges with LEADER."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LEADER (LE)",
+        "summary": "Sæt skarpe henvisningspile og produktionsnoter på affasninger, boringer og pladekanter med LEADER."
+      }
+    },
+    {
+      "id": "cmd-group",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "WAbotAT695w",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-group-1280.webp",
+      "posterSm": "/media/yt-t4-group-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "GROUP"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use GROUP (G)",
+        "summary": "Bundle loose parts into one selectable set with GROUP without creating a block, and split them apart anytime."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du GROUP (G)",
+        "summary": "Saml løse dele i ét samlet valg med GROUP uden at oprette en blok, og opløs gruppen igen når som helst."
+      }
+    },
+    {
+      "id": "cmd-divide",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "nuVCSaj0CxM",
+      "duration": "0:58",
+      "poster": "/media/yt-t4-divide-1280.webp",
+      "posterSm": "/media/yt-t4-divide-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIVIDE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIVIDE (DIV)",
+        "summary": "Place evenly spaced OSNAP points along lines, circles and arcs in equal segments with DIVIDE."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIVIDE (DIV)",
+        "summary": "Placér jævnt fordelte OSNAP-punkter i lige store dele langs linjer, cirkler og buer med DIVIDE."
+      }
+    },
+    {
+      "id": "cmd-view",
+      "category": "start",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "QGO7kfTk-O0",
+      "duration": "0:49",
+      "poster": "/media/yt-t4-view-1280.webp",
+      "posterSm": "/media/yt-t4-view-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "VIEW"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use VIEW (V)",
+        "summary": "Save named zoomed views of drawing details with VIEW and jump between them instantly without manual zooming."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du VIEW (V)",
+        "summary": "Gem navngivne udsnit af tegningsdetaljer med VIEW, og spring direkte imellem dem uden manuel zoom."
+      }
+    },
+    {
+      "id": "cmd-centerline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "dxLKybs5ujA",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-centerline-1280.webp",
+      "posterSm": "/media/yt-t4-centerline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CENTERLINE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use CENTERLINE (CL)",
+        "summary": "Place dashed symmetry centerlines between parallel shaft edges, vertical sleeves and tapered walls with CENTERLINE."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du CENTERLINE (CL)",
+        "summary": "Sæt stiplede centerlinjer mellem parallelle akselkanter, lodrette rør og skrå vægge med CENTERLINE."
+      }
+    },
+    {
+      "id": "cmd-xline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "PyQR8hlOdCM",
+      "duration": "0:57",
+      "poster": "/media/yt-t4-xline-1280.webp",
+      "posterSm": "/media/yt-t4-xline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "XLINE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use XLINE (XL)",
+        "summary": "Project infinite horizontal, vertical and 45° angled construction lines through OSNAP corners and hole centers with XLINE."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du XLINE (XL)",
+        "summary": "Tegn uendelige vandrette, lodrette og 45° vinklede konstruktionslinjer gennem hjørner og hulcentre med OSNAP og XLINE."
+      }
+    },
+    {
+      "id": "cmd-fence",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "HWjIPJVkAJ0",
+      "duration": "0:48",
+      "poster": "/media/yt-t4-fence-1280.webp",
+      "posterSm": "/media/yt-t4-fence-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "FENCE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use FENCE (FS)",
+        "summary": "Draw a zig-zag selection path across crowded lines with FENCE and pick only the objects it crosses."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du FENCE (FS)",
+        "summary": "Træk en valglinje på tværs af tætte tegninger med FENCE, og markér kun de objekter, den krydser."
+      }
+    },
+    {
+      "id": "cmd-lasso",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "noZC1hvohxY",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-lasso-1280.webp",
+      "posterSm": "/media/yt-t4-lasso-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "LASSO"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use LASSO Selection",
+        "summary": "Trace freehand loops around clustered parts with LASSO and switch between Window and Crossing modes without touching neighbors."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du LASSO-markering",
+        "summary": "Tegn en frihåndsform om tætte emner med LASSO, og skift mellem Vindue- og Krydsningstilstand uden at ramme naboerne."
+      }
+    },
+    {
+      "id": "cmd-hideobjects",
+      "category": "start",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "kkudu2xjspY",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-hideobjects-1280.webp",
+      "posterSm": "/media/yt-t4-hideobjects-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "HIDEOBJECTS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use HIDEOBJECTS",
+        "summary": "Temporarily hide overlapping covers with HIDEOBJECTS to edit parts underneath without changing layers, then show everything again."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du HIDEOBJECTS",
+        "summary": "Skjul dækkende emner midlertidigt med HIDEOBJECTS for at redigere delene bagved uden at ændre lag, og vis alt igen bagefter."
+      }
+    },
+    {
+      "id": "cmd-fillet",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "vU6xdH0-qZk",
+      "duration": "0:59",
+      "poster": "/media/yt-t4-fillet-1280.webp",
+      "posterSm": "/media/yt-t4-fillet-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "FILLET"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use FILLET (F)",
+        "summary": "Round two meeting lines with radius 25, fillet all four corners of a closed polyline in one click, and join open lines into a sharp 90° corner with radius 0."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du FILLET (F)",
+        "summary": "Afrund to linjer med radius 25, afrund alle fire hjørner på en lukket polylinje i ét klik, og saml åbne linjer i et skarpt 90° hjørne med radius 0."
+      }
+    },
+    {
+      "id": "cmd-donut",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "NoSr4eJSBQA",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-donut-1280.webp",
+      "posterSm": "/media/yt-t4-donut-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DONUT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DONUT (DO)",
+        "summary": "Set inside and outside diameters with DONUT to stamp filled rings and solder pads with OSNAP, or set inside diameter 0 for solid marker dots."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DONUT (DO)",
+        "summary": "Indstil indre og ydre diameter med DONUT for at sætte fyldte ringe og loddepuder med OSNAP, eller sæt indre diameter til 0 for massive prikker."
+      }
+    },
+    {
+      "id": "cmd-ucs",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "2xNX7a8XwXQ",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-ucs-1280.webp",
+      "posterSm": "/media/yt-t4-ucs-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "UCS"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use 2D UCS",
+        "summary": "Pick a new origin and +X axis along an angled bracket with UCS and OSNAP, then reset cleanly back to World coordinates."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du 2D UCS",
+        "summary": "Sæt et nyt nulpunkt og en +X-akse langs et skråt beslag med UCS og OSNAP, og nulstil nemt tilbage til World-koordinater."
+      }
+    },
+    {
+      "id": "cmd-gear",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ddvlD5pB6ZA",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-gear-1280.webp",
+      "posterSm": "/media/yt-t4-gear-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "GEAR"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Draw Spur Gears (GEAR)",
+        "summary": "Generate DIN involute spur gears with custom module, tooth count, bore and keyway using GEAR and place them on shaft centers with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan tegner du tandhjul (GEAR)",
+        "summary": "Generér DIN involut-tandhjul med valgfrit modul, tandantal, boring og kilespor med GEAR, og placér dem på akselcentre med OSNAP."
+      }
+    },
+    {
+      "id": "cmd-stdpart",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "jxXEW9D2-cI",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-stdpart-1280.webp",
+      "posterSm": "/media/yt-t4-stdpart-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "STDPART"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Insert ISO Fasteners (STDPART)",
+        "summary": "Insert ISO 4017 hex bolts in plan and side-elevation views directly onto flange holes with STDPART and OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan indsætter du ISO-normdele (STDPART)",
+        "summary": "Indsæt ISO 4017-sekskantbolte i både plan- og sidevisning direkte på flangehuller med STDPART og OSNAP."
+      }
+    },
+    {
+      "id": "cmd-point",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ELX5dV95UXE",
+      "duration": "0:48",
+      "poster": "/media/yt-t4-point-1280.webp",
+      "posterSm": "/media/yt-t4-point-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "POINT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use POINT (PO)",
+        "summary": "Place visible reference point markers at corners, midpoints and circle centers with POINT and OSNAP for exact Node snapping."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du POINT (PO)",
+        "summary": "Sæt synlige referencepunkter i hjørner, midtpunkter og cirkelcentre med POINT og OSNAP til præcis knudepunktssnap."
+      }
+    },
+    {
+      "id": "cmd-count",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "_-y8x0vXpxI",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-count-1280.webp",
+      "posterSm": "/media/yt-t4-count-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "COUNT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use COUNT (CNT)",
+        "summary": "Automatically tally every block and object type with COUNT, highlight all instances live and place a count table on the drawing."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du COUNT (CNT)",
+        "summary": "Tæl automatisk alle blokke og objekttyper med COUNT, fremhæv alle forekomster live, og indsæt en optællingstabel på tegningen."
+      }
+    },
+    {
+      "id": "cmd-find",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "BMWasR44l2c",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-find-1280.webp",
+      "posterSm": "/media/yt-t4-find-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "FIND"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use FIND & Replace",
+        "summary": "Search and batch-replace repeated labels across your entire drawing with FIND using Match Case and Replace All."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du FIND og erstat",
+        "summary": "Søg efter og erstat gentagne tekster på tværs af hele tegningen med FIND ved hjælp af Match Case og Erstat alle."
+      }
+    },
+    {
+      "id": "cmd-ray",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "oAJwJcvw-_A",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-ray-1280.webp",
+      "posterSm": "/media/yt-t4-ray-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "RAY"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Draw One-Way Rays (RAY)",
+        "summary": "Draw one-way sightline fans and projection rays with RAY that leave the area behind the start point uncluttered."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan tegner du ensrettede stråler (RAY)",
+        "summary": "Tegn ensrettede sigtelinjer og projektionsstråler med RAY, så området bag startpunktet forbliver ryddeligt."
+      }
+    },
+    {
+      "id": "cmd-burst",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "9LZPAzdwhxA",
+      "duration": "0:51",
+      "poster": "/media/yt-t4-burst-1280.webp",
+      "posterSm": "/media/yt-t4-burst-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "BURST"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use BURST on Blocks",
+        "summary": "Split attributed blocks into loose geometry with BURST while keeping filled attribute values as editable plain text."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du BURST på blokke",
+        "summary": "Opløs blokke med attributter til løs geometri med BURST, mens udfyldte attributværdier bevares som redigerbar tekst."
+      }
+    },
+    {
+      "id": "cmd-audit",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "00IO_E1ln7E",
+      "duration": "0:47",
+      "poster": "/media/yt-t4-audit-1280.webp",
+      "posterSm": "/media/yt-t4-audit-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "AUDIT"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Fix Drawings with AUDIT",
+        "summary": "Scan drawings for broken entities and invalid data with AUDIT and confirm safe fixes before removing anything."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan reparerer du tegninger med AUDIT",
+        "summary": "Gennemgå tegninger for defekte objekter og ugyldige data med AUDIT, og bekræft sikker oprydning uden tab."
+      }
+    },
+    {
+      "id": "cmd-circle",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "FouBKSYWhJk",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-circle-1280.webp",
+      "posterSm": "/media/yt-t4-circle-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "CIRCLE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use CIRCLE (C)",
+        "summary": "Draw circles by radius and diameter with CIRCLE, fit a circle between two walls with 2P, and pass through three corners with 3P."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du CIRCLE (C)",
+        "summary": "Tegn cirkler med radius og diameter med CIRCLE, tilpas en cirkel mellem to vægge med 2P, og tegn gennem tre hjørner med 3P."
+      }
+    },
+    {
+      "id": "cmd-block",
+      "category": "blocks",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "7eQDWFBSZ5U",
+      "duration": "1:02",
+      "poster": "/media/yt-t4-block-1280.webp",
+      "posterSm": "/media/yt-t4-block-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "BLOCK"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use BLOCK (B)",
+        "summary": "Combine loose geometry into reusable blocks with an OSNAP base point using BLOCK, either noun-first or verb-first."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du BLOCK (B)",
+        "summary": "Saml løs geometri til genanvendelige blokke med OSNAP-basispunkt med BLOCK — både med markering først og uden markering."
+      }
+    },
+    {
+      "id": "cmd-join",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "Kw4bkGJOj4c",
+      "duration": "0:53",
+      "poster": "/media/yt-t4-join-1280.webp",
+      "posterSm": "/media/yt-t4-join-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "JOIN"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use JOIN (J)",
+        "summary": "Merge loose lines and arcs into a single closed polyline with JOIN, check area in Properties and spot open corners."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du JOIN (J)",
+        "summary": "Saml løse linjer og buer til én lukket polylinje med JOIN, se arealet i Egenskaber, og opdag åbne hjørner."
+      }
+    },
+    {
+      "id": "cmd-dimaligned",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "ohtsdGkuctE",
+      "duration": "0:56",
+      "poster": "/media/yt-t4-dimaligned-1280.webp",
+      "posterSm": "/media/yt-t4-dimaligned-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "DIMALIGNED"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use DIMALIGNED (DAL)",
+        "summary": "Measure true lengths parallel to sloped rafters and diagonal braces using DIMALIGNED and OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du DIMALIGNED (DAL)",
+        "summary": "Mål den sande længde parallelt langs skrå spær og diagonaler med DIMALIGNED og OSNAP."
+      }
+    },
+    {
+      "id": "cmd-pdfattach",
+      "category": "files",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "M4EY52u_fhY",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-pdfattach-1280.webp",
+      "posterSm": "/media/yt-t4-pdfattach-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PDFATTACH"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Attach a PDF Underlay (PDFATTACH)",
+        "summary": "Attach a vector PDF as one clean reference underlay with PDFATTACH, inspect page and scale in Properties and draw on top with OSNAP."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan vedhæfter du et PDF-underlag (PDFATTACH)",
+        "summary": "Vedhæft en vektor-PDF som ét samlet referenceunderlag med PDFATTACH, se sidetal og skala i Egenskaber, og tegn ovenpå med OSNAP."
+      }
+    },
+    {
+      "id": "cmd-explode",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "f-90xm0mdBM",
+      "duration": "0:50",
+      "poster": "/media/yt-t4-explode-1280.webp",
+      "posterSm": "/media/yt-t4-explode-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "EXPLODE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use EXPLODE (X)",
+        "summary": "Split closed polylines and polygons into individual editable lines and break apart a block with EXPLODE."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du EXPLODE (X)",
+        "summary": "Opløs lukkede polylinjer og polygoner i enkelte redigerbare linjer, og opløs en blok med EXPLODE."
+      }
+    },
+    {
+      "id": "cmd-pline",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "cMbWBbFkDDo",
+      "duration": "1:07",
+      "poster": "/media/yt-t4-pline-1280.webp",
+      "posterSm": "/media/yt-t4-pline-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "PLINE"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use PLINE (PL)",
+        "summary": "Draw one unified closed contour with PLINE, switch live between tangent arcs and lines, undo a segment and read area in Properties."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du PLINE (PL)",
+        "summary": "Tegn én samlet lukket kontur med PLINE, skift direkte mellem tangentbuer og linjer, fortryd et segment, og aflæs arealet i Egenskaber."
+      }
+    },
+    {
+      "id": "cmd-align",
+      "category": "drafting",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "QVRubzpNW3g",
+      "duration": "0:54",
+      "poster": "/media/yt-t4-align-1280.webp",
+      "posterSm": "/media/yt-t4-align-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ALIGN"
+      ],
+      "en": {
+        "kicker": "Command guide · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "How to Use ALIGN (AL)",
+        "summary": "Move and rotate a tilted bracket flush onto a base with two OSNAP point pairs using ALIGN, or auto-scale a plate to fit an opening."
+      },
+      "da": {
+        "kicker": "Kommandoguide · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Sådan bruger du ALIGN (AL)",
+        "summary": "Flyt og drej et skævt beslag snorlige med to OSNAP-punktpar med ALIGN, eller skalér automatisk en plade, så den passer i en åbning."
+      }
+    },
+    {
+      "id": "minute-sheet-vent-cover-offset-array",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "9WX18gCTwMo",
+      "duration": "0:36",
+      "poster": "/media/yt-task-sheet-vent-cover-offset-array-1280.webp",
+      "posterSm": "/media/yt-task-sheet-vent-cover-offset-array-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "OFFSET",
+        "ARRAY",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "Laser Vent Cover: Offset & 5-Slot Array DXF",
+        "summary": "Offset a 20 mm mounting border inside a 300 × 220 mm sheet metal cover, space 5 louver slots with ARRAY and export a 1:1 laser DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "Ventilationsrist: Offset og 5 spalter (DXF)",
+        "summary": "Forskyd en 20 mm montagekant inde i en 300 × 220 mm stålplade, fordel 5 spalter med ARRAY, og eksportér en 1:1 laser-DXF."
+      }
+    },
+    {
+      "id": "minute-gasket-bolt-circle",
+      "category": "laser",
+      "featured": false,
+      "status": "live",
+      "youtubeId": "iNUtJ6iDeK0",
+      "duration": "0:51",
+      "poster": "/media/yt-task-gasket-bolt-circle-1280.webp",
+      "posterSm": "/media/yt-task-gasket-bolt-circle-640.webp",
+      "posterW": 1280,
+      "posterH": 720,
+      "commands": [
+        "ARRAY",
+        "DXFOUT"
+      ],
+      "en": {
+        "kicker": "Free 2D CAD · 1 min",
+        "langBadge": "Audio in 6 languages · Subtitles in 19",
+        "title": "DN100 Flange Gasket (8 Bolt Holes): Polar Array & DXF",
+        "summary": "Space eight Ø18 bolt holes evenly around a Ø180 DN100 flange gasket using polar ARRAY with Center OSNAP and export a clean cutting DXF."
+      },
+      "da": {
+        "kicker": "Gratis 2D CAD · 1 min",
+        "langBadge": "Lyd på 6 sprog · Undertekster på 19",
+        "title": "DN100-flangetætning (8 bolthuller): Polar Array & DXF",
+        "summary": "Fordel otte Ø18-bolthuller jævnt omkring en Ø180 DN100-flangetætning med polært ARRAY og Center-OSNAP, og eksportér en ren skære-DXF."
       }
     }
   ]

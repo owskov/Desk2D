@@ -157,13 +157,16 @@ for (const holes of [0, 1, 2]) for (const parts of [0, 1, 2]) for (const routerO
   const holesText = holes === 1 ? '1 hole or slot' : `${holes} holes or slots`;
   const partsText = parts === 1 ? '1 part with a narrow notch' : `${parts} parts with a narrow notch`;
   const pron = one ? 'it' : 'them';
+  const daHoles = holes === 1 ? '1 hul/slids' : `${holes} huller/slidser`;
+  const daParts = parts === 1 ? '1 emne med en smal udskæring' : `${parts} emner med en smal udskæring`;
+  const daPron = one ? 'det' : 'dem';
   add(`too small ${holes} ${parts} ${routerOnly}`, (l) => cam.camTooSmallText(holes, parts, routerOnly, toolDiaDoc, units, l), (l) => pick(l,
     `${holes > 0 && parts > 0 ? `${holesText} and ${partsText}` : holes > 0 ? holesText : partsText} ${one ? 'is' : 'are'} narrower than ${routerOnly
       ? `the Ø${toolDiaDoc} ${units} router bit and ${one ? 'is' : 'are'} left out of the G-code (a laser / plasma file still includes ${pron})`
       : `the cutter and ${one ? 'is' : 'are'} NOT cut`} — use a smaller bit, or widen ${pron} in the drawing.`,
-    `${skip} omrids har en åbning eller udskæring, der er for smal til værktøjet. ${routerOnly
-      ? `${one ? 'Det' : 'De'} udelades fra G-koden og medtages i laser- eller plasmafilen.`
-      : `${one ? 'Det' : 'De'} udelades fra skærejobbet.`} Brug et mindre værktøj, eller gør ${one ? 'åbningen' : 'åbningerne'} bredere på tegningen.`));
+    `${holes > 0 && parts > 0 ? `${daHoles} og ${daParts}` : holes > 0 ? daHoles : daParts} er smallere end ${routerOnly
+      ? `fræseren Ø${toolDiaDoc} ${units} og udelades fra G-koden (en laser- eller plasmafil medtager ${daPron} stadig).`
+      : 'værktøjet og skæres IKKE.'} Brug et mindre værktøj, eller gør ${daPron} bredere på tegningen.`));
 }
 add('kerf layer hint', (l) => cam.camKerfLayerHintText('CAM_KERF', l), (l) => pick(l,
   'Toolpaths go on CAM_KERF. Reapplying replaces the toolpaths and keeps your outlines.',

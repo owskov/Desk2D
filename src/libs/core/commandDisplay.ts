@@ -491,6 +491,8 @@ const COMPILE_ENABLE_AI = typeof __FREE2DCAD_ENABLE_AI__ !== 'undefined' ? __FRE
 // user input, layer names and file names are copied unchanged into the {placeholders}.
 const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'COPYCLIP: No objects selected.',
+  'STRETCH: Crossing window — specify first corner.',
+  'STRETCH: Specify base point (click or type x,y · Esc to cancel).',
   'COPYCLIP: Block fields have unique names. Use Add Field to create another field.',
   'CUTCLIP: No unlocked objects selected.',
   'BOLTHOLES: Select at least one circle.',
@@ -544,6 +546,8 @@ const CATALOG_HISTORY_LINES: ReadonlySet<string> = new Set([
   'FILLET: The corner is already sharp — nothing changed.',
   'FILLET: The lines are parallel — there is no corner to make sharp.',
   'FILLET: The line and arc already meet — nothing changed.',
+  'FILLET: The arcs already meet — nothing changed.',
+  'FILLET: Radius 0 cannot make a sharp corner on a circle — set a radius greater than 0.',
   // Only AI builds show this welcome line. Browser builds must not ship its AI Chat text (verify-release-frontend).
   ...(COMPILE_ENABLE_AI
     ? ['Drop .DWG / .DXF / .PDF / .AI / .SVG / .F2D / .DWT / Images, type any CAD command or (LISP), open AI Chat (AICHAT), or press F1 for searchable Help.']
@@ -589,9 +593,21 @@ const CATALOG_HISTORY_TEMPLATES: ReadonlyArray<readonly [RegExp, string | ((m: R
   [/^JOIN: Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?\.$/,
     (m) => (m[2] === '1' ? 'JOIN: Merged {count} objects into 1 polyline.' : 'JOIN: Merged {count} objects into {polylines} polylines.'),
     ['count', 'polylines']],
+  [/^JOIN: Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)\.$/,
+    (m) => {
+      const kind = m[3].replace(/s$/, '');
+      return m[2] === '1' ? `JOIN: Merged {count} objects into 1 ${kind}.` : `JOIN: Merged {count} objects into {out} ${kind}s.`;
+    },
+    ['count', 'out']],
   [/^Merged (\d+) objects into (\d+) polyline(?:s|\(s\))?(?: \((\d+) had a gap\))?\.$/,
     (m) => `Merged {count} objects into ${m[2] === '1' ? '1 polyline' : '{polylines} polylines'}${m[3] ? ' ({gaps} had a gap)' : ''}.`,
     ['count', 'polylines', 'gaps']],
+  [/^Merged (\d+) objects into (\d+) (lines?|arcs?|objects?)(?: \((\d+) had a gap\))?\.$/,
+    (m) => {
+      const kind = m[3].replace(/s$/, '');
+      return `Merged {count} objects into ${m[2] === '1' ? `1 ${kind}` : `{out} ${kind}s`}${m[4] ? ' ({gaps} had a gap)' : ''}.`;
+    },
+    ['count', 'out', '', 'gaps']],
   [/^EXPLODE: Exploded (\d+) object\(s\) into (\d+) entities\.$/,
     (m) => (m[1] === '1' ? 'EXPLODE: Exploded 1 object into {entities} entities.' : 'EXPLODE: Exploded {count} objects into {entities} entities.'),
     ['count', 'entities']],

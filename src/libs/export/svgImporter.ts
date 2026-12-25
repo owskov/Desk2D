@@ -23,6 +23,7 @@ import {
   paramEllipse,
   pushBulgeVertex,
 } from './svgCurveFit';
+import { svgCapEm } from './svgExporter';
 
 /**
  * FR-031: Pure TypeScript SVG Importer (SVGIMPORT) — ZERO external dependencies!
@@ -749,8 +750,14 @@ function svgLengthEm(val: string | undefined, fontSize: number, dpi: number): nu
  * Split the content of an SVG `<text>` into its rendered lines. A `<tspan>` with its own `x` or `y` starts a new
  * line (the usual way exporters write multi-line labels such as a room name over its area); other tspans run on.
  */
-function svgTextLines(inner: string, x0: number, y0: number, fontSize: number, dpi: number): Array<{ x: number; y: number; text: string }> {
-  const lines: Array<{ x: number; y: number; text: string }> = [{ x: x0, y: y0, text: '' }];
+function svgTextLines(
+  inner: string,
+  x0: number,
+  y0: number,
+  fontSize: number,
+  dpi: number,
+): Array<{ x: number; y: number; text: string; fontSize?: number; fontFamily?: string }> {
+  const lines: Array<{ x: number; y: number; text: string; fontSize?: number; fontFamily?: string }> = [{ x: x0, y: y0, text: '' }];
   const re = /<tspan\b([^>]*?)(\/?)>|<\/tspan\s*>|<[^>]*>|([^<]+)/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(inner))) {
@@ -760,12 +767,18 @@ function svgTextLines(inner: string, x0: number, y0: number, fontSize: number, d
     } else if (m[1] !== undefined) {
       const a = parseAttrs(m[1]);
       if (a.x === undefined && a.y === undefined) continue;
+      const st = parseInlineStyle(a.style);
+      const rawLineFs = st['font-size'] ?? a['font-size'];
+      const lineFs = rawLineFs ? parseUserCoord(rawLineFs, dpi) || undefined : undefined;
+      const lineFf = st['font-family'] ?? a['font-family'];
       const x = a.x !== undefined ? firstCoord(a.x, dpi) : cur.x;
-      const y = (a.y !== undefined ? firstCoord(a.y, dpi) : cur.y) + svgLengthEm(a.dy, fontSize, dpi);
-      if (cur.text.trim()) lines.push({ x, y, text: '' });
+      const y = (a.y !== undefined ? firstCoord(a.y, dpi) : cur.y) + svgLengthEm(a.dy, lineFs ?? fontSize, dpi);
+      if (cur.text.trim()) lines.push({ x, y, text: '', fontSize: lineFs, fontFamily: lineFf });
       else {
         cur.x = x;
         cur.y = y;
+        if (lineFs !== undefined) cur.fontSize = lineFs;
+        if (lineFf !== undefined) cur.fontFamily = lineFf;
       }
     }
   }
@@ -833,6 +846,7 @@ interface WalkCtx {
   color: string;
   fill: string;
   fontSize?: string;
+  fontFamily?: string;
   textAnchor?: string;
   /** Inside an expanded <use>: no layers are created from ids there. */
   inUse: boolean;
@@ -1132,6 +1146,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       color: resolvedColor,
       fill,
       fontSize: style['font-size'] ?? attrs['font-size'] ?? parent.fontSize,
+      fontFamily: style['font-family'] ?? attrs['font-family'] ?? parent.fontFamily,
       textAnchor: style['text-anchor'] ?? attrs['text-anchor'] ?? parent.textAnchor,
     };
     const props: Props = {
@@ -1331,12 +1346,21 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
         const rawFs = parseUserCoord(ctx.fontSize, dpi) || 12;
         const anchor = ctx.textAnchor;
         const lines = svgTextLines(inner, firstCoord(attrs.x, dpi), firstCoord(attrs.y, dpi), rawFs, dpi);
+        const ma = mat.a * scaleX * k;
+        const mb = -mat.b * scaleY * k;
+        const mc = mat.c * scaleX * k;
+        const md = -mat.d * scaleY * k;
+        const xScale = Math.hypot(ma, mb);
+        const yScale = xScale > 1e-12 ? Math.abs(ma * md - mb * mc) / xScale : Math.hypot(mc, md);
+        const minHeight = 0.01 * mmToDoc;
         for (const line of lines) {
           if (!reserveBudget(1)) return;
           const pos = toCad(pt(line.x, line.y), mat);
           const pRight = toCad(pt(line.x + 10, line.y), mat);
           const rot = Math.atan2(pRight.y - pos.y, pRight.x - pos.x);
-          const fontSize = Math.max(0.5, rawFs * Math.abs(scaleY) * k);
+          const lineFs = line.fontSize ?? rawFs;
+          const capEm = svgCapEm(line.fontFamily ?? ctx.fontFamily);
+          const fontSize = Math.max(minHeight, lineFs * yScale * capEm);
           textCount++;
           bounds.add(pos.x, pos.y);
           push({
@@ -1375,6 +1399,7 @@ function importSvgCore(svgText: string, name: string, options: SvgImportOptions)
       color: sanitizeColor(rootStyle.stroke) ?? sanitizeColor(svgAttrs?.stroke) ?? 'BYLAYER',
       fill: rootStyle.fill ?? svgAttrs?.fill ?? 'black',
       fontSize: rootStyle['font-size'] ?? svgAttrs?.['font-size'],
+      fontFamily: rootStyle['font-family'] ?? svgAttrs?.['font-family'],
       textAnchor: rootStyle['text-anchor'] ?? svgAttrs?.['text-anchor'],
     });
   }

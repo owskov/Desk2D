@@ -24,8 +24,8 @@ import {
   Layer,
   LinetypeName,
 } from '@core/index';
-import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP } from './pdfUnicodeAndImages';
-import { joinPdfTextRuns, type PdfTextRun } from './pdfTextJoin';
+import { decomposeAccentedGreek, decomposeLatinDiacritic, helveticaAdvanceEm, PDF_SYMBOL_MAP, standardPdfFontMetrics } from './pdfUnicodeAndImages';
+import { joinPdfTextRuns, type PdfDividerSegment, type PdfTextRun } from './pdfTextJoin';
 
 /**
  * Pure TypeScript PDFIMPORT — ZERO external dependencies!
@@ -868,7 +868,11 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
       }
     }
   }
-  const family = /courier|mono/i.test(baseName) ? 'mono' : /times|(?<!sans-?)serif/i.test(baseName) ? 'serif' : 'sans';
+  const standard14Meta = !composite && file.nameOf(dict.get('Subtype')) !== 'Type3'
+    ? standardPdfFontMetrics(baseName)
+    : null;
+  const standard14 = dict.get('Widths') === undefined ? standard14Meta : null;
+  const family = standard14Meta?.family ?? (/courier|mono/i.test(baseName) ? 'mono' : /times|(?<!sans-?)serif/i.test(baseName) ? 'serif' : 'sans');
   // A composite font in a predefined Unicode CMap (UniGB-UTF16-H, UniJIS-UCS2-H …) carries UTF-16 code units.
   const encodingName = file.nameOf(dict.get('Encoding')) ?? '';
   const unicodeCodes = composite && /^Uni[A-Za-z]+-(?:UTF16|UCS2)-[HV]$/.test(encodingName);
@@ -954,16 +958,18 @@ async function loadFont(file: PdfFile, dict: PdfDict | undefined): Promise<PdfFo
       if (symbolFont) return symbolCodeToUnicode().get(code) ?? String.fromCharCode(code);
       return WIN_ANSI_HIGH[code] ?? String.fromCharCode(code);
     },
-    width: (code) => widths.get(code) ?? defaultWidth,
-    bold: /bold|black|heavy/i.test(baseName),
-    italic: /italic|oblique/i.test(baseName),
+    width: (code) => widths.get(code) ?? (standard14 ? standard14.width(code) : defaultWidth),
+    bold: standard14?.bold ?? /bold|black|heavy/i.test(baseName),
+    italic: standard14?.italic ?? /italic|oblique/i.test(baseName),
     family,
-    capEm: fontCapEm(file, dict, symbolFont, family),
+    capEm: standard14Meta && !file.numberOf(file.dictOf(dict.get('FontDescriptor'))?.get('CapHeight'))
+      ? standard14Meta.capEm
+      : fontCapEm(file, dict, symbolFont, family),
     standardHelvetica: !composite && !cmapObj && dict.get('Widths') === undefined && /^Helvetica(?:-Bold)?$/.test(baseName),
     name: baseName.replace(/^[A-Z]{6}\+/, ''),
     widthsKnown: composite
       ? !/-V$/.test(encodingName)
-      : file.nameOf(dict.get('Subtype')) !== 'Type3' && dict.get('Widths') !== undefined,
+      : file.nameOf(dict.get('Subtype')) !== 'Type3' && (dict.get('Widths') !== undefined || standard14 !== null),
   };
 }
 
@@ -2468,6 +2474,8 @@ function skipInlineImage(lexer: PdfLexer): void {
  */
 interface WriterTextTail {
   entity: { text: string; height: number; widthFactor?: number; bold?: boolean };
+  /** Recorded textRun for `entity`; marked blocker if Desk2D's accent joiner extends it. */
+  run: PdfTextRun;
   raw: string;
   /** Holds a letter Desk2D drew with strokes (an accent or a whole letter). */
   span: boolean;
@@ -2532,6 +2540,8 @@ class ContentInterpreter {
   readonly rawTexts: string[] = [];
   /** Plain text pieces whose glyph widths are known, to be joined into words and lines after the import. */
   readonly textRuns: PdfTextRun[] = [];
+  /** Straight geometry segments per page, used to keep table cells separated by a divider rule apart. */
+  readonly dividerSegments: PdfDividerSegment[] = [];
   /** Index of the page being read. */
   page = 0;
   readonly discoveredLayers = new Map<string, DiscoveredLayerInfo>();
@@ -2566,7 +2576,19 @@ class ContentInterpreter {
       throw new Error(`PDF geometry exceeds total entity budget (${MAX_TOTAL_IMPORT_ENTITIES}).`);
     }
     // Geometry between two text pieces ends the line they could have formed.
-    if (ent.type !== 'text') this.lineTail = null;
+    if (ent.type !== 'text') {
+      this.lineTail = null;
+      if (ent.type === 'line') {
+        this.dividerSegments.push({ page: this.page, p1: ent.p1, p2: ent.p2 });
+      } else if (ent.type === 'polyline' && ent.vertices.length >= 2) {
+        const vs = ent.vertices;
+        const count = ent.closed ? vs.length : vs.length - 1;
+        for (let i = 0; i < count; i++) {
+          if (vs[i].bulge) continue;
+          this.dividerSegments.push({ page: this.page, p1: vs[i], p2: vs[(i + 1) % vs.length] });
+        }
+      }
+    }
     this.entities.push(ent);
   }
 
@@ -2581,8 +2603,8 @@ class ContentInterpreter {
     size: number,
     rotation: number,
     widthFactor: number,
-  ): void {
-    this.textRuns.push({
+  ): PdfTextRun {
+    const run: PdfTextRun = {
       entity,
       page: this.page,
       ...(glyphEnd ? {} : { blocker: true }),
@@ -2592,7 +2614,9 @@ class ContentInterpreter {
       rotation,
       widthFactor,
       font: gs.font.name ?? '',
-    });
+    };
+    this.textRuns.push(run);
+    return run;
   }
 
   /** A piece of a TJ that a field gap cut off: a text of its own, in the current state. */
@@ -3156,8 +3180,8 @@ class ContentInterpreter {
       pendingOverlay = null;
       // Advance by the standard Helvetica widths (Desk2D's writer measures with them; the font has no /Widths).
       const helvetica = gs.font.standardHelvetica === true;
-      // Plain text in a font with known widths: where its last glyph ends is known, so it can be joined afterwards.
-      const plain = !span && !helvetica && gs.font.widthsKnown === true;
+      // Plain text in a font with known widths (including PDF Standard-14 fonts): where its last glyph ends is known.
+      const plain = !span && gs.font.widthsKnown === true;
       /** Text matrix at the end of the last visible glyph. */
       let glyphEnd: Matrix2D | null = null;
       /** Pieces of one TJ cut at a field gap, shown as texts of their own. */
@@ -3300,6 +3324,7 @@ class ContentInterpreter {
           joins = Math.abs(across) <= tol && along <= tol && along >= -(tail.slack + tol);
         }
         if (joins) {
+          tail.run.blocker = true;
           tail.raw += raw;
           tail.entity.text = tail.raw.replace(/[\x00-\x1f]/g, ' ').trimEnd();
           // A Chinese, Japanese or Korean piece makes it a CJK text, drawn at the height of its characters.
@@ -3341,10 +3366,10 @@ class ContentInterpreter {
         ...(Math.abs(widthFactor - 1) > 0.02 ? { widthFactor } : {}),
       };
       this.pushEntity(entity);
-      this.recordTextRun(entity, plain ? glyphEnd : null, gs, size, rotation, widthFactor);
+      const run = this.recordTextRun(entity, plain ? glyphEnd : null, gs, size, rotation, widthFactor);
       this.lineTail = writerPiece
         ? {
-            entity, raw, span: spanLetters, layer: textLayer, color: textColor, size, rotation, bold: gs.font.bold, font: gs.font,
+            entity, run, raw, span: spanLetters, layer: textLayer, color: textColor, size, rotation, bold: gs.font.bold, font: gs.font,
             widthKnown, widthFactor, origin, advance: writerAdvance, btSeq: bt.seq, btCursor: bt.cursor, rise: gs.rise, slack,
           }
         : null;
@@ -3745,7 +3770,7 @@ export async function importPdfToCadDocument(
   }
 
   // Letters and pieces that a writer placed one by one become words and lines again.
-  const joined = joinPdfTextRuns(interpreter.textRuns);
+  const joined = joinPdfTextRuns(interpreter.textRuns, interpreter.dividerSegments);
   const entities = joined.removed.size > 0 ? interpreter.entities.filter((e) => !joined.removed.has(e)) : interpreter.entities;
   const stripRe = options?.stripExtensionRe ?? /\.pdf$/i;
   const doc = createBlankDocument(fileName.replace(stripRe, '') || 'Imported', 'mm');

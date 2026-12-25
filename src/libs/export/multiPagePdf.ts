@@ -21,8 +21,8 @@ import {
 } from '@geom/index';
 import { evaluateFieldText } from '@scripting/index';
 import {
-  applyAutoDarkenDocForPlot,
   arctextGlyphs,
+  buildSheetPlotColorContext,
   CadDocument,
   CadEntity,
   computeDimensionGeometry,
@@ -40,15 +40,23 @@ import {
   createDefaultLayouts,
   constructionLinesOf,
   constructionLineStarts,
+  effectiveTextHeight,
   entityBBox,
   GdtSymbol,
+  gdtSymbolPrimitives,
   getPdfUnderlayFrameCorners,
   getPdfUnderlayPageSize,
+  isAdaptiveColor7,
+  resolvePlotEntityColorAndWeight,
+  resolvePlotGradientColor,
+  SheetPlotColorContext,
   getPdfUnderlayWorldEntities,
   getToleranceDisplayRows,
   hexToRgb,
   isEntityPlotted,
   isEntityVisible,
+  layoutToleranceCell,
+  parseToleranceCellTokens,
   plotPointMarkSizeMm,
   pointMarkerReach,
   pointMarkerShape,
@@ -77,12 +85,10 @@ import {
   resolveEntityLinetype,
   resolveEntityLineweight,
   sampleSplineEntity,
-  sheetDarkensLightColors,
   tableCellInset,
   transformEntityByMatrix,
   wrapDimLabel,
 } from '@core/index';
-import { resolvePlotColorSafe } from './v4Export';
 import { activeCjkPdfCollector, cjkPdfCid, cjkPdfFontObjects, loadCjkPdfFont, withCjkPdfCollector } from './cjkPdfFont';
 import {
   CJK_PDF_FACE_EM,
@@ -105,15 +111,19 @@ const SYMBOL_RUN_SCALE = HELVETICA_CAP_EM / SYMBOL_CAP_EM;
 /** Chinese, Japanese and Korean are drawn so their characters are as tall as the Latin capitals. */
 const CJK_RUN_SCALE = HELVETICA_CAP_EM / CJK_PDF_FACE_EM;
 import { autoLayoutNameForPaper, clearDemoTitleFields, fitPlotViewport, resolveSheetTitle, sheetHasOwnTitleArea, sheetScaleLabel, titleBlockLabels, titleBlockTexts } from '@core/paperSheet';
-import type { AppLanguage } from '@core/i18n';
+import { trUi, type AppLanguage } from '@core/i18n';
 import {
   classifyCjkPdfFont,
   classifyUax9CodePoint,
+  CONSOLAS_PER_CAP,
+  COURIER_PER_CAP,
   decodeImageDataUrlForPdf,
   decomposeAccentedGreek,
   decomposeLatinDiacritic,
   describeUnsupportedPdfScript,
   encodePdfUtf16BeHex,
+  GEORGIA_CAP_EM,
+  georgiaAdvanceEm,
   getArabicStrokeGlyph,
   getNonSpacingMarkStrokes,
   getRtlPunctStrokeGlyph,
@@ -127,7 +137,11 @@ import {
   isRtlChar,
   isZeroWidthFormatChar,
   PDF_SYMBOL_MAP,
+  pdfBaseFontName,
+  pdfFontAdvanceEm,
+  pdfFontCapEm,
   PdfDecodedImage,
+  timesAdvanceEm,
   Uax9BidiClass,
 } from './pdfUnicodeAndImages';
 
@@ -193,25 +207,15 @@ export function resolveCtbStyle(
   };
 }
 
-interface PlotContext {
+interface PlotContext extends SheetPlotColorContext {
   doc: CadDocument;
-  ctb?: PlotStyleEntry[];
-  stb?: NamedPlotStyleEntry[];
-  useStb: boolean;
-  monochrome: boolean;
-  grayscale: boolean;
   pdfA?: boolean;
 }
 
 function plotContext(doc: CadDocument, layout: LayoutConfig): PlotContext {
-  const styleName = (layout.plotStyleName ?? '').toLowerCase();
   return {
     doc,
-    ctb: styleName.startsWith('none') ? undefined : doc.ctbTable,
-    stb: styleName.startsWith('none') ? undefined : doc.stbTable,
-    useStb: doc.plotStyleMode === 'stb' && Boolean(doc.stbTable?.length),
-    monochrome: layout.monochrome || styleName.startsWith('monochrome'),
-    grayscale: styleName.startsWith('grayscale'),
+    ...buildSheetPlotColorContext(doc, layout),
     pdfA: Boolean(layout.pdfA),
   };
 }
@@ -250,15 +254,6 @@ export function resolveStbStyle(
     lineweight: entry && entry.lineweightMm >= 0 ? entry.lineweightMm : lineweight,
     matched: Boolean(entry),
   };
-}
-
-function plotStyle(ctx: PlotContext, color: string, lineweight: number): { color: string; lineweight: number } {
-  const style = resolveCtbStyle(color, lineweight, ctx.ctb, ctx.monochrome);
-  if (ctx.grayscale) {
-    const l = luma(style.color);
-    style.color = rgbToHex(l, l, l);
-  }
-  return style;
 }
 
 // ---------- PDF PRIMITIVES ----------
@@ -896,6 +891,9 @@ function textOp(
   widthFactor = 1,
   obliqueDeg = 0,
   frame?: { widthPt: number; align: 'left' | 'center' | 'right' },
+  fontFamily: 'sans' | 'serif' | 'mono' = 'sans',
+  italic = false,
+  fontResource?: string,
 ): string {
   if (!rawText) return '';
   const text = rawText.replace(/\t/g, '    ');
@@ -907,8 +905,8 @@ function textOp(
   // [a b c d e f] = [c, s, c*sh - s, s*sh + c, x, y]
   const mC = c * sh - s;
   const mD = s * sh + c;
-  const baseFont = bold ? 'F2' : 'F1';
-  const advFn = (ch: string) => helveticaAdvanceEm(ch, bold);
+  const baseFont = fontResource ?? (bold ? 'F2' : 'F1');
+  const advFn = (ch: string) => pdfFontAdvanceEm(ch, fontFamily, bold, italic);
   const fitToFrame = (advanceEm: number) => {
     if (!frame || frame.widthPt <= 0 || advanceEm <= 0) return;
     const advancePt = advanceEm * fontPt;
@@ -918,7 +916,7 @@ function textOp(
     y += offset * s;
   };
 
-  // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Helvetica BT..ET block
+  // Fast path: pure WinAnsi string (no combining marks, no non-WinAnsi chars) -> single clean Type1 BT..ET block
   let allWinAnsi = true;
   for (const ch of text) {
     if (winAnsiCodeOf(ch) === null) {
@@ -927,7 +925,7 @@ function textOp(
     }
   }
   if (allWinAnsi) {
-    if (frame) fitToFrame(winAnsiAdvanceEm(text, bold));
+    if (frame) fitToFrame(pdfFontAdvanceEm(text, fontFamily, bold, italic));
     const squeeze = Math.abs(wf - 1) > 1e-3;
     return (
       `BT /${baseFont} ${n(fontPt)} Tf ${squeeze ? `${n(wf * 100)} Tz ` : ''}` +
@@ -1751,6 +1749,8 @@ interface PdfImageRegistry {
   register: (dataUrl: string) => { name: string; decoded: PdfDecodedImage } | null;
   extGStates: Array<{ name: string; alpha: number }>;
   registerAlpha: (alpha: number) => string;
+  extraFonts: Array<{ name: string; baseFont: string }>;
+  registerFont: (baseFont: string) => string;
 }
 
 function createPdfImageRegistry(): PdfImageRegistry {
@@ -1759,10 +1759,16 @@ function createPdfImageRegistry(): PdfImageRegistry {
   const byName = new Map<string, PdfDecodedImage>();
   const extGStates: Array<{ name: string; alpha: number }> = [];
   const byAlpha = new Map<string, string>();
+  const extraFonts: Array<{ name: string; baseFont: string }> = [];
+  const byFont = new Map<string, string>([
+    ['Helvetica', 'F1'],
+    ['Helvetica-Bold', 'F2'],
+  ]);
   return {
     images,
     byDataUrl,
     extGStates,
+    extraFonts,
     register(dataUrl: string): { name: string; decoded: PdfDecodedImage } | null {
       if (!dataUrl) return null;
       const existing = byDataUrl.get(dataUrl);
@@ -1788,6 +1794,15 @@ function createPdfImageRegistry(): PdfImageRegistry {
       byAlpha.set(key, name);
       return name;
     },
+    registerFont(baseFont: string): string {
+      const existing = byFont.get(baseFont);
+      if (existing) return existing;
+      // F1..F7 are fixed/CJK font slots; extra Core-14 fonts start at F8 and are only added when used.
+      const name = `F${8 + extraFonts.length}`;
+      extraFonts.push({ name, baseFont });
+      byFont.set(baseFont, name);
+      return name;
+    },
   };
 }
 
@@ -1811,6 +1826,8 @@ interface RenderTarget {
   ocgByLayer?: Map<string, string>;
   /** Height of the printed window (model area, viewport, tile or sheet) in page points: relative point size. */
   windowHeightPt: number;
+  /** True only when rendering `layout.paperEntities` directly on a sheet (never scaled by model `annotativeScale`). */
+  inPaperSpace?: boolean;
 }
 
 const GDT_LABELS: Record<GdtSymbol, string> = {
@@ -1856,13 +1873,12 @@ function circlePoints(center: Point2D, radius: number, steps = 64): Point2D[] {
   return Array.from({ length: steps }, (_, i) => polarPoint(center, radius, (Math.PI * 2 * i) / steps));
 }
 
-function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0): void {
+function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, depth = 0, parentIsColor7?: boolean): void {
   const { ctx, ops, tx, ptPerUnit } = t;
   const doc = ctx.doc;
   // The same rule as plotExtents: what is skipped here never moves or shrinks the drawing on the sheet.
   if (depth > 8 || !isEntityPlotted(entity, doc, t.frozen)) return;
   const layerName = entity.layer.toLowerCase();
-  const layerObj = doc.layers.find((l) => l.name.toLowerCase() === layerName);
 
   const ocgKey = depth === 0 ? t.ocgByLayer?.get(layerName) : undefined;
   if (ocgKey) ops.push(`/OC /${ocgKey} BDC`);
@@ -1872,58 +1888,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     : undefined;
   const rawObjectColor = secStyle?.strokeColor ?? resolveEntityColor(entity, doc, 'dark', parentColor);
   const objectColor = rawObjectColor;
+  const objectIsColor7 = !secStyle?.strokeColor && isAdaptiveColor7(entity, doc, parentColor, parentIsColor7);
   const rawLineweight = secStyle?.lineweight ?? resolveEntityLineweight(entity, doc);
-  const isExplicitTrueColor = Boolean(entity.colorTrueColor);
-  const matchedCtb = ctx.ctb?.find((e) => normalizeHex(e.sourceColor) === normalizeHex(rawObjectColor));
-  let style: { color: string; lineweight: number };
-  const stbStyleName = entity.plotStyleName ?? layerObj?.plotStyleName;
-  if (ctx.useStb && stbStyleName) {
-    const stbRes = resolveStbStyle(rawObjectColor, rawLineweight, stbStyleName, ctx.stb, ctx.monochrome);
-    style = { color: stbRes.color, lineweight: stbRes.lineweight };
-    if (ctx.grayscale && !ctx.monochrome) {
-      const l = luma(style.color);
-      style.color = rgbToHex(l, l, l);
-    }
-  } else if (isExplicitTrueColor && !ctx.monochrome) {
-    // FR-034: Explicit TrueColor (including ACI 255 white -> #fefefe) bypasses CTB color override and luma inversion
-    const safeColor = resolvePlotColorSafe(rawObjectColor, {
-      monochrome: false,
-      explicitTrueColor: true,
-      colorAci: entity.colorAci,
-    });
-    style = {
-      color: ctx.grayscale ? (() => { const l = luma(safeColor); return rgbToHex(l, l, l); })() : safeColor,
-      lineweight: matchedCtb && matchedCtb.lineweightMm >= 0 ? matchedCtb.lineweightMm : rawLineweight,
-    };
-  } else {
-    // Look up CTB table against rawObjectColor FIRST so rules on #ffffff / #e6edf3 still match!
-    style = plotStyle(ctx, rawObjectColor, rawLineweight);
-    // If no CTB color override matched, enforce FR-034 safe paper contrast (e.g. pure #ffffff -> #000000)
-    // while preserving any CTB screening percentage!
-    if (!matchedCtb || matchedCtb.outputColor.toUpperCase() === 'OBJECT') {
-      const normRaw = normalizeHex(rawObjectColor);
-      const safe = resolvePlotColorSafe(normRaw, {
-        monochrome: ctx.monochrome,
-        explicitTrueColor: false,
-        colorAci: entity.colorAci,
-      });
-      if (!ctx.monochrome && normalizeHex(safe) !== normRaw) {
-        let finalColor = safe;
-        if (matchedCtb) {
-          const screen = Math.min(100, Math.max(0, matchedCtb.screening)) / 100;
-          if (screen < 1) {
-            const [r, g, b] = hexToRgb(finalColor);
-            finalColor = rgbToHex(255 - (255 - r) * screen, 255 - (255 - g) * screen, 255 - (255 - b) * screen);
-          }
-        }
-        if (ctx.grayscale) {
-          const l = luma(finalColor);
-          finalColor = rgbToHex(l, l, l);
-        }
-        style = { ...style, color: finalColor };
-      }
-    }
-  }
+  const style = resolvePlotEntityColorAndWeight(
+    entity,
+    doc,
+    ctx,
+    rawObjectColor,
+    rawLineweight,
+    parentColor,
+    parentIsColor7,
+  );
   const lwPt = Math.max(0.3, style.lineweight * MM_TO_PT);
   const ltKey = resolveEntityLinetype(entity, doc);
   // linjetype-skala-03: a DXF/DWG drawing's own pattern for the linetype (file name through ByLayer).
@@ -1990,11 +1965,31 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     widthFactor = 1,
     obliqueDeg = 0,
     frameWidth?: number,
+    fontFamily: 'sans' | 'serif' | 'mono' = 'sans',
+    italic = false,
   ) => {
-    // The text height is the height of the capitals (Helvetica: 0.718 em).
-    const fontPt = Math.max(0.25, (height * ptPerUnit) / HELVETICA_CAP_EM);
+    const capEm = pdfFontCapEm(fontFamily, bold, italic);
+    const fontPt = Math.max(0.25, (height * ptPerUnit) / capEm);
+    // Match Desk2D's drawn font width (Consolas for mono, Georgia for serif) to the PDF Core-14 face (Courier / Times).
+    let pdfWf = widthFactor;
+    if (fontFamily === 'mono') {
+      pdfWf = widthFactor * (CONSOLAS_PER_CAP / COURIER_PER_CAP);
+    } else if (fontFamily === 'serif' && value.length > 0) {
+      const timesW = timesAdvanceEm(value, bold, italic) / capEm;
+      const georgiaW = georgiaAdvanceEm(value, bold, italic) / GEORGIA_CAP_EM;
+      if (timesW > 0 && georgiaW > 0) pdfWf = widthFactor * (georgiaW / timesW);
+    }
+    const fontRes = fontFamily === 'sans' && !italic
+      ? (bold ? 'F2' : 'F1')
+      : (t.imageRegistry
+        ? t.imageRegistry.registerFont(pdfBaseFontName(fontFamily, bold, italic))
+        : (bold ? 'F2' : 'F1'));
     const frame = frameWidth === undefined ? undefined : { widthPt: frameWidth * ptPerUnit, align };
-    const estWidth = frame || align === 'left' ? 0 : measurePdfTextEm(value, bold) * fontPt * widthFactor;
+    const estWidth = frame || align === 'left'
+      ? 0
+      : (fontFamily === 'sans'
+        ? measurePdfTextEm(value, bold) * fontPt * pdfWf
+        : pdfFontAdvanceEm(value, fontFamily, bold, italic) * fontPt * pdfWf);
     const dx = align === 'center' ? -estWidth * 0.5 : align === 'right' ? -estWidth : 0;
     const p = tx(pos);
     ops.push(
@@ -2005,14 +2000,17 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         fontPt,
         bold,
         rotation,
-        widthFactor,
+        pdfWf,
         obliqueDeg,
         frame,
+        fontFamily,
+        italic,
+        fontRes,
       ),
     );
   };
 
-  const child = (e: CadEntity) => renderEntity(t, e, objectColor, depth + 1);
+  const child = (e: CadEntity) => renderEntity(t, e, objectColor, depth + 1, objectIsColor7);
 
   pen();
 
@@ -2079,13 +2077,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const tStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
       const textStr = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       if (tStyle?.strokeFont && tStyle.strokeFont !== 'none') {
         solid();
         const strokes = layoutStrokeTextSegments(
           textStr,
           entity.position,
-          entity.height,
+          effH,
           entity.rotation,
           tStyle.strokeFont,
           entity.widthFactor ?? tStyle.widthFactor ?? 1,
@@ -2094,15 +2093,20 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         for (const s of strokes) stroke(s);
         break;
       }
+      const effFam = entity.fontFamily ?? tStyle?.fontFamily ?? 'sans';
+      const effItalic = Boolean(entity.italic ?? tStyle?.italic);
       text(
         textStr,
         entity.position,
-        entity.height,
+        effH,
         entity.rotation,
         entity.align,
         entity.bold ?? tStyle?.bold,
         entity.widthFactor ?? tStyle?.widthFactor ?? 1,
         entity.obliqueDeg ?? tStyle?.obliqueDeg ?? 0,
+        undefined,
+        effFam,
+        effItalic,
       );
       break;
     }
@@ -2111,13 +2115,14 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const mStyle = entity.styleName
         ? doc.textStyles?.find((s) => s.name.toLowerCase() === entity.styleName!.toLowerCase())
         : undefined;
+      const effH = effectiveTextHeight(doc, entity, t.inPaperSpace);
       const resolvedRaw = evaluateFieldText(entity.fieldExpr || entity.text, doc, entity);
       const richLines = parseRichMText(resolvedRaw, {
         bold: Boolean(entity.bold ?? mStyle?.bold),
         italic: Boolean(entity.italic ?? mStyle?.italic),
         height: entity.height,
       });
-      const step = mtextLinePitch(entity.height, entity.lineSpacing);
+      const step = mtextLinePitch(effH, entity.lineSpacing);
       const upAngle = entity.rotation + Math.PI * 0.5;
       const wf = mStyle?.widthFactor ?? 1;
       const emOf = (h: number) => h / HELVETICA_CAP_EM;
@@ -2126,11 +2131,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
       for (let i = 0; i < richLines.length; i++) {
         const rLine = richLines[i];
-        const lineOrigin = polarPoint(entity.position, -(entity.height + i * step), upAngle);
-        let xOff = ((rLine.indentEm ?? 0) + (rLine.isBullet ? 0.25 : 0)) * emOf(entity.height);
+        const lineOrigin = polarPoint(entity.position, -(effH + i * step), upAngle);
+        let xOff = ((rLine.indentEm ?? 0) + (rLine.isBullet ? 0.25 : 0)) * emOf(effH);
 
         for (const sp of rLine.spans) {
-          const spH = Math.max(1e-3, entity.height * sp.heightScale);
+          const spH = Math.max(1e-3, effH * sp.heightScale);
           const spObl = sp.italic && Math.abs(baseObl) < 1e-3 ? 12 : baseObl;
           let spColor = !ctx.monochrome && sp.color ? sp.color : baseColor;
           if (!ctx.monochrome && sp.color) {
@@ -2221,11 +2226,11 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
     }
 
     case 'gradient': {
-      // Flat mid-tone approximation of the gradient fill
+      // Flat mid-tone approximation of the gradient fill (preserves lightness in color; grayscale in monochrome)
       const a = hexToRgb(entity.color1);
       const b = hexToRgb(entity.color2);
       const mid = rgbToHex((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      ops.push(colorOps(plotStyle(ctx, mid, 0).color));
+      ops.push(colorOps(resolvePlotGradientColor(entity, doc, ctx, mid)));
       if (loopsPath(entity.loops)) ops.push('f*');
       break;
     }
@@ -2310,7 +2315,8 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
 
     case 'tolerance': {
       solid();
-      const h = entity.height * 2;
+      const eh = entity.height;
+      const boxH = eh * 2;
       const rot = entity.rotation ?? 0;
       const cosR = Math.cos(rot);
       const sinR = Math.sin(rot);
@@ -2318,18 +2324,53 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
         x: entity.position.x + lx * cosR - ly * sinR,
         y: entity.position.y + lx * sinR + ly * cosR,
       });
+      const measureWorldText = (str: string) => (measurePdfTextEm(str, false) * eh) / HELVETICA_CAP_EM;
       const allRows = getToleranceDisplayRows(entity);
       allRows.forEach((rowCells, rIdx) => {
         if (rowCells.length === 0) return;
         let lx = 0;
-        const ly = -rIdx * h;
+        const ly = -rIdx * boxH;
+        const rowMidY = ly + eh;
         for (const cell of rowCells) {
-          const textWorldW = cell ? (measurePdfTextEm(cell, false) * entity.height) / HELVETICA_CAP_EM : 0;
-          const w = Math.max(h, textWorldW + entity.height * 0.9);
-          stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + h), toWorld(lx, ly + h)], true);
-          if (cell) {
-            // Capitals of the frame's height, centred in the row.
-            text(cell, toWorld(lx + w * 0.5, ly + entity.height * 0.5), entity.height, rot, 'center');
+          const tokens = parseToleranceCellTokens(cell);
+          const layout = layoutToleranceCell(tokens, eh, measureWorldText);
+          const w = layout.cellWidth;
+          stroke([toWorld(lx, ly), toWorld(lx + w, ly), toWorld(lx + w, ly + boxH), toWorld(lx, ly + boxH)], true);
+          for (const item of layout.items) {
+            const tok = item.token;
+            if (tok.kind === 'symbol') {
+              const scx = lx + item.x + item.width * 0.5;
+              const sr = layout.symbolRadius;
+              const prims = gdtSymbolPrimitives(tok.symbol);
+              for (const c of prims.circles) {
+                stroke(circlePoints(toWorld(scx + c.cx * sr, rowMidY + c.cy * sr), c.r * sr, 32), true);
+              }
+              for (const pl of prims.polylines) {
+                const worldPts = pl.pts.map(([px, py]) => toWorld(scx + px * sr, rowMidY + py * sr));
+                if (pl.fill) {
+                  ops.push(`${pathOps(worldPts.map(tx))} h f`);
+                } else {
+                  stroke(worldPts, Boolean(pl.closed));
+                }
+              }
+              if (prims.semicircle) {
+                const sc = prims.semicircle;
+                const arcPts: Point2D[] = [];
+                for (let k = 0; k <= 24; k++) {
+                  const a = (Math.PI * k) / 24;
+                  arcPts.push(toWorld(scx + (sc.cx + sc.r * Math.cos(a)) * sr, rowMidY + (sc.cy + sc.r * Math.sin(a)) * sr));
+                }
+                stroke(arcPts, sc.closed);
+              }
+            } else if (tok.kind === 'modifier') {
+              const mx = lx + item.x + layout.modRadius;
+              const letterH = eh * 0.82;
+              stroke(circlePoints(toWorld(mx, rowMidY), layout.modRadius, 32), true);
+              text(tok.letter, toWorld(mx, rowMidY - letterH * 0.5), letterH, rot, 'center');
+            } else if (tok.text) {
+              // Capitals of the frame's height, centred vertically in the row.
+              text(tok.text, toWorld(lx + item.x, ly + eh * 0.5), eh, rot, 'left');
+            }
           }
           lx += w;
         }
@@ -2384,7 +2425,7 @@ function renderEntity(t: RenderTarget, entity: CadEntity, parentColor?: string, 
       const xrefDoc = xrefChildDoc(doc, entity);
       const xrefTarget = xrefDoc === doc ? t : { ...t, ctx: { ...ctx, doc: xrefDoc } };
       if (clip && clip.length >= 3) ops.push('q', `${pathOps(clip.map(tx))} h W n`);
-      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1);
+      for (const e of entity.entities) renderEntity(xrefTarget, transformEntityByMatrix(e, m), objectColor, depth + 1, objectIsColor7);
       if (clip && clip.length >= 3) ops.push('Q');
       break;
     }
@@ -2767,6 +2808,46 @@ function viewportRect(vp: PaperViewport): Rect {
   return { x: vp.x * MM_TO_PT, y: vp.y * MM_TO_PT, width: vp.width * MM_TO_PT, height: vp.height * MM_TO_PT };
 }
 
+function renderNestSheetSummaryLine(
+  ops: string[],
+  doc: CadDocument,
+  pageW: number,
+  lang: AppLanguage = 'en',
+): void {
+  const perSheet = new Map<string, { sheetNum: number; places: Map<string, string> }>();
+  for (const e of doc.entities) {
+    const tag = e.nestCopy;
+    if (tag?.role !== 'part' || typeof tag.sheet !== 'number') continue;
+    const key = `${tag.run}:${tag.sheet}`;
+    let entry = perSheet.get(key);
+    if (!entry) {
+      entry = { sheetNum: perSheet.size + 1, places: new Map<string, string>() };
+      perSheet.set(key, entry);
+    }
+    const placeKey = `${tag.run}:${tag.place ?? e.id}`;
+    if (!entry.places.has(placeKey)) {
+      entry.places.set(placeKey, tag.partName?.trim() || `#${entry.places.size + 1}`);
+    }
+  }
+  if (perSheet.size === 0) return;
+
+  const sheetWord = trUi('Sheet', lang, 'nest');
+  const segments: string[] = [];
+  for (const entry of perSheet.values()) {
+    const counts = new Map<string, number>();
+    for (const name of entry.places.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
+    const items = [...counts.entries()].map(([name, cnt]) => `${name} ×${cnt}`).join(', ');
+    segments.push(`${sheetWord} ${entry.sheetNum}: ${items}`);
+  }
+  const fullLine = segments.join('  ·  ');
+  const maxWidthPt = Math.max(120, pageW - 2 * MARGIN_PT - 12);
+  const sizePt = 7.5;
+  const maxChars = Math.max(24, Math.floor(maxWidthPt / (sizePt * 0.52)));
+  const clipped = fullLine.length > maxChars ? `${fullLine.slice(0, maxChars - 1)}…` : fullLine;
+  // Pure PDF text (no vector path operators) right above the title block
+  ops.push('0.12 0.14 0.18 rg', textOp(clipped, MARGIN_PT + 4, MARGIN_PT + TITLE_BLOCK_PT + 4, sizePt, false));
+}
+
 function renderTitleBlock(
   ops: string[],
   doc: CadDocument,
@@ -2845,7 +2926,10 @@ function renderLayoutPage(
     ops.push(`${colorOps('#1f242e')} [] 0 d 1 w`);
     ops.push(`${n(MARGIN_PT)} ${n(MARGIN_PT)} ${n(pageW - 2 * MARGIN_PT)} ${n(pageH - 2 * MARGIN_PT)} re S`);
   }
-  if (layout.showTitleBlock) renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+  if (layout.showTitleBlock) {
+    renderTitleBlock(ops, doc, layout, pageW, sheet, sheetCount, lang);
+    renderNestSheetSummaryLine(ops, doc, pageW, lang);
+  }
 
   // Paper space entities are drawn in sheet millimetres, on top of everything
   if (layout.paperEntities?.length) {
@@ -2860,6 +2944,7 @@ function renderLayoutPage(
       imageRegistry,
       ocgByLayer,
       windowHeightPt: pageH,
+      inPaperSpace: true,
     };
     ops.push('q');
     for (const e of layout.paperEntities) renderEntity(target, e);
@@ -3229,10 +3314,17 @@ function assemblePdfBinary(
     for (const o of cjkObjects) pdfObjects.push(o.stream ? makeStreamObj(o.dict, o.stream) : asciiBytes(o.dict));
   }
 
+  let extraFontRes = '';
+  for (const ef of imageRegistry.extraFonts) {
+    const fObjNum = pdfObjects.length + 1;
+    pdfObjects.push(asciiBytes(`<< /Type /Font /Subtype /Type1 /BaseFont /${ef.baseFont} /Encoding /WinAnsiEncoding >>`));
+    extraFontRes += ` /${ef.name} ${fObjNum} 0 R`;
+  }
+
   const xObjRes = xObjectEntries.length > 0 ? ` /XObject << ${xObjectEntries.join(' ')} >>` : '';
   const extGsRes = extGsEntries.length > 0 ? ` /ExtGState << ${extGsEntries.join(' ')} >>` : '';
   const propRes = ocgPropEntries.length > 0 ? ` /Properties << ${ocgPropEntries.join(' ')} >>` : '';
-  const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes} >>`;
+  const fontRes = `/Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R /F5 9 0 R /F6 12 0 R${cjkFontRes}${extraFontRes} >>`;
   const pageObjNums: number[] = [];
 
   for (const page of renderedPages) {
@@ -3310,20 +3402,6 @@ function assemblePdfBinary(
  * published in document order; otherwise pages follow the order of `layoutIds`.
  * Supports toggleable PDF OCG CAD layers (`includeLayers`) and PDF/A archival profile (`pdfA`).
  */
-/**
- * The drawing each page prints: light colours darkened when its sheet asks for it (`sheetDarkensLightColors`), worked
- * out once per drawing however many of its sheets are in the file.
- */
-function pageDocs(): (doc: CadDocument, layout: LayoutConfig) => CadDocument {
-  const darkened = new Map<CadDocument, CadDocument>();
-  return (doc, layout) => {
-    if (!sheetDarkensLightColors(layout)) return doc;
-    let d = darkened.get(doc);
-    if (!d) darkened.set(doc, (d = applyAutoDarkenDocForPlot(doc)));
-    return d;
-  };
-}
-
 export function exportMultiLayoutPdf(
   doc: CadDocument,
   layoutIds?: string[],
@@ -3354,9 +3432,8 @@ function exportMultiLayoutPdfPages(
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
 
   const imageRegistry = createPdfImageRegistry();
-  const pageDoc = pageDocs();
   const renderedPages = layouts.map((layout, i) =>
-    renderLayoutPage(pageDoc(doc, layout), layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(doc, layout, i + 1, layouts.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3386,9 +3463,8 @@ function exportMultiDocumentPdfPages(
     ? buildOcgRegistry(sheets.map((s) => s.doc))
     : { entries: [] as OcgLayerEntry[], ocgByLayer: undefined };
   const imageRegistry = createPdfImageRegistry();
-  const pageDoc = pageDocs();
   const renderedPages = sheets.map((s, i) =>
-    renderLayoutPage(pageDoc(s.doc, s.layout), s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
+    renderLayoutPage(s.doc, s.layout, i + 1, sheets.length, imageRegistry, ocgByLayer, options?.lang),
   );
   return assemblePdfBinary(renderedPages, imageRegistry, ocgEntries, {
     includeLayers,
@@ -3414,6 +3490,8 @@ export interface TiledPdfOptions extends PdfExportOptions {
   cropMarks?: boolean;
   /** Monochrome output */
   monochrome?: boolean;
+  /** Darken pale strokes/text on white paper (default true when not monochrome) */
+  autoDarkenLightColors?: boolean;
   /** Optional CTB/STB plot style name */
   plotStyleName?: string;
 }
@@ -3535,6 +3613,7 @@ function exportTiledPdfPages(doc: CadDocument, options: TiledPdfOptions): Uint8A
     orientation,
     scale: grid.scale,
     monochrome: Boolean(options.monochrome),
+    autoDarkenLightColors: options.autoDarkenLightColors,
     showTitleBlock: false,
     title: doc.name,
     author: '',
@@ -3656,7 +3735,13 @@ export function summarizePdfExportSimplifications(doc: CadDocument): string[] {
         if (e.title) texts.push(e.title);
         for (const row of e.cells) for (const cell of row) texts.push(cell);
       } else if (e.type === 'tolerance') {
-        for (const row of getToleranceDisplayRows(e)) for (const cell of row) texts.push(cell);
+        for (const row of getToleranceDisplayRows(e)) {
+          for (const cell of row) {
+            for (const tok of parseToleranceCellTokens(cell)) {
+              if (tok.kind === 'text') texts.push(tok.text);
+            }
+          }
+        }
       } else if (e.type === 'insert') {
         if (e.attributes) {
           for (const val of Object.values(e.attributes)) texts.push(val);

@@ -64,6 +64,9 @@ import {
   documentBBox,
   effectiveLinearRotation,
   effectiveDimLineIncrement,
+  effectiveMTextWidth,
+  effectiveTextHeight,
+  getAnnotativeScaleFactor,
   getToleranceDisplayRows,
   hexToClosestAci,
   layerColorAci,
@@ -83,6 +86,7 @@ import {
   resolveDynamicInsertEntities,
   sampleSplineEntity,
   sanitizeCustomProperties,
+  scaleRichMTextAbsHeights,
   tableCellInset,
   testWidePolylineInsidePolygons,
   TextStyle,
@@ -96,12 +100,20 @@ import { groupsToWrite, orderGroupHandles, type GroupToWrite } from '@core/drawi
 import { DIM_LAYER_VARIABLE, dimLayerToWrite, VARIABLE_DICTIONARY } from '@core/dimLayerFile';
 import { layerStateToRecord, layerStateXrecordPairs } from '@core/layerStateRecords';
 
+const MAX_SAFE_HANDLE = Number.MAX_SAFE_INTEGER;
+const MAX_SAFE_HANDLE_BIG = BigInt(MAX_SAFE_HANDLE);
+
 /** Per-file writer state shared by every builder of one DXF. */
 interface HandleSeq {
   /** Native gradient HATCH records require R2004+. Keep this local to each concurrent export. */
   version: DxfExportVersion;
-  next: bigint;
-  maxIssued: bigint;
+  /** First sequential handle number; any non-reserved handle in `[seqStart, nextNum)` was issued by `nextHandle`. */
+  seqStart: number;
+  nextNum: number;
+  nextBig: bigint;
+  maxCollisionNum: number;
+  maxIssuedNum: number;
+  maxIssuedBig: bigint;
   reserved: Set<string>;
   used: Set<string>;
   /** Set by `writeDxfBlob`: finished chunks move into Blobs right away instead of staying JS strings. */
@@ -144,6 +156,8 @@ interface GroupWriteState {
   written: Map<string, Array<{ id: string; handle: string }>>;
   /** BLOCK_RECORD handles of model space and the sheets: only their objects can be in a group. */
   spaces: Set<string>;
+  /** Active top-level object being written in one of `spaces`: every DXF record it expands into joins its group. */
+  active?: { groupId?: string; memberId: string };
 }
 
 
@@ -216,25 +230,55 @@ class DxfBuilder {
   }
 
   nextHandle(): string {
-    while (true) {
-      const num = this.handleSeq.next++;
+    const seq = this.handleSeq;
+    while (seq.nextNum <= MAX_SAFE_HANDLE) {
+      const num = seq.nextNum++;
+      if (num > seq.maxCollisionNum) {
+        if (num > seq.maxIssuedNum) seq.maxIssuedNum = num;
+        return num.toString(16).toUpperCase();
+      }
       const h = num.toString(16).toUpperCase();
-      if (!this.handleSeq.reserved.has(h) && !this.handleSeq.used.has(h)) {
-        this.handleSeq.used.add(h);
-        if (num > this.handleSeq.maxIssued) this.handleSeq.maxIssued = num;
+      if (!seq.reserved.has(h) && !seq.used.has(h)) {
+        seq.used.add(h);
+        if (num > seq.maxIssuedNum) seq.maxIssuedNum = num;
+        return h;
+      }
+    }
+    const minBig = BigInt(seq.nextNum);
+    if (seq.nextBig < minBig) seq.nextBig = minBig;
+    while (true) {
+      const num = seq.nextBig++;
+      const h = num.toString(16).toUpperCase();
+      if (!seq.reserved.has(h) && !seq.used.has(h)) {
+        seq.used.add(h);
+        if (num > seq.maxIssuedBig) seq.maxIssuedBig = num;
         return h;
       }
     }
   }
 
+  /** Scope the active top-level entity's group so every DXF record it expands into joins that group. */
+  beginEntityGroup(e: CadEntity, owner: string): boolean {
+    const groups = this.handleSeq.groups;
+    if (!groups?.spaces.has(owner)) return false;
+    groups.active = { groupId: e.groupId, memberId: e.id };
+    return true;
+  }
+
+  endEntityGroup(): void {
+    if (this.handleSeq.groups) this.handleSeq.groups.active = undefined;
+  }
+
   /** The GROUP handle of a top-level object of model space or a sheet, which then counts as written to it. */
   groupReactor(e: CadEntity, owner: string, handle: string): string | undefined {
     const groups = this.handleSeq.groups;
-    const gh = e.groupId && groups?.spaces.has(owner) ? groups.handle.get(e.groupId) : undefined;
+    if (!groups?.spaces.has(owner)) return;
+    const groupId = groups.active ? groups.active.groupId : e.groupId;
+    const gh = groupId ? groups.handle.get(groupId) : undefined;
     if (!gh) return;
-    const list = groups!.written.get(e.groupId!) ?? [];
-    list.push({ id: e.id, handle });
-    groups!.written.set(e.groupId!, list);
+    const list = groups.written.get(groupId!) ?? [];
+    list.push({ id: groups.active ? groups.active.memberId : e.id, handle });
+    groups.written.set(groupId!, list);
     return gh;
   }
 
@@ -279,13 +323,34 @@ class DxfBuilder {
 
   claimHandle(preferred?: string): string {
     const norm = normalizeValidDxfHandle(preferred);
-    if (norm && !this.handleSeq.used.has(norm)) {
-      this.handleSeq.used.add(norm);
-      const val = BigInt(`0x${norm}`);
-      if (val > this.handleSeq.maxIssued) {
-        this.handleSeq.maxIssued = val;
+    if (norm) {
+      const seq = this.handleSeq;
+      if (norm.length <= 13) {
+        const val = parseInt(norm, 16);
+        const alreadyUsed =
+          seq.used.has(norm) || (val >= seq.seqStart && val < seq.nextNum && !seq.reserved.has(norm));
+        if (!alreadyUsed) {
+          seq.used.add(norm);
+          if (val > seq.maxCollisionNum) seq.maxCollisionNum = val;
+          if (val > seq.maxIssuedNum) seq.maxIssuedNum = val;
+          return norm;
+        }
+      } else {
+        const val = BigInt(`0x${norm}`);
+        const inFastRange = val <= MAX_SAFE_HANDLE_BIG && Number(val) >= seq.seqStart && Number(val) < seq.nextNum;
+        const alreadyUsed = seq.used.has(norm) || (inFastRange && !seq.reserved.has(norm));
+        if (!alreadyUsed) {
+          seq.used.add(norm);
+          if (val <= MAX_SAFE_HANDLE_BIG) {
+            const num = Number(val);
+            if (num > seq.maxCollisionNum) seq.maxCollisionNum = num;
+            if (num > seq.maxIssuedNum) seq.maxIssuedNum = num;
+          } else if (val > seq.maxIssuedBig) {
+            seq.maxIssuedBig = val;
+          }
+          return norm;
+        }
       }
-      return norm;
     }
     return this.nextHandle();
   }
@@ -301,8 +366,18 @@ class DxfBuilder {
   private finish(): Array<string | Blob> {
     this.flush();
     if (this.hasHandseed) {
-      const maxVal = this.handleSeq.next > this.handleSeq.maxIssued ? this.handleSeq.next : this.handleSeq.maxIssued;
-      const seed = (maxVal + 1n).toString(16).toUpperCase();
+      const seq = this.handleSeq;
+      let seed: string;
+      if (seq.maxIssuedBig > 0n || seq.nextBig > 0n) {
+        const nextBig = seq.nextBig > BigInt(seq.nextNum) ? seq.nextBig : BigInt(seq.nextNum);
+        const maxNumBig = BigInt(seq.maxIssuedNum);
+        const maxIssued = seq.maxIssuedBig > maxNumBig ? seq.maxIssuedBig : maxNumBig;
+        const maxVal = nextBig > maxIssued ? nextBig : maxIssued;
+        seed = (maxVal + 1n).toString(16).toUpperCase();
+      } else {
+        const maxVal = seq.nextNum > seq.maxIssuedNum ? seq.nextNum : seq.maxIssuedNum;
+        seed = (maxVal + 1).toString(16).toUpperCase();
+      }
       // The HEADER comes first, so the first chunk holding the placeholder holds the real one.
       const k = this.chunks.findIndex((c) => typeof c === 'string' && c.includes(HANDSEED_PLACEHOLDER));
       if (k >= 0) this.chunks[k] = (this.chunks[k] as string).replace(HANDSEED_PLACEHOLDER, seed);
@@ -336,7 +411,16 @@ class DxfBuilder {
 
 function formatNum(n: number): string {
   if (!Number.isFinite(n)) return '0';
+  if ((n | 0) === n) return String(n);
   if (Number.isInteger(n)) return String(n);
+  if (n > -4e6 && n < 4e6) {
+    const scaled = n * 1e9;
+    const rounded = Math.round(scaled);
+    const diff = scaled - rounded;
+    if (diff > -0.4999 && diff < 0.4999) {
+      return String(rounded / 1e9);
+    }
+  }
   return Number(n.toFixed(9)).toString();
 }
 
@@ -510,6 +594,8 @@ interface DxfStyleExportTable {
   customEntries: StyleExportEntry[];
   /** Lookup by lowercased original style name -> exported unique sanitized DXF table key + TextStyle */
   byLowerName: Map<string, StyleExportEntry>;
+  /** Synthesized STYLE entries for TEXT/MTEXT entities whose inline fontFamily/bold/italic overrides their style. */
+  byInlineFont: Map<string, StyleExportEntry>;
 }
 
 /** Build a collision-free STYLE table mapping so sanitized names like `A/B` and `A_B` never silently merge! */
@@ -536,7 +622,49 @@ function buildDxfStyleExportTable(doc: CadDocument): DxfStyleExportTable {
     customEntries.push(entry);
     byLowerName.set(rawKey, entry);
   }
-  return { standard, customEntries, byLowerName };
+  const byInlineFont = new Map<string, StyleExportEntry>();
+  const scanInline = (list: readonly CadEntity[]) => {
+    for (const ent of list) {
+      if (ent.type !== 'text' && ent.type !== 'mtext') continue;
+      if (ent.fontFamily === undefined && ent.bold === undefined && ent.italic === undefined) continue;
+      const baseEntry = ent.styleName?.trim()
+        ? byLowerName.get(ent.styleName.trim().toLowerCase()) ?? { exportedName: 'Standard', style: standard }
+        : { exportedName: 'Standard', style: standard };
+      const base = baseEntry.style;
+      const effFam = ent.fontFamily ?? base.fontFamily ?? 'sans';
+      const effBold = Boolean(ent.bold ?? base.bold);
+      const effItalic = Boolean(ent.italic ?? base.italic);
+      if (effFam === (base.fontFamily ?? 'sans') && effBold === Boolean(base.bold) && effItalic === Boolean(base.italic)) continue;
+      const inlineKey = `${baseEntry.exportedName}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`;
+      if (byInlineFont.has(inlineKey)) continue;
+      const famTag = effFam === 'mono' ? 'Mono' : effFam === 'serif' ? 'Serif' : 'Sans';
+      const weightTag = effBold && effItalic ? '_BI' : effBold ? '_B' : effItalic ? '_I' : '';
+      const baseSafe = sanitizeDxfTableName(
+        baseEntry.exportedName === 'Standard' ? `Desk2D_${famTag}${weightTag}` : `${baseEntry.exportedName}_${famTag}${weightTag}`,
+      ) || `Desk2D_${famTag}${weightTag}`;
+      let candidate = baseSafe;
+      let suffix = 2;
+      while (usedKeys.has(candidate.toUpperCase())) {
+        candidate = `${baseSafe}_${suffix++}`;
+      }
+      usedKeys.add(candidate.toUpperCase());
+      const synth: TextStyle = {
+        ...base,
+        name: candidate,
+        fontFamily: effFam,
+        bold: effBold,
+        italic: effItalic,
+        sourceFont: undefined,
+      };
+      const entry: StyleExportEntry = { exportedName: candidate, style: synth };
+      customEntries.push(entry);
+      byInlineFont.set(inlineKey, entry);
+    }
+  };
+  scanInline(doc.entities);
+  for (const lay of doc.layouts ?? []) if (lay.paperEntities?.length) scanInline(lay.paperEntities);
+  for (const blk of Object.values(doc.blocks ?? {})) if (blk.entities?.length) scanInline(blk.entities);
+  return { standard, customEntries, byLowerName, byInlineFont };
 }
 
 /** Single-line stroke font → standard SHX file so CAD/CAM software engraves centre-line text (FR-023). */
@@ -568,8 +696,8 @@ function textStyleToDxfFont(ts: TextStyle): { file: string; family: string; ttFl
   }
   if (ts.fontFamily === 'serif') {
     return {
-      file: b && it ? 'timesbi.ttf' : b ? 'timesbd.ttf' : it ? 'timesi.ttf' : 'times.ttf',
-      family: 'Times New Roman',
+      file: b && it ? 'georgiaz.ttf' : b ? 'georgiab.ttf' : it ? 'georgiai.ttf' : 'georgia.ttf',
+      family: 'Georgia',
       ttFlags,
     };
   }
@@ -599,6 +727,24 @@ function resolveExportedDxfStyle(
   if (!matched) return null;
   const safe = sanitizeDxfTableName(matched.name);
   return safe ? { exportedName: safe, style: matched } : null;
+}
+
+function resolveEntityDxfStyle(
+  styleTable: DxfStyleExportTable | undefined,
+  doc: CadDocument,
+  e: { styleName?: string; fontFamily?: TextStyle['fontFamily']; bold?: boolean; italic?: boolean },
+): StyleExportEntry | null {
+  const baseEntry = resolveExportedDxfStyle(styleTable, doc, e.styleName);
+  if (styleTable && (e.fontFamily !== undefined || e.bold !== undefined || e.italic !== undefined)) {
+    const base = baseEntry?.style ?? styleTable.standard;
+    const baseName = baseEntry?.exportedName ?? 'Standard';
+    const effFam = e.fontFamily ?? base.fontFamily ?? 'sans';
+    const effBold = Boolean(e.bold ?? base.bold);
+    const effItalic = Boolean(e.italic ?? base.italic);
+    const synth = styleTable.byInlineFont.get(`${baseName}|${effFam}|${effBold ? 1 : 0}|${effItalic ? 1 : 0}`);
+    if (synth) return synth;
+  }
+  return baseEntry;
 }
 
 /** Encode TEXT strings as pure 7-bit ASCII (`\U+XXXX`) while preserving literal `%%`, `%%%`, `\U+XXXX`, `\M+nXXXX`, `^I`/`^J`/`^M`, and `%`-adjacent symbols. */
@@ -1133,6 +1279,8 @@ function* writeEntity(
   depth = 0,
 ): Generator<void> {
   if (depth > 8) return;
+  const scopedGroup = depth === 0 && b.beginEntityGroup(e, ownerHandle);
+  try {
   const isClipped = activeClips.length > 0;
   switch (e.type) {
     case 'line':
@@ -1442,7 +1590,8 @@ function* writeEntity(
 
     case 'text': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-      const styleEntry = resolveExportedDxfStyle(styleTable, doc, e.styleName);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       const tStyle = styleEntry?.style;
       const effStyle = tStyle ?? styleTable?.standard;
       const forceWf = Boolean(effStyle && Math.abs(effStyle.widthFactor - 1) > 1e-9);
@@ -1451,7 +1600,7 @@ function* writeEntity(
         b,
         e,
         e.position,
-        e.height,
+        effH,
         resolved,
         e.rotation,
         activeClips,
@@ -1472,14 +1621,17 @@ function* writeEntity(
 
     case 'mtext': {
       const resolved = evaluateFieldText(e.fieldExpr || e.text, doc, e);
-      const styleEntry = resolveExportedDxfStyle(styleTable, doc, e.styleName);
+      const effH = effectiveTextHeight(doc, e, inPaperSpace);
+      const effW = effectiveMTextWidth(doc, e, inPaperSpace);
+      const annoScale = inPaperSpace ? 1 : getAnnotativeScaleFactor(doc, e);
+      const styleEntry = resolveEntityDxfStyle(styleTable, doc, e);
       if (isClipped) {
-        for (const line of mtextLineBaselines(e, resolved)) {
+        for (const line of mtextLineBaselines(e, resolved, effH)) {
           emitDxfText(
             b,
             e,
             line.pos,
-            e.height,
+            effH,
             line.text,
             e.rotation,
             activeClips,
@@ -1500,15 +1652,15 @@ function* writeEntity(
       b.pair(10, e.position.x);
       b.pair(20, e.position.y);
       b.pair(30, 0);
-      b.pair(40, e.height);
-      b.pair(41, e.width);
+      b.pair(40, effH);
+      b.pair(41, effW);
       b.pair(71, 1);
       if (safeStyle) b.pair(7, safeStyle);
       b.pair(50, e.rotation * RAD2DEG);
       b.pair(73, 1);
       // Group 44 is the AutoCAD line spacing factor: 1.0 = single spacing (Desk2D 1.35, 5/3 × height between baselines).
       b.pair(44, Math.max(0.25, Math.min(4.0, lineSpacingToDxfFactor(e.lineSpacing))));
-      const mtextChunks = splitMTextChunks(encodeDxfMText(resolved), 250);
+      const mtextChunks = splitMTextChunks(encodeDxfMText(scaleRichMTextAbsHeights(resolved, annoScale)), 250);
       for (let ci = 0; ci < mtextChunks.length - 1; ci++) {
         b.pair(3, mtextChunks[ci]);
       }
@@ -2187,6 +2339,9 @@ function* writeEntity(
       // file to point a PDFUNDERLAY at, so the DXF leaves it out; inspectDxfExport names it before the save.
       break;
   }
+  } finally {
+    if (scopedGroup) b.endEntityGroup();
+  }
 }
 
 export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
@@ -2195,7 +2350,17 @@ export type DxfExportVersion = 'AC1015' | 'AC1024' | 'AC1032';
 /** Objects marked Annotative: DWG and DXF from Desk2D do not carry the setting (User Test, ledning-dwg-forbindelse-01). */
 /** True when a model-space object is written as exactly one DXF record without other Desk2D XDATA. */
 function writtenAsOneRecord(doc: CadDocument, e: CadEntity): boolean {
-  const b = new DxfBuilder({ version: 'AC1015', next: 0x10n, maxIssued: 0x10n, reserved: new Set(), used: new Set() });
+  const b = new DxfBuilder({
+    version: 'AC1015',
+    seqStart: 0x10,
+    nextNum: 0x10,
+    nextBig: 0n,
+    maxCollisionNum: 0,
+    maxIssuedNum: 0x10,
+    maxIssuedBig: 0n,
+    reserved: new Set(),
+    used: new Set(),
+  });
   for (const _ of writeEntity(b, e, doc, '1F', [], [], false)) { /* one object */ }
   return b.records === 1 && b.desk2dRecord < 0;
 }
@@ -2241,7 +2406,17 @@ export function writeSimpleDxfRecord(doc: CadDocument, entity: CadEntity, versio
       // A wire carries DESK2D XDATA, which the source file may not have registered.
       (entity.type === 'polyline' && wireNetRoles(doc).wires.has(entity.id)) ||
       (entity.type === 'line' && entity.wallJamb) || (entity.type === 'arc' && entity.clockwise)) return;
-  const b = new DxfBuilder({version, next: 1n, maxIssued: 0n, reserved: new Set(), used: new Set()});
+  const b = new DxfBuilder({
+    version,
+    seqStart: 1,
+    nextNum: 1,
+    nextBig: 0n,
+    maxCollisionNum: 0,
+    maxIssuedNum: 0,
+    maxIssuedBig: 0n,
+    reserved: new Set(),
+    used: new Set(),
+  });
   for (const _ of writeEntity(b, {...entity, dxfHandle: handle}, doc, owner)) { /* one record */ }
   return b.toString();
 }
@@ -2334,11 +2509,24 @@ function* buildDxfSteps(
   const needsModelLtScale = modelLtScale !== undefined && Number.isFinite(modelLtScale) && modelLtScale > 0 && Math.abs(modelLtScale - 1) > 1e-9;
   const acadVer: DxfExportVersion = options?.version ?? (customPropEntries.length > 0 || needsModelLtScale ? 'AC1024' : 'AC1015');
   const reservedHandles = new Set<string>();
+  let maxCollisionNum = 0;
   function* reserveList(list?: readonly CadEntity[]) {
     if (!list) return;
     for (const ent of list) {
       const h = normalizeValidDxfHandle(ent.dxfHandle);
-      if (h) reservedHandles.add(h);
+      if (h) {
+        reservedHandles.add(h);
+        if (h.length <= 13) {
+          const val = parseInt(h, 16);
+          if (val > maxCollisionNum) maxCollisionNum = val;
+        } else {
+          const big = BigInt(`0x${h}`);
+          if (big <= MAX_SAFE_HANDLE_BIG) {
+            const val = Number(big);
+            if (val > maxCollisionNum) maxCollisionNum = val;
+          }
+        }
+      }
       if (++processed % 256 === 0) yield;
     }
   }
@@ -2348,8 +2536,12 @@ function* buildDxfSteps(
 
   const handleSeq: HandleSeq = {
     version: acadVer,
-    next: 0x10n,
-    maxIssued: 0x10n,
+    seqStart: 0x10,
+    nextNum: 0x10,
+    nextBig: 0n,
+    maxCollisionNum,
+    maxIssuedNum: 0x10,
+    maxIssuedBig: 0n,
     reserved: reservedHandles,
     used: new Set<string>(),
     ...(spill ? { spill } : {}),
@@ -2423,7 +2615,7 @@ function* buildDxfSteps(
     userBlocksBuilder.pair(20, blk.basePoint.y);
     userBlocksBuilder.pair(30, 0);
     userBlocksBuilder.pair(3, encBlkName);
-    if (xref) userBlocksBuilder.pair(1, xref.path);
+    if (xref) userBlocksBuilder.pair(1, encodeDxfSymbolName(xref.path));
     // Mirrored on the BLOCK as AutoCAD writes it, so a DWG saved from this DXF in another program keeps the pins too.
     emitDesk2dBlockData(userBlocksBuilder, blk);
     // A clipped XREF copy's picture is written clipped, as it was when the XREF was bound (dxf-xref-tab-01).
@@ -2946,12 +3138,12 @@ function* buildDxfSteps(
     b.pair(50, ts.obliqueDeg ?? 0);
     b.pair(71, 0);
     b.pair(42, ts.height > 0 ? ts.height : 2.5);
-    b.pair(3, fontInfo.file);
+    b.pair(3, encodeDxfSymbolName(fontInfo.file));
     b.pair(4, '');
     // SHX stroke fonts carry no TrueType XDATA (AutoCAD would otherwise treat the style as TrueType).
     if (fontInfo.family) {
       b.pair(1001, 'ACAD');
-      b.pair(1000, fontInfo.family);
+      b.pair(1000, encodeDxfSymbolName(fontInfo.family));
       b.pair(1071, fontInfo.ttFlags);
     }
   };
@@ -3213,7 +3405,7 @@ function* buildDxfSteps(
     b.pair(100, 'AcDbDictionary');
     b.pair(281, 1);
     for (const [file, def] of images.defs) {
-      b.pair(3, entryName(file));
+      b.pair(3, encodeDxfSymbolName(entryName(file)));
       b.pair(350, def.handle);
     }
     for (const [file, def] of images.defs) {
@@ -3226,7 +3418,7 @@ function* buildDxfSteps(
       b.pair(330, images.dict);
       b.pair(100, 'AcDbRasterImageDef');
       b.pair(90, 0);
-      b.pair(1, file);
+      b.pair(1, encodeDxfSymbolName(file));
       b.pair(10, def.pixels.w);
       b.pair(20, def.pixels.h);
       b.pair(11, 1);
@@ -3423,8 +3615,9 @@ export function dxfLosses(doc: CadDocument): { xrefs: number; constraints: numbe
 }
 
 /** Keep the decision to warn independent of the translated wording. */
-export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
+export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en', version?: DxfExportVersion) {
   const notes: string[] = [];
+  const info: string[] = [];
   // Large drawings need just one scan and a bounded set of kinds, not a second flat entity list.
   const kinds = new Set<CadEntity['type']>();
   let loaded = 0, unloaded = 0;
@@ -3451,7 +3644,23 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   if (kinds.has('mline')) notes.push('MLINEs exported as parallel lines');
   if (wallOpenings) notes.push('MLINE wall openings kept as fixed geometry');
   if (kinds.has('wipeout')) notes.push('WIPEOUTs exported as boundary polylines');
-  if (kinds.has('gradient') || kinds.has('region')) notes.push('gradients/regions exported as solid hatch + outline');
+  // GRADIENT and REGION round-trip intact in Desk2D via DESK2D XDATA; only other programs see a simpler fill.
+  const effectiveVersion: DxfExportVersion = version ?? (
+    Object.keys(sanitizeCustomProperties(doc.customProperties)).length > 0 ||
+    (doc.settings.linetypeUnits === 'drawing' &&
+      doc.settings.linetypeModelScale !== undefined &&
+      Number.isFinite(doc.settings.linetypeModelScale) &&
+      doc.settings.linetypeModelScale > 0 &&
+      Math.abs(doc.settings.linetypeModelScale - 1) > 1e-9)
+      ? 'AC1024'
+      : 'AC1015'
+  );
+  if (kinds.has('gradient') && effectiveVersion === 'AC1015') {
+    info.push('Gradients are kept in Desk2D; other programs show a solid fill');
+  }
+  if (kinds.has('region')) {
+    info.push('Regions are kept in Desk2D; other programs show a solid fill and outline');
+  }
   if (kinds.has('arctext')) notes.push('ARCTEXT exploded to per-glyph TEXT');
   if (multilineAttributes) notes.push(trBi('Multi-line attribute values saved on one line', 'Attributværdier med flere linjer er gemt på én linje', lang));
   for (const issue of titleFieldIssues(doc)) notes.push(describeTitleFieldIssue(issue, lang));
@@ -3496,5 +3705,5 @@ export function inspectDxfExport(doc: CadDocument, lang: AppLanguage = 'en') {
   const arrayNotice = losses.filter(Boolean).join(' ') || undefined;
   // The log wraps each list in a sentence. Keep the dialog's final period out of that list.
   for (const text of losses) if (text) notes.push(text.replace(/[.。]$/, ''));
-  return { notes, arrayNotice };
+  return { notes, info, arrayNotice };
 }

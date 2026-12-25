@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CadDocument } from '@core/types';
 import { CJK_PDF_FACE_EM, HELVETICA_CAP_EM } from '@core/textMetrics';
+import { writeDxf, parseDxf } from '../dxf';
+import { exportDocumentToPdf } from './pdfExporter';
 import { importPdfToCadDocument, PT_TO_MM } from './pdfImporter';
 import { joinPdfTextRuns, type PdfTextRun } from './pdfTextJoin';
-import { helveticaAdvanceEm } from './pdfUnicodeAndImages';
+import { helveticaAdvanceEm, timesAdvanceEm } from './pdfUnicodeAndImages';
 
 // pdf-import-bogstaver-01: a PDF that places every letter on its own (one Tj per glyph) must come back as words and
 // whole lines, without moving them, and without ever fusing numbers that stand close in a table.
@@ -445,5 +447,270 @@ describe('PDF import · joining rules (pdf-import-bogstaver-01)', () => {
     const large = Math.min(time(page(4000)), time(page(4000)));
     // 8 × the pieces (100 000 glyphs) may take at most about 8 × log-factor the time, never quadratic (64 ×).
     expect(large / Math.max(small, 0.5)).toBeLessThan(20);
+  });
+});
+
+// ---------- pdf-samling-rest-01: A1 (serif/mono widths + PDF/DXF), A2 (accents), A3 (table dividers), A4 (Standard-14 without /Widths) ----------
+
+const TIMES_SAMPLE_W: Record<string, number> = {
+  ' ': 250, I: 333, l: 278, u: 500, s: 389, t: 278, r: 333, a: 444, i: 278, o: 500, n: 500, M: 889, m: 778, W: 944,
+};
+const timesW = (ch: string) => (TIMES_SAMPLE_W[ch] ?? 500) / 1000;
+const CONSOLAS_H_PER_CHAR = 0.5498 / 0.6387;
+
+function simpleFontPdf(baseFont: string, widths: number[] | null, content: string): Uint8Array {
+  const wPart = widths ? ` /FirstChar 32 /LastChar ${31 + widths.length} /Widths [${widths.join(' ')}]` : '';
+  return buildPdf(
+    [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: content },
+      `<< /Type /Font /Subtype /Type1 /BaseFont /${baseFont} /Encoding /WinAnsiEncoding${wPart} >>`,
+      '<< /Producer (Synthetic A1-A4 test) >>',
+    ],
+    6,
+  );
+}
+
+function type0FontPdf(baseFont: string, glyphWidths: Record<string, number>, lines: Array<{ text: string; x: number; y: number; size: number }>): Uint8Array {
+  const uniq: string[] = [];
+  for (const l of lines) for (const ch of Array.from(l.text)) if (!uniq.includes(ch)) uniq.push(ch);
+  const cid = (ch: string) => uniq.indexOf(ch) + 1;
+  const wArr = uniq.map((ch) => `${cid(ch)} [${glyphWidths[ch] ?? 500}]`).join(' ');
+  const toUni = [
+    '/CIDInit /ProcSet findresource begin 12 dict begin begincmap',
+    '/CMapName /U def 1 begincodespacerange <0000> <FFFF> endcodespacerange',
+    `${uniq.length} beginbfchar`,
+    ...uniq.map((ch) => `<${hex4(cid(ch))}> <${utf16(ch)}>`),
+    'endbfchar endcmap CMapName currentdict /CMap defineresource pop end end',
+  ].join('\n');
+  const ops: string[] = [];
+  for (const l of lines) {
+    let x = l.x;
+    const part = [`BT /F1 ${l.size} Tf`];
+    for (const ch of Array.from(l.text)) {
+      if (ch !== ' ') part.push(`1 0 0 1 ${x.toFixed(3)} ${l.y.toFixed(3)} Tm <${hex4(cid(ch))}> Tj`);
+      x += ((glyphWidths[ch] ?? 500) / 1000) * l.size;
+    }
+    part.push('ET');
+    ops.push(part.join('\n'));
+  }
+  return buildPdf(
+    [
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>',
+      { dict: '', stream: ops.join('\n') },
+      `<< /Type /Font /Subtype /Type0 /BaseFont /${baseFont} /Encoding /Identity-H /DescendantFonts [7 0 R] /ToUnicode 8 0 R >>`,
+      '<< /Producer (Synthetic Type0 test) >>',
+      `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${baseFont} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 /W [${wArr}] /CIDToGIDMap /Identity >>`,
+      { dict: '', stream: toUni },
+    ],
+    6,
+  );
+}
+
+function perGlyphTm(text: string, x: number, y: number, size: number, emOf: (ch: string) => number, rotDeg = 0): string {
+  const rot = (rotDeg * Math.PI) / 180;
+  const c = Math.cos(rot);
+  const s = Math.sin(rot);
+  let along = 0;
+  const ops = [`BT /F1 ${size} Tf`];
+  for (const ch of Array.from(text)) {
+    if (ch !== ' ') {
+      const px = x + along * c;
+      const py = y + along * s;
+      ops.push(`${c.toFixed(6)} ${s.toFixed(6)} ${(-s).toFixed(6)} ${c.toFixed(6)} ${px.toFixed(3)} ${py.toFixed(3)} Tm ${literal(ch)} Tj`);
+    }
+    along += emOf(ch) * size;
+  }
+  ops.push('ET');
+  return ops.join('\n');
+}
+
+describe('PDF import · A1–A4 fixes (pdf-samling-rest-01)', () => {
+  it('A1: Courier (simple & Type0) keeps true width in Consolas without stretching iiii or squeezing WWWW', async () => {
+    const courierWidths = Array.from({ length: 224 }, () => 600);
+    const content = [
+      perGlyphTm('iiii', 50, 700, 10, () => 0.6),
+      perGlyphTm('WWWW', 120, 700, 10, () => 0.6),
+      perGlyphTm('iiii WWWW', 50, 680, 10, () => 0.6),
+    ].join('\n');
+    const resSimple = await importPdfToCadDocument(simpleFontPdf('Courier', courierWidths, content), 'courier.pdf');
+    const gotSimple = texts(resSimple.doc);
+    for (const [label, len] of [['iiii', 4], ['WWWW', 4], ['iiii WWWW', 9]] as const) {
+      const t = gotSimple.find((g) => g.text === label)!;
+      expect(t, label).toBeDefined();
+      const targetMm = len * 6 * PT_TO_MM;
+      const drawnMm = len * CONSOLAS_H_PER_CHAR * t.height * (t.widthFactor ?? 1);
+      expect(Math.abs(drawnMm / targetMm - 1), `${label} simple wf=${t.widthFactor}`).toBeLessThanOrEqual(0.02);
+    }
+    const tI = gotSimple.find((g) => g.text === 'iiii')!;
+    const tW = gotSimple.find((g) => g.text === 'WWWW')!;
+    expect(Math.abs((tI.widthFactor ?? 1) - (tW.widthFactor ?? 1))).toBeLessThan(0.02);
+
+    // Type0 CourierNewPSMT
+    const wMap = Object.fromEntries(Array.from('iW ').map((ch) => [ch, 600]));
+    const resT0 = await importPdfToCadDocument(
+      type0FontPdf('GHIJKL+CourierNewPSMT', wMap, [{ text: 'iiii', x: 50, y: 700, size: 10 }, { text: 'WWWW', x: 120, y: 700, size: 10 }]),
+      'courier-t0.pdf',
+    );
+    const t0I = texts(resT0.doc).find((g) => g.text === 'iiii')!;
+    const t0W = texts(resT0.doc).find((g) => g.text === 'WWWW')!;
+    expect(Math.abs((t0I.widthFactor ?? 1) - (t0W.widthFactor ?? 1))).toBeLessThan(0.02);
+    expect(Math.abs((4 * CONSOLAS_H_PER_CHAR * t0I.height * (t0I.widthFactor ?? 1)) / (24 * PT_TO_MM) - 1)).toBeLessThanOrEqual(0.02);
+  });
+
+  it('A1: Times (simple & Type0) keeps true width in Georgia instead of growing 15 % too wide', async () => {
+    const timesWidths = Array.from({ length: 224 }, (_, i) => Math.round(timesW(String.fromCharCode(32 + i)) * 1000));
+    const line = 'Illustration Mmm';
+    const pdfWidthMm = Array.from(line).reduce((a, ch) => a + timesW(ch), 0) * 10 * PT_TO_MM;
+    const res = await importPdfToCadDocument(
+      simpleFontPdf('Times-Roman', timesWidths, perGlyphTm(line, 50, 700, 10, timesW)),
+      'times.pdf',
+    );
+    const t = texts(res.doc).find((g) => g.text === line)!;
+    expect(t).toBeDefined();
+    // Georgia is ~7.2% wider than Times New Roman for "Illustration Mmm" (11.464 h vs 10.696 h), so wf must be ~0.933, NOT >1.04!
+    expect(t.widthFactor ?? 1).toBeLessThan(0.96);
+    expect(t.widthFactor ?? 1).toBeGreaterThan(0.90);
+    // And Type0 TimesNewRomanPSMT matches
+    const t0Map = Object.fromEntries(Array.from(line).map((ch) => [ch, Math.round(timesW(ch) * 1000)]));
+    const resT0 = await importPdfToCadDocument(
+      type0FontPdf('ABCDEF+TimesNewRomanPSMT', t0Map, [{ text: line, x: 50, y: 700, size: 10 }]),
+      'times-t0.pdf',
+    );
+    const t0 = texts(resT0.doc).find((g) => g.text === line)!;
+    expect(Math.abs((t0.widthFactor ?? 1) - (t.widthFactor ?? 1))).toBeLessThan(0.01);
+    expect(pdfWidthMm).toBeCloseTo(24.98, 1);
+  });
+
+  it('A1: PDF export and DXF round-trip preserve serif and mono fonts and their widths', async () => {
+    const courierWidths = Array.from({ length: 224 }, () => 600);
+    const timesWidths = Array.from({ length: 224 }, (_, i) => Math.round(timesW(String.fromCharCode(32 + i)) * 1000));
+    const cRes = await importPdfToCadDocument(simpleFontPdf('Courier', courierWidths, perGlyphTm('iiii WWWW', 50, 700, 10, () => 0.6)), 'c.pdf');
+    const tRes = await importPdfToCadDocument(simpleFontPdf('Times-Roman', timesWidths, perGlyphTm('Illustration Mmm', 50, 680, 10, timesW)), 't.pdf');
+    const doc = cRes.doc;
+    doc.entities.push(...tRes.doc.entities);
+    // DXF round-trip must preserve mono and serif via STYLE table + widthFactor
+    const dxfStr = writeDxf(doc);
+    const reopened = parseDxf(dxfStr, 'roundtrip.dxf');
+    const styleOf = (e: { styleName?: string; fontFamily?: string }) =>
+      e.fontFamily ?? reopened.textStyles?.find((s) => s.name.toLowerCase() === (e.styleName ?? '').toLowerCase())?.fontFamily ?? 'sans';
+    const rMono = texts(reopened).find((e) => e.text === 'iiii WWWW') as Txt & { styleName?: string; fontFamily?: string };
+    const rSerif = texts(reopened).find((e) => e.text === 'Illustration Mmm') as Txt & { styleName?: string; fontFamily?: string };
+    expect(styleOf(rMono)).toBe('mono');
+    expect(styleOf(rSerif)).toBe('serif');
+    expect(rMono.widthFactor).toBeCloseTo(texts(cRes.doc)[0].widthFactor ?? 1, 2);
+    expect(rSerif.widthFactor).toBeCloseTo(texts(tRes.doc)[0].widthFactor ?? 1, 2);
+    // PDF export must actually use /Courier and /Times-Roman and keep the line widths!
+    const layout = { ...doc.layouts[1], viewports: [], showTitleBlock: false, paperSize: 'A3' as const, orientation: 'landscape' as const, scale: 1 };
+    const exportedPdf = exportDocumentToPdf(doc, layout);
+    const pdfLatin1 = new TextDecoder('latin1').decode(exportedPdf);
+    expect(pdfLatin1).toContain('/BaseFont /Courier');
+    expect(pdfLatin1).toContain('/BaseFont /Times-Roman');
+  });
+
+  it('A2: loose ^, ~, ´ after a letter stay literal while accents drawn over a letter still compose', async () => {
+    const helvWidths = Array.from({ length: 224 }, (_, i) => {
+      const code = 32 + i;
+      return code >= 0x80 && code <= 0x9f ? 556 : Math.round(regularEm(String.fromCharCode(code)) * 1000);
+    });
+    const content = [
+      perGlyphTm('a^2 + n~5', 50, 700, 10, regularEm),
+      perGlyphTm('Rene\u00b4s', 200, 700, 10, regularEm),
+      // Loose ¨ drawn directly on top of a (same x) -> must still become ä
+      'BT /F1 10 Tf 1 0 0 1 50 680 Tm (a) Tj 1 0 0 1 50 680 Tm (\\250) Tj ET',
+    ].join('\n');
+    const res = await importPdfToCadDocument(simpleFontPdf('ArialMT', helvWidths, content), 'accents.pdf');
+    const got = texts(res.doc).map((t) => t.text).sort();
+    expect(got).toEqual(['Rene´s', 'a^2 + n~5', 'ä']);
+  });
+
+  it('A3: vertical divider keeps close table cells apart, while underline, fraction bar and frame do not split text', async () => {
+    const helvWidths = Array.from({ length: 224 }, (_, i) => {
+      const code = 32 + i;
+      return code >= 0x80 && code <= 0x9f ? 556 : Math.round(regularEm(String.fromCharCode(code)) * 1000);
+    });
+    const wOf = (s: string) => Array.from(s).reduce((a, ch) => a + regularEm(ch), 0) * 10;
+    const eAntal = 52 + wOf('Antal');
+    const eStaal = 52 + wOf('Stål');
+    const eRev = 50 + wOf('Revision note');
+    const content = [
+      // Close table cells (4 pt = 0.4 em gap) with a vertical rule between them
+      perGlyphTm('Antal', 52, 600, 10, regularEm),
+      `0.5 w ${(eAntal + 2).toFixed(2)} 597 m ${(eAntal + 2).toFixed(2)} 610 l S`,
+      perGlyphTm('4', eAntal + 4, 600, 10, regularEm),
+      perGlyphTm('Stål', 52, 586, 10, regularEm),
+      `0.5 w ${(eStaal + 2).toFixed(2)} 583 m ${(eStaal + 2).toFixed(2)} 596 l S`,
+      perGlyphTm('S235', eStaal + 4, 586, 10, regularEm),
+      // Box frame + underline around "Revision note" -> must NOT split!
+      perGlyphTm('Revision note', 50, 540, 10, regularEm),
+      `0.5 w 48 538.5 m ${(eRev + 2).toFixed(2)} 538.5 l S`,
+      `0.5 w 48 537 ${(eRev - 46).toFixed(2)} 14 re S`,
+      // Horizontal fraction bar between numerator and denominator -> must NOT split!
+      perGlyphTm('a + b', 50, 500, 10, regularEm),
+      '0.5 w 48 498 m 90 498 l S',
+      perGlyphTm('c + d', 50, 486, 10, regularEm),
+    ].join('\n');
+    const res = await importPdfToCadDocument(simpleFontPdf('ArialMT', helvWidths, content), 'table.pdf');
+    const got = texts(res.doc).map((t) => t.text).sort();
+    expect(got).toEqual(['4', 'Antal', 'Revision note', 'S235', 'Stål', 'a + b', 'c + d']);
+  });
+
+  it('A4: Standard-14 PDF fonts without /Widths join identically to the same PDF with /Widths', async () => {
+    const fonts: Array<[string, (ch: string) => number, number[]]> = [
+      ['Helvetica', regularEm, Array.from({ length: 224 }, (_, i) => Math.round(regularEm(String.fromCharCode(32 + i)) * 1000))],
+      ['Helvetica-Bold', boldEm, Array.from({ length: 224 }, (_, i) => Math.round(boldEm(String.fromCharCode(32 + i)) * 1000))],
+      ['Helvetica-Oblique', regularEm, Array.from({ length: 224 }, (_, i) => Math.round(regularEm(String.fromCharCode(32 + i)) * 1000))],
+      ['Helvetica-BoldOblique', boldEm, Array.from({ length: 224 }, (_, i) => Math.round(boldEm(String.fromCharCode(32 + i)) * 1000))],
+      ['Times-Roman', (ch) => timesAdvanceEm(ch, false, false), Array.from({ length: 224 }, (_, i) => Math.round(timesAdvanceEm(String.fromCharCode(32 + i), false, false) * 1000))],
+      ['Times-Bold', (ch) => timesAdvanceEm(ch, true, false), Array.from({ length: 224 }, (_, i) => Math.round(timesAdvanceEm(String.fromCharCode(32 + i), true, false) * 1000))],
+      ['Times-Italic', (ch) => timesAdvanceEm(ch, false, true), Array.from({ length: 224 }, (_, i) => Math.round(timesAdvanceEm(String.fromCharCode(32 + i), false, true) * 1000))],
+      ['Times-BoldItalic', (ch) => timesAdvanceEm(ch, true, true), Array.from({ length: 224 }, (_, i) => Math.round(timesAdvanceEm(String.fromCharCode(32 + i), true, true) * 1000))],
+      ['Courier', () => 0.6, Array.from({ length: 224 }, () => 600)],
+      ['Courier-Bold', () => 0.6, Array.from({ length: 224 }, () => 600)],
+      ['Courier-Oblique', () => 0.6, Array.from({ length: 224 }, () => 600)],
+      ['Courier-BoldOblique', () => 0.6, Array.from({ length: 224 }, () => 600)],
+    ];
+    for (const [name, emOf, widths] of fonts) {
+      const content = [
+        perGlyphTm('LIVING ROOM', 50, 700, 12, emOf),
+        perGlyphTm('BEDROOM 1', 50, 680, 12, emOf),
+        perGlyphTm('19.6 m2', 50, 660, 10, emOf),
+      ].join('\n');
+      const noW = await importPdfToCadDocument(simpleFontPdf(name, null, content), `${name}-now.pdf`);
+      const withW = await importPdfToCadDocument(simpleFontPdf(name, widths, content), `${name}-w.pdf`);
+      const gotNoW = texts(noW.doc).sort((a, b) => a.text.localeCompare(b.text));
+      const gotWithW = texts(withW.doc).sort((a, b) => a.text.localeCompare(b.text));
+      expect(gotNoW.map((t) => t.text), name).toEqual(['19.6 m2', 'BEDROOM 1', 'LIVING ROOM']);
+      expect(gotNoW.map((t) => t.text), name).toEqual(gotWithW.map((t) => t.text));
+      for (let i = 0; i < gotNoW.length; i++) {
+        expect(gotNoW[i].height, `${name} height`).toBeCloseTo(gotWithW[i].height, 4);
+        expect(gotNoW[i].widthFactor ?? 1, `${name} wf`).toBeCloseTo(gotWithW[i].widthFactor ?? 1, 3);
+      }
+    }
+  });
+
+  it('A3: 20 000 letters with 10 000 divider & horizontal lines stays fast', () => {
+    const runs: PdfTextRun[] = [];
+    const dividers: Array<{ page: number; p1: { x: number; y: number }; p2: { x: number; y: number } }> = [];
+    const rows = 500;
+    for (let r = 0; r < rows; r++) {
+      const y = r * 2 * SIZE;
+      runs.push(...letters('Antal 4 Stk Stål S235 EN 10025 12,5 3,0 7', 0, y));
+      // 10 vertical cell rules + 10 horizontal rules per row = 10 000 segments total
+      for (let c = 0; c < 10; c++) {
+        const vx = 50 + c * 25;
+        dividers.push({ page: 0, p1: { x: vx, y: y - 0.5 }, p2: { x: vx, y: y + SIZE * 1.1 } });
+        dividers.push({ page: 0, p1: { x: 0, y: y - 0.4 - c * 0.01 }, p2: { x: 300, y: y - 0.4 - c * 0.01 } });
+      }
+    }
+    const t0 = performance.now();
+    const res = joinPdfTextRuns(runs, dividers);
+    const dt = performance.now() - t0;
+    expect(res.pieces).toBeGreaterThan(15000);
+    expect(dt).toBeLessThan(1500);
   });
 });

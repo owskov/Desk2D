@@ -112,8 +112,8 @@ describe('Help videos stay in sync with youtube.json and the /v/ redirects', () 
     const cases: Array<[string, string]> = [
       ['stair railing', 'stair-baluster-divide'],
       ['gelænder', 'stair-baluster-divide'],
-      ['gear', 'spur-gear-keyway-dxf'],
-      ['tandhjul', 'spur-gear-keyway-dxf'],
+      ['keyway dxf', 'spur-gear-keyway-dxf'],
+      ['kilenot', 'spur-gear-keyway-dxf'],
       ['evacuation', 'fire-evac-plan'],
       ['flugtvejsplan', 'fire-evac-plan'],
       ['isometric', 'isometric'],
@@ -129,6 +129,10 @@ describe('Help videos stay in sync with youtube.json and the /v/ redirects', () 
       ['cctv', 'cctv-plan-count-bom'],
       ['overvågning', 'cctv-plan-count-bom'],
       ['layer state', 'layerstate'],
+      ['vent cover', 'sheet-vent-cover-offset-array'],
+      ['ventilationsrist', 'sheet-vent-cover-offset-array'],
+      ['dn100', 'gasket-bolt-circle'],
+      ['flangetætning', 'gasket-bolt-circle'],
     ];
     for (const [query, slug] of cases) {
       const res = searchHelpContent(query, COMMAND_CATALOG, false);
@@ -136,5 +140,50 @@ describe('Help videos stay in sync with youtube.json and the /v/ redirects', () 
     }
     expect(searchHelpContent('kerf', COMMAND_CATALOG, true).videos[0]?.slug, 'kerf with Preview on').toBe('kerfgcode');
     expect(searchHelpContent('kerf', COMMAND_CATALOG, false).videos.map((v) => v.slug)).not.toContain('kerfgcode');
+  });
+
+  it('finds CIRCLE, JOIN, EXPLODE, FILLET and other new command films in Danish, English and German searches', () => {
+    const commandCases: Array<[string, string]> = [
+      ['CIRCLE', 'cmd-circle'],
+      ['JOIN', 'cmd-join'],
+      ['EXPLODE', 'cmd-explode'],
+      ['FILLET', 'cmd-fillet'],
+      ['BLOCK', 'cmd-block'],
+      ['PLINE', 'cmd-pline'],
+      ['DIMALIGNED', 'cmd-dimaligned'],
+      ['ALIGN', 'cmd-align'],
+      ['LEADER', 'cmd-leader'],
+      ['GROUP', 'cmd-group'],
+      ['DIVIDE', 'cmd-divide'],
+      ['CENTERLINE', 'cmd-centerline'],
+      ['FIND', 'cmd-find'],
+      ['VIEW', 'cmd-view'],
+      ['XLINE', 'cmd-xline'],
+      ['DONUT', 'cmd-donut'],
+      ['UCS', 'cmd-ucs'],
+      ['GEAR', 'cmd-gear'],
+      ['STDPART', 'cmd-stdpart'],
+      ['POINT', 'cmd-point'],
+      ['RAY', 'cmd-ray'],
+      ['COUNT', 'cmd-count'],
+      ['BURST', 'cmd-burst'],
+      ['FENCE', 'cmd-fence'],
+      ['LASSO', 'cmd-lasso'],
+      ['HIDEOBJECTS', 'cmd-hideobjects'],
+      ['AUDIT', 'cmd-audit'],
+      ['PDFATTACH', 'cmd-pdfattach'],
+    ];
+    for (const lang of ['da', 'en', 'de'] as const) {
+      for (const [cmd, slug] of commandCases) {
+        const res = searchHelpContent(cmd, COMMAND_CATALOG, false, lang);
+        expect(res.videos.some((v) => v.slug === slug), `${lang} search "${cmd}" includes ${slug}`).toBe(true);
+        expect(res.videos[0]?.slug, `${lang} top video for "${cmd}"`).toBe(slug);
+      }
+    }
+    // Everyday localized terms also surface the right command guides.
+    expect(searchHelpContent('cirkel', COMMAND_CATALOG, false, 'da').videos[0]?.slug).toBe('cmd-circle');
+    expect(searchHelpContent('Kreis', COMMAND_CATALOG, false, 'de').videos[0]?.slug).toBe('cmd-circle');
+    expect(searchHelpContent('afrunding', COMMAND_CATALOG, false, 'da').videos[0]?.slug).toBe('cmd-fillet');
+    expect(searchHelpContent('abrunden', COMMAND_CATALOG, false, 'de').videos[0]?.slug).toBe('cmd-fillet');
   });
 });

@@ -12,6 +12,7 @@ import {
   NamedView,
   TextStyle,
   addCustomSpellWord,
+  applySpellWordReplacement,
   applyTextStyleToDoc,
   createPathArray,
   createPolarArray,
@@ -26,13 +27,19 @@ import {
   replaceSingleTextMatch,
   searchText,
   loadCustomSpellDictionary,
+  loadEnglishSpellDictionary,
+  getLoadedEnglishSpellDictionary,
+  type EnglishSpellDictionary,
+  type SpellDictionaryLoadState,
   purgeDocument,
   removeCustomSpellWord,
   setCurrentDimStyle,
   spellCheckDocument,
+  spellCheckDocumentReport,
   updateAssociativeArray,
   upsertDimStyle,
 } from '@core/index';
+import { lockedRefusalLine, lockedSkippedLine, splitLocked } from '@core/lockedLayers';
 import type { UxCanvasOverlay, UxInspectMarker } from '@renderer/index';
 import { boundsToPaddedWindow, fitWindowInCurrentCanvas } from '../libs/ui/fitAroundPanels';
 import { NumberInput } from './NumberInput';
@@ -1928,17 +1935,56 @@ const SpellPanel: React.FC<{
   const [showCustomDict, setShowCustomDict] = useState(false);
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
+  const [englishDict, setEnglishDict] = useState<EnglishSpellDictionary | null>(() => getLoadedEnglishSpellDictionary());
+  const [dictState, setDictState] = useState<SpellDictionaryLoadState>(() => (getLoadedEnglishSpellDictionary() ? 'ready' : 'loading'));
+  const [dictAttempt, setDictAttempt] = useState(0);
+
+  useEffect(() => {
+    const existing = getLoadedEnglishSpellDictionary();
+    if (existing) {
+      setEnglishDict(existing);
+      setDictState('ready');
+      return;
+    }
+    let cancelled = false;
+    setDictState('loading');
+    void loadEnglishSpellDictionary().then((dict) => {
+      if (cancelled) return;
+      if (dict) {
+        setEnglishDict(dict);
+        setDictState('ready');
+      } else {
+        setDictState('error');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dictAttempt]);
+
+  const report = useMemo(() => {
+    if (dictState === 'loading') {
+      return {
+        issues: [] as ReturnType<typeof spellCheckDocument>,
+        skippedNonEnglishCount: 0,
+        skippedLanguages: [] as string[],
+        checkedTextCount: 0,
+        lockedIssueCount: 0,
+      };
+    }
+    return spellCheckDocumentReport(doc, [...ignored, ...customDict], englishDict);
+  }, [doc, ignored, customDict, englishDict, dictState]);
 
   const issues = useMemo(() => {
     const groups = new Map<string, ReturnType<typeof spellCheckDocument>>();
-    for (const issue of spellCheckDocument(doc, [...ignored, ...customDict])) {
+    for (const issue of report.issues) {
       const key = issue.word.toLowerCase().replace(/’/g, "'");
       const group = groups.get(key);
       if (group) group.push(issue);
       else groups.set(key, [issue]);
     }
     return [...groups.values()];
-  }, [doc, ignored, customDict]);
+  }, [report.issues]);
 
   useEffect(() => () => onUxOverlayChange(null), [onUxOverlayChange]);
 
@@ -1968,56 +2014,42 @@ const SpellPanel: React.FC<{
   };
 
   const replaceWord = (group: ReturnType<typeof spellCheckDocument>, fixed: string) => {
-    const ids = new Set(group.map((issue) => issue.entityId));
-    const keys = new Set(group.map((issue) => issue.word.toLowerCase()));
-    const replace = (value: string) =>
-      value.replace(
-        /%<[\s\S]*?>%|\\[ACcFfHhQqTtWw][^;]*;|%%[cdop]|\\[LlOoKk~{}]|\\P|(?<![\p{L}\p{N}_])[\p{L}]+(?:['’][\p{L}]+)*(?![\p{L}\p{N}_])/gu,
-        (word) => {
-          if (!keys.has(word.toLowerCase())) return word;
-          if (word === word.toUpperCase()) return fixed.toUpperCase();
-          if (word === word.toLowerCase()) return fixed.toLowerCase();
-          if (word[0] === word[0].toUpperCase() && word.slice(1) === word.slice(1).toLowerCase()) {
-            return fixed[0].toUpperCase() + fixed.slice(1).toLowerCase();
-          }
-          return fixed;
-        },
-      );
+    const targetIds = new Set(group.map((issue) => issue.entityId));
+    const lockSplit = splitLocked(doc, targetIds);
+    if (lockSplit.editable.length === 0) {
+      const msg = lockedRefusalLine('SPELL', lockSplit);
+      onLog([msg]);
+      onPublishOutcome({
+        cmd: 'SPELL',
+        summary: __tr('On a locked layer (read-only) — unlock the layer to edit.'),
+        tone: 'warn',
+      });
+      return;
+    }
+
+    let resultChangedIds: string[] = [];
+    let resultSkippedLocked = 0;
     onCommitDoc(
-      (d) => ({
-        ...d,
-        entities: d.entities.map((e) => {
-          if (!ids.has(e.id)) return e;
-          if (e.type === 'text' || e.type === 'mtext' || e.type === 'leader' || e.type === 'arctext') {
-            return { ...e, text: replace(e.text) };
-          }
-          if (e.type === 'dimension') {
-            return {
-              ...e,
-              ...(e.textOverride ? { textOverride: replace(e.textOverride) } : {}),
-              ...(e.inspection?.label ? { inspection: { ...e.inspection, label: replace(e.inspection.label) } } : {}),
-            };
-          }
-          if (e.type === 'insert' && e.attributes) {
-            const nextAttrs: Record<string, string> = {};
-            for (const [k, v] of Object.entries(e.attributes)) {
-              nextAttrs[k] = replace(v);
-            }
-            return { ...e, attributes: nextAttrs };
-          }
-          return e;
-        }),
-      }),
+      (d) => {
+        const res = applySpellWordReplacement(d, group, fixed);
+        resultChangedIds = res.changedIds;
+        resultSkippedLocked = res.skippedLockedIds.length;
+        return res.doc;
+      },
       true,
       { undoLabel: `Spell: "${group[0].word}" → "${fixed}"` },
     );
     onUxOverlayChange(null);
-    onLog([`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${ids.size} object(s).`]);
+    const changedCount = resultChangedIds.length || lockSplit.editable.length;
+    const logs = [`SPELL: Replaced "${group[0].word}" with "${fixed}" in ${changedCount} object(s).`];
+    const skippedCount = resultSkippedLocked || lockSplit.locked.length;
+    if (skippedCount > 0) logs.push(lockedSkippedLine('SPELL', skippedCount));
+    onLog(logs);
     onPublishOutcome({
       cmd: 'SPELL',
-      summary: `Replaced "${group[0].word}" → "${fixed}" (${ids.size} object${ids.size === 1 ? '' : 's'})`,
+      summary: `Replaced "${group[0].word}" → "${fixed}" (${changedCount} object${changedCount === 1 ? '' : 's'})`,
       tone: 'success',
-      changedIds: [...ids],
+      changedIds: resultChangedIds.length > 0 ? resultChangedIds : lockSplit.editable.map((e) => e.id),
     });
   };
 
@@ -2035,10 +2067,44 @@ const SpellPanel: React.FC<{
           {tr('Checks drawing annotations. Table cells and generated fields are skipped.', 'Tjekker tegningens tekster og noter. Tabeller og felter springes over.')}
         </p>
 
-        {issues.length === 0 ? (
-          <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
-            ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
+        {dictState === 'error' && (
+          <div className="layer-card" data-testid="spell-dict-error" style={{ marginBottom: 8, borderColor: 'var(--amber)' }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {__tr('Could not load the English dictionary. Only built-in CAD terms and your custom dictionary are active.')}
+            </p>
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ marginTop: 6 }}
+              onClick={() => setDictAttempt((n) => n + 1)}
+            >
+              {__tr('Retry')}
+            </button>
+          </div>
+        )}
+
+        {dictState !== 'loading' && report.skippedNonEnglishCount > 0 && (
+          <div className="layer-card" data-testid="spell-unsupported-lang" style={{ marginBottom: 8 }}>
+            <p className="prop-hint" style={{ margin: 0 }}>
+              {report.checkedTextCount === 0
+                ? __tr("Spell Check checks English text only. This drawing's text appears to be in another language, so it was not checked.")
+                : report.skippedNonEnglishCount === 1
+                  ? __tr('Spell Check checks English text only. 1 text in another language was skipped.')
+                  : trFmt('Spell Check checks English text only. {count} texts in another language were skipped.', { count: report.skippedNonEnglishCount }, uiLang)}
+            </p>
+          </div>
+        )}
+
+        {dictState === 'loading' ? (
+          <p className="prop-hint" data-testid="spell-loading">
+            {__tr('Loading spell-check dictionary…')}
           </p>
+        ) : issues.length === 0 ? (
+          report.skippedNonEnglishCount > 0 && report.checkedTextCount === 0 ? null : (
+            <p className="prop-hint" data-testid="spell-clean" style={{ color: 'var(--green)' }}>
+              ✓ {tr('No spelling issues found across the drawing.', 'Ingen stavefejl fundet på tegningen.')}
+            </p>
+          )
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {issues.map((group) => {
@@ -2046,6 +2112,7 @@ const SpellPanel: React.FC<{
               const key = iss.word.toLowerCase().replace(/’/g, "'");
               const isActive = activeKey === key;
               const currentPos = isActive ? Math.min(stepIdx, group.length - 1) : 0;
+              const allLocked = group.every((item) => item.locked);
               return (
                 <div key={key} className={`layer-card${isActive ? ' active' : ''}`} data-testid="spell-issue-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
@@ -2103,38 +2170,50 @@ const SpellPanel: React.FC<{
                     </button>
                   </div>
 
-                  <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
-                    {iss.suggestions.map((s) => (
-                      <button
-                        key={s}
-                        type="button"
-                        className="mini-btn accent"
-                        style={{ flex: '0 0 auto' }}
-                        onClick={() => replaceWord(group, s)}
-                        title={`Replace all ${group.length} occurrence(s)`}
+                  {allLocked ? (
+                    <p className="prop-hint" data-testid="spell-locked-note" style={{ margin: '6px 0 0' }}>
+                      {__tr('On a locked layer (read-only) — unlock the layer to edit.')}
+                    </p>
+                  ) : (
+                    <>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 6, flexWrap: 'wrap' }}>
+                        {iss.suggestions.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            className="mini-btn accent"
+                            style={{ flex: '0 0 auto' }}
+                            onClick={() => replaceWord(group, s)}
+                            title={`Replace all ${group.length} occurrence(s)`}
+                          >
+                            → {s}
+                          </button>
+                        ))}
+                      </div>
+                      <form
+                        style={{ display: 'flex', gap: 4, marginTop: 6 }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const form = e.currentTarget;
+                          const v = (new FormData(form).get('fix') as string | null)?.trim();
+                          if (v) {
+                            replaceWord(group, v);
+                            form.reset();
+                          }
+                        }}
                       >
-                        → {s}
-                      </button>
-                    ))}
-                  </div>
-                  <form
-                    style={{ display: 'flex', gap: 4, marginTop: 6 }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = (new FormData(e.currentTarget).get('fix') as string | null)?.trim();
-                      if (v) replaceWord(group, v);
-                    }}
-                  >
-                    <input
-                      name="fix"
-                      type="text"
-                      placeholder={tr('Custom replacement…', 'Egen rettelse…')}
-                      style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
-                    />
-                    <button type="submit" className="mini-btn" style={{ flex: '0 0 auto' }}>
-                      {tr('Fix', 'Ret')}
-                    </button>
-                  </form>
+                        <input
+                          name="fix"
+                          type="text"
+                          placeholder={tr('Custom replacement…', 'Egen rettelse…')}
+                          style={{ flex: 1, minWidth: 0, fontSize: 11.5 }}
+                        />
+                        <button type="submit" className="mini-btn" data-testid="spell-fix-btn" style={{ flex: '0 0 auto' }}>
+                          {tr('Fix', 'Ret')}
+                        </button>
+                      </form>
+                    </>
+                  )}
                 </div>
               );
             })}

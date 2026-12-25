@@ -1,6 +1,7 @@
 import type { Point2D } from '@geom/index';
 import { CJK_PDF_FACE_EM, CJK_TEXT_RE, HELVETICA_CAP_EM } from '@core/textMetrics';
 import { measurePdfTextEm } from './multiPagePdf';
+import { CONSOLAS_PER_CAP, GEORGIA_CAP_EM, georgiaAdvanceEm } from './pdfUnicodeAndImages';
 
 /**
  * Joins the text pieces of a PDF into words and lines. Many writers place every glyph on its own (one Tj per letter),
@@ -41,6 +42,12 @@ export interface PdfTextRun {
   blocker?: boolean;
 }
 
+export interface PdfDividerSegment {
+  page: number;
+  p1: Point2D;
+  p2: Point2D;
+}
+
 export interface PdfTextJoinResult {
   /** The entities that were joined into an earlier one, to be dropped. */
   removed: Set<object>;
@@ -53,6 +60,8 @@ export interface PdfTextJoinResult {
 const TIGHT_EM = 0.17;
 /** Up to this gap, one word space. Wider is a new column or field. */
 const WORD_EM = 0.55;
+/** Monospace fonts (e.g. Courier) have a 0.60 em single word space; two spaces (1.20 em) still split. */
+const MONO_WORD_EM = 0.65;
 /** Pieces may overlap this much (kerning) and still continue. */
 const OVERLAP_EM = 0.2;
 /** A digit followed by a digit joins only when the next glyph starts at most this far after (two table cells never fuse). */
@@ -102,7 +111,89 @@ const sameStyle = (a: PdfTextRun, b: PdfTextRun) =>
   Math.abs(a.widthFactor - b.widthFactor) <= 0.01 &&
   Math.abs(Math.atan2(Math.sin(a.rotation - b.rotation), Math.cos(a.rotation - b.rotation))) <= ROTATION_TOL;
 
-const accentMark = (shown: string): string | null => SPACING_ACCENTS[shown] ?? (/^\p{M}$/u.test(shown) ? shown : null);
+const isCombiningAccent = (shown: string): boolean => /^\p{M}$/u.test(shown);
+const spacingAccentMark = (shown: string): string | null => SPACING_ACCENTS[shown] ?? null;
+
+/** One perpendicular divider segment projected into a text line's (along, across) frame, indexed by aMin. */
+interface ProjectedDivider {
+  a0: number;
+  y0: number;
+  a1: number;
+  y1: number;
+  aMin: number;
+  aMax: number;
+  yLo: number;
+  yHi: number;
+}
+
+interface DividerIndex {
+  segs: ProjectedDivider[];
+  prefixMax: number[];
+}
+
+function buildDividerIndex(segments: readonly PdfDividerSegment[], ux: number, uy: number): DividerIndex {
+  const segs: ProjectedDivider[] = [];
+  for (const s of segments) {
+    const a0 = s.p1.x * ux + s.p1.y * uy;
+    const y0 = -s.p1.x * uy + s.p1.y * ux;
+    const a1 = s.p2.x * ux + s.p2.y * uy;
+    const y1 = -s.p2.x * uy + s.p2.y * ux;
+    const dy = Math.abs(y1 - y0);
+    if (!(dy > 1e-6)) continue;
+    // Only segments nearly perpendicular to the text baseline (table/column dividers);
+    // horizontal underlines, overlines, fraction bars and shallow diagonals are ignored.
+    if (Math.abs(a1 - a0) > 0.25 * dy) continue;
+    segs.push({
+      a0, y0, a1, y1,
+      aMin: Math.min(a0, a1),
+      aMax: Math.max(a0, a1),
+      yLo: Math.min(y0, y1),
+      yHi: Math.max(y0, y1),
+    });
+  }
+  segs.sort((x, y) => x.aMin - y.aMin);
+  const prefixMax = new Array<number>(segs.length);
+  let best = -Infinity;
+  for (let i = 0; i < segs.length; i++) {
+    if (segs[i].aMax > best) best = segs[i].aMax;
+    prefixMax[i] = best;
+  }
+  return { segs, prefixMax };
+}
+
+/** True when a perpendicular line segment crosses the text band strictly inside (gapStart, gapEnd). */
+function hasDividerInGap(idx: DividerIndex | undefined, yBase: number, size: number, gapStart: number, gapEnd: number): boolean {
+  if (!idx || idx.segs.length === 0 || !(gapEnd > gapStart)) return false;
+  const { segs, prefixMax } = idx;
+  // Largest index with aMin < gapEnd
+  let lo = 0;
+  let hi = segs.length - 1;
+  let right = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    if (segs[mid].aMin < gapEnd) {
+      right = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (right < 0) return false;
+  const minSpan = 0.5 * size;
+  const lowBand = yBase + 0.2 * size;
+  const highBand = yBase + 0.55 * size;
+  const yMid = yBase + 0.35 * size;
+  for (let i = right; i >= 0 && prefixMax[i] > gapStart; i--) {
+    const seg = segs[i];
+    if (seg.aMax <= gapStart) continue;
+    if (seg.yHi - seg.yLo < minSpan) continue;
+    if (seg.yLo > lowBand || seg.yHi < highBand) continue;
+    const t = (yMid - seg.y0) / (seg.y1 - seg.y0);
+    const aCross = seg.a0 + (seg.a1 - seg.a0) * t;
+    if (aCross > gapStart && aCross < gapEnd) return true;
+  }
+  return false;
+}
 
 /** The accent drawn over the last letter of `text`, composed into it, or null when it does not compose. */
 function composeAccent(text: string, mark: string): string | null {
@@ -117,7 +208,13 @@ function composeAccent(text: string, mark: string): string | null {
  * How `item` continues `chain`: the text to append, or null when it does not continue it. `score` is the size of the
  * gap, to pick the closest chain when pieces are drawn twice on the same spot.
  */
-function continuation(chain: Chain, item: Item, line: Item[], index: number): { text: string; score: number; accent: boolean } | null {
+function continuation(
+  chain: Chain,
+  item: Item,
+  line: Item[],
+  index: number,
+  dividers: DividerIndex | undefined,
+): { text: string; score: number; accent: boolean } | null {
   const a = chain.first.run;
   const b = item.run;
   if (!sameStyle(a, b)) return null;
@@ -126,15 +223,22 @@ function continuation(chain: Chain, item: Item, line: Item[], index: number): { 
   const g = (item.along - chain.alongEnd) / size;
   const shown = b.entity.text.trim();
 
-  // An accent drawn over the last letter.
-  const mark = g <= 0.05 && g >= -1.2 ? accentMark(shown) : null;
+  // An accent drawn over the last letter: non-spacing Unicode combining marks may sit at g <= 0.05,
+  // while spacing glyphs (^, ~, ´, ¨ ...) only count as an accent when actually drawn on top of the letter (g < -0.12).
+  let mark: string | null = null;
+  if (isCombiningAccent(shown)) {
+    if (g <= 0.05 && g >= -1.2) mark = shown;
+  } else if (g <= -0.12 && g >= -1.2 && item.alongEnd <= chain.alongEnd + 0.25 * size) {
+    mark = spacingAccentMark(shown);
+  }
   if (mark !== null) {
     const composed = composeAccent(chain.text, mark);
     if (composed !== null) return { text: composed, score: Math.abs(g), accent: true };
   }
-  if (g < -OVERLAP_EM || g > WORD_EM) return null;
+  const wordEm = a.entity.fontFamily === 'mono' ? MONO_WORD_EM : WORD_EM;
+  if (g < -OVERLAP_EM || g > wordEm) return null;
 
-  // Nothing else may stand in the gap (another font, colour or layer, or a text that cannot join, between the two).
+  // Nothing else may stand in the gap (another font, colour or layer, a text that cannot join, or a table divider).
   // A copy of the same glyphs drawn on the same spot does not count: it lies over the pieces, not in the gap.
   const gapStart = chain.alongEnd + 0.05 * size;
   const gapEnd = item.along - 0.05 * size;
@@ -144,6 +248,9 @@ function continuation(chain: Chain, item: Item, line: Item[], index: number): { 
       const other = line[k];
       if (other.along < gapEnd && other.alongEnd > gapStart) return null;
     }
+  }
+  if (item.along > chain.alongEnd + 0.02 * size && hasDividerInGap(dividers, chain.first.across, size, chain.alongEnd, item.along)) {
+    return null;
   }
 
   const tail = chain.text.trimEnd();
@@ -166,25 +273,67 @@ function continuation(chain: Chain, item: Item, line: Item[], index: number): { 
 /** The height an imported text gets: that of its capitals, or of its characters when it holds Chinese, Japanese or Korean. */
 const textHeight = (run: PdfTextRun, text: string) => run.size * (CJK_TEXT_RE.test(text) ? CJK_PDF_FACE_EM : run.capEm);
 
-/** Desk2D's own width of a text at width factor 1: it draws a text of height h with a font size of h / HELVETICA_CAP_EM. */
-const shownWidth = (text: string, height: number, bold: boolean) => (measurePdfTextEm(text, bold) * height) / HELVETICA_CAP_EM;
+/**
+ * Desk2D's own shown width of a text at width factor 1, measured in the font Desk2D actually draws
+ * (sans: Helvetica/Arial, serif: Georgia, mono: Consolas; CJK characters at their character height).
+ */
+export function shownTextWidth(
+  text: string,
+  height: number,
+  fontFamily: string | undefined,
+  bold: boolean,
+  italic = false,
+): number {
+  if (fontFamily === 'mono') {
+    let hUnits = 0;
+    for (const ch of Array.from(text)) {
+      hUnits += CJK_TEXT_RE.test(ch) ? 1 / CJK_PDF_FACE_EM : CONSOLAS_PER_CAP;
+    }
+    return hUnits * height;
+  }
+  if (fontFamily === 'serif') {
+    let total = 0;
+    for (const ch of Array.from(text)) {
+      if (CJK_TEXT_RE.test(ch)) {
+        total += height / CJK_PDF_FACE_EM;
+      } else {
+        const cp = ch.codePointAt(0) ?? 0;
+        const winAnsi = (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff) || /[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/.test(ch);
+        total += winAnsi
+          ? (georgiaAdvanceEm(ch, bold, italic) * height) / GEORGIA_CAP_EM
+          : (measurePdfTextEm(ch, bold) * height) / HELVETICA_CAP_EM;
+      }
+    }
+    return total;
+  }
+  return (measurePdfTextEm(text, bold) * height) / HELVETICA_CAP_EM;
+}
 
 /**
  * Gives the joined text the height of its capitals (a Chinese character joined later makes it a CJK text), and the
- * width factor so it is as wide as in the PDF (within 2 %, as Desk2D measures text).
+ * width factor so it is as wide as in the PDF (within 2 %, as Desk2D measures text in its drawn font).
  */
 function fitWidth(chain: Chain): void {
   const run = chain.first.run;
   run.entity.height = textHeight(run, chain.text);
   const width = chain.alongEnd - chain.first.along;
-  const shown = shownWidth(chain.text, run.entity.height, Boolean(run.entity.bold));
+  const shown = shownTextWidth(
+    chain.text,
+    run.entity.height,
+    run.entity.fontFamily,
+    Boolean(run.entity.bold),
+    Boolean(run.entity.italic),
+  );
   if (!(width > 0) || !(shown > 0)) return;
   const wf = width / shown;
   if (Math.abs(wf - 1) <= 0.02) delete run.entity.widthFactor;
   else run.entity.widthFactor = wf;
 }
 
-export function joinPdfTextRuns(runs: readonly PdfTextRun[]): PdfTextJoinResult {
+export function joinPdfTextRuns(
+  runs: readonly PdfTextRun[],
+  dividerSegments: readonly PdfDividerSegment[] = [],
+): PdfTextJoinResult {
   const removed = new Set<object>();
   let pieces = 0;
   let texts = 0;
@@ -201,7 +350,14 @@ export function joinPdfTextRuns(runs: readonly PdfTextRun[]): PdfTextJoinResult 
     const along = p.x * ux + p.y * uy;
     const key = Math.round(run.rotation / ROTATION_TOL);
     if (run.blocker) {
-      const width = shownWidth(run.entity.text, run.entity.height, Boolean(run.entity.bold)) * (run.entity.widthFactor ?? 1);
+      const width =
+        shownTextWidth(
+          run.entity.text,
+          run.entity.height,
+          run.entity.fontFamily,
+          Boolean(run.entity.bold),
+          Boolean(run.entity.italic),
+        ) * (run.entity.widthFactor ?? 1);
       items.push({ run, along, across, alongEnd: along + width, key });
       continue;
     }
@@ -214,9 +370,34 @@ export function joinPdfTextRuns(runs: readonly PdfTextRun[]): PdfTextJoinResult 
   }
   items.sort((a, b) => a.run.page - b.run.page || a.key - b.key || a.across - b.across);
 
+  // Group divider segments by page once, and build per-(page, rotation) sorted indices lazily.
+  const segsByPage = new Map<number, PdfDividerSegment[]>();
+  for (const seg of dividerSegments) {
+    let arr = segsByPage.get(seg.page);
+    if (!arr) {
+      arr = [];
+      segsByPage.set(seg.page, arr);
+    }
+    arr.push(seg);
+  }
+  const dividerCache = new Map<string, DividerIndex>();
+  const getDividers = (page: number, key: number, rotation: number): DividerIndex | undefined => {
+    const pageSegs = segsByPage.get(page);
+    if (!pageSegs || pageSegs.length === 0) return undefined;
+    const cacheKey = `${page}:${key}`;
+    let idx = dividerCache.get(cacheKey);
+    if (!idx) {
+      idx = buildDividerIndex(pageSegs, Math.cos(rotation), Math.sin(rotation));
+      dividerCache.set(cacheKey, idx);
+    }
+    return idx;
+  };
+
   const joinLine = (line: Item[]) => {
-    if (line.filter((item) => !item.run.blocker).length < 2) return;
+    const joinable = line.filter((item) => !item.run.blocker);
+    if (joinable.length < 2) return;
     line.sort((a, b) => a.along - b.along);
+    const dividers = getDividers(joinable[0].run.page, joinable[0].key, joinable[0].run.rotation);
     const chains: Chain[] = [];
     let open: Chain[] = [];
     line.forEach((item, index) => {
@@ -224,7 +405,7 @@ export function joinPdfTextRuns(runs: readonly PdfTextRun[]): PdfTextJoinResult 
       let best: Chain | null = null;
       let bestStep: { text: string; score: number; accent: boolean } | null = null;
       for (const chain of open) {
-        const step = continuation(chain, item, line, index);
+        const step = continuation(chain, item, line, index, dividers);
         if (step && (!bestStep || step.score < bestStep.score)) {
           best = chain;
           bestStep = step;
@@ -242,8 +423,9 @@ export function joinPdfTextRuns(runs: readonly PdfTextRun[]): PdfTextJoinResult 
         open.push(chain);
       }
       // A chain far behind can no longer continue.
-      if (open.some((c) => item.along - c.alongEnd > 2 * WORD_EM * c.first.run.size)) {
-        open = open.filter((c) => item.along - c.alongEnd <= 2 * WORD_EM * c.first.run.size);
+      const pruneEm = 2 * MONO_WORD_EM;
+      if (open.some((c) => item.along - c.alongEnd > pruneEm * c.first.run.size)) {
+        open = open.filter((c) => item.along - c.alongEnd <= pruneEm * c.first.run.size);
       }
     });
     for (const chain of chains) {

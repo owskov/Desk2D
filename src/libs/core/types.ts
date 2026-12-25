@@ -390,6 +390,8 @@ export interface NestCopyTag {
   place?: number;
   /** The sheet of the run it lies on (0 = sheet 1). Parts, and the sheet frames and labels of newer nests. */
   sheet?: number;
+  /** Part only: human-readable part name (marking text, block name, or label) for sheet summaries and PDFs. */
+  partName?: string;
   /**
    * Part only: that sheet's lower-left corner and size in the drawing when it was nested, so CNC / CAM Studio can zero
    * each sheet's file at its corner also without a sheet frame (remnants, frames switched off).

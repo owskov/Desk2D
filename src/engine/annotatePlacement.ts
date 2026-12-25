@@ -25,6 +25,7 @@ import {
   LeaderEntity,
   makeBaseProps,
   parseCadInput,
+  parseCommandNumber,
   rotateEntity,
   translateEntity,
 } from '@core/index';
@@ -754,7 +755,7 @@ export function handleArcTextInput(state: ActiveCommandState, rawInput: string, 
   if (up === 'SIDE' || up === 'INSIDE' || up === 'OUTSIDE') side = up === 'INSIDE' ? 'concave' : up === 'OUTSIDE' ? 'convex' : side === 'convex' ? 'concave' : 'convex';
   else if (up === 'CENTER' || up === 'LEFT' || up === 'RIGHT' || up === 'FIT') align = up.toLowerCase() as ArcAlign;
   else {
-    const h = Number(up.replace(',', '.'));
+    const h = parseCommandNumber(rawInput.trim()) ?? NaN;
     if (!(Number.isFinite(h) && h > 0)) return { nextState: state, logs: ['ARCTEXT: Choose an option, type a text height, or press Enter to place.'] };
     height = h;
   }
