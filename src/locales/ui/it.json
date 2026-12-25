@@ -5971,7 +5971,7 @@
   "prompt.fillet.second": "(R={v0}) Seleziona seconda linea, arco o cerchio:",
   "prompt.fillet.radius": "Inserisci il raggio di raccordo ({v0} o più) <{v1}>:",
   "prompt.fillet.polyline": "(Polilinea R={v0}) Seleziona la polilinea per raccordare tutti gli angoli:",
-  "prompt.erase.pick": "Seleziona gli oggetti da cancellare (Maiusc+clic rimuove, Invio cancella):",
+  "prompt.erase.pick": "Seleziona gli oggetti da cancellare (Shift+clic rimuove, Enter cancella):",
   "prompt.dim.firstOrigin": "Indica il primo punto di quota:",
   "prompt.dim.secondOrigin": "Indica il secondo punto di quota:",
   "prompt.dim.nextOrigin": "Indica il punto di quota successivo (Esc per terminare):",
@@ -10114,11 +10114,11 @@
   "FILLET: Applied radius {radius} between circles ({removed}).": "FILLET: Raggio {radius} applicato tra cerchi ({removed}).",
   "FILLET: Applied radius {radius} between arcs.": "FILLET: Raggio {radius} applicato tra archi.",
   "FILLET: Applied radius {radius} between arcs ({removed}).": "FILLET: Raggio {radius} applicato tra archi ({removed}).",
-  "prompt.erase.selectedOne": "{v0} oggetto selezionato — premi Invio per cancellare (Maiusc+clic rimuove):",
-  "prompt.erase.selectedMany": "{v0} oggetti selezionati — premi Invio per cancellare (Maiusc+clic rimuove):",
-  "0 selected · Enter to erase": "0 selezionati · Invio cancella",
-  "1 selected · Enter to erase": "1 selezionato · Invio cancella",
-  "{count} selected · Enter to erase": "{count} selezionati · Invio cancella",
-  "tekstfejl::Selected the 1 unlocked visible object. Press Enter to erase.": "Selezionato l'unico oggetto visibile sbloccato. Premi Invio per cancellare.",
-  "tekstfejl::Selected all {count} unlocked visible objects. Press Enter to erase.": "Selezionati tutti i {count} oggetti visibili sbloccati. Premi Invio per cancellare."
+  "prompt.erase.selectedOne": "{v0} oggetto selezionato — premi Enter per cancellare (Shift+clic rimuove):",
+  "prompt.erase.selectedMany": "{v0} oggetti selezionati — premi Enter per cancellare (Shift+clic rimuove):",
+  "0 selected · Enter to erase": "0 selezionati · Enter cancella",
+  "1 selected · Enter to erase": "1 selezionato · Enter cancella",
+  "{count} selected · Enter to erase": "{count} selezionati · Enter cancella",
+  "tekstfejl::Selected the 1 unlocked visible object. Press Enter to erase.": "Selezionato l'unico oggetto visibile sbloccato. Premi Enter per cancellare.",
+  "tekstfejl::Selected all {count} unlocked visible objects. Press Enter to erase.": "Selezionati tutti i {count} oggetti visibili sbloccati. Premi Enter per cancellare."
 }
