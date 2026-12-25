@@ -366,7 +366,7 @@
         "Rydd opp i skjæringspunkter med TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) og JOIN (J).",
         "TRIM og BREAK virker også på ellipser, ellipsebuer og åpne eller lukkede splines; STRETCH flytter ett endepunkt på en bue mens den andre enden og buehøyden beholdes; JOIN slår sammen kollineære linjer til én linje og buer på samme sirkel til én bue; og LENGTHEN virker på åpne polylinjer (med bevart sentrum og radius på endebuer) og åpne splines.",
         "Bruk BREAKATPOINT for å dele et objekt i ett enkelt valgt punkt.",
-        "Lag parallell geometri med OFFSET (O) eller mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
+        "Lag parallell geometri med OFFSET (O) — kopier legges på kildeobjektets lag som standard (bytt til Gjeldende lag på kommandolinjen ved behov; valget ditt huskes) — eller lag mønsterkopier med ARRAY (rektangulær, polar eller langs bane).",
         "Velg et objekt når ingen kommando er aktiv for å vise blå grep; klikk på et grep for å strekke endepunkter, sentrum eller radier direkte.",
         "Bruk MATCHPROP (MA) for å overføre lag, farge og linjetype mellom objekter, og OVERKILL for å fjerne dupliserte overlappende linjer.",
         "ERASE (E) fungerer begge veier: velg objekter først og trykk Delete eller ERASE, eller start ERASE først, klikk eller dra en vindus- eller kryssramme for å legge til (hold Shift nede når du klikker eller drar en ramme for å fjerne), og trykk deretter Enter, høyreklikk eller klikk Slett for å slette dem samlet i ett Angre-trinn (Esc avbryter). Bruk OOPS for å gjenopprette de sist slettede objektene.",

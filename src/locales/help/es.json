@@ -354,7 +354,7 @@
         "Limpia intersecciones con TRIM (TR), EXTEND (EX), FILLET (F), CHAMFER (CHA), BREAK (BR) y JOIN (J).",
         "TRIM y BREAK también funcionan en elipses, arcos elípticos y splines abiertos o cerrados; STRETCH mueve un extremo de un arco conservando el otro extremo y la altura del arco; JOIN une líneas colineales en una sola línea y arcos sobre el mismo círculo en un solo arco; y LENGTHEN funciona en polilíneas abiertas (conservando centro y radio en arcos extremos) y splines abiertos.",
         "Usa BREAKATPOINT para partir un objeto en un único punto designado.",
-        "Crea geometría paralela con OFFSET (O) o copias en patrón con ARRAY (Rectangular, Polar o de Camino).",
+        "Cree geometría paralela con OFFSET (O) — las copias se colocan en la capa de origen de forma predeterminada (cambie a Capa actual en la línea de comandos si lo necesita; su elección se recuerda) — o cree copias en patrón con ARRAY (Rectangular, Polar o de Camino).",
         "Selecciona cualquier entidad sin comando activo para mostrar los pinzamientos azules; haz clic en un pinzamiento para estirar puntos finales, centros o radios directamente.",
         "Usa MATCHPROP (MA) para copiar capa, color y tipo de línea entre objetos, y OVERKILL para eliminar líneas duplicadas o solapadas.",
         "ERASE (E) funciona de ambas formas: seleccione primero los objetos y pulse Delete o ERASE, o inicie ERASE primero, haga clic o arrastre un marco de ventana o cruce para añadir objetos (mantenga pulsada Shift al hacer clic o arrastrar un marco para quitar), y luego pulse Enter, haga clic derecho o haga clic en Borrar para eliminarlos juntos en un solo paso de Deshacer (Esc cancela). Use OOPS para restaurar los últimos objetos borrados.",

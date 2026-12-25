@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Utwórz łamany wymiar promienia na okręgu lub łuku",
   "cmdDesc::Create multiline text annotation block": "Utwórz opis tekstowy wielowierszowy (MTEXT)",
   "cmdDesc::Create opaque background masking polygon": "Utwórz nieprzezroczysty wielobok maskujący tło (przykrycie)",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Utwórz równoległe lub współśrodkowe odsunięcia w zadanej odległości",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Utwórz równoległe lub współśrodkowe odsunięcia w zadanej odległości (domyślnie na warstwie źródłowej)",
   "cmdDesc::Create radius dimension on circle or arc": "Utwórz wymiar promienia na okręgu lub łuku",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Utwórz szyk prostokątny, kołowy lub wzdłuż ścieżki z zaznaczonych obiektów",
   "cmdDesc::Create single-line CAD text annotation": "Utwórz jednowierszowy opis tekstowy CAD",
@@ -6001,6 +6001,7 @@
   "prompt.offset.side": "(Odl.={v0}) Kliknij stronę odsunięcia:",
   "prompt.offset.next": "(Odl.={v0}) Wybierz kolejny obiekt do odsunięcia lub wpisz nową odległość · Warstwa: bieżąca:",
   "prompt.offset.nextSource": "(Odl.={v0}) Wybierz kolejny obiekt do odsunięcia lub wpisz nową odległość · Warstwa: źródłowa:",
+  "prompt.offset.layer": "Wybierz opcję warstwy dla odsuniętych obiektów {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Wybierz pierwszą linię, łuk lub okrąg {o0}:",
   "prompt.fillet.second": "(R={v0}) Wybierz drugą linię, łuk lub okrąg:",
   "prompt.fillet.radius": "Podaj promień zaokrąglenia ({v0} lub więcej) <{v1}>:",
@@ -10300,5 +10301,9 @@
   "paper sheets": "arkusze",
   "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Anulowano — powrót do okna PDF z zachowaniem ustawień.",
   "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: Przeciwległy narożnik musi tworzyć niepusty prostokąt — kliknij inny narożnik.",
-  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Ustawiono obszar ({width} × {height} {units})."
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Ustawiono obszar ({width} × {height} {units}).",
+  "option:OFFSET::Source layer": "Warstwa źródłowa",
+  "option:OFFSET::Current layer": "Bieżąca warstwa",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Warstwa „{layer}” jest wyłączona lub zamrożona — nowa odsunięta kopia nie będzie widoczna, dopóki nie włączysz lub nie odmrozisz tej warstwy.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Wpisz Source (Warstwa źródłowa) lub Current (Bieżąca warstwa) dla warstwy odsunięcia."
 }

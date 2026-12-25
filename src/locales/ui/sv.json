@@ -1610,7 +1610,7 @@
   "cmdDesc::Create jogged radius dimension on circle or arc": "Skapa brutet radiemått på cirkel eller båge",
   "cmdDesc::Create multiline text annotation block": "Skapa flerradigt textblock",
   "cmdDesc::Create opaque background masking polygon": "Skapa ogenomskinlig täckytspolygon",
-  "cmdDesc::Create parallel/concentric offset copies at exact distance": "Skapa parallella/koncentriska förskjutningskopior på exakt avstånd",
+  "cmdDesc::Create parallel/concentric offset copies at exact distance (source layer by default)": "Skapa parallella/koncentriska förskjutningskopior på exakt avstånd (på källagret som standard)",
   "cmdDesc::Create radius dimension on circle or arc": "Skapa radiemått på cirkel eller båge",
   "cmdDesc::Create Rectangular, Polar, or Path pattern array of selected objects": "Skapa rektangulär, polär eller banbaserad matris av valda objekt",
   "cmdDesc::Create single-line CAD text annotation": "Skapa enradig CAD-text",
@@ -6001,6 +6001,7 @@
   "prompt.offset.side": "(Avstånd={v0}) Klicka på den sida du vill förskjuta mot:",
   "prompt.offset.next": "(Avstånd={v0}) Välj nästa objekt att förskjuta eller skriv nytt avstånd · Lager: aktuellt lager:",
   "prompt.offset.nextSource": "(Avstånd={v0}) Välj nästa objekt att förskjuta eller skriv nytt avstånd · Lager: källobjektets lager:",
+  "prompt.offset.layer": "Välj lageralternativ för förskjutna objekt {o0} <{d0}>:",
   "prompt.fillet.first": "(R={v0}) Välj första linje, båge eller cirkel {o0}:",
   "prompt.fillet.second": "(R={v0}) Välj andra linje, båge eller cirkel:",
   "prompt.fillet.radius": "Ange avrundningsradie ({v0} eller mer) <{v1}>:",
@@ -10300,5 +10301,9 @@
   "paper sheets": "ark",
   "app.history::PLOT WINDOW: Cancelled — returned to the PDF dialog with your settings kept.": "PLOT WINDOW: Avbruten — tillbaka till PDF-dialogen med dina inställningar sparade.",
   "app.history::PLOT WINDOW: Opposite corner must form a non-empty rectangle — click another corner.": "PLOT WINDOW: Motsatt hörn måste bilda en icke-tom rektangel — klicka på ett annat hörn.",
-  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Område valt ({width} × {height} {units})."
+  "app.history::PLOT WINDOW: Area set ({width} × {height} {units}).": "PLOT WINDOW: Område valt ({width} × {height} {units}).",
+  "option:OFFSET::Source layer": "Källager",
+  "option:OFFSET::Current layer": "Aktuellt lager",
+  "cmd.history::OFFSET: Layer \"{layer}\" is turned off or frozen — the new offset copy is not visible until you turn on or thaw that layer.": "OFFSET: Lagret \"{layer}\" är avstängt eller fruset — den nya förskjutningskopian syns inte förrän du slår på eller tinar lagret.",
+  "cmd.history::OFFSET: Enter Source or Current for the offset layer.": "OFFSET: Ange Source (Källager) eller Current (Aktuellt lager) för förskjutningslagret."
 }
